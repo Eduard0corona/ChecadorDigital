@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
+using Jornada.Modules.TimeTracking.Punches;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -11,12 +12,16 @@ namespace Jornada.Modules.TimeTracking.Corrections;
 
 /// <summary>
 /// The endpoints of API-Corrections (07; BLK-F1-019), under the group of the host that enforces the declared permissions: simulate a correction of the
-/// employer without saving it (<c>POST /api/v1/corrections/simulate</c>, <c>Correction.Propose</c>; part 19c-1).
+/// employer without saving it (<c>POST /api/v1/corrections/simulate</c>, <c>Correction.Propose</c>; part 19c-1) and propose it to the worker
+/// (<c>POST /api/v1/corrections</c>, <c>Correction.Propose</c>; part 19c-2).
 /// </summary>
 internal static class CorrectionEndpoints
 {
     // RN-160 is a rule, not a requirement: no x-rf until RF-COR-002 has its endpoint and its tests (TST-090).
     private static readonly ContractExtensions SimulateContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // RF-COR-002 needs the notification of the worker (CA1, BLK-F1-021) and the screen of the employer (CA2): no x-rf until both exist.
+    private static readonly ContractExtensions ProposeContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     public static IEndpointRouteBuilder MapCorrectionEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -38,6 +43,28 @@ internal static class CorrectionEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+        corrections.MapPost("/corrections", ProposeAsync).WithName("Corrections_Create")
+            .WithSummary("Proponer una corrección al trabajador (PendingEmployee)")
+            .WithDescription(
+                "RH en su alcance, la administración y el jefe sobre su equipo (si la política Correction.manager_can_propose del trabajador lo " +
+                "permite en la fecha de la jornada) proponen un cambio al registro de un trabajador, que queda PendingEmployee hasta que el " +
+                "trabajador lo acepte o lo rechace (RN-161). El marcaje nunca cambia y el valor vigente tampoco hasta que se aplique (RN-165). El " +
+                "cuerpo es el de la simulación más el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto " +
+                "obligatorio de hasta 1,000 caracteres, que queda aparte del registro y entra al ledger del trabajador solo como compromiso " +
+                "(CorrectionProposed). Responde 201 con el id, el estado, el plazo de respuesta (RN-163, al final del último día natural en la zona de " +
+                "la jornada), el contentSha256 que el trabajador acepta (RN-161) y la hora propuesta en esa zona. Si la secuencia de la jornada " +
+                "queda fuera de orden, 422 CorrectionInvalidSequence. La corrección toma el lugar de la que el marcaje tenga abierta, rechazada o " +
+                "sin respuesta cuando quien propone podría retirarla (quien la propuso, o RH); si no, 409 CorrectionAlreadyOpen. Nadie propone " +
+                "sobre su propio registro: 403 ConflictOfInterest. Un trabajador, marcaje o caso de objeción fuera de tu alcance, o que no existe, da " +
+                "404; un marcaje invalidado, 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionPropose), ProposeContract)
+            .RequireIdempotencyKey()
+            .Produces<CorrectionProposalResult>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
         return endpoints;
     }
 
@@ -46,6 +73,20 @@ internal static class CorrectionEndpoints
         new(
             await scopes.ResolveAsync(user, Permissions.CorrectionPropose, cancellationToken).ConfigureAwait(false),
             await scopes.ResolveConditionalAsync(user, Permissions.CorrectionPropose, PermissionCondition.CompanyPolicy, cancellationToken).ConfigureAwait(false));
+
+    private static async Task<IResult> ProposeAsync(
+        CorrectionProposalRequest request, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await ProposerScopeAsync(user, scopes, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Send(new ProposeCorrectionCommand(PunchEndpoints.Person(user), scope, request), cancellationToken).ConfigureAwait(false);
+        if (result.IsFailure)
+        {
+            return result.Error!.ToProblem();
+        }
+
+        // 07 §1: the new correction points to its detail (GET /corrections/{correctionId}, part 19i).
+        return TypedResults.Created($"/api/v1/corrections/{result.Value.CorrectionId}", result.Value);
+    }
 
     private static async Task<IResult> SimulateAsync(
         CorrectionSimulationRequest request, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)

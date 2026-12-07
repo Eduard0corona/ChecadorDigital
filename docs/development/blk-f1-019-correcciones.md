@@ -1,6 +1,6 @@
 # BLK-F1-019 — Correcciones: dominio y API (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) fusionada ([#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)); parte 19c-2 (proponer, §4) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** como los bloques anteriores de F1, este empieza sin BLK-F1-011 a BLK-F1-015 (canal móvil, sincronización offline y notificaciones). Lo que necesita la entrega de la notificación (RN-163) o el dispositivo del trabajador lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -183,3 +183,60 @@ La parte 19c va en dos PR: **19c-1** (este apartado) trae las políticas `Correc
 ### Rollback
 
 Revertir el PR. No hay esquema ni datos nuevos: el endpoint solo lee, y la nueva consulta de `IOrganizationQueries` y la resolución con condición solo las usa este endpoint.
+
+## 4. Proponer (parte 19c-2)
+
+`POST /corrections` del empleador sobre las lecturas de 19c-1: la propuesta queda en `PendingEmployee` y espera al trabajador. Nada cambia el marcaje (P-1) ni el valor vigente (RN-165) hasta que se aplique (19e).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoint | `Corrections/CorrectionEndpoints.cs` | `POST /api/v1/corrections` (`Corrections_Create`, `Correction.Propose`, x-roles MGR, HR, ADM, `Idempotency-Key` obligatoria) responde `201` con `Location` y `{correctionId, status, responseDueAt, contentSha256, proposedLocal}`. `proposedLocal.referenceTime` es la hora propuesta en la zona de referencia de la jornada (nula si la corrección no propone hora). |
+| Cuerpo y motivo | `Corrections/ProposeCorrection.cs` (`CorrectionProposalRequest`, `ProposeCorrectionValidator`), `Domain/Corrections/CorrectionReason.cs` | El cambio se lee como en la simulación. Además pide `reasonCode` del catálogo, por su nombre exacto (un número se rechaza), y `reasonText` no vacío, de hasta 1,000 unidades UTF-16 y con UTF-8. Los errores se juntan en un 400 sin repetir el valor. |
+| Orden de la transacción | `ProposeCorrectionHandler` | El candado de la secuencia del trabajador (`PunchLocks.Worker`). Las lecturas de `CorrectionWindow`. La simulación de RN-160: si deja la jornada fuera de secuencia, 422 `CorrectionInvalidSequence`. Las políticas `Correction` del día. Las correcciones del marcaje que reemplaza. El motivo en `time.PunchNote` (tipo `CorrectionReason`, con sal y compromiso). La entrada `CorrectionProposed`. La corrección, su primer evento `Proposed` y `PunchView.OpenCorrectionId`. Los eventos de integración. La bitácora, al final. |
+| Contenido sellado | `Corrections/CorrectionLedger.cs` (`Content`, `ProposedBody`, `RespondedBody`) | `ContentSha256` es SHA-256 sobre JCS del contenido de la corrección, versión `v: 1`: id, trabajador, jornada, tipo, marcaje, valores propuestos, motivo de catálogo, compromiso del texto, origen, autor y corrección que reemplaza. La fila, su primer evento y la entrada llevan el mismo hash. El cuerpo de `CorrectionProposed` es el de 06 §5.3 con el compromiso del motivo, nunca su texto. |
+| Reemplazo (RN-160) | `ProposeCorrectionHandler.WithdrawAsync` | Las correcciones del marcaje en `PendingEmployee`, `PendingApproval`, `Rejected` o `NoResponse` pasan a `Withdrawn` cuando `CorrectionMachine.Decide(…, Supersede, …)` lo permite: quien la propuso la reemplaza mientras está abierta, y RH reemplaza cualquiera. Cada una recibe su evento `Withdrawn` con el papel de su fila y el contenido que se reemplazó, su entrada `CorrectionResponded` y `CorrectionRespondedV1`. Se guardan antes de la nueva, porque `UQ_PunchCorrection_OpenPerPunch` sigue ocupado mientras la anterior esté abierta. Si la máquina no lo permite, 409 `CorrectionAlreadyOpen`. |
+| Plazo (RN-163) | `CorrectionDeadline.ResponseDue` | El fin del día `employee_response_days` (5 por defecto) en la zona de referencia de la jornada, contado desde la propuesta. Ejemplo: una propuesta del 15-ene a las 20:00 en Ciudad de México vence el `2027-01-21T05:59:59.999Z`, igual que el ejemplo de 07. |
+| Eventos | `TimeTracking.Contracts/IntegrationEvents/CorrectionEvents.cs` | `CorrectionProposedV1(correctionId, employeeId, workdayDate, status)` y `CorrectionRespondedV1(…)`, con `CorrectionStatusCode` (07 §5.2). Solo llevan ids, un día y una enumeración (05 §3.5). |
+| Bitácora | `IAuditTrail` | `CorrectionProposed` (alcance `employeeId`, `targetPunchId`, `kind`; cambio `Status: null → PendingEmployee`) y un `CorrectionWithdrawn` por cada corrección reemplazada (alcance `supersededBy`). Nunca el motivo. |
+
+Arreglos de paso, encontrados por las pruebas de esta parte:
+
+- **El modelo de EF declara `TR_PunchCorrection_ContentImmutable`** (`TimeTrackingDbContext`, y el snapshot sin migración nueva, porque EF no crea triggers). Sin esa declaración EF usa `OUTPUT` sin `INTO` al cambiar el estado, y SQL Server lo rechaza (error 334) por el trigger de contenido inmutable de 19b. Es el mismo patrón que `PolicyValue` y `WorkScheduleVersion`.
+- **El hash canónico de `Idempotency-Key` ya no da 500 con un sustituto suelto.** `JsonDocument` acepta el escape `\uD83D`, pero `WriteTo` lo rechaza con `InvalidOperationException`. Ahora ese cuerpo se hashea tal como llegó, y el enlace del endpoint lo rechaza con 400, igual que en el MINOR de [#163](https://github.com/Eduard0corona/ChecadorDigital/pull/163) para el marcaje.
+- **Una reasignación a la jornada donde el marcaje ya está se rechaza** (MINOR de [#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)). `CorrectionWindow` lee `PunchView.WorkdayDate` y, cuando el cálculo ya la asignó, responde 400 en `proposed.workdayDate` a una `ReassignWorkdayDate` hacia esa misma fecha, igual que con la hora o el tipo vigentes. Mientras el cálculo no la asigna (columna nula), la reasignación se juzga solo por su forma y su ventana.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Nadie propone desde la ruta del empleador una corrección de su propio registro** (403 `ConflictOfInterest`, RN-201 (1)). RH o un jefe que olvidó su propia salida la solicitan como trabajador (19h), y la aprueba otra persona. Si no, la misma persona propondría y aceptaría (RN-161) (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Qué se reemplaza.** La nueva propuesta reemplaza las correcciones abiertas del marcaje y las `Rejected` o `NoResponse`, que siguen esperando a RH (RN-164: retirar, proponer de nuevo o resolver). RN-187 da "nueva propuesta" desde esos dos estados solo a RH. Un jefe que encuentra una recibe `CorrectionAlreadyOpen`, igual que ante una abierta que no es suya. La nueva queda ligada a la última que reemplazó (`ParentCorrectionId`) (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El plazo de respuesta cuenta desde la propuesta.** RN-163 lo cuenta desde la entrega de la notificación, que llega con BLK-F1-021 y puede moverlo. La columna es una proyección (06 §5.2). Mientras tanto, el aviso en la app cuenta como la entrega (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El primer evento y la entrada `CorrectionResponded` de un reemplazo no llevan dispositivo ni dirección** (`DeviceId` e `IpCommitment` nulos). RN-161 los pide como evidencia de una aceptación (19d). La web no tiene dispositivo, y el compromiso de una dirección necesita una sal que el evento no tiene dónde guardar. La persona actúa en su propio nombre (`OnBehalfOfUserId` nulo), porque las delegaciones llegan con su bloque. La evidencia opcional de RF-COR-002 es un adjunto, que llega con BLK-F2-010 (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El cuerpo todavía no acepta el `objectionCaseId` de 07.** Los casos de objeción al resumen semanal (RN-169, D29) llegan con BLK-F2-005, y no se publica un id que todavía no puede existir. Mientras tanto, el cuerpo lo rechaza como cualquier miembro desconocido. Se agrega entonces como campo opcional, sin romper a ningún cliente (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El catálogo de motivos es el de UX-022** (`ForgotToPunch`, `NoSignal`, `AppFailure`, `KioskFailure`, `Other`), con el nombre del ejemplo de 07 para el primero. Es el mismo para las propuestas del empleador y las solicitudes del trabajador, y el tenant no lo cambia. El paquete normativo no da un catálogo (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El contenido sellado es la corrección misma** (su id, trabajador, jornada, tipo, marcaje, valores propuestos, motivo y compromiso, origen y autor), no el valor vigente del marcaje. El id del marcaje nombra el original, que nunca cambia (P-1). El id de la corrección liga una aceptación a esta propuesta y no a otra con los mismos valores. El texto del motivo entra por su compromiso con sal, así que el hash prueba el texto sin dejar que se adivine una vez suprimida la nota (`PREGUNTA ABIERTA`).
+- **RF-COR-002 no se registra en `x-rf`.** Su CA1 pide la notificación (BLK-F1-021) y su CA2, la interfaz. TST-090 registra un RF solo cuando todos sus CA tienen prueba.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-161, RN-163, RN-160 (motivo), 06 §5.3, 05 §3.5, 08 §4.7 (RH propone una salida: fila, nota con compromiso, `ContentSha256` recalculado, primer evento, cadena verificada sin el texto, `CorrectionProposedV1`, bitácora sin el motivo, misma clave → misma respuesta) | `CorrectionProposalTests.RN_161_HR_proposes_an_exit_that_waits_for_the_worker_with_its_reason_apart_its_content_sealed_and_its_commitment_in_the_chain` |
+| RN-160, RN-187 (reemplazo por quien propuso y por RH, `ParentCorrectionId`, `OpenCorrectionId`, `CorrectionResponded` en la cadena, `CorrectionRespondedV1`, `CorrectionWithdrawn`; el jefe no reemplaza la de RH ni una `Rejected`; 422 por secuencia inválida sin guardar nada) | `CorrectionProposalTests.RN_160_a_new_proposal_replaces_the_open_one_of_its_proposer_or_any_one_from_HR_and_one_that_breaks_the_sequence_is_refused` |
+| RN-160, RN-201 (1), 07 §1.4 (sin motivo o con uno fuera de catálogo, texto vacío o largo, sustituto suelto, sin clave → 428, propio registro → 403, `objectionCaseId` → 400, trabajador → 403) | `CorrectionProposalTests.A_proposal_is_refused_without_its_reason_or_its_key_on_the_own_record_with_an_objection_case_and_to_a_worker`; `ProposeCorrectionValidatorTests` |
+| 07 §1.4 (un cuerpo con un sustituto suelto no da 500) | `IdempotencyKeyTests.A_json_body_with_a_lone_surrogate_is_hashed_as_it_came_and_refused_by_the_binding_never_a_500` |
+| SEC-002, SEC-003, SEC-028, SEC-029, TST-050 | `Tst050Tests` (fixture `Corrections_Create`; lista de SEC-003) |
+
+### Pruebas
+
+- `Jornada.IntegrationTests` en local con SQL Server 2022: `CorrectionProposalTests` (3), `Tst050Tests` (3), `CorrectionSimulationTests` (3), `PunchCorrectionSchemaTests` y `MigrationsModelTests` en verde. La suite completa corre en CI.
+- `Jornada.Modules.TimeTracking.Tests`: `ProposeCorrectionValidatorTests` (14). `Jornada.Api.Tests`: `IdempotencyKeyTests` (19).
+
+### Cambios a docs propuestos
+
+- **07 API-Corrections:** la respuesta `201` de `POST /corrections` con `proposedLocal.referenceTime` nulo cuando no se propone hora; `objectionCaseId` solo cuando existan los casos de BLK-F2-005; 403 `ConflictOfInterest` sobre el propio registro; el catálogo de `reasonCode`.
+- **06 §5.3:** el contenido canónico de `ContentSha256` (lista de miembros, `v: 1`) y que `CorrectionResponded` de un reemplazo lleva `event: Withdrawn` con el papel `Proposer` o `Hr`.
+- **03 RN-160 y RN-187:** decir que una propuesta nueva de RH reemplaza también una `Rejected` o `NoResponse`, y que la nueva apunta a la que reemplazó.
+
+### Rollback
+
+Revertir el PR. No hay migración nueva: la declaración del trigger solo cambia cómo EF escribe. Las filas que se hayan creado son append-only y quedan como historia. Una corrección `PendingEmployee` sin endpoint para responderla no cambia ningún valor vigente.

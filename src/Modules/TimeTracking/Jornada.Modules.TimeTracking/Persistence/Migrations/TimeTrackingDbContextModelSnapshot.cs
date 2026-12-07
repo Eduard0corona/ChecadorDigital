@@ -642,6 +642,8 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                     b.ToTable("PunchCorrection", "time", t =>
                         {
+                            t.HasTrigger("TR_PunchCorrection_ContentImmutable");
+
                             t.HasCheckConstraint("CK_PunchCorrection_Applied", "([Status] IN ('Accepted', 'EmployerResolved') AND [AppliedAtUtc] IS NOT NULL) OR ([Status] NOT IN ('Accepted', 'EmployerResolved') AND [AppliedAtUtc] IS NULL)");
 
                             t.HasCheckConstraint("CK_PunchCorrection_CreatedPunch", "[CreatedPunchId] IS NULL OR ([Kind] = 'AddPunch' AND [Status] IN ('Accepted', 'EmployerResolved'))");

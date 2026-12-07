@@ -157,6 +157,23 @@ internal static class OperationFixtures
             Body = static (_, ids) => new { employeeId = ids["employeeId"], workdayDate = "2027-01-15", kind = "InvalidatePunch", targetPunchId = ids["targetPunchId"] },
         },
 
+        // The proposal of the employer (part 19c-2): the same invalidation with its reason. Each call takes a fresh key: HR and the administrator replace
+        // the open one (RN-160), and whoever cannot replace it gets CorrectionAlreadyOpen, which is past the authorization.
+        ["Corrections_Create"] = new()
+        {
+            Seed = static (database, tenant) => CorrectionTargetAsync(database, tenant),
+            Body = static (_, ids) => new
+            {
+                employeeId = ids["employeeId"],
+                workdayDate = "2027-01-15",
+                kind = "InvalidatePunch",
+                targetPunchId = ids["targetPunchId"],
+                reasonCode = "ForgotToPunch",
+                reasonText = "Propuesta de TST-050.",
+            },
+            Headers = static _ => Idempotent(),
+        },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 

@@ -9,6 +9,39 @@ import * as zod from 'zod';
 
 
 /**
+ * RH en su alcance, la administración y el jefe sobre su equipo (si la política Correction.manager_can_propose del trabajador lo permite en la fecha de la jornada) proponen un cambio al registro de un trabajador, que queda PendingEmployee hasta que el trabajador lo acepte o lo rechace (RN-161). El marcaje nunca cambia y el valor vigente tampoco hasta que se aplique (RN-165). El cuerpo es el de la simulación más el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta 1,000 caracteres, que queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionProposed). Responde 201 con el id, el estado, el plazo de respuesta (RN-163, al final del último día natural en la zona de la jornada), el contentSha256 que el trabajador acepta (RN-161) y la hora propuesta en esa zona. Si la secuencia de la jornada queda fuera de orden, 422 CorrectionInvalidSequence. La corrección toma el lugar de la que el marcaje tenga abierta, rechazada o sin respuesta cuando quien propone podría retirarla (quien la propuso, o RH); si no, 409 CorrectionAlreadyOpen. Nadie propone sobre su propio registro: 403 ConflictOfInterest. Un trabajador, marcaje o caso de objeción fuera de tu alcance, o que no existe, da 404; un marcaje invalidado, 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.
+ * @summary Proponer una corrección al trabajador (PendingEmployee)
+ */
+export const CorrectionsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const CorrectionsCreateBody = zod.object({
+  "employeeId": zod.uuid().nullable(),
+  "workdayDate": zod.string().nullable(),
+  "kind": zod.string().nullable(),
+  "targetPunchId": zod.uuid().nullable(),
+  "proposed": zod.union([zod.null(),zod.object({
+  "punchType": zod.string().nullable(),
+  "occurredAt": zod.string().nullable(),
+  "workdayDate": zod.string().nullable()
+})]),
+  "reasonCode": zod.string().nullable(),
+  "reasonText": zod.string().nullable()
+})
+
+export const CorrectionsCreateResponse = zod.object({
+  "correctionId": zod.uuid(),
+  "status": zod.string(),
+  "responseDueAt": zod.string(),
+  "contentSha256": zod.string(),
+  "proposedLocal": zod.union([zod.null(),zod.object({
+  "referenceTime": zod.string()
+})])
+})
+
+/**
  * Repite la secuencia de RN-022 con el valor propuesto y responde si la corrección la deja válida, con los marcajes vigentes del trabajador alrededor de la jornada: cada uno con su veredicto (InSequence, MissingClockIn u OutOfSequence), si es el que la corrección agrega o cambia y si es uno que deja fuera de secuencia (offending), por el que POST /corrections respondería CorrectionInvalidSequence. Una invalidación o una reasignación de fecha no proponen un valor: siempre son válidas y muestran la secuencia que dejan. No guarda nada ni cambia los marcajes. La forma de cada tipo es la de RN-160 (400 ValidationFailed por campo), la hora propuesta no puede ser posterior a la actual y el marcaje y la hora deben caer en el día de la jornada, el anterior o el siguiente. Proponen RH en su alcance y la administración, y el jefe sobre su equipo si la política Correction.manager_can_propose del trabajador lo permite: un trabajador o un marcaje fuera de ese alcance, o que no existe, da 404. Un marcaje invalidado da 409 InvalidStateTransition: en su lugar se propone un marcaje nuevo.
  * @summary Simular una corrección sin guardarla (RN-160)
  */

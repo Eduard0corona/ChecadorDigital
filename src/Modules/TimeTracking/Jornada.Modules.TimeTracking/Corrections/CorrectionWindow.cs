@@ -17,16 +17,18 @@ namespace Jornada.Modules.TimeTracking.Corrections;
 /// <param name="At">Its time in force.</param>
 /// <param name="Status">Its status in force (RN-180).</param>
 /// <param name="OpenCorrectionId">The correction open on it, if any (RN-160).</param>
-internal sealed record CorrectedPunch(Guid Id, Guid EmployerId, PunchType Type, Instant At, PunchStatus Status, Guid? OpenCorrectionId);
+/// <param name="WorkdayDate">The workday the calculation assigned it (RN-004), once it has run.</param>
+internal sealed record CorrectedPunch(Guid Id, Guid EmployerId, PunchType Type, Instant At, PunchStatus Status, Guid? OpenCorrectionId, LocalDate? WorkdayDate);
 
 /// <summary>What a correction reads before it is simulated or saved.</summary>
 /// <param name="Origin">The origin the person proposes it with (06 <c>Origin</c>).</param>
 /// <param name="Punch">The punch it corrects; null for an <c>AddPunch</c>.</param>
+/// <param name="EmployerId">The employer whose records the correction belongs to: of the punch, or of the worker at the proposed time.</param>
 /// <param name="Zone">The reference zone of the workday: of the punch, or of the work site of the worker at the proposed time.</param>
 /// <param name="InForce">The punches in force of the worker around the workday (RN-162), without the invalidated ones.</param>
 /// <param name="OpenWorkdayMax"><c>Attendance.open_workday_max_hours</c> of the worker on the workday (RN-005).</param>
 internal sealed record CorrectionWindowRead(
-    CorrectionOrigin Origin, CorrectedPunch? Punch, DateTimeZone Zone, IReadOnlyCollection<SimulatedPunch> InForce, Duration OpenWorkdayMax);
+    CorrectionOrigin Origin, CorrectedPunch? Punch, Guid EmployerId, DateTimeZone Zone, IReadOnlyCollection<SimulatedPunch> InForce, Duration OpenWorkdayMax);
 
 /// <summary>
 /// The reads a correction needs before RN-160 judges its sequence (<c>POST /corrections/simulate</c> and <c>POST /corrections</c>): the reach of the person,
@@ -36,8 +38,8 @@ internal sealed record CorrectionWindowRead(
 /// <para>
 /// <c>SUPUESTO:</c> a correction is of one workday: the punch it corrects and the time it proposes fall, in the reference zone of the workday, on its date,
 /// the day before or the day after (RN-004: an exit after midnight belongs to the workday before; an entry early enough, to the one after). Anything further
-/// is another workday, and 400 on the field that falls outside. A correction that changes nothing (the time or the type in force) is refused too: the
-/// worker would accept a change that is not one.
+/// is another workday, and 400 on the field that falls outside. A correction that changes nothing (the time or the type in force, or the workday the
+/// calculation already assigned the punch) is refused too: the worker would accept a change that is not one.
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the punches the simulation replays are those in force of the worker from <c>open_workday_max_hours</c> before the earliest instant the
@@ -75,6 +77,7 @@ internal static class CorrectionWindow
 
         CorrectedPunch? punch = null;
         DateTimeZone zone;
+        Guid employerId;
         if (change.TargetPunchId is { } punchId)
         {
             var row = await (
@@ -90,6 +93,7 @@ internal static class CorrectionWindow
                         view.EffectiveOccurredAtUtc,
                         view.CurrentStatus,
                         view.OpenCorrectionId,
+                        view.WorkdayDate,
                     })
                 .SingleOrDefaultAsync(cancellationToken)
                 .ConfigureAwait(false);
@@ -99,13 +103,15 @@ internal static class CorrectionWindow
             }
 
             punch = new CorrectedPunch(
-                row.Id, employer, PunchCodes.TypeOf(row.EffectivePunchType), Utc(row.EffectiveOccurredAtUtc), Enum.Parse<PunchStatus>(row.CurrentStatus), row.OpenCorrectionId);
+                row.Id, employer, PunchCodes.TypeOf(row.EffectivePunchType), Utc(row.EffectiveOccurredAtUtc), Enum.Parse<PunchStatus>(row.CurrentStatus), row.OpenCorrectionId,
+                row.WorkdayDate is { } assigned ? LocalDate.FromDateOnly(assigned) : null);
             if (punch.Status == PunchStatus.Invalidated)
             {
                 return Error.Conflict(InvalidStateTransition, "El marcaje está invalidado: propón un marcaje nuevo en su lugar.");
             }
 
             zone = JornadaTzdb.Provider[referenceZone];
+            employerId = employer;
         }
         else
         {
@@ -116,6 +122,7 @@ internal static class CorrectionWindow
             }
 
             zone = JornadaTzdb.Provider[where.TimeZone];
+            employerId = where.EmployerId;
         }
 
         if (Unchanged(change, punch) is { } same)
@@ -151,7 +158,7 @@ internal static class CorrectionWindow
         var from = anchors.Min(static anchor => anchor.At) - open;
         var to = anchors.Max(static anchor => anchor.At) + open + open;
         var inForce = await InForceAsync(context, employee, from, to, cancellationToken).ConfigureAwait(false);
-        return new CorrectionWindowRead(origin, punch, zone, inForce, open);
+        return new CorrectionWindowRead(origin, punch, employerId, zone, inForce, open);
     }
 
     private static Error? Unchanged(ProposedChange change, CorrectedPunch? punch) => (change.Kind, punch) switch
@@ -160,6 +167,8 @@ internal static class CorrectionWindow
             CorrectionProposals.Invalid(CorrectionShape.OccurredAtField, "Es la hora vigente del marcaje: la corrección no cambiaría nada."),
         (CorrectionKind.ChangeType, { } target) when change.Type == target.Type =>
             CorrectionProposals.Invalid(CorrectionShape.TypeField, "Es el tipo vigente del marcaje: la corrección no cambiaría nada."),
+        (CorrectionKind.ReassignWorkdayDate, { WorkdayDate: { } assigned }) when change.ProposedWorkdayDate == assigned =>
+            CorrectionProposals.Invalid(CorrectionShape.WorkdayDateField, "Es la jornada vigente del marcaje: la corrección no cambiaría nada."),
         _ => null,
     };
 

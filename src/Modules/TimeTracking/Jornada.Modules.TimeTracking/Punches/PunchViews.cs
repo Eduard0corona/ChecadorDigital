@@ -25,7 +25,7 @@ internal static class PunchViews
     public static readonly InstantPattern InstantText = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
 
     /// <summary>07 <c>OffsetDateTime</c> as the server writes it: <c>2027-01-15T09:02:11.482-06:00</c>.</summary>
-    private static readonly OffsetDateTimePattern OffsetText = OffsetDateTimePattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fffo<+HH:mm>");
+    public static readonly OffsetDateTimePattern OffsetText = OffsetDateTimePattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fffo<+HH:mm>");
 
     /// <summary>The web never sends a selfie (07 §4.1, "Web").</summary>
     private static readonly EvidenceUpload NoEvidence = new(SelfieRequired: false, UploadPath: null);

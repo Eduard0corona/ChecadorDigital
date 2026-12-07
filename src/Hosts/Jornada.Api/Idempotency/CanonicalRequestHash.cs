@@ -44,8 +44,10 @@ internal static class CanonicalRequestHash
             canonical = output.ToArray();
             return true;
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
+            // Not JSON, or JSON whose strings are not text: a lone surrogate escaped as \uD83D parses, but it cannot be written back (InvalidOperationException).
+            // Either way it is hashed as it came, and the binding of the endpoint refuses it with a 400.
             canonical = [];
             return false;
         }

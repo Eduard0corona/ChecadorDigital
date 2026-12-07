@@ -504,6 +504,9 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 table.HasCheckConstraint("CK_PunchCorrection_StatusChangedAtUtc", "[StatusChangedAtUtc] >= [ProposedAtUtc]");
                 table.HasCheckConstraint("CK_PunchCorrection_ReasonCode", "DATALENGTH([ReasonCode]) > 0");
                 table.HasCheckConstraint("CK_PunchCorrection_Parent", "[ParentCorrectionId] IS NULL OR [ParentCorrectionId] <> [Id]");
+
+                // The protection of a content-immutable table (db/security, 06 §5.1): EF must not use OUTPUT without INTO when it changes the status.
+                table.HasTrigger("TR_PunchCorrection_ContentImmutable");
             });
 
             entity.HasKey(static correction => correction.Id).IsClustered(false);
