@@ -86,6 +86,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("time.PunchStatusChange", TableClass.AppendOnly),
         new TableRule("time.PunchView", TableClass.Projection),
         new TableRule("time.RejectedSubmission", TableClass.AppendOnly, RetentionDelete: true),
+        new TableRule("time.RiskSignal", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule("att.WorkdayRecord", TableClass.Projection),
         new TableRule("att.RecalcQueue", TableClass.Projection),
         new TableRule("att.MissingPunch", TableClass.Projection),
@@ -260,7 +261,8 @@ public sealed class TestDatabase : IAsyncDisposable
     /// <c>time.PunchView</c>, the <c>time.EmployeePunchState</c> of its worker, an attempt of the same worker (<c>time.PunchAttempt</c>), a submission of
     /// that worker rejected for its key (<c>time.RejectedSubmission</c>), a note of the worker about the punch (<c>time.PunchNote</c> and its
     /// <c>time.PunchAnnotation</c>), a change of its status by the system (<c>time.PunchStatusChange</c>), the network it came from
-    /// (<c>time.PunchNetwork</c>, BLK-F1-007) and its encrypted location (<c>time.PunchLocation</c>, BLK-F1-010).
+    /// (<c>time.PunchNetwork</c>, BLK-F1-007), its encrypted location (<c>time.PunchLocation</c>, BLK-F1-010) and a signal of its path
+    /// (<c>time.RiskSignal</c>, BLK-F1-018).
     /// </summary>
     public static async Task AddPunchCompanionsAsync(string connectionString, TenantId tenant, Guid employee, Guid punch)
     {
@@ -294,6 +296,8 @@ public sealed class TestDatabase : IAsyncDisposable
             INSERT INTO [time].PunchLocation (TenantId, PunchId, CapturedAtUtc, CoordinatesCipher, Salt, KeyVersion, AccuracyM, IsMocked, IsApproximate,
                 RetainUntilUtc)
             VALUES (@tenant, @punch, @now, CRYPT_GEN_RANDOM(96), CRYPT_GEN_RANDOM(32), 1, 12, 0, 0, DATEADD(DAY, 90, @now));
+            INSERT INTO [time].RiskSignal (Id, TenantId, PunchId, EmployeeId, SignalCode, Severity, Weight, DetectedBy, RecordedAtUtc, ActorKind)
+            VALUES (NEWID(), @tenant, @punch, @employee, 'NearDuplicate', 'Info', 0, 'Sync', @now, 'System');
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@employee", employee);

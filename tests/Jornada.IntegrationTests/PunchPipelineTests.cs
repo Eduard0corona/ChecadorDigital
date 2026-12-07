@@ -265,6 +265,12 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
             state["LastPunchId"].ShouldBe(id, why);
             var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
             BodyOf(chain.Entries[^1])["signals"]!.ToJsonString().ShouldBe(signals, why);
+
+            // BLK-F1-018 part 18a: the same signals in time.RiskSignal, of the path, by the system when the punch was saved, with the weights of the score.
+            var rows = await SignalRowsAsync(identity.Database, id);
+            JsonSerializer.Serialize(rows.Select(static signal => signal.Code)).ShouldBe(signals, why);
+            rows.ShouldAllBe(signal => signal.DetectedBy == "Sync" && signal.LedgerSeq == null && signal.RecordedAtUtc == (DateTime)row["RecordedAtUtc"]!, why);
+            rows.Sum(static signal => signal.Weight).ShouldBe((int)(short)view["RiskScore"]!, why);
         }
 
         // The open workday is the one of the last entry; the first one closed 16 h after 09:00.
@@ -302,6 +308,8 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
         view["RiskScore"].ShouldBe((short)0);
         var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
         BodyOf(chain.Entries[0])["signals"]!.ToJsonString().ShouldBe("""["ClockSkewExceeded"]""");
+        (await SignalRowsAsync(identity.Database, (Guid)row["Id"]!)).Select(static signal => (signal.Code, signal.Severity, signal.Weight))
+            .ShouldBe([("ClockSkewExceeded", "Info", (short)0)], "BLK-F1-018 part 18a: the severity of its case online, weighing nothing");
     }
 
     [Fact]
@@ -450,6 +458,24 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
         await using var reader = await command.ExecuteReaderAsync(Token);
         (await reader.ReadAsync(Token)).ShouldBeTrue(query);
         return Enumerable.Range(0, reader.FieldCount).ToDictionary(reader.GetName, ordinal => reader.IsDBNull(ordinal) ? null : reader.GetValue(ordinal));
+    }
+
+    /// <summary>The rows of <c>time.RiskSignal</c> of a punch (BLK-F1-018 part 18a), by name.</summary>
+    internal static async Task<List<(string Code, string Severity, short Weight, string DetectedBy, long? LedgerSeq, DateTime RecordedAtUtc)>> SignalRowsAsync(
+        TestDatabase database, Guid punch)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT SignalCode, Severity, Weight, DetectedBy, LedgerSeq, RecordedAtUtc FROM [time].RiskSignal WHERE PunchId = @id ORDER BY SignalCode;";
+        command.Parameters.AddWithValue("@id", punch);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var rows = new List<(string, string, short, string, long?, DateTime)>();
+        while (await reader.ReadAsync(Token))
+        {
+            rows.Add((reader.GetString(0), reader.GetString(1), reader.GetInt16(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetInt64(4), reader.GetDateTime(5)));
+        }
+
+        return rows;
     }
 
     internal static async Task<Guid> EmployerAsync(TestDatabase database, Guid employee) =>
