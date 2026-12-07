@@ -1,6 +1,6 @@
 # BLK-F1-018 — Señales de riesgo y bandeja de revisión de marcajes (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) fusionada ([#247](https://github.com/Eduard0corona/ChecadorDigital/pull/247)); parte 18c-2 (bandeja, §4) fusionada ([#248](https://github.com/Eduard0corona/ChecadorDigital/pull/248)); parte 18c-3 (validación masiva, §5) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) fusionada ([#247](https://github.com/Eduard0corona/ChecadorDigital/pull/247)); parte 18c-2 (bandeja, §4) fusionada ([#248](https://github.com/Eduard0corona/ChecadorDigital/pull/248)); parte 18c-3 (validación masiva, §5) en revisión; parte 18d (viaje imposible, §6) en revisión después de ella.
 >
 > **Desviación del plan, aprobada por el dueño (7-dic-2026, "Avanzar 18a–18e"):** el bloque empieza sin BLK-F1-013 (sincronización offline), que sigue saltado con BLK-F1-011 a BLK-F1-015, igual que los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026). Las partes que no dependen del canal móvil se construyen ahora, cada una con sus `SUPUESTO:` visibles en su PR; lo que necesita el dispositivo o el *watchdog* de evidencia espera a sus bloques.
 >
@@ -12,7 +12,7 @@
 >    - **18c-1:** `POST /punches/{id}/validate` (MGR, HR, ADM; nunca el propio trabajador, RN-170) y `POST /punches/{id}/reopen-review` (HR, ADM, con motivo).
 >    - **18c-2:** `GET /punch-reviews` con sus filtros (§4).
 >    - **18c-3:** `POST /punch-reviews/validate-batch` (RN-206).
-> 4. **18d — `ImpossibleTravel`** (RN-145, TST-065): consumidor de `PunchRecordedV1` que compara la ubicación con la del marcaje anterior del trabajador contra `impossible_travel_kmh` y agrega la señal con 18b.
+> 4. **18d — `ImpossibleTravel`** (RN-147, RF-VER-012 CA2, la parte de viaje imposible de TST-065; §6): consumidor de `PunchRecordedV1` que compara la ubicación con las de los marcajes anterior y siguiente del trabajador contra `impossible_travel_kmh` y agrega la señal con 18b.
 > 5. **18e — `OutOfSequence` desde Attendance** (RN-022, D18; la antigua parte 17e de BLK-F1-017): el recálculo de la jornada envía `AddRiskSignalV1` por el marcaje que el motor reporta fuera de secuencia, y 18b lo pasa a "en revisión". Es la parte de Attendance de TST-031 (b).
 > 6. **18f — cierre:** la parte de jornada de TST-066 y la revisión de la trazabilidad del bloque.
 >
@@ -272,3 +272,49 @@ Revertir el PR. No hay migración. La bandeja solo lee; las entradas `PunchRevie
 ### Rollback
 
 Revertir el PR. No hay migración. Las validaciones hechas en lote mientras tanto son las mismas filas que las individuales (append-only) y se quedan.
+
+## 6. Viaje imposible (parte 18d)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Política | `Organization.Contracts/PunchContext.cs`, `Organization/Policies/PunchPolicyValues.cs` | `Verification.impossible_travel_kmh` (03 §12.3: 250 km/h; el catálogo ya la tenía, de 1 a 2,000) llega a `PunchPolicies.ImpossibleTravelKmh`, resuelta por fecha como las demás llaves del marcaje: diez llaves y la regla, en una sola lectura. |
+| Núcleo | `TimeTracking/Domain/ImpossibleTravel.cs` | `DistanceKm`: haversine sobre el radio medio de la Tierra (6,371.0088 km). `Exceeds(earlier, later, thresholdKmh)`: la distancia menos las precisiones de ambas lecturas, contra umbral × horas entre los dos marcajes, sin dividir entre un tiempo que puede ser cero. |
+| Lectura guardada | `Domain/LocationReading.cs` | `FromMessage` lee de vuelta el texto `lat=…\|lon=…\|acc=…\|fix=…` que el camino del marcaje cifra en `time.PunchLocation` (05 §5.3). Solo acepta exactamente ese formato. |
+| Detector | `Punches/ImpossibleTravelDetector.cs` | Consumidor de `PunchRecordedV1` en el worker (05 §7.1 paso 9). Lee el marcaje con su lectura y los marcajes del mismo trabajador con lectura comparable justo antes y justo después en hora confiable (RN-007), por el índice `(TenantId, EmployeeId, TrustedOccurredAtUtc, Id)`. Descifra las lecturas solo en memoria. Si un par supera el umbral, envía `AddRiskSignalCommand` (18b) por el segundo del par: `ImpossibleTravel` `Medium`, detector `ImpossibleTravel`. Si el candado del trabajador está ocupado, la entrega se revierte y se reintenta. Una lectura ilegible se salta con el evento de log 1802, que solo lleva el motivo (un enumerado). |
+| Registro | `TimeTrackingModule.AddTimeTrackingWorker` | El consumidor va junto al de `AddRiskSignalV1`. El host Worker ya registraba el cifrado y Organization, y su rol de SQL hereda la lectura de `time.PunchLocation` del rol de la aplicación. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **siempre `Medium`, "sin viaje registrado"** (RN-147). `BusinessTrip` llega con su bloque, y con él el `Info` de quien está de viaje y la revalidación de RN-145.
+- `SUPUESTO:` **la distancia se toma menos las precisiones de las dos lecturas.** RN-147 dice "haversine / Δt" y no habla de la precisión. Así, dos lecturas cuyos círculos se tocan nunca son un viaje: una lectura con 5 km de precisión, un minuto después de otra en la misma ciudad, no es un trayecto a 300 km/h. Dos marcajes en el mismo instante son imposibles en cuanto sus círculos se separan.
+- `SUPUESTO:` **"consecutivos" son los marcajes del trabajador con lectura comparable más cercanos en hora confiable, antes y después.** Un marcaje sin lectura (la regla no la pidió, o la retención ya la borró) no corta la comparación. Se compara también con el siguiente porque un marcaje offline puede llegar después de uno posterior (05 §7.1); entonces el que ya estaba es el segundo del par y es el que recibe la señal. Dos marcajes en el mismo instante son cada uno el anterior del otro, así que los dos pueden recibir la señal; entre varios a la misma hora se toma el de id mayor, para que un reintento elija el mismo.
+- `SUPUESTO:` **no se comparan lecturas simuladas** (ya llevan `MockLocationDetected`, `High`), **suprimidas ni de marcajes invalidados.**
+- `SUPUESTO:` **el umbral es la política del trabajador a la hora del segundo marcaje del par**, o la del tenant si no tiene relación vigente a esa hora.
+- `SUPUESTO:` **las lecturas se descifran de `time.PunchLocation` en el worker, en vez de usar `EmployeePunchState.LastLocationCell`** (06: geohash de 5 caracteres, ~5 km, "para `ImpossibleTravel`"). La celda solo guarda el último marcaje, así que no sirve para un marcaje que llega tarde, y su error de ~5 km daría falsos positivos en trayectos cortos. La columna sigue sin escribirse. La lectura descifrada no sale del worker: no se registra, no se guarda en otro lado y no se envía.
+- **Sin `x-rf` de RF-VER-012:** su CA1 (`SharedDevice`) espera a BLK-F1-011–013.
+- **Sin evento nuevo:** la señal y el cambio de estado publican los eventos de 18b.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RF-VER-012 CA2, TST-065 (viaje imposible): CDMX 09:00 y Monterrey 09:30 → `ImpossibleTravel` `Medium` `Async` en el segundo, "en revisión" con `AsyncSignalEscalation`; el marcaje no se toca (D18); la cadena verifica; una caminata de 2 km en 10 min y una lectura simulada no | `StructureEndpointsTests.RF_VER_012_CA2_a_punch_in_Monterrey_half_an_hour_after_one_in_Mexico_City_goes_to_review_with_ImpossibleTravel_and_a_walk_or_a_simulated_reading_does_not` (integración, en CI) |
+| RN-147 con una entrega tardía (el marcaje anterior marca al siguiente) e idempotencia al llegar la entrega retenida | `StructureEndpointsTests.RN_147_a_punch_whose_delivery_comes_late_flags_the_punch_after_it_and_the_late_delivery_adds_nothing_more` (integración, en CI) |
+| RN-147 (haversine / Δt contra el umbral), RF-VER-012 CA2 (704 km en 30 min) | `ImpossibleTravelTests` (15 casos) |
+| 03 §12.3 `Verification.impossible_travel_kmh` en el contexto del marcaje | `PunchPolicyValuesTests`, `StructureEndpointsTests` (`PunchPolicies`) |
+
+### Pruebas
+
+- `Jornada.Modules.TimeTracking.Tests`: `ImpossibleTravelTests` (15 nuevas). `PunchGeofenceTests` y `ServerTimeTests` reciben la llave nueva.
+- `Jornada.Modules.Organization.Tests`: `PunchPolicyValuesTests` lee la llave nueva con su candidato más específico.
+- `Jornada.IntegrationTests`: las 2 nuevas de `StructureEndpointsTests` (archivo `StructureEndpointsTests.ImpossibleTravel.cs`), con una API y un worker reales que comparten la base, el reloj y la raíz de las KEK locales. `RiskSignalAdditionTests.Worker` acepta servicios que reemplazar al final. Corren en CI.
+
+### Cambios a docs propuestos
+
+- **06 ENT-EmployeePunchState:** decir que `LastLocationCell` no se usa para `ImpossibleTravel` (el detector lee las lecturas cifradas de `ENT-PunchLocation` en el worker) o retirarla.
+- **03 RN-147:** fijar que la distancia se toma menos las precisiones, qué marcajes son "consecutivos" (los que tienen lectura comparable, antes y después) y que las lecturas simuladas no se comparan.
+- **06 §5.3 (`PunchSignalAdded.detector`):** listar `ImpossibleTravel` entre los detectores.
+
+### Rollback
+
+Revertir el PR. No hay migración. Las señales `ImpossibleTravel` agregadas mientras tanto son filas `Async` con su entrada en la cadena (append-only) y se quedan; los marcajes que mandaron a revisión se resuelven en la bandeja.
