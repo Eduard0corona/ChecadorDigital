@@ -248,7 +248,7 @@ internal sealed class AcceptCorrectionHandler(
         var salt = RandomNumberGenerator.GetBytes(PunchNetworks.SaltLength);
         accepted.IpCommitment = actor.Current.IpAddress is { } address ? PunchNetworks.Commitment(salt, address) : null;
         accepted.ReauthAtUtc = reauthRequired && command.AuthenticatedAt is { } authenticatedAt
-            ? authenticatedAt.ToDateTimeUtc() is var at && at < recordedAt ? at : recordedAt
+            ? authenticatedAt.ToDateTimeUtc() is var authenticated && authenticated < recordedAt ? authenticated : recordedAt
             : null;
         accepted.DeviceId = null;
 
