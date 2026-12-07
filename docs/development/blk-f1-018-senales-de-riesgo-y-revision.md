@@ -1,6 +1,6 @@
 # BLK-F1-018 — Señales de riesgo y bandeja de revisión de marcajes (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) fusionada ([#247](https://github.com/Eduard0corona/ChecadorDigital/pull/247)); parte 18c-2 (bandeja, §4) fusionada ([#248](https://github.com/Eduard0corona/ChecadorDigital/pull/248)); parte 18c-3 (validación masiva, §5) fusionada ([#249](https://github.com/Eduard0corona/ChecadorDigital/pull/249)); parte 18d (viaje imposible, §6) fusionada ([#250](https://github.com/Eduard0corona/ChecadorDigital/pull/250)); parte 18e (fuera de secuencia desde Attendance, §7) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) fusionada ([#247](https://github.com/Eduard0corona/ChecadorDigital/pull/247)); parte 18c-2 (bandeja, §4) fusionada ([#248](https://github.com/Eduard0corona/ChecadorDigital/pull/248)); parte 18c-3 (validación masiva, §5) fusionada ([#249](https://github.com/Eduard0corona/ChecadorDigital/pull/249)); parte 18d (viaje imposible, §6) fusionada ([#250](https://github.com/Eduard0corona/ChecadorDigital/pull/250)); parte 18e (fuera de secuencia desde Attendance, §7) fusionada ([#251](https://github.com/Eduard0corona/ChecadorDigital/pull/251)); parte 18f (cierre, §8) en revisión. Lo que falta de "Terminado cuando" espera a otros bloques (§8).
 >
 > **Desviación del plan, aprobada por el dueño (7-dic-2026, "Avanzar 18a–18e"):** el bloque empieza sin BLK-F1-013 (sincronización offline), que sigue saltado con BLK-F1-011 a BLK-F1-015, igual que los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026). Las partes que no dependen del canal móvil se construyen ahora, cada una con sus `SUPUESTO:` visibles en su PR; lo que necesita el dispositivo o el *watchdog* de evidencia espera a sus bloques.
 >
@@ -14,7 +14,7 @@
 >    - **18c-3:** `POST /punch-reviews/validate-batch` (RN-206).
 > 4. **18d — `ImpossibleTravel`** (RN-147, RF-VER-012 CA2, la parte de viaje imposible de TST-065; §6): consumidor de `PunchRecordedV1` que compara la ubicación con las de los marcajes anterior y siguiente del trabajador contra `impossible_travel_kmh` y agrega la señal con 18b.
 > 5. **18e — `OutOfSequence` desde Attendance** (RN-022, D18; la antigua parte 17e de BLK-F1-017; §7): el recálculo de la jornada envía `AddRiskSignalV1` por el marcaje que el motor reporta fuera de secuencia, y 18b lo pasa a "en revisión". Es la parte de Attendance de TST-031 (b).
-> 6. **18f — cierre:** la parte de jornada de TST-066 y la revisión de la trazabilidad del bloque.
+> 6. **18f — cierre** (§8): la parte de jornada de TST-066 y la revisión de la trazabilidad del bloque.
 >
 > Fuera de esta entrega: **`SharedDevice`** (necesita el `DeviceId` del marcaje, que llega con BLK-F1-011 a BLK-F1-013, y una ventana sin política en 03 §12.3) y **`EvidenceWatchdogJob` / `EvidenceNotReceived`** con la parte de TST-082 del *watchdog* (BLK-F1-023, que a su vez espera la evidencia de BLK-F1-013 y BLK-F1-014). También quedan fuera la severidad y los pesos por tenant (03 §12.3 no tiene llave ni tabla) y el recordatorio del SLA de revisión (sin job ni evento en 07; las notificaciones son de BLK-F1-021).
 
@@ -368,3 +368,52 @@ El camino del marcaje decide la secuencia con los marcajes que ya tiene, en el o
 ### Rollback
 
 Revertir el PR. No hay migración. Las señales `OutOfSequence` agregadas mientras tanto son filas `Async` con su entrada en la cadena (append-only) y se quedan; los marcajes que mandaron a revisión se resuelven en la bandeja. Los comandos que queden en el outbox al revertir se descartan con el log 1801 (`NotOfADetectorAfterThePunch`), sin reintentarse.
+
+## 8. Cierre (parte 18f)
+
+Esta parte prueba la parte de jornada de TST-066 y revisa contra 10 BLK-F1-018 lo que el bloque deja terminado y lo que espera a otros bloques. No cambia código de producción.
+
+TST-066 pide que un marcaje `UnderReview` con señal `High` cuente provisionalmente, con indicador, en la jornada, los retardos, las faltas y la exportación a nómina, y que por sí solo no genere falta, descuento ni incidencia (PRV-022, RN-030, RN-143). De esas cuatro, la jornada y el hecho diario ya existen (BLK-F1-016 y BLK-F1-017); los retardos llegan con BLK-F2-005, las faltas con BLK-F2-010 y la exportación a nómina con BLK-F1-029 y BLK-F3-002.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La jornada con un marcaje en revisión | `WorkdayEndToEndTests` (API, worker y módulos reales) | Entrada a las 09:00 y salida a las 18:00, válidas: 540 min brutos y 480 efectivos, nada provisional. A las 18:05 Attendance agrega `PunchDuringAbsence` `High` a la entrada, que pasa a "en revisión" (puntaje 60). El recálculo que pide el cambio de estado deja las mismas horas, las 480 provisionales y la bandera `Provisional` (RN-031). No abre faltantes, no reporta anomalías, no envía `OutOfSequence` y los marcajes siguen siendo los mismos dos. El hecho diario cuenta el día como trabajado, con `IsProvisional` y sin faltantes abiertos. Al validarlo (RN-030 (3)), el recálculo deja las mismas 480 sin nada provisional. |
+| El núcleo | `WorkdayCalculatorTests.RN_030_a_punch_under_review_makes_the_workday_provisional`, `PunchPairingTests.RN_020_and_RN_030_a_punch_under_review_counts_and_its_segment_is_provisional_and_a_disputed_value_marks_it_disputed` (BLK-F1-016) | El motor cuenta el marcaje en revisión y marca provisional su segmento. Es la capa U de TST-066. |
+
+### Revisión de "Terminado cuando" (10 BLK-F1-018)
+
+| Criterio | Estado | Dónde, o qué falta |
+|---|---|---|
+| RF-VER-012 CA1 (`SharedDevice`) | Pendiente | Necesita el `DeviceId` del marcaje (BLK-F1-011 a BLK-F1-013) y la ventana sin política de 03 §12.3. |
+| RF-VER-012 CA2 (`ImpossibleTravel`) | Cubierto (18d) | `ImpossibleTravelTests.RF_VER_012_CA2_a_punch_in_Mexico_City_at_0800_and_another_in_Monterrey_at_0830_is_an_impossible_trip` y la de integración `StructureEndpointsTests.RF_VER_012_CA2_a_punch_in_Monterrey_half_an_hour_after_one_in_Mexico_City_goes_to_review_with_ImpossibleTravel_and_a_walk_or_a_simulated_reading_does_not`. |
+| RF-VER-014 CA1 (API) | Cubierto en la API (18c-1), salvo el aviso | El jefe directo valida (`ReviewPunchTests.RN_180_the_administrator_reopens_a_valid_punch_with_a_reason_and_the_direct_manager_validates_it_without_a_comment_but_never_reopens`), queda quién y cuándo en `time.PunchStatusChange` y en la cadena, y sale `PunchStatusChangedV1` (`ReviewValidated`). La notificación al trabajador es de BLK-F1-021. |
+| TST-065 | Parte de viaje imposible | `SharedDevice` espera a BLK-F1-011 a BLK-F1-013; `DeviceIntegrityFailed`, a BLK-F1-011. |
+| TST-066 | Parte de jornada (U e I) | Esta parte. Los retardos (BLK-F2-005), las faltas (BLK-F2-010) y la exportación a nómina (BLK-F1-029, BLK-F3-002), con sus bloques. |
+| TST-082 | Parte del esquema (18a) | `RiskSignalSchemaTests.D35_the_table_takes_every_name_of_the_catalogue_and_refuses_any_other_signal`. El *watchdog* de evidencia (`EvidenceNotReceived`) espera a BLK-F1-023. |
+
+También quedan fuera del bloque, como dice el encabezado: la severidad y los pesos por tenant (03 §12.3 no tiene llave ni tabla, y por eso SEC-021 no se declara), el recordatorio por SLA (sin job ni evento en 07; notificaciones en BLK-F1-021) y `QrTokenReplayed` (BLK-F1-024).
+
+**Registros de los gates:** ningún RF ni SEC del bloque entra a `tools/gates/implemented-rf.txt` o `implemented-sec.txt`. RF-VER-012 tiene pendiente su CA1, RF-VER-014 su CA2 (la propuesta de invalidar, BLK-F1-019) y SEC-021 la configuración por tenant. Así, los gates no exigen pruebas que todavía no pueden existir.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| TST-066 (parte de jornada), RN-030 (1) y (3), RN-031 (`Provisional`), PRV-022: un marcaje "en revisión" por una señal `High` cuenta provisionalmente en la jornada y en el hecho diario; sin faltantes, sin anomalías y sin descuento; al validarse cuenta como válido con las mismas horas | `WorkdayEndToEndTests.TST_066_a_punch_under_review_with_a_High_signal_counts_provisionally_in_its_workday_and_its_daily_fact_and_never_lacks_or_loses_hours` (integración, en CI) |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: la nueva de `WorkdayEndToEndTests`. Corre en CI.
+
+### No cubre
+
+- Que el día con un marcaje en revisión nunca sea falta (RN-030 (1), RN-124): todavía no hay faltas (BLK-F2-010). Hoy el hecho diario cuenta el día como trabajado.
+- Los retardos y las extras provisionales (RN-030 (2), BLK-F2-005) y la exportación a nómina con su indicador (BLK-F1-029, BLK-F3-002).
+
+### Cambios a docs propuestos
+
+- **11 TST-066:** listar también BLK-F1-017 (el hecho diario), BLK-F2-005 (los retardos) y BLK-F1-029 o BLK-F3-002 (la exportación a nómina). Hoy la fila lista BLK-F1-016, BLK-F1-018 y BLK-F2-010.
+
+### Rollback
+
+Revertir el PR. Solo agrega una prueba y la nota.
