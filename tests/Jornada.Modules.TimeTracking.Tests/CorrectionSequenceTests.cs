@@ -23,6 +23,8 @@ public sealed class CorrectionSequenceTests
 
     private static readonly Guid Exit = Guid.Parse("0193c1d0-0000-7000-8000-000000000003");
 
+    private static readonly Guid Third = Guid.Parse("0193c1d0-0000-7000-8000-000000000004");
+
     [Fact]
     [Trait("TST", "TST-068")]
     public void RN_160_an_exit_at_08_30_added_to_a_workday_with_its_entry_at_09_00_is_rejected_for_its_sequence()
@@ -75,18 +77,53 @@ public sealed class CorrectionSequenceTests
     }
 
     [Fact]
-    public void An_invalidation_is_rejected_when_it_leaves_another_punch_out_of_sequence()
+    public void An_invalidation_proposes_no_value_so_it_is_admitted_with_the_sequence_it_leaves_and_the_entry_is_added_after_it()
+    {
+        // RN-170: the entry at 09:00 is under review and the exit at 18:00 is legitimate.
+        var day = new[] { Punch(Entry, PunchType.ClockIn, Nine), Punch(Exit, PunchType.ClockOut, Nine + Duration.FromHours(9)) };
+
+        var invalidation = Simulate(day, Invalidate(Entry));
+        invalidation.IsValid.ShouldBeTrue("nothing is moved: the exit is left without its entry until one is added (RN-180)");
+        invalidation.Sequence.Select(static verdict => (verdict.Punch.PunchId, verdict.Verdict)).ShouldBe([(Exit, SequenceVerdict.MissingClockIn)], "what it leaves");
+        Simulate(day, Invalidate(Exit)).IsValid.ShouldBeTrue("the entry stays open");
+
+        // An entry added beside the one under review is a second entry; once the invalidation applies, the same entry completes the workday.
+        var fivePast = Add(PunchType.ClockIn, Nine + Duration.FromMinutes(5));
+        var beside = Simulate(day, fivePast);
+        beside.IsValid.ShouldBeFalse();
+        beside.Offending.ShouldHaveSingleItem().Verdict.ShouldBe(SequenceVerdict.OutOfSequence);
+        var after = Simulate([day[1]], fivePast);
+        after.IsValid.ShouldBeTrue();
+        after.Sequence.ShouldAllBe(static verdict => verdict.Verdict == SequenceVerdict.InSequence);
+    }
+
+    [Fact]
+    public void An_invalidation_of_the_start_of_a_whole_break_is_admitted_and_shows_its_end_left_out_of_sequence()
+    {
+        var day = new[]
+        {
+            Punch(Entry, PunchType.ClockIn, Nine),
+            Punch(Second, PunchType.BreakStart, Nine + Duration.FromHours(4)),
+            Punch(Third, PunchType.BreakEnd, Nine + Duration.FromHours(5)),
+            Punch(Exit, PunchType.ClockOut, Nine + Duration.FromHours(9)),
+        };
+
+        var simulation = Simulate(day, Invalidate(Second));
+
+        simulation.IsValid.ShouldBeTrue();
+        simulation.Sequence.Single(static verdict => verdict.Punch.PunchId == Third).Verdict.ShouldBe(SequenceVerdict.OutOfSequence);
+    }
+
+    [Fact]
+    public void A_new_time_that_takes_the_entry_past_the_exit_is_rejected_for_the_exit_it_leaves_without_its_entry()
     {
         var day = new[] { Punch(Entry, PunchType.ClockIn, Nine), Punch(Exit, PunchType.ClockOut, Nine + Duration.FromHours(9)) };
 
-        var entry = Simulate(day, Invalidate(Entry));
-        entry.IsValid.ShouldBeFalse("its exit would have no entry");
-        var orphan = entry.Offending.ShouldHaveSingleItem();
-        orphan.Punch.PunchId.ShouldBe(Exit);
-        orphan.Touched.ShouldBeFalse();
-        orphan.Verdict.ShouldBe(SequenceVerdict.MissingClockIn);
-        Simulate(day, Invalidate(Exit)).IsValid.ShouldBeTrue("the entry stays open");
-        Simulate(day, Invalidate(Exit)).Sequence.Select(static verdict => verdict.Punch.PunchId).ShouldBe([Entry]);
+        var simulation = Simulate(day, Change(Entry, at: Nine + Duration.FromHours(10)));
+
+        simulation.IsValid.ShouldBeFalse("like the example of RN-160: an exit before its entry");
+        var orphan = simulation.Offending.ShouldHaveSingleItem();
+        (orphan.Punch.PunchId, orphan.Verdict, orphan.Touched).ShouldBe((Exit, SequenceVerdict.MissingClockIn, false));
     }
 
     [Fact]

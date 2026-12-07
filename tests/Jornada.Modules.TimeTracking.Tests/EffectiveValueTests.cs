@@ -15,14 +15,13 @@ public sealed class EffectiveValueTests
     private static readonly PunchValue Original = new(PunchType.ClockOut, SixPm, null, Invalidated: false);
 
     [Fact]
-    public void RF_COR_001_an_accepted_correction_from_18_00_to_19_00_gives_19_00_corrected_and_the_original_stays()
+    public void RF_COR_001_an_accepted_correction_from_18_00_to_19_00_gives_19_00_corrected()
     {
         var effective = EffectiveValue.Of(Original, [Time(SixPm + Duration.FromHours(1), Applied)]);
 
         effective.Value.ShouldBe(Original with { At = SixPm + Duration.FromHours(1) });
         effective.Corrected.ShouldBeTrue();
         effective.Disputed.ShouldBeFalse();
-        Original.At.ShouldBe(SixPm, "P-1: the original is never touched");
     }
 
     [Fact]

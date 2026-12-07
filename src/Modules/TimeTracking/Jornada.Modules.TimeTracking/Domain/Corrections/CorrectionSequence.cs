@@ -22,8 +22,9 @@ internal readonly record struct SimulatedVerdict(SimulatedPunch Punch, SequenceV
 /// <summary>The sequence a correction would leave, and the punches it leaves out of it.</summary>
 /// <param name="Sequence">Every punch after the correction, in the order of RN-021, with its verdict.</param>
 /// <param name="Offending">
-/// The punches the correction leaves out of sequence: the one it adds or changes, when it is not <see cref="SequenceVerdict.InSequence"/>, and any other
-/// that was in sequence before and is not after.
+/// The punches a correction that proposes a value leaves out of sequence: the one it adds or changes, when it is not
+/// <see cref="SequenceVerdict.InSequence"/>, and any other that was in sequence before and is not after. Always empty for an invalidation or a
+/// reassignment, which propose no value (RN-160 simulates "el valor propuesto").
 /// </param>
 internal sealed record SequenceSimulation(IReadOnlyList<SimulatedVerdict> Sequence, IReadOnlyList<SimulatedVerdict> Offending)
 {
@@ -54,6 +55,14 @@ internal sealed record SequenceSimulation(IReadOnlyList<SimulatedVerdict> Sequen
 /// <c>SUPUESTO:</c> <c>ReassignWorkdayDate</c> does not move a punch in time, so it never changes this sequence; RN-160 bounds it to <c>d ± 1</c>
 /// (<see cref="CorrectionShape"/>).
 /// </para>
+/// <para>
+/// <c>SUPUESTO:</c> an <c>InvalidatePunch</c> is never rejected for the sequence it leaves. RN-160 simulates "el valor propuesto", and an invalidation
+/// proposes none: it removes a punch and moves no other. What it leaves (an exit without its entry, a break end without its start) is completed with an
+/// <c>AddPunch</c> once it applies (RN-180: "<c>Invalidated</c> → se puede proponer <c>AddPunch</c>"; RN-022: "si la corrección invalida el primero, el
+/// recálculo usa el segundo"), and meanwhile the calculation reads it as RN-022 does (part 18e). Rejecting it would leave no way to invalidate the entry
+/// under review of a workday with its exit (RN-170) other than invalidating the legitimate exit first. The simulation still returns the sequence it
+/// leaves, so the one who proposes sees it.
+/// </para>
 /// </remarks>
 internal static class CorrectionSequence
 {
@@ -76,6 +85,11 @@ internal static class CorrectionSequence
         var before = Replay(inForce, openWorkdayMax).ToDictionary(static verdict => verdict.Punch.PunchId, static verdict => verdict.Verdict);
         var (after, touched) = Apply(inForce, change, now);
         var sequence = Replay(after, openWorkdayMax).Select(verdict => verdict with { Touched = verdict.Punch.PunchId == touched }).ToList();
+        if (!ProposesAValue(change.Kind))
+        {
+            return new SequenceSimulation(sequence, []);
+        }
+
         var offending = sequence.Where(verdict => verdict.Verdict != SequenceVerdict.InSequence
                 && (verdict.Touched || before.GetValueOrDefault(verdict.Punch.PunchId) == SequenceVerdict.InSequence))
             .ToList();
@@ -110,6 +124,9 @@ internal static class CorrectionSequence
 
         return verdicts;
     }
+
+    // A type or a time to judge in its place: RN-160 simulates "el valor propuesto".
+    private static bool ProposesAValue(CorrectionKind kind) => kind is CorrectionKind.AddPunch or CorrectionKind.ChangeTime or CorrectionKind.ChangeType;
 
     private static (List<SimulatedPunch> After, Guid? Touched) Apply(IReadOnlyCollection<SimulatedPunch> inForce, ProposedChange change, Instant now)
     {
