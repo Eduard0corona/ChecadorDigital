@@ -1,6 +1,6 @@
 # BLK-F1-019 — Correcciones: dominio y API (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) fusionada ([#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)); parte 19c-2 (proponer, §4) en revisión; parte 19d (rechazar y retirar, §5) en revisión, apilada sobre 19c-2.
+> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) fusionada ([#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)); parte 19c-2 (proponer, §4) fusionada ([#257](https://github.com/Eduard0corona/ChecadorDigital/pull/257)); parte 19d (rechazar y retirar, §5) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** como los bloques anteriores de F1, este empieza sin BLK-F1-011 a BLK-F1-015 (canal móvil, sincronización offline y notificaciones). Lo que necesita la entrega de la notificación (RN-163) o el dispositivo del trabajador lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -263,6 +263,7 @@ Las dos respuestas que no cambian el valor vigente (RN-165): el trabajador recha
 - `SUPUESTO:` **Un retiro sigue el estado guardado.** Quien la propuso todavía puede retirar una propuesta `PendingEmployee` vencida que el job de 19f no ha marcado como `NoResponse`. El retiro no cambia ningún valor y deja el mismo `Withdrawn` que RH elegiría desde `NoResponse` (RN-164) (`PREGUNTA ABIERTA`).
 - **La aceptación pasa a 19e.** `CK_PunchCorrection_Applied` (19b) pide `AppliedAtUtc` en una fila `Accepted`, así que aceptar y aplicar van en la misma transacción. Así no queda una aceptación sin efecto ni una restricción relajada.
 - **El caso del sustituto suelto en el comentario se prueba en el validador.** Por HTTP, el cliente de pruebas ya lo reemplaza al serializar el cuerpo.
+- **La descripción de `Corrections_Create` ya no promete un 404 para un caso de objeción** (MINOR de [#257](https://github.com/Eduard0corona/ChecadorDigital/pull/257)). Dice que el cuerpo todavía no acepta `objectionCaseId` y responde 400, como el supuesto 5 de §4.
 
 ### Trazabilidad
 

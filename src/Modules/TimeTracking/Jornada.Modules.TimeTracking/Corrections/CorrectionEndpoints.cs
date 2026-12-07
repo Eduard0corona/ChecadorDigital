@@ -60,8 +60,9 @@ internal static class CorrectionEndpoints
                 "la jornada), el contentSha256 que el trabajador acepta (RN-161) y la hora propuesta en esa zona. Si la secuencia de la jornada " +
                 "queda fuera de orden, 422 CorrectionInvalidSequence. La corrección toma el lugar de la que el marcaje tenga abierta, rechazada o " +
                 "sin respuesta cuando quien propone podría retirarla (quien la propuso, o RH); si no, 409 CorrectionAlreadyOpen. Nadie propone " +
-                "sobre su propio registro: 403 ConflictOfInterest. Un trabajador, marcaje o caso de objeción fuera de tu alcance, o que no existe, da " +
-                "404; un marcaje invalidado, 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.")
+                "sobre su propio registro: 403 ConflictOfInterest. Un trabajador o marcaje fuera de tu alcance, o que no existe, da 404; un marcaje " +
+                "invalidado, 409 InvalidStateTransition. El cuerpo todavía no acepta objectionCaseId (400, hasta los casos de objeción de BLK-F2-005). " +
+                "Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionPropose), ProposeContract)
             .RequireIdempotencyKey()
             .Produces<CorrectionProposalResult>(StatusCodes.Status201Created)
