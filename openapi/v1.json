@@ -1152,6 +1152,94 @@
         ]
       }
     },
+    "/api/v1/corrections/{correctionId}": {
+      "get": {
+        "tags": [
+          "API-Corrections"
+        ],
+        "summary": "Detalle de una corrección: registrado contra propuesto, plazo y línea de tiempo",
+        "description": "La corrección con lo que el trabajador ve antes de responder (UX-023) y lo que RH sigue en UX-072: el marcaje que corrige, con su valor registrado, que nunca cambia, y su valor vigente, en UTC y en su zona de referencia; los valores propuestos, con la hora propuesta en la zona de la jornada; el motivo del catálogo con su texto (null si la retención ya lo suprimió); quién la propuso, por el nombre que muestra el tenant; el contentSha256 que el trabajador acepta (RN-161); el plazo de respuesta (RN-163) y, si ya se aplicó, cuándo y el marcaje que creó. La línea de tiempo trae cada paso, del más antiguo al más reciente, con su actor, su hora confiable, el hash del contenido que vio, la reautenticación si la política la pidió, el comentario del rechazo y el seq de su entrada en la cadena del trabajador. Sin el dispositivo ni el compromiso de la IP, que quedan en la cadena. La ve quien alcanza al trabajador con Correction.View: el trabajador las suyas, el jefe su equipo, RH, nómina y auditoría su alcance. Fuera de ese alcance, o si no existe, 404.",
+        "operationId": "Corrections_Get",
+        "parameters": [
+          {
+            "name": "correctionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Correction.View",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/corrections/{correctionId}/accept": {
       "post": {
         "tags": [
@@ -16603,6 +16691,44 @@
           }
         }
       },
+      "CorrectedPunchView": {
+        "required": [
+          "punchId",
+          "folio",
+          "original",
+          "inForce",
+          "workdayDate",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "punchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "folio": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "original": {
+            "$ref": "#/components/schemas/PunchValueView"
+          },
+          "inForce": {
+            "$ref": "#/components/schemas/PunchValueView"
+          },
+          "workdayDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "CorrectionAcceptance": {
         "required": [
           "correctionId",
@@ -16659,6 +16785,28 @@
         },
         "additionalProperties": false
       },
+      "CorrectionActorView": {
+        "required": [
+          "kind",
+          "role",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CorrectionAnswer": {
         "required": [
           "correctionId",
@@ -16685,6 +16833,126 @@
           },
           "recordedAt": {
             "type": "string"
+          }
+        }
+      },
+      "CorrectionDetail": {
+        "required": [
+          "correctionId",
+          "employeeId",
+          "workdayDate",
+          "kind",
+          "origin",
+          "status",
+          "contentSha256",
+          "punch",
+          "proposed",
+          "proposedLocal",
+          "reason",
+          "proposedBy",
+          "proposedAt",
+          "statusChangedAt",
+          "responseDueAt",
+          "appliedAt",
+          "createdPunchId",
+          "parentCorrectionId",
+          "isExtemporaneous",
+          "timeline"
+        ],
+        "type": "object",
+        "properties": {
+          "correctionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workdayDate": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "contentSha256": {
+            "type": "string"
+          },
+          "punch": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CorrectedPunchView"
+              }
+            ]
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/ProposedValues"
+          },
+          "proposedLocal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProposedLocalTime"
+              }
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/CorrectionReasonView"
+          },
+          "proposedBy": {
+            "$ref": "#/components/schemas/CorrectionActorView"
+          },
+          "proposedAt": {
+            "type": "string"
+          },
+          "statusChangedAt": {
+            "type": "string"
+          },
+          "responseDueAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "appliedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdPunchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "parentCorrectionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "isExtemporaneous": {
+            "type": "boolean"
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CorrectionTimelineEntry"
+            }
           }
         }
       },
@@ -16786,6 +17054,24 @@
           }
         }
       },
+      "CorrectionReasonView": {
+        "required": [
+          "code",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CorrectionRejectionRequest": {
         "required": [
           "comment"
@@ -16867,6 +17153,68 @@
           }
         },
         "additionalProperties": false
+      },
+      "CorrectionTimelineEntry": {
+        "required": [
+          "eventId",
+          "eventType",
+          "fromStatus",
+          "status",
+          "actor",
+          "recordedAt",
+          "contentSha256",
+          "reauthenticatedAt",
+          "note",
+          "ledgerSeq"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "fromStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/CorrectionActorView"
+          },
+          "recordedAt": {
+            "type": "string"
+          },
+          "contentSha256": {
+            "type": "string"
+          },
+          "reauthenticatedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ledgerSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "CurrentAddressView": {
         "required": [
@@ -20768,6 +21116,25 @@
           }
         },
         "additionalProperties": false
+      },
+      "PunchValueView": {
+        "required": [
+          "punchType",
+          "occurredAt",
+          "referenceTime"
+        ],
+        "type": "object",
+        "properties": {
+          "punchType": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "referenceTime": {
+            "type": "string"
+          }
+        }
       },
       "RegulatoryParameterDraft": {
         "required": [

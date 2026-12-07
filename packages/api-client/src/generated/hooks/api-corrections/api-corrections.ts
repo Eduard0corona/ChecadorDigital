@@ -6,19 +6,29 @@
  * OpenAPI spec version: 1.0.0
  */
 import {
-  useMutation
+  useMutation,
+  useQuery
 } from '@tanstack/react-query';
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
   QueryClient,
+  QueryFunction,
+  QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
-  UseMutationResult
+  UseMutationResult,
+  UseQueryOptions,
+  UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
   CorrectionAcceptance,
   CorrectionAcceptanceRequest,
   CorrectionAnswer,
+  CorrectionDetail,
   CorrectionProposalRequest,
   CorrectionProposalResult,
   CorrectionRejectionRequest,
@@ -54,6 +64,21 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
   return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
 };
 
+
+const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
+  const result = { queryKey } as T & { queryKey: K };
+  for (const key of Object.keys(query)) {
+    // The explicit queryKey always wins, matching the previous
+    // `{ ...query, queryKey }` spread where it was set last.
+    if (key === 'queryKey') continue;
+    Object.defineProperty(result, key, {
+      enumerable: true,
+      configurable: true,
+      get: () => (query as Record<string, unknown>)[key],
+    });
+  }
+  return result;
+};
 
 export const getCorrectionsCreateUrl = () => {
 
@@ -205,7 +230,120 @@ export const useCorrectionsSimulate = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getCorrectionsSimulateMutationOptions(options), queryClient);
     }
-    export const getCorrectionsAcceptUrl = (correctionId: string,) => {
+    export const getCorrectionsGetUrl = (correctionId: string,) => {
+
+
+
+
+  return `/api/v1/corrections/${correctionId}`
+}
+
+/**
+ * La corrección con lo que el trabajador ve antes de responder (UX-023) y lo que RH sigue en UX-072: el marcaje que corrige, con su valor registrado, que nunca cambia, y su valor vigente, en UTC y en su zona de referencia; los valores propuestos, con la hora propuesta en la zona de la jornada; el motivo del catálogo con su texto (null si la retención ya lo suprimió); quién la propuso, por el nombre que muestra el tenant; el contentSha256 que el trabajador acepta (RN-161); el plazo de respuesta (RN-163) y, si ya se aplicó, cuándo y el marcaje que creó. La línea de tiempo trae cada paso, del más antiguo al más reciente, con su actor, su hora confiable, el hash del contenido que vio, la reautenticación si la política la pidió, el comentario del rechazo y el seq de su entrada en la cadena del trabajador. Sin el dispositivo ni el compromiso de la IP, que quedan en la cadena. La ve quien alcanza al trabajador con Correction.View: el trabajador las suyas, el jefe su equipo, RH, nómina y auditoría su alcance. Fuera de ese alcance, o si no existe, 404.
+ * @summary Detalle de una corrección: registrado contra propuesto, plazo y línea de tiempo
+ */
+export const correctionsGet = async (correctionId: string, options?: Parameters<typeof apiFetch>[1]): Promise<CorrectionDetail> => {
+
+  return apiFetch<CorrectionDetail>(getCorrectionsGetUrl(correctionId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getCorrectionsGetQueryKey = (correctionId: string,) => {
+    return [
+    `/api/v1/corrections/${correctionId}`
+    ] as const;
+    }
+
+
+export const getCorrectionsGetQueryOptions = <TData = Awaited<ReturnType<typeof correctionsGet>>, TError = ErrorType<ProblemDetails>>(correctionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCorrectionsGetQueryKey(correctionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof correctionsGet>>> = ({ signal }) => correctionsGet(correctionId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: correctionId !== null && correctionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof correctionsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type CorrectionsGetQueryResult = NonNullable<Awaited<ReturnType<typeof correctionsGet>>>
+export type CorrectionsGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * La corrección con lo que el trabajador ve antes de responder (UX-023) y lo que RH sigue en UX-072: el marcaje que corrige, con su valor registrado, que nunca cambia, y su valor vigente, en UTC y en su zona de referencia; los valores propuestos, con la hora propuesta en la zona de la jornada; el motivo del catálogo con su texto (null si la retención ya lo suprimió); quién la propuso, por el nombre que muestra el tenant; el contentSha256 que el trabajador acepta (RN-161); el plazo de respuesta (RN-163) y, si ya se aplicó, cuándo y el marcaje que creó. La línea de tiempo trae cada paso, del más antiguo al más reciente, con su actor, su hora confiable, el hash del contenido que vio, la reautenticación si la política la pidió, el comentario del rechazo y el seq de su entrada en la cadena del trabajador. Sin el dispositivo ni el compromiso de la IP, que quedan en la cadena. La ve quien alcanza al trabajador con Correction.View: el trabajador las suyas, el jefe su equipo, RH, nómina y auditoría su alcance. Fuera de ese alcance, o si no existe, 404.
+ * @summary Detalle de una corrección: registrado contra propuesto, plazo y línea de tiempo
+ */
+export function useCorrectionsGet<TData = Awaited<ReturnType<typeof correctionsGet>>, TError = ErrorType<ProblemDetails>>(
+ correctionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof correctionsGet>>,
+          TError,
+          Awaited<ReturnType<typeof correctionsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La corrección con lo que el trabajador ve antes de responder (UX-023) y lo que RH sigue en UX-072: el marcaje que corrige, con su valor registrado, que nunca cambia, y su valor vigente, en UTC y en su zona de referencia; los valores propuestos, con la hora propuesta en la zona de la jornada; el motivo del catálogo con su texto (null si la retención ya lo suprimió); quién la propuso, por el nombre que muestra el tenant; el contentSha256 que el trabajador acepta (RN-161); el plazo de respuesta (RN-163) y, si ya se aplicó, cuándo y el marcaje que creó. La línea de tiempo trae cada paso, del más antiguo al más reciente, con su actor, su hora confiable, el hash del contenido que vio, la reautenticación si la política la pidió, el comentario del rechazo y el seq de su entrada en la cadena del trabajador. Sin el dispositivo ni el compromiso de la IP, que quedan en la cadena. La ve quien alcanza al trabajador con Correction.View: el trabajador las suyas, el jefe su equipo, RH, nómina y auditoría su alcance. Fuera de ese alcance, o si no existe, 404.
+ * @summary Detalle de una corrección: registrado contra propuesto, plazo y línea de tiempo
+ */
+export function useCorrectionsGet<TData = Awaited<ReturnType<typeof correctionsGet>>, TError = ErrorType<ProblemDetails>>(
+ correctionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof correctionsGet>>,
+          TError,
+          Awaited<ReturnType<typeof correctionsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La corrección con lo que el trabajador ve antes de responder (UX-023) y lo que RH sigue en UX-072: el marcaje que corrige, con su valor registrado, que nunca cambia, y su valor vigente, en UTC y en su zona de referencia; los valores propuestos, con la hora propuesta en la zona de la jornada; el motivo del catálogo con su texto (null si la retención ya lo suprimió); quién la propuso, por el nombre que muestra el tenant; el contentSha256 que el trabajador acepta (RN-161); el plazo de respuesta (RN-163) y, si ya se aplicó, cuándo y el marcaje que creó. La línea de tiempo trae cada paso, del más antiguo al más reciente, con su actor, su hora confiable, el hash del contenido que vio, la reautenticación si la política la pidió, el comentario del rechazo y el seq de su entrada en la cadena del trabajador. Sin el dispositivo ni el compromiso de la IP, que quedan en la cadena. La ve quien alcanza al trabajador con Correction.View: el trabajador las suyas, el jefe su equipo, RH, nómina y auditoría su alcance. Fuera de ese alcance, o si no existe, 404.
+ * @summary Detalle de una corrección: registrado contra propuesto, plazo y línea de tiempo
+ */
+export function useCorrectionsGet<TData = Awaited<ReturnType<typeof correctionsGet>>, TError = ErrorType<ProblemDetails>>(
+ correctionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La corrección con lo que el trabajador ve antes de responder (UX-023) y lo que RH sigue en UX-072: el marcaje que corrige, con su valor registrado, que nunca cambia, y su valor vigente, en UTC y en su zona de referencia; los valores propuestos, con la hora propuesta en la zona de la jornada; el motivo del catálogo con su texto (null si la retención ya lo suprimió); quién la propuso, por el nombre que muestra el tenant; el contentSha256 que el trabajador acepta (RN-161); el plazo de respuesta (RN-163) y, si ya se aplicó, cuándo y el marcaje que creó. La línea de tiempo trae cada paso, del más antiguo al más reciente, con su actor, su hora confiable, el hash del contenido que vio, la reautenticación si la política la pidió, el comentario del rechazo y el seq de su entrada en la cadena del trabajador. Sin el dispositivo ni el compromiso de la IP, que quedan en la cadena. La ve quien alcanza al trabajador con Correction.View: el trabajador las suyas, el jefe su equipo, RH, nómina y auditoría su alcance. Fuera de ese alcance, o si no existe, 404.
+ * @summary Detalle de una corrección: registrado contra propuesto, plazo y línea de tiempo
+ */
+export function useCorrectionsGet<TData = Awaited<ReturnType<typeof correctionsGet>>, TError = ErrorType<ProblemDetails>>(
+ correctionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof correctionsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getCorrectionsGetQueryOptions(correctionId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getCorrectionsAcceptUrl = (correctionId: string,) => {
 
 
 
