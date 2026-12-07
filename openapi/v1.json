@@ -608,6 +608,356 @@
         ]
       }
     },
+    "/api/v1/approvals/{stepId}/approve": {
+      "post": {
+        "tags": [
+          "API-Approvals"
+        ],
+        "summary": "Aprobar un paso de la bandeja",
+        "description": "Aprueba un paso pendiente, con un comentario opcional de hasta 1,000 caracteres y, según el tipo, con cambios: para una corrección pedida por el trabajador, changes = {\"proposed\":{…}} es una contrapropuesta que el trabajador acepta o rechaza (RN-187). Decide quien tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del sujeto revisa antes que siga esperando la decisión y que los cambios sean válidos (una contrapropuesta que deja la secuencia inválida da 422 CorrectionInvalidSequence) y aplica la decisión unos segundos después: la respuesta trae el paso decidido, no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.",
+        "operationId": "Approvals_Approve",
+        "parameters": [
+          {
+            "name": "stepId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalDecisionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Approval.Decide",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/approvals/{stepId}/reject": {
+      "post": {
+        "tags": [
+          "API-Approvals"
+        ],
+        "summary": "Rechazar un paso de la bandeja",
+        "description": "Rechaza un paso pendiente con un comentario obligatorio de hasta 1,000 caracteres (RN-182, RN-184). Decide quien tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del sujeto revisa antes que siga esperando la decisión y la aplica unos segundos después: la respuesta trae el paso decidido, no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.",
+        "operationId": "Approvals_Reject",
+        "parameters": [
+          {
+            "name": "stepId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRejectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalDecisionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Approval.Decide",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/audit-entries": {
       "get": {
         "tags": [
@@ -16860,6 +17210,32 @@
           }
         }
       },
+      "ApprovalApproveRequest": {
+        "required": [
+          "comment",
+          "changes"
+        ],
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changes": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "ApprovalContextEntry": {
         "required": [
           "code",
@@ -16877,6 +17253,43 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "ApprovalDecisionView": {
+        "required": [
+          "stepId",
+          "subjectType",
+          "subjectId",
+          "status",
+          "decidedAt",
+          "withChanges",
+          "etag"
+        ],
+        "type": "object",
+        "properties": {
+          "stepId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subjectType": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string"
+          },
+          "withChanges": {
+            "type": "boolean"
+          },
+          "etag": {
+            "type": "string"
           }
         }
       },
@@ -17002,6 +17415,21 @@
             ]
           }
         }
+      },
+      "ApprovalRejectRequest": {
+        "required": [
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "AssignmentChangeDraft": {
         "required": [

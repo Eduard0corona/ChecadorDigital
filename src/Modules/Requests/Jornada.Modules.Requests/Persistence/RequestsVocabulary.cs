@@ -43,4 +43,13 @@ internal static class RequestsVocabulary
 
     /// <summary><c>Status</c> vc(16): also <c>Skipped</c> and <c>Superseded</c> (BLK-F2-004).</summary>
     public static IReadOnlyList<string> StepStatuses { get; } = [Pending, Approved, Rejected, "Skipped", Cancelled, "Superseded"];
+
+    /// <summary>The comment of a decision about a step (07 API-Approvals: <c>comment</c> of <c>approve</c>, mandatory in <c>reject</c>), through <c>ApprovalStep.NoteId</c>.</summary>
+    public const string DecisionComment = "DecisionComment";
+
+    /// <summary>The kinds of <c>req.RequestNote</c> (06 ENT-RequestNote, "como <c>time.PunchNote</c>"): today the comment of a decision (BLK-F1-019 part 19h-3).</summary>
+    public static IReadOnlyList<string> NoteKinds { get; } = [DecisionComment];
+
+    /// <summary>The longest text a note keeps (06: nvc(1000), as <c>time.PunchNote</c>).</summary>
+    public const int NoteMaxLength = 1000;
 }

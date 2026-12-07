@@ -240,7 +240,7 @@ internal sealed class ApprovalInboxHandler(
     }
 
     // HR of the scope is the scope without the team and without the own records: the units (O), or the whole tenant (A).
-    private static EmployeeScope HrScope(EmployeeScope scope) =>
+    internal static EmployeeScope HrScope(EmployeeScope scope) =>
         scope.IsWholeTenant ? EmployeeScope.WholeTenant : scope.Units.Aggregate(EmployeeScope.Nothing, static (union, unit) => union.Union(EmployeeScope.Within(unit)));
 
     private static string Mark(DateTime dueAtUtc) => dueAtUtc.Ticks.ToString(CultureInfo.InvariantCulture);

@@ -97,6 +97,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("att.MissingPunch", TableClass.Projection),
         new TableRule("rep.DailyEmployeeFact", TableClass.Projection),
         new TableRule("req.ApprovalStep", TableClass.Mutable),
+        new TableRule("req.RequestNote", TableClass.Suppressible),
         new TableRule(
             "time.EmployeePunchState",
             TableClass.Suppressible,
@@ -503,6 +504,35 @@ public sealed class TestDatabase : IAsyncDisposable
         command.Parameters.AddWithValue("@hash", hash);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         return correction;
+    }
+
+    /// <summary>
+    /// Writes a pending step of approval of the first level in <c>req.ApprovalStep</c> (06 ENT-ApprovalStep) with plain SQL, as the owner of the database
+    /// through row-level security, as <c>OpenApprovalConsumer</c> opens one for a correction of TimeTracking (BLK-F1-019 part 19h-1): HR of the scope when
+    /// <paramref name="manager"/> is null, the direct manager otherwise.
+    /// </summary>
+    public static async Task<Guid> AddApprovalStepAsync(string connectionString, TenantId tenant, Guid employee, Guid subject, Guid? manager = null)
+    {
+        var step = Guid.CreateVersion7();
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            INSERT INTO req.ApprovalStep (Id, TenantId, SubjectModule, SubjectType, SubjectId, SubjectEmployeeId, RequesterUserId, Level, AssigneeKind,
+                AssigneeEmployeeId, Status, DueAtUtc, EscalationLevel, SummaryJson)
+            VALUES (@step, @tenant, 'TimeTracking', 'PunchCorrection', @subject, @employee, @requester, 1, @kind, @manager, 'Pending',
+                DATEADD(HOUR, 48, SYSUTCDATETIME()), 0, N'{}');
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@step", step);
+        command.Parameters.AddWithValue("@subject", subject);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@requester", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@kind", manager is null ? "HrOfScope" : "DirectManager");
+        command.Parameters.AddWithValue("@manager", manager is { } id ? id : DBNull.Value);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return step;
     }
 
     /// <summary>

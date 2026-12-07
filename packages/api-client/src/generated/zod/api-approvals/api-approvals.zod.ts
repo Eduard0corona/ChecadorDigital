@@ -57,3 +57,60 @@ export const ApprovalsInboxResponse = zod.object({
   "nextCursor": zod.string().nullable()
 })
 
+/**
+ * Aprueba un paso pendiente, con un comentario opcional de hasta 1,000 caracteres y, según el tipo, con cambios: para una corrección pedida por el trabajador, changes = {"proposed":{…}} es una contrapropuesta que el trabajador acepta o rechaza (RN-187). Decide quien tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del sujeto revisa antes que siga esperando la decisión y que los cambios sean válidos (una contrapropuesta que deja la secuencia inválida da 422 CorrectionInvalidSequence) y aplica la decisión unos segundos después: la respuesta trae el paso decidido, no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.
+ * @summary Aprobar un paso de la bandeja
+ */
+export const ApprovalsApproveParams = zod.object({
+  "stepId": zod.uuid()
+})
+
+export const ApprovalsApproveHeader = zod.object({
+  "If-Match": zod.string().optional(),
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ApprovalsApproveBody = zod.object({
+  "comment": zod.string().nullable(),
+  "changes": zod.union([zod.null(),zod.unknown()])
+})
+
+export const ApprovalsApproveResponse = zod.object({
+  "stepId": zod.uuid(),
+  "subjectType": zod.string(),
+  "subjectId": zod.uuid(),
+  "status": zod.string(),
+  "decidedAt": zod.string(),
+  "withChanges": zod.boolean(),
+  "etag": zod.string()
+})
+
+/**
+ * Rechaza un paso pendiente con un comentario obligatorio de hasta 1,000 caracteres (RN-182, RN-184). Decide quien tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del sujeto revisa antes que siga esperando la decisión y la aplica unos segundos después: la respuesta trae el paso decidido, no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.
+ * @summary Rechazar un paso de la bandeja
+ */
+export const ApprovalsRejectParams = zod.object({
+  "stepId": zod.uuid()
+})
+
+export const ApprovalsRejectHeader = zod.object({
+  "If-Match": zod.string().optional(),
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ApprovalsRejectBody = zod.object({
+  "comment": zod.string().nullable()
+})
+
+export const ApprovalsRejectResponse = zod.object({
+  "stepId": zod.uuid(),
+  "subjectType": zod.string(),
+  "subjectId": zod.uuid(),
+  "status": zod.string(),
+  "decidedAt": zod.string(),
+  "withChanges": zod.boolean(),
+  "etag": zod.string()
+})
+

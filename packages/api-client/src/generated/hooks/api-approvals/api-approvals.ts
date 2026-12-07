@@ -6,32 +6,59 @@
  * OpenAPI spec version: 1.0.0
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
+  ApprovalApproveRequest,
+  ApprovalDecisionView,
   ApprovalInboxPage,
+  ApprovalRejectRequest,
   ApprovalsInboxParams,
   ProblemDetails
 } from '../../model';
 
 import { apiFetch } from '../../../mutator/fetch';
-import type { ErrorType } from '../../../mutator/fetch';
+import type { ErrorType , BodyType } from '../../../mutator/fetch';
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -169,3 +196,155 @@ export function useApprovalsInbox<TData = Awaited<ReturnType<typeof approvalsInb
 
 
 
+export const getApprovalsApproveUrl = (stepId: string,) => {
+
+
+
+
+  return `/api/v1/approvals/${stepId}/approve`
+}
+
+/**
+ * Aprueba un paso pendiente, con un comentario opcional de hasta 1,000 caracteres y, según el tipo, con cambios: para una corrección pedida por el trabajador, changes = {"proposed":{…}} es una contrapropuesta que el trabajador acepta o rechaza (RN-187). Decide quien tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del sujeto revisa antes que siga esperando la decisión y que los cambios sean válidos (una contrapropuesta que deja la secuencia inválida da 422 CorrectionInvalidSequence) y aplica la decisión unos segundos después: la respuesta trae el paso decidido, no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.
+ * @summary Aprobar un paso de la bandeja
+ */
+export const approvalsApprove = async (stepId: string,
+    approvalApproveRequest: ApprovalApproveRequest, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalDecisionView> => {
+
+  return apiFetch<ApprovalDecisionView>(getApprovalsApproveUrl(stepId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(approvalApproveRequest)
+  }
+);}
+
+
+
+
+
+export const getApprovalsApproveMutationKey = () => ['approvalsApprove'] as const;
+
+export const getApprovalsApproveMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalsApprove>>, TError,ApprovalsApproveMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approvalsApprove>>, TError,ApprovalsApproveMutationVariables, TContext> => {
+
+const mutationKey = getApprovalsApproveMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvalsApprove>>, ApprovalsApproveMutationVariables> = (props) => {
+          const {stepId,data} = props ?? {};
+
+          return  approvalsApprove(stepId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApprovalsApproveMutationResult = NonNullable<Awaited<ReturnType<typeof approvalsApprove>>>
+    export type ApprovalsApproveMutationBody = BodyType<ApprovalApproveRequest>
+    export type ApprovalsApproveMutationError = ErrorType<ProblemDetails>
+    export type ApprovalsApproveMutationVariables = {stepId: string;data: BodyType<ApprovalApproveRequest>}
+
+    /**
+ * Aprueba un paso pendiente, con un comentario opcional de hasta 1,000 caracteres y, según el tipo, con cambios: para una corrección pedida por el trabajador, changes = {"proposed":{…}} es una contrapropuesta que el trabajador acepta o rechaza (RN-187). Decide quien tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del sujeto revisa antes que siga esperando la decisión y que los cambios sean válidos (una contrapropuesta que deja la secuencia inválida da 422 CorrectionInvalidSequence) y aplica la decisión unos segundos después: la respuesta trae el paso decidido, no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.
+ * @summary Aprobar un paso de la bandeja
+ */
+export const useApprovalsApprove = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalsApprove>>, TError,ApprovalsApproveMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof approvalsApprove>>,
+        TError,
+        ApprovalsApproveMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApprovalsApproveMutationOptions(options), queryClient);
+    }
+    export const getApprovalsRejectUrl = (stepId: string,) => {
+
+
+
+
+  return `/api/v1/approvals/${stepId}/reject`
+}
+
+/**
+ * Rechaza un paso pendiente con un comentario obligatorio de hasta 1,000 caracteres (RN-182, RN-184). Decide quien tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del sujeto revisa antes que siga esperando la decisión y la aplica unos segundos después: la respuesta trae el paso decidido, no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.
+ * @summary Rechazar un paso de la bandeja
+ */
+export const approvalsReject = async (stepId: string,
+    approvalRejectRequest: ApprovalRejectRequest, options?: Parameters<typeof apiFetch>[1]): Promise<ApprovalDecisionView> => {
+
+  return apiFetch<ApprovalDecisionView>(getApprovalsRejectUrl(stepId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(approvalRejectRequest)
+  }
+);}
+
+
+
+
+
+export const getApprovalsRejectMutationKey = () => ['approvalsReject'] as const;
+
+export const getApprovalsRejectMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalsReject>>, TError,ApprovalsRejectMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approvalsReject>>, TError,ApprovalsRejectMutationVariables, TContext> => {
+
+const mutationKey = getApprovalsRejectMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvalsReject>>, ApprovalsRejectMutationVariables> = (props) => {
+          const {stepId,data} = props ?? {};
+
+          return  approvalsReject(stepId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApprovalsRejectMutationResult = NonNullable<Awaited<ReturnType<typeof approvalsReject>>>
+    export type ApprovalsRejectMutationBody = BodyType<ApprovalRejectRequest>
+    export type ApprovalsRejectMutationError = ErrorType<ProblemDetails>
+    export type ApprovalsRejectMutationVariables = {stepId: string;data: BodyType<ApprovalRejectRequest>}
+
+    /**
+ * Rechaza un paso pendiente con un comentario obligatorio de hasta 1,000 caracteres (RN-182, RN-184). Decide quien tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del sujeto revisa antes que siga esperando la decisión y la aplica unos segundos después: la respuesta trae el paso decidido, no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.
+ * @summary Rechazar un paso de la bandeja
+ */
+export const useApprovalsReject = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvalsReject>>, TError,ApprovalsRejectMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof approvalsReject>>,
+        TError,
+        ApprovalsRejectMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApprovalsRejectMutationOptions(options), queryClient);
+    }

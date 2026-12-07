@@ -122,6 +122,9 @@
     "req.ApprovalStep": {
       "class": "Mutable"
     },
+    "req.RequestNote": {
+      "class": "Suppressible"
+    },
     "sched.HolidayCalendar": {
       "class": "Mutable"
     },

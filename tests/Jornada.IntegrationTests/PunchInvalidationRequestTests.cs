@@ -147,6 +147,51 @@ public sealed class PunchInvalidationRequestTests(SqlServerFixture sql)
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchCorrection WHERE TargetPunchId = @id;", punch)).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task RN_170_the_invalidation_corrects_the_local_workday_of_the_punch_or_the_one_an_accepted_correction_gave_it()
+    {
+        // 19:00 in Mexico City is 01:00 UTC of the next day: the workday is the local date, never the one of UTC.
+        var evening = Instant.FromUtc(2027, 1, 16, 1, 0);
+        var clock = new FieldEncryptionTests.MutableClock(evening);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, evening);
+        using var admin = await DayContextTests.AdminAsync(identity, api);
+        clock.Now = evening + Duration.FromMinutes(30);
+        (await ReviewPunchTests.ReviewAsync(admin, punch, "reopen-review", new JsonObject { ["reason"] = Reason }, Guid.NewGuid())).Status
+            .ShouldBe(HttpStatusCode.OK);
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
+        clock.Now = evening + Duration.FromHours(1);
+        var (status, answer, _) = await RequestAsync(hr, punch, Body("Other", Reason), Guid.NewGuid());
+        status.ShouldBe(HttpStatusCode.Created, answer.ToJsonString());
+        var first = Guid.Parse((string)answer["correctionId"]!);
+        (await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", first))["WorkdayDate"].ShouldBe(new DateTime(2027, 1, 15));
+
+        // HR gives the punch the workday before instead (RN-004), which replaces the invalidation, and the worker accepts it: the punch stays under review.
+        var reassign = new JsonObject
+        {
+            ["employeeId"] = employee.ToString(),
+            ["workdayDate"] = "2027-01-15",
+            ["kind"] = "ReassignWorkdayDate",
+            ["targetPunchId"] = punch.ToString(),
+            ["proposed"] = new JsonObject { ["workdayDate"] = "2027-01-14" },
+            ["reasonCode"] = "Other",
+            ["reasonText"] = "La entrada pertenece al turno del día anterior.",
+        };
+        var (reassigned, content) = await CorrectionAcceptanceTests.ProposedAsync(hr, reassign);
+        clock.Now = evening + Duration.FromHours(2);
+        (await CorrectionAcceptanceTests.AcceptAsync(client, reassigned, content, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch), "CurrentStatus", "WorkdayDate", "OpenCorrectionId")
+            .ShouldBe(["UnderReview", new DateTime(2027, 1, 14), null]);
+
+        // The invalidation now corrects the workday the punch belongs to (PunchView.WorkdayDate), not the date of its time.
+        var (again, latest, _) = await RequestAsync(hr, punch, Body("Other", Reason), Guid.NewGuid());
+        again.ShouldBe(HttpStatusCode.Created, latest.ToJsonString());
+        (await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", Guid.Parse((string)latest["correctionId"]!)))["WorkdayDate"]
+            .ShouldBe(new DateTime(2027, 1, 14));
+    }
+
     private static JsonObject Body(string reasonCode, string reasonText) => new() { ["reasonCode"] = reasonCode, ["reasonText"] = reasonText };
 
     private static async Task<(HttpStatusCode Status, JsonObject Body, string? Location)> RequestAsync(HttpClient client, Guid punch, JsonObject body, Guid? key)

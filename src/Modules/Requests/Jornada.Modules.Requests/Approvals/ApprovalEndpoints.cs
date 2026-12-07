@@ -2,10 +2,12 @@ using System.Buffers.Text;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Identity;
+using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -16,7 +18,7 @@ using Microsoft.AspNetCore.Routing;
 namespace Jornada.Modules.Requests.Approvals;
 
 /// <summary>
-/// API-Approvals (07; BLK-F1-019 part 19h-1): the unified inbox of the pending steps the person decides. The decisions arrive with part 19h-3.
+/// API-Approvals (07; BLK-F1-019 parts 19h-1 and 19h-3): the unified inbox of the pending steps the person decides, and the decision of one step.
 /// </summary>
 internal static class ApprovalEndpoints
 {
@@ -25,6 +27,9 @@ internal static class ApprovalEndpoints
 
     // RF-INC-012 and UX-051 without x-rf until their tests (TST-026, TST-027) cover the decision of part 19h-3.
     private static readonly ContractExtensions InboxContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // RF-INC-012 without x-rf until the decision of the other types of subject (BLK-F1-020); RN-200..204 are covered by ApprovalDecisionTests.
+    private static readonly ContractExtensions DecisionContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     public static IEndpointRouteBuilder MapApprovalEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -42,7 +47,86 @@ internal static class ApprovalEndpoints
             .Produces<ApprovalInboxPage>()
             .Produces(StatusCodes.Status304NotModified)
             .ProducesProblem(StatusCodes.Status400BadRequest);
+        api.MapPost("/approvals/{stepId:guid}/approve", ApproveAsync).WithName("Approvals_Approve")
+            .WithSummary("Aprobar un paso de la bandeja")
+            .WithDescription(
+                "Aprueba un paso pendiente, con un comentario opcional de hasta 1,000 caracteres y, según el tipo, con cambios: para una corrección " +
+                "pedida por el trabajador, changes = {\"proposed\":{…}} es una contrapropuesta que el trabajador acepta o rechaza (RN-187). Decide quien " +
+                "tiene asignado el paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). " +
+                "El módulo del sujeto revisa antes que siga esperando la decisión y que los cambios sean válidos (una contrapropuesta que deja la " +
+                "secuencia inválida da 422 CorrectionInvalidSequence) y aplica la decisión unos segundos después: la respuesta trae el paso decidido, " +
+                "no el estado nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; " +
+                "uno ya decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si " +
+                "el paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.ApprovalDecide), DecisionContract)
+            .RequireIdempotencyKey()
+            .Produces<ApprovalDecisionView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        api.MapPost("/approvals/{stepId:guid}/reject", RejectAsync).WithName("Approvals_Reject")
+            .WithSummary("Rechazar un paso de la bandeja")
+            .WithDescription(
+                "Rechaza un paso pendiente con un comentario obligatorio de hasta 1,000 caracteres (RN-182, RN-184). Decide quien tiene asignado el " +
+                "paso (el jefe directo) o RH de su alcance (A-4); nunca el trabajador del que trata: 403 ConflictOfInterest (RN-201). El módulo del " +
+                "sujeto revisa antes que siga esperando la decisión y la aplica unos segundos después: la respuesta trae el paso decidido, no el estado " +
+                "nuevo del sujeto. El comentario queda aparte, nunca en la bitácora. Un paso que no existe o fuera de tu alcance da 404; uno ya " +
+                "decidido o cancelado, 409 RequestAlreadyResolved (la primera decisión gana, RN-203). Con If-Match y el etag de la bandeja, 412 si el " +
+                "paso cambió. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.ApprovalDecide), DecisionContract)
+            .RequireIdempotencyKey()
+            .Produces<ApprovalDecisionView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
         return endpoints;
+    }
+
+    private static Task<IResult> ApproveAsync(
+        Guid stepId,
+        ApprovalApproveRequest request,
+        HttpContext http,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        [FromHeader(Name = EntityTags.IfMatchHeader)] string? ifMatch,
+        CancellationToken cancellationToken) =>
+        DecideAsync(http, scopes, dispatcher, stepId, ApprovalDecision.Approved, request.Comment, request.Changes, ifMatch, cancellationToken);
+
+    private static Task<IResult> RejectAsync(
+        Guid stepId,
+        ApprovalRejectRequest request,
+        HttpContext http,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        [FromHeader(Name = EntityTags.IfMatchHeader)] string? ifMatch,
+        CancellationToken cancellationToken) =>
+        DecideAsync(http, scopes, dispatcher, stepId, ApprovalDecision.Rejected, request.Comment, changes: null, ifMatch, cancellationToken);
+
+    private static async Task<IResult> DecideAsync(
+        HttpContext http,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        Guid stepId,
+        ApprovalDecision decision,
+        string? comment,
+        JsonElement? changes,
+        string? ifMatch,
+        CancellationToken cancellationToken)
+    {
+        var user = http.User;
+        var scope = await scopes.ResolveAsync(user, Permissions.ApprovalDecide, cancellationToken).ConfigureAwait(false);
+        var command = new DecideApprovalCommand(Person(user), scope, stepId, decision, comment, changes, ifMatch);
+        var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult(view =>
+        {
+            http.Response.Headers.ETag = view.ETag;
+            return TypedResults.Ok(view);
+        });
     }
 
     private static async Task<IResult> InboxAsync(
