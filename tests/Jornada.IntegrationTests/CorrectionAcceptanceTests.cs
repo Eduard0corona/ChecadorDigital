@@ -335,22 +335,63 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
             created, EmployeeId.From(employee), PunchTypeCode.ClockOut, Instant.FromDateTimeUtc(exit), PunchStatusCode.Valid, PunchChannelCode.Correction, Offline: false));
         Read<WorkdayInputsChangedV1>(published[2]).ShouldBe(
             new WorkdayInputsChangedV1(EmployeeId.From(employee), new LocalDate(2027, 1, 14), new LocalDate(2027, 1, 16), WorkdayInputsChange.CorrectionApplied));
+    }
 
-        // A reassignment of the workday is still not accepted (part 19e-3): it keeps waiting.
-        var (reassigned, reassignedContent) = await ProposedAsync(hr, new JsonObject
-        {
-            ["employeeId"] = employee.ToString(),
-            ["workdayDate"] = Workday,
-            ["kind"] = "ReassignWorkdayDate",
-            ["targetPunchId"] = punch.ToString(),
-            ["proposed"] = new JsonObject { ["workdayDate"] = "2027-01-14" },
-            ["reasonCode"] = "Other",
-            ["reasonText"] = "La entrada pertenece al turno del día anterior.",
-        });
-        var (early, problemOfEarly) = await AcceptAsync(client, reassigned, reassignedContent, Guid.NewGuid());
-        early.ShouldBe(HttpStatusCode.Conflict, problemOfEarly.ToJsonString());
-        ((string?)problemOfEarly["code"]).ShouldBe("CorrectionKindNotYetApplicable");
-        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", reassigned), "Status", "AppliedAtUtc").ShouldBe(["PendingEmployee", null]);
+    [Fact]
+    public async Task RN_160_an_accepted_reassignment_gives_the_punch_its_workday_without_moving_it_in_time_and_both_workdays_are_recalculated()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
+        clock.Now = Evening;
+        var (correction, content) = await ProposedAsync(hr, Reassign(employee, punch, "2027-01-14"));
+        var original = PunchAnnotationTests.Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", punch));
+        var view = PunchAnnotationTests.Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch));
+        var events = (await EventsAsync(identity.Database)).Count;
+
+        // RN-187: accepted and applied (part 19e-3), without a punch of its own.
+        clock.Now = Evening + Duration.FromMinutes(5);
+        var (status, answer) = await AcceptAsync(client, correction, content, Guid.NewGuid());
+        status.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
+        Pick(answer, "status", "appliedAt", "createdPunchId").ShouldBe(["Accepted", "2027-01-16T02:05:00.000Z", null]);
+        var recordedAt = (Evening + Duration.FromMinutes(5)).ToDateTimeUtc();
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction), "Status", "AppliedAtUtc", "ProposedWorkdayDate", "CreatedPunchId")
+            .ShouldBe(["Accepted", recordedAt, new DateTime(2027, 1, 14), null]);
+
+        // RN-004: the punch is the one recorded (P-1) and its value in force keeps its time and type; only its workday changes, to the date accepted, which
+        // the calculation follows (ITimeTrackingQueries.GetPunchesInForceAsync).
+        PunchAnnotationTests.Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", punch)).ShouldBe(original);
+        var after = PunchAnnotationTests.Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch));
+        view["WorkdayDate"] = new DateTime(2027, 1, 14);
+        view["IsCorrected"] = true;
+        view["OpenCorrectionId"] = null;
+        after.Where(static column => column.Key is not ("UpdatedAtUtc" or "RowVersion")).ShouldBe(view.Where(static column => column.Key is not ("UpdatedAtUtc" or "RowVersion")));
+
+        // The chain: the punch, the proposal and the acceptance; jornada-verify passes.
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        chain.Columns.Select(static column => column.Type).ShouldBe(["PunchRecorded", "CorrectionProposed", "CorrectionResponded"]);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+
+        // The events: the answer, and the days from the one before the workday it gets (14 January) to the one after the workday it leaves (15 January),
+        // so both workdays are recalculated (RN-004).
+        var published = (await EventsAsync(identity.Database)).Skip(events).ToList();
+        published.Select(static message => message.Type).ShouldBe([nameof(CorrectionRespondedV1), nameof(WorkdayInputsChangedV1)]);
+        Read<WorkdayInputsChangedV1>(published[1]).ShouldBe(
+            new WorkdayInputsChangedV1(EmployeeId.From(employee), new LocalDate(2027, 1, 13), new LocalDate(2027, 1, 16), WorkdayInputsChange.CorrectionApplied));
+
+        // A second reassignment, back to the 15th, replaces it (RN-162: in the order they were applied); its days cover the date it had and the one it gets.
+        clock.Now = Evening + Duration.FromMinutes(10);
+        var (back, backContent) = await ProposedAsync(hr, Reassign(employee, punch, "2027-01-15", workday: "2027-01-14"));
+        var before = (await EventsAsync(identity.Database)).Count;
+        clock.Now = Evening + Duration.FromMinutes(11);
+        (await AcceptAsync(client, back, backContent, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.OK);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch), "WorkdayDate", "EffectiveOccurredAtUtc", "IsCorrected")
+            .ShouldBe([new DateTime(2027, 1, 15), Nine.ToDateTimeUtc(), true]);
+        Read<WorkdayInputsChangedV1>((await EventsAsync(identity.Database)).Skip(before).Single(static message => message.Type == nameof(WorkdayInputsChangedV1))).ShouldBe(
+            new WorkdayInputsChangedV1(EmployeeId.From(employee), new LocalDate(2027, 1, 13), new LocalDate(2027, 1, 16), WorkdayInputsChange.CorrectionApplied));
     }
 
     [Fact]
@@ -482,6 +523,17 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
         ["proposed"] = new JsonObject { ["punchType"] = "ClockOut", ["occurredAt"] = at },
         ["reasonCode"] = "ForgotToPunch",
         ["reasonText"] = "El trabajador avisó que salió a las 18:00.",
+    };
+
+    private static JsonObject Reassign(Guid employee, Guid punch, string to, string workday = Workday) => new()
+    {
+        ["employeeId"] = employee.ToString(),
+        ["workdayDate"] = workday,
+        ["kind"] = "ReassignWorkdayDate",
+        ["targetPunchId"] = punch.ToString(),
+        ["proposed"] = new JsonObject { ["workdayDate"] = to },
+        ["reasonCode"] = "Other",
+        ["reasonText"] = "La entrada pertenece al turno del día anterior.",
     };
 
     private static JsonObject Invalidate(Guid employee, Guid punch) => new()
