@@ -9,13 +9,13 @@ namespace Jornada.Modules.TimeTracking.Punches;
 
 /// <summary>
 /// Takes the command <c>AddRiskSignalV1</c> of another module (07 §5.2, 05 §7.1 step 9, ADR-020; BLK-F1-018 part 18b) and adds the signal with
-/// <see cref="AddRiskSignalCommand"/>, whose effect commits with the delivery. Attendance is the only sender (07: <c>PunchDuringAbsence</c>), so the
-/// detector of the entry is <see cref="SignalDetector.Attendance"/>.
+/// <see cref="AddRiskSignalCommand"/>, whose effect commits with the delivery. Attendance is the only sender (07: <c>PunchDuringAbsence</c>; and
+/// <c>OutOfSequence</c> from the recalculation, part 18e), so the detector of the entry is <see cref="SignalDetector.Attendance"/>.
 /// </summary>
 /// <remarks>
 /// A command that could never be kept is logged and dropped instead of retried forever (<see cref="IIntegrationEventConsumer{TEvent}"/>: the consumer checks
-/// first whatever would make its command refuse): a signal or a severity outside the catalogue, one that 06 §3.6.1 does not give to a detector after the
-/// punch, or a punch that is not canonical in the tenant of the message. The logs carry only the reason, never the punch or the worker. A busy worker
+/// first whatever would make its command refuse): a signal or a severity outside the catalogue, one that Attendance may not add
+/// (<see cref="SignalEscalation.AcceptsFromAttendance"/>), or a punch that is not canonical in the tenant of the message. The logs carry only the reason, never the punch or the worker. A busy worker
 /// (<see cref="RecordPunchHandler.PunchBusy"/>) fails the delivery, which is retried.
 /// </remarks>
 internal sealed partial class AddRiskSignalConsumer(TimeTrackingDbContext context, IDispatcher dispatcher, ILogger<AddRiskSignalConsumer> logger)
@@ -32,7 +32,7 @@ internal sealed partial class AddRiskSignalConsumer(TimeTrackingDbContext contex
         }
 
         var signal = new RiskSignal(code, severity);
-        if (!SignalEscalation.Accepts(signal))
+        if (!SignalEscalation.AcceptsFromAttendance(signal))
         {
             LogDropped(logger, DropReason.NotOfADetectorAfterThePunch);
             return;

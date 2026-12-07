@@ -1,6 +1,6 @@
 # BLK-F1-018 — Señales de riesgo y bandeja de revisión de marcajes (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) fusionada ([#247](https://github.com/Eduard0corona/ChecadorDigital/pull/247)); parte 18c-2 (bandeja, §4) fusionada ([#248](https://github.com/Eduard0corona/ChecadorDigital/pull/248)); parte 18c-3 (validación masiva, §5) fusionada ([#249](https://github.com/Eduard0corona/ChecadorDigital/pull/249)); parte 18d (viaje imposible, §6) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) fusionada ([#247](https://github.com/Eduard0corona/ChecadorDigital/pull/247)); parte 18c-2 (bandeja, §4) fusionada ([#248](https://github.com/Eduard0corona/ChecadorDigital/pull/248)); parte 18c-3 (validación masiva, §5) fusionada ([#249](https://github.com/Eduard0corona/ChecadorDigital/pull/249)); parte 18d (viaje imposible, §6) fusionada ([#250](https://github.com/Eduard0corona/ChecadorDigital/pull/250)); parte 18e (fuera de secuencia desde Attendance, §7) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (7-dic-2026, "Avanzar 18a–18e"):** el bloque empieza sin BLK-F1-013 (sincronización offline), que sigue saltado con BLK-F1-011 a BLK-F1-015, igual que los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026). Las partes que no dependen del canal móvil se construyen ahora, cada una con sus `SUPUESTO:` visibles en su PR; lo que necesita el dispositivo o el *watchdog* de evidencia espera a sus bloques.
 >
@@ -13,7 +13,7 @@
 >    - **18c-2:** `GET /punch-reviews` con sus filtros (§4).
 >    - **18c-3:** `POST /punch-reviews/validate-batch` (RN-206).
 > 4. **18d — `ImpossibleTravel`** (RN-147, RF-VER-012 CA2, la parte de viaje imposible de TST-065; §6): consumidor de `PunchRecordedV1` que compara la ubicación con las de los marcajes anterior y siguiente del trabajador contra `impossible_travel_kmh` y agrega la señal con 18b.
-> 5. **18e — `OutOfSequence` desde Attendance** (RN-022, D18; la antigua parte 17e de BLK-F1-017): el recálculo de la jornada envía `AddRiskSignalV1` por el marcaje que el motor reporta fuera de secuencia, y 18b lo pasa a "en revisión". Es la parte de Attendance de TST-031 (b).
+> 5. **18e — `OutOfSequence` desde Attendance** (RN-022, D18; la antigua parte 17e de BLK-F1-017; §7): el recálculo de la jornada envía `AddRiskSignalV1` por el marcaje que el motor reporta fuera de secuencia, y 18b lo pasa a "en revisión". Es la parte de Attendance de TST-031 (b).
 > 6. **18f — cierre:** la parte de jornada de TST-066 y la revisión de la trazabilidad del bloque.
 >
 > Fuera de esta entrega: **`SharedDevice`** (necesita el `DeviceId` del marcaje, que llega con BLK-F1-011 a BLK-F1-013, y una ventana sin política en 03 §12.3) y **`EvidenceWatchdogJob` / `EvidenceNotReceived`** con la parte de TST-082 del *watchdog* (BLK-F1-023, que a su vez espera la evidencia de BLK-F1-013 y BLK-F1-014). También quedan fuera la severidad y los pesos por tenant (03 §12.3 no tiene llave ni tabla) y el recordatorio del SLA de revisión (sin job ni evento en 07; las notificaciones son de BLK-F1-021).
@@ -318,3 +318,53 @@ Revertir el PR. No hay migración. Las validaciones hechas en lote mientras tant
 ### Rollback
 
 Revertir el PR. No hay migración. Las señales `ImpossibleTravel` agregadas mientras tanto son filas `Async` con su entrada en la cadena (append-only) y se quedan; los marcajes que mandaron a revisión se resuelven en la bandeja.
+
+## 7. Fuera de secuencia desde Attendance (parte 18e)
+
+El camino del marcaje decide la secuencia con los marcajes que ya tiene, en el orden en que llegan (RF-MAR-004). El recálculo de la jornada vuelve a emparejar los marcajes vigentes en el orden de su hora (RN-022, RN-024), así que puede encontrar fuera de secuencia un marcaje que entró en secuencia: la salida tardía de RN-005 (después de `ClockIn + open_workday_max_hours`, cuando el camino del marcaje ya había cerrado la jornada y la tomó como una salida sin entrada), o un marcaje que queda detrás de otro que llegó después (CP-31 b, cuando exista el canal offline). RN-022 dice que ese marcaje pasa a "en revisión" (D18); esta parte lo hace.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Envío | `Attendance/Workdays/OutOfSequenceSignals.cs`, `RecalculateWorkday.cs` | Cada recálculo de la fecha, cambien o no sus filas, arma con `ToSend` un `AddRiskSignalV1` (`OutOfSequence`, `Medium`) por cada marcaje fuera de secuencia de las jornadas calculadas, una vez cada uno y en el orden de las jornadas. Los comandos van al outbox en la transacción del recálculo, junto con las filas y `WorkdayRecalculatedV1` cuando algo cambió. Attendance no infiere de `SegmentsJson` qué ya envió. |
+| Aceptación | `TimeTracking/Domain/SignalEscalation.cs` (`AcceptsFromAttendance`), `AddRiskSignal.cs` (validador), `AddRiskSignalConsumer.cs` | Attendance puede agregar lo que acepta `Accepts` y además `OutOfSequence` con la severidad de su catálogo (`Medium`). Ningún otro detector puede agregarlo. El comando de 18b agrega la señal `Async` con su entrada `PunchSignalAdded` (detector `Attendance`) y, como RN-022 siempre manda a revisión, el cambio `AsyncSignalEscalation` con su entrada `PunchStatusChanged`, la categoría `OutOfSequence` en la vista y los eventos de 18b. El marcaje nunca se toca. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Attendance también agrega `OutOfSequence` después del marcaje**, aunque 06 §3.6.1 lo da al camino del marcaje (la pregunta que dejó abierta 18b, §2). Solo Attendance, y solo con `Medium`.
+- **Cada recálculo envía el marcaje otra vez, y TimeTracking lo agrega una vez.** El comando es idempotente: un marcaje guarda una señal de cada código (la llave única de 18a), y el segundo comando no escribe nada, ni señal, ni entrada en la cadena, ni cambio de estado. Por eso un marcaje que quien revisa validó sigue válido (RN-180: solo una señal nueva lo regresa a revisión), y el recálculo no entra en un ciclo: el comando que no cambia nada no publica `PunchStatusChangedV1`, que es lo que vuelve a encolar la fecha. Antes, la parte infería de `SegmentsJson` qué marcajes ya había enviado; la revisión de [#251](https://github.com/Eduard0corona/ChecadorDigital/pull/251) mostró que las filas que escribió BLK-F1-017 ya traen la anomalía sin haber enviado el comando, así que esos marcajes nunca habrían llegado a revisión.
+- `SUPUESTO:` **una fila escrita antes de 18e envía su marcaje con el siguiente recálculo de su fecha**, cambie o no. Una fecha que no se vuelva a recalcular no lo envía: no hay datos de producción anteriores a 18e (dev y staging no tienen datos reales, §1), así que no se hace un reenvío único de las fechas existentes (`PREGUNTA ABIERTA`: si se quiere uno para staging, o como paso del despliegue).
+- `SUPUESTO:` **también se envían los marcajes que el camino del marcaje ya marcó fuera de secuencia al registrarse.** Attendance no lee las señales de un marcaje, y el comando no agrega nada a un marcaje que ya tiene la señal.
+- `SUPUESTO:` **la señal no se retira cuando el marcaje vuelve a quedar en secuencia** (RN-022, borde: una corrección invalida el primero de dos `ClockIn` y el recálculo usa el segundo). La señal es append-only y el marcaje sigue "en revisión" hasta que alguien lo valida. Las correcciones llegan con BLK-F1-019.
+- `SUPUESTO:` **un marcaje que sale de la secuencia, vuelve a ella y sale otra vez no vuelve a escalar**, porque ya tiene la señal (la llave única de 18a). Solo puede pasar con correcciones.
+- **Sin evento nuevo:** el comando `AddRiskSignalV1` ya estaba en 07 §5.2. Lo nuevo es que Attendance lo envía con un código más.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-022 ("otro caso → `OutOfSequence(p)`; p → `UnderReview`"), RN-005 (salida tardía), D18, la parte de Attendance de TST-031 (b): una salida 17 h después de la entrada se registra válida; el recálculo la reporta y envía `AddRiskSignalV1`; TimeTracking la manda a revisión con `AsyncSignalEscalation` y la categoría `OutOfSequence`; el marcaje no se toca; la cadena verifica; cada recálculo siguiente la envía otra vez y TimeTracking no agrega nada (una señal, las mismas entradas); ya validada, sigue válida | `WorkdayEndToEndTests.RN_022_an_exit_17_h_after_its_entry_is_valid_when_recorded_and_the_recalculation_sends_it_to_review_with_OutOfSequence_and_a_validation_stays` (integración, en CI) |
+| RN-022, D18: una fila escrita antes de 18e (la anomalía guardada sin su comando) envía el marcaje con el siguiente recálculo de su fecha, aunque la fila no cambie, y el marcaje pasa a revisión | `WorkdayEndToEndTests.RN_022_a_row_written_before_part_18e_sends_its_punch_out_of_sequence_with_the_next_recalculation_of_its_date_though_nothing_changes` (integración, en CI) |
+| RN-022: cada marcaje fuera de secuencia se envía una vez por recálculo, aunque dos jornadas de la fecha lo reporten; un faltante no se envía; en el orden de la jornada | `OutOfSequenceSignalsTests` (3 casos) |
+| La aceptación de `OutOfSequence` solo desde Attendance y solo con `Medium` | `SignalEscalationTests.RN_022_Attendance_also_adds_OutOfSequence_with_its_severity_and_nothing_else_of_the_punch_path`, `SignalEscalationTests.The_command_refuses_a_signal_of_the_punch_path_or_a_severity_outside_its_catalogue`, `RiskSignalAdditionTests.SEC_002_a_command_that_could_never_be_kept_is_dropped_and_a_tenant_never_reaches_the_punch_of_another` |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: `OutOfSequenceSignalsTests` (3 nuevas).
+- `Jornada.Modules.TimeTracking.Tests`: un caso nuevo en `SignalEscalationTests` y tres casos más en la prueba del validador.
+- `Jornada.IntegrationTests`: las dos nuevas de `WorkdayEndToEndTests`, cuyo worker ahora también registra `AddTimeTrackingWorker`. `RiskSignalAdditionTests` descarta `NearDuplicate` y `OutOfSequence` con `High` en vez de `OutOfSequence` con `Medium`. Corren en CI.
+- Lo que lleva de los MINOR de 18d ([#250](https://github.com/Eduard0corona/ChecadorDigital/pull/250)), en `StructureEndpointsTests.ImpossibleTravel.cs`: `RN_147_the_limit_is_the_policy_of_the_worker_at_the_time_of_the_second_punch_of_each_pair` guarda `Verification.impossible_travel_kmh = 20` desde el 16-oct; el par del 15-oct a 40 km/h no da señal (250 a esa hora) y el primer marcaje del 16-oct, a unos 51 km/h, sí, aunque los tres se entreguen el 16-oct. `RN_147_a_punch_without_a_reading_does_not_break_the_comparison_and_a_suppressed_reading_or_an_invalidated_punch_is_never_compared` cubre los filtros de `Comparable()`: un marcaje intermedio sin lectura no corta la comparación, y un vecino con la lectura suprimida o `Invalidated` nunca se compara. Quitar cualquiera de los dos filtros, o resolver la política con la hora del primer marcaje, hace fallar una de ellas.
+
+### No cubre
+
+- CP-31 (b) completo: el `ClockIn` offline de las 08:55 que llega a las 12:00 necesita el canal offline (BLK-F1-013), y el retardo recalculado llega con BLK-F2-005. La salida tardía ejercita la misma rama: un marcaje en secuencia al registrarse que el recálculo deja fuera de ella.
+- Las correcciones que sacan o regresan un marcaje de la secuencia (BLK-F1-019).
+
+### Cambios a docs propuestos
+
+- **06 §3.6.1:** decir que `OutOfSequence` también lo agrega Attendance después del marcaje, con `AddRiskSignalV1`.
+- **07 §5.2 (`AddRiskSignalV1`):** listar `OutOfSequence` junto a `PunchDuringAbsence` entre las señales que envía Attendance.
+- **05 §7.1 paso 9:** agregar que el recálculo de Attendance envía `OutOfSequence` para el marcaje que RN-022 deja fuera de secuencia.
+
+### Rollback
+
+Revertir el PR. No hay migración. Las señales `OutOfSequence` agregadas mientras tanto son filas `Async` con su entrada en la cadena (append-only) y se quedan; los marcajes que mandaron a revisión se resuelven en la bandeja. Los comandos que queden en el outbox al revertir se descartan con el log 1801 (`NotOfADetectorAfterThePunch`), sin reintentarse.

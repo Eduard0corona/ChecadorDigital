@@ -16,7 +16,10 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// </summary>
 internal enum SignalDetector
 {
-    /// <summary>Attendance, through the command <c>AddRiskSignalV1</c> (05 §7.1 step 9, ADR-020).</summary>
+    /// <summary>
+    /// Attendance, through the command <c>AddRiskSignalV1</c> (05 §7.1 step 9, ADR-020): <c>PunchDuringAbsence</c>, and <c>OutOfSequence</c> from the
+    /// recalculation of the workday (RN-022; part 18e).
+    /// </summary>
     Attendance,
 
     /// <summary>The detector of impossible travel of the worker, after <c>PunchRecordedV1</c> (05 §7.1 step 9, RN-147; part 18d).</summary>
@@ -38,13 +41,19 @@ internal sealed record AddRiskSignalCommand(Guid PunchId, RiskSignal Signal, Sig
 /// <param name="RiskScore">Its score (RN-143).</param>
 internal sealed record RiskSignalAdded(bool Added, PunchStatus Status, int RiskScore);
 
-/// <summary>Only a signal that 06 §3.6.1 gives to a detector after the punch, with a severity of its catalogue (<see cref="SignalEscalation.Accepts"/>).</summary>
+/// <summary>
+/// Only a signal that 06 §3.6.1 gives to a detector after the punch, with a severity of its catalogue (<see cref="SignalEscalation.Accepts"/>); from
+/// Attendance, also <c>OutOfSequence</c> (<see cref="SignalEscalation.AcceptsFromAttendance"/>).
+/// </summary>
 internal sealed class AddRiskSignalValidator : IValidator<AddRiskSignalCommand>
 {
     public IReadOnlyList<Error> Validate(AddRiskSignalCommand instance)
     {
         ArgumentNullException.ThrowIfNull(instance);
-        return instance.Signal is not null && SignalEscalation.Accepts(instance.Signal)
+        var accepted = instance.Signal is not null && (instance.Detector == SignalDetector.Attendance
+            ? SignalEscalation.AcceptsFromAttendance(instance.Signal)
+            : SignalEscalation.Accepts(instance.Signal));
+        return accepted
             ? []
             : [Error.InvalidField("signalCode", ErrorCodes.ValidationFailed, "La señal no es de un detector posterior al marcaje o su severidad no es la de su catálogo.")];
     }

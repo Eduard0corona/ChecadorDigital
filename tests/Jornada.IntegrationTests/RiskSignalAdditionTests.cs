@@ -180,16 +180,18 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
         var punch = await PunchAsync(client, Nine);
         await using var worker = Worker(identity.Database, clock);
 
-        // A signal of a newer sender, one of the punch path, a severity outside its catalogue, a punch that does not exist, and the punch of A sent in B.
+        // A signal of a newer sender, one of the punch path, OutOfSequence and PunchDuringAbsence with a severity outside their catalogue, a punch that
+        // does not exist, and the punch of A sent in B.
         await SendAsync(worker, TestDatabase.TenantA, new AddRiskSignalV1(punch, (SignalCode)99, SignalSeverityCode.High));
-        await SendAsync(worker, TestDatabase.TenantA, new AddRiskSignalV1(punch, SignalCode.OutOfSequence, SignalSeverityCode.Medium));
+        await SendAsync(worker, TestDatabase.TenantA, new AddRiskSignalV1(punch, SignalCode.NearDuplicate, SignalSeverityCode.Info));
+        await SendAsync(worker, TestDatabase.TenantA, new AddRiskSignalV1(punch, SignalCode.OutOfSequence, SignalSeverityCode.High));
         await SendAsync(worker, TestDatabase.TenantA, new AddRiskSignalV1(punch, SignalCode.PunchDuringAbsence, SignalSeverityCode.Medium));
         await SendAsync(worker, TestDatabase.TenantA, new AddRiskSignalV1(Guid.CreateVersion7(), SignalCode.PunchDuringAbsence, SignalSeverityCode.High));
         await SendAsync(worker, TestDatabase.TenantB, new AddRiskSignalV1(punch, SignalCode.PunchDuringAbsence, SignalSeverityCode.High));
         await DeliverAsync(worker, identity.Database);
 
         (await EventsAsync(identity.Database)).Where(static message => message.Type == nameof(AddRiskSignalV1))
-            .Select(static message => (message.ProcessedAtUtc is not null, message.LastError)).ShouldBe(Enumerable.Repeat((true, (string?)null), 5), "each one delivered and dropped");
+            .Select(static message => (message.ProcessedAtUtc is not null, message.LastError)).ShouldBe(Enumerable.Repeat((true, (string?)null), 6), "each one delivered and dropped");
         (await SignalRowsAsync(identity.Database, punch)).ShouldBeEmpty();
         (await LedgerTests.ReadChainAsync(identity.Database, employee)).Columns.Count.ShouldBe(1, "only the punch");
         var view = await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch);

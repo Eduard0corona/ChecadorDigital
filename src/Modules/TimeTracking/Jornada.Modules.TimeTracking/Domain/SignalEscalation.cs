@@ -30,6 +30,19 @@ internal static class SignalEscalation
         return definition.Detection == SignalDetection.Async && (signal.Severity == definition.Default || signal.Severity == definition.Otherwise);
     }
 
+    /// <summary>
+    /// Whether Attendance may add <paramref name="signal"/> (05 §7.1 step 9, ADR-020): one that <see cref="Accepts"/> takes, or <c>OutOfSequence</c> with
+    /// the severity of its catalogue (BLK-F1-018 part 18e). The recalculation pairs the punches in force again in the order of their time, not of their
+    /// arrival (RN-022, RN-024), so a punch that was in sequence when it was recorded can be out of it once the workday is calculated: the late exit of
+    /// RN-005, or a punch before it that arrived later.
+    /// </summary>
+    /// <remarks><c>SUPUESTO:</c> 06 §3.6.1 gives <c>OutOfSequence</c> to the punch path; Attendance, and only Attendance, also adds it after the punch.</remarks>
+    public static bool AcceptsFromAttendance(RiskSignal signal)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+        return Accepts(signal) || (signal.Code == RiskSignalCode.OutOfSequence && signal.Severity == RiskSignals.Definition(signal.Code).Default);
+    }
+
     /// <summary>What <paramref name="added"/> leaves on a punch with <paramref name="status"/>, <paramref name="riskScore"/> and <paramref name="maxSeverity"/>.</summary>
     /// <param name="status">The status in force of the punch.</param>
     /// <param name="riskScore">Its score before the signal (06 ENT-PunchView <c>RiskScore</c>).</param>

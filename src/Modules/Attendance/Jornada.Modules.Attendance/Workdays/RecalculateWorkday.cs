@@ -38,9 +38,10 @@ internal sealed class RecalculateWorkdayValidator : IValidator<RecalculateWorkda
 /// <summary>
 /// Keeps the workdays the engine calculates for the date, row by row of <c>Ordinal</c>: a row whose values did not change is not written, a new one is
 /// added and one the date no longer has is deleted. When something changed, every row of the date takes the next revision, the reason and the instant,
-/// and <see cref="WorkdayRecalculatedV1"/> goes out with the commit (the outbox); when nothing changed, nothing is written or published (RN-223:
+/// and <see cref="WorkdayRecalculatedV1"/> goes out with the commit (the outbox); when nothing changed, no row is written and the event does not go out (RN-223:
 /// idempotent). A date whose worker is not placed on it is left without workdays. Then it brings <c>att.MissingPunch</c> of the date in line with the
-/// anomalies of those workdays (<see cref="MissingPunches"/>, BLK-F1-017 part 17d-1).
+/// anomalies of those workdays (<see cref="MissingPunches"/>, BLK-F1-017 part 17d-1), and sends to review each punch out of sequence of those workdays,
+/// whether the rows changed or not (<see cref="OutOfSequenceSignals"/>, BLK-F1-018 part 18e: TimeTracking adds the signal once).
 /// </summary>
 /// <remarks>
 /// <c>SUPUESTO:</c> the revision is one for the whole date (06 keeps it on each row): it grows with each change while the date has workdays, and starts
@@ -63,6 +64,7 @@ internal sealed class RecalculateWorkdayHandler(AttendanceDbContext context, Wor
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var previous = stored.Count == 0 ? 0 : stored.Max(static row => row.Revision);
+
         var gone = stored.ToDictionary(static row => row.Ordinal);
         var kept = new List<WorkdayRecord>();
         var calculated = new List<WorkdayResult>();
@@ -99,6 +101,14 @@ internal sealed class RecalculateWorkdayHandler(AttendanceDbContext context, Wor
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var missingChanged = MissingPunches.Reconcile(context, outbox, new MissingPunchesOfDate(tenant, employee, command.Date, calculated), missing, now);
+
+        // RN-022: a punch out of sequence goes "en revisión" (D18). Sent with every recalculation, changed or not, so a row written before part 18e
+        // sends it too; TimeTracking adds the signal once and then the command changes nothing (a validated punch stays validated, RN-180).
+        foreach (var signal in OutOfSequenceSignals.ToSend(calculated))
+        {
+            outbox.Add(signal);
+        }
+
         if (!changed)
         {
             // The workdays are the same, but their missing punches were not in line (rows written before part 17d-1, or deleted by hand): only those.

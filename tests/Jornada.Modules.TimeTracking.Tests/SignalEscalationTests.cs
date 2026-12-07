@@ -37,6 +37,25 @@ public sealed class SignalEscalationTests
         SignalEscalation.Accepts(RiskSignals.Of(RiskSignalCode.MockLocationDetected)).ShouldBeFalse();
     }
 
+    [Fact]
+    public void RN_022_Attendance_also_adds_OutOfSequence_with_its_severity_and_nothing_else_of_the_punch_path()
+    {
+        foreach (var definition in RiskSignals.Catalogue)
+        {
+            foreach (var severity in Enum.GetValues<Severity>())
+            {
+                var signal = new RiskSignal(definition.Code, severity);
+                var expected = SignalEscalation.Accepts(signal) || (definition.Code == RiskSignalCode.OutOfSequence && severity == Severity.Medium);
+                SignalEscalation.AcceptsFromAttendance(signal).ShouldBe(expected, $"{definition.Code} {severity}");
+            }
+        }
+
+        SignalEscalation.AcceptsFromAttendance(RiskSignals.Of(RiskSignalCode.OutOfSequence)).ShouldBeTrue("the recalculation pairs the punches again (part 18e)");
+        SignalEscalation.AcceptsFromAttendance(new RiskSignal(RiskSignalCode.OutOfSequence, Severity.High)).ShouldBeFalse();
+        SignalEscalation.AcceptsFromAttendance(RiskSignals.Of(RiskSignalCode.NearDuplicate)).ShouldBeFalse("only OutOfSequence of the punch path");
+        SignalEscalation.AcceptsFromAttendance(RiskSignals.PunchDuringAbsence(sickLeave: true)).ShouldBeTrue();
+    }
+
     // The internal types of the module cannot be parameters of a public test, so each row names them.
     public static TheoryData<string, int, string?, string, string, int, string, string?> Additions() => new()
     {
@@ -142,7 +161,14 @@ public sealed class SignalEscalationTests
     {
         var validator = new AddRiskSignalValidator();
         validator.Validate(new AddRiskSignalCommand(Guid.CreateVersion7(), RiskSignals.PunchDuringAbsence(sickLeave: true), SignalDetector.Attendance)).ShouldBeEmpty();
-        validator.Validate(new AddRiskSignalCommand(Guid.CreateVersion7(), RiskSignals.Of(RiskSignalCode.OutOfSequence), SignalDetector.Attendance))
+        validator.Validate(new AddRiskSignalCommand(Guid.CreateVersion7(), RiskSignals.Of(RiskSignalCode.NearDuplicate), SignalDetector.Attendance))
+            .ShouldHaveSingleItem().FieldErrors!.Keys.ShouldBe(["signalCode"]);
+
+        // OutOfSequence comes only from Attendance, with its severity (part 18e).
+        validator.Validate(new AddRiskSignalCommand(Guid.CreateVersion7(), RiskSignals.Of(RiskSignalCode.OutOfSequence), SignalDetector.Attendance)).ShouldBeEmpty();
+        validator.Validate(new AddRiskSignalCommand(Guid.CreateVersion7(), RiskSignals.Of(RiskSignalCode.OutOfSequence), SignalDetector.ImpossibleTravel))
+            .ShouldHaveSingleItem().FieldErrors!.Keys.ShouldBe(["signalCode"]);
+        validator.Validate(new AddRiskSignalCommand(Guid.CreateVersion7(), new RiskSignal(RiskSignalCode.OutOfSequence, Severity.High), SignalDetector.Attendance))
             .ShouldHaveSingleItem().FieldErrors!.Keys.ShouldBe(["signalCode"]);
         validator.Validate(new AddRiskSignalCommand(Guid.CreateVersion7(), new RiskSignal(RiskSignalCode.ImpossibleTravel, Severity.High), SignalDetector.Attendance))
             .ShouldHaveSingleItem().FieldErrors!.Keys.ShouldBe(["signalCode"]);
