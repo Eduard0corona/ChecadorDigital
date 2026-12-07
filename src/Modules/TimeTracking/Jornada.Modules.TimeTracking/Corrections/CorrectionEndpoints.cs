@@ -12,8 +12,8 @@ namespace Jornada.Modules.TimeTracking.Corrections;
 
 /// <summary>
 /// The endpoints of API-Corrections (07; BLK-F1-019), under the group of the host that enforces the declared permissions: simulate a correction of the
-/// employer without saving it (<c>POST /api/v1/corrections/simulate</c>, <c>Correction.Propose</c>; part 19c-1) and propose it to the worker
-/// (<c>POST /api/v1/corrections</c>, <c>Correction.Propose</c>; part 19c-2); the worker rejects a proposal
+/// employer or of the worker without saving it (<c>POST /api/v1/corrections/simulate</c>, <c>Correction.Create</c>; parts 19c-1 and 19h-2) and propose it
+/// to the worker or request it to its approver (<c>POST /api/v1/corrections</c>, <c>Correction.Create</c>; parts 19c-2 and 19h-2); the worker rejects a proposal
 /// (<c>POST /api/v1/corrections/{correctionId}/reject</c>, <c>Correction.RespondOwn</c>; part 19d) and its proposer or HR withdraws a correction
 /// (<c>POST /api/v1/corrections/{correctionId}/withdraw</c>, <c>Correction.Propose</c>; part 19d); the worker accepts a proposal
 /// (<c>POST /api/v1/corrections/{correctionId}/accept</c>, <c>Correction.RespondOwn</c>; part 19e); HR resolves one the worker rejected or did not answer

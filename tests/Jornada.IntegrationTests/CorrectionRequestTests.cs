@@ -46,7 +46,7 @@ public sealed class CorrectionRequestTests(SqlServerFixture sql)
         clock.Now = Evening;
 
         // The worker simulates it first (07: EMP may simulate), then asks for it: the entry was at 08:45, not at 09:00.
-        var (simulated, simulation) = await PostAsync(client, $"{Corrections}/simulate", ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var (simulated, simulation) = await PostAsync(client, $"{Corrections}/simulate", Simulation(ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z")));
         simulated.ShouldBe(HttpStatusCode.OK, simulation.ToJsonString());
         ((bool)simulation["valid"]!).ShouldBeTrue();
         var key = Guid.NewGuid();
@@ -108,7 +108,7 @@ public sealed class CorrectionRequestTests(SqlServerFixture sql)
         (await ApprovalInboxTests.ItemsAsync(hr)).ShouldBe([correction]);
 
         // The worker reaches only their own record: another one does not exist for them, to simulate nor to request.
-        (await PostAsync(client, $"{Corrections}/simulate", ChangeTime(other, otherPunch, "2027-01-15T14:45:00.000Z"))).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await PostAsync(client, $"{Corrections}/simulate", Simulation(ChangeTime(other, otherPunch, "2027-01-15T14:45:00.000Z")))).Status.ShouldBe(HttpStatusCode.NotFound);
         (await RequestAsync(client, ChangeTime(other, otherPunch, "2027-01-15T14:45:00.000Z"), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.NotFound);
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchCorrection WHERE EmployeeId = @id;", other)).ShouldBe(0);
     }
@@ -244,6 +244,14 @@ public sealed class CorrectionRequestTests(SqlServerFixture sql)
         ["reasonCode"] = "AppFailure",
         ["reasonText"] = Reason,
     };
+
+    // The body of the simulation is the change alone: it has no reason, and a field it does not know is refused (07 CorrectionSimulationRequest).
+    private static JsonObject Simulation(JsonObject request)
+    {
+        request.Remove("reasonCode");
+        request.Remove("reasonText");
+        return request;
+    }
 
     private static async Task<Guid> CreatedAsync(HttpClient client, JsonObject body)
     {
