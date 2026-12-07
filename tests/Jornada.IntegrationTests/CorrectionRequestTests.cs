@@ -252,8 +252,10 @@ public sealed class CorrectionRequestTests(SqlServerFixture sql)
     [Fact]
     public async Task RN_160_a_cancellation_delivered_while_the_opening_of_its_step_has_not_committed_waits_for_it_and_cancels_the_step()
     {
+        // With read committed snapshot, as Azure SQL runs (05 §11.3, ADR-019): without the lock of the subject the cancellation would read no step,
+        // finish at once and leave it pending; with locking reads it would wait for the row instead, and the test would pass without the lock.
         var clock = new FieldEncryptionTests.MutableClock(Nine);
-        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var identity = await IdentityServer.StartAsync(sql, readCommittedSnapshot: true);
         await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
         var (employee, client) = await WorkerAsync(identity, api);
         var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
@@ -287,7 +289,7 @@ public sealed class CorrectionRequestTests(SqlServerFixture sql)
         await written.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
 
         // Meanwhile the worker asks again: the first request is withdrawn and its cancellation committed. Another worker delivers it: it waits for the
-        // opening instead of finding no step (with read committed snapshot it would not see the step that has not committed) and leaving it pending.
+        // lock the opening holds instead of finding no step (the snapshot does not show the step that has not committed) and leaving it pending.
         clock.Now = Evening + Duration.FromMinutes(5);
         var second = await CreatedAsync(client, ChangeTime(employee, punch, "2027-01-15T14:40:00.000Z"));
         Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", first), "Status").ShouldBe(["Withdrawn"]);

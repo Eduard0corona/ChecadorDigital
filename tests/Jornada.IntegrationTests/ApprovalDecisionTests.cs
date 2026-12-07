@@ -203,6 +203,11 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
         await RefusedAsync(manager, stepId, Proposed(new JsonObject { ["occurredAt"] = "2027-01-15T15:00:00.000Z" }), "changes.proposed.occurredAt");
         await RefusedAsync(manager, stepId, Proposed(new JsonObject { ["occurredAt"] = "2027-01-17T15:00:00.000Z" }), "changes.proposed.occurredAt");
 
+        // One meaning only: a name twice (the defaults of the web would let the last one win over free text) or with another spelling is refused.
+        await RefusedAsync(manager, stepId, """{"changes":{"proposed":{"occurredAt":"Texto libre","occurredAt":"2027-01-15T14:50:00.000Z"}}}""", "changes");
+        await RefusedAsync(manager, stepId, """{"changes":{"proposed":{"OccurredAt":"2027-01-15T14:50:00.000Z"}}}""", "changes");
+        await RefusedAsync(manager, stepId, """{"changes":{"Proposed":{"occurredAt":"2027-01-15T14:50:00.000Z"}}}""", "changes");
+
         // The worker replaces the request before the decision: its step waits until CancelApprovalV1 arrives, and TimeTracking finds it resolved.
         var (second, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:40:00.000Z"));
         var counter = Proposed(new JsonObject { ["occurredAt"] = "2027-01-15T14:50:00.000Z" });
@@ -212,18 +217,23 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
         late.ShouldBe(HttpStatusCode.Conflict, problem.ToJsonString());
         ((string?)problem["code"]).ShouldBe("RequestAlreadyResolved");
 
-        // RN-187: the step of the new request, approved with a counterproposal, keeps it for TimeTracking; without a comment there is no note.
+        // RN-187: the step of the new request, approved with a counterproposal, keeps it for TimeTracking; without a comment there is no note. The step and
+        // the event keep the counterproposal as it was validated, written again in its canonical form, never the text as it was sent (an escaped letter,
+        // a null value its kind does not change, spaces).
         var (next, _) = await OpenedAsync(identity.Database, clock, second);
         var (status, view, _) = await DecideAsync(
-            manager, next, "approve", new JsonObject { ["comment"] = null, ["changes"] = counter.DeepClone() }, Guid.NewGuid(), ifMatch: null);
+            manager,
+            next,
+            "approve",
+            """{ "comment": null, "changes": { "proposed": { "punchType": null, "occurredAt": "2027-01-15T14:50:00.000\u005A" } } }""",
+            Guid.NewGuid(),
+            ifMatch: null);
         status.ShouldBe(HttpStatusCode.OK, view.ToJsonString());
         ((string?)view["status"], (bool?)view["withChanges"]).ShouldBe(("Approved", (bool?)true));
         var row = await ApprovalInboxTests.StepAsync(identity.Database, second);
-        Pick(row, "Status", "NoteId").ShouldBe(["Approved", null]);
-        JsonNode.DeepEquals(JsonNode.Parse((string)row["DecisionPayloadJson"]!), counter).ShouldBeTrue((string)row["DecisionPayloadJson"]!);
+        Pick(row, "Status", "NoteId", "DecisionPayloadJson").ShouldBe(["Approved", null, counter.ToJsonString()]);
         var decided = Read<ApprovalDecidedV1>((await EventsAsync(identity.Database)).Single(static message => message.Type == nameof(ApprovalDecidedV1)));
-        (decided.StepId, decided.SubjectId, decided.Decision).ShouldBe((next, second, ApprovalDecision.Approved));
-        JsonNode.DeepEquals(JsonNode.Parse(decided.DecisionPayloadJson!), counter).ShouldBeTrue(decided.DecisionPayloadJson);
+        (decided.StepId, decided.SubjectId, decided.Decision, decided.DecisionPayloadJson).ShouldBe((next, second, ApprovalDecision.Approved, counter.ToJsonString()));
     }
 
     internal static string EntityTag(byte[] version) =>
@@ -260,19 +270,27 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
 
     private static JsonObject Proposed(JsonObject values) => new() { ["proposed"] = values };
 
-    private static async Task RefusedAsync(HttpClient client, Guid step, JsonNode changes, string field)
+    private static Task RefusedAsync(HttpClient client, Guid step, JsonNode changes, string field) =>
+        RefusedAsync(client, step, new JsonObject { ["changes"] = changes }.ToJsonString(), field);
+
+    private static async Task RefusedAsync(HttpClient client, Guid step, string body, string field)
     {
-        var (status, problem, _) = await DecideAsync(client, step, "approve", new JsonObject { ["changes"] = changes }, Guid.NewGuid(), ifMatch: null);
+        var (status, problem, _) = await DecideAsync(client, step, "approve", body, Guid.NewGuid(), ifMatch: null);
         status.ShouldBe(HttpStatusCode.BadRequest, problem.ToJsonString());
         problem["errors"]!.AsObject().ContainsKey(field).ShouldBeTrue(problem.ToJsonString());
     }
 
+    private static Task<(HttpStatusCode Status, JsonObject Body, string? ETag)> DecideAsync(
+        HttpClient client, Guid step, string action, JsonObject body, Guid? key, string? ifMatch) =>
+        DecideAsync(client, step, action, body.ToJsonString(), key, ifMatch);
+
+    // The body as text, so a test can send what a JsonObject cannot hold (a name twice, an escaped letter).
     private static async Task<(HttpStatusCode Status, JsonObject Body, string? ETag)> DecideAsync(
-        HttpClient client, Guid step, string action, JsonObject body, Guid? key, string? ifMatch)
+        HttpClient client, Guid step, string action, string body, Guid? key, string? ifMatch)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"/api/v1/approvals/{step}/{action}", UriKind.Relative))
         {
-            Content = JsonContent.Create(body),
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
         };
         if (key is { } idempotency)
         {

@@ -1,14 +1,17 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.TimeTracking.Domain.Corrections;
 using Jornada.Modules.TimeTracking.Persistence;
+using Jornada.Modules.TimeTracking.Punches;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
+using NodaTime.Text;
 
 namespace Jornada.Modules.TimeTracking.Corrections;
 
@@ -26,6 +29,11 @@ internal sealed record CorrectionCounterProposal(ProposedValues? Proposed);
 /// <para>
 /// A correction that no longer waits (replaced by a new request or a proposal of HR before its <c>CancelApprovalV1</c> closed the step) is 409
 /// <see cref="RequestAlreadyResolved"/>, as a step already decided. Nothing is saved: the decision applies when <c>ApprovalDecidedV1</c> arrives.
+/// </para>
+/// <para>
+/// The <c>changes</c> are read strictly (each name with its exact spelling, none twice, none unknown), so the body has only one meaning, and an admitted
+/// counterproposal goes back to Requests written again from the values validated (<see cref="Canonical"/>): the step and the event keep those, never the
+/// text as it was sent (ADR-020, 05 §3.4 rule 7).
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> a counterproposal keeps the kind, the punch and the workday of the request and changes only its proposed values; one equal to the
@@ -48,9 +56,12 @@ internal sealed class CorrectionApprovalValidator(
     // Requests checked that the person reaches the worker: the window is read as HR would read it, without a condition.
     private static readonly ProposerScope Approver = new(EmployeeScope.WholeTenant, EmployeeScope.Nothing);
 
+    // One spelling of each name and no name twice: with the defaults of the web a second "occurredAt", or an "OccurredAt", would win over the first.
+    private static readonly JsonSerializerOptions Strict = new(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = false, AllowDuplicateProperties = false };
+
     public ApprovalSubjectType SubjectType => ApprovalSubjectType.PunchCorrection;
 
-    public async ValueTask<Error?> ValidateAsync(ApprovalSubjectDecision decision, CancellationToken cancellationToken)
+    public async ValueTask<ApprovalSubjectVerdict> ValidateAsync(ApprovalSubjectDecision decision, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(decision);
         var correction = await context.PunchCorrections.AsNoTracking()
@@ -58,23 +69,25 @@ internal sealed class CorrectionApprovalValidator(
             .ConfigureAwait(false);
         if (correction is null || correction.Status != nameof(CorrectionStatus.PendingApproval))
         {
-            return Error.Conflict(RequestAlreadyResolved, "La corrección ya no espera una decisión: se resolvió o el trabajador la reemplazó.");
+            return ApprovalSubjectVerdict.Refused(
+                Error.Conflict(RequestAlreadyResolved, "La corrección ya no espera una decisión: se resolvió o el trabajador la reemplazó."));
         }
 
         if (decision.Changes is not { } changes)
         {
-            return null;
+            return ApprovalSubjectVerdict.Admitted;
         }
 
         if (decision.Decision != ApprovalDecision.Approved || Read(changes) is not { } proposed)
         {
-            return Error.InvalidField(
-                ChangesField, ErrorCodes.ValidationFailed, "Los cambios de una corrección son {\"proposed\":{…}}: el tipo, la hora o la jornada que contrapropones.");
+            return ApprovalSubjectVerdict.Refused(Error.InvalidField(
+                ChangesField, ErrorCodes.ValidationFailed, "Los cambios de una corrección son {\"proposed\":{…}}: el tipo, la hora o la jornada que contrapropones."));
         }
 
         if (correction.Kind == nameof(CorrectionKind.InvalidatePunch))
         {
-            return Error.InvalidField(ProposedField, ErrorCodes.ValidationFailed, "Una invalidación no lleva valores: apruébala sin cambios o recházala.");
+            return ApprovalSubjectVerdict.Refused(
+                Error.InvalidField(ProposedField, ErrorCodes.ValidationFailed, "Una invalidación no lleva valores: apruébala sin cambios o recházala."));
         }
 
         var now = clock.GetCurrentInstant();
@@ -87,33 +100,61 @@ internal sealed class CorrectionApprovalValidator(
         var (target, errors) = CorrectionProposals.Read(request, now);
         if (target is null)
         {
-            return Relabel(errors);
+            return ApprovalSubjectVerdict.Refused(Relabel(errors));
         }
 
         if (SameAsRequested(target.Change, correction))
         {
-            return Error.InvalidField(ProposedField, ErrorCodes.ValidationFailed, "La contrapropuesta es igual a lo que se solicitó: apruébala sin cambios.");
+            return ApprovalSubjectVerdict.Refused(
+                Error.InvalidField(ProposedField, ErrorCodes.ValidationFailed, "La contrapropuesta es igual a lo que se solicitó: apruébala sin cambios."));
         }
 
         var read = await CorrectionWindow.ReadAsync(context, organization, scopeFilter, Approver, target, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
         {
-            return read.Error!.Type == ErrorType.Validation ? Relabel([read.Error]) : read.Error;
+            return ApprovalSubjectVerdict.Refused(read.Error!.Type == ErrorType.Validation ? Relabel([read.Error]) : read.Error);
         }
 
         var window = read.Value;
         return CorrectionSequence.Simulate(window.InForce, target.Change, now, window.OpenWorkdayMax).IsValid
-            ? null
-            : Error.BusinessRule(
+            ? ApprovalSubjectVerdict.AdmittedWith(Canonical(target.Change))
+            : ApprovalSubjectVerdict.Refused(Error.BusinessRule(
                 ProposeCorrectionHandler.CorrectionInvalidSequence,
-                "La contrapropuesta deja fuera de secuencia un marcaje de la jornada (RN-022). Simúlala para ver cuál.");
+                "La contrapropuesta deja fuera de secuencia un marcaje de la jornada (RN-022). Simúlala para ver cuál."));
+    }
+
+    /// <summary>
+    /// The canonical <c>changes</c> of an admitted counterproposal: <c>{"proposed":{…}}</c> with only the values its kind changes, by their names of 07
+    /// (<see cref="ProposedValues"/> in camelCase), the type by its name, the time as a 07 <c>Instant</c> with milliseconds and the workday as
+    /// <c>aaaa-mm-dd</c>. It is written from the values validated, so the step and <c>ApprovalDecidedV1</c> say exactly what was checked.
+    /// </summary>
+    internal static string Canonical(ProposedChange change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        var proposed = new JsonObject();
+        if (change.Type is { } type)
+        {
+            proposed[JsonNamingPolicy.CamelCase.ConvertName(nameof(ProposedValues.PunchType))] = type.ToString();
+        }
+
+        if (change.OccurredAt is { } occurredAt)
+        {
+            proposed[JsonNamingPolicy.CamelCase.ConvertName(nameof(ProposedValues.OccurredAt))] = PunchViews.InstantText.Format(occurredAt);
+        }
+
+        if (change.ProposedWorkdayDate is { } workday)
+        {
+            proposed[JsonNamingPolicy.CamelCase.ConvertName(nameof(ProposedValues.WorkdayDate))] = LocalDatePattern.Iso.Format(workday);
+        }
+
+        return new JsonObject { [JsonNamingPolicy.CamelCase.ConvertName(nameof(CorrectionCounterProposal.Proposed))] = proposed }.ToJsonString();
     }
 
     private static ProposedValues? Read(JsonElement changes)
     {
         try
         {
-            return changes.Deserialize<CorrectionCounterProposal>(JsonSerializerOptions.Web)?.Proposed;
+            return changes.Deserialize<CorrectionCounterProposal>(Strict)?.Proposed;
         }
         catch (JsonException)
         {

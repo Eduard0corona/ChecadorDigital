@@ -176,10 +176,16 @@ internal sealed class DecideApprovalHandler(
         var validator = validators.SingleOrDefault(candidate => candidate.SubjectType == type)
             ?? throw new InvalidOperationException($"No module validates the decisions about subjects of type {type}.");
         var changes = command.Changes is { ValueKind: JsonValueKind.Object } given ? given : (JsonElement?)null;
-        var refusal = await validator.ValidateAsync(new ApprovalSubjectDecision(step.SubjectId, command.Decision, changes), cancellationToken).ConfigureAwait(false);
-        if (refusal is not null)
+        var verdict = await validator.ValidateAsync(new ApprovalSubjectDecision(step.SubjectId, command.Decision, changes), cancellationToken).ConfigureAwait(false);
+        if (verdict.Refusal is { } refusal)
         {
             return refusal;
+        }
+
+        // What is kept and published is the canonical form the module validated, never the body as it was sent (ADR-020: the typed changes).
+        if ((changes is null) != (verdict.Changes is null))
+        {
+            throw new InvalidOperationException($"The validator of {type} must return the canonical changes exactly when the decision has changes.");
         }
 
         var decidedAt = clock.GetCurrentInstant();
@@ -188,7 +194,7 @@ internal sealed class DecideApprovalHandler(
         step.Status = command.Decision == ApprovalDecision.Approved ? RequestsVocabulary.Approved : RequestsVocabulary.Rejected;
         step.DecidedByUserId = command.Person;
         step.DecidedAtUtc = decidedAtUtc;
-        step.DecisionPayloadJson = changes?.GetRawText();
+        step.DecisionPayloadJson = verdict.Changes;
         step.UpdatedAtUtc = timeProvider.GetUtcNow().UtcDateTime;
         step.UpdatedByUserId = command.Person;
         if (!string.IsNullOrEmpty(command.Comment))
