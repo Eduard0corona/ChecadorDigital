@@ -85,6 +85,9 @@ public static class WorkerHost
         builder.Services.AddJornadaBasemaps(builder.Configuration);
         builder.Services.AddPlatformWorker();
 
+        // And the signals that other modules add to a punch after it was recorded (05 §7.1 step 9, BLK-F1-018 part 18b): the consumer of AddRiskSignalV1.
+        builder.Services.AddTimeTrackingWorker();
+
         // And the recalculation of the workdays (05 §11.2, BLK-F1-017 part 17c-2): the consumer that queues the dates whose inputs changed and the job of
         // each tenant that recalculates them.
         builder.Services.AddAttendanceWorker();

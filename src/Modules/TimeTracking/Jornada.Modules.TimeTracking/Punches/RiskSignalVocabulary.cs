@@ -1,5 +1,6 @@
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Persistence;
+using Jornada.SharedKernel;
 
 namespace Jornada.Modules.TimeTracking.Punches;
 
@@ -61,6 +62,37 @@ internal static class RiskSignalVocabulary
             DetailJson = null,
             LedgerSeq = null,
             RecordedAtUtc = punch.RecordedAtUtc,
+            ActorUserId = null,
+            ActorKind = PunchStatusChangeVocabulary.SystemActor,
+            OnBehalfOfUserId = null,
+        };
+    }
+
+    /// <summary>
+    /// The row of a signal added after the punch (BLK-F1-018 part 18b): detected by a job, by the system, when it is saved, with the weight of its
+    /// severity (RN-143). Its <see cref="PunchRiskSignal.LedgerSeq"/> is the seq of its own entry <c>PunchSignalAdded</c>, which the caller sets once it
+    /// is chained.
+    /// </summary>
+    /// <param name="punchId">The canonical punch.</param>
+    /// <param name="employee">Its worker.</param>
+    /// <param name="signal">The signal.</param>
+    /// <param name="id">The id of the row (UUIDv7), also the source of its entry.</param>
+    /// <param name="recordedAt">When it is saved, to the millisecond.</param>
+    public static PunchRiskSignal AsyncRow(Guid punchId, EmployeeId employee, RiskSignal signal, Guid id, DateTime recordedAt)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+        return new PunchRiskSignal
+        {
+            Id = id,
+            PunchId = punchId,
+            EmployeeId = employee,
+            SignalCode = signal.Code.ToString(),
+            Severity = signal.Severity.ToString(),
+            Weight = checked((short)RiskScore.Weight(signal.Severity)),
+            DetectedBy = nameof(SignalDetection.Async),
+            DetailJson = null,
+            LedgerSeq = null,
+            RecordedAtUtc = recordedAt,
             ActorUserId = null,
             ActorKind = PunchStatusChangeVocabulary.SystemActor,
             OnBehalfOfUserId = null,

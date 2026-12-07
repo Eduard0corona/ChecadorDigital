@@ -73,6 +73,47 @@ internal static class PunchCodes
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "An unknown reason of an attempt."),
     };
 
+    /// <summary>The signal on the wire of the events and commands: the same name of 06 §3.6.1 (the numbers are the order of its catalogue).</summary>
+    public static SignalCode CodeOf(RiskSignalCode code) =>
+        Enum.TryParse<SignalCode>(code.ToString(), ignoreCase: false, out var wire) && Enum.IsDefined(wire) && wire.ToString() == code.ToString()
+            ? wire
+            : throw new ArgumentOutOfRangeException(nameof(code), code, "A signal outside the catalogue of 06 §3.6.1.");
+
+    /// <summary>The signal of a command of another module; null for a number outside the catalogue (a newer sender).</summary>
+    public static RiskSignalCode? SignalOf(SignalCode code) =>
+        Enum.IsDefined(code) && Enum.TryParse<RiskSignalCode>(code.ToString(), ignoreCase: false, out var signal) && Enum.IsDefined(signal) ? signal : null;
+
+    /// <summary>The severity on the wire of the events and commands.</summary>
+    public static SignalSeverityCode CodeOf(Severity severity) => severity switch
+    {
+        Severity.Info => SignalSeverityCode.Info,
+        Severity.Low => SignalSeverityCode.Low,
+        Severity.Medium => SignalSeverityCode.Medium,
+        Severity.High => SignalSeverityCode.High,
+        _ => throw new ArgumentOutOfRangeException(nameof(severity), severity, "An unknown severity."),
+    };
+
+    /// <summary>The severity of a command of another module; null for a number outside RN-143.</summary>
+    public static Severity? SeverityOf(SignalSeverityCode severity) => severity switch
+    {
+        SignalSeverityCode.Info => Severity.Info,
+        SignalSeverityCode.Low => Severity.Low,
+        SignalSeverityCode.Medium => Severity.Medium,
+        SignalSeverityCode.High => Severity.High,
+        _ => null,
+    };
+
+    /// <summary>The reason of a change of status on the wire of the events.</summary>
+    public static PunchStatusChangeReasonCode CodeOf(PunchStatusChangeReason reason) => reason switch
+    {
+        PunchStatusChangeReason.ReviewValidated => PunchStatusChangeReasonCode.ReviewValidated,
+        PunchStatusChangeReason.AutoRevalidated => PunchStatusChangeReasonCode.AutoRevalidated,
+        PunchStatusChangeReason.ReviewReopened => PunchStatusChangeReasonCode.ReviewReopened,
+        PunchStatusChangeReason.InvalidatedByCorrection => PunchStatusChangeReasonCode.InvalidatedByCorrection,
+        PunchStatusChangeReason.AsyncSignalEscalation => PunchStatusChangeReasonCode.AsyncSignalEscalation,
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "An unknown reason of a change of status."),
+    };
+
     /// <summary><c>review_min_severity</c> as the domain names it: the options of the key are the names of <see cref="Severity"/> (<see cref="RiskSeverities"/>).</summary>
     public static Severity SeverityOf(string option) => option switch
     {
