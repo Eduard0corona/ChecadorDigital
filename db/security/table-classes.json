@@ -191,6 +191,10 @@
     "time.RejectedSubmission": {
       "class": "AppendOnly",
       "retentionDelete": true
+    },
+    "time.RiskSignal": {
+      "class": "AppendOnly",
+      "retentionDelete": true
     }
   }
 }

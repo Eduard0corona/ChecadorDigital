@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json.Nodes;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Integrity.Contracts.Ledger;
@@ -44,9 +43,10 @@ internal sealed class GetPunchHandler(
             return NotFound();
         }
 
-        var (summary, fact) = await PunchViews.ReadOneAsync(row, organization, municipalities, ledger, cancellationToken).ConfigureAwait(false);
+        var (summary, _) = await PunchViews.ReadOneAsync(row, organization, municipalities, ledger, cancellationToken).ConfigureAwait(false);
         var reviewer = await query.ReviewScope.IncludesAsync(row.Punch.EmployeeId, scopeFilter, cancellationToken).ConfigureAwait(false);
         var (punch, view) = row;
+        var signals = await SignalsAsync(punch.Id, cancellationToken).ConfigureAwait(false);
         return new PunchDetail(
             summary.PunchId,
             summary.ClientPunchId,
@@ -78,8 +78,7 @@ internal sealed class GetPunchHandler(
             OpenCorrectionId: view.OpenCorrectionId,
             Signals:
             [
-                .. PunchSignals.Of(fact.Body, punch.CapturedOffline)
-                    .Select(signal => new SignalView(reviewer ? signal.Code.ToString() : null, ReviewCategory.Of(signal.Code).ToString(), signal.Severity.ToString())),
+                .. signals.Select(signal => new SignalView(reviewer ? signal.Code.ToString() : null, ReviewCategory.Of(signal.Code).ToString(), signal.Severity.ToString())),
             ]);
     }
 
@@ -126,49 +125,26 @@ internal sealed class GetPunchHandler(
             : null;
     }
 
+    /// <summary>
+    /// The signals of a punch from <c>time.RiskSignal</c> (06 ENT-RiskSignal, BLK-F1-018 part 18a), with the severity each one was given: those of the punch
+    /// path first, in the order of the catalogue (the one of the entry <c>PunchRecorded</c>), then those added after it, in the order they were added.
+    /// </summary>
+    private async Task<IReadOnlyList<RiskSignal>> SignalsAsync(Guid punchId, CancellationToken cancellationToken)
+    {
+        var rows = await context.RiskSignals.AsNoTracking().Where(signal => signal.PunchId == punchId).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return
+        [
+            .. rows.Select(static row => (row.RecordedAtUtc, row.Id, Signal: RiskSignalVocabulary.SignalOf(row)))
+                .OrderBy(static row => row.RecordedAtUtc)
+                .ThenBy(static row => row.Signal.Code)
+                .ThenBy(static row => row.Id)
+                .Select(static row => row.Signal),
+        ];
+    }
+
     private static Instant Utc(DateTime value) => Instant.FromDateTimeUtc(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
     private static Error NotFound() => Error.NotFound(ErrorCodes.NotFound, "No hay un marcaje con ese id a tu alcance.");
-}
-
-/// <summary>
-/// The signals of a punch, read from its entry <c>PunchRecorded</c> (06 §5.3, <c>signals</c>: their codes in the order of the catalogue), with the severity
-/// the online pipeline gave each one (RN-143). <c>SUPUESTO:</c> until <c>time.RiskSignal</c> stores each signal with its severity (06 ENT-RiskSignal,
-/// BLK-F1-018; Q10), the entry is where they are, and their severity is the default of the catalogue (06 §3.6.1), which is the one the pipeline uses.
-/// </summary>
-internal static class PunchSignals
-{
-    /// <summary>The signals the body of a <c>PunchRecorded</c> names, in its order.</summary>
-    /// <param name="body">The body of the entry.</param>
-    /// <param name="offline">Whether the punch was captured offline: the severity of <c>ClockSkewExceeded</c> depends on it.</param>
-    /// <exception cref="InvalidOperationException">The body does not name its signals as the pipeline writes them.</exception>
-    public static IReadOnlyList<RiskSignal> Of(JsonObject body, bool offline)
-    {
-        ArgumentNullException.ThrowIfNull(body);
-        var codes = body["signals"] as JsonArray ?? throw new InvalidOperationException("The body of a PunchRecorded names its signals (06 §5.3).");
-        return [.. codes.Select(node => Signal(CodeOf(node), offline))];
-    }
-
-    /// <summary>
-    /// The signal of a code as the online pipeline records it. <c>ForeignSite</c> and <c>PunchDuringAbsence</c> have one severity for each case, which
-    /// the entry does not say: the geofence (BLK-F1-010) and the absences (<c>Attendance</c>, an asynchronous <c>PunchSignalAdded</c>) record them, and
-    /// with them <c>time.RiskSignal</c>. The read fails instead of guessing their severity.
-    /// </summary>
-    public static RiskSignal Signal(RiskSignalCode code, bool offline) => code switch
-    {
-        RiskSignalCode.ClockSkewExceeded => RiskSignals.ClockSkewExceeded(offline),
-        RiskSignalCode.ForeignSite or RiskSignalCode.PunchDuringAbsence => throw new InvalidOperationException(
-            $"The online pipeline does not record {code}: its severity depends on its case and comes with time.RiskSignal (BLK-F1-018)."),
-        _ => RiskSignals.Of(code),
-    };
-
-    private static RiskSignalCode CodeOf(JsonNode? node) =>
-        node?.GetValueKind() == System.Text.Json.JsonValueKind.String
-        && Enum.TryParse<RiskSignalCode>(node.GetValue<string>(), ignoreCase: false, out var code)
-        && Enum.IsDefined(code)
-        && code.ToString() == node.GetValue<string>()
-            ? code
-            : throw new InvalidOperationException("A signal of a PunchRecorded is a code of the catalogue of 06 §3.6.1.");
 }
 
 /// <summary>

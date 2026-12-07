@@ -417,6 +417,10 @@ internal sealed class RecordPunchHandler(
             cancellationToken).ConfigureAwait(false);
         punch.LedgerSeq = receipt.Seq;
         context.Punches.Add(punch);
+
+        // BLK-F1-018 part 18a (06 ENT-RiskSignal, 05 §7.1 step 8): each signal of the path, with the severity and the weight that made the initial status,
+        // in the same transaction; the entry PunchRecorded names them, so they have no entry of their own.
+        context.RiskSignals.AddRange(path.Signals.Select(signal => RiskSignalVocabulary.SyncRow(punch, signal, Guid.CreateVersion7(timeProvider.GetUtcNow()))));
         if (comment is not null)
         {
             context.PunchNotes.Add(comment);
