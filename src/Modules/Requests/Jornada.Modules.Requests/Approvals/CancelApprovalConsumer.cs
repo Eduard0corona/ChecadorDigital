@@ -13,7 +13,8 @@ namespace Jornada.Modules.Requests.Approvals;
 /// <remarks>
 /// Idempotent: a step already cancelled, decided or never opened is left as it is. A subject whose command to open arrives after this one (a retry of
 /// the outbox) is not opened either: its module no longer gives its card (<see cref="IApprovalSubjectProvider"/> answers null for a subject that does
-/// not wait for its approval). A reason outside the port is logged and dropped; the log carries only that fact (SEC-047).
+/// not wait for its approval), and one whose delivery runs at the same time is waited for: both take the lock of the subject (<see cref="RequestsLocks"/>).
+/// A reason outside the port is logged and dropped; the log carries only that fact (SEC-047).
 /// </remarks>
 internal sealed partial class CancelApprovalConsumer(RequestsDbContext context, TimeProvider timeProvider, ILogger<CancelApprovalConsumer> logger)
     : IIntegrationEventConsumer<CancelApprovalV1>
@@ -30,6 +31,14 @@ internal sealed partial class CancelApprovalConsumer(RequestsDbContext context, 
 
         var subjectType = integrationEvent.SubjectType.ToString();
         var subjectId = integrationEvent.SubjectId;
+
+        // An opening of the subject that has not committed yet is waited for, so its step is found (RequestsLocks; OpenApprovalConsumer).
+        var subject = RequestsLocks.Subject(eventContext.TenantId, subjectType, subjectId);
+        if (!await RequestsLocks.AcquireAsync(context, subject, cancellationToken).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("The lock of the subject was not granted; the delivery is retried.");
+        }
+
         var pending = await context.ApprovalSteps
             .Where(step => step.SubjectType == subjectType && step.SubjectId == subjectId && step.Status == RequestsVocabulary.Pending)
             .ToListAsync(cancellationToken)
