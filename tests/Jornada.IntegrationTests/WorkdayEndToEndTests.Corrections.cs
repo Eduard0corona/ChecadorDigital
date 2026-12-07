@@ -345,7 +345,7 @@ public sealed partial class WorkdayEndToEndTests
     }
 
     /// <summary>
-    /// The day the test chooses (from the database of the test) and a worker placed on 09–18 with the meal of 14–15 that does not count, hired 90 days
+    /// The day the test chooses (from the database of the test) and a worker placed on 09–18 with the meal of 14–15 that does not count, hired two years
     /// before it and with the template from 30 days before it, who clocks in at 09:00 of it through the API.
     /// </summary>
     private async Task<(IdentityServer Identity, ApiServer Api, FieldEncryptionTests.MutableClock Clock, EmployeeId Employee, HttpClient Client, LocalDate Day)> IncompleteAsync(
@@ -356,7 +356,8 @@ public sealed partial class WorkdayEndToEndTests
         var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
         var day = await dayOf(identity.Database);
         clock.Now = At(day, 9, 0);
-        var (employee, client) = await PlacedWorkerAsync(identity, api, NineToSix, hired: Date(day.PlusDays(-90)), validFrom: Date(day.PlusDays(-30)));
+        // A direct manager named from 2026 (ApprovalDecisionTests.ManagerAsync) starts within that employment (D38).
+        var (employee, client) = await PlacedWorkerAsync(identity, api, NineToSix, hired: Date(day.PlusYears(-2)), validFrom: Date(day.PlusDays(-30)));
         await PunchAsync(client, clock, "ClockIn");
         return (identity, api, clock, employee, client, day);
     }
