@@ -86,13 +86,25 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                     "CK_Punch_BreakType",
                     $"[BreakType] IS NULL OR ([PunchType] = '{PunchVocabulary.BreakStart}' AND [BreakType] IN ({Quoted(PunchVocabulary.BreakTypes)}))");
 
-                // What the skeleton records and nothing else: an online web punch whose time the server observed (RN-007). BLK-F1-006 brings the other
-                // channels, the offline capture and the estimated times, in its own table.
-                table.HasCheckConstraint("CK_Punch_Channel", $"[Channel] = '{PunchVocabulary.WebChannel}'");
+                // Two channels and nothing else (BLK-F1-019 part 19e-2): an online web punch, whose time the server observed (RN-007), and the punch an
+                // accepted correction AddPunch created, which names its correction and whose time was agreed, not observed: an estimate without an anchor,
+                // never later than its receipt (06 CK_Punch_TrustedNotAfterReceived). BLK-F1-011 to BLK-F1-013 bring the app, the kiosk, the offline capture
+                // and the anchored estimates.
+                table.HasCheckConstraint("CK_Punch_Channel", $"[Channel] IN ({Quoted(PunchVocabulary.Channels)})");
                 table.HasCheckConstraint("CK_Punch_Online", "[CapturedOffline] = 0");
-                table.HasCheckConstraint("CK_Punch_TrustedTimeSource", $"[TrustedTimeSource] = '{PunchVocabulary.ServerReceipt}'");
-                table.HasCheckConstraint("CK_Punch_TimeEvidenceStatus", $"[TimeEvidenceStatus] = '{PunchVocabulary.ServerObserved}'");
-                table.HasCheckConstraint("CK_Punch_ServerReceipt", "[TrustedOccurredAtUtc] = [ReceivedAtUtc]");
+                table.HasCheckConstraint("CK_Punch_TrustedTimeSource", $"[TrustedTimeSource] IN ({Quoted(PunchVocabulary.TrustedTimeSources)})");
+                table.HasCheckConstraint("CK_Punch_TimeEvidenceStatus", $"[TimeEvidenceStatus] IN ({Quoted(PunchVocabulary.TimeEvidenceStatuses)})");
+                table.HasCheckConstraint("CK_Punch_TrustedNotAfterReceived", "[TrustedOccurredAtUtc] <= [ReceivedAtUtc]");
+                table.HasCheckConstraint(
+                    "CK_Punch_TimeOfChannel",
+                    $"([Channel] = '{PunchVocabulary.WebChannel}' AND [TrustedTimeSource] = '{PunchVocabulary.ServerReceipt}'"
+                    + $" AND [TimeEvidenceStatus] = '{PunchVocabulary.ServerObserved}' AND [TrustedOccurredAtUtc] = [ReceivedAtUtc]) OR "
+                    + $"([Channel] = '{PunchVocabulary.CorrectionChannel}' AND [TrustedTimeSource] = '{PunchVocabulary.Unverifiable}'"
+                    + $" AND [TimeEvidenceStatus] = '{PunchVocabulary.UnanchoredEstimate}')");
+                table.HasCheckConstraint(
+                    "CK_Punch_ChannelSource",
+                    $"([Channel] = '{PunchVocabulary.WebChannel}' AND [CorrectionId] IS NULL) OR "
+                    + $"([Channel] = '{PunchVocabulary.CorrectionChannel}' AND [CorrectionId] IS NOT NULL AND [LedgerSeq] IS NOT NULL)");
 
                 // BLK-F1-006, expand: a row is wholly provisional (the walking skeleton, which writes none of the canonical columns) or wholly canonical (the
                 // punch path, which writes them all, whose worker has an employer and a work site in force, and which measures the skew of the clock of the

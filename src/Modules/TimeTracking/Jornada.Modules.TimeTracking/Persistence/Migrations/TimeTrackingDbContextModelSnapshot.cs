@@ -121,6 +121,9 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .HasColumnType("binary(32)")
                         .IsFixedLength();
 
+                    b.Property<Guid?>("CorrectionId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset?>("DeviceWallClock")
                         .HasPrecision(3)
                         .HasColumnType("datetimeoffset(3)");
@@ -286,7 +289,9 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Punch_Canonical", "([Folio] IS NULL AND [SyncDelaySeconds] IS NULL AND [IsCaptureTimeZoneInferred] IS NULL AND [ReferenceTimeZone] IS NULL AND [WorkMode] IS NULL AND [VerificationOutcome] IS NULL AND [MethodResultsJson] IS NULL AND [InitialStatus] IS NULL AND [InitialRiskScore] IS NULL AND [JustificationRequired] IS NULL AND [LedgerSeq] IS NULL AND [EnvelopeSha256] IS NULL AND [ClockSkewSeconds] IS NULL) OR ([Folio] IS NOT NULL AND [SyncDelaySeconds] IS NOT NULL AND [IsCaptureTimeZoneInferred] IS NOT NULL AND [ReferenceTimeZone] IS NOT NULL AND [WorkMode] IS NOT NULL AND [VerificationOutcome] IS NOT NULL AND [MethodResultsJson] IS NOT NULL AND [InitialStatus] IS NOT NULL AND [InitialRiskScore] IS NOT NULL AND [JustificationRequired] IS NOT NULL AND [LedgerSeq] IS NOT NULL AND [EnvelopeSha256] IS NOT NULL AND [EmployerId] IS NOT NULL AND [WorkSiteId] IS NOT NULL AND ([DeviceWallClock] IS NULL OR [ClockSkewSeconds] IS NOT NULL))");
 
-                            t.HasCheckConstraint("CK_Punch_Channel", "[Channel] = 'Web'");
+                            t.HasCheckConstraint("CK_Punch_Channel", "[Channel] IN ('Web', 'Correction')");
+
+                            t.HasCheckConstraint("CK_Punch_ChannelSource", "([Channel] = 'Web' AND [CorrectionId] IS NULL) OR ([Channel] = 'Correction' AND [CorrectionId] IS NOT NULL AND [LedgerSeq] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_Punch_ClockSkew", "[ClockSkewSeconds] IS NULL OR [DeviceWallClock] IS NOT NULL");
 
@@ -318,13 +323,15 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Punch_PunchType", "[PunchType] IN ('ClockIn', 'ClockOut', 'BreakStart', 'BreakEnd')");
 
-                            t.HasCheckConstraint("CK_Punch_ServerReceipt", "[TrustedOccurredAtUtc] = [ReceivedAtUtc]");
-
                             t.HasCheckConstraint("CK_Punch_SyncDelay", "[SyncDelaySeconds] IS NULL OR [SyncDelaySeconds] >= 0");
 
-                            t.HasCheckConstraint("CK_Punch_TimeEvidenceStatus", "[TimeEvidenceStatus] = 'ServerObserved'");
+                            t.HasCheckConstraint("CK_Punch_TimeEvidenceStatus", "[TimeEvidenceStatus] IN ('ServerObserved', 'AnchoredEstimate', 'UnanchoredEstimate')");
 
-                            t.HasCheckConstraint("CK_Punch_TrustedTimeSource", "[TrustedTimeSource] = 'ServerReceipt'");
+                            t.HasCheckConstraint("CK_Punch_TimeOfChannel", "([Channel] = 'Web' AND [TrustedTimeSource] = 'ServerReceipt' AND [TimeEvidenceStatus] = 'ServerObserved' AND [TrustedOccurredAtUtc] = [ReceivedAtUtc]) OR ([Channel] = 'Correction' AND [TrustedTimeSource] = 'Unverifiable' AND [TimeEvidenceStatus] = 'UnanchoredEstimate')");
+
+                            t.HasCheckConstraint("CK_Punch_TrustedNotAfterReceived", "[TrustedOccurredAtUtc] <= [ReceivedAtUtc]");
+
+                            t.HasCheckConstraint("CK_Punch_TrustedTimeSource", "[TrustedTimeSource] IN ('ServerReceipt', 'MonotonicEstimate', 'DeviceClockCorrected', 'Unverifiable')");
 
                             t.HasCheckConstraint("CK_Punch_VerificationOutcome", "[VerificationOutcome] IS NULL OR [VerificationOutcome] IN ('Pass', 'Fail', 'Indeterminate', 'Pending')");
 
@@ -670,6 +677,8 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_PunchCorrection_StatusChangedAtUtc", "[StatusChangedAtUtc] >= [ProposedAtUtc]");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchCorrectionEvent", b =>

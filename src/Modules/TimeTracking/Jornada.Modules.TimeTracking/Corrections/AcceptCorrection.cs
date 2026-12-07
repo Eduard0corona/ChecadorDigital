@@ -7,6 +7,8 @@ using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Organization.Contracts.Verification;
+using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Domain.Corrections;
@@ -91,8 +93,10 @@ internal sealed class AcceptCorrectionValidator : IValidator<AcceptCorrectionCom
 /// <item>the value in force of the punch in <c>time.PunchView</c> (RN-162): its effective time and type, <c>IsCorrected</c> and <c>IsDisputed</c>, from the
 /// original and every applied correction; an <c>InvalidatePunch</c> also changes its status (RN-180 <c>InvalidatedByCorrection</c>), with its
 /// <c>PunchStatusChange</c> and its own entry <c>PunchStatusChanged</c>, after the response;</item>
-/// <item><see cref="CorrectionRespondedV1"/>, and what the days of the punch need to be recalculated (<see cref="WorkdayInputsChangedV1"/>, or the events
-/// of a change of status); and the entry of the audit log, last.</item>
+/// <item>for an <c>AddPunch</c>, instead, a new punch of the channel <c>Correction</c> (part 19e-2, RF-COR-001): its entry <c>PunchRecorded</c> after the
+/// response, the <c>time.Punch</c> that names its correction, its view and the <c>CreatedPunchId</c> of the correction;</item>
+/// <item><see cref="CorrectionRespondedV1"/>, <see cref="PunchRecordedV1"/> for a new punch, and what the days of the punch need to be recalculated
+/// (<see cref="WorkdayInputsChangedV1"/>, or the events of a change of status); and the entry of the audit log, last.</item>
 /// </list>
 /// The original punch never changes (P-1, INV-05): only the projection of its value in force does.
 /// </summary>
@@ -107,10 +111,15 @@ internal sealed class AcceptCorrectionValidator : IValidator<AcceptCorrectionCom
 /// only when it is the one thing missing.
 /// </para>
 /// <para>
-/// <c>SUPUESTO:</c> an <c>AddPunch</c> and a <c>ReassignWorkdayDate</c> are not accepted yet: 409 <see cref="KindNotYetApplicable"/>, and the correction stays
-/// <c>PendingEmployee</c>. The punch an <c>AddPunch</c> creates, with its channel <c>Correction</c> and its entry <c>PunchRecorded</c>, is part 19e-2, and
-/// the workday a <c>ReassignWorkdayDate</c> gives is read by the calculation from part 19e-3: until then accepting them would record a value that the
+/// <c>SUPUESTO:</c> a <c>ReassignWorkdayDate</c> is not accepted yet: 409 <see cref="KindNotYetApplicable"/>, and the correction stays
+/// <c>PendingEmployee</c>. The workday it gives is read by the calculation from part 19e-3: until then accepting it would record a value that the
 /// calculation does not follow.
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> the punch of an <c>AddPunch</c> is placed where the worker was at the proposed time (<see cref="PunchDays"/>: the work site, its zone, the
+/// zone of reference and the mode of the day). When the worker had no labour relation in force then, or one with another employer than that of the proposal
+/// (a termination or a transfer recorded after it), it is 409 <see cref="NotApplicable"/> and the correction stays <c>PendingEmployee</c>: the worker may
+/// still reject it.
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> a policy that cannot be read (the worker is not placed on the date of the workday any more) asks for the recent authentication: the check
@@ -134,6 +143,7 @@ internal sealed class AcceptCorrectionHandler(
     ITenantContext tenantContext,
     ITenantMembers members,
     IOrganizationQueries organization,
+    ISchedulingQueries scheduling,
     IIntegrityLedger ledger,
     IOutbox outbox,
     IAuditTrail audit,
@@ -148,8 +158,19 @@ internal sealed class AcceptCorrectionHandler(
     /// <summary>07 §1.3: the <c>contentSha256</c> sent is not that of the version in force (what the worker saw changed).</summary>
     public const string ContentMismatch = "CorrectionContentMismatch";
 
-    /// <summary>A kind of correction whose effect this version does not apply yet (<c>AddPunch</c>, <c>ReassignWorkdayDate</c>).</summary>
+    /// <summary>A kind of correction whose effect this version does not apply yet (<c>ReassignWorkdayDate</c>).</summary>
     public const string KindNotYetApplicable = "CorrectionKindNotYetApplicable";
+
+    /// <summary>
+    /// The punch of an <c>AddPunch</c> has nowhere to go: at the proposed time the worker had no labour relation in force with the employer of the proposal.
+    /// </summary>
+    public const string NotApplicable = "CorrectionNotApplicable";
+
+    /// <summary>
+    /// The verification of a punch of the channel <c>Correction</c>: no method, so <c>Pass</c> and <c>[]</c>, as a rule that asks for none. The channel is
+    /// not evaluated (04 MET-052): the acceptance of the worker is its evidence (RN-161).
+    /// </summary>
+    private static readonly PunchVerification NotEvaluated = new(VerificationOutcome.Pass, []);
 
     /// <summary>07 §1.3, §2.2: the policy asks for an authentication within the last 10 minutes (05 §8.3).</summary>
     public const string ReauthenticationRequired = "ReauthenticationRequired";
@@ -196,7 +217,7 @@ internal sealed class AcceptCorrectionHandler(
         }
 
         var kind = Enum.Parse<CorrectionKind>(correction.Kind);
-        if (kind is not (CorrectionKind.ChangeTime or CorrectionKind.ChangeType or CorrectionKind.InvalidatePunch) || correction.TargetPunchId is not { } punchId)
+        if (kind == CorrectionKind.ReassignWorkdayDate)
         {
             return Error.Conflict(KindNotYetApplicable, "Este tipo de corrección todavía no se puede aceptar.");
         }
@@ -209,6 +230,19 @@ internal sealed class AcceptCorrectionHandler(
                 ReauthenticationRequired, "Aceptar esta corrección requiere que te hayas autenticado en los últimos 10 minutos: vuelve a autenticarte y repítela.");
         }
 
+        var employer = await CorrectionAnswers.EmployerAsync(context, ledger, correction, cancellationToken).ConfigureAwait(false);
+        PunchDay? day = null;
+        if (kind == CorrectionKind.AddPunch)
+        {
+            var at = Utc(correction.ProposedOccurredAtUtc ?? throw new InvalidOperationException("An added punch has its time (CK_PunchCorrection_Kind)."));
+            day = await PunchDays.ReadAsync(organization, scheduling, employee, at, cancellationToken).ConfigureAwait(false);
+            if (day is null || day.Where.EmployerId != employer)
+            {
+                return Error.Conflict(
+                    NotApplicable, "A la hora propuesta ya no tenías relación laboral vigente con ese empleador: la corrección no se puede aplicar.");
+            }
+        }
+
         var recordedAt = CorrectionAnswers.Milliseconds(now);
         var accepted = CorrectionAnswers.Event(correction, row, command.Person, recordedAt, timeProvider);
         var salt = RandomNumberGenerator.GetBytes(PunchNetworks.SaltLength);
@@ -217,7 +251,6 @@ internal sealed class AcceptCorrectionHandler(
             ? authenticatedAt.ToDateTimeUtc() is var at && at < recordedAt ? at : recordedAt
             : null;
         accepted.DeviceId = null;
-        var employer = await CorrectionAnswers.EmployerAsync(context, ledger, correction, cancellationToken).ConfigureAwait(false);
 
         // 05 §5.5: the response first, then the change of status it causes; every row commits with its entry or not at all.
         var entry = await ledger.AppendAsync(
@@ -225,7 +258,17 @@ internal sealed class AcceptCorrectionHandler(
             cancellationToken).ConfigureAwait(false);
         accepted.LedgerSeq = entry.Seq;
         correction.AppliedAtUtc = recordedAt;
-        var effect = await ApplyToPunchAsync(correction, kind, punchId, employee, employer, command.Person, recordedAt, cancellationToken).ConfigureAwait(false);
+        var effect = day is not null
+            ? await AddPunchAsync(correction, day, employee, employer, command.Person, recordedAt, cancellationToken).ConfigureAwait(false)
+            : await ApplyToPunchAsync(
+                correction,
+                kind,
+                correction.TargetPunchId ?? throw new InvalidOperationException("A correction of a punch names it (CK_PunchCorrection_Kind)."),
+                employee,
+                employer,
+                command.Person,
+                recordedAt,
+                cancellationToken).ConfigureAwait(false);
         await CorrectionAnswers.ApplyAsync(context, correction, accepted, row, recordedAt, cancellationToken).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -241,7 +284,104 @@ internal sealed class AcceptCorrectionHandler(
             },
             cancellationToken).ConfigureAwait(false);
         var appliedAt = PunchViews.InstantText.Format(Instant.FromDateTimeUtc(recordedAt));
-        return new CorrectionAcceptance(correction.Id, accepted.Id, row.From.ToString(), row.To.ToString(), appliedAt, appliedAt, CreatedPunchId: null);
+        return new CorrectionAcceptance(correction.Id, accepted.Id, row.From.ToString(), row.To.ToString(), appliedAt, appliedAt, effect.Created?.PunchId);
+    }
+
+    /// <summary>
+    /// Records the punch of an accepted <c>AddPunch</c> (RF-COR-001, RN-162): a <c>time.Punch</c> of the channel <c>Correction</c> that names its correction,
+    /// with its entry <c>PunchRecorded</c> under the employer of the proposal, and its view, valid and corrected. Returns what the outbox must hear once it
+    /// commits.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>SUPUESTO:</c> its time is the proposed one, as an estimate without an anchor (<c>Unverifiable</c>, <c>UnanchoredEstimate</c>; RN-007): the worker and
+    /// the employer agreed it, no clock observed it, so it is shown as "estimada" and never as certified, with a window that ends at the acceptance and has no
+    /// start (07 <c>TimeBound</c>). Its receipt and its persistence are the acceptance, and <c>SyncDelaySeconds</c> the time between.
+    /// </para>
+    /// <para>
+    /// <c>SUPUESTO:</c> it has no envelope, so <c>EnvelopeSha256</c> is the <c>ContentSha256</c> of the correction the worker accepted, and its
+    /// <c>ClientPunchId</c> is its own id, which no client can have used. <c>RecordedByUserId</c> is the worker who accepted it. Its zone of capture is the
+    /// zone of its work site, inferred (<c>IsCaptureTimeZoneInferred</c>), because nothing was captured.
+    /// </para>
+    /// <para>
+    /// <c>SUPUESTO:</c> it is not verified (04 MET-052: the channel <c>Correction</c> is not evaluated): <c>Pass</c> with no method, no signal, risk 0, valid.
+    /// Its view is <c>IsCorrected</c>, so its workday carries the flag <c>Corrected</c>. A <c>BreakStart</c> carries no type of break, because a correction
+    /// proposes none (06 ENT-PunchCorrection): the calculation does not take it as a break (RN-026).
+    /// </para>
+    /// <para>
+    /// <c>SUPUESTO:</c> the state of the sequence of the worker (<c>time.EmployeePunchState</c>) does not move, as with every other correction: it follows the
+    /// punches of the worker as they arrive, and the open workday closes by its own times (RN-005).
+    /// </para>
+    /// </remarks>
+    private async Task<PunchEffect> AddPunchAsync(
+        PunchCorrection correction, PunchDay day, EmployeeId employee, Guid employer, UserId person, DateTime recordedAt, CancellationToken cancellationToken)
+    {
+        var at = DateTime.SpecifyKind(
+            correction.ProposedOccurredAtUtc ?? throw new InvalidOperationException("An added punch has its time (CK_PunchCorrection_Kind)."), DateTimeKind.Utc);
+        var type = correction.ProposedPunchType ?? throw new InvalidOperationException("An added punch has its type (CK_PunchCorrection_Kind).");
+        var id = Guid.CreateVersion7(timeProvider.GetUtcNow());
+        var punch = new Punch
+        {
+            Id = id,
+            EmployeeId = employee,
+            EmployerId = employer,
+            WorkSiteId = day.Where.WorkSiteId,
+            ClientPunchId = id,
+            PunchType = type,
+            BreakType = null,
+            Channel = PunchVocabulary.CorrectionChannel,
+            CapturedOffline = false,
+            TrustedOccurredAtUtc = at,
+            TrustedTimeSource = PunchVocabulary.Unverifiable,
+            ReceivedAtUtc = recordedAt,
+            DeviceWallClock = null,
+            TimeEvidenceStatus = PunchVocabulary.UnanchoredEstimate,
+            CaptureTimeZone = day.Where.TimeZone,
+            RecordedByUserId = person,
+            AppVersion = null,
+            RecordedAtUtc = recordedAt,
+            Folio = Folio.Of(id),
+            ClockSkewSeconds = null,
+            SyncDelaySeconds = checked((int)((recordedAt - at).Ticks / TimeSpan.TicksPerSecond)),
+            IsCaptureTimeZoneInferred = true,
+            ReferenceTimeZone = day.ReferenceZone,
+            WorkMode = day.Mode.ToString(),
+            VerificationOutcome = NotEvaluated.Outcome.ToString(),
+            MethodResultsJson = NotEvaluated.Json(),
+            InitialStatus = nameof(PunchStatus.Valid),
+            InitialRiskScore = 0,
+            JustificationRequired = false,
+            EnvelopeSha256 = correction.ContentSha256,
+            CorrectionId = correction.Id,
+        };
+
+        // 05 §5.5: after the response that causes it, so the punch carries its seq; everything commits together or not at all.
+        var entry = await ledger.AppendAsync(
+            new LedgerFact(employee, employer, LedgerEntryTypes.PunchRecorded, punch.Id, PunchLedger.PunchRecordedBody(punch, NotEvaluated, [], ipCheck: null)),
+            cancellationToken).ConfigureAwait(false);
+        punch.LedgerSeq = entry.Seq;
+        context.Punches.Add(punch);
+        context.PunchViews.Add(new PunchView
+        {
+            PunchId = punch.Id,
+            EmployeeId = employee,
+            OriginalOccurredAtUtc = at,
+            EffectiveOccurredAtUtc = at,
+            EffectivePunchType = type,
+            WorkdayDate = null,
+            CurrentStatus = nameof(PunchStatus.Valid),
+            StatusReasonCode = null,
+            RiskScore = 0,
+            MaxSeverity = null,
+            IsCorrected = true,
+            IsDisputed = false,
+            HasEvidence = false,
+            UpdatedAtUtc = recordedAt,
+        });
+        correction.CreatedPunchId = punch.Id;
+        var trusted = Utc(at);
+        var date = trusted.InZone(JornadaTzdb.Provider[day.ReferenceZone]).Date;
+        return new PunchEffect(date, date, StatusChange: null, new CreatedPunchEffect(punch.Id, PunchCodes.TypeOf(type), trusted));
     }
 
     /// <summary>
@@ -281,7 +421,7 @@ internal sealed class AcceptCorrectionHandler(
         view.UpdatedAtUtc = recordedAt;
         if (kind != CorrectionKind.InvalidatePunch)
         {
-            return new PunchEffect(Earliest(before, after), Latest(before, after), StatusChange: null);
+            return new PunchEffect(Earliest(before, after), Latest(before, after), StatusChange: null, Created: null);
         }
 
         var from = Enum.Parse<PunchStatus>(view.CurrentStatus);
@@ -309,7 +449,7 @@ internal sealed class AcceptCorrectionHandler(
         context.PunchStatusChanges.Add(change);
         view.CurrentStatus = to.ToString();
         view.StatusReasonCode = null;
-        return new PunchEffect(before, after, new StatusChangeEffect(punchId, from, to, view.EffectiveOccurredAtUtc, punch.ReferenceTimeZone));
+        return new PunchEffect(before, after, new StatusChangeEffect(punchId, from, to, view.EffectiveOccurredAtUtc, punch.ReferenceTimeZone), Created: null);
     }
 
     private static AppliedCorrection Applied(
@@ -332,16 +472,21 @@ internal sealed class AcceptCorrectionHandler(
     /// <summary>A change of status that an invalidation caused, for <see cref="PunchStatusEvents"/>.</summary>
     private sealed record StatusChangeEffect(Guid PunchId, PunchStatus From, PunchStatus To, DateTime EffectiveAtUtc, string? ReferenceTimeZone);
 
+    /// <summary>The punch an <c>AddPunch</c> created, for <see cref="PunchRecordedV1"/>.</summary>
+    private sealed record CreatedPunchEffect(Guid PunchId, PunchType Type, Instant At);
+
     /// <summary>What the outbox hears after an acceptance: the days whose workdays read the punch, before and after, or the change of status of an invalidation.</summary>
-    /// <param name="First">The local date of the value in force before or after, the earlier.</param>
+    /// <param name="First">The local date of the value in force before or after, the earlier (of the new punch, for an <c>AddPunch</c>).</param>
     /// <param name="Last">The later one.</param>
-    /// <param name="StatusChange">The change of status of an invalidation; null for a change of time or type.</param>
-    private sealed record PunchEffect(LocalDate First, LocalDate Last, StatusChangeEffect? StatusChange)
+    /// <param name="StatusChange">The change of status of an invalidation; null for every other kind.</param>
+    /// <param name="Created">The punch an <c>AddPunch</c> created; null for every other kind.</param>
+    private sealed record PunchEffect(LocalDate First, LocalDate Last, StatusChangeEffect? StatusChange, CreatedPunchEffect? Created)
     {
         /// <summary>
         /// A change of status publishes what every change of status publishes (<see cref="PunchStatusEvents"/>: the days of the punch around its time). A change
         /// of time or type publishes <see cref="WorkdayInputsChange.CorrectionApplied"/> for the days of the old and the new value, and the day before and after
-        /// each (RN-004), so the workday it leaves and the one it reaches are recalculated.
+        /// each (RN-004), so the workday it leaves and the one it reaches are recalculated. A new punch publishes <see cref="PunchRecordedV1"/> (channel
+        /// <c>Correction</c>, valid, online) first, then the same for its day.
         /// </summary>
         public void Publish(IOutbox outbox, EmployeeId employee)
         {
@@ -350,6 +495,12 @@ internal sealed class AcceptCorrectionHandler(
                 PunchStatusEvents.Add(
                     outbox, change.PunchId, employee, change.From, change.To, PunchStatusChangeReason.InvalidatedByCorrection, change.EffectiveAtUtc, change.ReferenceTimeZone);
                 return;
+            }
+
+            if (Created is { } created)
+            {
+                outbox.Add(new PunchRecordedV1(
+                    created.PunchId, employee, PunchCodes.CodeOf(created.Type), created.At, PunchCodes.CodeOf(PunchStatus.Valid), PunchChannelCode.Correction, Offline: false));
             }
 
             outbox.Add(new WorkdayInputsChangedV1(employee, First.PlusDays(-1), Last.PlusDays(1), WorkdayInputsChange.CorrectionApplied));

@@ -74,8 +74,8 @@ internal static class PunchLedger
     /// yet). <c>geofence</c> is <c>{result, distanceM, geofenceVersion}</c> when its rule asked for <c>Geofence</c>, from its columns <c>GeofenceResult</c>,
     /// <c>GeofenceDistanceM</c> (at 100 m, D34) and <c>GeofenceVersionId</c>, and null otherwise (BLK-F1-010 part 10d-2). <c>locationCommitment</c>, <c>commentCommitment</c> and <c>ipCommitment</c> are the commitments of its location, its
     /// comment and its address in base64url without padding (05 §5.3), or null without them; <c>ipCheck</c> is <c>{result, rangeId}</c> when its rule asked for <c>WebIp</c>
-    /// (05 §7.6), with the range of its <c>AllowedIpRangeId</c>, and null otherwise; and <c>signals</c> names the signals of the punch in the order of the
-    /// catalogue.
+    /// (05 §7.6), with the range of its <c>AllowedIpRangeId</c>, and null otherwise; <c>signals</c> names the signals of the punch in the order of the
+    /// catalogue; and <c>correctionId</c> is the correction <c>AddPunch</c> that created a punch of the channel <c>Correction</c> (part 19e-2), null on the web.
     /// </summary>
     /// <param name="punch">The punch, with its canonical columns filled.</param>
     /// <param name="verification">The verification of the punch.</param>
@@ -131,7 +131,7 @@ internal static class PunchLedger
             ["status"] = punch.InitialStatus,
             ["envelopeSha256"] = Convert.ToHexStringLower(envelopeSha256),
             ["deviceSignature"] = null,
-            ["correctionId"] = null,
+            ["correctionId"] = punch.CorrectionId?.ToString("D"),
         };
     }
 
