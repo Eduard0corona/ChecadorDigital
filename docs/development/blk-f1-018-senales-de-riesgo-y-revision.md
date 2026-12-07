@@ -1,6 +1,6 @@
 # BLK-F1-018 — Señales de riesgo y bandeja de revisión de marcajes (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) en revisión; parte 18c-2 (bandeja, §4) en revisión después de ella.
+> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) fusionada ([#247](https://github.com/Eduard0corona/ChecadorDigital/pull/247)); parte 18c-2 (bandeja, §4) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (7-dic-2026, "Avanzar 18a–18e"):** el bloque empieza sin BLK-F1-013 (sincronización offline), que sigue saltado con BLK-F1-011 a BLK-F1-015, igual que los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026). Las partes que no dependen del canal móvil se construyen ahora, cada una con sus `SUPUESTO:` visibles en su PR; lo que necesita el dispositivo o el *watchdog* de evidencia espera a sus bloques.
 >
@@ -140,7 +140,7 @@ Revertir el PR. No hay migración. Las filas `Async`, sus entradas de la cadena 
 - `SUPUESTO:` **El propio trabajador recibe `403 ConflictOfInterest` con cualquier rol** (RN-170: "el revisor no puede ser el propio trabajador"; 07 §1). Se compara el registro de trabajador de la persona con el del marcaje. Se revisa después del alcance: a quien no alcanza el marcaje se le responde `404` antes de decirle nada más.
 - `SUPUESTO:` **Un marcaje reabierto queda "en revisión" con la categoría `ManualReview`** (RN-143): lo mandó una persona, no una señal. Validarlo deja la categoría vacía; las señales y el puntaje se quedan (son hechos).
 - `SUPUESTO:` **La persona actúa en su nombre** (`OnBehalfOfUserId` nulo), también un delegado de un jefe: las delegaciones llegan con su bloque.
-- `SUPUESTO:` **La decisión no es una entrada de la bitácora de auditoría.** 08 §4.7 lista las correcciones y RN-170 dice que validar no es una; la evidencia es el `PunchStatusChange` con su actor y su entrada en la cadena del trabajador.
+- `SUPUESTO:` **Validar no es una entrada de la bitácora de auditoría; reabrir sí (desde 18c-2, §4).** RN-180 pide "bitácora" en la fila `Valid` → "Reabrir revisión" y no en la de validar; 08 §4.7 lista las correcciones y RN-170 dice que validar no es una. La evidencia de una validación es el `PunchStatusChange` con su actor y su entrada en la cadena del trabajador.
 - `SUPUESTO:` **Los eventos son los mismos de la escalada de 18b**: `PunchStatusChangedV1` y `WorkdayInputsChangedV1` de la fecha local ±1 (RN-004, RN-030). La notificación al trabajador de RF-VER-014 CA1 es de BLK-F1-021.
 - `SUPUESTO:` **La respuesta es `200` con `PunchReviewDecision`.** 07 no fija el cuerpo de la respuesta; es el cambio de estado registrado.
 - **Sin `x-rf` de RF-VER-014 todavía:** sus CA piden la notificación (CA1, BLK-F1-021) y la propuesta de invalidación (CA2, correcciones). Los endpoints declaran SEC-002, SEC-003, SEC-028 y SEC-029.
@@ -170,7 +170,7 @@ Revertir el PR. No hay migración. Las filas `Async`, sus entradas de la cadena 
 - **07 API-PunchReviews:** fijar los cuerpos (`comment` opcional, `reason` obligatorio, 1,000 caracteres) y la respuesta `200` con la decisión.
 - **03 RN-180 / RN-143:** decir que un marcaje reabierto toma la categoría `ManualReview`.
 - **06 ENT-PunchNote:** decir que el motivo de reabrir también es `ReviewComment`.
-- **08 §4.7:** decir si las decisiones de revisión van a la bitácora de auditoría o basta su entrada en la cadena.
+- **08 §4.7:** decir si la validación también va a la bitácora de auditoría (RN-180 la pide al reabrir y no al validar).
 
 ### Rollback
 
@@ -196,6 +196,7 @@ Revertir el PR. No hay migración. Los cambios de estado, sus notas y sus entrad
 - `SUPUESTO:` **Sin columna "revisor"** (REP-018 la lista): el revisor de un marcaje validado está en su `PunchStatusChange`, y la bandeja muestra sobre todo marcajes sin revisar. Se agrega cuando el reporte REP-018 se construya.
 - `SUPUESTO:` **El nombre del trabajador viene de Organization en una consulta por página**, no de una copia en TimeTracking: no hay proyección de nombres en 06 y el nombre puede cambiar.
 - **Sin `x-rf` de RF-VER-014 todavía**, como en 18c-1: la bandeja es parte de él, pero sus CA piden la notificación y la propuesta de invalidación.
+- **Reabrir deja una entrada en la bitácora de auditoría** (MINOR de la revisión de 18c-1): RN-180 pone "bitácora" en la fila `Valid` → "Reabrir revisión". `ReviewPunchHandler` registra `PunchReviewReopened` al final del comando, después de los hechos encadenados del trabajador y en la misma transacción: entidad `Punch`, actor el revisor, alcance con el `changeId` y el cambio `Status` de `Valid` a `UnderReview`. El motivo se queda en su nota cifrada y nunca llega a la bitácora. `SUPUESTO:` validar sigue sin entrada (RN-180 no la pide); la pregunta para el dueño es si también se audita (08 §4.7).
 - **Rendimiento:** el índice filtrado `IX_PunchView_UnderReview` (6c) cubre el estado, el trabajador, `MaxSeverity` y `RiskScore`; el orden por rango se calcula en SQL sobre los marcajes que quedan después de los filtros. Con `status=Valid` sobre todo un tenant grande la consulta recorre más filas; la bandeja normal es `UnderReview`.
 
 ### Trazabilidad
@@ -205,12 +206,13 @@ Revertir el PR. No hay migración. Los cambios de estado, sus notas y sus entrad
 | RF-VER-014 (bandeja: orden por severidad y antigüedad, trabajador, señales con código, puntaje, `statusSince`, páginas con cursor; un validado sale de la bandeja) | `ReviewInboxTests.RF_VER_014_the_inbox_lists_the_punches_under_review_by_severity_then_age_with_their_worker_and_signals_by_pages` (integración, en CI) |
 | RF-VER-014 ("filtrable por centro, motivo, fecha y riesgo"), SEC-028 (alcance de HR por centro; `403` a un trabajador; `404` de un centro que no existe) | `ReviewInboxTests.RF_VER_014_the_inbox_filters_by_status_severity_signal_site_and_dates_within_the_scope_of_the_reviewer` (integración, en CI) |
 | 07 §1.5 (forma de los filtros y del cursor) | `ListPunchReviewsValidatorTests` (20 casos) |
+| RN-180 ("bitácora" al reabrir: una entrada `PunchReviewReopened` sin el motivo; validar no deja ninguna), 08 §4.7 | `ReviewPunchTests.RN_180_the_administrator_reopens_a_valid_punch_with_a_reason_and_the_direct_manager_validates_it_without_a_comment_but_never_reopens` (integración, en CI) |
 | 06 ENT-Employee `DisplayName` (lectura por id, límite, id ajeno omitido) | `PunchPipelineTests.The_names_of_the_work_sites_and_of_the_workers_and_the_fingerprints_of_the_entries_are_read_by_id_and_an_unknown_one_is_not_answered` (integración, en CI) |
 | 07 §2.3, SEC-029; SEC-002, SEC-003 | `Tst050Tests` (matriz de roles, aislamiento y el `workSiteId` de otro tenant, en CI) |
 
 ### Pruebas
 
-- `Jornada.IntegrationTests`: `ReviewInboxTests` (2 nuevas), el caso nuevo de TST-050 y la lectura de nombres en `PunchPipelineTests`. Corren en CI.
+- `Jornada.IntegrationTests`: `ReviewInboxTests` (2 nuevas), el caso nuevo de TST-050, la lectura de nombres en `PunchPipelineTests` y la entrada de auditoría al reabrir en `ReviewPunchTests`. Corren en CI.
 - `Jornada.Modules.TimeTracking.Tests`: `ListPunchReviewsValidatorTests` (20 nuevas); 322 en total.
 - `Jornada.ArchitectureTests` 221, `Jornada.Modules.Attendance.Tests` 321 (su doble de `IOrganizationQueries`) y `Jornada.Api.Tests` 204.
 
@@ -219,7 +221,8 @@ Revertir el PR. No hay migración. Los cambios de estado, sus notas y sus entrad
 - **07 API-PunchReviews:** fijar la forma de `PunchReviewPage` y de su elemento (resumen, trabajador, severidad, puntaje, señales, `statusSince`), que los filtros se repiten y que `status` vacío es `UnderReview`.
 - **07 / 09 UX-071:** decir qué es "antigüedad": la del marcaje (como aquí) o el tiempo en revisión.
 - **04 REP-018:** decir de dónde sale la columna "revisor" (el `PunchStatusChange` más reciente de una persona).
+- **08 §4.7:** agregar la reapertura de una revisión (`PunchReviewReopened`) a las acciones que se auditan, como pide RN-180.
 
 ### Rollback
 
-Revertir el PR. No hay migración ni escrituras: la bandeja solo lee. `GetEmployeeDisplayNamesAsync` sale del contrato de Organization junto con su único consumidor.
+Revertir el PR. No hay migración. La bandeja solo lee; las entradas `PunchReviewReopened` escritas mientras tanto se quedan en la bitácora (append-only) y una versión anterior las lista como cualquier otra. `GetEmployeeDisplayNamesAsync` sale del contrato de Organization junto con su único consumidor.
