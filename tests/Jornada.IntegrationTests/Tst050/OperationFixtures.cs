@@ -140,6 +140,15 @@ internal static class OperationFixtures
         // The review inbox (part 18c-2): its work site is an id of the query; a punch "en revisión" so the inbox has an item.
         ["PunchReviews_List"] = new() { Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant, "UnderReview") },
 
+        // The validation in batch (part 18c-3): its punches are ids of the body. Each call answers 200 with a result per punch (the second credential finds it
+        // valid already, InvalidStateTransition), so each takes a fresh key; an id of another tenant makes the whole batch not found.
+        ["PunchReviews_ValidateBatch"] = new()
+        {
+            Seed = static (database, tenant) => PunchesToValidateAsync(database, tenant),
+            Body = static (_, ids) => new { punchIds = new[] { ids[PunchIds] } },
+            Headers = static _ => Idempotent(),
+        },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 
@@ -901,6 +910,8 @@ internal static class OperationFixtures
 
     private const string EmployeeIds = "employeeIds[]";
 
+    private const string PunchIds = "punchIds[]";
+
     // Values of a seed that are not ids: the version of the row for If-Match, and the unique keys a PUT repeats.
     private const string Etag = "etag";
     private const string SeededRfc = "rfc";
@@ -1233,6 +1244,14 @@ internal static class OperationFixtures
             ["employeeId"] = ids["employeeId"],
             ["workSiteId"] = ids["workSiteId"],
         };
+    }
+
+    /// <summary>A canonical punch "en revisión", named also as the list of punches of a body.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> PunchesToValidateAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await CanonicalPunchAsync(database, tenant, "UnderReview"), StringComparer.Ordinal);
+        ids[PunchIds] = ids["punchId"];
+        return ids;
     }
 
     /// <summary>A canonical punch of a worker already hired in the tenant, at their employer and work site.</summary>
