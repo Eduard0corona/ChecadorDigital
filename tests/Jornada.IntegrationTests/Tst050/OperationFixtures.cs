@@ -149,6 +149,14 @@ internal static class OperationFixtures
             Headers = static _ => Idempotent(),
         },
 
+        // API-Corrections (BLK-F1-019 part 19c-1): the simulation of a correction saves nothing, so it takes no key. Its worker and its punch are ids of the
+        // body: the invalidation of the canonical punch of the workday of 15-jan-2027.
+        ["Corrections_Simulate"] = new()
+        {
+            Seed = static (database, tenant) => CorrectionTargetAsync(database, tenant),
+            Body = static (_, ids) => new { employeeId = ids["employeeId"], workdayDate = "2027-01-15", kind = "InvalidatePunch", targetPunchId = ids["targetPunchId"] },
+        },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 
@@ -1244,6 +1252,14 @@ internal static class OperationFixtures
             ["employeeId"] = ids["employeeId"],
             ["workSiteId"] = ids["workSiteId"],
         };
+    }
+
+    /// <summary>A canonical punch, named also as the punch a correction targets.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> CorrectionTargetAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await CanonicalPunchAsync(database, tenant), StringComparer.Ordinal);
+        ids["targetPunchId"] = ids["punchId"];
+        return ids;
     }
 
     /// <summary>A canonical punch "en revisión", named also as the list of punches of a body.</summary>

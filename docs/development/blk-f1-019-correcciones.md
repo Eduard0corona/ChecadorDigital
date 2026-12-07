@@ -1,6 +1,6 @@
 # BLK-F1-019 — Correcciones: dominio y API (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) en revisión; parte 19c-1 (políticas, alcance y simulación, §3) en revisión, apilada sobre 19b.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** como los bloques anteriores de F1, este empieza sin BLK-F1-011 a BLK-F1-015 (canal móvil, sincronización offline y notificaciones). Lo que necesita la entrega de la notificación (RN-163) o el dispositivo del trabajador lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -8,12 +8,12 @@
 >
 > 1. **19a — núcleo puro** (§1): tipos, estados y orígenes; la forma de una propuesta (RN-160); la máquina de RN-187; la simulación de la secuencia (RN-160); el valor vigente y sus banderas (RN-162); el plazo de respuesta (RN-163). Sin esquema ni endpoints.
 > 2. **19b — esquema:** `time.PunchCorrection` (contenido inmutable por columna, estado proyectado) y `time.PunchCorrectionEvent` (append-only), con sus restricciones escritas desde el dominio, RLS y clases de tabla.
-> 3. **19c — proponer y simular:** `POST /corrections` del empleador (jefe si `manager_can_propose`, RH en su alcance → `PendingEmployee`) y `POST /corrections/simulate`; la propuesta que toma el lugar de la abierta (RN-160); el motivo en `time.PunchNote`; `ContentSha256`; la entrada `CorrectionProposed`; `PunchView.OpenCorrectionId`; `CorrectionProposedV1`.
+> 3. **19c — proponer y simular**, en dos PR (§3). **19c-1:** las políticas `Correction`, el alcance "si política" del jefe y `POST /corrections/simulate`. **19c-2:** `POST /corrections` del empleador (jefe si `manager_can_propose`, RH en su alcance → `PendingEmployee`), que rechaza con `ConflictOfInterest` la propuesta sobre el propio registro (RN-201 (1), §1); la propuesta que toma el lugar de la abierta (RN-160); el motivo en `time.PunchNote`; `ContentSha256`; la entrada `CorrectionProposed`; `PunchView.OpenCorrectionId`; `CorrectionProposedV1`.
 > 4. **19d — responder:** `accept` (con `contentSha256`, evidencia y reautenticación si `reauth_on_accept`), `reject` (comentario y contrapropuesta opcional → `PendingApproval` ligada) y `withdraw`; la entrada `CorrectionResponded`.
 > 5. **19e — aplicar:** al pasar a `Accepted` o `EmployerResolved`: valores vigentes en `PunchView`, el marcaje de canal `Correction` de un `AddPunch`, el cambio `InvalidatedByCorrection` de un `InvalidatePunch`, la fecha de un `ReassignWorkdayDate`, las banderas y el recálculo de la jornada (RN-165).
 > 6. **19f — plazos:** `CorrectionDeadlineJob` (recordatorios −3/−1 y `NoResponse`, D14) y el atajo `POST /punches/{id}/request-invalidation` de la bandeja (RN-170).
-> 7. **19g — resolución por el empleador:** `POST /corrections/{id}/resolve` (RN-164, `CorrectionResolved`, indicador `CorrectionWithoutConsent`). Depende de la decisión D2.
-> 8. **19h — solicitud del trabajador:** origen `Employee` → `PendingApproval` con la ventana de RN-166 y su aprobación sin cambios o con cambios (RN-161). Depende de la decisión D1.
+> 7. **19g — resolución por el empleador:** `POST /corrections/{id}/resolve` (RN-164, `CorrectionResolved`, indicador `CorrectionWithoutConsent`). Depende de la pregunta abierta `PA-019-2`.
+> 8. **19h — solicitud del trabajador:** origen `Employee` → `PendingApproval` con la ventana de RN-166 y su aprobación sin cambios o con cambios (RN-161). Depende de la pregunta abierta `PA-019-1`.
 > 9. **19i — lecturas:** `GET /corrections`, `GET /me/corrections` y `GET /corrections/{id}` con original contra propuesto y línea de tiempo (RF-COR-007).
 > 10. **19j — cierre:** TST-026 (sin exportación), TST-027, TST-067, TST-068 e INV-05 de punta a punta, y la revisión de la trazabilidad.
 >
@@ -21,8 +21,8 @@
 >
 > **Decisiones del dueño que faltan (`PREGUNTA ABIERTA`), antes de 19g y 19h:**
 >
-> - **D1 — aprobación de la solicitud del trabajador.** 07 y ADR-020 la mandan a la bandeja del puerto de aprobaciones de `Requests` (`/approvals/{stepId}/approve` con `changes`), que es de BLK-F2-004; 10 pone en este bloque un "aprobador simple jefe o RH". Opciones: (a, recomendada) una rebanada mínima del puerto ahora: un solo nivel en `req.ApprovalStep`, `OpenApprovalV1`/`ApprovalDecidedV1`, `IApprovalSubjectProvider`, `GET /approvals` y `POST /approvals/{stepId}/approve|reject`; (b) dejar RF-COR-004 y TST-027 para BLK-F2-004; (c) un `POST /corrections/{id}/approve` temporal, que se desvía del contrato.
-> - **D2 — evidencia de `EmployerResolved`.** `evidenceAttachmentId` apunta a `compl.Attachment`, que llega con BLK-F2-010. Opciones: (a) una carga mínima de adjuntos ahora; (b) evidencia temporal en texto con su `SUPUESTO`; (c) dejar `resolve` para cuando exista el adjunto.
+> - **`PA-019-1` — aprobación de la solicitud del trabajador.** 07 y ADR-020 la mandan a la bandeja del puerto de aprobaciones de `Requests` (`/approvals/{stepId}/approve` con `changes`), que es de BLK-F2-004; 10 pone en este bloque un "aprobador simple jefe o RH". Opciones: (a, recomendada) una rebanada mínima del puerto ahora: un solo nivel en `req.ApprovalStep`, `OpenApprovalV1`/`ApprovalDecidedV1`, `IApprovalSubjectProvider`, `GET /approvals` y `POST /approvals/{stepId}/approve|reject`; (b) dejar RF-COR-004 y TST-027 para BLK-F2-004; (c) un `POST /corrections/{id}/approve` temporal, que se desvía del contrato.
+> - **`PA-019-2` — evidencia de `EmployerResolved`.** `evidenceAttachmentId` apunta a `compl.Attachment`, que llega con BLK-F2-010. Opciones: (a) una carga mínima de adjuntos ahora; (b) evidencia temporal en texto con su `SUPUESTO`; (c) dejar `resolve` para cuando exista el adjunto.
 
 ## 1. Núcleo puro (parte 19a)
 
@@ -131,3 +131,55 @@ Revertir el PR. Es código puro sin esquema, endpoints ni consumidores.
 ### Rollback
 
 Revertir el PR. La migración solo crea las dos tablas, sin datos ni consumidores; su `Down` las borra.
+
+## 3. Proponer y simular (parte 19c)
+
+La parte 19c va en dos PR: **19c-1** (este apartado) trae las políticas `Correction`, el alcance "si política" del jefe y `POST /corrections/simulate`; **19c-2** trae `POST /corrections` del empleador con el motivo, `ContentSha256`, la entrada `CorrectionProposed`, el primer evento, la propuesta que toma el lugar de la abierta, `PunchView.OpenCorrectionId` y `CorrectionProposedV1`, sobre las mismas lecturas.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Políticas `Correction` | `Organization.Contracts/CorrectionPolicies.cs`, `IOrganizationQueries.GetCorrectionPoliciesAsync`, `Organization/Policies/CorrectionPolicyValues.cs` | Los seis valores de 03 §12.3 (`manager_can_propose`, `employee_response_days`, `reminders_days_before`, `employee_request_window_days`, `employee_request_approver`, `reauth_on_accept`), cada uno del nivel más específico donde está el trabajador en la fecha de la jornada (RN-220, RN-222), o su defecto; nulo si ese día no tiene adscripción. Mismo patrón que `WorkdayPolicyValues`. |
+| Alcance con condición | `IScopeResolver.ResolveConditionalAsync`, `EffectivePermissions` (`PermissionAuthorization.cs`) | `ResolveAsync` sigue leyendo solo las concesiones sin condición, así que una con condición falla cerrada donde nadie pregunta por ella. `ResolveConditionalAsync(usuario, permiso, condición)` devuelve el alcance de las concesiones de esa condición, y quien la pide comprueba la condición por cada trabajador. Para `Correction.Propose` es `Mgr(Team, CompanyPolicy)` de la matriz (RN-161: "si `P.Correction.manager_can_propose`, sobre su equipo"). |
+| Origen de quien propone | `TimeTracking/Corrections/CorrectionReach.cs` (`ProposerScope.OriginAsync`) | `Hr` si el alcance sin condición incluye al trabajador; `Manager` si lo incluye el equipo y `manager_can_propose` del trabajador es verdadera en la fecha de la jornada; si no, el trabajador no está al alcance (404, 07 §2.3). |
+| Lectura del cuerpo | `Corrections/CorrectionProposals.cs` | Cada campo por su nombre (uuid, fecha `uuuu-MM-dd`, tipos por su nombre y nunca por su número, hora RFC 3339 en UTC), miembros desconocidos rechazados, y luego la forma de RN-160 de `CorrectionShape.Check`. Los errores se juntan en un 400 `ValidationFailed` sin repetir el valor. |
+| Lo que la corrección lee | `Corrections/CorrectionWindow.cs` | El origen; el marcaje canónico de ese trabajador con su valor y estado vigentes (`PunchView`), o 404; un marcaje invalidado da 409 `InvalidStateTransition`; la zona de referencia; que la corrección toque su jornada y cambie algo; `open_workday_max_hours` de la jornada (`GetWorkdayPoliciesAsync`); y los marcajes vigentes alrededor, sin los invalidados. `POST /corrections` (19c-2) usa la misma lectura. |
+| Simulación | `Corrections/SimulateCorrection.cs`, `Corrections/CorrectionEndpoints.cs` | `POST /api/v1/corrections/simulate` (`Corrections_Simulate`, `Correction.Propose`, x-roles MGR, HR, ADM) reproduce la secuencia con `CorrectionSequence.Simulate` y responde `200 {valid, sequence[]}`. Cada marcaje lleva `punchId` (nulo el que agregaría un `AddPunch`), `punchType`, `occurredAt`, `verdict` (`InSequence`, `MissingClockIn`, `OutOfSequence`), `proposed` y `offending`. No guarda, no publica, no toca la cadena y no pide `Idempotency-Key`. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **`manager_can_propose` se lee en la fecha de la jornada que se corrige**, como cualquier parámetro de una jornada (RN-222), y no en la fecha de hoy. Si la política cambió después, el jefe puede proponer sobre las jornadas que la tenían activa y ya no sobre las posteriores (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El administrador del tenant propone con origen `Hr`.** 06 no tiene un origen de administrador, y el administrador tiene `Correction.Propose` con su alcance, igual que RH (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Una corrección es de una sola jornada.** El marcaje que corrige y la hora que propone caen, en la zona de referencia, en la fecha de la jornada, el día anterior o el siguiente. RN-004 lleva a la jornada anterior una salida después de la medianoche y a la siguiente una entrada temprana. Lo que caiga más lejos es de otra jornada: 400 en el campo que queda fuera (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Una corrección que no cambia nada se rechaza** (400): un `ChangeTime` a la hora vigente o un `ChangeType` al tipo vigente. El trabajador aceptaría un cambio que no lo es (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Los marcajes que se simulan son los vigentes del trabajador desde `open_workday_max_hours` antes del primer instante que toca la corrección hasta el doble después del último.** Una jornada que empezó antes vence antes de ese instante (RN-005), así que la jornada queda completa. Después de él están los marcajes que un cambio de tipo o de hora puede sacar de secuencia (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **La zona de un `AddPunch` es la del centro de trabajo del trabajador a la hora propuesta** (`GetPunchContextAsync`, la misma que habría tomado un marcaje a esa hora). Sin relación laboral vigente a esa hora no hay marcaje que agregar: 400 en `proposed.occurredAt` (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El cuerpo de la simulación es el cambio, sin motivo ni caso de objeción**, y su respuesta es `{valid, sequence[]}`. 07 solo dice "valida la secuencia resultante sin guardar" y no da el cuerpo ni la respuesta. Un motivo enviado se rechaza como miembro desconocido, para que nadie crea que quedó guardado (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Por ahora solo simula el empleador** (jefe, RH, administrador). 07 pone también EMP en la fila de `/corrections/simulate`, pero la matriz de permisos da `Correction.Propose` a MGR, HR y ADM. La simulación del trabajador llega con su solicitud (19h, `PA-019-1`), con la ventana de RN-166 (`PREGUNTA ABIERTA`).
+- **Un marcaje invalidado no se corrige** (409 `InvalidStateTransition`): RN-180 dice que en su lugar se propone un `AddPunch`.
+- **Cualquier id fuera del alcance responde 404**, sea el trabajador, el marcaje de otro trabajador o un marcaje que no existe (07 §2.3, SEC-003).
+- **Nadie propone sobre su propio registro desde la ruta del empleador.** Lo rechaza `POST /corrections` (19c-2), porque quien propone no puede aceptar su propia propuesta (§1). La simulación no guarda nada y no lo revisa.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-160, TST-068 (la parte I en la simulación: `AddPunch(ClockOut 08:30)` tras `ClockIn` 09:00 no se admite; la secuencia de cada tipo; nada se guarda) | `CorrectionSimulationTests.RN_160_HR_sees_the_sequence_each_correction_would_leave_and_an_exit_at_08_30_before_the_entry_at_09_00_is_not_admitted_and_nothing_is_saved` |
+| RN-160, RN-180, 07 §1.3, §2.3 (forma, jornada, cambio que no cambia nada, ids fuera de alcance, marcaje invalidado) | `CorrectionSimulationTests.A_correction_is_refused_for_its_form_its_workday_a_change_that_changes_nothing_a_worker_or_punch_out_of_reach_and_an_invalidated_punch` |
+| RN-161, RN-222 (el jefe propone a su equipo solo mientras la política del trabajador en la fecha de la jornada lo permite) | `CorrectionSimulationTests.RN_161_the_direct_manager_simulates_a_correction_of_their_team_only_while_the_policy_of_the_worker_lets_them_propose`; `ScopeAuthorizationTests.A_grant_with_a_condition_reaches_only_through_the_resolution_of_that_condition_and_never_through_the_plain_one` |
+| RN-220, RN-222 (políticas `Correction` del nivel más específico en la fecha de la jornada) | `StructureEndpointsTests.The_correction_policies_of_a_workday_come_from_the_most_specific_level_on_its_date_and_a_worker_not_placed_on_it_has_none` |
+| SEC-002, SEC-003, SEC-028, SEC-029, TST-050 | `Tst050Tests` (fixture `Corrections_Simulate`; lista de SEC-003) |
+
+### Pruebas
+
+- `Jornada.IntegrationTests` en local con SQL Server 2022: `CorrectionSimulationTests` (3), `Tst050Tests` (3), la prueba de políticas `Correction` y `ScopeAuthorizationTests` en verde; la suite completa, en CI.
+- `Jornada.Api.Tests` 205, `Jornada.Application.Tests` 82, `Jornada.ArchitectureTests` 221, `Jornada.Modules.Attendance.Tests` 324, `Jornada.Modules.Organization.Tests` 529, `Jornada.Modules.TimeTracking.Tests` 406, `Jornada.SharedKernel.Tests` 414 y `Jornada.Repo.Tests` 42, todas verdes.
+
+### Cambios a docs propuestos
+
+- **07 API-Corrections:** el cuerpo de `POST /corrections/simulate` (el de `POST /corrections` sin `reasonCode`, `reasonText` ni `objectionCaseId`) y su respuesta `200 {valid, sequence[{punchId, punchType, occurredAt, verdict, proposed, offending}]}`, con 404 por id fuera de alcance y 409 `InvalidStateTransition` por marcaje invalidado. Alinear sus roles con la matriz (MGR, HR, ADM) o agregar EMP a `Correction.Propose` con la ventana de RN-166.
+- **05 §3.4:** agregar `GetCorrectionPoliciesAsync(employeeId, workdayDate)` a `IOrganizationQueries`.
+- **03 RN-161:** decir que `manager_can_propose` es la del trabajador en la fecha de la jornada, y que el administrador propone con origen `Hr`.
+
+### Rollback
+
+Revertir el PR. No hay esquema ni datos nuevos: el endpoint solo lee, y la nueva consulta de `IOrganizationQueries` y la resolución con condición solo las usa este endpoint.
