@@ -1,6 +1,6 @@
 # BLK-F1-018 — Señales de riesgo y bandeja de revisión de marcajes (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) en revisión; parte 18b (señal asíncrona, §2) lista para su PR después de 18a.
+> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (7-dic-2026, "Avanzar 18a–18e"):** el bloque empieza sin BLK-F1-013 (sincronización offline), que sigue saltado con BLK-F1-011 a BLK-F1-015, igual que los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026). Las partes que no dependen del canal móvil se construyen ahora, cada una con sus `SUPUESTO:` visibles en su PR; lo que necesita el dispositivo o el *watchdog* de evidencia espera a sus bloques.
 >
@@ -73,6 +73,7 @@ Revertir el PR. Por expand/contract (06 §9.1) la migración no se deshace; una 
 | Contratos | `TimeTracking.Contracts/IntegrationEvents/PunchSignals.cs` | `SignalCode` (los 34 nombres de 06 §3.6.1 en el orden del catálogo), `SignalSeverityCode` y `PunchStatusChangeReasonCode`; los eventos `PunchSignalAddedV1 (PunchId, EmployeeId, Signal, Severity)` y `PunchStatusChangedV1 (PunchId, EmployeeId, From, To, Reason)` y el comando `AddRiskSignalV1 (PunchId, SignalCode, Severity)` de 07 §5.2. `WorkdayInputsChange` gana `PunchStatusChanged`. `PunchCodes` traduce en los dos sentidos por nombre; un número de un emisor más nuevo no se traduce (null). |
 | Regla | `Domain/SignalEscalation.cs` | `Accepts`: solo una señal que 06 §3.6.1 da a un detector asíncrono, con una severidad de su catálogo (la de omisión o la otra de su caso). `Of`: el puntaje nuevo es el anterior más el peso de la señal (RN-143), la severidad mayor se actualiza y un marcaje `Valid` pasa a `UnderReview` (`AsyncSignalEscalation`, RN-180) cuando la señal lo pide (ver `SUPUESTO:`). |
 | Comando | `Punches/AddRiskSignal.cs` | `AddRiskSignalCommand (PunchId, Signal, Detector)` con su validador. En una transacción, con el candado del trabajador (`PunchLocks.Worker`): la entrada `PunchSignalAdded` primero (06 §5.3: `punchId`, `signal`, `severity`, `detector`; nunca lo que se midió), la fila `Async` con su `seq`, y si escala, el `PunchStatusChange` del sistema con su entrada `PunchStatusChanged`, el estado y la categoría de `time.PunchView` (RN-143). `RiskScore`, `MaxSeverity` y `UpdatedAtUtc` de la vista. Después, `PunchSignalAddedV1` y, si escaló, `PunchStatusChangedV1` y `WorkdayInputsChangedV1` (un marcaje "en revisión" cuenta de forma provisional, RN-030). El marcaje nunca se toca (D18). |
+| Una señal por código en el camino | `Domain/RiskSignals.OnePerCode`, `Punches/RecordPunch.cs` | Las señales del camino se reducen a una por código, con la severidad mayor, antes de decidir el estado inicial. Así las filas `Sync`, el puntaje y la entrada `PunchRecorded` nombran las mismas señales, y `UQ_RiskSignal_PunchId_SignalCode` nunca hace fallar un marcaje real (D18). Lo señaló la revisión de 18a como riesgo latente: hoy los detectores fijos dan códigos distintos y no hay ningún `IRiskSignalDetector`. |
 | Consumidor | `Punches/AddRiskSignalConsumer.cs`, `TimeTrackingModule.AddTimeTrackingWorker`, `Jornada.Worker/WorkerHost.cs` | Toma `AddRiskSignalV1` del outbox (ADR-020) y envía el comando con detector `Attendance`; el efecto se confirma con la entrega. Un comando que nunca se podría cumplir se registra en el log (EventId 1801, solo el motivo como enumeración) y se descarta en vez de reintentarse para siempre. Un trabajador ocupado falla la entrega, que se reintenta. |
 
 ### Decisiones y `SUPUESTO:`
@@ -86,6 +87,7 @@ Revertir el PR. Por expand/contract (06 §9.1) la migración no se deshace; una 
 - `SUPUESTO:` **Solo se aceptan señales asíncronas del catálogo con una severidad de su caso.** `OutOfSequence` es del camino del marcaje en 06 §3.6.1, así que hoy el comando lo rechaza; 18e, que lo envía desde Attendance, tiene que decidir si 06 lo da también a un detector posterior (`PREGUNTA ABIERTA`).
 - `SUPUESTO:` **Las fechas que se recalculan son la fecha local del marcaje en su zona de referencia, la anterior y la siguiente**, igual que con un marcaje nuevo (RN-004).
 - `SUPUESTO:` **El consumidor descarta en silencio, con log y sin datos personales,** un comando con un código o una severidad fuera del catálogo, una señal que no es de un detector posterior o un marcaje que no es canónico en el tenant del mensaje. Reintentarlo nunca lo arreglaría (la interfaz del consumidor pide revisar primero lo que haría fallar el comando).
+- `SUPUESTO:` **Dos detectores del camino que dan el mismo código cuentan una vez, con la severidad mayor**, en vez de sumar sus pesos o hacer fallar la llave única (que perdería el marcaje, D18). 06 no lo dice; hoy no ocurre.
 - **El puntaje nuevo parte de `PunchView.RiskScore`**, no de la suma de las filas: un marcaje guardado antes de 18a no tiene filas y su puntaje es el de la vista.
 
 ### Trazabilidad
@@ -98,13 +100,14 @@ Revertir el PR. Por expand/contract (06 §9.1) la migración no se deshace; una 
 | 06 §3.6.1, D35 (solo señales de un detector posterior con severidad de su catálogo) | `SignalEscalationTests.A_detector_after_the_punch_adds_only_the_signals_06_gives_to_one_with_a_severity_of_their_catalogue`, `The_command_refuses_a_signal_of_the_punch_path_or_a_severity_outside_its_catalogue` |
 | 07 §5.2 (nombres de los contratos) | `SignalEscalationTests.Each_signal_of_the_catalogue_has_the_number_of_its_place_on_the_wire_and_back`, `Each_severity_and_each_reason_of_a_change_has_the_one_of_the_same_name_on_the_wire` |
 | SEC-002 (un tenant nunca alcanza el marcaje de otro); comandos imposibles descartados | `RiskSignalAdditionTests.SEC_002_a_command_that_could_never_be_kept_is_dropped_and_a_tenant_never_reaches_the_punch_of_another` (integración, en CI) |
+| D18 (una señal repetida en el camino nunca pierde el marcaje) | `RiskSignalsTests.D18_a_punch_has_each_signal_once_with_the_greatest_severity_two_detectors_gave_it_so_its_unique_key_never_loses_the_punch` |
 | SEC-047, PRV-002 (el log del consumidor no lleva datos personales) | `RealSolutionTests.SEC_047_R8_…` (el motivo es una enumeración) |
 | El Worker registra el consumidor | `HostsSmokeTests` |
 
 ### Pruebas
 
 - `Jornada.IntegrationTests`: `RiskSignalAdditionTests` (3 nuevas). Corren en CI.
-- `Jornada.Modules.TimeTracking.Tests`: `SignalEscalationTests` (16 nuevas; 288 en total).
+- `Jornada.Modules.TimeTracking.Tests`: `SignalEscalationTests` (16 nuevas) y una de `RiskSignalsTests`; 289 en total.
 - `Jornada.ArchitectureTests` 221 y `Jornada.Api.Tests` `HostsSmokeTests` 7, sin cambios.
 
 ### Cambios a docs propuestos
