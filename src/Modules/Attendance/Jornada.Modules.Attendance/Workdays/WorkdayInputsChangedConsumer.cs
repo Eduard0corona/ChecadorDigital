@@ -13,6 +13,8 @@ namespace Jornada.Modules.Attendance.Workdays;
 /// worker and date, so a burst of changes coalesces into one calculation.
 /// </summary>
 /// <remarks>
+/// It queues the dates of the change and one more on each side (<see cref="RecalcQueuePolicy.Queued"/>; BLK-F1-019 part 19e-3): a punch can move its
+/// workday to or from the date that a correction gave it, two days from its own.
 /// A date that enters the queue enqueues a <see cref="RecalculateWorkdaysJob"/> of the tenant once the delivery commits, so the job never runs before the row
 /// exists. A change of a date already queued refreshes its row (the reason, a later <c>EnqueuedAtUtc</c> and no attempts) and enqueues nothing: the job
 /// that was enqueued with it takes it, one that holds it sees that it changed, keeps it and takes it again, and one scheduled for its wait takes it when
@@ -28,7 +30,7 @@ internal sealed partial class WorkdayInputsChangedConsumer(
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
         ArgumentNullException.ThrowIfNull(eventContext);
-        var days = RecalcQueuePolicy.Days(integrationEvent.From, integrationEvent.To);
+        var days = RecalcQueuePolicy.Queued(integrationEvent.From, integrationEvent.To);
         var employee = integrationEvent.EmployeeId;
         var first = days[0];
         var last = days[^1];

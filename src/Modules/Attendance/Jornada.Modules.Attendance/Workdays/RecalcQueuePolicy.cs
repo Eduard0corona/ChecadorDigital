@@ -3,12 +3,12 @@ using NodaTime;
 namespace Jornada.Modules.Attendance.Workdays;
 
 /// <summary>
-/// The rules of <c>att.RecalcQueue</c> (06 ENT-RecalcQueue, 05 §11.2; BLK-F1-017 part 17c-2): how many dates a change may queue, how a date already queued
+/// The rules of <c>att.RecalcQueue</c> (06 ENT-RecalcQueue, 05 §11.2; BLK-F1-017 part 17c-2): which dates a change queues, how a date already queued
 /// is queued again, how many dates a batch takes and for how long, and how long a date that failed waits before it is taken again.
 /// </summary>
 internal static class RecalcQueuePolicy
 {
-    /// <summary>The most dates one change queues: a year. A change of more is not a change of the inputs of some workdays but a malformed event.</summary>
+    /// <summary>The most dates one change names: a year. A change of more is not a change of the inputs of some workdays but a malformed event.</summary>
     public const int MaxDays = 366;
 
     /// <summary>How many dates a batch of <see cref="RecalculateWorkdaysJob"/> takes.</summary>
@@ -29,9 +29,20 @@ internal static class RecalcQueuePolicy
     /// <summary>Whether a date used all its attempts: no batch takes it until a change of its inputs gives them back.</summary>
     public static bool Exhausted(int attempts) => attempts >= MaxAttempts;
 
-    /// <summary>The dates of a change, from <paramref name="first"/> to <paramref name="last"/>, both included.</summary>
-    /// <exception cref="ArgumentException">The last date is before the first one, or the range has more than <see cref="MaxDays"/> dates.</exception>
-    public static IReadOnlyList<DateOnly> Days(LocalDate first, LocalDate last)
+    /// <summary>
+    /// How many dates beyond each end of a change are queued with it: one. <c>SUPUESTO:</c> the date that a <c>ReassignWorkdayDate</c> gave a workday
+    /// (RN-160) holds only while every punch of that workday is a day or less from it (BLK-F1-019 part 19e-3), and a punch is a day or less from the
+    /// workday it falls in. A punch that arrives, changes or leaves after the reassignment was accepted can therefore move a workday to or from a date two
+    /// days from its own, which the change, made of the days around that punch, does not name.
+    /// </summary>
+    public const int Reach = 1;
+
+    /// <summary>
+    /// The dates a change from <paramref name="first"/> to <paramref name="last"/> queues: its own and <see cref="Reach"/> more on each side, so the
+    /// workday that leaves or takes a date that a correction gave is recalculated on both dates.
+    /// </summary>
+    /// <exception cref="ArgumentException">The last date is before the first one, or the change has more than <see cref="MaxDays"/> dates.</exception>
+    public static IReadOnlyList<DateOnly> Queued(LocalDate first, LocalDate last)
     {
         if (last < first)
         {
@@ -41,10 +52,10 @@ internal static class RecalcQueuePolicy
         var count = Period.Between(first, last, PeriodUnits.Days).Days + 1;
         if (count > MaxDays)
         {
-            throw new ArgumentException($"A change of the inputs of the workdays queues at most {MaxDays} dates.", nameof(last));
+            throw new ArgumentException($"A change of the inputs of the workdays names at most {MaxDays} dates.", nameof(last));
         }
 
-        return [.. Enumerable.Range(0, count).Select(offset => first.PlusDays(offset).ToDateOnly())];
+        return [.. Enumerable.Range(-Reach, count + (2 * Reach)).Select(offset => first.PlusDays(offset).ToDateOnly())];
     }
 
     /// <summary>

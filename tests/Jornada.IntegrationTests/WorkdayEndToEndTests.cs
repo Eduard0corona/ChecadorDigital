@@ -487,6 +487,68 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
             () => workday.GrossMinutes.ShouldBe(9 * 60));
     }
 
+    [Fact]
+    public async Task RN_024_an_exit_that_arrives_after_a_reassignment_and_takes_the_workday_back_to_its_own_day_leaves_none_on_the_date_it_had()
+    {
+        // The order of arrival of the review of BLK-F1-019 part 19e-3. Monday 8 March 2027, a worker without a schedule: the entry at 20:00. HR reassigns
+        // it to the Sunday and the worker accepts it, so the open workday is the Sunday's. The exit arrives at 03:00 of Tuesday, two days from the Sunday:
+        // the workday goes back to the Monday (RN-004), and the Sunday, which the exit does not name, must be recalculated too.
+        var sunday = new LocalDate(2027, 3, 7);
+        var monday = sunday.PlusDays(1);
+        var tuesday = monday.PlusDays(1);
+        var clock = new FieldEncryptionTests.MutableClock(At(monday, 20, 0));
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (hired, client) = await PunchPipelineTests.WorkerAsync(identity, api, hired: "2027-01-04");
+        var employee = EmployeeId.From(hired);
+        var jobs = new RecordingJobs();
+        await using var worker = await WorkerAsync(identity.Database, clock, jobs);
+        var entry = await PunchAsync(client, clock, "ClockIn");
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, hired));
+        clock.Now = At(monday, 21, 0);
+        var proposed = await SendAsync(hr, "/api/v1/corrections", HttpStatusCode.Created, new JsonObject
+        {
+            ["employeeId"] = hired.ToString(),
+            ["workdayDate"] = "2027-03-08",
+            ["kind"] = "ReassignWorkdayDate",
+            ["targetPunchId"] = entry.ToString(),
+            ["proposed"] = new JsonObject { ["workdayDate"] = "2027-03-07" },
+            ["reasonCode"] = "Other",
+            ["reasonText"] = "La guardia pertenece a la jornada del domingo.",
+        });
+        clock.Now = At(monday, 21, 5);
+        await SendAsync(
+            client, $"/api/v1/corrections/{(string?)proposed["correctionId"]}/accept", HttpStatusCode.OK, new JsonObject { ["contentSha256"] = (string?)proposed["contentSha256"] });
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+        var reassigned = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
+        (reassigned.WorkdayDate, reassigned.IsOpen).ShouldBe((sunday.ToDateOnly(), true), "the open workday took the date the worker accepted");
+
+        // 03:00 of Tuesday: the exit arrives online. Only what its change queues is recalculated.
+        clock.Now = At(tuesday, 3, 0);
+        await PunchAsync(client, clock, "ClockOut");
+        await DeliverAsync(worker, identity.Database);
+        (await QueueAsync(worker)).Select(static row => row.Date).ShouldContain(sunday.ToDateOnly(), "the Sunday is two days from the exit");
+        await RecalculateAsync(worker);
+
+        var workday = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem("the workday moved back, it was not copied");
+        workday.ShouldSatisfyAllConditions(
+            () => workday.WorkdayDate.ShouldBe(monday.ToDateOnly(), "the exit is two days from the Sunday: RN-004 decides"),
+            () => (workday.FirstClockInUtc, workday.LastClockOutUtc).ShouldBe((At(monday, 20, 0).ToDateTimeUtc(), (DateTime?)At(tuesday, 3, 0).ToDateTimeUtc())),
+            () => workday.GrossMinutes.ShouldBe(7 * 60),
+            () => (workday.IsOpen, workday.IsIncomplete).ShouldBe((false, false)));
+        (await QueueAsync(worker)).ShouldBeEmpty();
+
+        // 13:00 of Tuesday, past the deadline the Sunday's open workday had (16 h after its entry): no workday is left open, so no exit is missing.
+        clock.Now = At(tuesday, 13, 0);
+        await DetectAsync(worker);
+        (await QueueAsync(worker)).ShouldBeEmpty();
+        (await MissingAsync(worker, employee)).ShouldBeEmpty();
+    }
+
     private static Instant At(LocalDate date, int hour, int minute) => date.At(new LocalTime(hour, minute)).InZoneStrictly(MexicoCity).ToInstant();
 
     /// <summary>
