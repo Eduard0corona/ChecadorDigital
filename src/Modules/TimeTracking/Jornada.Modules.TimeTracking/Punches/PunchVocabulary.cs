@@ -26,11 +26,32 @@ internal static class PunchVocabulary
     /// <summary>The only channel of the skeleton: the web, without a signed envelope (07 §4.1, "Web").</summary>
     public const string WebChannel = "Web";
 
+    /// <summary>
+    /// 06 ENT-Punch <c>Channel</c> of the punch an accepted correction <c>AddPunch</c> created (BLK-F1-019 part 19e-2): never mistaken for an original
+    /// (RF-COR-001).
+    /// </summary>
+    public const string CorrectionChannel = "Correction";
+
+    /// <summary>The channels <c>time.Punch</c> holds today: the web and the corrections. The app and the kiosk come with BLK-F1-011 to BLK-F1-013.</summary>
+    public static IReadOnlyList<string> Channels { get; } = [WebChannel, CorrectionChannel];
+
     /// <summary>RN-007: an online punch takes the time of its receipt by the server.</summary>
     public const string ServerReceipt = "ServerReceipt";
 
+    /// <summary>RN-007: a time no clock of the server observed nor anchored; also that of a punch of a correction, which was agreed, not observed.</summary>
+    public const string Unverifiable = "Unverifiable";
+
+    /// <summary>06 ENT-Punch <c>TrustedTimeSource</c> (RN-007), as 06 lists it.</summary>
+    public static IReadOnlyList<string> TrustedTimeSources { get; } = [ServerReceipt, "MonotonicEstimate", "DeviceClockCorrected", Unverifiable];
+
     /// <summary>RN-007: the only status of a time the server observed itself; every other one is an estimate.</summary>
     public const string ServerObserved = "ServerObserved";
+
+    /// <summary>RN-007: an estimate without an anchor the server issued; shown as "estimada", never as certified.</summary>
+    public const string UnanchoredEstimate = "UnanchoredEstimate";
+
+    /// <summary>06 ENT-Punch <c>TimeEvidenceStatus</c> (RN-007), as 06 lists it.</summary>
+    public static IReadOnlyList<string> TimeEvidenceStatuses { get; } = [ServerObserved, "AnchoredEstimate", UnanchoredEstimate];
 
     /// <summary>06 ENT-Punch <c>WorkMode</c>: the effective mode of the day (RN-140), never <c>Hybrid</c>.</summary>
     public static IReadOnlyList<string> WorkModes { get; } = Enum.GetNames<RuleWorkMode>();

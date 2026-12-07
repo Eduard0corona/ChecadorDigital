@@ -185,7 +185,7 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
         exit["LedgerSeq"].ShouldBe(2L);
 
         // The owner of the database (a DBA in an emergency, TST-041) disables the protection and moves the exit of 13:00 to 12:00, in the punch and in its
-        // entry, so the row and its entry agree. Online the official time is the receipt (RN-007, CK_Punch_ServerReceipt), so both move, in the row and in
+        // entry, so the row and its entry agree. Online the official time is the receipt (RN-007, CK_Punch_TimeOfChannel), so both move, in the row and in
         // the body. The bytes of the entry stay canonical; only the chain notices.
         await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
         {

@@ -131,8 +131,9 @@ internal static class PunchViews
             TimeEvidenceStatus: punch.TimeEvidenceStatus,
             IsEstimated: punch.TimeEvidenceStatus != PunchVocabulary.ServerObserved,
 
-            // 07 §4.7: online, both ends of the window are the receipt; an estimate would carry its anchor (or none) and is not recorded here.
-            TimeBound: new TimeBound(NotBefore: receivedAt, NotAfter: receivedAt),
+            // 07 §4.7, RN-007: online, both ends of the window are the receipt; an estimate without an anchor (the punch of a correction) has no start, and
+            // ends at its receipt. An anchored estimate would carry its anchor, and none is recorded yet (BLK-F1-013).
+            TimeBound: new TimeBound(NotBefore: punch.TimeEvidenceStatus == PunchVocabulary.ServerObserved ? receivedAt : null, NotAfter: receivedAt),
             TimeUncertaintyReason: null,
             Local: new LocalTimes(Wall(occurredAt, reference), reference, Wall(occurredAt, punch.CaptureTimeZone), punch.CaptureTimeZone),
             Status: view.CurrentStatus,

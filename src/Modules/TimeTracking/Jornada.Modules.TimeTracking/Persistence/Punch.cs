@@ -39,16 +39,19 @@ internal sealed class Punch : ITenantOwned
     /// <summary>Only with <c>BreakStart</c> (RN-026).</summary>
     public string? BreakType { get; set; }
 
-    /// <summary>Always <c>Web</c> in the skeleton.</summary>
+    /// <summary>
+    /// <c>Web</c> for a punch of the browser; <c>Correction</c> for the punch an accepted <c>AddPunch</c> created (BLK-F1-019 part 19e-2, RN-162), which names
+    /// its correction in <see cref="CorrectionId"/>.
+    /// </summary>
     public string Channel { get; set; } = string.Empty;
 
     /// <summary>Always false: the skeleton only records online punches.</summary>
     public bool CapturedOffline { get; set; }
 
-    /// <summary>The official time (RN-007): online, the receipt by the server.</summary>
+    /// <summary>The official time (RN-007): online, the receipt by the server; for a punch of a correction, the time the worker accepted.</summary>
     public DateTime TrustedOccurredAtUtc { get; set; }
 
-    /// <summary>Always <c>ServerReceipt</c> in the skeleton.</summary>
+    /// <summary><c>ServerReceipt</c> online; <c>Unverifiable</c> for a punch of a correction, whose time no clock observed.</summary>
     public string TrustedTimeSource { get; set; } = string.Empty;
 
     /// <summary>The receipt by the server (<c>ServerReceivedAt</c>).</summary>
@@ -57,7 +60,10 @@ internal sealed class Punch : ITenantOwned
     /// <summary>The time of the device with its offset, as the client sent it; always kept (NRM-004) and never used as the official time.</summary>
     public DateTimeOffset? DeviceWallClock { get; set; }
 
-    /// <summary>Always <c>ServerObserved</c> in the skeleton: an online punch is observed by the server, never estimated (RN-007).</summary>
+    /// <summary>
+    /// <c>ServerObserved</c> for an online punch, observed by the server (RN-007); <c>UnanchoredEstimate</c> for a punch of a correction, whose time was
+    /// agreed, not observed, and is never shown as certified.
+    /// </summary>
     public string TimeEvidenceStatus { get; set; } = string.Empty;
 
     /// <summary>The IANA zone of the place of capture, as the client declared it.</summary>
@@ -169,4 +175,11 @@ internal sealed class Punch : ITenantOwned
     /// chain. Null when no reading came or no geofence of the work site was in force.
     /// </summary>
     public Guid? GeofenceVersionId { get; set; }
+
+    /// <summary>
+    /// The correction <c>AddPunch</c> that created it (06 ENT-Punch <c>CorrectionId</c>), only on the channel <c>Correction</c> (06
+    /// <c>CK_Punch_ChannelSource</c>). It enters the chain as the <c>correctionId</c> of <c>PunchRecorded</c>. The correction names it back in
+    /// <c>CreatedPunchId</c>, the one foreign key between them.
+    /// </summary>
+    public Guid? CorrectionId { get; set; }
 }
