@@ -27,7 +27,8 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database) : ITim
         var start = interval.Start.ToDateTimeUtc();
         var end = interval.End.ToDateTimeUtc();
 
-        // The view holds the values in force (06 ENT-PunchView); the punch, what never changes: when the server received it and the type of break.
+        // The view holds the values in force (06 ENT-PunchView), the workday date a correction gave it among them; the punch, what never changes: when
+        // the server received it and the type of break.
         var rows = await (
                 from view in database.PunchViews.AsNoTracking()
                 join punch in database.Punches.AsNoTracking() on view.PunchId equals punch.Id
@@ -43,6 +44,7 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database) : ITim
                     view.IsCorrected,
                     view.IsDisputed,
                     punch.BreakType,
+                    view.WorkdayDate,
                 })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -60,7 +62,8 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database) : ITim
                 PunchCodes.CodeOf(Enum.Parse<PunchStatus>(row.CurrentStatus)),
                 row.IsCorrected,
                 row.IsDisputed,
-                type == PunchTypeCode.BreakStart && row.BreakType is not null ? PunchCodes.BreakCodeOf(row.BreakType) : null);
+                type == PunchTypeCode.BreakStart && row.BreakType is not null ? PunchCodes.BreakCodeOf(row.BreakType) : null,
+                row.WorkdayDate is { } date ? LocalDate.FromDateOnly(date) : null);
         })];
     }
 

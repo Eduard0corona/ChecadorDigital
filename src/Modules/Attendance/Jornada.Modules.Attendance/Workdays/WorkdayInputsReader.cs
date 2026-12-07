@@ -188,7 +188,16 @@ internal sealed class WorkdayInputsReader(
         new(Kind(scheduled.Type), scheduled.Window, scheduled.Expected, scheduled.PunchRequired, scheduled.Computable);
 
     private static WorkdayPunch Punch(PunchInForce punch) =>
-        new(punch.PunchId, punch.Type, punch.At, punch.ReceivedAt, punch.Status, punch.Corrected, punch.Disputed, punch.BreakType is { } type ? Kind(type) : null);
+        new(
+            punch.PunchId,
+            punch.Type,
+            punch.At,
+            punch.ReceivedAt,
+            punch.Status,
+            punch.Corrected,
+            punch.Disputed,
+            punch.BreakType is { } type ? Kind(type) : null,
+            punch.WorkdayDate);
 
     private static BreakKind Kind(BreakTypeCode type) => type switch
     {

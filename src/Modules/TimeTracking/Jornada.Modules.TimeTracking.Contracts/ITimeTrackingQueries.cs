@@ -31,8 +31,20 @@ public interface ITimeTrackingQueries
 /// <param name="Corrected">Whether a correction changed or added it (<c>IsCorrected</c>, RN-162).</param>
 /// <param name="Disputed">Whether an <c>EmployerResolved</c> correction affects it (<c>IsDisputed</c>, RN-162).</param>
 /// <param name="BreakType">The type of break, on a <c>BreakStart</c> when the worker gave it; null otherwise.</param>
+/// <param name="WorkdayDate">
+/// The workday date an accepted <c>ReassignWorkdayDate</c> gave it (06 ENT-PunchView <c>WorkdayDate</c>, RN-160); null while the calculation gives it
+/// its date (RN-004). The calculation puts its workday on that date.
+/// </param>
 public sealed record PunchInForce(
-    Guid PunchId, PunchTypeCode Type, Instant At, Instant ReceivedAt, PunchStatusCode Status, bool Corrected, bool Disputed, PunchBreakTypeCode? BreakType);
+    Guid PunchId,
+    PunchTypeCode Type,
+    Instant At,
+    Instant ReceivedAt,
+    PunchStatusCode Status,
+    bool Corrected,
+    bool Disputed,
+    PunchBreakTypeCode? BreakType,
+    LocalDate? WorkdayDate = null);
 
 /// <summary>The type of break of a <c>BreakStart</c> (06 ENT-Punch <c>BreakType</c>, RN-026). The numbers are the wire format: a new type takes a new number.</summary>
 public enum PunchBreakTypeCode
