@@ -225,21 +225,22 @@ public sealed class CorrectionRequestTests(SqlServerFixture sql)
         clock.Now = Evening;
         var request = await CreatedAsync(client, ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
         await ApprovalInboxTests.DeliverAsync(worker, identity.Database);
-        var openedAt = Evening.ToDateTimeUtc();
-        Pick(await ApprovalInboxTests.StepAsync(identity.Database, request), "Status", "UpdatedAtUtc").ShouldBe(["Pending", openedAt]);
+
+        // An open step has not changed yet (UpdatedAtUtc NULL); any later write would stamp it.
+        Pick(await ApprovalInboxTests.StepAsync(identity.Database, request), "Status", "UpdatedAtUtc").ShouldBe(["Pending", null]);
 
         // A command of B that names the pending step of A: run as A, it would cancel it; in B the step is not found, so nothing changes in either tenant.
         clock.Now = Evening + Duration.FromMinutes(5);
         await ApprovalInboxTests.SendAsync(worker, new CancelApprovalV1(ApprovalSubjectType.PunchCorrection, request, ApprovalCancelReason.Superseded), TestDatabase.TenantB);
         await ApprovalInboxTests.DeliverAsync(worker, identity.Database);
-        Pick(await ApprovalInboxTests.StepAsync(identity.Database, request), "Status", "UpdatedAtUtc").ShouldBe(["Pending", openedAt], "the command of B did not run as A");
+        Pick(await ApprovalInboxTests.StepAsync(identity.Database, request), "Status", "UpdatedAtUtc").ShouldBe(["Pending", null], "the command of B did not run as A");
         (await ApprovalInboxTests.CountAsync(identity.Database, TestDatabase.TenantB)).ShouldBe(0);
 
         // A subject or a reason outside the port (a newer sender): dropped, and delivered without an error, so it is not retried (DeliverAsync checks it).
         await ApprovalInboxTests.SendAsync(worker, new CancelApprovalV1((ApprovalSubjectType)7, request, ApprovalCancelReason.Superseded));
         await ApprovalInboxTests.SendAsync(worker, new CancelApprovalV1(ApprovalSubjectType.PunchCorrection, request, (ApprovalCancelReason)7));
         await ApprovalInboxTests.DeliverAsync(worker, identity.Database);
-        Pick(await ApprovalInboxTests.StepAsync(identity.Database, request), "Status", "UpdatedAtUtc").ShouldBe(["Pending", openedAt], "a command outside the port is dropped");
+        Pick(await ApprovalInboxTests.StepAsync(identity.Database, request), "Status", "UpdatedAtUtc").ShouldBe(["Pending", null], "a command outside the port is dropped");
 
         // Control: the same command, of A and inside the port, cancels the step.
         await ApprovalInboxTests.SendAsync(worker, new CancelApprovalV1(ApprovalSubjectType.PunchCorrection, request, ApprovalCancelReason.Superseded));

@@ -223,8 +223,8 @@ internal static class OperationFixtures
         // API-Approvals (BLK-F1-019 part 19h-1): the inbox of the person; no ids, and empty without steps.
         ["Approvals_Inbox"] = new(),
 
-        // The decision of a step (part 19h-3): a step of HR of the scope about a seeded proposal of HR, which waits for its worker and not for an approval,
-        // so whoever reaches the step gets 409 RequestAlreadyResolved from TimeTracking, past the authorization; the second credential, the same answer.
+        // The decision of a step (part 19h-3): a step of HR of the scope about a seeded request of the worker, which waits for its approval, so whoever
+        // reaches the step decides it (200) and the second credential gets the same answer with the same key; another tenant, 404 (SEC-003).
         ["Approvals_Approve"] = new()
         {
             Seed = static (database, tenant) => ApprovalStepAsync(database, tenant),
@@ -1360,10 +1360,10 @@ internal static class OperationFixtures
     private static string SeededContent(string correction) =>
         System.Buffers.Text.Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(Guid.Parse(correction).ToString("D").ToUpperInvariant())));
 
-    /// <summary>A pending step of HR of the scope about a seeded correction of a worker of a work site, named by the id of the path.</summary>
+    /// <summary>A pending step of HR of the scope about a seeded request of a worker of a work site, named by the id of the path.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> ApprovalStepAsync(TestDatabase database, TenantId tenant)
     {
-        var ids = new Dictionary<string, string>(await CorrectionAsync(database, tenant, "PendingEmployee"), StringComparer.Ordinal);
+        var ids = new Dictionary<string, string>(await CorrectionAsync(database, tenant, "PendingApproval"), StringComparer.Ordinal);
         var step = await TestDatabase.AddApprovalStepAsync(database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["correctionId"]));
         ids["stepId"] = step.ToString();
         return ids;
