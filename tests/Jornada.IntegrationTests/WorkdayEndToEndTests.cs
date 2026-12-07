@@ -170,7 +170,7 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RN_022_an_exit_17_h_after_its_entry_is_valid_when_recorded_and_the_recalculation_sends_it_to_review_with_OutOfSequence_once()
+    public async Task RN_022_an_exit_17_h_after_its_entry_is_valid_when_recorded_and_the_recalculation_sends_it_to_review_with_OutOfSequence_and_a_validation_stays()
     {
         // Wednesday 10 March 2027, office 09–18: the entry at 09:00 and the exit at 02:00 of Thursday, 17 h later. The punch path closed the workday at
         // 22:00 (RN-005: the end plus 4 h), so the exit arrives without a segment open and is valid. The engine pairs the punches again in the order of
@@ -225,26 +225,77 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
             ["detector"] = "Attendance",
         }).ShouldBeTrue(PunchPipelineTests.BodyOf(chain.Entries[2]).ToJsonString());
 
-        // The change of status queued the dates again: the recalculation runs and sends nothing more, because its rows already reported the punch.
+        // The change of status queued the dates again: the recalculation sends the punch again, and TimeTracking, which already has its signal, adds
+        // nothing (one signal, the same four entries).
         await RecalculateAsync(worker);
+        (await SignalsSentAsync(identity.Database)).Count.ShouldBe(2, "each recalculation sends the punch out of sequence");
         await DeliverAsync(worker, identity.Database);
-        (await SignalsSentAsync(identity.Database)).Count.ShouldBe(1);
+        (await PunchPipelineTests.SignalRowsAsync(identity.Database, exit)).Count.ShouldBe(1);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee.Value)).Columns.Count.ShouldBe(4);
 
-        // A reviewer validates it (part 18c-1): it stays valid through the next recalculation, which does not send it again (RN-180: only a new signal
-        // sends a validated punch back to review).
+        // A reviewer validates it (part 18c-1): the next recalculation sends it again and it stays valid (RN-180: only a new signal sends a validated
+        // punch back to review, and the command adds nothing to a punch that already has the signal).
         using var admin = await DayContextTests.AdminAsync(identity, api);
         clock.Now = At(thursday, 9, 0);
         var (status, decision) = await ReviewPunchTests.ReviewAsync(admin, exit, "validate", new JsonObject(), Guid.NewGuid());
         status.ShouldBe(HttpStatusCode.OK, decision.ToJsonString());
         await DeliverAsync(worker, identity.Database);
         await RecalculateAsync(worker);
+        (await SignalsSentAsync(identity.Database)).Count.ShouldBe(3);
         await DeliverAsync(worker, identity.Database);
-        (await SignalsSentAsync(identity.Database)).Count.ShouldBe(1);
+        (await PunchPipelineTests.SignalRowsAsync(identity.Database, exit)).Count.ShouldBe(1);
         ((string?)(await PunchPipelineTests.RowAsync(identity.Database, "SELECT CurrentStatus FROM [time].PunchView WHERE PunchId = @id;", exit))["CurrentStatus"])
             .ShouldBe("Valid");
         chain = await LedgerTests.ReadChainAsync(identity.Database, employee.Value);
         chain.Columns.Count.ShouldBe(5, "the validation is the only new entry");
         ChainVerifier.Verify(Tenant.Value, employee.Value, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RN_022_a_row_written_before_part_18e_sends_its_punch_out_of_sequence_with_the_next_recalculation_of_its_date_though_nothing_changes()
+    {
+        // The late exit of Wednesday as BLK-F1-017 left it: the row keeps OutOfSequence in its anomalies, but its command never went out (the outbox
+        // message is deleted here, as before part 18e no recalculation sent one). The punch is still valid.
+        var wednesday = new LocalDate(2027, 3, 10);
+        var thursday = wednesday.PlusDays(1);
+        var clock = new FieldEncryptionTests.MutableClock(At(wednesday, 9, 0));
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await PlacedWorkerAsync(identity, api, NineToSix);
+        var jobs = new RecordingJobs();
+        await using var worker = await WorkerAsync(identity.Database, clock, jobs);
+        await PunchAsync(client, clock, "ClockIn");
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+        clock.Now = At(thursday, 2, 0);
+        var exit = await PunchAsync(client, clock, "ClockOut");
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+        await using (var connection = await identity.Database.OpenAsync())
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, $"EXEC sys.sp_set_session_context @key = N'TenantId', @value = '{Tenant.Value}';");
+            (await AppendOnlyTests.ExecuteAsync(connection, $"DELETE FROM outbox.OutboxMessage WHERE Type = '{nameof(AddRiskSignalV1)}';")).ShouldBe(1);
+        }
+
+        await DeliverAsync(worker, identity.Database);
+        var row = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
+        JsonNode.Parse(row.SegmentsJson)!["anomalies"]!.AsArray()
+            .ShouldContain(anomaly => (string?)anomaly!["code"] == "OutOfSequence" && (string?)anomaly["punchId"] == exit.ToString());
+        const string Status = "SELECT CurrentStatus, StatusReasonCode FROM [time].PunchView WHERE PunchId = @id;";
+        var valid = await PunchPipelineTests.RowAsync(identity.Database, Status, exit);
+        ((string?)valid["CurrentStatus"]).ShouldBe("Valid");
+
+        // The next recalculation of the date finds the same workday (no row is written, no new revision), and sends the punch all the same: TimeTracking
+        // adds the signal and sends it "en revisión" (RN-022, D18).
+        clock.Now = At(thursday, 9, 0);
+        await RequeueAsync(worker, employee, wednesday, clock.Now);
+        await RecalculateAsync(worker);
+        (await RecordsAsync(worker, employee)).ShouldHaveSingleItem().Revision.ShouldBe(row.Revision, "nothing changed in the workday");
+        (await SignalsSentAsync(identity.Database)).ShouldBe([new AddRiskSignalV1(exit, SignalCode.OutOfSequence, SignalSeverityCode.Medium)]);
+        await DeliverAsync(worker, identity.Database);
+        var review = await PunchPipelineTests.RowAsync(identity.Database, Status, exit);
+        ((string?)review["CurrentStatus"], (string?)review["StatusReasonCode"]).ShouldBe(("UnderReview", "OutOfSequence"));
+        (await PunchPipelineTests.SignalRowsAsync(identity.Database, exit)).Count.ShouldBe(1);
     }
 
     private static Instant At(LocalDate date, int hour, int minute) => date.At(new LocalTime(hour, minute)).InZoneStrictly(MexicoCity).ToInstant();
