@@ -211,7 +211,7 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task An_acceptance_is_refused_with_another_content_a_hash_out_of_shape_an_added_punch_out_of_time_and_to_anyone_but_its_worker()
+    public async Task An_acceptance_is_refused_with_another_content_a_hash_out_of_shape_out_of_time_and_to_anyone_but_its_worker()
     {
         var clock = new FieldEncryptionTests.MutableClock(Nine);
         await using var identity = await IdentityServer.StartAsync(sql);
@@ -242,42 +242,148 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
         (await AcceptAsync(client, Guid.CreateVersion7(), content, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.NotFound);
         (await AcceptAsync(hr, correction, content, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.Forbidden);
 
-        // An added punch is not accepted yet (part 19e-2): it keeps waiting.
-        var (added, addedContent) = await ProposedAsync(hr, new JsonObject
-        {
-            ["employeeId"] = employee.ToString(),
-            ["workdayDate"] = Workday,
-            ["kind"] = "AddPunch",
-            ["proposed"] = new JsonObject { ["punchType"] = "ClockOut", ["occurredAt"] = "2027-01-16T00:00:00.000Z" },
-            ["reasonCode"] = "ForgotToPunch",
-            ["reasonText"] = "El trabajador avisó que salió a las 18:00.",
-        });
-        var (early, problemOfEarly) = await AcceptAsync(client, added, addedContent, Guid.NewGuid());
-        early.ShouldBe(HttpStatusCode.Conflict, problemOfEarly.ToJsonString());
-        ((string?)problemOfEarly["code"]).ShouldBe("CorrectionKindNotYetApplicable");
-
         // RN-163: past the end of the fifth day the time to answer is over, even before the job marks it.
         clock.Now = Instant.FromUtc(2027, 1, 21, 6, 0);
         var (late, problemOfLate) = await AcceptAsync(client, correction, content, Guid.NewGuid());
         late.ShouldBe(HttpStatusCode.Conflict, problemOfLate.ToJsonString());
         ((string?)problemOfLate["code"]).ShouldBe("InvalidStateTransition");
 
-        // Nothing was kept: both proposals still wait with their one event, the punch has its original value, and the chain has the punch and the proposals.
-        foreach (var waiting in new[] { correction, added })
-        {
-            Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", waiting), "Status", "AppliedAtUtc").ShouldBe(["PendingEmployee", null]);
-            (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchCorrectionEvent WHERE CorrectionId = @id;", waiting)).ShouldBe(1);
-        }
-
+        // Nothing was kept: the proposal still waits with its one event, the punch has its original value, and the chain has the punch and the proposal.
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction), "Status", "AppliedAtUtc").ShouldBe(["PendingEmployee", null]);
+        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchCorrectionEvent WHERE CorrectionId = @id;", correction)).ShouldBe(1);
         Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch), "EffectiveOccurredAtUtc", "IsCorrected")
             .ShouldBe([Nine.ToDateTimeUtc(), false]);
-        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(3);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(2);
 
         // The other side of the limit (RN-163): at the last millisecond of the fifth day (ResponseDueAtUtc) the worker still accepts.
         clock.Now = Instant.FromUtc(2027, 1, 21, 5, 59, 59) + Duration.FromMilliseconds(999);
         var (onTime, answerOnTime) = await AcceptAsync(client, correction, content, Guid.NewGuid());
         onTime.ShouldBe(HttpStatusCode.OK, answerOnTime.ToJsonString());
         ((string?)answerOnTime["status"]).ShouldBe("Accepted");
+    }
+
+    [Fact]
+    public async Task RN_162_an_accepted_added_punch_is_a_new_punch_of_the_channel_Correction_with_an_estimated_time_chained_after_the_response()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        var entry = await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", punch);
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
+        clock.Now = Evening;
+        var (correction, content) = await ProposedAsync(hr, AddExit(employee, "2027-01-16T00:00:00.000Z"));
+        var events = (await EventsAsync(identity.Database)).Count;
+
+        // RN-187: accepted, with the punch it created (07: createdPunchId, channel Correction).
+        clock.Now = Evening + Duration.FromMinutes(5);
+        var (status, answer) = await AcceptAsync(client, correction, content, Guid.NewGuid());
+        status.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
+        var created = Guid.Parse((string)answer["createdPunchId"]!);
+        created.ShouldNotBe(punch);
+        var recordedAt = (Evening + Duration.FromMinutes(5)).ToDateTimeUtc();
+        var exit = new DateTime(2027, 1, 16, 0, 0, 0, DateTimeKind.Utc);
+        var worker = (Guid)(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrectionEvent WHERE Id = @id;", Guid.Parse((string)answer["eventId"]!)))["ActorUserId"]!;
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction), "Status", "AppliedAtUtc", "CreatedPunchId")
+            .ShouldBe(["Accepted", recordedAt, created]);
+
+        // RF-COR-001: a punch of its own, never mistaken for an original: the channel Correction with its correction, the proposed time as an estimate without
+        // an anchor (RN-007), received when the worker accepted it, where the worker was placed then, not evaluated, valid and without signals.
+        var row = await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", created);
+        Pick(row, "EmployeeId", "EmployerId", "WorkSiteId", "ClientPunchId", "PunchType", "BreakType", "Channel", "CorrectionId", "CapturedOffline")
+            .ShouldBe([employee, entry["EmployerId"], entry["WorkSiteId"], created, "ClockOut", null, "Correction", correction, false]);
+        Pick(row, "TrustedOccurredAtUtc", "TrustedTimeSource", "TimeEvidenceStatus", "ReceivedAtUtc", "RecordedAtUtc", "SyncDelaySeconds", "DeviceWallClock", "ClockSkewSeconds")
+            .ShouldBe([exit, "Unverifiable", "UnanchoredEstimate", recordedAt, recordedAt, 7500, null, null]);
+        Pick(row, "CaptureTimeZone", "IsCaptureTimeZoneInferred", "ReferenceTimeZone", "WorkMode", "RecordedByUserId", "AppVersion")
+            .ShouldBe([entry["ReferenceTimeZone"], true, entry["ReferenceTimeZone"], entry["WorkMode"], worker, null]);
+        Pick(row, "VerificationOutcome", "MethodResultsJson", "InitialStatus", "InitialRiskScore", "JustificationRequired", "LedgerSeq")
+            .ShouldBe(["Pass", "[]", "Valid", (short)0, false, 4L]);
+        Pick(row, "CommentCommitment", "IpCommitment", "AllowedIpRangeId", "LocationCommitment", "MunicipalityCode", "GeofenceResult")
+            .ShouldBe([null, null, null, null, null, null]);
+        ((byte[])row["EnvelopeSha256"]!).ShouldBe(Base64Url.DecodeFromChars(content), "the content the worker accepted");
+        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].RiskSignal WHERE PunchId = @id;", created)).ShouldBe(0);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", created),
+                "EmployeeId", "OriginalOccurredAtUtc", "EffectiveOccurredAtUtc", "EffectivePunchType", "WorkdayDate", "CurrentStatus", "RiskScore", "IsCorrected", "IsDisputed",
+                "OpenCorrectionId")
+            .ShouldBe([employee, exit, exit, "ClockOut", null, "Valid", (short)0, true, false, null]);
+
+        // 05 §5.5: the response, then the punch it created, under the employer of the proposal; jornada-verify passes.
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        chain.Columns.Select(static column => column.Type).ShouldBe(["PunchRecorded", "CorrectionProposed", "CorrectionResponded", "PunchRecorded"]);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+        var envelopes = chain.Entries.Select(static stored => LedgerEntryV1.Parse(stored.CanonicalBytes)).ToList();
+        envelopes[3].Source.ShouldBe(created);
+        envelopes[3].Employer.ShouldBe(envelopes[1].Employer);
+        var body = BodyOf(chain.Entries[3]);
+        Pick(body, "punchType", "channel", "clientPunchId", "occurredAt", "occurredAtSource", "receivedAt", "offline", "status", "correctionId", "deviceWallClock")
+            .ShouldBe(["ClockOut", "Correction", created.ToString(), "2027-01-16T00:00:00.000Z", "Unverifiable", "2027-01-16T02:05:00.000Z", false, "Valid", correction.ToString(), null]);
+        (body["methods"]!.ToJsonString(), body["signals"]!.ToJsonString()).ShouldBe(("[]", "[]"));
+        ((string?)body["envelopeSha256"]).ShouldBe(Convert.ToHexStringLower(Base64Url.DecodeFromChars(content)));
+
+        // 07 §4.7: whoever reads it sees an estimate, never a certified time: a window without a start that ends when it was accepted.
+        var (read, detail) = await PunchReadTests.GetAsync(hr, $"/api/v1/punches/{created}");
+        read.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
+        Pick(detail, "channel", "occurredAt", "occurredAtSource", "timeEvidenceStatus", "isEstimated", "isCorrected", "status", "offline")
+            .ShouldBe(["Correction", "2027-01-16T00:00:00.000Z", "Unverifiable", "UnanchoredEstimate", true, true, "Valid", false]);
+        Same(detail["timeBound"]!, new JsonObject { ["notBefore"] = null, ["notAfter"] = "2027-01-16T02:05:00.000Z" });
+
+        // The events: the answer, the punch (channel Correction) and the days around its time (RN-004).
+        var published = (await EventsAsync(identity.Database)).Skip(events).ToList();
+        published.Select(static message => message.Type).ShouldBe([nameof(CorrectionRespondedV1), nameof(PunchRecordedV1), nameof(WorkdayInputsChangedV1)]);
+        Read<PunchRecordedV1>(published[1]).ShouldBe(new PunchRecordedV1(
+            created, EmployeeId.From(employee), PunchTypeCode.ClockOut, Instant.FromDateTimeUtc(exit), PunchStatusCode.Valid, PunchChannelCode.Correction, Offline: false));
+        Read<WorkdayInputsChangedV1>(published[2]).ShouldBe(
+            new WorkdayInputsChangedV1(EmployeeId.From(employee), new LocalDate(2027, 1, 14), new LocalDate(2027, 1, 16), WorkdayInputsChange.CorrectionApplied));
+
+        // A reassignment of the workday is still not accepted (part 19e-3): it keeps waiting.
+        var (reassigned, reassignedContent) = await ProposedAsync(hr, new JsonObject
+        {
+            ["employeeId"] = employee.ToString(),
+            ["workdayDate"] = Workday,
+            ["kind"] = "ReassignWorkdayDate",
+            ["targetPunchId"] = punch.ToString(),
+            ["proposed"] = new JsonObject { ["workdayDate"] = "2027-01-14" },
+            ["reasonCode"] = "Other",
+            ["reasonText"] = "La entrada pertenece al turno del día anterior.",
+        });
+        var (early, problemOfEarly) = await AcceptAsync(client, reassigned, reassignedContent, Guid.NewGuid());
+        early.ShouldBe(HttpStatusCode.Conflict, problemOfEarly.ToJsonString());
+        ((string?)problemOfEarly["code"]).ShouldBe("CorrectionKindNotYetApplicable");
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", reassigned), "Status", "AppliedAtUtc").ShouldBe(["PendingEmployee", null]);
+    }
+
+    [Fact]
+    public async Task An_added_punch_is_not_accepted_where_the_worker_had_no_relation_with_its_employer_and_the_worker_may_still_reject_it()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
+        // The exit at 00:30 of the 16th in Mexico City, within the open workday of the entry (RN-005, 16 hours).
+        var later = Instant.FromUtc(2027, 1, 16, 8, 0);
+        clock.Now = later;
+        var (correction, content) = await ProposedAsync(hr, AddExit(employee, "2027-01-16T06:30:00.000Z"));
+
+        // A termination dated back to the 15th: the workday (and its policies) is still in force, but at the proposed time, already the 16th, the worker
+        // has no labour relation in force (RF-ADM-015 CA1), so the punch has nowhere to go.
+        clock.Now = later + Duration.FromMinutes(5);
+        var (ended, change) = await SendAsync(hr, $"/api/v1/employees/{employee}/terminate", new JsonObject { ["terminationDate"] = "2027-01-15", ["reasonCode"] = "Resignation" }, Guid.NewGuid());
+        ended.ShouldBe(HttpStatusCode.OK, change.ToJsonString());
+        clock.Now = later + Duration.FromMinutes(10);
+        var (status, problem) = await AcceptAsync(client, correction, content, Guid.NewGuid());
+        status.ShouldBe(HttpStatusCode.Conflict, problem.ToJsonString());
+        ((string?)problem["code"]).ShouldBe("CorrectionNotApplicable");
+
+        // Nothing was kept: no punch, the proposal waits with its one event and the chain has the punch and the proposal; the worker still rejects it (D14).
+        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].Punch WHERE CorrectionId = @id;", correction)).ShouldBe(0);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction), "Status", "CreatedPunchId").ShouldBe(["PendingEmployee", null]);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(2);
+        var (rejected, answer) = await SendAsync(client, $"{Corrections}/{correction}/reject", new JsonObject { ["comment"] = "Ya no trabajaba ahí ese día." }, Guid.NewGuid());
+        rejected.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
+        ((string?)answer["status"]).ShouldBe("Rejected");
     }
 
     [Fact]
@@ -368,6 +474,16 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
         ["reasonText"] = "El trabajador avisó que entró antes.",
     };
 
+    private static JsonObject AddExit(Guid employee, string at) => new()
+    {
+        ["employeeId"] = employee.ToString(),
+        ["workdayDate"] = Workday,
+        ["kind"] = "AddPunch",
+        ["proposed"] = new JsonObject { ["punchType"] = "ClockOut", ["occurredAt"] = at },
+        ["reasonCode"] = "ForgotToPunch",
+        ["reasonText"] = "El trabajador avisó que salió a las 18:00.",
+    };
+
     private static JsonObject Invalidate(Guid employee, Guid punch) => new()
     {
         ["employeeId"] = employee.ToString(),
@@ -381,6 +497,18 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
     private static void Same(JsonNode actual, JsonNode expected) => JsonNode.DeepEquals(actual, expected).ShouldBeTrue(actual.ToJsonString());
 
     private static object?[] Pick(Dictionary<string, object?> row, params string[] columns) => [.. columns.Select(column => row[column])];
+
+    // The fields of a JSON object as plain values: a text, a flag, null, or the JSON of anything else.
+    private static object?[] Pick(JsonObject node, params string[] fields) =>
+    [
+        .. fields.Select(field => node[field] switch
+        {
+            null => (object?)null,
+            JsonValue value when value.TryGetValue<string>(out var text) => text,
+            JsonValue value when value.TryGetValue<bool>(out var flag) => flag,
+            var other => other.ToJsonString(),
+        }),
+    ];
 
     private static async Task<(Guid Id, string Content)> ProposedAsync(HttpClient client, JsonObject body)
     {

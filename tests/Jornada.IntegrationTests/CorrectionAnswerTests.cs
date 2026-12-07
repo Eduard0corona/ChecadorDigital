@@ -298,6 +298,50 @@ public sealed class CorrectionAnswerTests(SqlServerFixture sql)
         ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task RN_187_two_answers_at_the_same_time_leave_one_step_after_another_each_with_its_one_entry_in_the_chain()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
+        clock.Now = Evening;
+
+        // Two rejections at once, with two keys: the lock of the worker orders them and the second finds the proposal already rejected (RN-187).
+        var first = await ProposedAsync(hr, EntryAt(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var twice = await Task.WhenAll(
+            SendAsync(client, $"{Corrections}/{first}/reject", new JsonObject { ["comment"] = Comment }, Guid.NewGuid()),
+            SendAsync(client, $"{Corrections}/{first}/reject", new JsonObject { ["comment"] = Comment }, Guid.NewGuid()));
+        twice.Select(static answer => answer.Status).Order().ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        (await StepsAsync(identity.Database, first)).ShouldBe([("Proposed", (string?)null, "PendingEmployee"), ("Rejected", "PendingEmployee", "Rejected")]);
+
+        // The worker rejects while HR, who proposed it, withdraws it. Either may go first (HR also withdraws a rejected one, RN-164), but each step leaves
+        // the status the one before it wrote, and each answer that succeeded has its one event and its one entry in the chain.
+        // The new proposal replaces the rejected one, which it withdraws with its own entry (RN-160): count from here.
+        var second = await ProposedAsync(hr, EntryAt(employee, punch, "2027-01-15T14:50:00.000Z"));
+        var responses = (await LedgerTests.ReadChainAsync(identity.Database, employee)).Columns.Count(static column => column.Type == "CorrectionResponded");
+        var race = await Task.WhenAll(
+            SendAsync(client, $"{Corrections}/{second}/reject", new JsonObject { ["comment"] = Comment }, Guid.NewGuid()),
+            SendAsync(hr, $"{Corrections}/{second}/withdraw", null, Guid.NewGuid()));
+        race.ShouldAllBe(static answer => answer.Status == HttpStatusCode.OK || answer.Status == HttpStatusCode.Conflict);
+        var succeeded = race.Count(static answer => answer.Status == HttpStatusCode.OK);
+        succeeded.ShouldBeGreaterThanOrEqualTo(1);
+        var steps = await StepsAsync(identity.Database, second);
+        steps.Count.ShouldBe(1 + succeeded);
+        steps[0].ShouldBe(("Proposed", (string?)null, "PendingEmployee"));
+        for (var index = 1; index < steps.Count; index++)
+        {
+            steps[index].From.ShouldBe(steps[index - 1].To);
+        }
+
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", second), "Status").ShouldBe([steps[^1].To]);
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        chain.Columns.Count(static column => column.Type == "CorrectionResponded").ShouldBe(responses + succeeded);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+    }
+
     private static JsonObject EntryAt(Guid employee, Guid punch, string at) => new()
     {
         ["employeeId"] = employee.ToString(),
@@ -349,6 +393,23 @@ public sealed class CorrectionAnswerTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@status", status);
         command.Parameters.AddWithValue("@id", correction);
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+    }
+
+    // The steps of a correction in the order of the chain: its type, the status it leaves and the one it writes.
+    private static async Task<List<(string Type, string? From, string To)>> StepsAsync(TestDatabase database, Guid correction)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT EventType, FromStatus, ToStatus FROM [time].PunchCorrectionEvent WHERE CorrectionId = @id ORDER BY LedgerSeq;";
+        command.Parameters.AddWithValue("@id", correction);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var steps = new List<(string, string?, string)>();
+        while (await reader.ReadAsync(Token))
+        {
+            steps.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2)));
+        }
+
+        return steps;
     }
 
     private static async Task<int> CountAsync(TestDatabase database, string query, Guid id)

@@ -111,6 +111,34 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task A_punch_of_a_correction_names_it_and_keeps_its_agreed_time_as_an_estimate_never_later_than_its_receipt()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withPunches: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+
+        (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(OfACorrection()))).ShouldBe(1, "control: the punch an accepted AddPunch created");
+        (await AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch([.. OfACorrection(), ("TrustedOccurredAtUtc", "'2027-01-15T15:02:11.482'")])))
+            .ShouldBe(1, "control: accepted at the very instant it proposes");
+
+        // 06 CK_Punch_ChannelSource, CK_Punch_TrustedNotAfterReceived and the time of each channel (RN-007): a web punch never names a correction and its time
+        // is its receipt; a punch of a correction always names it, and its agreed time is an estimate without an anchor, never later than the acceptance.
+        foreach (var (overrides, what) in new (string Column, string Value)[][]
+        {
+            [("CorrectionId", $"'{Guid.CreateVersion7()}'")],
+            [("TrustedTimeSource", "'Unverifiable'"), ("TimeEvidenceStatus", "'UnanchoredEstimate'")],
+            [("TrustedOccurredAtUtc", "'2027-01-15T15:02:11.481'")],
+            [.. OfACorrection(), ("CorrectionId", "NULL")],
+            [.. OfACorrection(), ("TrustedTimeSource", "'ServerReceipt'"), ("TimeEvidenceStatus", "'ServerObserved'")],
+            [.. OfACorrection(), ("TimeEvidenceStatus", "'AnchoredEstimate'")],
+            [.. OfACorrection(), ("TrustedOccurredAtUtc", "'2027-01-15T15:02:11.483'")],
+            [.. OfACorrection(), ("Channel", "'App'")],
+        }.Select(static (overrides, index) => (overrides, $"case {index}")))
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, CanonicalPunch(overrides)))).Number.ShouldBe(547, what);
+        }
+    }
+
+    [Fact]
     public async Task A_punch_is_wholly_provisional_or_wholly_canonical()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withPunches: true);
@@ -426,6 +454,21 @@ public sealed class PunchSchemaTests(SqlServerFixture sql)
 
         return $"INSERT INTO [time].Punch ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)});";
     }
+
+    // What makes the canonical punch the one an accepted AddPunch created (part 19e-2): the channel Correction with its correction, the proposed time an hour
+    // before the acceptance, as an estimate without an anchor, and no clock of a device.
+    private static (string Column, string Value)[] OfACorrection() =>
+    [
+        ("Channel", "'Correction'"),
+        ("CorrectionId", $"'{Guid.CreateVersion7()}'"),
+        ("TrustedOccurredAtUtc", "'2027-01-15T14:02:11.482'"),
+        ("TrustedTimeSource", "'Unverifiable'"),
+        ("TimeEvidenceStatus", "'UnanchoredEstimate'"),
+        ("DeviceWallClock", "NULL"),
+        ("ClockSkewSeconds", "NULL"),
+        ("SyncDelaySeconds", "3600"),
+        ("IsCaptureTimeZoneInferred", "1"),
+    ];
 
     // The provisional punch of the walking skeleton (TestDatabase.AddPunchAsync) with one more column.
     private static string ProvisionalPunchWith(string column, string value) => $"""
