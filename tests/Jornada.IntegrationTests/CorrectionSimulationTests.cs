@@ -107,6 +107,8 @@ public sealed class CorrectionSimulationTests(SqlServerFixture sql)
             (new JsonObject { ["employeeId"] = employee.ToString(), ["workdayDate"] = "15/01/2027", ["kind"] = "InvalidatePunch", ["targetPunchId"] = punch.ToString() }, ["workdayDate"]),
             (new JsonObject { ["employeeId"] = employee.ToString(), ["workdayDate"] = Workday, ["kind"] = "3", ["targetPunchId"] = punch.ToString() }, ["kind"]),
             (new JsonObject { ["employeeId"] = employee.ToString(), ["workdayDate"] = Workday, ["kind"] = "Delete", ["targetPunchId"] = punch.ToString() }, ["kind"]),
+            (new JsonObject { ["employeeId"] = employee.ToString(), ["workdayDate"] = Workday, ["kind"] = "ChangeTime,ChangeType", ["targetPunchId"] = punch.ToString() }, ["kind"]),
+            (Target(employee, "ChangeType", punch, new JsonObject { ["punchType"] = "BreakEnd,BreakStart" }), ["proposed.punchType"]),
             (Target(employee, "InvalidatePunch", null), ["targetPunchId"]),
             (AddPunch(employee, "ClockOut", "2027-01-16T02:00:00.001Z"), ["proposed.occurredAt"]),
             (Target(employee, "ChangeTime", punch, new JsonObject { ["occurredAt"] = "2027-01-15T15:00:00.000Z", ["punchType"] = "ClockOut" }), ["proposed.punchType"]),

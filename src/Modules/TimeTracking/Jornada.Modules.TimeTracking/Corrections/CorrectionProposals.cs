@@ -61,7 +61,7 @@ internal static class CorrectionProposals
 
         var workday = Date(request.WorkdayDate, WorkdayDateField, "Indica la jornada (aaaa-mm-dd).", errors);
         CorrectionKind? kind = null;
-        if (request.Kind is null || !Enum.TryParse<CorrectionKind>(request.Kind, ignoreCase: false, out var parsed) || !Enum.IsDefined(parsed) || IsNumber(request.Kind))
+        if (request.Kind is null || !Enum.TryParse<CorrectionKind>(request.Kind, ignoreCase: false, out var parsed) || !Named(parsed, request.Kind))
         {
             errors.Add(Invalid(KindField, "Indica el tipo: AddPunch, ChangeTime, ChangeType, InvalidatePunch o ReassignWorkdayDate."));
         }
@@ -78,7 +78,7 @@ internal static class CorrectionProposals
         PunchType? type = null;
         if (request.Proposed?.PunchType is { } typeText)
         {
-            if (Enum.TryParse<PunchType>(typeText, ignoreCase: false, out var punchType) && Enum.IsDefined(punchType) && !IsNumber(typeText))
+            if (Enum.TryParse<PunchType>(typeText, ignoreCase: false, out var punchType) && Named(punchType, typeText))
             {
                 type = punchType;
             }
@@ -119,8 +119,10 @@ internal static class CorrectionProposals
     /// <summary>A field of the body that is not valid, by its name in 07.</summary>
     public static Error Invalid(string field, string message) => Error.InvalidField(field, ErrorCodes.ValidationFailed, message);
 
-    // Enum.TryParse also reads "3" and "-1": the contract names each value.
-    private static bool IsNumber(string text) => text.Length > 0 && (char.IsAsciiDigit(text[0]) || text[0] is '-' or '+');
+    // Enum.TryParse also reads "3", "-1", " ClockIn" and "ChangeTime,ChangeType" (the OR of both, InvalidatePunch): the contract names each value, so
+    // only the exact name of a defined member is read.
+    private static bool Named<TEnum>(TEnum value, string text)
+        where TEnum : struct, Enum => Enum.IsDefined(value) && string.Equals(value.ToString(), text, StringComparison.Ordinal);
 
     private static LocalDate? Date(string? text, string field, string message, List<Error> errors)
     {
