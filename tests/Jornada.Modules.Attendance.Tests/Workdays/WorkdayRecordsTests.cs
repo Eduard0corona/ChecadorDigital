@@ -27,13 +27,13 @@ public sealed class WorkdayRecordsTests
 
     private static readonly EmployeeId Ana = EmployeeId.From(new Guid("0193a1b2-0000-7000-8000-000000000001"));
 
-    internal static readonly WorkdayPlacement Placement = new(
+    private static readonly WorkdayPlacement Placement = new(
         new Guid("0193a1b2-0000-7000-8000-0000000000e1"), new Guid("0193a1b2-0000-7000-8000-0000000000c1"), new Guid("0193a1b2-0000-7000-8000-0000000000d1"));
 
     private static readonly WorkdayPolicies Policies = new(
         Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.FromMinutes(5), true);
 
-    internal static readonly WorkdayRuleSetSources Sources = new(
+    private static readonly WorkdayRuleSetSources Sources = new(
         Policies,
         [
             Legal(LegalParameterKeys.DailyMaxHoursDay, "8"),
