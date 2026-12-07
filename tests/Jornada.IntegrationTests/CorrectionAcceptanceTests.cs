@@ -326,16 +326,32 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
         Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction), "Status").ShouldBe(["PendingEmployee"]);
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchCorrectionEvent WHERE CorrectionId = @id;", correction)).ShouldBe(1);
 
-        // Within the window the same request, with the same key, runs (a 401 is not stored under the key), and the event keeps when they authenticated.
-        clock.Now = SystemClock.Instance.GetCurrentInstant();
+        // Within the window the same request, with the same key, runs (a 401 is not stored under the key). Here the clock of the API is a minute behind
+        // the identity server, so the authentication is dated after the acceptance: it is recent (within the skew), and the event keeps the time of the
+        // acceptance, never a later one (CK_PunchCorrectionEvent_ReauthAtUtc).
+        clock.Now = now - Duration.FromMinutes(1);
         var (fresh, answer) = await AcceptAsync(client, correction, content, key);
         fresh.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
         var accepted = await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrectionEvent WHERE Id = @id;", Guid.Parse((string)answer["eventId"]!));
-        var reauthAt = (DateTime)accepted["ReauthAtUtc"]!;
-        reauthAt.ShouldBeLessThanOrEqualTo((DateTime)accepted["RecordedAtUtc"]!);
-        (Instant.FromDateTimeUtc(DateTime.SpecifyKind(reauthAt, DateTimeKind.Utc)) - now).ShouldBeLessThan(Duration.FromMinutes(10), "the sign-in of this test");
+        ((DateTime)accepted["ReauthAtUtc"]!).ShouldBe((DateTime)accepted["RecordedAtUtc"]!);
+
+        // With the clocks in step the event keeps when they authenticated: the sign-in of this test, minutes before the acceptance, to the second.
+        clock.Now = SystemClock.Instance.GetCurrentInstant();
+        var again = ChangeTime(employee, punch, Rfc3339.Format(nine - Duration.FromMinutes(20)));
+        again["workdayDate"] = yesterday.ToString("uuuu-MM-dd", CultureInfo.InvariantCulture);
+        var (second, secondContent) = await ProposedAsync(hr, again);
+        clock.Now = SystemClock.Instance.GetCurrentInstant() + Duration.FromMinutes(5);
+        var (inStep, inStepAnswer) = await AcceptAsync(client, second, secondContent, Guid.NewGuid());
+        inStep.ShouldBe(HttpStatusCode.OK, inStepAnswer.ToJsonString());
+        var later = await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrectionEvent WHERE Id = @id;", Guid.Parse((string)inStepAnswer["eventId"]!));
+        var reauthAt = Instant.FromDateTimeUtc(DateTime.SpecifyKind((DateTime)later["ReauthAtUtc"]!, DateTimeKind.Utc));
+        var recordedAt = Instant.FromDateTimeUtc(DateTime.SpecifyKind((DateTime)later["RecordedAtUtc"]!, DateTimeKind.Utc));
+        reauthAt.ShouldBeGreaterThanOrEqualTo(Instant.FromUnixTimeSeconds(now.ToUnixTimeSeconds()), "the sign-in came after the start of this test");
+        reauthAt.ToUnixTimeTicks().ShouldBe(reauthAt.ToUnixTimeSeconds() * NodaConstants.TicksPerSecond, "auth_time is a number of seconds");
+        (recordedAt - reauthAt).ShouldBeGreaterThan(Duration.FromMinutes(1), "the time of the sign-in, not that of the acceptance");
         var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
-        ((string?)BodyOf(chain.Entries[2])["reauthAt"]).ShouldBe(Rfc3339.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind(reauthAt, DateTimeKind.Utc))));
+        ((string?)BodyOf(chain.Entries[2])["reauthAt"]).ShouldBe(Rfc3339.Format(Instant.FromDateTimeUtc(DateTime.SpecifyKind((DateTime)accepted["ReauthAtUtc"]!, DateTimeKind.Utc))));
+        ((string?)BodyOf(chain.Entries[^1])["reauthAt"]).ShouldBe(Rfc3339.Format(reauthAt));
         ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
     }
 

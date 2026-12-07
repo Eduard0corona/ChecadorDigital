@@ -116,6 +116,11 @@ internal sealed class AcceptCorrectionValidator : IValidator<AcceptCorrectionCom
 /// <c>SUPUESTO:</c> a policy that cannot be read (the worker is not placed on the date of the workday any more) asks for the recent authentication: the check
 /// fails closed. The web carries no device id, so <c>DeviceId</c> is null; the mobile app will send its own once it answers corrections.
 /// </para>
+/// <para>
+/// <c>SUPUESTO:</c> an <c>auth_time</c> ahead of the clock of the API, within <see cref="RecentAuthenticationWindow.ClockSkew"/>, counts as recent and is
+/// kept as the time of the acceptance: the evidence never dates the authentication after the act it allows (<c>CK_PunchCorrectionEvent_ReauthAtUtc</c>),
+/// and the trusted time is the one of the API.
+/// </para>
 /// </remarks>
 internal sealed class AcceptCorrectionHandler(
     TimeTrackingDbContext context,
@@ -201,7 +206,9 @@ internal sealed class AcceptCorrectionHandler(
         var accepted = CorrectionAnswers.Event(correction, row, command.Person, recordedAt, timeProvider);
         var salt = RandomNumberGenerator.GetBytes(PunchNetworks.SaltLength);
         accepted.IpCommitment = actor.Current.IpAddress is { } address ? PunchNetworks.Commitment(salt, address) : null;
-        accepted.ReauthAtUtc = reauthRequired ? command.AuthenticatedAt?.ToDateTimeUtc() : null;
+        accepted.ReauthAtUtc = reauthRequired && command.AuthenticatedAt is { } authenticatedAt
+            ? authenticatedAt.ToDateTimeUtc() is var at && at < recordedAt ? at : recordedAt
+            : null;
         accepted.DeviceId = null;
         var employer = await CorrectionAnswers.EmployerAsync(context, ledger, correction, cancellationToken).ConfigureAwait(false);
 
