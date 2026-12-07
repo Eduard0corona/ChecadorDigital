@@ -89,20 +89,21 @@ public sealed class MissingPunchesTests
         var days = Week(Wednesday, Wednesday, (Wednesday, Shift));
         var row = Row(PunchTypeCode.ClockOut, entry.PunchId);
 
-        // The exit synced late: the segment of the entry has its exit.
-        MissingPunches.Filled(Date(Calculate(days, At($"{Wednesday}T23:00"), entry, Out($"{Wednesday}T18:00"))), row).ShouldBeTrue();
+        // The exit synced late: the segment of the entry has its exit, which is the punch that filled it.
+        var exit = Out($"{Wednesday}T18:00");
+        MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T23:00"), entry, exit)), row).ShouldNotBeNull().PunchId.ShouldBe(exit.PunchId);
 
         // The entry is still there without its exit (the row stands), the workday is open again, or the entry left the date: nothing filled it.
-        MissingPunches.Filled(Date(Calculate(days, At($"{Wednesday}T23:00"), entry)), row).ShouldBeFalse();
-        MissingPunches.Filled(Date(Calculate(days, At($"{Wednesday}T12:00"), entry)), row).ShouldBeFalse();
-        MissingPunches.Filled(Date(Calculate(days, At($"{Wednesday}T23:00"), In($"{Wednesday}T09:05"), Out($"{Wednesday}T18:00"))), row).ShouldBeFalse();
-        MissingPunches.Filled(Date([]), row).ShouldBeFalse();
+        MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T23:00"), entry)), row).ShouldBeNull();
+        MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T12:00"), entry)), row).ShouldBeNull();
+        MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T23:00"), In($"{Wednesday}T09:05"), Out($"{Wednesday}T18:00"))), row).ShouldBeNull();
+        MissingPunches.FilledBy(Date([]), row).ShouldBeNull();
 
         // An earlier entry synced late and starts the segment instead (RN-022 leaves this one out of sequence): the exit is still missing, about the
         // other entry. And the date became exempt (RN-241): nothing is missing, and nothing filled it either.
-        MissingPunches.Filled(Date(Calculate(days, At($"{Wednesday}T23:00"), In($"{Wednesday}T08:00"), entry)), row).ShouldBeFalse();
+        MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T23:00"), In($"{Wednesday}T08:00"), entry)), row).ShouldBeNull();
         var exempt = days.Select(static day => day with { Exempt = true }).ToList();
-        MissingPunches.Filled(Date(Calculate(exempt, At($"{Wednesday}T23:00"), entry)), row).ShouldBeFalse();
+        MissingPunches.FilledBy(Date(Calculate(exempt, At($"{Wednesday}T23:00"), entry)), row).ShouldBeNull();
     }
 
     [Fact]
@@ -113,10 +114,12 @@ public sealed class MissingPunchesTests
         var days = Week(Wednesday, Wednesday, (Wednesday, Shift));
         var row = Row(PunchTypeCode.BreakEnd, meal.PunchId);
 
-        MissingPunches.Filled(Date(Calculate(days, At($"{Wednesday}T23:00"), entry, meal, BreakEnd($"{Wednesday}T15:00"))), row).ShouldBeTrue();
-        MissingPunches.Filled(Date(Calculate(days, At($"{Wednesday}T23:00"), entry, meal, Out($"{Wednesday}T18:00"))), row)
-            .ShouldBeTrue("RN-022: the exit closes the break (ClosedByClockOut)");
-        MissingPunches.Filled(Date(Calculate(days, At($"{Wednesday}T23:00"), entry, meal)), row).ShouldBeFalse("the break is still open");
+        var end = BreakEnd($"{Wednesday}T15:00");
+        var exit = Out($"{Wednesday}T18:00");
+        MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T23:00"), entry, meal, end)), row).ShouldNotBeNull().PunchId.ShouldBe(end.PunchId);
+        MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T23:00"), entry, meal, exit)), row).ShouldNotBeNull().PunchId
+            .ShouldBe(exit.PunchId, "RN-022: the exit closes the break (ClosedByClockOut)");
+        MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T23:00"), entry, meal)), row).ShouldBeNull("the break is still open");
     }
 
     [Fact]
@@ -125,9 +128,25 @@ public sealed class MissingPunchesTests
         var exit = Out($"{Wednesday}T18:00");
         var days = Week(Wednesday, Wednesday, (Wednesday, Shift));
 
-        MissingPunches.Filled(Date(Calculate(days, At($"{Wednesday}T19:00"), In($"{Wednesday}T09:00"), exit)), Row(PunchTypeCode.ClockIn, exit.PunchId))
-            .ShouldBeTrue();
-        MissingPunches.Filled(Date(Calculate(days, At($"{Wednesday}T19:00"), exit)), Row(PunchTypeCode.ClockIn, exit.PunchId)).ShouldBeFalse();
+        var entry = In($"{Wednesday}T09:00");
+        MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T19:00"), entry, exit)), Row(PunchTypeCode.ClockIn, exit.PunchId))
+            .ShouldNotBeNull().PunchId.ShouldBe(entry.PunchId);
+        MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T19:00"), exit)), Row(PunchTypeCode.ClockIn, exit.PunchId)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void RN_025_the_punch_that_fills_a_missing_punch_says_whether_a_correction_added_or_changed_it()
+    {
+        // RN-025: a missing punch is resolved by an accepted AddPunch or by a late punch; the recalculation tells them apart by the flag Corrected of the
+        // punch that filled it (RN-162), which the punches in force of TimeTracking carry (part 19j).
+        var entry = In($"{Wednesday}T09:00");
+        var days = Week(Wednesday, Wednesday, (Wednesday, Shift));
+        var row = Row(PunchTypeCode.ClockOut, entry.PunchId);
+        var added = Punch(PunchTypeCode.ClockOut, $"{Wednesday}T18:00", corrected: true, disputed: true);
+        var filled = MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T23:00"), entry, added)), row).ShouldNotBeNull();
+        (filled.PunchId, filled.Corrected).ShouldBe((added.PunchId, true));
+        var late = Out($"{Wednesday}T18:00");
+        MissingPunches.FilledBy(Date(Calculate(days, At($"{Wednesday}T23:00"), entry, late)), row).ShouldNotBeNull().Corrected.ShouldBeFalse();
     }
 
     [Fact]

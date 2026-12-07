@@ -14,6 +14,7 @@ using Jornada.Modules.Organization;
 using Jornada.Modules.Platform;
 using Jornada.Modules.Reporting;
 using Jornada.Modules.Reporting.Persistence;
+using Jornada.Modules.Requests;
 using Jornada.Modules.Scheduling;
 using Jornada.Modules.TimeTracking;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
@@ -40,7 +41,7 @@ namespace Jornada.IntegrationTests;
 /// it finds out of sequence (BLK-F1-018 part 18e). The API and the worker share the database and the clock of the test; the jobs run when the test says
 /// (no Hangfire server).
 /// </summary>
-public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
+public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
 {
     private const string NineToSix =
         """{"segments":[{"start":"09:00","end":"18:00"}],"breaks":[{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}]}""";
@@ -553,18 +554,19 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
     private static Instant At(LocalDate date, int hour, int minute) => date.At(new LocalTime(hour, minute)).InZoneStrictly(MexicoCity).ToInstant();
 
     /// <summary>
-    /// A worker of tenant A in Mexico City who punches from the browser, with the template given on every weekday assigned to them from 1 March 2027
-    /// through the API, as an administrator does it.
+    /// A worker of tenant A in Mexico City who punches from the browser, hired on <paramref name="hired"/>, with the template given on every weekday
+    /// assigned to them from <paramref name="validFrom"/> (1 March 2027 unless given) through the API, as an administrator does it.
     /// </summary>
-    private static async Task<(EmployeeId Employee, HttpClient Client)> PlacedWorkerAsync(IdentityServer identity, ApiServer api, string day, bool acceptWarnings = false)
+    private static async Task<(EmployeeId Employee, HttpClient Client)> PlacedWorkerAsync(
+        IdentityServer identity, ApiServer api, string day, bool acceptWarnings = false, string hired = "2027-01-04", string validFrom = "2027-03-01")
     {
         using var admin = await DayContextTests.AdminAsync(identity, api);
-        var (employee, client) = await PunchPipelineTests.WorkerAsync(identity, api, hired: "2027-01-04");
+        var (employee, client) = await PunchPipelineTests.WorkerAsync(identity, api, hired: hired);
         var template = await DayContextTests.TemplateAsync(admin, "T" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant(), day, acceptWarnings);
         await DayContextTests.PostIdAsync(
             admin,
             "/api/v1/schedule-assignments",
-            new JsonObject { ["targetType"] = "Employee", ["targetId"] = employee, ["workScheduleId"] = template, ["validFrom"] = "2027-03-01" });
+            new JsonObject { ["targetType"] = "Employee", ["targetId"] = employee, ["workScheduleId"] = template, ["validFrom"] = validFrom });
         return (EmployeeId.From(employee), client);
     }
 
@@ -572,8 +574,9 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
     /// The worker over the database of the API (its owner, so the dispatcher can claim the outbox) with the real modules that the recalculation reads, the
     /// clock of the test as both clocks (<see cref="IClock"/> and the <see cref="TimeProvider"/> the outbox claims its messages with) and the jobs of the
     /// recalculation recorded, not enqueued; Reporting, which writes the daily fact of each recalculated date (part 17f-2); and the consumer of
-    /// <c>AddRiskSignalV1</c> of TimeTracking, which adds the signals the recalculation sends (BLK-F1-018 part 18e). The schemas <c>att</c> and
-    /// <c>rep</c> are migrated first: the API does not have them.
+    /// <c>AddRiskSignalV1</c> of TimeTracking, which adds the signals the recalculation sends (BLK-F1-018 part 18e); and the approvals port of Requests,
+    /// which opens the step of a request of the worker and tells TimeTracking what its approver decided (BLK-F1-019 part 19h). The schemas <c>att</c>
+    /// and <c>rep</c> are migrated first: the API does not have them.
     /// </summary>
     private static async Task<ServiceProvider> WorkerAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, RecordingJobs jobs)
     {
@@ -603,6 +606,8 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
             services.AddSingleton<IWorkdayRecalculationJobs>(jobs);
             services.AddAttendanceWorker();
             services.AddReportingWorker();
+            services.AddRequestsModule();
+            services.AddRequestsWorker();
         });
     }
 
