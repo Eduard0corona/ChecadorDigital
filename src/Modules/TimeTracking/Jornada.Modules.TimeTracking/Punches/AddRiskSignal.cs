@@ -18,6 +18,9 @@ internal enum SignalDetector
 {
     /// <summary>Attendance, through the command <c>AddRiskSignalV1</c> (05 §7.1 step 9, ADR-020).</summary>
     Attendance,
+
+    /// <summary>The detector of impossible travel of the worker, after <c>PunchRecordedV1</c> (05 §7.1 step 9, RN-147; part 18d).</summary>
+    ImpossibleTravel,
 }
 
 /// <summary>

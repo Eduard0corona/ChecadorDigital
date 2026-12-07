@@ -44,7 +44,8 @@ public static class TimeTrackingModule
 
     /// <summary>
     /// Registers what only the worker runs of the module (after <see cref="AddTimeTrackingModule"/> and <c>AddOutboxDispatcher</c>): the consumer of the
-    /// command <c>AddRiskSignalV1</c> of other modules, which adds a signal to a punch after it was recorded (05 §7.1 step 9; BLK-F1-018 part 18b).
+    /// command <c>AddRiskSignalV1</c> of other modules, which adds a signal to a punch after it was recorded (05 §7.1 step 9; BLK-F1-018 part 18b), and the
+    /// detector of impossible travel, which reads <c>PunchRecordedV1</c> (RN-147; part 18d).
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection.</returns>
@@ -53,6 +54,7 @@ public static class TimeTrackingModule
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddIntegrationEventConsumer<AddRiskSignalV1, AddRiskSignalConsumer>();
+        services.AddIntegrationEventConsumer<PunchRecordedV1, ImpossibleTravelDetector>();
         return services;
     }
 
