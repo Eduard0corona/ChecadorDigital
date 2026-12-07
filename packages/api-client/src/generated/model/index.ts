@@ -33,6 +33,8 @@ export * from './correctionProposalRequest';
 export * from './correctionProposalResult';
 export * from './correctionReasonView';
 export * from './correctionRejectionRequest';
+export * from './correctionResolution';
+export * from './correctionResolutionRequest';
 export * from './correctionSimulation';
 export * from './correctionSimulationRequest';
 export * from './correctionsListMineParams';

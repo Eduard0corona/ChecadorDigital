@@ -1700,6 +1700,163 @@
         ]
       }
     },
+    "/api/v1/corrections/{correctionId}/resolve": {
+      "post": {
+        "tags": [
+          "API-Corrections"
+        ],
+        "summary": "Resolver una corrección sin la aceptación del trabajador (Rejected/NoResponse → EmployerResolved)",
+        "description": "RH en su alcance o la administración aplican una corrección propuesta por el empleador que el trabajador rechazó o no respondió (RN-164, D14), con una justificación obligatoria y la evidencia que la respalda, cada una de hasta 1,000 caracteres. Por ahora la evidencia se describe en evidenceText: el cuerpo no tiene evidenceAttachmentId hasta que existan los adjuntos, y lo rechaza (400) como cualquier miembro que no conoce. Resolver la aplica como una aceptación (RN-162), pero en disputa: el valor vigente del marcaje, o el marcaje nuevo de un AddPunch (createdPunchId), queda con la bandera Disputed, y la jornada se recalcula con ella. La justificación y la evidencia quedan aparte del registro y entran al ledger del trabajador solo como compromisos (CorrectionResolved), con quién y cuándo por el reloj del servidor; el detalle las muestra en su paso. Siempre exige una autenticación de los últimos 10 minutos: si no, 401 ReauthenticationRequired con WWW-Authenticate. Nadie resuelve una corrección de su propio registro: 403 ConflictOfInterest. Un marcaje agregado en una hora en que el trabajador ya no tenía relación laboral con ese empleador da 409 CorrectionNotApplicable. Una corrección fuera de tu alcance, o que no existe, da 404; una que no está Rejected ni NoResponse, o que pidió el trabajador, 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma resolución.",
+        "operationId": "Corrections_Resolve",
+        "parameters": [
+          {
+            "name": "correctionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionResolutionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionResolution"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Correction.Resolve",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/corrections/{correctionId}/withdraw": {
       "post": {
         "tags": [
@@ -17364,6 +17521,69 @@
         },
         "additionalProperties": false
       },
+      "CorrectionResolution": {
+        "required": [
+          "correctionId",
+          "eventId",
+          "fromStatus",
+          "status",
+          "recordedAt",
+          "appliedAt",
+          "createdPunchId"
+        ],
+        "type": "object",
+        "properties": {
+          "correctionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fromStatus": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "type": "string"
+          },
+          "appliedAt": {
+            "type": "string"
+          },
+          "createdPunchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CorrectionResolutionRequest": {
+        "required": [
+          "justification",
+          "evidenceText"
+        ],
+        "type": "object",
+        "properties": {
+          "justification": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "evidenceText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "CorrectionSimulation": {
         "required": [
           "valid",
@@ -17537,6 +17757,7 @@
           "contentSha256",
           "reauthenticatedAt",
           "note",
+          "evidence",
           "ledgerSeq"
         ],
         "type": "object",
@@ -17573,6 +17794,12 @@
             ]
           },
           "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "evidence": {
             "type": [
               "null",
               "string"

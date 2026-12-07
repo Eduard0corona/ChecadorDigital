@@ -197,6 +197,7 @@ export const CorrectionsGetResponse = zod.object({
   "contentSha256": zod.string(),
   "reauthenticatedAt": zod.string().nullable(),
   "note": zod.string().nullable(),
+  "evidence": zod.string().nullable(),
   "ledgerSeq": zod.union([zod.int(),zod.stringFormat('int64', correctionsGetResponseTimelineItemLedgerSeqRegExpTwo)])
 }))
 })
@@ -251,6 +252,34 @@ export const CorrectionsRejectResponse = zod.object({
   "fromStatus": zod.string(),
   "status": zod.string(),
   "recordedAt": zod.string()
+})
+
+/**
+ * RH en su alcance o la administración aplican una corrección propuesta por el empleador que el trabajador rechazó o no respondió (RN-164, D14), con una justificación obligatoria y la evidencia que la respalda, cada una de hasta 1,000 caracteres. Por ahora la evidencia se describe en evidenceText: el cuerpo no tiene evidenceAttachmentId hasta que existan los adjuntos, y lo rechaza (400) como cualquier miembro que no conoce. Resolver la aplica como una aceptación (RN-162), pero en disputa: el valor vigente del marcaje, o el marcaje nuevo de un AddPunch (createdPunchId), queda con la bandera Disputed, y la jornada se recalcula con ella. La justificación y la evidencia quedan aparte del registro y entran al ledger del trabajador solo como compromisos (CorrectionResolved), con quién y cuándo por el reloj del servidor; el detalle las muestra en su paso. Siempre exige una autenticación de los últimos 10 minutos: si no, 401 ReauthenticationRequired con WWW-Authenticate. Nadie resuelve una corrección de su propio registro: 403 ConflictOfInterest. Un marcaje agregado en una hora en que el trabajador ya no tenía relación laboral con ese empleador da 409 CorrectionNotApplicable. Una corrección fuera de tu alcance, o que no existe, da 404; una que no está Rejected ni NoResponse, o que pidió el trabajador, 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma resolución.
+ * @summary Resolver una corrección sin la aceptación del trabajador (Rejected/NoResponse → EmployerResolved)
+ */
+export const CorrectionsResolveParams = zod.object({
+  "correctionId": zod.uuid()
+})
+
+export const CorrectionsResolveHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const CorrectionsResolveBody = zod.object({
+  "justification": zod.string().nullable(),
+  "evidenceText": zod.string().nullable()
+})
+
+export const CorrectionsResolveResponse = zod.object({
+  "correctionId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "fromStatus": zod.string(),
+  "status": zod.string(),
+  "recordedAt": zod.string(),
+  "appliedAt": zod.string(),
+  "createdPunchId": zod.uuid().nullable()
 })
 
 /**

@@ -29,6 +29,26 @@ public interface ITenantMembers
     ValueTask<TenantMember?> FindAsync(UserId user, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The people of <paramref name="users"/> who belong to the tenant, by id, as <see cref="FindAsync"/> finds each one; one who never belonged to it is not
+    /// in the answer. An implementation over a store reads them all at once (a page of a list names up to 200 people); this default asks for each one.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">There is no tenant in the current scope.</exception>
+    async ValueTask<IReadOnlyDictionary<UserId, TenantMember>> FindManyAsync(IReadOnlyCollection<UserId> users, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(users);
+        var found = new Dictionary<UserId, TenantMember>();
+        foreach (var user in users.Distinct())
+        {
+            if (await FindAsync(user, cancellationToken).ConfigureAwait(false) is { } member)
+            {
+                found[user] = member;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// The people of the tenant by name, then by id (a stable order for a cursor), from the one after <see cref="TenantMemberQuery.After"/>; at most
     /// <see cref="TenantMemberQuery.Take"/> of them.
     /// </summary>

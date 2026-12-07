@@ -106,6 +106,48 @@ internal static class CorrectionLedger
         };
     }
 
+    /// <summary>
+    /// The body of <c>CorrectionResolved</c> (06 §5.3), read from the event <c>EmployerResolved</c>: <c>correctionId</c>, <c>resolution</c>,
+    /// <c>resolvedBy</c>, <c>justificationCommitment</c>, <c>evidenceSha256</c> and <c>appliedPunchId</c>; and <c>evidenceCommitment</c>, the commitment of
+    /// the evidence described in words.
+    /// </summary>
+    /// <param name="correctionEvent">The event <c>EmployerResolved</c>, with its note and its evidence.</param>
+    /// <param name="justificationCommitment">The commitment of the note of its justification.</param>
+    /// <param name="evidenceCommitment">The commitment of the note of its evidence; null when the evidence is an attachment.</param>
+    /// <param name="appliedPunchId">The punch whose value in force it changes, or the one an <c>AddPunch</c> created.</param>
+    /// <remarks>
+    /// <c>SUPUESTO:</c> until the attachments of BLK-F2-010 the evidence is a text (decision <c>PA-019-2</c> of the owner): <c>evidenceSha256</c>, the hash of
+    /// an attachment, is null, and the text enters through its commitment, salted as every note, so the chain proves it without letting it be guessed once
+    /// it is suppressed. <c>evidenceCommitment</c> is not in the table of 06 §5.3: the change is proposed in the note of BLK-F1-019 (part 19g). The body is
+    /// canonicalized as any other (JCS), so a new member changes no rule of <c>jornada-ledger/v1</c>. The address and the recent authentication of HR stay
+    /// in the event (<c>IpCommitment</c>, <c>ReauthAtUtc</c>), which is append-only, as 06 §5.3 leaves them out of this body.
+    /// </remarks>
+    public static JsonObject ResolvedBody(PunchCorrectionEvent correctionEvent, byte[] justificationCommitment, byte[]? evidenceCommitment, Guid appliedPunchId)
+    {
+        ArgumentNullException.ThrowIfNull(correctionEvent);
+        ArgumentNullException.ThrowIfNull(justificationCommitment);
+        if (correctionEvent.EventType != nameof(CorrectionEventType.EmployerResolved) || correctionEvent.NoteId is null)
+        {
+            throw new ArgumentException("A resolution is the event EmployerResolved with the note of its justification.", nameof(correctionEvent));
+        }
+
+        if ((correctionEvent.EvidenceNoteId is null) != (evidenceCommitment is null))
+        {
+            throw new ArgumentException("A resolution with its evidence in a note carries the commitment of that note, and one without carries none.", nameof(evidenceCommitment));
+        }
+
+        return new JsonObject
+        {
+            ["correctionId"] = correctionEvent.CorrectionId.ToString("D"),
+            ["resolution"] = correctionEvent.ToStatus,
+            ["resolvedBy"] = correctionEvent.ActorUserId?.Value.ToString("D"),
+            ["justificationCommitment"] = Base64Url.EncodeToString(justificationCommitment),
+            ["evidenceSha256"] = null,
+            ["evidenceCommitment"] = evidenceCommitment is null ? null : Base64Url.EncodeToString(evidenceCommitment),
+            ["appliedPunchId"] = appliedPunchId.ToString("D"),
+        };
+    }
+
     /// <summary>The status of the events of integration (07 §5.2).</summary>
     public static CorrectionStatusCode CodeOf(CorrectionStatus status) => status switch
     {

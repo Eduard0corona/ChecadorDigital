@@ -47,8 +47,14 @@ internal sealed class PunchCorrectionEvent : ITenantOwned
     /// <summary>Its note: the comment of a rejection, the justification of a resolution (<see cref="PunchNote"/>).</summary>
     public Guid? NoteId { get; set; }
 
-    /// <summary>The evidence of a resolution by the employer (RN-164), required there.</summary>
+    /// <summary>The evidence of a resolution by the employer (RN-164) as an attachment (BLK-F2-010); a resolution carries it or <see cref="EvidenceNoteId"/>.</summary>
     public Guid? EvidenceAttachmentId { get; set; }
+
+    /// <summary>
+    /// The evidence of a resolution by the employer described in words (<see cref="PunchNoteKinds.ResolutionEvidence"/>; BLK-F1-019 part 19g): until the
+    /// attachments exist, a resolution carries it.
+    /// </summary>
+    public Guid? EvidenceNoteId { get; set; }
 
     /// <summary>The <c>seq</c> of its entry in the chain of the worker.</summary>
     public long LedgerSeq { get; set; }

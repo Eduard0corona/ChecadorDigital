@@ -268,7 +268,11 @@ internal sealed class ListCorrectionsHandler(
         return new CorrectionPage(await ItemsAsync(kept, cancellationToken).ConfigureAwait(false), next);
     }
 
-    /// <summary>The items of the page: the punches they correct, then the names of the workers and of the proposers, one query per kind.</summary>
+    /// <summary>
+    /// The items of the page: the punches they correct, the zones of the punches the applied ones created, the names of the workers and the names of the
+    /// proposers, one query per kind. Only an <c>AddPunch</c> not applied yet takes one read of its own, the work site of its worker at its time
+    /// (<see cref="CorrectionReads.ProposedLocalAsync(IOrganizationQueries, PunchCorrection, DateTimeZone?, CancellationToken)"/>).
+    /// </summary>
     /// <exception cref="InvalidOperationException">
     /// The worker of a correction is not an employee of its tenant, or the punch it corrects is not a canonical punch with its view: the data of the tenant is
     /// inconsistent.
@@ -291,6 +295,8 @@ internal sealed class ListCorrectionsHandler(
         var workers = await organization.GetEmployeeDisplayNamesAsync([.. rows.Select(static row => row.EmployeeId).Distinct()], cancellationToken)
             .ConfigureAwait(false);
         var proposers = await CorrectionReads.NamesAsync(members, rows.Select(static row => row.ProposedByUserId), cancellationToken).ConfigureAwait(false);
+        Guid[] created = [.. rows.Where(static row => row.ProposedOccurredAtUtc is not null && row.CreatedPunchId is not null).Select(static row => row.CreatedPunchId!.Value)];
+        var createdZones = await CorrectionReads.CreatedZonesAsync(context, created, cancellationToken).ConfigureAwait(false);
         var items = new List<CorrectionSummary>(rows.Count);
         foreach (var row in rows)
         {
@@ -323,7 +329,8 @@ internal sealed class ListCorrectionsHandler(
                     row.ProposedPunchType,
                     row.ProposedOccurredAtUtc is { } proposedAt ? CorrectionReads.Text(proposedAt) : null,
                     row.ProposedWorkdayDate is { } date ? CorrectionReads.Day(date) : null),
-                await CorrectionReads.ProposedLocalAsync(context, organization, row, zone, cancellationToken).ConfigureAwait(false),
+                await CorrectionReads.ProposedLocalAsync(
+                    organization, row, zone ?? (row.CreatedPunchId is { } made ? createdZones.GetValueOrDefault(made) : null), cancellationToken).ConfigureAwait(false),
                 proposers.GetValueOrDefault(row.ProposedByUserId),
                 CorrectionReads.Text(row.ProposedAtUtc),
                 CorrectionReads.Text(row.StatusChangedAtUtc),

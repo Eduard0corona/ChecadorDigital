@@ -94,6 +94,10 @@ internal sealed record CorrectionActorView(string Kind, string Role, string? Dis
 /// <param name="ContentSha256">The SHA-256 of the content the actor saw (RN-161), in base64url without padding.</param>
 /// <param name="ReauthenticatedAt">When the actor authenticated again because the policy asked for it (RN-161); null otherwise.</param>
 /// <param name="Note">Its note: the comment of a rejection or the justification of a resolution; null without one or once suppressed.</param>
+/// <param name="Evidence">
+/// The evidence of a resolution by the employer described in words (RN-164; <c>PA-019-2</c>, until the attachments of BLK-F2-010); null for every other step
+/// or once suppressed.
+/// </param>
 /// <param name="LedgerSeq">The <c>seq</c> of its entry in the chain of the worker (06 §5.3).</param>
 internal sealed record CorrectionTimelineEntry(
     Guid EventId,
@@ -105,6 +109,7 @@ internal sealed record CorrectionTimelineEntry(
     string ContentSha256,
     string? ReauthenticatedAt,
     string? Note,
+    string? Evidence,
     long LedgerSeq);
 
 /// <summary>
@@ -159,7 +164,12 @@ internal sealed class GetCorrectionHandler(TimeTrackingDbContext context, IEmplo
             .OrderBy(static row => row.LedgerSeq)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        Guid[] noteIds = [correction.ReasonNoteId, .. events.Where(static row => row.NoteId is not null).Select(static row => row.NoteId!.Value)];
+        Guid[] noteIds =
+        [
+            correction.ReasonNoteId,
+            .. events.Where(static row => row.NoteId is not null).Select(static row => row.NoteId!.Value),
+            .. events.Where(static row => row.EvidenceNoteId is not null).Select(static row => row.EvidenceNoteId!.Value),
+        ];
         var notes = await context.PunchNotes.AsNoTracking()
             .Where(note => noteIds.Contains(note.Id))
             .ToDictionaryAsync(static note => note.Id, static note => note.Text, cancellationToken)
@@ -202,6 +212,7 @@ internal sealed class GetCorrectionHandler(TimeTrackingDbContext context, IEmplo
                     Base64Url.EncodeToString(row.ContentSha256),
                     row.ReauthAtUtc is { } reauth ? CorrectionReads.Text(reauth) : null,
                     row.NoteId is { } note ? notes.GetValueOrDefault(note) : null,
+                    row.EvidenceNoteId is { } evidence ? notes.GetValueOrDefault(evidence) : null,
                     row.LedgerSeq)),
             ]);
     }

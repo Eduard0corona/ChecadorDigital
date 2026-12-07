@@ -32,16 +32,8 @@ internal static class CorrectionReads
     {
         ArgumentNullException.ThrowIfNull(members);
         ArgumentNullException.ThrowIfNull(people);
-        var names = new Dictionary<UserId, string>();
-        foreach (var person in people.Distinct())
-        {
-            if (await members.FindAsync(person, cancellationToken).ConfigureAwait(false) is { } member)
-            {
-                names[person] = member.DisplayName;
-            }
-        }
-
-        return names;
+        var found = await members.FindManyAsync([.. people.Distinct()], cancellationToken).ConfigureAwait(false);
+        return found.ToDictionary(static pair => pair.Key, static pair => pair.Value.DisplayName);
     }
 
     /// <summary>
@@ -53,6 +45,24 @@ internal static class CorrectionReads
         TimeTrackingDbContext context, IOrganizationQueries organization, PunchCorrection correction, DateTimeZone? punchZone, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(correction);
+        var zone = punchZone;
+        if (zone is null && correction.ProposedOccurredAtUtc is not null && correction.CreatedPunchId is { } created)
+        {
+            zone = (await CreatedZonesAsync(context, [created], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(created);
+        }
+
+        return await ProposedLocalAsync(organization, correction, zone, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The proposed time of <paramref name="correction"/> in <paramref name="zone"/>, the zone of the punch it corrects or created, already read; without one
+    /// (an <c>AddPunch</c> not applied yet), the one of the work site of the worker at that time, one read of Organization. Null without a proposed time, or
+    /// without a labour relation at that time.
+    /// </summary>
+    public static async Task<ProposedLocalTime?> ProposedLocalAsync(
+        IOrganizationQueries organization, PunchCorrection correction, DateTimeZone? zone, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(organization);
         ArgumentNullException.ThrowIfNull(correction);
         if (correction.ProposedOccurredAtUtc is not { } proposed)
@@ -61,22 +71,29 @@ internal static class CorrectionReads
         }
 
         var at = Utc(proposed);
-        var zone = punchZone;
-        if (zone is null && correction.CreatedPunchId is { } created)
-        {
-            var zoneId = await context.Punches.AsNoTracking()
-                .Where(row => row.Id == created)
-                .Select(static row => row.ReferenceTimeZone)
-                .SingleOrDefaultAsync(cancellationToken)
-                .ConfigureAwait(false);
-            zone = zoneId is null ? null : JornadaTzdb.Provider[zoneId];
-        }
-
         if (zone is null && await organization.GetPunchContextAsync(correction.EmployeeId, at, cancellationToken).ConfigureAwait(false) is { } where)
         {
             zone = JornadaTzdb.Provider[where.TimeZone];
         }
 
         return zone is null ? null : new ProposedLocalTime(Local(at, zone));
+    }
+
+    /// <summary>The reference zones of the punches that applied corrections created (<c>CreatedPunchId</c>), in one query.</summary>
+    public static async Task<Dictionary<Guid, DateTimeZone>> CreatedZonesAsync(TimeTrackingDbContext context, IReadOnlyCollection<Guid> created, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(created);
+        if (created.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await context.Punches.AsNoTracking()
+            .Where(row => created.Contains(row.Id) && row.ReferenceTimeZone != null)
+            .Select(static row => new { row.Id, row.ReferenceTimeZone })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return rows.ToDictionary(static row => row.Id, static row => JornadaTzdb.Provider[row.ReferenceTimeZone!]);
     }
 }

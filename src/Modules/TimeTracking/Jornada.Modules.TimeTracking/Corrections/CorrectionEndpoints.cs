@@ -16,7 +16,8 @@ namespace Jornada.Modules.TimeTracking.Corrections;
 /// (<c>POST /api/v1/corrections</c>, <c>Correction.Propose</c>; part 19c-2); the worker rejects a proposal
 /// (<c>POST /api/v1/corrections/{correctionId}/reject</c>, <c>Correction.RespondOwn</c>; part 19d) and its proposer or HR withdraws a correction
 /// (<c>POST /api/v1/corrections/{correctionId}/withdraw</c>, <c>Correction.Propose</c>; part 19d); the worker accepts a proposal
-/// (<c>POST /api/v1/corrections/{correctionId}/accept</c>, <c>Correction.RespondOwn</c>; part 19e); whoever reaches the worker reads its detail
+/// (<c>POST /api/v1/corrections/{correctionId}/accept</c>, <c>Correction.RespondOwn</c>; part 19e); HR resolves one the worker rejected or did not answer
+/// (<c>POST /api/v1/corrections/{correctionId}/resolve</c>, <c>Correction.Resolve</c>; part 19g); whoever reaches the worker reads its detail
 /// (<c>GET /api/v1/corrections/{correctionId}</c>, <c>Correction.View</c>; part 19i-1) and lists them (<c>GET /api/v1/corrections</c>), and the worker lists
 /// their own (<c>GET /api/v1/me/corrections</c>), both with <c>Correction.View</c> (part 19i-2).
 /// </summary>
@@ -30,6 +31,9 @@ internal static class CorrectionEndpoints
 
     // RN-187 is a machine, not a requirement: no x-rf until RF-COR-003 (the answer of the worker, with its notification and screen) has its tests.
     private static readonly ContractExtensions AnswerContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // RF-COR-005 needs the notification of the worker with the justification (BLK-F1-021) and the indicator of the dashboard: no x-rf until both exist.
+    private static readonly ContractExtensions ResolveContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     // RF-COR-007 is the timeline of the workday (UX-021), of which the detail is the part of the corrections: no x-rf until the history of the workday exists.
     private static readonly ContractExtensions DetailContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
@@ -169,6 +173,28 @@ internal static class CorrectionEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+        corrections.MapPost("/corrections/{correctionId:guid}/resolve", ResolveAsync).WithName("Corrections_Resolve")
+            .WithSummary("Resolver una corrección sin la aceptación del trabajador (Rejected/NoResponse → EmployerResolved)")
+            .WithDescription(
+                "RH en su alcance o la administración aplican una corrección propuesta por el empleador que el trabajador rechazó o no respondió " +
+                "(RN-164, D14), con una justificación obligatoria y la evidencia que la respalda, cada una de hasta 1,000 caracteres. Por ahora la " +
+                "evidencia se describe en evidenceText: el cuerpo no tiene evidenceAttachmentId hasta que existan los adjuntos, y lo rechaza (400) como cualquier miembro que no conoce. Resolver la aplica como " +
+                "una aceptación (RN-162), pero en disputa: el valor vigente del marcaje, o el marcaje nuevo de un AddPunch (createdPunchId), queda " +
+                "con la bandera Disputed, y la jornada se recalcula con ella. La justificación y la evidencia quedan aparte del registro y entran al " +
+                "ledger del trabajador solo como compromisos (CorrectionResolved), con quién y cuándo por el reloj del servidor; el detalle las " +
+                "muestra en su paso. Siempre exige una autenticación de los últimos 10 minutos: si no, 401 ReauthenticationRequired con " +
+                "WWW-Authenticate. Nadie resuelve una corrección de su propio registro: 403 ConflictOfInterest. Un marcaje agregado en una hora en " +
+                "que el trabajador ya no tenía relación laboral con ese empleador da 409 CorrectionNotApplicable. Una corrección fuera de tu alcance, " +
+                "o que no existe, da 404; una que no está Rejected ni NoResponse, o que pidió el trabajador, 409 InvalidStateTransition. Pide " +
+                "Idempotency-Key: reenviar la misma llave devuelve la misma resolución.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionResolve), ResolveContract)
+            .RequireIdempotencyKey()
+            .Produces<CorrectionResolution>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         return endpoints;
     }
 
@@ -204,6 +230,28 @@ internal static class CorrectionEndpoints
     {
         var user = http.User;
         var command = new AcceptCorrectionCommand(PunchEndpoints.Person(user), correctionId, request.ContentSha256, RecentAuthenticationWindow.AuthenticatedAt(user));
+        var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
+        if (result.Error?.Code == AcceptCorrectionHandler.ReauthenticationRequired)
+        {
+            // 07 §1.3 (RFC 9470): the client learns how recent the authentication must be, and the web asks for it again.
+            http.Response.Headers.WWWAuthenticate = RecentAuthenticationWindow.Challenge;
+        }
+
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> ResolveAsync(
+        Guid correctionId, CorrectionResolutionRequest request, HttpContext http, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var user = http.User;
+        var granted = await scopes.ResolveAsync(user, Permissions.CorrectionResolve, cancellationToken).ConfigureAwait(false);
+        var command = new ResolveCorrectionCommand(
+            PunchEndpoints.Person(user),
+            granted,
+            correctionId,
+            request.Justification,
+            request.EvidenceText,
+            RecentAuthenticationWindow.AuthenticatedAt(user));
         var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
         if (result.Error?.Code == AcceptCorrectionHandler.ReauthenticationRequired)
         {
