@@ -30,6 +30,9 @@ public sealed partial class StructureEndpointsTests
     // 0.02° of longitude in Monterrey: 2 km to the east.
     private const string MonterreyEastLon = "-100.2893000";
 
+    // 0.36° of latitude: 40 km to the north of Mexico City.
+    private const string NorthOfMexicoCityLat = "19.7926000";
+
     private static readonly InstantPattern FixPattern = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
 
     [Fact]
@@ -126,12 +129,82 @@ public sealed partial class StructureEndpointsTests
         ChainVerifier.Verify(TenantA, Guid.Parse(travel.Bruno), chain.Entries, chain.Head).IsValid.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task RN_147_the_limit_is_the_policy_of_the_worker_at_the_time_of_the_second_punch_of_each_pair()
+    {
+        // Verification.impossible_travel_kmh = 20 from 16-oct; until then, 250 by default. Each pair is compared with the limit in force when its second
+        // punch was recorded (03 §12.3: never a constant), whenever the worker delivers it.
+        await using var identity = await IdentityServer.StartAsync(sql);
+        var travel = await TravellersAsync(identity, travelLimit: ("2026-10-16", 20));
+        await using var api = travel.Api;
+        await using var worker = travel.Worker;
+        var clock = travel.Clock;
+        using var bruno = await ClientAsync(identity, api, await WorkerPersonAsync(identity, travel.Bruno, workMode: null));
+
+        // 15-oct, 17:00 in Mexico City and 18:00 40 km to the north: 40 km/h, below the 250 of that day though above the 20 of the next one.
+        var evening = MidOctober + Duration.FromHours(8);
+        await TravelPunchAsync(bruno, clock, evening, "ClockIn", MexicoCityLat, MexicoCityLon, 15);
+        var north = Guid.Parse((string)(await TravelPunchAsync(bruno, clock, evening + Duration.FromHours(1), "ClockOut", NorthOfMexicoCityLat, MexicoCityLon, 15))["punchId"]!);
+
+        // 16-oct, 07:00 in Monterrey, 664 km and 13 h after the exit: about 51 km/h, below 250 and above the 20 in force since that day.
+        var morning = MidOctober + Duration.FromHours(22);
+        var monterrey = Guid.Parse((string)(await TravelPunchAsync(bruno, clock, morning, "ClockIn", MonterreyLat, MonterreyLon, 20))["punchId"]!);
+
+        // The worker delivers the three punches on 16-oct: the limit is the one of each second punch, not the one of the delivery nor of the first punch.
+        clock.Now = morning + Duration.FromMinutes(5);
+        await DeliverTravelAsync(worker, identity.Database);
+        (await PunchPipelineTests.SignalRowsAsync(identity.Database, north)).ShouldBeEmpty("on 15-oct the limit was 250");
+        (await PunchPipelineTests.SignalRowsAsync(identity.Database, monterrey)).Select(static signal => (signal.Code, signal.Severity))
+            .ShouldBe([("ImpossibleTravel", "Medium")], "on 16-oct the limit is 20");
+    }
+
+    [Fact]
+    public async Task RN_147_a_punch_without_a_reading_does_not_break_the_comparison_and_a_suppressed_reading_or_an_invalidated_punch_is_never_compared()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        var travel = await TravellersAsync(identity);
+        await using var api = travel.Api;
+        await using var worker = travel.Worker;
+        var clock = travel.Clock;
+        using var ana = await ClientAsync(identity, api, await WorkerPersonAsync(identity, travel.Ana, workMode: null));
+        using var bruno = await ClientAsync(identity, api, await WorkerPersonAsync(identity, travel.Bruno, workMode: null));
+
+        // Ana: 09:00 in Mexico City, 09:10 a break without a reading, 09:30 back in Monterrey. The punch without a reading is skipped, not a wall: the
+        // one of Monterrey is compared with the one of Mexico City and gets the signal.
+        await TravelPunchAsync(ana, clock, MidOctober, "ClockIn", MexicoCityLat, MexicoCityLon, 15);
+        clock.Now = MidOctober + Duration.FromMinutes(10);
+        var (recorded, unlocated) = await PunchPipelineTests.PostAsync(
+            ana, PunchPipelineTests.Envelope(Guid.CreateVersion7(), "BreakStart", PunchPipelineTests.WallClock(clock.Now)));
+        recorded.ShouldBe(HttpStatusCode.Created, unlocated.ToJsonString());
+        var anaMonterrey = Guid.Parse((string)(await TravelPunchAsync(ana, clock, MidOctober + Duration.FromMinutes(30), "BreakEnd", MonterreyLat, MonterreyLon, 20))["punchId"]!);
+        await DeliverTravelAsync(worker, identity.Database);
+        (await PunchPipelineTests.SignalRowsAsync(identity.Database, anaMonterrey)).Select(static signal => signal.Code).ShouldBe(["ImpossibleTravel"]);
+
+        // Bruno: 09:00 in Mexico City, whose reading is then suppressed (D34, PRV-015: the coordinates stay until the retention deletes the row), and
+        // 09:30 in Monterrey: nothing to compare with.
+        var brunoStart = Guid.Parse((string)(await TravelPunchAsync(bruno, clock, MidOctober, "ClockIn", MexicoCityLat, MexicoCityLon, 15))["punchId"]!);
+        await DeliverTravelAsync(worker, identity.Database);
+        await ExecuteAsOwnerAsync(identity.Database, $"UPDATE [time].PunchLocation SET SuppressedAtUtc = '2026-10-15T15:20:00' WHERE PunchId = '{brunoStart}';");
+        var brunoMonterrey = Guid.Parse((string)(await TravelPunchAsync(bruno, clock, MidOctober + Duration.FromMinutes(30), "BreakStart", MonterreyLat, MonterreyLon, 20))["punchId"]!);
+        await DeliverTravelAsync(worker, identity.Database);
+        (await PunchPipelineTests.SignalRowsAsync(identity.Database, brunoMonterrey)).ShouldBeEmpty("a suppressed reading is never compared");
+
+        // The punch of Monterrey is invalidated (the status in force of its view; the invalidation itself arrives with BLK-F1-019), and at 10:00 Bruno is
+        // back in Mexico City: the invalidated punch is never compared, so the punch of 10:00 has nothing before it either.
+        await ExecuteAsOwnerAsync(identity.Database, $"UPDATE [time].PunchView SET CurrentStatus = 'Invalidated' WHERE PunchId = '{brunoMonterrey}';");
+        var brunoBack = Guid.Parse((string)(await TravelPunchAsync(bruno, clock, MidOctober + Duration.FromMinutes(60), "BreakEnd", MexicoCityLat, MexicoCityLon, 15))["punchId"]!);
+        await DeliverTravelAsync(worker, identity.Database);
+        (await PunchPipelineTests.SignalRowsAsync(identity.Database, brunoBack)).ShouldBeEmpty("an invalidated punch is never compared");
+    }
+
     /// <summary>
-    /// Ana and Bruno punch from the browser with their location, wherever they are, from 1-oct (RN-142 "Ubicación libre"). Then one API and one worker over
+    /// Ana and Bruno punch from the browser with their location, wherever they are, from 1-oct (RN-142 "Ubicación libre"), and with
+    /// <paramref name="travelLimit"/> the tenant keeps that <c>Verification.impossible_travel_kmh</c> from its date. Then one API and one worker over
     /// the same database, the same clock and the same root of the local KEKs, so the worker opens the readings the API kept: each process has its own root
     /// (<see cref="LocalKeyEncryptionKeys"/>).
     /// </summary>
-    private static async Task<(ApiServer Api, ServiceProvider Worker, FieldEncryptionTests.MutableClock Clock, string Ana, string Bruno)> TravellersAsync(IdentityServer identity)
+    private static async Task<(ApiServer Api, ServiceProvider Worker, FieldEncryptionTests.MutableClock Clock, string Ana, string Bruno)> TravellersAsync(
+        IdentityServer identity, (string ValidFrom, int Kmh)? travelLimit = null)
     {
         string ana, bruno;
         await using (var setup = await ApiServer.StartAsync(identity))
@@ -144,6 +217,12 @@ public sealed partial class StructureEndpointsTests
             var rule = await ChannelRuleIdAsync(admin, "Ubicación libre", """{"allowedChannels":["Web"],"default":{"allOf":[{"anyOf":["FreeLocation"]}]}}""");
             var (saved, value, _) = await SendAsync(admin, HttpMethod.Put, $"{Policies}/Verification/rule_id", Value("Tenant", null, "2026-10-01", rule));
             saved.ShouldBe(HttpStatusCode.OK, value.ToJsonString());
+            if (travelLimit is { } limit)
+            {
+                var (limited, limitValue, _) = await SendAsync(
+                    admin, HttpMethod.Put, $"{Policies}/Verification/impossible_travel_kmh", Value("Tenant", null, limit.ValidFrom, limit.Kmh));
+                limited.ShouldBe(HttpStatusCode.OK, limitValue.ToJsonString());
+            }
         }
 
         var clock = new FieldEncryptionTests.MutableClock(MidOctober);
@@ -176,6 +255,15 @@ public sealed partial class StructureEndpointsTests
         await RiskSignalAdditionTests.DeliverAsync(worker, database);
         (await PunchPipelineTests.EventsAsync(database)).Where(message => message.Type == nameof(PunchRecordedV1) && message.Id != held)
             .Select(static message => (message.ProcessedAtUtc is not null, message.LastError)).ShouldAllBe(static delivery => delivery.Item1 && delivery.LastError == null);
+    }
+
+    // A change the application never makes (the retention suppresses a reading; BLK-F1-019 invalidates a punch), as the owner of the database in the
+    // tenant of the row (RLS), on exactly one row.
+    private static async Task ExecuteAsOwnerAsync(TestDatabase database, string statement)
+    {
+        await using var connection = await database.OpenAsync();
+        await AppendOnlyTests.ExecuteAsync(connection, $"EXEC sys.sp_set_session_context @key = N'TenantId', @value = '{TenantA}';");
+        (await AppendOnlyTests.ExecuteAsync(connection, statement)).ShouldBe(1, statement);
     }
 
     // When the message becomes available to the dispatcher (the owner of the database, as the worker is).
