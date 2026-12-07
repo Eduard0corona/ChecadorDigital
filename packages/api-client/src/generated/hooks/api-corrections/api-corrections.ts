@@ -16,6 +16,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CorrectionAcceptance,
+  CorrectionAcceptanceRequest,
   CorrectionAnswer,
   CorrectionProposalRequest,
   CorrectionProposalResult,
@@ -202,6 +204,82 @@ export const useCorrectionsSimulate = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getCorrectionsSimulateMutationOptions(options), queryClient);
+    }
+    export const getCorrectionsAcceptUrl = (correctionId: string,) => {
+
+
+
+
+  return `/api/v1/corrections/${correctionId}/accept`
+}
+
+/**
+ * El trabajador acepta la corrección que el empleador propuso a su registro, con el contentSha256 de la versión que vio (RN-161): si la corrección cambió desde entonces, 409 CorrectionContentMismatch. Aceptar la aplica (RN-162): el marcaje original nunca cambia, pero su valor vigente toma la hora o el tipo propuestos, y una invalidación lo deja Invalidated; la jornada se recalcula. La aceptación queda con su evidencia: quién, cuándo por el reloj del servidor, el contenido aceptado y el compromiso de la IP, encadenados en el ledger del trabajador (CorrectionResponded). Si la política Correction.reauth_on_accept del trabajador lo pide, exige una autenticación de los últimos 10 minutos: si no, 401 ReauthenticationRequired con WWW-Authenticate. Agregar un marcaje y reasignar la fecha de jornada todavía no se aceptan (409 CorrectionKindNotYetApplicable). Una corrección que no es tuya, o que no existe, da 404; una que tú propusiste, 403 ConflictOfInterest; una que ya no espera tu respuesta, o cuyo plazo venció (RN-163), 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma aceptación.
+ * @summary Aceptar una corrección propuesta (PendingEmployee → Accepted)
+ */
+export const correctionsAccept = async (correctionId: string,
+    correctionAcceptanceRequest: CorrectionAcceptanceRequest, options?: Parameters<typeof apiFetch>[1]): Promise<CorrectionAcceptance> => {
+
+  return apiFetch<CorrectionAcceptance>(getCorrectionsAcceptUrl(correctionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(correctionAcceptanceRequest)
+  }
+);}
+
+
+
+
+
+export const getCorrectionsAcceptMutationKey = () => ['correctionsAccept'] as const;
+
+export const getCorrectionsAcceptMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctionsAccept>>, TError,CorrectionsAcceptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof correctionsAccept>>, TError,CorrectionsAcceptMutationVariables, TContext> => {
+
+const mutationKey = getCorrectionsAcceptMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof correctionsAccept>>, CorrectionsAcceptMutationVariables> = (props) => {
+          const {correctionId,data} = props ?? {};
+
+          return  correctionsAccept(correctionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CorrectionsAcceptMutationResult = NonNullable<Awaited<ReturnType<typeof correctionsAccept>>>
+    export type CorrectionsAcceptMutationBody = BodyType<CorrectionAcceptanceRequest>
+    export type CorrectionsAcceptMutationError = ErrorType<ProblemDetails>
+    export type CorrectionsAcceptMutationVariables = {correctionId: string;data: BodyType<CorrectionAcceptanceRequest>}
+
+    /**
+ * El trabajador acepta la corrección que el empleador propuso a su registro, con el contentSha256 de la versión que vio (RN-161): si la corrección cambió desde entonces, 409 CorrectionContentMismatch. Aceptar la aplica (RN-162): el marcaje original nunca cambia, pero su valor vigente toma la hora o el tipo propuestos, y una invalidación lo deja Invalidated; la jornada se recalcula. La aceptación queda con su evidencia: quién, cuándo por el reloj del servidor, el contenido aceptado y el compromiso de la IP, encadenados en el ledger del trabajador (CorrectionResponded). Si la política Correction.reauth_on_accept del trabajador lo pide, exige una autenticación de los últimos 10 minutos: si no, 401 ReauthenticationRequired con WWW-Authenticate. Agregar un marcaje y reasignar la fecha de jornada todavía no se aceptan (409 CorrectionKindNotYetApplicable). Una corrección que no es tuya, o que no existe, da 404; una que tú propusiste, 403 ConflictOfInterest; una que ya no espera tu respuesta, o cuyo plazo venció (RN-163), 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma aceptación.
+ * @summary Aceptar una corrección propuesta (PendingEmployee → Accepted)
+ */
+export const useCorrectionsAccept = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctionsAccept>>, TError,CorrectionsAcceptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof correctionsAccept>>,
+        TError,
+        CorrectionsAcceptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCorrectionsAcceptMutationOptions(options), queryClient);
     }
     export const getCorrectionsRejectUrl = (correctionId: string,) => {
 

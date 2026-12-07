@@ -272,6 +272,28 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
         (await RecordAsync(services, TestDatabase.TenantB, new AuditRecord("RoleGranted", "RoleAssignment", "x"))).ShouldBe(1, "the audit log of B starts at 1");
     }
 
+    [Fact]
+    public async Task A_command_that_committed_to_the_address_with_its_own_salt_gives_it_and_the_entry_keeps_that_commitment()
+    {
+        // RN-161 (BLK-F1-019 part 19e-1): the acceptance of a correction commits to the address of the worker in its event; the entry keeps the address for a
+        // year under the same salt, so it verifies the commitment of the event too. A salt of another length is refused before anything is written.
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true, withDataKeys: true);
+        var actor = new MutableActor { Current = new AuditActorContext("User", Admin, "Employee", null, IPAddress.Parse("::ffff:189.203.4.12"), null) };
+        await using var services = Services(database, actor);
+        var salt = RandomNumberGenerator.GetBytes(32);
+        var seq = await RecordAsync(services, TestDatabase.TenantA, new AuditRecord("CorrectionAccepted", "PunchCorrection", Guid.CreateVersion7().ToString()) { IpSalt = salt });
+
+        var row = (await AuditLogRows.ReadEntriesAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        row.Seq.ShouldBe(seq);
+        var network = (await ReadNetworksAsync(database, TestDatabase.TenantA))[row.Id];
+        network.IpSalt.ShouldBe(salt);
+        row.IpCommitment.ShouldBe(HMACSHA256.HashData(salt, Encoding.UTF8.GetBytes("189.203.4.12")), "the commitment a module computes with the same salt");
+
+        await Should.ThrowAsync<ArgumentException>(() => RunAsync(
+            services, TestDatabase.TenantA, (trail, cancellationToken) => RecordInCommandAsync(trail, new AuditRecord("CorrectionAccepted", "PunchCorrection", "x") { IpSalt = new byte[16] }, cancellationToken)));
+        (await CountsAsync(database, TestDatabase.TenantA)).ShouldBe((1, 1, 1));
+    }
+
     /// <summary>Records an audit entry in its own scope and command of the tenant, as a handler does.</summary>
     private static async Task<long> RecordAsync(ServiceProvider services, TenantId tenant, AuditRecord record)
     {

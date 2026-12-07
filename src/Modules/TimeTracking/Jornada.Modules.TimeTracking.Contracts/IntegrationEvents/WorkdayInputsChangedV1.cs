@@ -11,6 +11,9 @@ public enum WorkdayInputsChange
 
     /// <summary>The status of a punch changed after it was recorded (RN-180): a punch "en revisión" counts provisionally (RN-030).</summary>
     PunchStatusChanged = 1,
+
+    /// <summary>A correction was applied (RN-164): the effective time, type or status of a punch changed, and so may the days of its old and new times.</summary>
+    CorrectionApplied = 2,
 }
 
 /// <summary>

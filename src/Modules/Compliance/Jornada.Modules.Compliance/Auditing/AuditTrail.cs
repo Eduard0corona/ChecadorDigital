@@ -60,7 +60,7 @@ internal sealed partial class AuditTrail(
         }
 
         var changes = await MaskAsync(record.Changes, cancellationToken).ConfigureAwait(false);
-        var network = Network(actor);
+        var network = Network(actor, record.IpSalt);
         var receipt = await chain.AppendAsync(
             new AuditFact(
                 new AuditActor(actor.Kind, actor.UserId, actor.Role, actor.SupportGrantId),
@@ -192,16 +192,24 @@ internal sealed partial class AuditTrail(
         return Convert.ToHexStringLower(digest);
     }
 
-    /// <summary>The network of the actor, with the salted commitment to its IP (ADR-004), or null without an IP.</summary>
-    private static NetworkCommitment? Network(AuditActorContext actor)
+    /// <summary>
+    /// The network of the actor, with the salted commitment to its IP (ADR-004), or null without an IP. The salt is <paramref name="given"/> when the
+    /// command already committed to the IP with it (<see cref="AuditRecord.IpSalt"/>), or a new random one.
+    /// </summary>
+    private static NetworkCommitment? Network(AuditActorContext actor, IReadOnlyList<byte>? given)
     {
+        if (given is not null && given.Count != IpSaltLength)
+        {
+            throw new ArgumentException($"The salt of the commitment to the IP has {IpSaltLength} bytes.", nameof(given));
+        }
+
         if (actor.IpAddress is null)
         {
             return null;
         }
 
         var address = Canonical(actor.IpAddress);
-        var salt = RandomNumberGenerator.GetBytes(IpSaltLength);
+        var salt = given is null ? RandomNumberGenerator.GetBytes(IpSaltLength) : [.. given];
         return new NetworkCommitment(address.GetAddressBytes(), salt, Commit(salt, address));
     }
 

@@ -249,6 +249,13 @@ public sealed class CorrectionAnswerTests(SqlServerFixture sql)
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchCorrectionEvent WHERE CorrectionId = @id;", correction)).ShouldBe(1);
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchNote WHERE Kind = 'CorrectionResponse' AND EmployeeId = @id;", employee)).ShouldBe(0);
         (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(2);
+
+        // The other side of the limit (RN-163): at the last millisecond of the fifth day (ResponseDueAtUtc, as CorrectionDeadlineTests fixes it) the worker
+        // still answers, so the comparison is "after the deadline" and never "at it".
+        clock.Now = Instant.FromUtc(2027, 1, 21, 5, 59, 59) + Duration.FromMilliseconds(999);
+        var (onTime, answerOnTime) = await SendAsync(client, path, new JsonObject { ["comment"] = Comment }, Guid.NewGuid());
+        onTime.ShouldBe(HttpStatusCode.OK, answerOnTime.ToJsonString());
+        ((string?)answerOnTime["status"]).ShouldBe("Rejected");
     }
 
     [Fact]
