@@ -118,6 +118,29 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
         return WorkdayPolicyValues.Resolve(candidates, placement, workdayDate);
     }
 
+    public async ValueTask<IReadOnlyDictionary<EmployeeId, string>> GetEmployeeDisplayNamesAsync(
+        IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(employees);
+        if (employees.Count > IOrganizationQueries.MaxEmployeeDisplayNames)
+        {
+            throw new ArgumentException($"At most {IOrganizationQueries.MaxEmployeeDisplayNames} workers are read at once.", nameof(employees));
+        }
+
+        if (employees.Count == 0)
+        {
+            return new Dictionary<EmployeeId, string>();
+        }
+
+        Guid[] wanted = [.. employees.Select(static employee => employee.Value).Distinct()];
+        var rows = await context.Employees.AsNoTracking()
+            .Where(employee => wanted.Contains(employee.Id))
+            .Select(static employee => new { employee.Id, employee.DisplayName })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return rows.ToDictionary(static row => EmployeeId.From(row.Id), static row => row.DisplayName);
+    }
+
     /// <summary>An adscription with the zone of its work site.</summary>
     /// <summary>The work site, then its rows of <c>org.WorkSiteEmployer</c>, every period of every employer, by first day.</summary>
     public async ValueTask<IReadOnlyDictionary<Guid, string>> GetWorkSiteNamesAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken)

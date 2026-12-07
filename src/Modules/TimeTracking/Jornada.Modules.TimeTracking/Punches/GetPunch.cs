@@ -132,14 +132,7 @@ internal sealed class GetPunchHandler(
     private async Task<IReadOnlyList<RiskSignal>> SignalsAsync(Guid punchId, CancellationToken cancellationToken)
     {
         var rows = await context.RiskSignals.AsNoTracking().Where(signal => signal.PunchId == punchId).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return
-        [
-            .. rows.Select(static row => (row.RecordedAtUtc, row.Id, Signal: RiskSignalVocabulary.SignalOf(row)))
-                .OrderBy(static row => row.RecordedAtUtc)
-                .ThenBy(static row => row.Signal.Code)
-                .ThenBy(static row => row.Id)
-                .Select(static row => row.Signal),
-        ];
+        return RiskSignalVocabulary.Ordered(rows);
     }
 
     private static Instant Utc(DateTime value) => Instant.FromDateTimeUtc(DateTime.SpecifyKind(value, DateTimeKind.Utc));

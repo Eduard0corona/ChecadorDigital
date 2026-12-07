@@ -9,6 +9,86 @@ import * as zod from 'zod';
 
 
 /**
+ * Los marcajes de los trabajadores que revisas, de la severidad más alta a la más baja (High, Medium, Low, Info y al final los que no tienen señales) y, dentro de cada una, del más antiguo al más reciente, en páginas con cursor. Por omisión, los que están en revisión (status=UnderReview); también con otros estados vigentes, con una o varias severidades (severity=High&severity=Medium), con al menos una de las señales pedidas (signal=PunchDuringAbsence), de un centro o entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje). Cada uno con su resumen, su trabajador, su puntaje, sus señales con su código y desde cuándo tiene su estado; sin coordenadas ni fotos (RF-VER-014). Un centro que no existe da 404.
+ * @summary Bandeja de revisión de marcajes, por severidad y antigüedad
+ */
+export const punchReviewsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PunchReviewsListQueryParams = zod.object({
+  "status": zod.array(zod.string()).optional(),
+  "severity": zod.array(zod.string()).optional(),
+  "signal": zod.array(zod.string()).optional(),
+  "workSiteId": zod.uuid().optional(),
+  "from": zod.string().optional(),
+  "to": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', punchReviewsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const punchReviewsListResponseItemsItemRiskScoreRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PunchReviewsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "punch": zod.object({
+  "punchId": zod.uuid(),
+  "clientPunchId": zod.uuid(),
+  "folio": zod.string(),
+  "type": zod.string(),
+  "breakType": zod.string().nullable(),
+  "occurredAt": zod.string(),
+  "occurredAtSource": zod.string(),
+  "timeEvidenceStatus": zod.string(),
+  "isEstimated": zod.boolean(),
+  "timeBound": zod.object({
+  "notBefore": zod.string().nullable(),
+  "notAfter": zod.string()
+}),
+  "timeUncertaintyReason": zod.string().nullable(),
+  "local": zod.object({
+  "referenceTime": zod.string(),
+  "referenceTimeZone": zod.string(),
+  "captureTime": zod.string(),
+  "captureTimeZone": zod.string()
+}),
+  "status": zod.string(),
+  "statusReasonCategory": zod.string().nullable(),
+  "verification": zod.object({
+  "outcome": zod.string(),
+  "methods": zod.array(zod.object({
+  "method": zod.string(),
+  "result": zod.string()
+}))
+}),
+  "workSite": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "name": zod.string()
+})]),
+  "municipality": zod.string().nullable(),
+  "fingerprint": zod.string(),
+  "evidenceUpload": zod.object({
+  "selfieRequired": zod.boolean(),
+  "uploadPath": zod.string().nullable()
+})
+}),
+  "employee": zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string()
+}),
+  "maxSeverity": zod.string().nullable(),
+  "riskScore": zod.union([zod.int(),zod.stringFormat('int16', punchReviewsListResponseItemsItemRiskScoreRegExpTwo)]),
+  "signals": zod.array(zod.object({
+  "code": zod.string().nullable(),
+  "category": zod.string(),
+  "severity": zod.string()
+})),
+  "statusSince": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
  * RH o la administración regresa un marcaje válido a revisión con un motivo obligatorio de hasta 1,000 caracteres (RN-180). El marcaje no cambia y vuelve a contar como pendiente de validar; el trabajador ve la categoría ManualReview (RN-143). El cambio queda con quién y cuándo, encadenado en el ledger del trabajador con el compromiso del motivo. Nadie reabre sus propios marcajes: 403 ConflictOfInterest. Un marcaje que no está Valid da 409 InvalidStateTransition. Un marcaje fuera de tu alcance, o que no existe, da 404. Pide Idempotency-Key.
  * @summary Reabrir la revisión de un marcaje válido (Valid → UnderReview)
  */

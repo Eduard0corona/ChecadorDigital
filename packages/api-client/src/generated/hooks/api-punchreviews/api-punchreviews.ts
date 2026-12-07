@@ -6,19 +6,30 @@
  * OpenAPI spec version: 1.0.0
  */
 import {
-  useMutation
+  useMutation,
+  useQuery
 } from '@tanstack/react-query';
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
   QueryClient,
+  QueryFunction,
+  QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
-  UseMutationResult
+  UseMutationResult,
+  UseQueryOptions,
+  UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
   ProblemDetails,
   PunchReopenRequest,
   PunchReviewDecision,
+  PunchReviewPage,
+  PunchReviewsListParams,
   PunchValidationRequest
 } from '../../model';
 
@@ -48,6 +59,149 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
   }
   return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
 };
+
+
+const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
+  const result = { queryKey } as T & { queryKey: K };
+  for (const key of Object.keys(query)) {
+    // The explicit queryKey always wins, matching the previous
+    // `{ ...query, queryKey }` spread where it was set last.
+    if (key === 'queryKey') continue;
+    Object.defineProperty(result, key, {
+      enumerable: true,
+      configurable: true,
+      get: () => (query as Record<string, unknown>)[key],
+    });
+  }
+  return result;
+};
+
+export const getPunchReviewsListUrl = (params?: PunchReviewsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["status","severity","signal"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/punch-reviews?${stringifiedParams}` : `/api/v1/punch-reviews`
+}
+
+/**
+ * Los marcajes de los trabajadores que revisas, de la severidad más alta a la más baja (High, Medium, Low, Info y al final los que no tienen señales) y, dentro de cada una, del más antiguo al más reciente, en páginas con cursor. Por omisión, los que están en revisión (status=UnderReview); también con otros estados vigentes, con una o varias severidades (severity=High&severity=Medium), con al menos una de las señales pedidas (signal=PunchDuringAbsence), de un centro o entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje). Cada uno con su resumen, su trabajador, su puntaje, sus señales con su código y desde cuándo tiene su estado; sin coordenadas ni fotos (RF-VER-014). Un centro que no existe da 404.
+ * @summary Bandeja de revisión de marcajes, por severidad y antigüedad
+ */
+export const punchReviewsList = async (params?: PunchReviewsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<PunchReviewPage> => {
+
+  return apiFetch<PunchReviewPage>(getPunchReviewsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPunchReviewsListQueryKey = (params?: PunchReviewsListParams,) => {
+    return [
+    `/api/v1/punch-reviews`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getPunchReviewsListQueryOptions = <TData = Awaited<ReturnType<typeof punchReviewsList>>, TError = ErrorType<ProblemDetails>>(params?: PunchReviewsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchReviewsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPunchReviewsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof punchReviewsList>>> = ({ signal }) => punchReviewsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof punchReviewsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PunchReviewsListQueryResult = NonNullable<Awaited<ReturnType<typeof punchReviewsList>>>
+export type PunchReviewsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Los marcajes de los trabajadores que revisas, de la severidad más alta a la más baja (High, Medium, Low, Info y al final los que no tienen señales) y, dentro de cada una, del más antiguo al más reciente, en páginas con cursor. Por omisión, los que están en revisión (status=UnderReview); también con otros estados vigentes, con una o varias severidades (severity=High&severity=Medium), con al menos una de las señales pedidas (signal=PunchDuringAbsence), de un centro o entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje). Cada uno con su resumen, su trabajador, su puntaje, sus señales con su código y desde cuándo tiene su estado; sin coordenadas ni fotos (RF-VER-014). Un centro que no existe da 404.
+ * @summary Bandeja de revisión de marcajes, por severidad y antigüedad
+ */
+export function usePunchReviewsList<TData = Awaited<ReturnType<typeof punchReviewsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  PunchReviewsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchReviewsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof punchReviewsList>>,
+          TError,
+          Awaited<ReturnType<typeof punchReviewsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los marcajes de los trabajadores que revisas, de la severidad más alta a la más baja (High, Medium, Low, Info y al final los que no tienen señales) y, dentro de cada una, del más antiguo al más reciente, en páginas con cursor. Por omisión, los que están en revisión (status=UnderReview); también con otros estados vigentes, con una o varias severidades (severity=High&severity=Medium), con al menos una de las señales pedidas (signal=PunchDuringAbsence), de un centro o entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje). Cada uno con su resumen, su trabajador, su puntaje, sus señales con su código y desde cuándo tiene su estado; sin coordenadas ni fotos (RF-VER-014). Un centro que no existe da 404.
+ * @summary Bandeja de revisión de marcajes, por severidad y antigüedad
+ */
+export function usePunchReviewsList<TData = Awaited<ReturnType<typeof punchReviewsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PunchReviewsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchReviewsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof punchReviewsList>>,
+          TError,
+          Awaited<ReturnType<typeof punchReviewsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los marcajes de los trabajadores que revisas, de la severidad más alta a la más baja (High, Medium, Low, Info y al final los que no tienen señales) y, dentro de cada una, del más antiguo al más reciente, en páginas con cursor. Por omisión, los que están en revisión (status=UnderReview); también con otros estados vigentes, con una o varias severidades (severity=High&severity=Medium), con al menos una de las señales pedidas (signal=PunchDuringAbsence), de un centro o entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje). Cada uno con su resumen, su trabajador, su puntaje, sus señales con su código y desde cuándo tiene su estado; sin coordenadas ni fotos (RF-VER-014). Un centro que no existe da 404.
+ * @summary Bandeja de revisión de marcajes, por severidad y antigüedad
+ */
+export function usePunchReviewsList<TData = Awaited<ReturnType<typeof punchReviewsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PunchReviewsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchReviewsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los marcajes de los trabajadores que revisas, de la severidad más alta a la más baja (High, Medium, Low, Info y al final los que no tienen señales) y, dentro de cada una, del más antiguo al más reciente, en páginas con cursor. Por omisión, los que están en revisión (status=UnderReview); también con otros estados vigentes, con una o varias severidades (severity=High&severity=Medium), con al menos una de las señales pedidas (signal=PunchDuringAbsence), de un centro o entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje). Cada uno con su resumen, su trabajador, su puntaje, sus señales con su código y desde cuándo tiene su estado; sin coordenadas ni fotos (RF-VER-014). Un centro que no existe da 404.
+ * @summary Bandeja de revisión de marcajes, por severidad y antigüedad
+ */
+export function usePunchReviewsList<TData = Awaited<ReturnType<typeof punchReviewsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PunchReviewsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof punchReviewsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPunchReviewsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
 
 
 export const getPunchReviewsReopenUrl = (punchId: string,) => {

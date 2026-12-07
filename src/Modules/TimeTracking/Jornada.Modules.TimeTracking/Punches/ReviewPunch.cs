@@ -1,5 +1,7 @@
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Jornada.Application;
+using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.TimeTracking.Domain;
@@ -86,15 +88,18 @@ internal sealed class ReviewPunchValidator : IValidator<ReviewPunchCommand>
 /// <item>the entry <c>PunchStatusChanged</c> in the chain of the worker, under the employer of the punch, with the commitment of the note and never its text;</item>
 /// <item>the <c>PunchStatusChange</c> of the person, with the seq of its entry;</item>
 /// <item>the status and the category of <c>time.PunchView</c> (a reopened punch is <see cref="StatusReasonCategory.ManualReview"/>: a person sent it);</item>
-/// <item>and <see cref="PunchStatusEvents"/>.</item>
+/// <item><see cref="PunchStatusEvents"/>;</item>
+/// <item>and, for a reopening, its entry in the audit log of the tenant (<see cref="ReopenedAction"/>; RN-180: "bitácora"), last.</item>
 /// </list>
 /// A punch outside the scope of the person, not canonical or that does not exist answers 404; one of the person's own worker, 403
 /// <see cref="ConflictOfInterest"/> (RN-170); one whose status does not allow the change (RN-180), 409 <see cref="InvalidStateTransition"/>.
 /// </summary>
 /// <remarks>
 /// <c>SUPUESTO:</c> the person acts in their own name (<c>OnBehalfOfUserId</c> null), also a delegate of a manager: the delegations come with their block.
-/// The decision is not an entry of the audit log (08 §4.7 lists the corrections, and RN-170 says a validation is not one): it is the
-/// <c>PunchStatusChange</c> with its actor and its entry in the chain of the worker, which is stronger evidence.
+/// A reopening is an entry of the audit log because the row <c>Valid</c> → "Reabrir revisión" of RN-180 lists "bitácora" among its effects; a
+/// validation is not one (its row of RN-180 does not list it, 08 §4.7 lists the corrections and RN-170 says a validation is not one): its evidence is the
+/// <c>PunchStatusChange</c> with its actor and its entry in the chain of the worker. The entry keeps the change of status and the id of the change; the
+/// reason stays in its note, never in the audit log (free text).
 /// </remarks>
 internal sealed class ReviewPunchHandler(
     TimeTrackingDbContext context,
@@ -103,10 +108,14 @@ internal sealed class ReviewPunchHandler(
     IEmployeeScopeFilter scopeFilter,
     IIntegrityLedger ledger,
     IOutbox outbox,
+    IAuditTrail audit,
     IClock clock,
     TimeProvider timeProvider)
     : ICommandHandler<ReviewPunchCommand, PunchReviewDecision>
 {
+    /// <summary>The action of 06 ENT-AuditEntry for a reopening (RN-180: "bitácora").</summary>
+    public const string ReopenedAction = "PunchReviewReopened";
+
     /// <summary>07 §1: deciding something of the own worker (RN-170).</summary>
     public const string ConflictOfInterest = "ConflictOfInterest";
 
@@ -188,6 +197,17 @@ internal sealed class ReviewPunchHandler(
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         PunchStatusEvents.Add(outbox, punch.Id, employee, from, to, command.Reason, punch.TrustedOccurredAtUtc, punch.ReferenceTimeZone);
+        if (command.Reason == PunchStatusChangeReason.ReviewReopened)
+        {
+            // IAuditTrail: last, after the facts chained for the worker.
+            var audited = new AuditRecord(ReopenedAction, nameof(Persistence.Punch), punch.Id.ToString("D"))
+            {
+                Scope = new JsonObject { ["changeId"] = change.Id.ToString("D") },
+                Changes = [AuditChange.Plain("Status", from.ToString(), to.ToString())],
+            };
+            await audit.RecordAsync(audited, cancellationToken).ConfigureAwait(false);
+        }
+
         return new PunchReviewDecision(
             punch.Id,
             change.Id,

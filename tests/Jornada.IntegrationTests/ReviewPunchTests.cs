@@ -175,6 +175,17 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
         Read<PunchStatusChangedV1>((await EventsAsync(identity.Database)).Single(static message => message.Type == nameof(PunchStatusChangedV1)))
             .ShouldBe(new PunchStatusChangedV1(punch, EmployeeId.From(employee), PunchStatusCode.Valid, PunchStatusCode.UnderReview, PunchStatusChangeReasonCode.ReviewReopened));
 
+        // RN-180 asks for the audit log when a punch is reopened (row Valid → "Reabrir revisión": "bitácora"): one entry with the change of status and the
+        // id of the change, never the reason, which stays in its note.
+        var audited = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
+            .Where(static row => row.Action == "PunchReviewReopened").ShouldHaveSingleItem();
+        (audited.EntityType, audited.EntityId, audited.ActorKind, audited.Reason).ShouldBe(("Punch", punch.ToString("D"), "User", (string?)null));
+        ((string?)JsonNode.Parse(audited.ScopeJson!)!["changeId"]).ShouldBe((string?)decision["changeId"]);
+        var statusChange = JsonNode.Parse(audited.ChangesJson!)!.AsArray().ShouldHaveSingleItem()!;
+        ((string?)statusChange["field"], (string?)statusChange["before"], (string?)statusChange["after"]).ShouldBe(("Status", "Valid", "UnderReview"));
+        audited.ChangesJson!.ShouldNotContain(Reason);
+        audited.ScopeJson!.ShouldNotContain(Reason);
+
         // The worker sees it "en revisión" with the category a person gave it (RN-143).
         var (_, mine) = await PunchReadTests.GetAsync(client, "/api/v1/me/punches");
         ((string?)mine["items"]![0]!["status"]).ShouldBe("UnderReview", mine.ToJsonString());
@@ -202,6 +213,10 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
         chain.Columns.Select(static column => column.Type).ShouldBe(["PunchRecorded", "PunchStatusChanged", "PunchStatusChanged"]);
         ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
         BodyOf(chain.Entries[2])["noteCommitment"].ShouldBeNull();
+
+        // A validation leaves no entry in the audit log (RN-180 does not ask for it): the reopening is the only one about this punch.
+        (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
+            .Where(row => row.EntityType == "Punch" && row.EntityId == punch.ToString("D")).Select(static row => row.Action).ShouldBe(["PunchReviewReopened"]);
     }
 
     [Fact]
@@ -245,7 +260,7 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchStatusChange WHERE PunchId = @id;", punch)).ShouldBe(0);
     }
 
-    private static Task<(HttpStatusCode Status, JsonObject Body)> ReviewAsync(HttpClient client, Guid punchId, string action, JsonObject body, Guid key) =>
+    internal static Task<(HttpStatusCode Status, JsonObject Body)> ReviewAsync(HttpClient client, Guid punchId, string action, JsonObject body, Guid key) =>
         PostAsync(client, $"/api/v1/punches/{punchId}/{action}", body, key);
 
     private static async Task<(HttpStatusCode Status, JsonObject Body)> PostAsync(HttpClient client, string path, JsonObject body, Guid key)
@@ -260,7 +275,7 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject());
     }
 
-    private static async Task<Guid> SiteAsync(TestDatabase database, Guid employee) =>
+    internal static async Task<Guid> SiteAsync(TestDatabase database, Guid employee) =>
         (Guid)(await RowAsync(database, "SELECT WorkSiteId FROM org.EmployeeAssignment WHERE EmployeeId = @id;", employee))["WorkSiteId"]!;
 
     private static object?[] Pick(Dictionary<string, object?> row, params string[] columns) => [.. columns.Select(column => row[column])];

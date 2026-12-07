@@ -63,6 +63,19 @@ public interface IOrganizationQueries
     /// <summary>The most work sites <see cref="GetWorkSiteNamesAsync"/> reads at once: those of a page of punches (07 <c>Limit</c>, 200).</summary>
     public const int MaxWorkSiteNames = 200;
 
+    /// <summary>
+    /// The names of workers of the tenant as a list shows them (06 ENT-Employee <c>DisplayName</c>): the column "trabajador" of the inbox of review of
+    /// punches (RF-VER-014, REP-018). Personal data: the caller shows each one only to a person whose scope reaches that worker, and never logs it. An id
+    /// that is not a worker of the tenant is not in the answer.
+    /// </summary>
+    /// <param name="employees">The workers, at most <see cref="MaxEmployeeDisplayNames"/>.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <exception cref="ArgumentException">More than <see cref="MaxEmployeeDisplayNames"/> ids.</exception>
+    ValueTask<IReadOnlyDictionary<EmployeeId, string>> GetEmployeeDisplayNamesAsync(IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken);
+
+    /// <summary>The most workers <see cref="GetEmployeeDisplayNamesAsync"/> reads at once: those of a page of the inbox (07 <c>Limit</c>, 200).</summary>
+    public const int MaxEmployeeDisplayNames = 200;
+
     /// <summary>Whether an employer of the tenant has that id (06 ENT-Employer), active or not.</summary>
     /// <param name="employer">The employer.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
