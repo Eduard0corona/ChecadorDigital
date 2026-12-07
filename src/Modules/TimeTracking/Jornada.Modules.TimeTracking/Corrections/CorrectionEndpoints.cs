@@ -16,7 +16,8 @@ namespace Jornada.Modules.TimeTracking.Corrections;
 /// (<c>POST /api/v1/corrections</c>, <c>Correction.Propose</c>; part 19c-2); the worker rejects a proposal
 /// (<c>POST /api/v1/corrections/{correctionId}/reject</c>, <c>Correction.RespondOwn</c>; part 19d) and its proposer or HR withdraws a correction
 /// (<c>POST /api/v1/corrections/{correctionId}/withdraw</c>, <c>Correction.Propose</c>; part 19d); the worker accepts a proposal
-/// (<c>POST /api/v1/corrections/{correctionId}/accept</c>, <c>Correction.RespondOwn</c>; part 19e).
+/// (<c>POST /api/v1/corrections/{correctionId}/accept</c>, <c>Correction.RespondOwn</c>; part 19e); whoever reaches the worker reads its detail
+/// (<c>GET /api/v1/corrections/{correctionId}</c>, <c>Correction.View</c>; part 19i-1).
 /// </summary>
 internal static class CorrectionEndpoints
 {
@@ -29,9 +30,27 @@ internal static class CorrectionEndpoints
     // RN-187 is a machine, not a requirement: no x-rf until RF-COR-003 (the answer of the worker, with its notification and screen) has its tests.
     private static readonly ContractExtensions AnswerContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
+    // RF-COR-007 is the timeline of the workday (UX-021), of which the detail is the part of the corrections: no x-rf until the history of the workday exists.
+    private static readonly ContractExtensions DetailContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
     public static IEndpointRouteBuilder MapCorrectionEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var corrections = endpoints.MapGroup("/api/v1").WithTags("API-Corrections");
+        corrections.MapGet("/corrections/{correctionId:guid}", GetAsync).WithName("Corrections_Get")
+            .WithSummary("Detalle de una corrección: registrado contra propuesto, plazo y línea de tiempo")
+            .WithDescription(
+                "La corrección con lo que el trabajador ve antes de responder (UX-023) y lo que RH sigue en UX-072: el marcaje que corrige, con su " +
+                "valor registrado, que nunca cambia, y su valor vigente, en UTC y en su zona de referencia; los valores propuestos, con la hora " +
+                "propuesta en la zona de la jornada; el motivo del catálogo con su texto (null si la retención ya lo suprimió); quién la propuso, por " +
+                "el nombre que muestra el tenant; el contentSha256 que el trabajador acepta (RN-161); el plazo de respuesta (RN-163) y, si ya se " +
+                "aplicó, cuándo y el marcaje que creó. La línea de tiempo trae cada paso, del más antiguo al más reciente, con su actor, su hora " +
+                "confiable, el hash del contenido que vio, la reautenticación si la política la pidió, el comentario del rechazo y el seq de su " +
+                "entrada en la cadena del trabajador. Sin el dispositivo ni el compromiso de la IP, que quedan en la cadena. La ve quien alcanza al " +
+                "trabajador con Correction.View: el trabajador las suyas, el jefe su equipo, RH, nómina y auditoría su alcance. Fuera de ese alcance, " +
+                "o si no existe, 404.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionView), DetailContract)
+            .Produces<CorrectionDetail>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
         corrections.MapPost("/corrections/simulate", SimulateAsync).WithName("Corrections_Simulate")
             .WithSummary("Simular una corrección sin guardarla (RN-160)")
             .WithDescription(
@@ -143,7 +162,7 @@ internal static class CorrectionEndpoints
             return result.Error!.ToProblem();
         }
 
-        // 07 §1: the new correction points to its detail (GET /corrections/{correctionId}, part 19i).
+        // 07 §1: the new correction points to its detail (GET /corrections/{correctionId}).
         return TypedResults.Created($"/api/v1/corrections/{result.Value.CorrectionId}", result.Value);
     }
 
@@ -174,6 +193,13 @@ internal static class CorrectionEndpoints
     {
         var granted = await scopes.ResolveAsync(user, Permissions.CorrectionPropose, cancellationToken).ConfigureAwait(false);
         var result = await dispatcher.Send(new WithdrawCorrectionCommand(PunchEndpoints.Person(user), granted, correctionId), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> GetAsync(Guid correctionId, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.CorrectionView, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Query(new GetCorrectionQuery(scope, correctionId), cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
     }
 

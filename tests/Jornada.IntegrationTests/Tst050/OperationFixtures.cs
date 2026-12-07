@@ -201,6 +201,8 @@ internal static class OperationFixtures
             Headers = static ids => SameKey("Corrections_Accept", ids),
             CallerIsAWorker = true,
         },
+        // The detail (part 19i-1): its correction is the id of the path, as the detail of a punch.
+        ["Corrections_Get"] = new() { Seed = static (database, tenant) => CorrectionAsync(database, tenant, "PendingEmployee") },
         ["Corrections_Withdraw"] = new()
         {
             Seed = static (database, tenant) => CorrectionAsync(database, tenant, "Rejected"),

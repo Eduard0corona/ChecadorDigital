@@ -74,6 +74,83 @@ export const CorrectionsSimulateResponse = zod.object({
 })
 
 /**
+ * La corrección con lo que el trabajador ve antes de responder (UX-023) y lo que RH sigue en UX-072: el marcaje que corrige, con su valor registrado, que nunca cambia, y su valor vigente, en UTC y en su zona de referencia; los valores propuestos, con la hora propuesta en la zona de la jornada; el motivo del catálogo con su texto (null si la retención ya lo suprimió); quién la propuso, por el nombre que muestra el tenant; el contentSha256 que el trabajador acepta (RN-161); el plazo de respuesta (RN-163) y, si ya se aplicó, cuándo y el marcaje que creó. La línea de tiempo trae cada paso, del más antiguo al más reciente, con su actor, su hora confiable, el hash del contenido que vio, la reautenticación si la política la pidió, el comentario del rechazo y el seq de su entrada en la cadena del trabajador. Sin el dispositivo ni el compromiso de la IP, que quedan en la cadena. La ve quien alcanza al trabajador con Correction.View: el trabajador las suyas, el jefe su equipo, RH, nómina y auditoría su alcance. Fuera de ese alcance, o si no existe, 404.
+ * @summary Detalle de una corrección: registrado contra propuesto, plazo y línea de tiempo
+ */
+export const CorrectionsGetParams = zod.object({
+  "correctionId": zod.uuid()
+})
+
+export const correctionsGetResponseTimelineItemLedgerSeqRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const CorrectionsGetResponse = zod.object({
+  "correctionId": zod.uuid(),
+  "employeeId": zod.uuid(),
+  "workdayDate": zod.string(),
+  "kind": zod.string(),
+  "origin": zod.string(),
+  "status": zod.string(),
+  "contentSha256": zod.string(),
+  "punch": zod.union([zod.null(),zod.object({
+  "punchId": zod.uuid(),
+  "folio": zod.string().nullable(),
+  "original": zod.object({
+  "punchType": zod.string(),
+  "occurredAt": zod.string(),
+  "referenceTime": zod.string()
+}),
+  "inForce": zod.object({
+  "punchType": zod.string(),
+  "occurredAt": zod.string(),
+  "referenceTime": zod.string()
+}),
+  "workdayDate": zod.string().nullable(),
+  "status": zod.string()
+})]),
+  "proposed": zod.object({
+  "punchType": zod.string().nullable(),
+  "occurredAt": zod.string().nullable(),
+  "workdayDate": zod.string().nullable()
+}),
+  "proposedLocal": zod.union([zod.null(),zod.object({
+  "referenceTime": zod.string()
+})]),
+  "reason": zod.object({
+  "code": zod.string(),
+  "text": zod.string().nullable()
+}),
+  "proposedBy": zod.object({
+  "kind": zod.string(),
+  "role": zod.string(),
+  "displayName": zod.string().nullable()
+}),
+  "proposedAt": zod.string(),
+  "statusChangedAt": zod.string(),
+  "responseDueAt": zod.string().nullable(),
+  "appliedAt": zod.string().nullable(),
+  "createdPunchId": zod.uuid().nullable(),
+  "parentCorrectionId": zod.uuid().nullable(),
+  "isExtemporaneous": zod.boolean(),
+  "timeline": zod.array(zod.object({
+  "eventId": zod.uuid(),
+  "eventType": zod.string(),
+  "fromStatus": zod.string().nullable(),
+  "status": zod.string(),
+  "actor": zod.object({
+  "kind": zod.string(),
+  "role": zod.string(),
+  "displayName": zod.string().nullable()
+}),
+  "recordedAt": zod.string(),
+  "contentSha256": zod.string(),
+  "reauthenticatedAt": zod.string().nullable(),
+  "note": zod.string().nullable(),
+  "ledgerSeq": zod.union([zod.int(),zod.stringFormat('int64', correctionsGetResponseTimelineItemLedgerSeqRegExpTwo)])
+}))
+})
+
+/**
  * El trabajador acepta la corrección que el empleador propuso a su registro, con el contentSha256 de la versión que vio (RN-161): si la corrección cambió desde entonces, 409 CorrectionContentMismatch. Aceptar la aplica (RN-162): el marcaje original nunca cambia, pero su valor vigente toma la hora o el tipo propuestos, y una invalidación lo deja Invalidated; agregar un marcaje crea uno nuevo de canal Correction, con la hora acordada como estimada (createdPunchId), y reasignar la fecha de jornada pone la jornada del marcaje en el día anterior o el siguiente; la jornada se recalcula. La aceptación queda con su evidencia: quién, cuándo por el reloj del servidor, el contenido aceptado y el compromiso de la IP, encadenados en el ledger del trabajador (CorrectionResponded). Si la política Correction.reauth_on_accept del trabajador lo pide, exige una autenticación de los últimos 10 minutos: si no, 401 ReauthenticationRequired con WWW-Authenticate. Un marcaje agregado en una hora en que ya no tenías relación laboral con ese empleador da 409 CorrectionNotApplicable. Una corrección que no es tuya, o que no existe, da 404; una que tú propusiste, 403 ConflictOfInterest; una que ya no espera tu respuesta, o cuyo plazo venció (RN-163), 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma aceptación.
  * @summary Aceptar una corrección propuesta (PendingEmployee → Accepted)
  */
