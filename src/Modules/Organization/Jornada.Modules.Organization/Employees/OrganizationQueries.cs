@@ -118,6 +118,21 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
         return WorkdayPolicyValues.Resolve(candidates, placement, workdayDate);
     }
 
+    /// <summary>The placement of the worker on the date, as <see cref="GetWorkdayPoliciesAsync"/>, then one read of the values of the six keys at those levels.</summary>
+    public async ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken)
+    {
+        var id = employee.Value;
+        var placements = await PolicyPlacements.LoadAsync(context, context.Employees.Where(row => row.Id == id).Select(static row => row.Id), workdayDate, cancellationToken)
+            .ConfigureAwait(false);
+        if (placements is not [var placement])
+        {
+            return null;
+        }
+
+        var candidates = await PolicyPlacements.CandidatesAsync(context, placement, workdayDate, CorrectionPolicyValues.Keys, cancellationToken).ConfigureAwait(false);
+        return CorrectionPolicyValues.Resolve(candidates, placement, workdayDate);
+    }
+
     public async ValueTask<IReadOnlyDictionary<EmployeeId, string>> GetEmployeeDisplayNamesAsync(
         IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken)
     {

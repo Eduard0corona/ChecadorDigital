@@ -43,6 +43,16 @@ public interface IOrganizationQueries
     ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The values of the <c>Correction</c> policies of <paramref name="employee"/> on <paramref name="workdayDate"/> (RN-220, RN-222; BLK-F1-019): each one at the
+    /// levels where the worker is that date, as <see cref="GetWorkdayPoliciesAsync"/>, or the default of 03 §12.3. Null when the worker is not placed that
+    /// date (no relation or no adscription in force, or an id that is not a worker of the tenant).
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="workdayDate">The workday that a correction corrects (<c>WorkdayDate</c>).</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken);
+
+    /// <summary>
     /// A work site of the tenant with the employers that operate there and the days each one does (06 ENT-WorkSiteEmployer, O-3), active or not: the
     /// holidays of a work site add those of its employers (RN-048, BLK-F1-004). Null when no work site of the tenant has that id.
     /// </summary>

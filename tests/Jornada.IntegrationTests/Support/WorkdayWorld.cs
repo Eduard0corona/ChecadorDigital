@@ -156,6 +156,9 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         public ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
             ValueTask.FromResult(employee == Ana && world.Placed ? Policies : null);
 
+        public ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) =>
             ValueTask.FromResult<EmployeePlacements?>(employee != Ana
                 ? null

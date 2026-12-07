@@ -1,4 +1,5 @@
 using Jornada.Infrastructure;
+using Jornada.Modules.TimeTracking.Corrections;
 using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Persistence;
@@ -69,13 +70,13 @@ public static class TimeTrackingModule
 
     /// <summary>
     /// Maps the module endpoints on the group of the host, which enforces the permission each one declares (05 §3.3): the punches of 07 §4
-    /// (<see cref="PunchEndpoints"/>: record, history, search, detail, receipt, notes and the context of the person) and the time of the server
-    /// (<c>GET /api/v1/time</c>). Returns the same builder to allow chaining.
+    /// (<see cref="PunchEndpoints"/>: record, history, search, detail, receipt, notes and the context of the person), the corrections
+    /// (<see cref="CorrectionEndpoints"/>, BLK-F1-019) and the time of the server (<c>GET /api/v1/time</c>). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapTimeTrackingEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapPunchEndpoints().MapServerTimeEndpoints();
+        return endpoints.MapPunchEndpoints().MapCorrectionEndpoints().MapServerTimeEndpoints();
     }
 }

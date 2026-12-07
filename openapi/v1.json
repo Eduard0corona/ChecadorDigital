@@ -895,6 +895,114 @@
         ]
       }
     },
+    "/api/v1/corrections/simulate": {
+      "post": {
+        "tags": [
+          "API-Corrections"
+        ],
+        "summary": "Simular una corrección sin guardarla (RN-160)",
+        "description": "Repite la secuencia de RN-022 con el valor propuesto y responde si la corrección la deja válida, con los marcajes vigentes del trabajador alrededor de la jornada: cada uno con su veredicto (InSequence, MissingClockIn u OutOfSequence), si es el que la corrección agrega o cambia y si es uno que deja fuera de secuencia (offending), por el que POST /corrections respondería CorrectionInvalidSequence. Una invalidación o una reasignación de fecha no proponen un valor: siempre son válidas y muestran la secuencia que dejan. No guarda nada ni cambia los marcajes. La forma de cada tipo es la de RN-160 (400 ValidationFailed por campo), la hora propuesta no puede ser posterior a la actual y el marcaje y la hora deben caer en el día de la jornada, el anterior o el siguiente. Proponen RH en su alcance y la administración, y el jefe sobre su equipo si la política Correction.manager_can_propose del trabajador lo permite: un trabajador o un marcaje fuera de ese alcance, o que no existe, da 404. Un marcaje invalidado da 409 InvalidStateTransition: en su lugar se propone un marcaje nuevo.",
+        "operationId": "Corrections_Simulate",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionSimulationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionSimulation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Correction.Propose",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/departments": {
       "get": {
         "tags": [
@@ -15728,6 +15836,73 @@
           }
         }
       },
+      "CorrectionSimulation": {
+        "required": [
+          "valid",
+          "sequence"
+        ],
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "sequence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimulatedPunchView"
+            }
+          }
+        }
+      },
+      "CorrectionSimulationRequest": {
+        "required": [
+          "employeeId",
+          "workdayDate",
+          "kind",
+          "targetPunchId",
+          "proposed"
+        ],
+        "type": "object",
+        "properties": {
+          "employeeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "workdayDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetPunchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "proposed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProposedValues"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "CurrentAddressView": {
         "required": [
           "address",
@@ -18661,6 +18836,35 @@
         },
         "description": "Error RFC 9457. El campo code es el contrato estable: los clientes deciden por code, nunca por el texto."
       },
+      "ProposedValues": {
+        "required": [
+          "punchType",
+          "occurredAt",
+          "workdayDate"
+        ],
+        "type": "object",
+        "properties": {
+          "punchType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workdayDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "PunchAnnotationList": {
         "required": [
           "items"
@@ -20315,6 +20519,41 @@
           }
         }
       },
+      "SimulatedPunchView": {
+        "required": [
+          "punchId",
+          "punchType",
+          "occurredAt",
+          "verdict",
+          "proposed",
+          "offending"
+        ],
+        "type": "object",
+        "properties": {
+          "punchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "punchType": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "proposed": {
+            "type": "boolean"
+          },
+          "offending": {
+            "type": "boolean"
+          }
+        }
+      },
       "StatutoryHolidayDraft": {
         "required": [
           "date",
@@ -21585,6 +21824,9 @@
     },
     {
       "name": "API-BFF"
+    },
+    {
+      "name": "API-Corrections"
     },
     {
       "name": "API-Geofences"

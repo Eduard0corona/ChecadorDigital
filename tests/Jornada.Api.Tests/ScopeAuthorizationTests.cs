@@ -176,6 +176,39 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task A_grant_with_a_condition_reaches_only_through_the_resolution_of_that_condition_and_never_through_the_plain_one()
+    {
+        // RN-161: the direct manager proposes a correction "si política" (Mgr(Team, CompanyPolicy) in the matrix); HR proposes without condition.
+        await using (var provider = Services([Assigned(Roles.Manager, AssignmentScope.Self)]))
+        {
+            using var tenantScope = TenantScope.Begin(Tenant);
+            await using var scope = provider.CreateAsyncScope();
+            var resolver = scope.ServiceProvider.GetRequiredService<IScopeResolver>();
+            var cancellationToken = TestContext.Current.CancellationToken;
+            (await resolver.ResolveAsync(User(multiFactor: true), Permissions.CorrectionPropose, cancellationToken)).IsNothing
+                .ShouldBeTrue("a grant with a condition fails closed where the condition is not asked about");
+            var team = await resolver.ResolveConditionalAsync(User(multiFactor: true), Permissions.CorrectionPropose, PermissionCondition.CompanyPolicy, cancellationToken);
+            team.IncludesTeam.ShouldBeTrue("the caller checks the policy of each worker of the team");
+            team.IsWholeTenant.ShouldBeFalse();
+            (await resolver.ResolveConditionalAsync(User(multiFactor: true), Permissions.CorrectionPropose, PermissionCondition.SensitiveDataGrant, cancellationToken))
+                .IsNothing.ShouldBeTrue("only the grants of that condition");
+            await Should.ThrowAsync<ArgumentException>(async () =>
+                await resolver.ResolveConditionalAsync(User(multiFactor: true), Permissions.CorrectionPropose, PermissionCondition.None, cancellationToken));
+        }
+
+        await using (var provider = Services([Assigned(Roles.HrGeneralist, AssignmentScope.Tenant)]))
+        {
+            using var tenantScope = TenantScope.Begin(Tenant);
+            await using var scope = provider.CreateAsyncScope();
+            var resolver = scope.ServiceProvider.GetRequiredService<IScopeResolver>();
+            var cancellationToken = TestContext.Current.CancellationToken;
+            (await resolver.ResolveAsync(User(multiFactor: true), Permissions.CorrectionPropose, cancellationToken)).IsWholeTenant.ShouldBeTrue();
+            (await resolver.ResolveConditionalAsync(User(multiFactor: true), Permissions.CorrectionPropose, PermissionCondition.CompanyPolicy, cancellationToken))
+                .IsNothing.ShouldBeTrue("HR holds it without condition, so nothing more comes through the policy");
+        }
+    }
+
+    [Fact]
     public async Task The_permissions_over_others_are_those_a_role_of_the_session_holds_beyond_the_person_themselves()
     {
         (await OverOthersAsync(multiFactor: true, Assigned(Roles.Employee, AssignmentScope.Self)))

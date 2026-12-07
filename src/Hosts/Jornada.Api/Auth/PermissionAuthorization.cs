@@ -270,10 +270,25 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
 
     /// <summary>
     /// The union of the reach of each grant of the permission to a role that counts, bounded by the scope of its assignment. A grant with a condition
-    /// (a grant of sensitive data, an explicit grant, a policy of the company, only the entries about devices) reaches nobody until the block that stores
-    /// the condition evaluates it: it fails closed.
+    /// (a grant of sensitive data, an explicit grant, a policy of the company, only the entries about devices) reaches nobody here: it fails closed, and the
+    /// block that stores the condition reads its reach with <see cref="ResolveConditionalAsync"/> and evaluates it.
     /// </summary>
-    public async ValueTask<EmployeeScope> ResolveAsync(ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken)
+    public ValueTask<EmployeeScope> ResolveAsync(ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken) =>
+        ReachAsync(user, permission, PermissionCondition.None, cancellationToken);
+
+    /// <summary>
+    /// The union of the reach of each grant of the permission that needs <paramref name="condition"/>, to a role that counts, bounded by the scope of its
+    /// assignment: what <see cref="ResolveAsync"/> leaves out until the caller evaluates the condition for each employee (a manager proposes corrections of
+    /// their team only when the policy of that worker allows it, BLK-F1-019).
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="condition"/> is <see cref="PermissionCondition.None"/>: that reach is <see cref="ResolveAsync"/>.</exception>
+    public ValueTask<EmployeeScope> ResolveConditionalAsync(
+        ClaimsPrincipal user, PermissionCode permission, PermissionCondition condition, CancellationToken cancellationToken) =>
+        condition == PermissionCondition.None
+            ? throw new ArgumentException("A grant without a condition is resolved by ResolveAsync.", nameof(condition))
+            : ReachAsync(user, permission, condition, cancellationToken);
+
+    private async ValueTask<EmployeeScope> ReachAsync(ClaimsPrincipal user, PermissionCode permission, PermissionCondition condition, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
         if (PermissionMatrix.Find(permission) is not { } definition || !UserId.TryParse(user.FindFirst(Claims.Subject)?.Value, out var person))
@@ -284,7 +299,7 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
         var scope = EmployeeScope.Nothing;
         foreach (var assignment in await AssignmentsAsync(user, cancellationToken).ConfigureAwait(false))
         {
-            foreach (var grant in definition.Grants.Where(grant => grant.Role == assignment.Role && grant.Condition == PermissionCondition.None))
+            foreach (var grant in definition.Grants.Where(grant => grant.Role == assignment.Role && grant.Condition == condition))
             {
                 var employee = OfThePerson(grant.Scope, assignment) ? await EmployeeAsync(person, cancellationToken).ConfigureAwait(false) : null;
                 var team = grant.Scope == PermissionScope.Team && employee is not null
