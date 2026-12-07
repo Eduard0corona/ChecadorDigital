@@ -15,7 +15,7 @@ namespace Jornada.SharedKernel.Authorization;
 public static class PermissionMatrix
 {
     /// <summary>The version of the matrix; it goes up with every change of a grant.</summary>
-    public const int Version = 4;
+    public const int Version = 5;
 
     /// <summary>Every permission with its group and the roles that hold it.</summary>
     public static IReadOnlyList<PermissionDefinition> Definitions { get; } = Build();
@@ -85,6 +85,8 @@ public static class PermissionMatrix
         // API-PunchReviews: T · O · A · — · O R · R.
         Reads(PunchReviewView, "API-PunchReviews", Mgr(Team), O(HrGeneralist), A(TenantAdmin), O(Auditor), Support()),
         Writes(PunchReviewResolve, "API-PunchReviews", Mgr(Team), O(HrGeneralist), A(TenantAdmin)),
+        // Reopening a review: "HR, ADM", the row of /punches/{punchId}/reopen-review in 07 (RN-180: "RH"; BLK-F1-018).
+        Writes(PunchReviewReopen, "API-PunchReviews", O(HrGeneralist), A(TenantAdmin)),
 
         // API-Corrections: S (aceptar, rechazar, solicitar) · T (proponer si política) · O (proponer, resolver) · A · O R · O R · R.
         Reads(CorrectionView, "API-Corrections", S(Employee), Mgr(Team), O(HrGeneralist), A(TenantAdmin), O(Payroll), O(Auditor), Support()),

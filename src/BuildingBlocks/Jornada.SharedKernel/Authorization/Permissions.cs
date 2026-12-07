@@ -39,6 +39,9 @@ public static class Permissions
     /// <summary>API-PunchReviews: resolve a review.</summary>
     public static readonly PermissionCode PunchReviewResolve = new("PunchReview.Resolve");
 
+    /// <summary>API-PunchReviews: send a valid punch back to review with a reason (07 <c>POST /punches/{punchId}/reopen-review</c>: HR, ADM; RN-180: "RH").</summary>
+    public static readonly PermissionCode PunchReviewReopen = new("PunchReview.Reopen");
+
     /// <summary>API-Corrections: see corrections.</summary>
     public static readonly PermissionCode CorrectionView = new("Correction.View");
 

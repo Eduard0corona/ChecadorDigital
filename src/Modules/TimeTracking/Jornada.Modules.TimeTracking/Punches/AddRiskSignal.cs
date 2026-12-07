@@ -65,8 +65,8 @@ internal sealed class AddRiskSignalValidator : IValidator<AddRiskSignalCommand>
 /// </summary>
 /// <remarks>
 /// <c>SUPUESTO:</c> the thresholds are the policies of the worker at the official time of the punch, the ones its initial status was decided with (RN-144),
-/// or those of the tenant when the worker no longer has a relation in force then. The days the workdays are recalculated are the local date of the punch in
-/// its reference zone and the one before and after it, as for a new punch (RN-004).
+/// or those of the tenant when the worker no longer has a relation in force then. The days the workdays are recalculated are those of
+/// <see cref="PunchStatusEvents"/>.
 /// </remarks>
 internal sealed class AddRiskSignalHandler(
     TimeTrackingDbContext context,
@@ -162,11 +162,8 @@ internal sealed class AddRiskSignalHandler(
         outbox.Add(new PunchSignalAddedV1(punch.Id, employee, PunchCodes.CodeOf(signal.Code), PunchCodes.CodeOf(signal.Severity)));
         if (addition.Escalated is { } to)
         {
-            outbox.Add(new PunchStatusChangedV1(
-                punch.Id, employee, PunchCodes.CodeOf(status), PunchCodes.CodeOf(to), PunchCodes.CodeOf(PunchStatusChangeReason.AsyncSignalEscalation)));
-            var zone = JornadaTzdb.Provider[punch.ReferenceTimeZone ?? throw new InvalidOperationException("A canonical punch has its reference zone.")];
-            var date = trustedAt.InZone(zone).Date;
-            outbox.Add(new WorkdayInputsChangedV1(employee, date.PlusDays(-1), date.PlusDays(1), WorkdayInputsChange.PunchStatusChanged));
+            PunchStatusEvents.Add(
+                outbox, punch.Id, employee, status, to, PunchStatusChangeReason.AsyncSignalEscalation, punch.TrustedOccurredAtUtc, punch.ReferenceTimeZone);
         }
 
         return new RiskSignalAdded(Added: true, addition.Escalated ?? status, addition.RiskScore);
