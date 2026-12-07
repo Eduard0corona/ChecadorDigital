@@ -18,11 +18,11 @@ public sealed class ServerTimeTests
     private static readonly Instant Now = Instant.FromUtc(2027, 1, 15, 15, 0, 4) + Duration.FromTicks(2_109_999);
 
     private static readonly PunchPolicies TenantLevel = new(
-        Duration.FromSeconds(60), Duration.FromSeconds(200), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(48), 100, 0);
+        Duration.FromSeconds(60), Duration.FromSeconds(200), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(48), 100, 0, 250);
 
     // The defaults of 03 §12.3, which the real query reads outside a tenant (ServerTimeTests of the integration tests).
     private static readonly PunchPolicies Defaults = new(
-        Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(72), 100, 0);
+        Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(72), 100, 0, 250);
 
     [Fact]
     public async Task Outside_a_tenant_nobody_is_a_member_the_values_are_those_of_the_tenant_level()

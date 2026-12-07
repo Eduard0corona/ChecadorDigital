@@ -29,7 +29,7 @@ public sealed partial class StructureEndpointsTests
         var (before, _) = await PunchAndDayAsync(api, ana, MidOctober);
         before.WorkSiteName.ShouldBe("Centro CDMX-01");
         before.Policies.ShouldBe(new PunchPolicies(
-            Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(72), 100, 0));
+            Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(72), 100, 0, 250));
 
         // From 1-oct: the tenant shortens the window, the work site shortens it more, and the worker reviews only High signals.
         await SaveAsync("Attendance/duplicate_window_seconds", Value("Tenant", null, "2026-10-01", 30));
@@ -45,7 +45,7 @@ public sealed partial class StructureEndpointsTests
 
         var (october, _) = await PunchAndDayAsync(api, ana, MidOctober);
         october.Policies.ShouldBe(new PunchPolicies(
-            Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80, Duration.FromHours(2), Duration.FromHours(12), Duration.FromHours(24), 50, 15));
+            Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80, Duration.FromHours(2), Duration.FromHours(12), Duration.FromHours(24), 50, 15, 250));
         october.VerificationRule.RuleId.ShouldBeNull("the values of the punch do not name a rule: the rule by default stays");
 
         // The values are those of the day of the punch: in September none was in force yet.

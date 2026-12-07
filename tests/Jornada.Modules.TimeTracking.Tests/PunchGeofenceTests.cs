@@ -110,7 +110,7 @@ public sealed class PunchGeofenceTests
     {
         var employee = EmployeeId.From(Guid.CreateVersion7());
         var policies = new PunchPolicies(
-            Duration.FromMinutes(2), Duration.FromMinutes(5), "Medium", 50, Duration.FromHours(2), Duration.FromHours(16), Duration.FromHours(72), MaxAccuracyM: 100, MarginM: 10);
+            Duration.FromMinutes(2), Duration.FromMinutes(5), "Medium", 50, Duration.FromHours(2), Duration.FromHours(16), Duration.FromHours(72), MaxAccuracyM: 100, MarginM: 10, ImpossibleTravelKmh: 250);
         var where = new PunchContext(
             employee, Guid.CreateVersion7(), Guid.CreateVersion7(), Site, "Oficina Culiacán", "America/Mazatlan", new LocalDate(2027, 1, 15), null!, policies);
         var day = new PunchDay(where, RuleWorkMode.OnSite, [PunchChannel.Web], "America/Mazatlan", ScheduledEnd: null);
