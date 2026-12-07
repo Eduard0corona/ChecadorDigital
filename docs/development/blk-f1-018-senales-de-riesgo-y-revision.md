@@ -1,6 +1,6 @@
 # BLK-F1-018 — Señales de riesgo y bandeja de revisión de marcajes (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (7-dic-2026, "Avanzar 18a–18e"):** el bloque empieza sin BLK-F1-013 (sincronización offline), que sigue saltado con BLK-F1-011 a BLK-F1-015, igual que los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026). Las partes que no dependen del canal móvil se construyen ahora, cada una con sus `SUPUESTO:` visibles en su PR; lo que necesita el dispositivo o el *watchdog* de evidencia espera a sus bloques.
 >
@@ -116,7 +116,61 @@ Revertir el PR. Por expand/contract (06 §9.1) la migración no se deshace; una 
 - **03 RN-144 / RN-180:** decir que una señal posterior escala por sí misma (severidad o puntaje con ella) y solo a un marcaje válido.
 - **06 §3.6.1:** decidir si `OutOfSequence` también lo puede agregar un detector posterior (Attendance, 18e).
 - **07 §5.2:** fijar los campos de `PunchSignalAddedV1`, `PunchStatusChangedV1` y `AddRiskSignalV1`, y qué hace el consumidor con un comando que nunca se podría cumplir.
+- **06 ENT-RiskSignal:** un marcaje lleva cada código una vez; dos detectores del camino con el mismo código cuentan una vez, con la severidad mayor.
 
 ### Rollback
 
 Revertir el PR. No hay migración. Las filas `Async`, sus entradas de la cadena y los cambios de estado escritos mientras tanto se quedan (append-only); una versión anterior los lee como cualquier otra fila o cambio. Un `AddRiskSignalV1` que quede en el outbox sin consumidor se queda sin entregar hasta que el código vuelva.
+
+## 3. Validar y reabrir (parte 18c-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Permiso | `SharedKernel/Authorization/Permissions.cs`, `PermissionMatrix.cs` (versión 5) | `PunchReview.Reopen`: HR (alcance `O`) y ADM (`A`), la fila de `/punches/{punchId}/reopen-review` de 07 (RN-180: "RH"). `PunchReview.Resolve` sigue con MGR, DEL, HR y ADM. La transcripción de la matriz lo prueba (`NarrowedCells`). |
+| Endpoints | `Punches/PunchEndpoints.cs` (grupo `API-PunchReviews`) | `POST /api/v1/punches/{punchId}/validate` (`PunchReview.Resolve`, cuerpo `{"comment": …}`) y `POST /api/v1/punches/{punchId}/reopen-review` (`PunchReview.Reopen`, cuerpo `{"reason": …}`). Los dos piden `Idempotency-Key` (07 §1.4), rechazan miembros desconocidos y responden `200` con `PunchReviewDecision` (`punchId`, `changeId`, `fromStatus`, `status`, `statusReasonCategory`, `reason`, `recordedAt`); `400`, `403`, `404` y `409` con problema. `openapi/v1.json` y el cliente Orval se regeneraron. |
+| Comando | `Punches/ReviewPunch.cs` | `ReviewPunchCommand (Person, Scope, PunchId, Reason, Note)` con su validador (la nota de 1 a 1,000 unidades UTF-16 con UTF-8; el comentario es opcional y el motivo obligatorio; los mensajes nunca repiten el texto). El manejador, en una transacción con el candado del trabajador: marcaje canónico en el alcance de la persona o `404`; el propio trabajador `403 ConflictOfInterest` (RN-170, con cualquier rol); la transición de RN-180 o `409 InvalidStateTransition`. Escribe la nota `ReviewComment` (06 ENT-PunchNote, con su sal y su compromiso, ADR-004), la entrada `PunchStatusChanged` con el compromiso y nunca el texto, el `PunchStatusChange` de la persona (`ActorKind` `User`) con su `seq`, y el estado y la categoría de `time.PunchView`. El marcaje nunca se toca (D18). |
+| Eventos | `Punches/PunchStatusEvents.cs` | `PunchStatusChangedV1` y `WorkdayInputsChangedV1` de la fecha local del marcaje, la anterior y la siguiente. Lo comparten la escalada de 18b y las decisiones de quien revisa. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Un permiso nuevo, `PunchReview.Reopen`, para HR y ADM.** 07 §2.3 tiene una sola fila `API-PunchReviews` (MGR, DEL, HR, ADM), pero la tabla de endpoints da `reopen-review` solo a HR y ADM, y RN-180 dice "RH". Un jefe o un delegado no reabren (`403`).
+- `SUPUESTO:` **El comentario de validar es opcional y el motivo de reabrir es obligatorio.** 07 dice "con comentario" para validar y "con motivo" para reabrir; RF-VER-014 CA1 no pide comentario y la validación masiva de 18c-2 tampoco lo tendría. Un comentario enviado en blanco se rechaza en vez de guardarse vacío.
+- `SUPUESTO:` **El motivo de reabrir también es una nota `ReviewComment`** (06 ENT-PunchNote no tiene un `Kind` propio para él), con su compromiso en la cadena como el comentario de validar.
+- `SUPUESTO:` **El propio trabajador recibe `403 ConflictOfInterest` con cualquier rol** (RN-170: "el revisor no puede ser el propio trabajador"; 07 §1). Se compara el registro de trabajador de la persona con el del marcaje. Se revisa después del alcance: a quien no alcanza el marcaje se le responde `404` antes de decirle nada más.
+- `SUPUESTO:` **Un marcaje reabierto queda "en revisión" con la categoría `ManualReview`** (RN-143): lo mandó una persona, no una señal. Validarlo deja la categoría vacía; las señales y el puntaje se quedan (son hechos).
+- `SUPUESTO:` **La persona actúa en su nombre** (`OnBehalfOfUserId` nulo), también un delegado de un jefe: las delegaciones llegan con su bloque.
+- `SUPUESTO:` **La decisión no es una entrada de la bitácora de auditoría.** 08 §4.7 lista las correcciones y RN-170 dice que validar no es una; la evidencia es el `PunchStatusChange` con su actor y su entrada en la cadena del trabajador.
+- `SUPUESTO:` **Los eventos son los mismos de la escalada de 18b**: `PunchStatusChangedV1` y `WorkdayInputsChangedV1` de la fecha local ±1 (RN-004, RN-030). La notificación al trabajador de RF-VER-014 CA1 es de BLK-F1-021.
+- `SUPUESTO:` **La respuesta es `200` con `PunchReviewDecision`.** 07 no fija el cuerpo de la respuesta; es el cambio de estado registrado.
+- **Sin `x-rf` de RF-VER-014 todavía:** sus CA piden la notificación (CA1, BLK-F1-021) y la propuesta de invalidación (CA2, correcciones). Los endpoints declaran SEC-002, SEC-003, SEC-028 y SEC-029.
+- **La semilla de TST-050** (`TestDatabase.AddCanonicalPunchAsync(…, status)`) deja la vista "en revisión" sin el cambio que la habría mandado ahí: basta para probar autorización y aislamiento. Las dos operaciones repiten la misma llave para los mismos ids, así que la segunda credencial recibe la primera respuesta (07 §1.4).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-180, D18 (validar un marcaje "en revisión": cambio de la persona, nota con compromiso en la cadena, vista válida, marcaje intacto, una sola vez) | `ReviewPunchTests.RN_180_HR_of_the_site_validates_a_punch_under_review_with_the_commitment_of_its_comment_in_the_chain_and_only_once` (integración, en CI) |
+| RN-180, RN-143 (reabrir un válido con motivo obligatorio, `ManualReview`; el jefe directo valida sin comentario, entrada sin compromiso, y nunca reabre) | `ReviewPunchTests.RN_180_the_administrator_reopens_a_valid_punch_with_a_reason_and_the_direct_manager_validates_it_without_a_comment_but_never_reopens` (integración, en CI) |
+| RN-170, 07 §1 (`ConflictOfInterest`), SEC-028 (alcance: `404` fuera de él) | `ReviewPunchTests.RN_170_nobody_reviews_their_own_punches_and_a_punch_out_of_the_scope_is_not_found` (integración, en CI) |
+| 06 ENT-PunchNote, ADR-004 (forma de la nota; mensajes sin el texto) | `ReviewPunchValidatorTests` (13 casos) |
+| 07 §2.3, SEC-029 (matriz rol × operación; `PunchReview.Reopen` solo HR y ADM) | `PermissionMatrixTranscriptionTests`; `Tst050Tests` (matriz de roles y aislamiento, en CI) |
+| SEC-002, SEC-003 (los ids de otro tenant responden `404`) | `Tst050Tests.SEC_003_an_operation_with_ids_answers_404_to_the_ids_of_another_tenant` (en CI) |
+| 07 §1.4 (la misma llave responde la misma decisión) | la primera de `ReviewPunchTests` |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: `ReviewPunchTests` (3 nuevas), los dos casos nuevos de TST-050 y, en `RiskSignalAdditionTests`, la misma señal con su otra severidad (MINOR de la revisión de 18b: la primera gana y la entrega no se vuelve *poison*). Corren en CI.
+- `Jornada.Modules.TimeTracking.Tests`: `ReviewPunchValidatorTests` (13 nuevas); 302 en total.
+- `Jornada.SharedKernel.Tests` 414 (la transcripción de la matriz), `Jornada.ArchitectureTests` 221 y `Jornada.Api.Tests` 204.
+
+### Cambios a docs propuestos
+
+- **07 §2.3:** separar `PunchReview.Reopen` (HR, ADM) de la fila `API-PunchReviews`, como ya dice la tabla de endpoints.
+- **07 API-PunchReviews:** fijar los cuerpos (`comment` opcional, `reason` obligatorio, 1,000 caracteres) y la respuesta `200` con la decisión.
+- **03 RN-180 / RN-143:** decir que un marcaje reabierto toma la categoría `ManualReview`.
+- **06 ENT-PunchNote:** decir que el motivo de reabrir también es `ReviewComment`.
+- **08 §4.7:** decir si las decisiones de revisión van a la bitácora de auditoría o basta su entrada en la cadena.
+
+### Rollback
+
+Revertir el PR. No hay migración. Los cambios de estado, sus notas y sus entradas escritos mientras tanto se quedan (append-only); una versión anterior los lee como cualquier otro cambio. La matriz vuelve a la versión 4 y `PunchReview.Reopen` desaparece de las sesiones.

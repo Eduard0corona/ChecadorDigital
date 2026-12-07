@@ -63,9 +63,15 @@ internal static class PunchNoteKinds
     /// <summary>The note of the worker about a punch (D30), through <c>time.PunchAnnotation</c>.</summary>
     public const string PunchAnnotation = "PunchAnnotation";
 
+    /// <summary>
+    /// What the person who reviews a punch wrote when they changed its status (RN-180): the comment of a validation or the reason of a reopening, through
+    /// <c>time.PunchStatusChange</c> (BLK-F1-018).
+    /// </summary>
+    public const string ReviewComment = "ReviewComment";
+
     /// <summary>The six kinds of 06, in its order.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [PunchComment, PunchAnnotation, "CorrectionReason", "CorrectionResponse", "ReviewComment", "EmployerResolution"];
+        [PunchComment, PunchAnnotation, "CorrectionReason", "CorrectionResponse", ReviewComment, "EmployerResolution"];
 
     /// <summary>The longest text a note keeps (06: nvc(1000); 07 §3: "≤ 1,000 caracteres").</summary>
     public const int TextMaxLength = 1000;

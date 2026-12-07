@@ -3,6 +3,7 @@ using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Identity;
+using Jornada.Modules.TimeTracking.Domain;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -21,7 +22,9 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// day, its channels and the window of RN-023 in the client. The online punch counts against the quota <c>punch-online</c> of 07 §1.7: over it, a 429 <c>RateLimited</c> with
 /// <c>Retry-After</c>, and nothing is recorded. And the notes of the worker about their punches (D30): add one
 /// (<c>POST /api/v1/punches/{punchId}/annotations</c>, <c>Punch.Record</c>, only the own punches) and read them
-/// (<c>GET /api/v1/punches/{punchId}/annotations</c>, <c>Punch.View</c>).
+/// (<c>GET /api/v1/punches/{punchId}/annotations</c>, <c>Punch.View</c>). And the decisions of whoever reviews (API-PunchReviews, RN-170, RN-180;
+/// BLK-F1-018 part 18c-1): validate a punch "en revisión" (<c>POST /api/v1/punches/{punchId}/validate</c>, <c>PunchReview.Resolve</c>) and reopen the
+/// review of a valid one (<c>POST /api/v1/punches/{punchId}/reopen-review</c>, <c>PunchReview.Reopen</c>).
 /// </summary>
 internal static class PunchEndpoints
 {
@@ -41,6 +44,9 @@ internal static class PunchEndpoints
     private static readonly ContractExtensions AnnotateContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     private static readonly ContractExtensions AnnotationsContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // RF-VER-014 is only partly built here (CA1 without its notification; CA2 is a correction): no x-rf until its criteria have tests (TST-090).
+    private static readonly ContractExtensions ReviewContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     public static IEndpointRouteBuilder MapPunchEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -128,6 +134,40 @@ internal static class PunchEndpoints
             .Produces<PunchAnnotationList>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // API-PunchReviews (BLK-F1-018 part 18c-1): a person who reviews changes the status of a punch (RN-170, RN-180). Never a correction: the punch
+        // stays as it was (D18).
+        var reviews = endpoints.MapGroup("/api/v1").WithTags("API-PunchReviews");
+        reviews.MapPost("/punches/{punchId:guid}/validate", ValidateAsync).WithName("PunchReviews_Validate")
+            .WithSummary("Validar un marcaje en revisión (UnderReview → Valid)")
+            .WithDescription(
+                "Quien revisa da por buena la evidencia de un marcaje en revisión y lo pasa a Valid, con un comentario opcional de hasta 1,000 " +
+                "caracteres. No es una corrección: el marcaje no cambia y el trabajador no acepta nada (RN-170). El cambio queda con quién y cuándo, " +
+                "encadenado en el ledger del trabajador (PunchStatusChanged, con el compromiso del comentario y nunca su texto). Nadie revisa sus propios " +
+                "marcajes: 403 ConflictOfInterest. Un marcaje que no está en revisión da 409 InvalidStateTransition. Un marcaje fuera de tu alcance, o " +
+                "que no existe, da 404. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchReviewResolve), ReviewContract)
+            .RequireIdempotencyKey()
+            .Produces<PunchReviewDecision>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        reviews.MapPost("/punches/{punchId:guid}/reopen-review", ReopenAsync).WithName("PunchReviews_Reopen")
+            .WithSummary("Reabrir la revisión de un marcaje válido (Valid → UnderReview)")
+            .WithDescription(
+                "RH o la administración regresa un marcaje válido a revisión con un motivo obligatorio de hasta 1,000 caracteres (RN-180). El marcaje " +
+                "no cambia y vuelve a contar como pendiente de validar; el trabajador ve la categoría ManualReview (RN-143). El cambio queda con quién y " +
+                "cuándo, encadenado en el ledger del trabajador con el compromiso del motivo. Nadie reabre sus propios marcajes: 403 ConflictOfInterest. " +
+                "Un marcaje que no está Valid da 409 InvalidStateTransition. Un marcaje fuera de tu alcance, o que no existe, da 404. Pide " +
+                "Idempotency-Key.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchReviewReopen), ReviewContract)
+            .RequireIdempotencyKey()
+            .Produces<PunchReviewDecision>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         // RF-MAR-017 CA1 (07 §1.3 and §3): "No existen PUT/PATCH/DELETE sobre /punches/{id}". They are out of the contract, answer 405 to anyone with a
         // session (any role, also an administrator), and the attempt goes to the audit log. No permission: it only needs a person (the policy by default).
         api.MapMethods("/punches/{punchId:guid}", RecordPunchEditAttemptHandler.EditMethods, RefuseEditAsync)
@@ -202,6 +242,24 @@ internal static class PunchEndpoints
     {
         var scope = await scopes.ResolveAsync(user, Permissions.PunchView, cancellationToken).ConfigureAwait(false);
         var result = await dispatcher.Query(new ListPunchAnnotationsQuery(scope, punchId), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> ValidateAsync(
+        Guid punchId, PunchValidationRequest request, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.PunchReviewResolve, cancellationToken).ConfigureAwait(false);
+        var command = new ReviewPunchCommand(Person(user), scope, punchId, PunchStatusChangeReason.ReviewValidated, request.Comment);
+        var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> ReopenAsync(
+        Guid punchId, PunchReopenRequest request, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.PunchReviewReopen, cancellationToken).ConfigureAwait(false);
+        var command = new ReviewPunchCommand(Person(user), scope, punchId, PunchStatusChangeReason.ReviewReopened, request.Reason);
+        var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
     }
 

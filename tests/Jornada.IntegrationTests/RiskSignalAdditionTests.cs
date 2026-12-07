@@ -117,6 +117,17 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
         (await SignalRowsAsync(identity.Database, punch)).Count.ShouldBe(1);
         (await LedgerTests.ReadChainAsync(identity.Database, employee)).Columns.Count.ShouldBe(3);
         (await EventsAsync(identity.Database)).Count(static message => message.Type == nameof(PunchSignalAddedV1)).ShouldBe(1);
+
+        // The same code with its other severity of 06 §3.6.1 (Info, a vacation): the first one wins and the delivery succeeds. It never reaches the unique
+        // key, so it is never a poison message, and the view keeps the score and the severity of the first signal (D18, RN-143).
+        clock.Now = Nine + Duration.FromMinutes(30);
+        await SendAsync(worker, TestDatabase.TenantA, new AddRiskSignalV1(punch, SignalCode.PunchDuringAbsence, SignalSeverityCode.Info));
+        await DeliverAsync(worker, identity.Database);
+        (await SignalRowsAsync(identity.Database, punch)).ShouldBe([("PunchDuringAbsence", "High", (short)60, "Async", (long?)2, recordedAt)]);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Columns.Count.ShouldBe(3);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch), "CurrentStatus", "RiskScore", "MaxSeverity", "UpdatedAtUtc")
+            .ShouldBe(["UnderReview", (short)60, "High", recordedAt]);
+        (await EventsAsync(identity.Database)).Count(static message => message.Type == nameof(PunchSignalAddedV1)).ShouldBe(1);
     }
 
     [Fact]
@@ -186,7 +197,7 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
         (await EventsAsync(identity.Database)).ShouldNotContain(static message => message.Type == nameof(PunchSignalAddedV1));
     }
 
-    private static async Task<Guid> PunchAsync(HttpClient client, Instant at, string expected = "Valid")
+    internal static async Task<Guid> PunchAsync(HttpClient client, Instant at, string expected = "Valid")
     {
         var (status, body) = await PostAsync(client, Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(at)));
         status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
@@ -198,7 +209,7 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
     /// The worker over the database of the API (its owner, so the dispatcher can claim the outbox) with the modules the signal reads (the policies of
     /// Organization) and the consumer of <see cref="AddRiskSignalV1"/>, with the clock of the test as both clocks.
     /// </summary>
-    private static ServiceProvider Worker(TestDatabase database, FieldEncryptionTests.MutableClock clock) =>
+    internal static ServiceProvider Worker(TestDatabase database, FieldEncryptionTests.MutableClock clock) =>
         TestDatabase.BuildServices(database.ConnectionString, services =>
         {
             services.AddJornadaTime();
@@ -218,7 +229,7 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
         });
 
     /// <summary>Sends the command as Attendance does: in the outbox of a transaction of <paramref name="tenant"/>.</summary>
-    private static async Task SendAsync(ServiceProvider worker, TenantId tenant, AddRiskSignalV1 command)
+    internal static async Task SendAsync(ServiceProvider worker, TenantId tenant, AddRiskSignalV1 command)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = worker.CreateAsyncScope();
@@ -234,7 +245,7 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
     }
 
     /// <summary>Delivers the messages of the outbox to their consumers, as the worker does, and checks every command was delivered without an error.</summary>
-    private static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
+    internal static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
     {
         var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
         while (await dispatcher.DispatchBatchAsync(Token) > 0)
