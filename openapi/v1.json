@@ -10009,6 +10009,155 @@
         ]
       }
     },
+    "/api/v1/punch-reviews/validate-batch": {
+      "post": {
+        "tags": [
+          "API-PunchReviews"
+        ],
+        "summary": "Validar varios marcajes en revisión a la vez (RN-206)",
+        "description": "Valida de 1 a 50 marcajes en revisión, cada uno como en la validación individual, con un comentario opcional de hasta 1,000 caracteres que cada marcaje guarda en su propia nota. Responde 200 con un resultado por marcaje, en el orden de la petición: Validated con su decisión, o el motivo por el que no se validó (ConflictOfInterest si es tuyo, InvalidStateTransition si no está en revisión, PunchBusy si otro cambio de su trabajador se estaba registrando). Uno que no se valida no detiene a los demás. Si algún marcaje no existe o está fuera de tu alcance, el lote da 404 y no se valida ninguno. Pide Idempotency-Key: reenviar la misma llave devuelve los mismos resultados.",
+        "operationId": "PunchReviews_ValidateBatch",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PunchValidationBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PunchValidationBatchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict: otra solicitud con la misma Idempotency-Key sigue en curso (con Retry-After), o ya se aplicó y su respuesta no se conservó (sin Retry-After: consulta el recurso).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "PunchReview.Resolve",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/punches": {
       "post": {
         "tags": [
@@ -19333,6 +19482,73 @@
                 "type": "string"
               }
             }
+          }
+        }
+      },
+      "PunchValidationBatchRequest": {
+        "required": [
+          "punchIds",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "punchIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PunchValidationBatchResult": {
+        "required": [
+          "results"
+        ],
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PunchValidationOutcome"
+            }
+          }
+        }
+      },
+      "PunchValidationOutcome": {
+        "required": [
+          "punchId",
+          "outcome",
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "punchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PunchReviewDecision"
+              }
+            ]
           }
         }
       },

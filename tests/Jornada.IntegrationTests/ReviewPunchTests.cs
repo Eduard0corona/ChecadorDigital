@@ -134,7 +134,11 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
         await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
         var (employee, client) = await WorkerAsync(identity, api);
         var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
-        using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
+        // The administrator by id, so the audit log can be read for who reopened.
+        var adminId = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(adminId, TestDatabase.TenantA.Value);
+        await ApiServer.GrantAsync(identity.Database, TestDatabase.TenantA.Value, adminId, "TenantAdmin", "Tenant", null);
+        using var admin = api.CreateClient(await TokenAsync(identity, adminId));
 
         // The reason is required (RN-180) and it is a text of at most 1,000 characters; an unknown member is refused; the message never repeats it.
         foreach (var body in new[]
@@ -180,6 +184,7 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
         var audited = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
             .Where(static row => row.Action == "PunchReviewReopened").ShouldHaveSingleItem();
         (audited.EntityType, audited.EntityId, audited.ActorKind, audited.Reason).ShouldBe(("Punch", punch.ToString("D"), "User", (string?)null));
+        (audited.ActorUserId, audited.ActorRole).ShouldBe(((Guid?)adminId, "TenantAdmin"), "who reopened it");
         ((string?)JsonNode.Parse(audited.ScopeJson!)!["changeId"]).ShouldBe((string?)decision["changeId"]);
         var statusChange = JsonNode.Parse(audited.ChangesJson!)!.AsArray().ShouldHaveSingleItem()!;
         ((string?)statusChange["field"], (string?)statusChange["before"], (string?)statusChange["after"]).ShouldBe(("Status", "Valid", "UnderReview"));
@@ -263,7 +268,7 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
     internal static Task<(HttpStatusCode Status, JsonObject Body)> ReviewAsync(HttpClient client, Guid punchId, string action, JsonObject body, Guid key) =>
         PostAsync(client, $"/api/v1/punches/{punchId}/{action}", body, key);
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body)> PostAsync(HttpClient client, string path, JsonObject body, Guid key)
+    internal static async Task<(HttpStatusCode Status, JsonObject Body)> PostAsync(HttpClient client, string path, JsonObject body, Guid key)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(path, UriKind.Relative))
         {

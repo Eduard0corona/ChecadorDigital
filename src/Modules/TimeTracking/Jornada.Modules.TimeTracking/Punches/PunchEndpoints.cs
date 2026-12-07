@@ -25,7 +25,8 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// (<c>GET /api/v1/punches/{punchId}/annotations</c>, <c>Punch.View</c>). And the decisions of whoever reviews (API-PunchReviews, RN-170, RN-180;
 /// BLK-F1-018 part 18c-1): validate a punch "en revisión" (<c>POST /api/v1/punches/{punchId}/validate</c>, <c>PunchReview.Resolve</c>) and reopen the
 /// review of a valid one (<c>POST /api/v1/punches/{punchId}/reopen-review</c>, <c>PunchReview.Reopen</c>); and their inbox, by severity and age
-/// (<c>GET /api/v1/punch-reviews</c>, <c>PunchReview.View</c>; part 18c-2).
+/// (<c>GET /api/v1/punch-reviews</c>, <c>PunchReview.View</c>; part 18c-2) and the validation of several at once
+/// (<c>POST /api/v1/punch-reviews/validate-batch</c>, <c>PunchReview.Resolve</c>, RN-206; part 18c-3).
 /// </summary>
 internal static class PunchEndpoints
 {
@@ -51,6 +52,9 @@ internal static class PunchEndpoints
 
     // The review inbox (part 18c-2): RF-VER-014 again without x-rf, and UX-071 is a screen of its block.
     private static readonly ContractExtensions ReviewInboxContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // The validation in batch (part 18c-3, RN-206): RF-VER-014 ("Validación masiva") without x-rf, as the other operations of its group.
+    private static readonly ContractExtensions ReviewBatchContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     public static IEndpointRouteBuilder MapPunchEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -185,6 +189,21 @@ internal static class PunchEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        reviews.MapPost("/punch-reviews/validate-batch", ValidateBatchAsync).WithName("PunchReviews_ValidateBatch")
+            .WithSummary("Validar varios marcajes en revisión a la vez (RN-206)")
+            .WithDescription(
+                "Valida de 1 a 50 marcajes en revisión, cada uno como en la validación individual, con un comentario opcional de hasta 1,000 " +
+                "caracteres que cada marcaje guarda en su propia nota. Responde 200 con un resultado por marcaje, en el orden de la petición: " +
+                "Validated con su decisión, o el motivo por el que no se validó (ConflictOfInterest si es tuyo, InvalidStateTransition si no " +
+                "está en revisión, PunchBusy si otro cambio de su trabajador se estaba registrando). Uno que no se valida no detiene a los demás. " +
+                "Si algún marcaje no existe o está fuera de tu alcance, el lote da 404 y no se valida ninguno. Pide Idempotency-Key: reenviar la " +
+                "misma llave devuelve los mismos resultados.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchReviewResolve), ReviewBatchContract)
+            .RequireIdempotencyKey()
+            .Produces<PunchValidationBatchResult>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         // RF-MAR-017 CA1 (07 §1.3 and §3): "No existen PUT/PATCH/DELETE sobre /punches/{id}". They are out of the contract, answer 405 to anyone with a
         // session (any role, also an administrator), and the attempt goes to the audit log. No permission: it only needs a person (the policy by default).
         api.MapMethods("/punches/{punchId:guid}", RecordPunchEditAttemptHandler.EditMethods, RefuseEditAsync)
@@ -287,6 +306,15 @@ internal static class PunchEndpoints
     {
         var scope = await scopes.ResolveAsync(user, Permissions.PunchReviewResolve, cancellationToken).ConfigureAwait(false);
         var command = new ReviewPunchCommand(Person(user), scope, punchId, PunchStatusChangeReason.ReviewValidated, request.Comment);
+        var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> ValidateBatchAsync(
+        PunchValidationBatchRequest request, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.PunchReviewResolve, cancellationToken).ConfigureAwait(false);
+        var command = new ValidatePunchBatchCommand(Person(user), scope, request.PunchIds ?? [], request.Comment);
         var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
     }

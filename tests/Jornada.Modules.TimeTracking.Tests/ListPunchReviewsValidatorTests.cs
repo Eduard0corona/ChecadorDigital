@@ -82,6 +82,7 @@ public sealed class ListPunchReviewsValidatorTests
     [InlineData("4:+1")]
     [InlineData("4:12345678901234567890")]
     [InlineData("4:9999999999999999999")]
+    [InlineData("4:3155378976000000000")] // a tick past DateTime.MaxValue: a long, yet no time
     public void A_cursor_whose_mark_is_not_a_rank_and_a_time_is_refused(string mark)
     {
         var query = Query();

@@ -1,3 +1,4 @@
+using System.Data.SqlTypes;
 using System.Net;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
@@ -28,7 +29,8 @@ public sealed class ReviewInboxTests(SqlServerFixture sql)
         var world = await SeedAsync(identity, api, clock);
         using var admin = await PunchReadTests.PersonAsync(identity, api, "TenantAdmin", "Tenant");
 
-        // High before Medium; the two High ones by their time, the oldest first. The valid punch with an Info signal is not "en revisión".
+        // High before Medium; the two High ones by the time of the punch, the oldest first, although the later one went to review first. The valid punch
+        // with an Info signal is not "en revisión".
         var all = await InboxAsync(admin);
         Ids(all).ShouldBe([world.High, world.LaterHigh, world.Medium]);
         all["nextCursor"].ShouldBeNull();
@@ -48,7 +50,8 @@ public sealed class ReviewInboxTests(SqlServerFixture sql)
         ((int)item["riskScore"]!).ShouldBe(60);
         JsonNode.DeepEquals(item["signals"], detail["signals"]).ShouldBeTrue(item["signals"]!.ToJsonString());
         ((string?)item["signals"]![0]!["code"]).ShouldBe("PunchDuringAbsence");
-        ((string?)item["statusSince"]).ShouldBe("2027-01-15T15:21:00.000Z");
+        ((string?)item["statusSince"]).ShouldBe("2027-01-15T15:22:00.000Z");
+        ((string?)all["items"]![1]!["statusSince"]).ShouldBe("2027-01-15T15:21:00.000Z", "LaterHigh went to review before High");
         ((string?)all["items"]![2]!["statusSince"]).ShouldBe("2027-01-15T15:20:00.000Z");
 
         // By pages: the cursor goes on where the page ended, in the same order.
@@ -69,6 +72,40 @@ public sealed class ReviewInboxTests(SqlServerFixture sql)
         ((string?)valid["items"]![0]!["statusSince"]).ShouldBe("2027-01-15T15:40:00.000Z");
         ((string?)valid["items"]![1]!["maxSeverity"]).ShouldBe("Info");
         ((string?)valid["items"]![1]!["punch"]!["status"]).ShouldBe("Valid");
+
+        // Two more punches of Medium at the same instant, after the first one: by pages of one, every branch of the cursor (a lower rank, the same rank at a
+        // later time, the same rank and time by the id in the order of SQL Server) lists each punch once and in order.
+        clock.Now = Nine + Duration.FromMinutes(50);
+        var (_, oneClient) = await WorkerAsync(identity, api);
+        var (_, otherClient) = await WorkerAsync(identity, api);
+        using (oneClient)
+        using (otherClient)
+        {
+            var one = await RiskSignalAdditionTests.PunchAsync(oneClient, clock.Now);
+            var other = await RiskSignalAdditionTests.PunchAsync(otherClient, clock.Now);
+            await using (var worker = RiskSignalAdditionTests.Worker(identity.Database, clock))
+            {
+                foreach (var punch in new[] { one, other })
+                {
+                    await RiskSignalAdditionTests.SendAsync(worker, TestDatabase.TenantA, new AddRiskSignalV1(punch, SignalCode.ImpossibleTravel, SignalSeverityCode.Medium));
+                }
+
+                await RiskSignalAdditionTests.DeliverAsync(worker, identity.Database);
+            }
+
+            var walked = new List<Guid>();
+            string? cursor = null;
+            do
+            {
+                var page = await InboxAsync(admin, cursor is null ? "?limit=1" : $"?limit=1&cursor={Uri.EscapeDataString(cursor)}");
+                Ids(page).Length.ShouldBe(1);
+                walked.AddRange(Ids(page));
+                cursor = (string?)page["nextCursor"];
+            }
+            while (cursor is not null);
+
+            walked.ShouldBe([world.LaterHigh, world.Medium, .. new[] { one, other }.OrderBy(static id => new SqlGuid(id))]);
+        }
     }
 
     [Fact]
@@ -131,7 +168,8 @@ public sealed class ReviewInboxTests(SqlServerFixture sql)
     /// <summary>
     /// Four workers, each at their own work site, punch at 09:00, 09:05, 09:10 and 09:15 (UTC 15:00 onwards). Then Attendance and the detectors after the
     /// punch add a signal to each one (18b), one minute apart: <c>ImpossibleTravel</c> Medium to the first (to review, 30), <c>PunchDuringAbsence</c> High
-    /// to the second and the third (to review, 60), and <c>OutsideScheduleWork</c> Info to the fourth, which stays valid.
+    /// to the third and then to the second (to review, 60: the order by the age of the punch is not the order of <c>statusSince</c>), and
+    /// <c>OutsideScheduleWork</c> Info to the fourth, which stays valid.
     /// </summary>
     private static async Task<World> SeedAsync(IdentityServer identity, ApiServer api, FieldEncryptionTests.MutableClock clock)
     {
@@ -152,8 +190,8 @@ public sealed class ReviewInboxTests(SqlServerFixture sql)
             foreach (var (minute, punch, code, severity) in new[]
             {
                 (20, medium, SignalCode.ImpossibleTravel, SignalSeverityCode.Medium),
-                (21, high, SignalCode.PunchDuringAbsence, SignalSeverityCode.High),
-                (22, laterHigh, SignalCode.PunchDuringAbsence, SignalSeverityCode.High),
+                (21, laterHigh, SignalCode.PunchDuringAbsence, SignalSeverityCode.High),
+                (22, high, SignalCode.PunchDuringAbsence, SignalSeverityCode.High),
                 (23, info, SignalCode.OutsideScheduleWork, SignalSeverityCode.Info),
             })
             {

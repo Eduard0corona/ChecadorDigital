@@ -30,6 +30,8 @@ import type {
   PunchReviewDecision,
   PunchReviewPage,
   PunchReviewsListParams,
+  PunchValidationBatchRequest,
+  PunchValidationBatchResult,
   PunchValidationRequest
 } from '../../model';
 
@@ -204,7 +206,82 @@ export function usePunchReviewsList<TData = Awaited<ReturnType<typeof punchRevie
 
 
 
-export const getPunchReviewsReopenUrl = (punchId: string,) => {
+export const getPunchReviewsValidateBatchUrl = () => {
+
+
+
+
+  return `/api/v1/punch-reviews/validate-batch`
+}
+
+/**
+ * Valida de 1 a 50 marcajes en revisión, cada uno como en la validación individual, con un comentario opcional de hasta 1,000 caracteres que cada marcaje guarda en su propia nota. Responde 200 con un resultado por marcaje, en el orden de la petición: Validated con su decisión, o el motivo por el que no se validó (ConflictOfInterest si es tuyo, InvalidStateTransition si no está en revisión, PunchBusy si otro cambio de su trabajador se estaba registrando). Uno que no se valida no detiene a los demás. Si algún marcaje no existe o está fuera de tu alcance, el lote da 404 y no se valida ninguno. Pide Idempotency-Key: reenviar la misma llave devuelve los mismos resultados.
+ * @summary Validar varios marcajes en revisión a la vez (RN-206)
+ */
+export const punchReviewsValidateBatch = async (punchValidationBatchRequest: PunchValidationBatchRequest, options?: Parameters<typeof apiFetch>[1]): Promise<PunchValidationBatchResult> => {
+
+  return apiFetch<PunchValidationBatchResult>(getPunchReviewsValidateBatchUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(punchValidationBatchRequest)
+  }
+);}
+
+
+
+
+
+export const getPunchReviewsValidateBatchMutationKey = () => ['punchReviewsValidateBatch'] as const;
+
+export const getPunchReviewsValidateBatchMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof punchReviewsValidateBatch>>, TError,PunchReviewsValidateBatchMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof punchReviewsValidateBatch>>, TError,PunchReviewsValidateBatchMutationVariables, TContext> => {
+
+const mutationKey = getPunchReviewsValidateBatchMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof punchReviewsValidateBatch>>, PunchReviewsValidateBatchMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  punchReviewsValidateBatch(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PunchReviewsValidateBatchMutationResult = NonNullable<Awaited<ReturnType<typeof punchReviewsValidateBatch>>>
+    export type PunchReviewsValidateBatchMutationBody = BodyType<PunchValidationBatchRequest>
+    export type PunchReviewsValidateBatchMutationError = ErrorType<ProblemDetails>
+    export type PunchReviewsValidateBatchMutationVariables = {data: BodyType<PunchValidationBatchRequest>}
+
+    /**
+ * Valida de 1 a 50 marcajes en revisión, cada uno como en la validación individual, con un comentario opcional de hasta 1,000 caracteres que cada marcaje guarda en su propia nota. Responde 200 con un resultado por marcaje, en el orden de la petición: Validated con su decisión, o el motivo por el que no se validó (ConflictOfInterest si es tuyo, InvalidStateTransition si no está en revisión, PunchBusy si otro cambio de su trabajador se estaba registrando). Uno que no se valida no detiene a los demás. Si algún marcaje no existe o está fuera de tu alcance, el lote da 404 y no se valida ninguno. Pide Idempotency-Key: reenviar la misma llave devuelve los mismos resultados.
+ * @summary Validar varios marcajes en revisión a la vez (RN-206)
+ */
+export const usePunchReviewsValidateBatch = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof punchReviewsValidateBatch>>, TError,PunchReviewsValidateBatchMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof punchReviewsValidateBatch>>,
+        TError,
+        PunchReviewsValidateBatchMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPunchReviewsValidateBatchMutationOptions(options), queryClient);
+    }
+    export const getPunchReviewsReopenUrl = (punchId: string,) => {
 
 
 
