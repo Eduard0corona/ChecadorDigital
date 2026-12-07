@@ -1,6 +1,6 @@
 # BLK-F1-018 — Señales de riesgo y bandeja de revisión de marcajes (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) fusionada ([#247](https://github.com/Eduard0corona/ChecadorDigital/pull/247)); parte 18c-2 (bandeja, §4) en revisión; parte 18c-3 (validación masiva, §5) en revisión después de ella.
+> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) fusionada ([#247](https://github.com/Eduard0corona/ChecadorDigital/pull/247)); parte 18c-2 (bandeja, §4) fusionada ([#248](https://github.com/Eduard0corona/ChecadorDigital/pull/248)); parte 18c-3 (validación masiva, §5) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (7-dic-2026, "Avanzar 18a–18e"):** el bloque empieza sin BLK-F1-013 (sincronización offline), que sigue saltado con BLK-F1-011 a BLK-F1-015, igual que los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026). Las partes que no dependen del canal móvil se construyen ahora, cada una con sus `SUPUESTO:` visibles en su PR; lo que necesita el dispositivo o el *watchdog* de evidencia espera a sus bloques.
 >
@@ -246,6 +246,7 @@ Revertir el PR. No hay migración. La bandeja solo lee; las entradas `PunchRevie
 - `SUPUESTO:` **sin `batchId` ni `serverInstant`** en la respuesta (07 §4.4 los muestra para la sincronización): cada decisión ya lleva su `changeId` y su `recordedAt`.
 - **Sin entrada de auditoría:** la validación individual no la tiene (§3, RN-180) y el lote es la suma de validaciones.
 - **RN-206 permite la validación masiva de marcajes en revisión** y prohíbe las acciones masivas sobre correcciones; esta parte no toca correcciones.
+- **Los 4 MINOR de la revisión de 18c-2** (solo pruebas): la bandeja se recorre con `?limit=1` hasta el final con dos marcajes de la misma severidad y la misma hora, así corren contra SQL Server las tres ramas del cursor (rango menor, mismo rango a una hora posterior y desempate por id en el orden de SQL Server); las señales de los dos `High` llegan en orden inverso a la hora de sus marcajes, para que el orden por antigüedad del marcaje no coincida con el de `statusSince`; un cursor de un tick más que `DateTime.MaxValue` se rechaza con `400`; y la entrada `PunchReviewReopened` fija quién reabrió (`ActorUserId` y `ActorRole`).
 
 ### Trazabilidad
 
@@ -255,11 +256,13 @@ Revertir el PR. No hay migración. La bandeja solo lee; las entradas `PunchRevie
 | RN-170 (el propio marcaje se salta), SEC-028 (fuera del alcance, de otro tenant o inexistente: `404` para el lote), 07 §2.3 (`403` a un trabajador y a un auditor), forma del lote | `ValidateBatchTests.RN_170_a_batch_skips_the_own_punches_and_is_not_found_with_a_punch_out_of_reach` (integración, en CI) |
 | 06 ENT-PunchNote, 07 §1 (forma del lote; mensajes sin el texto) | `ValidatePunchBatchValidatorTests` (6 casos) |
 | 07 §2.3, SEC-029; SEC-002, SEC-003 (el `punchIds[]` de otro tenant responde `404`) | `Tst050Tests` (matriz de roles y aislamiento, en CI) |
+| RF-VER-014 (bandeja de 18c-2: las tres ramas del cursor, el orden por antigüedad del marcaje), RN-180 (quién reabrió) | `ReviewInboxTests.RF_VER_014_the_inbox_lists_the_punches_under_review_by_severity_then_age_with_their_worker_and_signals_by_pages`, `ReviewPunchTests.RN_180_the_administrator_reopens_a_valid_punch_with_a_reason_and_the_direct_manager_validates_it_without_a_comment_but_never_reopens` (integración, en CI), `ListPunchReviewsValidatorTests` (cursor de un tick más que el máximo) |
 
 ### Pruebas
 
 - `Jornada.IntegrationTests`: `ValidateBatchTests` (2 nuevas) y el caso nuevo de TST-050. Corren en CI.
-- `Jornada.Modules.TimeTracking.Tests`: `ValidatePunchBatchValidatorTests` (6 nuevas); 328 en total.
+- `Jornada.Modules.TimeTracking.Tests`: `ValidatePunchBatchValidatorTests` (6 nuevas) y un caso nuevo de `ListPunchReviewsValidatorTests`; 329 en total.
+- Pruebas reforzadas por los MINOR de 18c-2: `ReviewInboxTests` y `ReviewPunchTests` (integración, en CI).
 
 ### Cambios a docs propuestos
 
