@@ -16,6 +16,7 @@ using Jornada.Modules.Scheduling;
 using Jornada.Modules.TimeTracking;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
+using Jornada.Verifier;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,8 +33,9 @@ namespace Jornada.IntegrationTests;
 /// (<c>RecordPunch</c>, 05 §7.1), the worker delivers their <c>WorkdayInputsChangedV1</c> to the consumer of Attendance, which queues the dates in
 /// <c>att.RecalcQueue</c>, and <see cref="RecalculateWorkdaysJob"/> recalculates them with the context of the day of Scheduling, the punches in force of
 /// TimeTracking, the policies of Organization and the legal parameters of Platform; <see cref="MissingPunchDetectionJob"/> queues the open workday once
-/// its deadline passed. Each recalculation reaches Reporting, which writes the daily fact of the date (part 17f-2). The API and the worker share the
-/// database and the clock of the test; the jobs run when the test says (no Hangfire server).
+/// its deadline passed. Each recalculation reaches Reporting, which writes the daily fact of the date (part 17f-2), and sends to TimeTracking the punches
+/// it finds out of sequence (BLK-F1-018 part 18e). The API and the worker share the database and the clock of the test; the jobs run when the test says
+/// (no Hangfire server).
 /// </summary>
 public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
 {
@@ -167,6 +169,84 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
         (await QueueAsync(worker)).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task RN_022_an_exit_17_h_after_its_entry_is_valid_when_recorded_and_the_recalculation_sends_it_to_review_with_OutOfSequence_once()
+    {
+        // Wednesday 10 March 2027, office 09–18: the entry at 09:00 and the exit at 02:00 of Thursday, 17 h later. The punch path closed the workday at
+        // 22:00 (RN-005: the end plus 4 h), so the exit arrives without a segment open and is valid. The engine pairs the punches again in the order of
+        // their time: an exit after ClockIn + open_workday_max_hours (16 h) is the late exit of the open workday, which enters it out of sequence (RN-005,
+        // RN-022) and goes "en revisión" (D18).
+        var wednesday = new LocalDate(2027, 3, 10);
+        var thursday = wednesday.PlusDays(1);
+        var clock = new FieldEncryptionTests.MutableClock(At(wednesday, 9, 0));
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await PlacedWorkerAsync(identity, api, NineToSix);
+        var jobs = new RecordingJobs();
+        await using var worker = await WorkerAsync(identity.Database, clock, jobs);
+
+        await PunchAsync(client, clock, "ClockIn");
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+        (await SignalsSentAsync(identity.Database)).ShouldBeEmpty("nothing is out of sequence yet");
+
+        clock.Now = At(thursday, 2, 0);
+        var exit = await PunchAsync(client, clock, "ClockOut");
+        var before = PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", exit));
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+
+        // The recalculation keeps the anomaly in the workday of Wednesday and sends AddRiskSignalV1 with the rows (RN-022: "p → UnderReview").
+        var workday = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
+        (workday.WorkdayDate, workday.LastClockOutUtc, workday.IsIncomplete).ShouldBe((wednesday.ToDateOnly(), (DateTime?)null, true), "the late exit is not paired");
+        JsonNode.Parse(workday.SegmentsJson)!["anomalies"]!.AsArray()
+            .ShouldContain(anomaly => (string?)anomaly!["code"] == "OutOfSequence" && (string?)anomaly["punchId"] == exit.ToString());
+        (await SignalsSentAsync(identity.Database)).ShouldBe([new AddRiskSignalV1(exit, SignalCode.OutOfSequence, SignalSeverityCode.Medium)]);
+
+        // TimeTracking adds the signal beside the punch and sends it to review (part 18b), with Attendance as the detector; the punch is not touched.
+        clock.Now = At(thursday, 2, 5);
+        await DeliverAsync(worker, identity.Database);
+        (await PunchPipelineTests.SignalRowsAsync(identity.Database, exit)).ShouldBe([("OutOfSequence", "Medium", (short)30, "Async", (long?)3, clock.Now.ToDateTimeUtc())]);
+        var view = await PunchPipelineTests.RowAsync(identity.Database, "SELECT CurrentStatus, StatusReasonCode, RiskScore, MaxSeverity FROM [time].PunchView WHERE PunchId = @id;", exit);
+        ((string?)view["CurrentStatus"], (string?)view["StatusReasonCode"], (short?)view["RiskScore"], (string?)view["MaxSeverity"])
+            .ShouldBe(("UnderReview", "OutOfSequence", (short?)30, "Medium"));
+        var change = await PunchPipelineTests.RowAsync(identity.Database, "SELECT FromStatus, ToStatus, Reason, ActorKind FROM [time].PunchStatusChange WHERE PunchId = @id;", exit);
+        ((string?)change["FromStatus"], (string?)change["ToStatus"], (string?)change["Reason"], (string?)change["ActorKind"])
+            .ShouldBe(("Valid", "UnderReview", "AsyncSignalEscalation", "System"));
+        PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", exit))
+            .ShouldBe(before, "the signal is a fact beside the punch (D18)");
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee.Value);
+        chain.Columns.Select(static column => column.Type).ShouldBe(["PunchRecorded", "PunchRecorded", "PunchSignalAdded", "PunchStatusChanged"]);
+        JsonNode.DeepEquals(PunchPipelineTests.BodyOf(chain.Entries[2]), new JsonObject
+        {
+            ["punchId"] = exit.ToString(),
+            ["signal"] = "OutOfSequence",
+            ["severity"] = "Medium",
+            ["detector"] = "Attendance",
+        }).ShouldBeTrue(PunchPipelineTests.BodyOf(chain.Entries[2]).ToJsonString());
+
+        // The change of status queued the dates again: the recalculation runs and sends nothing more, because its rows already reported the punch.
+        await RecalculateAsync(worker);
+        await DeliverAsync(worker, identity.Database);
+        (await SignalsSentAsync(identity.Database)).Count.ShouldBe(1);
+
+        // A reviewer validates it (part 18c-1): it stays valid through the next recalculation, which does not send it again (RN-180: only a new signal
+        // sends a validated punch back to review).
+        using var admin = await DayContextTests.AdminAsync(identity, api);
+        clock.Now = At(thursday, 9, 0);
+        var (status, decision) = await ReviewPunchTests.ReviewAsync(admin, exit, "validate", new JsonObject(), Guid.NewGuid());
+        status.ShouldBe(HttpStatusCode.OK, decision.ToJsonString());
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+        await DeliverAsync(worker, identity.Database);
+        (await SignalsSentAsync(identity.Database)).Count.ShouldBe(1);
+        ((string?)(await PunchPipelineTests.RowAsync(identity.Database, "SELECT CurrentStatus FROM [time].PunchView WHERE PunchId = @id;", exit))["CurrentStatus"])
+            .ShouldBe("Valid");
+        chain = await LedgerTests.ReadChainAsync(identity.Database, employee.Value);
+        chain.Columns.Count.ShouldBe(5, "the validation is the only new entry");
+        ChainVerifier.Verify(Tenant.Value, employee.Value, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+    }
+
     private static Instant At(LocalDate date, int hour, int minute) => date.At(new LocalTime(hour, minute)).InZoneStrictly(MexicoCity).ToInstant();
 
     /// <summary>
@@ -188,7 +268,8 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
     /// <summary>
     /// The worker over the database of the API (its owner, so the dispatcher can claim the outbox) with the real modules that the recalculation reads, the
     /// clock of the test as both clocks (<see cref="IClock"/> and the <see cref="TimeProvider"/> the outbox claims its messages with) and the jobs of the
-    /// recalculation recorded, not enqueued; and Reporting, which writes the daily fact of each recalculated date (part 17f-2). The schemas <c>att</c> and
+    /// recalculation recorded, not enqueued; Reporting, which writes the daily fact of each recalculated date (part 17f-2); and the consumer of
+    /// <c>AddRiskSignalV1</c> of TimeTracking, which adds the signals the recalculation sends (BLK-F1-018 part 18e). The schemas <c>att</c> and
     /// <c>rep</c> are migrated first: the API does not have them.
     /// </summary>
     private static async Task<ServiceProvider> WorkerAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, RecordingJobs jobs)
@@ -213,6 +294,7 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
             services.AddAuditLogOfTheHost();
             services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
             services.AddOutboxDispatcher();
+            services.AddTimeTrackingWorker();
             services.AddUnusedHangfire();
             services.AddSingleton<IWorkdayRecalculationJobs>(jobs);
             services.AddAttendanceWorker();
@@ -220,17 +302,18 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
         });
     }
 
-    private static async Task PunchAsync(HttpClient client, FieldEncryptionTests.MutableClock clock, string type)
+    private static async Task<Guid> PunchAsync(HttpClient client, FieldEncryptionTests.MutableClock clock, string type)
     {
         var (status, body) = await PunchPipelineTests.PostAsync(client, PunchPipelineTests.Envelope(Guid.CreateVersion7(), type, PunchPipelineTests.WallClock(clock.Now)));
         status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
         ((string?)body["punch"]!["status"]).ShouldBe("Valid");
+        return Guid.Parse((string)body["punch"]!["punchId"]!);
     }
 
     /// <summary>
-    /// Delivers the messages of the outbox to their consumers, as the worker does, and checks every change of the inputs of a workday was delivered. The
-    /// events nobody consumes yet (<c>PunchRecordedV1</c>, <c>ScheduleAssignmentChangedV1</c>) stay in the outbox as types the worker does not know: the
-    /// open question Q12 of BLK-F1-006.
+    /// Delivers the messages of the outbox to their consumers, as the worker does, and checks every change of the inputs of a workday, every recalculation
+    /// and every signal sent to TimeTracking was delivered. The events nobody consumes yet (<c>ScheduleAssignmentChangedV1</c>, <c>PunchSignalAddedV1</c>,
+    /// <c>PunchStatusChangedV1</c>) stay in the outbox as types the worker does not know: the open question Q12 of BLK-F1-006.
     /// </summary>
     private static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
     {
@@ -244,7 +327,13 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
         changes.Where(static message => message.ProcessedAtUtc is null).Select(static message => message.LastError).ShouldBeEmpty("every change was delivered");
         (await EventsAsync(database, nameof(WorkdayRecalculatedV1))).Where(static message => message.ProcessedAtUtc is null)
             .Select(static message => message.LastError).ShouldBeEmpty("every recalculation reached the daily fact");
+        (await EventsAsync(database, nameof(AddRiskSignalV1))).Where(static message => message.ProcessedAtUtc is null)
+            .Select(static message => message.LastError).ShouldBeEmpty("every signal reached TimeTracking");
     }
+
+    /// <summary>The commands <c>AddRiskSignalV1</c> the recalculations sent, in order.</summary>
+    private static async Task<List<AddRiskSignalV1>> SignalsSentAsync(TestDatabase database) =>
+        [.. (await EventsAsync(database, nameof(AddRiskSignalV1))).Select(static message => PunchPipelineTests.Read<AddRiskSignalV1>(message))];
 
     private static async Task RecalculateAsync(ServiceProvider worker)
     {
