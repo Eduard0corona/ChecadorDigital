@@ -1,6 +1,7 @@
 export * from './api-admin-organization/api-admin-organization';
 export * from './api-admin-policies/api-admin-policies';
 export * from './api-bff/api-bff';
+export * from './api-corrections/api-corrections';
 export * from './api-geofences/api-geofences';
 export * from './api-integrity/api-integrity';
 export * from './api-me/api-me';
