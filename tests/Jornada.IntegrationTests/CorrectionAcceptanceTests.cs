@@ -338,6 +338,60 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_162_an_accepted_change_of_type_changes_the_type_in_force_and_recalculates_only_the_days_around_its_unchanged_time()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        await RiskSignalAdditionTests.PunchAsync(client, Nine);
+
+        // 13:00: a second entry in a row, which the worker meant as their exit.
+        var one = Nine + Duration.FromHours(4);
+        clock.Now = one;
+        var (punched, punchBody) = await PostAsync(client, Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(one)));
+        punched.ShouldBe(HttpStatusCode.Created, punchBody.ToJsonString());
+        var punch = Guid.Parse((string)punchBody["punch"]!["punchId"]!);
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
+        clock.Now = Evening;
+        var (correction, content) = await ProposedAsync(hr, new JsonObject
+        {
+            ["employeeId"] = employee.ToString(),
+            ["workdayDate"] = Workday,
+            ["kind"] = "ChangeType",
+            ["targetPunchId"] = punch.ToString(),
+            ["proposed"] = new JsonObject { ["punchType"] = "ClockOut" },
+            ["reasonCode"] = "Other",
+            ["reasonText"] = "El trabajador marcó entrada en lugar de salida.",
+        });
+        var original = PunchAnnotationTests.Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", punch));
+        var view = PunchAnnotationTests.Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch));
+        var events = (await EventsAsync(identity.Database)).Count;
+
+        clock.Now = Evening + Duration.FromMinutes(5);
+        var (status, answer) = await AcceptAsync(client, correction, content, Guid.NewGuid());
+        status.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
+        Pick(answer, "status", "createdPunchId").ShouldBe(["Accepted", null]);
+
+        // RN-162: the punch is the one recorded (P-1); its type in force is the proposed one, corrected, at the same time.
+        PunchAnnotationTests.Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", punch)).ShouldBe(original);
+        var after = PunchAnnotationTests.Comparable(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch));
+        view["EffectivePunchType"] = "ClockOut";
+        view["IsCorrected"] = true;
+        view["OpenCorrectionId"] = null;
+        after.Where(static column => column.Key is not ("UpdatedAtUtc" or "RowVersion")).ShouldBe(view.Where(static column => column.Key is not ("UpdatedAtUtc" or "RowVersion")));
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        chain.Columns.Select(static column => column.Type).ShouldBe(["PunchRecorded", "PunchRecorded", "CorrectionProposed", "CorrectionResponded"]);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+
+        // The time does not change, so its days are the one of that time with the one before and after (RN-004).
+        var published = (await EventsAsync(identity.Database)).Skip(events).ToList();
+        published.Select(static message => message.Type).ShouldBe([nameof(CorrectionRespondedV1), nameof(WorkdayInputsChangedV1)]);
+        Read<WorkdayInputsChangedV1>(published[1]).ShouldBe(
+            new WorkdayInputsChangedV1(EmployeeId.From(employee), new LocalDate(2027, 1, 14), new LocalDate(2027, 1, 16), WorkdayInputsChange.CorrectionApplied));
+    }
+
+    [Fact]
     public async Task RN_160_an_accepted_reassignment_gives_the_punch_its_workday_without_moving_it_in_time_and_both_workdays_are_recalculated()
     {
         var clock = new FieldEncryptionTests.MutableClock(Nine);
