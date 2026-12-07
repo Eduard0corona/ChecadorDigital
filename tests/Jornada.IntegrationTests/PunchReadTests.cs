@@ -149,7 +149,7 @@ public sealed partial class PunchReadTests(SqlServerFixture sql)
         new() { ["code"] = code, ["category"] = category, ["severity"] = severity };
 
     /// <summary>A person of tenant A with one role, signed in with a second factor (a role of HR, administration, payroll or audit counts only with it).</summary>
-    private static async Task<HttpClient> PersonAsync(IdentityServer identity, ApiServer api, string role, string scope, Guid? scopeId = null)
+    internal static async Task<HttpClient> PersonAsync(IdentityServer identity, ApiServer api, string role, string scope, Guid? scopeId = null)
     {
         var person = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(person, TenantA);
@@ -157,7 +157,7 @@ public sealed partial class PunchReadTests(SqlServerFixture sql)
         return api.CreateClient(await TokenAsync(identity, person));
     }
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body)> GetAsync(HttpClient client, string path)
+    internal static async Task<(HttpStatusCode Status, JsonObject Body)> GetAsync(HttpClient client, string path)
     {
         using var response = await client.GetAsync(new Uri(path, UriKind.Relative), Token);
         var text = await response.Content.ReadAsStringAsync(Token);

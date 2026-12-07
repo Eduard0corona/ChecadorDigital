@@ -10,7 +10,8 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// <summary>
 /// The canonical forms of a web punch: the object of its envelope, whose SHA-256 is <c>EnvelopeSha256</c> (RN-023), and the body of its entry
 /// <c>PunchRecorded</c>, or <c>PunchAttemptRecorded</c> for an attempt, in the chain of the worker (06 §5.3, <c>jornada-ledger/v1</c>); and the body of
-/// <c>PunchAnnotationAdded</c>, the note of the worker about a punch (D30), and of <c>PunchStatusChanged</c>, a change of its status (RN-180). Integrity hashes each one over its JCS (<c>ICanonicalJson</c>,
+/// <c>PunchAnnotationAdded</c>, the note of the worker about a punch (D30), of <c>PunchStatusChanged</c>, a change of its status (RN-180), and of
+/// <c>PunchSignalAdded</c>, a signal added after the punch (BLK-F1-018). Integrity hashes each one over its JCS (<c>ICanonicalJson</c>,
 /// <c>IIntegrityLedger</c>).
 /// </summary>
 internal static class PunchLedger
@@ -191,6 +192,29 @@ internal static class PunchLedger
             ["reason"] = change.Reason,
             ["referenceId"] = change.ReferenceId?.ToString("D"),
             ["noteCommitment"] = noteCommitment is null ? null : Base64Url.EncodeToString(noteCommitment),
+        };
+    }
+
+    /// <summary>
+    /// The body of <c>PunchSignalAdded</c> (06 §5.3), read from the row of the signal: the punch, the name and the severity of the signal, and the detector
+    /// that added it. Never what the detector measured (<c>DetailJson</c>), which stays in the row.
+    /// </summary>
+    /// <param name="signal">The row of a signal added after the punch.</param>
+    /// <param name="detector">Who added it.</param>
+    public static JsonObject PunchSignalAddedBody(PunchRiskSignal signal, SignalDetector detector)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+        if (signal.DetectedBy != nameof(SignalDetection.Async))
+        {
+            throw new ArgumentException("Only a signal added after the punch has an entry of its own; the entry PunchRecorded names the others.", nameof(signal));
+        }
+
+        return new JsonObject
+        {
+            ["punchId"] = signal.PunchId.ToString("D"),
+            ["signal"] = signal.SignalCode,
+            ["severity"] = signal.Severity,
+            ["detector"] = detector.ToString(),
         };
     }
 

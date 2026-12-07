@@ -1,5 +1,6 @@
 using Jornada.Infrastructure;
 using Jornada.Modules.TimeTracking.Contracts;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.Modules.TimeTracking.Punches;
 using Jornada.Modules.TimeTracking.Time;
@@ -39,6 +40,20 @@ public static class TimeTrackingModule
         // 05 §3.4: the queries of other modules (BLK-F1-017: the punches in force for the calculation of the workday).
         services.AddScoped<ITimeTrackingQueries, TimeTrackingQueries>();
         return services.AddJornadaApplication(typeof(TimeTrackingModule).Assembly);
+    }
+
+    /// <summary>
+    /// Registers what only the worker runs of the module (after <see cref="AddTimeTrackingModule"/> and <c>AddOutboxDispatcher</c>): the consumer of the
+    /// command <c>AddRiskSignalV1</c> of other modules, which adds a signal to a punch after it was recorded (05 §7.1 step 9; BLK-F1-018 part 18b).
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddTimeTrackingWorker(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddIntegrationEventConsumer<AddRiskSignalV1, AddRiskSignalConsumer>();
+        return services;
     }
 
     /// <summary>Applies the migrations of the <c>time</c> schema (06 §9.1: after <c>plat</c>, <c>identity</c>, <c>org</c>, <c>compl</c> and <c>sched</c>). Called by the DbMigrator.</summary>

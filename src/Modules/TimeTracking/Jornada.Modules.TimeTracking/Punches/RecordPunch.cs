@@ -563,7 +563,8 @@ internal sealed class RecordPunchHandler(
         }
 
         var verification = PunchVerification.Of(required, evaluated);
-        List<RiskSignal> signals =
+        // One row per code (RiskSignals.OnePerCode): the rows, the score and the entry of the chain name the same signals.
+        var signals = RiskSignals.OnePerCode(
         [
             .. new[]
                 {
@@ -577,7 +578,7 @@ internal sealed class RecordPunchHandler(
                 }
                 .OfType<RiskSignal>(),
             .. detectors.SelectMany(detector => detector.Detect(facts)),
-        ];
+        ]);
 
         // No reject and the employment in force: those left the path before as attempts, so the decision is a punch.
         var decision = InitialStatus.Decide(

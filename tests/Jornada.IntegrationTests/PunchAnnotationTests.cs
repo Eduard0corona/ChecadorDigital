@@ -182,7 +182,7 @@ public sealed class PunchAnnotationTests(SqlServerFixture sql)
     }
 
     // A row whose binary columns (the hash of the envelope, the row version) compare by their bytes, not by the array each read returns.
-    private static Dictionary<string, object?> Comparable(Dictionary<string, object?> row) =>
+    internal static Dictionary<string, object?> Comparable(Dictionary<string, object?> row) =>
         row.ToDictionary(static column => column.Key, static column => column.Value is byte[] bytes ? Convert.ToHexString(bytes) : column.Value);
 
     private static async Task<(HttpStatusCode Status, JsonObject Body)> AnnotateAsync(HttpClient client, Guid punchId, string text, Guid key)

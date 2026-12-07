@@ -150,6 +150,35 @@ internal static class RiskSignals
 
     /// <summary><c>PunchDuringAbsence</c>: <c>Info</c> on vacation; <c>High</c> on sick leave.</summary>
     public static RiskSignal PunchDuringAbsence(bool sickLeave) => new(RiskSignalCode.PunchDuringAbsence, sickLeave ? Severity.High : Severity.Info);
+
+    /// <summary>
+    /// The signals of a punch with each code once, the first time it appears and with the greatest severity it was given: a punch has each signal once
+    /// (<c>UQ_RiskSignal_PunchId_SignalCode</c>), so its rows, its score and the entry of the chain name the same signals.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO:</c> two detectors of the punch path that give the same code count once, with the greater severity, instead of adding their weights or
+    /// making the row fail its unique key, which would lose a real punch (D18). The fixed detectors give distinct codes; this is for the ones a later block
+    /// registers (<c>IRiskSignalDetector</c>).
+    /// </remarks>
+    public static IReadOnlyList<RiskSignal> OnePerCode(IEnumerable<RiskSignal> signals)
+    {
+        ArgumentNullException.ThrowIfNull(signals);
+        var kept = new List<RiskSignal>();
+        foreach (var signal in signals)
+        {
+            var place = kept.FindIndex(existing => existing.Code == signal.Code);
+            if (place < 0)
+            {
+                kept.Add(signal);
+            }
+            else if (signal.Severity > kept[place].Severity)
+            {
+                kept[place] = signal;
+            }
+        }
+
+        return kept;
+    }
 }
 
 /// <summary>

@@ -8,6 +8,9 @@ public enum WorkdayInputsChange
 {
     /// <summary>A punch was recorded.</summary>
     PunchRecorded = 0,
+
+    /// <summary>The status of a punch changed after it was recorded (RN-180): a punch "en revisión" counts provisionally (RN-030).</summary>
+    PunchStatusChanged = 1,
 }
 
 /// <summary>
