@@ -110,14 +110,19 @@ internal sealed class ApprovalInboxValidator : IValidator<ApprovalInboxQuery>
 }
 
 /// <summary>
-/// Reads one page of the inbox: the pending steps of a direct manager whose manager is the person, and the ones of HR of the scope whose worker is in
-/// the units the person reaches as HR or in the whole tenant (A-2, A-4); never a step about the person themselves (A-1, RN-201). The step that escalates
-/// first comes first, then by id.
+/// Reads one page of the inbox: the pending steps assigned to the person as a manager, when they hold the permission for their team (T) or for the whole
+/// tenant (A), and every pending step whose worker is in the units the person reaches as HR or in the whole tenant (A-2, A-4); never a step about the
+/// person themselves (A-1, RN-201). The step that escalates first comes first, then by id.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>SUPUESTO:</c> the team of the scope (T) does not bring the steps of HR: a manager sees the steps assigned to them and HR the ones of its scope. A step
-/// of a direct manager does not reach HR's inbox, although HR may resolve it (A-4, part 19h-3).
+/// The manager is the employee record of the person, not the one of the scope: a scope of the whole tenant drops the team when it joins it (an
+/// administrator who is also a direct manager), and the step assigned to them still reaches them.
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> HR of the scope sees every pending step of the workers it reaches, also the ones assigned to a manager, because it may resolve any
+/// request of its scope (A-4). Until the escalation of BLK-F2-004 that is what keeps a step whose manager cannot decide it (without a user or without
+/// the permission) from waiting where nobody sees it.
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> <c>dueToday</c> keeps the steps that escalate in the next 24 hours (07 does not say in which zone "today" is), and <c>escalated=true</c>
@@ -144,7 +149,7 @@ internal sealed class ApprovalInboxHandler(
     {
         ArgumentNullException.ThrowIfNull(query);
         var me = await members.GetEmployeeAsync(query.Person, cancellationToken).ConfigureAwait(false);
-        var asManager = query.Scope.IncludesTeam ? query.Scope.Employee : null;
+        var asManager = query.Scope.IncludesTeam || query.Scope.IsWholeTenant ? me : null;
         var hr = HrScope(query.Scope);
         var reached = hr.IsNothing ? [] : await hr.EmployeesAsync(scopeFilter, cancellationToken).ConfigureAwait(false);
         if ((asManager is null && reached is { Count: 0 }) || query.Escalated == true)
@@ -158,7 +163,8 @@ internal sealed class ApprovalInboxHandler(
         var managerKinds = new[] { RequestsVocabulary.DirectManager, RequestsVocabulary.ManagerOfManager };
         steps = steps.Where(step =>
             (asManager != null && managerKinds.Contains(step.AssigneeKind) && step.AssigneeEmployeeId == asManager)
-            || (step.AssigneeKind == RequestsVocabulary.HrOfScope && (hrAll || workers.Contains(step.SubjectEmployeeId))));
+            || hrAll
+            || workers.Contains(step.SubjectEmployeeId));
         if (me is { } self)
         {
             steps = steps.Where(step => step.SubjectEmployeeId != self);
