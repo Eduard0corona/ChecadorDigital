@@ -1,6 +1,6 @@
 # BLK-F1-018 — Señales de riesgo y bandeja de revisión de marcajes (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) en revisión; parte 18b (señal asíncrona, §2) lista para su PR después de 18a.
 >
 > **Desviación del plan, aprobada por el dueño (7-dic-2026, "Avanzar 18a–18e"):** el bloque empieza sin BLK-F1-013 (sincronización offline), que sigue saltado con BLK-F1-011 a BLK-F1-015, igual que los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026). Las partes que no dependen del canal móvil se construyen ahora, cada una con sus `SUPUESTO:` visibles en su PR; lo que necesita el dispositivo o el *watchdog* de evidencia espera a sus bloques.
 >
@@ -65,3 +65,55 @@
 ### Rollback
 
 Revertir el PR. Por expand/contract (06 §9.1) la migración no se deshace; una versión anterior del código ignora la tabla y lee las señales del cuerpo de la entrada `PunchRecorded`, que sigue igual. Las filas escritas mientras tanto se quedan (append-only) y no estorban.
+
+## 2. Señal asíncrona (parte 18b)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contratos | `TimeTracking.Contracts/IntegrationEvents/PunchSignals.cs` | `SignalCode` (los 34 nombres de 06 §3.6.1 en el orden del catálogo), `SignalSeverityCode` y `PunchStatusChangeReasonCode`; los eventos `PunchSignalAddedV1 (PunchId, EmployeeId, Signal, Severity)` y `PunchStatusChangedV1 (PunchId, EmployeeId, From, To, Reason)` y el comando `AddRiskSignalV1 (PunchId, SignalCode, Severity)` de 07 §5.2. `WorkdayInputsChange` gana `PunchStatusChanged`. `PunchCodes` traduce en los dos sentidos por nombre; un número de un emisor más nuevo no se traduce (null). |
+| Regla | `Domain/SignalEscalation.cs` | `Accepts`: solo una señal que 06 §3.6.1 da a un detector asíncrono, con una severidad de su catálogo (la de omisión o la otra de su caso). `Of`: el puntaje nuevo es el anterior más el peso de la señal (RN-143), la severidad mayor se actualiza y un marcaje `Valid` pasa a `UnderReview` (`AsyncSignalEscalation`, RN-180) cuando la señal lo pide (ver `SUPUESTO:`). |
+| Comando | `Punches/AddRiskSignal.cs` | `AddRiskSignalCommand (PunchId, Signal, Detector)` con su validador. En una transacción, con el candado del trabajador (`PunchLocks.Worker`): la entrada `PunchSignalAdded` primero (06 §5.3: `punchId`, `signal`, `severity`, `detector`; nunca lo que se midió), la fila `Async` con su `seq`, y si escala, el `PunchStatusChange` del sistema con su entrada `PunchStatusChanged`, el estado y la categoría de `time.PunchView` (RN-143). `RiskScore`, `MaxSeverity` y `UpdatedAtUtc` de la vista. Después, `PunchSignalAddedV1` y, si escaló, `PunchStatusChangedV1` y `WorkdayInputsChangedV1` (un marcaje "en revisión" cuenta de forma provisional, RN-030). El marcaje nunca se toca (D18). |
+| Consumidor | `Punches/AddRiskSignalConsumer.cs`, `TimeTrackingModule.AddTimeTrackingWorker`, `Jornada.Worker/WorkerHost.cs` | Toma `AddRiskSignalV1` del outbox (ADR-020) y envía el comando con detector `Attendance`; el efecto se confirma con la entrega. Un comando que nunca se podría cumplir se registra en el log (EventId 1801, solo el motivo como enumeración) y se descarta en vez de reintentarse para siempre. Un trabajador ocupado falla la entrega, que se reintenta. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La señal escala por sí misma, no por las que el marcaje ya tenía.** Un marcaje `Valid` pasa a revisión cuando la señal agregada es `OutOfSequence` (RN-022: siempre "en revisión"), cuando su severidad alcanza `review_min_severity`, o cuando pesa algo y el puntaje con ella alcanza `risk_score_threshold` (RN-144). Una señal `Info` pesa 0 y nunca escala por puntaje. Así, un marcaje que quien revisa validó con sus señales solo vuelve a revisión por una señal nueva que cuente.
+- `SUPUESTO:` **Los umbrales son las políticas del trabajador a la hora oficial del marcaje**, las mismas con que se decidió su estado inicial (RN-144); si ya no tiene relación vigente entonces, las del tenant.
+- `SUPUESTO:` **Solo cambia un marcaje `Valid`.** Uno "en revisión" se queda ahí (su categoría no cambia) y uno invalidado es terminal (RN-180); los dos guardan la señal y su peso.
+- `SUPUESTO:` **El comando es idempotente por (marcaje, señal):** la primera gana y una entrega repetida no cambia nada (`UQ_RiskSignal_PunchId_SignalCode` de 18a). Una segunda señal del mismo código con otra severidad se descarta igual (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Toda señal asíncrona tiene su entrada `PunchSignalAdded`, aunque no cambie el estado** (06 §5.3 no distingue). Una `Info` también queda en la cadena.
+- `SUPUESTO:` **`detector` es un enumerado cerrado** (`SignalDetector`). 06 no lista los valores; hoy solo existe `Attendance` (05 §7.1 paso 9), y cada parte que construye un detector agrega el suyo (18d: `ImpossibleTravel`).
+- `SUPUESTO:` **Solo se aceptan señales asíncronas del catálogo con una severidad de su caso.** `OutOfSequence` es del camino del marcaje en 06 §3.6.1, así que hoy el comando lo rechaza; 18e, que lo envía desde Attendance, tiene que decidir si 06 lo da también a un detector posterior (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Las fechas que se recalculan son la fecha local del marcaje en su zona de referencia, la anterior y la siguiente**, igual que con un marcaje nuevo (RN-004).
+- `SUPUESTO:` **El consumidor descarta en silencio, con log y sin datos personales,** un comando con un código o una severidad fuera del catálogo, una señal que no es de un detector posterior o un marcaje que no es canónico en el tenant del mensaje. Reintentarlo nunca lo arreglaría (la interfaz del consumidor pide revisar primero lo que haría fallar el comando).
+- **El puntaje nuevo parte de `PunchView.RiskScore`**, no de la suma de las filas: un marcaje guardado antes de 18a no tiene filas y su puntaje es el de la vista.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| 05 §7.1 paso 9, D18, RN-144, RN-180 (una señal posterior se encadena y manda a revisión un marcaje válido sin tocarlo, una sola vez) | `RiskSignalAdditionTests.RN_144_a_high_signal_of_attendance_chains_its_fact_and_sends_the_valid_punch_to_review_without_touching_it_and_once` (integración, en CI); `SignalEscalationTests.RN_144_a_signal_adds_its_weight_and_sends_a_valid_punch_to_review_by_itself_and_never_changes_another_status` (10 casos), `The_thresholds_are_the_ones_of_the_policies_of_the_worker` |
+| RN-143 (puntaje y severidad mayor; una informativa no cambia el estado; uno "en revisión" se queda) | `RiskSignalAdditionTests.RN_143_an_informative_signal_chains_its_fact_and_leaves_the_punch_valid_and_one_under_review_stays_under_review` (integración, en CI) |
+| 06 §5.3 (`PunchSignalAdded`: marcaje, señal, severidad y detector; nunca lo medido); cadena verificable | las dos anteriores (`ChainVerifier`); `SignalEscalationTests.The_fact_PunchSignalAdded_names_the_punch_the_signal_its_severity_and_its_detector_and_never_what_it_measured` |
+| 06 §3.6.1, D35 (solo señales de un detector posterior con severidad de su catálogo) | `SignalEscalationTests.A_detector_after_the_punch_adds_only_the_signals_06_gives_to_one_with_a_severity_of_their_catalogue`, `The_command_refuses_a_signal_of_the_punch_path_or_a_severity_outside_its_catalogue` |
+| 07 §5.2 (nombres de los contratos) | `SignalEscalationTests.Each_signal_of_the_catalogue_has_the_number_of_its_place_on_the_wire_and_back`, `Each_severity_and_each_reason_of_a_change_has_the_one_of_the_same_name_on_the_wire` |
+| SEC-002 (un tenant nunca alcanza el marcaje de otro); comandos imposibles descartados | `RiskSignalAdditionTests.SEC_002_a_command_that_could_never_be_kept_is_dropped_and_a_tenant_never_reaches_the_punch_of_another` (integración, en CI) |
+| SEC-047, PRV-002 (el log del consumidor no lleva datos personales) | `RealSolutionTests.SEC_047_R8_…` (el motivo es una enumeración) |
+| El Worker registra el consumidor | `HostsSmokeTests` |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: `RiskSignalAdditionTests` (3 nuevas). Corren en CI.
+- `Jornada.Modules.TimeTracking.Tests`: `SignalEscalationTests` (16 nuevas; 288 en total).
+- `Jornada.ArchitectureTests` 221 y `Jornada.Api.Tests` `HostsSmokeTests` 7, sin cambios.
+
+### Cambios a docs propuestos
+
+- **06 §5.3 (`PunchSignalAdded`):** listar los valores de `detector` y decir que toda señal asíncrona tiene su entrada aunque no cambie el estado.
+- **03 RN-144 / RN-180:** decir que una señal posterior escala por sí misma (severidad o puntaje con ella) y solo a un marcaje válido.
+- **06 §3.6.1:** decidir si `OutOfSequence` también lo puede agregar un detector posterior (Attendance, 18e).
+- **07 §5.2:** fijar los campos de `PunchSignalAddedV1`, `PunchStatusChangedV1` y `AddRiskSignalV1`, y qué hace el consumidor con un comando que nunca se podría cumplir.
+
+### Rollback
+
+Revertir el PR. No hay migración. Las filas `Async`, sus entradas de la cadena y los cambios de estado escritos mientras tanto se quedan (append-only); una versión anterior los lee como cualquier otra fila o cambio. Un `AddRiskSignalV1` que quede en el outbox sin consumidor se queda sin entregar hasta que el código vuelva.
