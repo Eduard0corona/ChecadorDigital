@@ -346,8 +346,12 @@ public sealed class TestDatabase : IAsyncDisposable
     /// Records a canonical online punch of a worker (BLK-F1-006) for a tenant with plain SQL, as the owner of the database through row-level security: the
     /// first entry <c>PunchRecorded</c> of the chain of the worker (computed with the library of the verifier, without signals), the <c>time.Punch</c> with
     /// its canonical columns at that <c>LedgerSeq</c>, and its <c>time.PunchView</c>, valid. The worker must have no chain yet. Returns the id of the punch.
+    /// <para>
+    /// <paramref name="status"/> <c>UnderReview</c> leaves its view "en revisión" (<c>ManualReview</c>) without the change that would have sent it there:
+    /// enough for a suite that only needs a punch a reviewer may validate (TST-050, BLK-F1-018 part 18c-1).
+    /// </para>
     /// </summary>
-    public static async Task<Guid> AddCanonicalPunchAsync(string connectionString, TenantId tenant, Guid employee, Guid employer, Guid workSite)
+    public static async Task<Guid> AddCanonicalPunchAsync(string connectionString, TenantId tenant, Guid employee, Guid employer, Guid workSite, string status = "Valid")
     {
         var punch = Guid.CreateVersion7();
         var recordedAt = Jornada.Verifier.LedgerV1.TruncateToMilliseconds(DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000));
@@ -376,8 +380,9 @@ public sealed class TestDatabase : IAsyncDisposable
                 'America/Mexico_City', @employee, @recordedAt, @folio, 0, 0, 'America/Mexico_City', 'Remote', 'Pass', N'[]', 'Valid', 0, 0, 1,
                 HASHBYTES('SHA2_256', CONVERT(varchar(36), @punch)));
             INSERT INTO [time].PunchView (PunchId, TenantId, EmployeeId, OriginalOccurredAtUtc, EffectiveOccurredAtUtc, EffectivePunchType, CurrentStatus,
-                RiskScore, IsCorrected, IsDisputed, HasEvidence, UpdatedAtUtc)
-            VALUES (@punch, @tenant, @employee, @recordedAt, @recordedAt, 'ClockIn', 'Valid', 0, 0, 0, 0, @recordedAt);
+                StatusReasonCode, RiskScore, IsCorrected, IsDisputed, HasEvidence, UpdatedAtUtc)
+            VALUES (@punch, @tenant, @employee, @recordedAt, @recordedAt, 'ClockIn', @status, CASE WHEN @status = 'UnderReview' THEN 'ManualReview' END,
+                0, 0, 0, 0, @recordedAt);
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@employee", employee);
@@ -385,6 +390,7 @@ public sealed class TestDatabase : IAsyncDisposable
         command.Parameters.AddWithValue("@workSite", workSite);
         command.Parameters.AddWithValue("@punch", punch);
         command.Parameters.AddWithValue("@folio", folio);
+        command.Parameters.AddWithValue("@status", status);
         command.Parameters.AddWithValue("@recordedAt", recordedAt.UtcDateTime);
         command.Parameters.AddWithValue("@bytes", bytes);
         command.Parameters.AddWithValue("@genesis", genesis);

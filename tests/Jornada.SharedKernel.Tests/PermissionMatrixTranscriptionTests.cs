@@ -32,7 +32,7 @@ public sealed class PermissionMatrixTranscriptionTests
         // 07: S · — · O + grant · A + grant · — · O R + grant (a row that only reads).
         { "API-Punches (evidencia)", [PunchViewLocation, PunchViewSelfie], "S — O A — O — — — — —" },
         { "API-Devices", [DeviceManageOwn], "S S S S S — — — — — —" },
-        { "API-PunchReviews", [PunchReviewView, PunchReviewResolve], "— T O A — O·R — — — — R" },
+        { "API-PunchReviews", [PunchReviewView, PunchReviewResolve, PunchReviewReopen], "— T O A — O·R — — — — R" },
         { "API-Corrections", [CorrectionView, CorrectionRespondOwn, CorrectionPropose, CorrectionResolve], "S T O A O·R O·R — — — — R" },
         { "API-Timesheets", [TimesheetView, TimesheetRespondOwn, TimesheetManage], "S T·R O A O·R O·R — — — — R" },
         { "API-Notices", [NoticeView, NoticeSubmitOwn, NoticeAcknowledge], "S T O A O·R O·R — — — — R" },
@@ -96,6 +96,10 @@ public sealed class PermissionMatrixTranscriptionTests
         // API-Punches (evidencia): the worker, only their coordinates; 07 §3 gives the selfie to HR, ADM and AUD (grant).
         { PunchViewLocation, "Employee HrGeneralist TenantAdmin Auditor" },
         { PunchViewSelfie, "HrGeneralist TenantAdmin Auditor" },
+
+        // API-PunchReviews: T · O · A resolve; reopening is "HR, ADM" (the row of /punches/{punchId}/reopen-review in 07).
+        { PunchReviewResolve, "Manager Delegate HrGeneralist TenantAdmin" },
+        { PunchReviewReopen, "HrGeneralist TenantAdmin" },
 
         // API-Corrections: S (aceptar, rechazar, solicitar) · T (proponer si política) · O (proponer, resolver) · A.
         { CorrectionRespondOwn, "Employee" },

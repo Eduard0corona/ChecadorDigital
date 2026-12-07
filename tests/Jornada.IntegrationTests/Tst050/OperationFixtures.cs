@@ -122,6 +122,21 @@ internal static class OperationFixtures
         },
         ["PunchAnnotations_List"] = new() { Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant) },
 
+        // API-PunchReviews (BLK-F1-018 part 18c-1): a decision applies once (RN-180), so it repeats the same key for the same ids and the second credential
+        // gets the first answer again (07 §1.4). A validation needs a punch "en revisión"; a reopening, a valid one.
+        ["PunchReviews_Validate"] = new()
+        {
+            Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant, "UnderReview"),
+            Body = static (_, _) => new { comment = "Revisado en TST-050." },
+            Headers = static ids => SameKey("PunchReviews_Validate", ids),
+        },
+        ["PunchReviews_Reopen"] = new()
+        {
+            Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant),
+            Body = static (_, _) => new { reason = "Reabierto en TST-050." },
+            Headers = static ids => SameKey("PunchReviews_Reopen", ids),
+        },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 
@@ -1204,11 +1219,11 @@ internal static class OperationFixtures
     }
 
     /// <summary>A worker with a canonical punch (06 ENT-Punch, ENT-PunchView) at the first entry of their chain.</summary>
-    private static async Task<IReadOnlyDictionary<string, string>> CanonicalPunchAsync(TestDatabase database, TenantId tenant)
+    private static async Task<IReadOnlyDictionary<string, string>> CanonicalPunchAsync(TestDatabase database, TenantId tenant, string status = "Valid")
     {
         var ids = await EmployeeAsync(database, tenant);
         var punch = await TestDatabase.AddCanonicalPunchAsync(
-            database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["employment.employerId"]), Guid.Parse(ids["workSiteId"]));
+            database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["employment.employerId"]), Guid.Parse(ids["workSiteId"]), status);
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["punchId"] = punch.ToString(),

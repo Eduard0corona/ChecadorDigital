@@ -186,7 +186,7 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
         (await EventsAsync(identity.Database)).ShouldNotContain(static message => message.Type == nameof(PunchSignalAddedV1));
     }
 
-    private static async Task<Guid> PunchAsync(HttpClient client, Instant at, string expected = "Valid")
+    internal static async Task<Guid> PunchAsync(HttpClient client, Instant at, string expected = "Valid")
     {
         var (status, body) = await PostAsync(client, Envelope(Guid.CreateVersion7(), "ClockIn", WallClock(at)));
         status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
@@ -198,7 +198,7 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
     /// The worker over the database of the API (its owner, so the dispatcher can claim the outbox) with the modules the signal reads (the policies of
     /// Organization) and the consumer of <see cref="AddRiskSignalV1"/>, with the clock of the test as both clocks.
     /// </summary>
-    private static ServiceProvider Worker(TestDatabase database, FieldEncryptionTests.MutableClock clock) =>
+    internal static ServiceProvider Worker(TestDatabase database, FieldEncryptionTests.MutableClock clock) =>
         TestDatabase.BuildServices(database.ConnectionString, services =>
         {
             services.AddJornadaTime();
@@ -218,7 +218,7 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
         });
 
     /// <summary>Sends the command as Attendance does: in the outbox of a transaction of <paramref name="tenant"/>.</summary>
-    private static async Task SendAsync(ServiceProvider worker, TenantId tenant, AddRiskSignalV1 command)
+    internal static async Task SendAsync(ServiceProvider worker, TenantId tenant, AddRiskSignalV1 command)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = worker.CreateAsyncScope();
@@ -234,7 +234,7 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
     }
 
     /// <summary>Delivers the messages of the outbox to their consumers, as the worker does, and checks every command was delivered without an error.</summary>
-    private static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
+    internal static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
     {
         var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
         while (await dispatcher.DispatchBatchAsync(Token) > 0)
