@@ -397,7 +397,7 @@ internal static class PunchEndpoints
     /// The authenticated person. The permission of the endpoint already required one, with a <c>sub</c> that names a user of the tenant: a request without
     /// it never gets here.
     /// </summary>
-    private static UserId Person(ClaimsPrincipal user) =>
+    internal static UserId Person(ClaimsPrincipal user) =>
         UserId.TryParse(user.FindFirst(JornadaOidc.SubjectClaim)?.Value, provider: null, out var person)
             ? person
             : throw new InvalidOperationException("An endpoint with a permission ran without the subject of the caller.");

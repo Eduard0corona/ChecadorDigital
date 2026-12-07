@@ -74,6 +74,18 @@ public sealed class IdempotencyKeyTests(IdempotencyApiFactory factory) : IClassF
     }
 
     [Fact]
+    public async Task A_json_body_with_a_lone_surrogate_is_hashed_as_it_came_and_refused_by_the_binding_never_a_500()
+    {
+        using var client = factory.CreateTenantClient();
+
+        // JsonDocument parses the escape, but its string cannot be written back as UTF-8 (MINOR of #163 for the punch, found again in BLK-F1-019 part 19c-2).
+        using var response = await PostAsync(client, Path, Guid.NewGuid(), """{"name":"antes \uD83D después"}""");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldNotContain("antes");
+    }
+
+    [Fact]
     public async Task The_same_key_with_another_body_or_on_another_endpoint_is_refused_with_422()
     {
         using var client = factory.CreateTenantClient();

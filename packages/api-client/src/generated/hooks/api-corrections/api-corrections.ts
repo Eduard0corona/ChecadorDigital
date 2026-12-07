@@ -16,6 +16,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CorrectionProposalRequest,
+  CorrectionProposalResult,
   CorrectionSimulation,
   CorrectionSimulationRequest,
   ProblemDetails
@@ -49,7 +51,82 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
 };
 
 
-export const getCorrectionsSimulateUrl = () => {
+export const getCorrectionsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/corrections`
+}
+
+/**
+ * RH en su alcance, la administración y el jefe sobre su equipo (si la política Correction.manager_can_propose del trabajador lo permite en la fecha de la jornada) proponen un cambio al registro de un trabajador, que queda PendingEmployee hasta que el trabajador lo acepte o lo rechace (RN-161). El marcaje nunca cambia y el valor vigente tampoco hasta que se aplique (RN-165). El cuerpo es el de la simulación más el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta 1,000 caracteres, que queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionProposed). Responde 201 con el id, el estado, el plazo de respuesta (RN-163, al final del último día natural en la zona de la jornada), el contentSha256 que el trabajador acepta (RN-161) y la hora propuesta en esa zona. Si la secuencia de la jornada queda fuera de orden, 422 CorrectionInvalidSequence. La corrección toma el lugar de la que el marcaje tenga abierta, rechazada o sin respuesta cuando quien propone podría retirarla (quien la propuso, o RH); si no, 409 CorrectionAlreadyOpen. Nadie propone sobre su propio registro: 403 ConflictOfInterest. Un trabajador, marcaje o caso de objeción fuera de tu alcance, o que no existe, da 404; un marcaje invalidado, 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.
+ * @summary Proponer una corrección al trabajador (PendingEmployee)
+ */
+export const correctionsCreate = async (correctionProposalRequest: CorrectionProposalRequest, options?: Parameters<typeof apiFetch>[1]): Promise<CorrectionProposalResult> => {
+
+  return apiFetch<CorrectionProposalResult>(getCorrectionsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(correctionProposalRequest)
+  }
+);}
+
+
+
+
+
+export const getCorrectionsCreateMutationKey = () => ['correctionsCreate'] as const;
+
+export const getCorrectionsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctionsCreate>>, TError,CorrectionsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof correctionsCreate>>, TError,CorrectionsCreateMutationVariables, TContext> => {
+
+const mutationKey = getCorrectionsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof correctionsCreate>>, CorrectionsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  correctionsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CorrectionsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof correctionsCreate>>>
+    export type CorrectionsCreateMutationBody = BodyType<CorrectionProposalRequest>
+    export type CorrectionsCreateMutationError = ErrorType<ProblemDetails>
+    export type CorrectionsCreateMutationVariables = {data: BodyType<CorrectionProposalRequest>}
+
+    /**
+ * RH en su alcance, la administración y el jefe sobre su equipo (si la política Correction.manager_can_propose del trabajador lo permite en la fecha de la jornada) proponen un cambio al registro de un trabajador, que queda PendingEmployee hasta que el trabajador lo acepte o lo rechace (RN-161). El marcaje nunca cambia y el valor vigente tampoco hasta que se aplique (RN-165). El cuerpo es el de la simulación más el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta 1,000 caracteres, que queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionProposed). Responde 201 con el id, el estado, el plazo de respuesta (RN-163, al final del último día natural en la zona de la jornada), el contentSha256 que el trabajador acepta (RN-161) y la hora propuesta en esa zona. Si la secuencia de la jornada queda fuera de orden, 422 CorrectionInvalidSequence. La corrección toma el lugar de la que el marcaje tenga abierta, rechazada o sin respuesta cuando quien propone podría retirarla (quien la propuso, o RH); si no, 409 CorrectionAlreadyOpen. Nadie propone sobre su propio registro: 403 ConflictOfInterest. Un trabajador, marcaje o caso de objeción fuera de tu alcance, o que no existe, da 404; un marcaje invalidado, 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.
+ * @summary Proponer una corrección al trabajador (PendingEmployee)
+ */
+export const useCorrectionsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctionsCreate>>, TError,CorrectionsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof correctionsCreate>>,
+        TError,
+        CorrectionsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCorrectionsCreateMutationOptions(options), queryClient);
+    }
+    export const getCorrectionsSimulateUrl = () => {
 
 
 
