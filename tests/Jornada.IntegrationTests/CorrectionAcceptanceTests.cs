@@ -338,6 +338,48 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_187_an_added_punch_accepted_again_with_its_key_or_twice_at_once_is_recorded_only_once()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
+        clock.Now = Evening;
+
+        // 07 §1.4: the same acceptance again, with its key, answers what the first one did and records nothing else.
+        var (first, firstContent) = await ProposedAsync(hr, AddExit(employee, "2027-01-16T00:00:00.000Z"));
+        var key = Guid.NewGuid();
+        var (status, answer) = await AcceptAsync(client, first, firstContent, key);
+        status.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
+        var (again, repeated) = await AcceptAsync(client, first, firstContent, key);
+        again.ShouldBe(HttpStatusCode.OK, repeated.ToJsonString());
+        Same(repeated, answer);
+        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].Punch WHERE CorrectionId = @id;", first)).ShouldBe(1);
+
+        // RN-187: two acceptances at once, with two keys: the lock of the worker orders them, the second finds the proposal already accepted and creates
+        // no punch; a correction never adds two punches. An entry after the added exit, so that the sequence holds (RN-022).
+        var entry = AddExit(employee, "2027-01-16T01:00:00.000Z");
+        entry["proposed"]!["punchType"] = "ClockIn";
+        var (second, secondContent) = await ProposedAsync(hr, entry);
+        var twice = await Task.WhenAll(
+            AcceptAsync(client, second, secondContent, Guid.NewGuid()),
+            AcceptAsync(client, second, secondContent, Guid.NewGuid()));
+        twice.Select(static result => result.Status).Order().ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        var created = Guid.Parse((string)twice.Single(static result => result.Status == HttpStatusCode.OK).Body["createdPunchId"]!);
+        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].Punch WHERE CorrectionId = @id;", second)).ShouldBe(1);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", second), "Status", "CreatedPunchId").ShouldBe(["Accepted", created]);
+
+        // One response and one punch for each correction in the chain, which jornada-verify accepts.
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        chain.Columns.Select(static column => column.Type).ShouldBe(
+            ["PunchRecorded", "CorrectionProposed", "CorrectionResponded", "PunchRecorded", "CorrectionProposed", "CorrectionResponded", "PunchRecorded"]);
+        LedgerEntryV1.Parse(chain.Entries[^1].CanonicalBytes).Source.ShouldBe(created);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task RN_162_an_accepted_change_of_type_changes_the_type_in_force_and_recalculates_only_the_days_around_its_unchanged_time()
     {
         var clock = new FieldEncryptionTests.MutableClock(Nine);
