@@ -173,6 +173,19 @@
     "time.PunchAttempt": {
       "class": "AppendOnly"
     },
+    "time.PunchCorrection": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "StatusChangedAtUtc",
+        "ResponseDueAtUtc",
+        "AppliedAtUtc",
+        "CreatedPunchId"
+      ]
+    },
+    "time.PunchCorrectionEvent": {
+      "class": "AppendOnly"
+    },
     "time.PunchLocation": {
       "class": "Suppressible"
     },

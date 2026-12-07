@@ -1,7 +1,9 @@
 using Jornada.Application;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.TimeTracking.Corrections;
 using Jornada.Modules.TimeTracking.Domain;
+using Jornada.Modules.TimeTracking.Domain.Corrections;
 using Jornada.Modules.TimeTracking.Punches;
 using Microsoft.EntityFrameworkCore;
 using LocationRules = Jornada.Modules.TimeTracking.Punches.PunchLocations;
@@ -13,7 +15,8 @@ namespace Jornada.Modules.TimeTracking.Persistence;
 /// The context of the <c>time</c> schema (06 §3.6), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: <c>time.Punch</c> (with the
 /// provisional rows of the walking skeleton, 10 BLK-F0-012, beside the canonical ones of BLK-F1-006), the attempts, the two projections of the punch path, the rejected submissions,
 /// the notes of the workers about their punches with their text (D30), the changes of the status of a punch after its receipt (RN-180), and the signals of
-/// risk of each punch (06 ENT-RiskSignal, D35).
+/// risk of each punch (06 ENT-RiskSignal, D35), and the corrections of the punches with the events of their lifecycle (06 ENT-PunchCorrection,
+/// ENT-PunchCorrectionEvent; RN-160..167, RN-187).
 /// </summary>
 internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -40,6 +43,10 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
 
     internal DbSet<PunchRiskSignal> RiskSignals => Set<PunchRiskSignal>();
 
+    internal DbSet<PunchCorrection> PunchCorrections => Set<PunchCorrection>();
+
+    internal DbSet<PunchCorrectionEvent> PunchCorrectionEvents => Set<PunchCorrectionEvent>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -56,6 +63,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
         ConfigurePunchNetwork(modelBuilder);
         ConfigurePunchLocation(modelBuilder);
         ConfigureRiskSignal(modelBuilder);
+        ConfigurePunchCorrection(modelBuilder);
+        ConfigurePunchCorrectionEvent(modelBuilder);
     }
 
     // The columns of 06 ENT-Punch that the online punch path writes: all null on a provisional row, all set on a canonical one (the clock skew too, when
@@ -472,6 +481,113 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
 
             entity.Property(static location => location.CoordinatesCipher).HasMaxLength(LocationRules.CipherMaxLength);
             entity.Property(static location => location.Salt).HasMaxLength(Domain.LocationReading.SaltLength).IsFixedLength();
+        });
+
+    // 06 ENT-PunchCorrection: the content is written once and only the projected status changes (ContentImmutable, the trigger of the migrator), clustered
+    // by worker and workday as 06 writes it. The database keeps RN-160 and RN-187 as well as the domain (CorrectionVocabulary): the values of each kind,
+    // only the statuses its origin reaches, and one open correction per punch.
+    private static void ConfigurePunchCorrection(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PunchCorrection>(entity =>
+        {
+            entity.ToTable("PunchCorrection", static table =>
+            {
+                table.HasCheckConstraint("CK_PunchCorrection_Kind", $"[Kind] IN ({Quoted(CorrectionVocabulary.Kinds)})");
+                table.HasCheckConstraint("CK_PunchCorrection_Shape", CorrectionVocabulary.ShapeCheck);
+                table.HasCheckConstraint("CK_PunchCorrection_ProposedPunchType", CorrectionVocabulary.ProposedTypeCheck);
+                table.HasCheckConstraint("CK_PunchCorrection_ProposedNotFuture", "[ProposedOccurredAtUtc] IS NULL OR [ProposedOccurredAtUtc] <= [ProposedAtUtc]");
+                table.HasCheckConstraint("CK_PunchCorrection_Origin", $"[Origin] IN ({Quoted(CorrectionVocabulary.Origins)})");
+                table.HasCheckConstraint("CK_PunchCorrection_Status", $"[Status] IN ({Quoted(CorrectionVocabulary.Statuses)})");
+                table.HasCheckConstraint("CK_PunchCorrection_Applied", CorrectionVocabulary.AppliedCheck);
+                table.HasCheckConstraint("CK_PunchCorrection_OriginStatus", CorrectionVocabulary.OriginStatusCheck);
+                table.HasCheckConstraint("CK_PunchCorrection_Objection", CorrectionVocabulary.ObjectionCheck);
+                table.HasCheckConstraint("CK_PunchCorrection_CreatedPunch", CorrectionVocabulary.CreatedPunchCheck);
+                table.HasCheckConstraint("CK_PunchCorrection_StatusChangedAtUtc", "[StatusChangedAtUtc] >= [ProposedAtUtc]");
+                table.HasCheckConstraint("CK_PunchCorrection_ReasonCode", "DATALENGTH([ReasonCode]) > 0");
+                table.HasCheckConstraint("CK_PunchCorrection_Parent", "[ParentCorrectionId] IS NULL OR [ParentCorrectionId] <> [Id]");
+            });
+
+            entity.HasKey(static correction => correction.Id).IsClustered(false);
+            entity.HasIndex(static correction => new { correction.TenantId, correction.EmployeeId, correction.WorkdayDate, correction.Id })
+                .HasDatabaseName("CIX_PunchCorrection")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static correction => new { correction.TenantId, correction.TargetPunchId })
+                .HasDatabaseName("UQ_PunchCorrection_OpenPerPunch")
+                .IsUnique()
+                .HasFilter($"[Status] IN ({Quoted(CorrectionVocabulary.OpenStatuses)}) AND [TargetPunchId] IS NOT NULL");
+            entity.HasIndex(static correction => new { correction.TenantId, correction.ResponseDueAtUtc })
+                .HasDatabaseName("IX_PunchCorrection_PendingEmployeeDue")
+                .IncludeProperties(static correction => correction.EmployeeId)
+                .HasFilter($"[Status] = '{CorrectionStatus.PendingEmployee}'");
+            entity.HasIndex(static correction => correction.ReasonNoteId).HasDatabaseName("UQ_PunchCorrection_ReasonNoteId").IsUnique();
+            entity.HasIndex(static correction => correction.CreatedPunchId)
+                .HasDatabaseName("UQ_PunchCorrection_CreatedPunchId")
+                .IsUnique()
+                .HasFilter("[CreatedPunchId] IS NOT NULL");
+            entity.HasOne<Punch>().WithMany().HasForeignKey(static correction => correction.TargetPunchId)
+                .HasConstraintName("FK_PunchCorrection_TargetPunch")
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<PunchCorrection>().WithMany().HasForeignKey(static correction => correction.ParentCorrectionId)
+                .HasConstraintName("FK_PunchCorrection_Parent")
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<PunchNote>().WithOne().HasForeignKey<PunchCorrection>(static correction => correction.ReasonNoteId)
+                .HasConstraintName("FK_PunchCorrection_ReasonNote")
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<Punch>().WithOne().HasForeignKey<PunchCorrection>(static correction => correction.CreatedPunchId)
+                .HasConstraintName("FK_PunchCorrection_CreatedPunch")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static correction => correction.Id).ValueGeneratedNever();
+            entity.Property(static correction => correction.Kind).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static correction => correction.ProposedPunchType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static correction => correction.ReasonCode).HasMaxLength(48).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static correction => correction.Origin).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static correction => correction.ContentSha256).HasMaxLength(32).IsFixedLength();
+            entity.Property(static correction => correction.Status).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static correction => correction.RowVersion).IsRowVersion();
+        });
+
+    // 06 ENT-PunchCorrectionEvent: append-only, read by its correction (its history, oldest first). Each event is the first one of its origin or a row of
+    // RN-187 with the part that row asks for; a rejection carries its comment, and a resolution by the employer its justification and its evidence (RN-164).
+    // Whether the person who acts plays that part needs the identities, so only the domain checks it (CorrectionMachine.Decide).
+    private static void ConfigurePunchCorrectionEvent(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PunchCorrectionEvent>(entity =>
+        {
+            entity.ToTable("PunchCorrectionEvent", static table =>
+            {
+                table.HasCheckConstraint("CK_PunchCorrectionEvent_EventType", $"[EventType] IN ({Quoted(CorrectionVocabulary.EventTypes)})");
+                table.HasCheckConstraint("CK_PunchCorrectionEvent_Transition", CorrectionVocabulary.TransitionCheck);
+                table.HasCheckConstraint("CK_PunchCorrectionEvent_Actor", CorrectionVocabulary.ActorCheck);
+                table.HasCheckConstraint("CK_PunchCorrectionEvent_Note", CorrectionVocabulary.NoteCheck);
+                table.HasCheckConstraint("CK_PunchCorrectionEvent_Evidence", CorrectionVocabulary.EvidenceCheck);
+                table.HasCheckConstraint("CK_PunchCorrectionEvent_ReauthAtUtc", "[ReauthAtUtc] IS NULL OR [ReauthAtUtc] <= [RecordedAtUtc]");
+                table.HasCheckConstraint("CK_PunchCorrectionEvent_LedgerSeq", "[LedgerSeq] >= 1");
+            });
+
+            entity.HasKey(static correctionEvent => correctionEvent.Id).IsClustered(false);
+            entity.HasIndex(static correctionEvent => new { correctionEvent.TenantId, correctionEvent.CorrectionId, correctionEvent.RecordedAtUtc, correctionEvent.Id })
+                .HasDatabaseName("CIX_PunchCorrectionEvent")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static correctionEvent => correctionEvent.NoteId)
+                .HasDatabaseName("UQ_PunchCorrectionEvent_NoteId")
+                .IsUnique()
+                .HasFilter("[NoteId] IS NOT NULL");
+            entity.HasOne<PunchCorrection>().WithMany().HasForeignKey(static correctionEvent => correctionEvent.CorrectionId)
+                .HasConstraintName("FK_PunchCorrectionEvent_PunchCorrection")
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<PunchNote>().WithOne().HasForeignKey<PunchCorrectionEvent>(static correctionEvent => correctionEvent.NoteId)
+                .HasConstraintName("FK_PunchCorrectionEvent_PunchNote")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static correctionEvent => correctionEvent.Id).ValueGeneratedNever();
+            entity.Property(static correctionEvent => correctionEvent.EventType).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static correctionEvent => correctionEvent.FromStatus).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static correctionEvent => correctionEvent.ToStatus).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static correctionEvent => correctionEvent.ActorRole).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static correctionEvent => correctionEvent.ContentSha256).HasMaxLength(32).IsFixedLength();
+            entity.Property(static correctionEvent => correctionEvent.IpCommitment).HasMaxLength(32).IsFixedLength();
+            entity.Property(static correctionEvent => correctionEvent.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
         });
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));

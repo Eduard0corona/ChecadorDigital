@@ -87,6 +87,11 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("time.PunchView", TableClass.Projection),
         new TableRule("time.RejectedSubmission", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule("time.RiskSignal", TableClass.AppendOnly, RetentionDelete: true),
+        new TableRule(
+            "time.PunchCorrection",
+            TableClass.ContentImmutable,
+            MutableColumns: ["Status", "StatusChangedAtUtc", "ResponseDueAtUtc", "AppliedAtUtc", "CreatedPunchId"]),
+        new TableRule("time.PunchCorrectionEvent", TableClass.AppendOnly),
         new TableRule("att.WorkdayRecord", TableClass.Projection),
         new TableRule("att.RecalcQueue", TableClass.Projection),
         new TableRule("att.MissingPunch", TableClass.Projection),
@@ -261,8 +266,9 @@ public sealed class TestDatabase : IAsyncDisposable
     /// <c>time.PunchView</c>, the <c>time.EmployeePunchState</c> of its worker, an attempt of the same worker (<c>time.PunchAttempt</c>), a submission of
     /// that worker rejected for its key (<c>time.RejectedSubmission</c>), a note of the worker about the punch (<c>time.PunchNote</c> and its
     /// <c>time.PunchAnnotation</c>), a change of its status by the system (<c>time.PunchStatusChange</c>), the network it came from
-    /// (<c>time.PunchNetwork</c>, BLK-F1-007), its encrypted location (<c>time.PunchLocation</c>, BLK-F1-010) and a signal of its path
-    /// (<c>time.RiskSignal</c>, BLK-F1-018).
+    /// (<c>time.PunchNetwork</c>, BLK-F1-007), its encrypted location (<c>time.PunchLocation</c>, BLK-F1-010), a signal of its path
+    /// (<c>time.RiskSignal</c>, BLK-F1-018), and a proposal of HR to invalidate it that waits for the worker, with its reason and its first event
+    /// (<c>time.PunchCorrection</c>, <c>time.PunchCorrectionEvent</c>, BLK-F1-019).
     /// </summary>
     public static async Task AddPunchCompanionsAsync(string connectionString, TenantId tenant, Guid employee, Guid punch)
     {
@@ -298,6 +304,16 @@ public sealed class TestDatabase : IAsyncDisposable
             VALUES (@tenant, @punch, @now, CRYPT_GEN_RANDOM(96), CRYPT_GEN_RANDOM(32), 1, 12, 0, 0, DATEADD(DAY, 90, @now));
             INSERT INTO [time].RiskSignal (Id, TenantId, PunchId, EmployeeId, SignalCode, Severity, Weight, DetectedBy, RecordedAtUtc, ActorKind)
             VALUES (NEWID(), @tenant, @punch, @employee, 'NearDuplicate', 'Info', 0, 'Sync', @now, 'System');
+            INSERT INTO [time].PunchNote (Id, TenantId, EmployeeId, Kind, SubjectId, Text, Salt, Commitment, AuthorUserId, CreatedAtUtc)
+            VALUES (@reason, @tenant, @employee, 'CorrectionReason', @correction, N'Marcaje duplicado', CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32), @employee, @now);
+            DECLARE @content binary(32) = HASHBYTES('SHA2_256', CONVERT(varchar(36), @correction));
+            INSERT INTO [time].PunchCorrection (Id, TenantId, EmployeeId, WorkdayDate, Kind, TargetPunchId, ReasonCode, ReasonNoteId, Origin, ProposedByUserId,
+                ProposedAtUtc, IsExtemporaneous, ContentSha256, Status, StatusChangedAtUtc)
+            VALUES (@correction, @tenant, @employee, CONVERT(date, @now), 'InvalidatePunch', @punch, 'DuplicatePunch', @reason, 'Hr', @employee, @now, 0, @content,
+                'PendingEmployee', @now);
+            INSERT INTO [time].PunchCorrectionEvent (Id, TenantId, CorrectionId, EmployeeId, EventType, ToStatus, ActorRole, ContentSha256, LedgerSeq, RecordedAtUtc,
+                ActorUserId, ActorKind)
+            VALUES (NEWID(), @tenant, @correction, @employee, 'Proposed', 'PendingEmployee', 'Proposer', @content, 5, @now, @employee, 'User');
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@employee", employee);
@@ -305,6 +321,8 @@ public sealed class TestDatabase : IAsyncDisposable
         command.Parameters.AddWithValue("@attempt", Guid.CreateVersion7());
         command.Parameters.AddWithValue("@clientPunchId", Guid.CreateVersion7());
         command.Parameters.AddWithValue("@note", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@reason", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@correction", Guid.CreateVersion7());
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
