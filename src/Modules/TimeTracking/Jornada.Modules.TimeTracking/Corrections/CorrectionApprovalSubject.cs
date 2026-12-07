@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.TimeTracking.Domain.Corrections;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.Modules.TimeTracking.Punches;
 using Jornada.SharedKernel;
@@ -41,6 +42,10 @@ internal sealed record CorrectionApprovalCard(
 /// Gives the module of approvals the card of a correction of the tenant in scope (<see cref="IApprovalSubjectProvider"/> of <c>PunchCorrection</c>,
 /// ADR-020): Requests stores it with the step it opens and never reads <c>time</c>.
 /// </summary>
+/// <remarks>
+/// Only a correction that still waits for approval (<c>PendingApproval</c>) has a card: one that a new request or a proposal of HR replaced before its
+/// step was opened (its <c>CancelApprovalV1</c> delivered first) answers null, so Requests opens no step for it (BLK-F1-019 part 19h-2).
+/// </remarks>
 internal sealed class CorrectionApprovalSubject(TimeTrackingDbContext context, IOrganizationQueries organization) : IApprovalSubjectProvider
 {
     public ApprovalSubjectType SubjectType => ApprovalSubjectType.PunchCorrection;
@@ -50,7 +55,7 @@ internal sealed class CorrectionApprovalSubject(TimeTrackingDbContext context, I
         var correction = await context.PunchCorrections.AsNoTracking()
             .SingleOrDefaultAsync(row => row.Id == subjectId, cancellationToken)
             .ConfigureAwait(false);
-        if (correction is null)
+        if (correction is null || correction.Status != nameof(CorrectionStatus.PendingApproval))
         {
             return null;
         }

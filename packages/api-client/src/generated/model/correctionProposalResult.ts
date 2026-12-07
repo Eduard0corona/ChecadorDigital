@@ -10,7 +10,8 @@ import type { ProposedLocalTime } from './proposedLocalTime';
 export interface CorrectionProposalResult {
   correctionId: string;
   status: string;
-  responseDueAt: string;
+  /** @nullable */
+  responseDueAt: string | null;
   contentSha256: string;
   proposedLocal: null | ProposedLocalTime;
 }

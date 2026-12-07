@@ -90,30 +90,34 @@ internal static class CorrectionEndpoints
                 "CorrectionInvalidSequence. Una invalidación o una reasignación de fecha no proponen un valor: siempre son válidas y muestran la " +
                 "secuencia que dejan. No guarda nada ni cambia los marcajes. La forma de cada tipo es la de RN-160 (400 ValidationFailed por campo), la " +
                 "hora propuesta no puede ser posterior a la actual y el marcaje y la hora deben caer en el día de la jornada, el anterior o el siguiente. " +
-                "Proponen RH en su alcance y la administración, y el jefe sobre su equipo si la política Correction.manager_can_propose del trabajador " +
-                "lo permite: un trabajador o un marcaje fuera de ese alcance, o que no existe, da 404. Un marcaje invalidado da 409 " +
-                "InvalidStateTransition: en su lugar se propone un marcaje nuevo.")
-            .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionPropose), SimulateContract)
+                "Simulan el trabajador sobre su propio registro, RH en su alcance y la administración, y el jefe sobre su equipo si la política " +
+                "Correction.manager_can_propose del trabajador lo permite: un trabajador o un marcaje fuera de ese alcance, o que no existe, da 404. Un " +
+                "marcaje invalidado da 409 InvalidStateTransition: en su lugar se propone un marcaje nuevo.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionCreate), SimulateContract)
             .Produces<CorrectionSimulation>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
         corrections.MapPost("/corrections", ProposeAsync).WithName("Corrections_Create")
-            .WithSummary("Proponer una corrección al trabajador (PendingEmployee)")
+            .WithSummary("Proponer (PendingEmployee) o solicitar (PendingApproval) una corrección")
             .WithDescription(
                 "RH en su alcance, la administración y el jefe sobre su equipo (si la política Correction.manager_can_propose del trabajador lo " +
                 "permite en la fecha de la jornada) proponen un cambio al registro de un trabajador, que queda PendingEmployee hasta que el " +
-                "trabajador lo acepte o lo rechace (RN-161). El marcaje nunca cambia y el valor vigente tampoco hasta que se aplique (RN-165). El " +
-                "cuerpo es el de la simulación más el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto " +
-                "obligatorio de hasta 1,000 caracteres, que queda aparte del registro y entra al ledger del trabajador solo como compromiso " +
-                "(CorrectionProposed). Responde 201 con el id, el estado, el plazo de respuesta (RN-163, al final del último día natural en la zona de " +
-                "la jornada), el contentSha256 que el trabajador acepta (RN-161) y la hora propuesta en esa zona. Si la secuencia de la jornada " +
-                "queda fuera de orden, 422 CorrectionInvalidSequence. La corrección toma el lugar de la que el marcaje tenga abierta, rechazada o " +
-                "sin respuesta cuando quien propone podría retirarla (quien la propuso, o RH); si no, 409 CorrectionAlreadyOpen. Nadie propone " +
-                "sobre su propio registro: 403 ConflictOfInterest. Un trabajador o marcaje fuera de tu alcance, o que no existe, da 404; un marcaje " +
-                "invalidado, 409 InvalidStateTransition. El cuerpo todavía no acepta objectionCaseId (400, hasta los casos de objeción de BLK-F2-005). " +
-                "Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.")
-            .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionPropose), ProposeContract)
+                "trabajador lo acepte o lo rechace (RN-161). El trabajador solicita un cambio a su propio registro, que queda PendingApproval y " +
+                "abre su paso en la bandeja de aprobaciones de quien lo aprueba (RN-161: su jefe directo o RH según " +
+                "Correction.employee_request_approver), solo para jornadas dentro de Correction.employee_request_window_days (RN-166; fuera, 422 " +
+                "CorrectionWindowExpired). El marcaje nunca cambia y el valor vigente tampoco hasta que se aplique (RN-165). El cuerpo es el de la " +
+                "simulación más el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta " +
+                "1,000 caracteres, que queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionProposed). Responde " +
+                "201 con el id, el estado, el plazo de respuesta del trabajador (RN-163, al final del último día natural en la zona de la jornada; " +
+                "null en una solicitud, que no espera al trabajador), el contentSha256 del contenido (RN-161) y la hora propuesta en esa zona. Si la " +
+                "secuencia de la jornada queda fuera de orden, 422 CorrectionInvalidSequence. La corrección toma el lugar de la que el marcaje tenga " +
+                "abierta, rechazada o sin respuesta cuando quien la crea podría retirarla (quien la propuso o la solicitó, o RH); si no, 409 " +
+                "CorrectionAlreadyOpen: el trabajador responde la propuesta que tiene en lugar de solicitar otra. Nadie propone sobre su propio " +
+                "registro: quien no puede solicitar como trabajador recibe 403 ConflictOfInterest. Un trabajador o marcaje fuera de tu alcance, o " +
+                "que no existe, da 404; un marcaje invalidado, 409 InvalidStateTransition. El cuerpo todavía no acepta objectionCaseId (400, hasta " +
+                "los casos de objeción de BLK-F2-005). Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionCreate), ProposeContract)
             .RequireIdempotencyKey()
             .Produces<CorrectionProposalResult>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -204,10 +208,25 @@ internal static class CorrectionEndpoints
             await scopes.ResolveAsync(user, Permissions.CorrectionPropose, cancellationToken).ConfigureAwait(false),
             await scopes.ResolveConditionalAsync(user, Permissions.CorrectionPropose, PermissionCondition.CompanyPolicy, cancellationToken).ConfigureAwait(false));
 
+    /// <summary>
+    /// The reach of <c>POST /corrections</c> and its simulation (<c>Correction.Create</c>): the one of <see cref="ProposerScopeAsync"/>, and the own record of
+    /// the person when <c>Correction.RespondOwn</c> reaches it (<see cref="ProposerScope.Self"/>, RN-187 "Solicitar").
+    /// </summary>
+    /// <remarks>
+    /// The own record is read from <c>Correction.RespondOwn</c>, which only the column S of the worker grants: the reach of <c>Correction.Create</c> is the
+    /// union of its grants, and the whole tenant of an administrator would hide that they are also a worker.
+    /// </remarks>
+    internal static async Task<ProposerScope> CreatorScopeAsync(ClaimsPrincipal user, IScopeResolver scopes, CancellationToken cancellationToken)
+    {
+        var own = await scopes.ResolveAsync(user, Permissions.CorrectionRespondOwn, cancellationToken).ConfigureAwait(false);
+        var scope = await ProposerScopeAsync(user, scopes, cancellationToken).ConfigureAwait(false);
+        return scope with { Self = own.IncludesOwnRecords ? own.Employee : null };
+    }
+
     private static async Task<IResult> ProposeAsync(
         CorrectionProposalRequest request, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
     {
-        var scope = await ProposerScopeAsync(user, scopes, cancellationToken).ConfigureAwait(false);
+        var scope = await CreatorScopeAsync(user, scopes, cancellationToken).ConfigureAwait(false);
         var result = await dispatcher.Send(new ProposeCorrectionCommand(PunchEndpoints.Person(user), scope, request), cancellationToken).ConfigureAwait(false);
         if (result.IsFailure)
         {
@@ -306,7 +325,7 @@ internal static class CorrectionEndpoints
     private static async Task<IResult> SimulateAsync(
         CorrectionSimulationRequest request, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
     {
-        var scope = await ProposerScopeAsync(user, scopes, cancellationToken).ConfigureAwait(false);
+        var scope = await CreatorScopeAsync(user, scopes, cancellationToken).ConfigureAwait(false);
         var result = await dispatcher.Query(new SimulateCorrectionQuery(scope, request), cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
     }

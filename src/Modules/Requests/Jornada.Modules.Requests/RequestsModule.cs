@@ -32,8 +32,9 @@ public static class RequestsModule
     }
 
     /// <summary>
-    /// Registers what only the worker runs of the module (after <see cref="AddRequestsModule"/> and <c>AddOutboxDispatcher</c>): the consumer of the
-    /// command <c>OpenApprovalV1</c> of other modules, which opens the first level of the route of a subject (ADR-020; BLK-F1-019 part 19h-1). It needs
+    /// Registers what only the worker runs of the module (after <see cref="AddRequestsModule"/> and <c>AddOutboxDispatcher</c>): the consumers of the
+    /// commands of other modules, <c>OpenApprovalV1</c>, which opens the first level of the route of a subject (ADR-020; BLK-F1-019 part 19h-1), and
+    /// <c>CancelApprovalV1</c>, which cancels its pending steps when the subject no longer waits for them (part 19h-2). The first one needs
     /// the <c>IApprovalSubjectProvider</c> of each type of subject, which the module that owns it registers (TimeTracking: <c>PunchCorrection</c>).
     /// </summary>
     /// <param name="services">The service collection.</param>
@@ -43,6 +44,7 @@ public static class RequestsModule
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddIntegrationEventConsumer<OpenApprovalV1, OpenApprovalConsumer>();
+        services.AddIntegrationEventConsumer<CancelApprovalV1, CancelApprovalConsumer>();
         return services;
     }
 

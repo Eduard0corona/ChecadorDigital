@@ -312,7 +312,7 @@ public sealed class CorrectionProposalTests(SqlServerFixture sql)
             ((string?)JsonNode.Parse(text)!["code"]).ShouldBe("IdempotencyKeyRequired");
         }
 
-        // RN-201 (1): the administrator who is also a worker does not propose to their own record; they request it as a worker (part 19e).
+        // RN-201 (1): the administrator who also has a record does not propose to it; without the role of a worker they cannot request it either.
         var (own, problemOfOwn, _) = await ProposeAsync(adminClient, AddPunch(adminEmployee, "ClockIn", "2027-01-15T15:00:00.000Z"), Guid.NewGuid());
         own.ShouldBe(HttpStatusCode.Forbidden, problemOfOwn.ToJsonString());
         ((string?)problemOfOwn["code"]).ShouldBe("ConflictOfInterest");
@@ -322,8 +322,8 @@ public sealed class CorrectionProposalTests(SqlServerFixture sql)
         objection["objectionCaseId"] = Guid.CreateVersion7().ToString();
         (await ProposeAsync(adminClient, objection, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.BadRequest);
 
-        // A worker proposes nothing here (x-roles: MGR, HR, ADM): their requests come with their own route.
-        (await ProposeAsync(client, Target(employee, "InvalidatePunch", punch), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.Forbidden);
+        // A worker reaches only their own record (their requests, CorrectionRequestTests): another one does not exist for them.
+        (await ProposeAsync(client, AddPunch(adminEmployee, "ClockIn", "2027-01-15T15:00:00.000Z"), Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.NotFound);
 
         // Nothing was kept: no correction, no note, no entry beyond the punch.
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchCorrection;", employee)).ShouldBe(0);

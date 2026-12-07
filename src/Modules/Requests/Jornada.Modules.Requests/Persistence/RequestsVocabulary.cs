@@ -38,6 +38,9 @@ internal static class RequestsVocabulary
     /// <summary>A step rejected.</summary>
     public const string Rejected = "Rejected";
 
-    /// <summary><c>Status</c> vc(16): also <c>Skipped</c>, <c>Cancelled</c> and <c>Superseded</c> (BLK-F2-004).</summary>
-    public static IReadOnlyList<string> StepStatuses { get; } = [Pending, Approved, Rejected, "Skipped", "Cancelled", "Superseded"];
+    /// <summary>A step whose subject no longer waits for it (<c>CancelApprovalV1</c>; BLK-F1-019 part 19h-2): nobody decided it.</summary>
+    public const string Cancelled = "Cancelled";
+
+    /// <summary><c>Status</c> vc(16): also <c>Skipped</c> and <c>Superseded</c> (BLK-F2-004).</summary>
+    public static IReadOnlyList<string> StepStatuses { get; } = [Pending, Approved, Rejected, "Skipped", Cancelled, "Superseded"];
 }
