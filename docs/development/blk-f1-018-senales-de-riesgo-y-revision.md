@@ -116,6 +116,7 @@ Revertir el PR. Por expand/contract (06 §9.1) la migración no se deshace; una 
 - **03 RN-144 / RN-180:** decir que una señal posterior escala por sí misma (severidad o puntaje con ella) y solo a un marcaje válido.
 - **06 §3.6.1:** decidir si `OutOfSequence` también lo puede agregar un detector posterior (Attendance, 18e).
 - **07 §5.2:** fijar los campos de `PunchSignalAddedV1`, `PunchStatusChangedV1` y `AddRiskSignalV1`, y qué hace el consumidor con un comando que nunca se podría cumplir.
+- **06 ENT-RiskSignal:** un marcaje lleva cada código una vez; dos detectores del camino con el mismo código cuentan una vez, con la severidad mayor.
 
 ### Rollback
 
@@ -149,7 +150,7 @@ Revertir el PR. No hay migración. Las filas `Async`, sus entradas de la cadena 
 | ID | Prueba(s) |
 |---|---|
 | RN-180, D18 (validar un marcaje "en revisión": cambio de la persona, nota con compromiso en la cadena, vista válida, marcaje intacto, una sola vez) | `ReviewPunchTests.RN_180_HR_of_the_site_validates_a_punch_under_review_with_the_commitment_of_its_comment_in_the_chain_and_only_once` (integración, en CI) |
-| RN-180, RN-143 (reabrir un válido con motivo obligatorio, `ManualReview`; validar sin comentario, entrada sin compromiso) | `ReviewPunchTests.RN_180_the_administrator_reopens_a_valid_punch_with_a_reason_and_HR_validates_it_without_a_comment` (integración, en CI) |
+| RN-180, RN-143 (reabrir un válido con motivo obligatorio, `ManualReview`; el jefe directo valida sin comentario, entrada sin compromiso, y nunca reabre) | `ReviewPunchTests.RN_180_the_administrator_reopens_a_valid_punch_with_a_reason_and_the_direct_manager_validates_it_without_a_comment_but_never_reopens` (integración, en CI) |
 | RN-170, 07 §1 (`ConflictOfInterest`), SEC-028 (alcance: `404` fuera de él) | `ReviewPunchTests.RN_170_nobody_reviews_their_own_punches_and_a_punch_out_of_the_scope_is_not_found` (integración, en CI) |
 | 06 ENT-PunchNote, ADR-004 (forma de la nota; mensajes sin el texto) | `ReviewPunchValidatorTests` (13 casos) |
 | 07 §2.3, SEC-029 (matriz rol × operación; `PunchReview.Reopen` solo HR y ADM) | `PermissionMatrixTranscriptionTests`; `Tst050Tests` (matriz de roles y aislamiento, en CI) |
@@ -158,7 +159,7 @@ Revertir el PR. No hay migración. Las filas `Async`, sus entradas de la cadena 
 
 ### Pruebas
 
-- `Jornada.IntegrationTests`: `ReviewPunchTests` (3 nuevas) y los dos casos nuevos de TST-050. Corren en CI.
+- `Jornada.IntegrationTests`: `ReviewPunchTests` (3 nuevas), los dos casos nuevos de TST-050 y, en `RiskSignalAdditionTests`, la misma señal con su otra severidad (MINOR de la revisión de 18b: la primera gana y la entrega no se vuelve *poison*). Corren en CI.
 - `Jornada.Modules.TimeTracking.Tests`: `ReviewPunchValidatorTests` (13 nuevas); 302 en total.
 - `Jornada.SharedKernel.Tests` 414 (la transcripción de la matriz), `Jornada.ArchitectureTests` 221 y `Jornada.Api.Tests` 204.
 
