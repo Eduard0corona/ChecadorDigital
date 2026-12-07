@@ -16,14 +16,11 @@ using static Jornada.IntegrationTests.PunchPipelineTests;
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// The approvals port (ADR-020; BLK-F1-019 part 19h-1): the command <c>OpenApprovalV1</c> of another module opens the first level of the route of its
-/// subject in <c>req.ApprovalStep</c> (RN-161: the direct manager, or HR of the scope without one) with the card its module gives, once however many
-/// times it arrives, and <c>GET /approvals/inbox</c> (07 API-Approvals, UX-051) shows each step to whom it is assigned and to HR of its scope, who may
-/// resolve it (A-4), never to the worker it is about (RN-201).
+/// The approvals port (ADR-020; BLK-F1-019 parts 19h-1 and 19h-2): the request of a worker (<c>POST /corrections</c>, <c>PendingApproval</c>) commits the
+/// command <c>OpenApprovalV1</c>, which opens the first level of the route of its subject in <c>req.ApprovalStep</c> (RN-161: the direct manager, or HR of
+/// the scope without one) with the card its module gives, once however many times it arrives, and <c>GET /approvals/inbox</c> (07 API-Approvals, UX-051)
+/// shows each step to whom it is assigned and to HR of its scope, who may resolve it (A-4), never to the worker it is about (RN-201).
 /// </summary>
-/// <remarks>
-/// The worker asks for a correction with part 19h-2; until then the command names a correction that HR proposed, whose card is the same.
-/// </remarks>
 public sealed class ApprovalInboxTests(SqlServerFixture sql)
 {
     private const string Inbox = "/api/v1/approvals/inbox";
@@ -49,14 +46,13 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
         var (other, _) = await WorkerAsync(identity, api);
         using var hrOther = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, other));
         clock.Now = Evening;
-        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
         await using var worker = Worker(identity.Database, clock);
 
-        // Twice, as the outbox may deliver it: one step.
-        var open = Open(correction, employee);
-        await SendAsync(worker, open);
-        await SendAsync(worker, open);
+        // The request committed its command; once more, as the outbox may deliver it twice: one step.
+        await SendAsync(worker, Open(correction, employee));
         await DeliverAsync(worker, identity.Database);
+        (await EventsAsync(identity.Database)).Count(static message => message.Type == nameof(OpenApprovalV1)).ShouldBe(2);
         (await CountAsync(identity.Database)).ShouldBe(1);
         var row = await StepAsync(identity.Database, correction);
         Pick(row, "SubjectModule", "SubjectType", "SubjectEmployeeId", "Level", "AssigneeKind", "AssigneeEmployeeId", "Status", "DueAtUtc", "EscalationLevel",
@@ -117,9 +113,8 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
         assigned.ShouldBe(HttpStatusCode.Created, assignment.ToJsonString());
         using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
         clock.Now = Evening;
-        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
         await using var worker = Worker(identity.Database, clock);
-        await SendAsync(worker, Open(correction, employee));
         await DeliverAsync(worker, identity.Database);
         Pick(await StepAsync(identity.Database, correction), "AssigneeKind", "AssigneeEmployeeId").ShouldBe(["DirectManager", adminEmployee]);
 
@@ -142,25 +137,22 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
         var adminUser = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(adminUser, TestDatabase.TenantA.Value);
         await ApiServer.GrantAsync(identity.Database, TestDatabase.TenantA.Value, adminUser, "TenantAdmin", "Tenant", null);
+        await ApiServer.GrantAsync(identity.Database, TestDatabase.TenantA.Value, adminUser, "Employee", "Self");
         var adminEmployee = await ApiServer.HireAsync(identity.Database, TestDatabase.TenantA.Value, adminUser);
         using var admin = api.CreateClient(await TokenAsync(identity, adminUser));
         using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
         using var hrOther = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, other));
         clock.Now = Evening;
-        var (first, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
-        var (second, _) = await CorrectionAcceptanceTests.ProposedAsync(hrOther, CorrectionAcceptanceTests.ChangeTime(other, otherPunch, "2027-01-15T14:50:00.000Z"));
-        var (third, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, AddPunch(employee));
-        await using var worker = Worker(identity.Database, clock);
-        await SendAsync(worker, Open(first, employee));
+        var (first, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
         clock.Now = Evening + Duration.FromMinutes(1);
-        await SendAsync(worker, Open(second, other));
+        var (second, _) = await CorrectionAcceptanceTests.ProposedAsync(otherClient, CorrectionAcceptanceTests.ChangeTime(other, otherPunch, "2027-01-15T14:50:00.000Z"));
 
-        // A step about the administrator, who is HR of the whole tenant (the command names them; the card is of another correction, the inbox reads
-        // only the step).
-        await SendAsync(worker, Open(third, adminEmployee));
+        // The administrator, who is HR of the whole tenant, asks for a correction of their own record as its worker.
+        var (third, _) = await CorrectionAcceptanceTests.ProposedAsync(admin, AddPunch(adminEmployee));
+        await using var worker = Worker(identity.Database, clock);
         await DeliverAsync(worker, identity.Database);
-        Pick(await StepAsync(identity.Database, first), "AssigneeKind", "AssigneeEmployeeId", "DueAtUtc").ShouldBe(["HrOfScope", null, new DateTime(2027, 1, 18, 2, 0, 0)]);
         (await CountAsync(identity.Database)).ShouldBe(3, "the step about the administrator opened as well, so its absence below is the rule and not a missing step");
+        Pick(await StepAsync(identity.Database, first), "AssigneeKind", "AssigneeEmployeeId", "DueAtUtc").ShouldBe(["HrOfScope", null, new DateTime(2027, 1, 18, 2, 0, 0)]);
         Pick(await StepAsync(identity.Database, third), "SubjectEmployeeId", "AssigneeKind").ShouldBe([adminEmployee, "HrOfScope"]);
 
         // HR of each site sees the step of its worker; the administrator, both and never the one about themselves.
@@ -200,23 +192,38 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
         var (employee, client) = await WorkerAsync(identity, api);
         var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
         using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
+        var (other, otherClient) = await WorkerAsync(identity, api);
+        var otherPunch = await RiskSignalAdditionTests.PunchAsync(otherClient, Nine);
         clock.Now = Evening;
-        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var (proposal, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var (request, _) = await CorrectionAcceptanceTests.ProposedAsync(otherClient, CorrectionAcceptanceTests.ChangeTime(other, otherPunch, "2027-01-15T14:45:00.000Z"));
+        await SetAsideAsync(identity.Database);
         await using var worker = Worker(identity.Database, clock);
 
-        // A subject its module does not find; and a subject that exists, without its date or from a module outside the port (a newer sender), so each
-        // guard drops its command on its own.
+        // ADR-020 (d): every type of subject of the port has the module that gives its card, or its steps could never be opened.
+        await using (var scope = worker.CreateAsyncScope())
+        {
+            using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+            scope.ServiceProvider.GetServices<IApprovalSubjectProvider>().Select(static provider => provider.SubjectType)
+                .ShouldBe(Enum.GetValues<ApprovalSubjectType>(), ignoreOrder: true);
+        }
+
+        // A subject its module does not find and a proposal of HR (it waits for the worker, not for an approval); and a request that waits for its
+        // approval, whose own command was set aside, without its date or from a module outside the port (a newer sender): each guard drops its command
+        // on its own.
         await SendAsync(worker, Open(Guid.CreateVersion7(), employee));
-        await SendAsync(worker, Open(correction, employee) with { EffectiveFrom = null });
-        await SendAsync(worker, Open(correction, employee) with { SubjectModule = (ApprovalSubjectModule)7 });
+        await SendAsync(worker, Open(proposal, employee));
+        await SendAsync(worker, Open(request, other) with { EffectiveFrom = null });
+        await SendAsync(worker, Open(request, other) with { SubjectModule = (ApprovalSubjectModule)7 });
         await DeliverAsync(worker, identity.Database);
         (await CountAsync(identity.Database)).ShouldBe(0);
-        (await EventsAsync(identity.Database)).Count(static message => message.Type == nameof(OpenApprovalV1)).ShouldBe(3);
+        (await EventsAsync(identity.Database)).Count(static message => message.Type == nameof(OpenApprovalV1)).ShouldBe(5);
 
-        // Control: the same subject with its date and its module opens its step.
-        await SendAsync(worker, Open(correction, employee));
+        // Control: the request with its date and its module opens its step.
+        await SendAsync(worker, Open(request, other));
         await DeliverAsync(worker, identity.Database);
         (await CountAsync(identity.Database)).ShouldBe(1);
+        Pick(await StepAsync(identity.Database, request), "SubjectEmployeeId").ShouldBe([other]);
     }
 
     [Fact]
@@ -229,25 +236,28 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
         var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
         using var admin = await AdminAsync(identity, api);
         using var adminB = await AdminAsync(identity, api, TestDatabase.TenantB);
-        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
         clock.Now = Evening;
-        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        await SetAsideAsync(identity.Database);
         await using var worker = Worker(identity.Database, clock);
-        await SendAsync(worker, Open(correction, employee));
 
-        // A command of B that names the correction of A: its module does not find it in B, so nothing opens there and nothing of A is copied.
+        // Only a command of B that names the request of A, which waits for its approval: run as A, it would open its step; in B its module does not find
+        // it, so nothing opens in either tenant and nothing of A is copied.
         await SendAsync(worker, Open(correction, employee), TestDatabase.TenantB);
         await DeliverAsync(worker, identity.Database);
-        (await CountAsync(identity.Database)).ShouldBe(1);
+        (await CountAsync(identity.Database)).ShouldBe(0, "the command of B did not run as A");
         (await CountAsync(identity.Database, TestDatabase.TenantB)).ShouldBe(0, "the command of B opened nothing in B");
 
-        // The administrator of A sees the step; the one of B, whose inbox is not filtered by worker, sees nothing of A.
+        // Control: the command of A opens its step; the administrator of A sees it, and the one of B, whose inbox is not filtered by worker, sees nothing.
+        await SendAsync(worker, Open(correction, employee));
+        await DeliverAsync(worker, identity.Database);
+        (await CountAsync(identity.Database)).ShouldBe(1);
         (await ItemsAsync(admin)).ShouldBe([correction]);
         (await ItemsAsync(adminB)).ShouldBeEmpty();
     }
 
     /// <summary>The worker with the module of approvals: its context, the consumer of <see cref="OpenApprovalV1"/> and the card of TimeTracking.</summary>
-    private static ServiceProvider Worker(TestDatabase database, FieldEncryptionTests.MutableClock clock) =>
+    internal static ServiceProvider Worker(TestDatabase database, FieldEncryptionTests.MutableClock clock) =>
         RiskSignalAdditionTests.Worker(database, clock, static services =>
         {
             services.AddRequestsModule();
@@ -265,8 +275,9 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
             Workday,
             EffectiveTo: null);
 
-    // Sent as TimeTracking will: in the outbox of a transaction of the tenant.
-    private static async Task SendAsync(ServiceProvider worker, OpenApprovalV1 command, TenantId? tenant = null)
+    // Sent as TimeTracking does: in the outbox of a transaction of the tenant.
+    internal static async Task SendAsync<TCommand>(ServiceProvider worker, TCommand command, TenantId? tenant = null)
+        where TCommand : class
     {
         using var tenantScope = TenantScope.Begin(tenant ?? TestDatabase.TenantA);
         await using var scope = worker.CreateAsyncScope();
@@ -281,16 +292,25 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
         result.IsSuccess.ShouldBeTrue();
     }
 
-    // Every command delivered without an error: the dropped ones too, so none is retried.
-    private static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
+    // Every command of the port delivered without an error: the dropped ones too, so none is retried.
+    internal static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
     {
         var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
         while (await dispatcher.DispatchBatchAsync(Token) > 0)
         {
         }
 
-        (await EventsAsync(database)).Where(static message => message.Type == nameof(OpenApprovalV1))
+        (await EventsAsync(database)).Where(static message => message.Type is nameof(OpenApprovalV1) or nameof(CancelApprovalV1))
             .Select(static message => (message.ProcessedAtUtc is not null, message.LastError)).ShouldAllBe(static delivery => delivery.Item1 && delivery.LastError == null);
+    }
+
+    // The commands of the port that the requests committed, marked delivered without running: so a test decides which command reaches the consumer.
+    private static async Task SetAsideAsync(TestDatabase database)
+    {
+        await using var connection = await database.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE outbox.OutboxMessage SET ProcessedAtUtc = SYSUTCDATETIME() WHERE Type = 'OpenApprovalV1' AND ProcessedAtUtc IS NULL;";
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1, "the request committed one command");
     }
 
     // An administrator of the tenant (A unless another one is named), signed in to it.
@@ -317,14 +337,15 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
         return (bossEmployee, api.CreateClient(await TokenAsync(identity, boss)));
     }
 
+    // An entry at 09:00 of the workday, which a record without punches admits (RN-022).
     private static JsonObject AddPunch(Guid employee) => new()
     {
         ["employeeId"] = employee.ToString(),
         ["workdayDate"] = "2027-01-15",
         ["kind"] = "AddPunch",
-        ["proposed"] = new JsonObject { ["punchType"] = "ClockOut", ["occurredAt"] = "2027-01-16T00:00:00.000Z" },
+        ["proposed"] = new JsonObject { ["punchType"] = "ClockIn", ["occurredAt"] = "2027-01-15T15:00:00.000Z" },
         ["reasonCode"] = "ForgotToPunch",
-        ["reasonText"] = "El trabajador avisó que salió a las 18:00.",
+        ["reasonText"] = "Entré a las 9:00 y no marqué.",
     };
 
     private static async Task<(HttpStatusCode Status, JsonObject Body, string? Tag)> InboxAsync(HttpClient client, string path, string? ifNoneMatch = null)
@@ -340,7 +361,7 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.ETag?.ToString());
     }
 
-    private static async Task<List<Guid>> ItemsAsync(HttpClient client, string query = "")
+    internal static async Task<List<Guid>> ItemsAsync(HttpClient client, string query = "")
     {
         var (status, page, _) = await InboxAsync(client, Inbox + query);
         status.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
@@ -356,10 +377,10 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
         problem["errors"]!.AsObject().ContainsKey(field).ShouldBeTrue(problem.ToJsonString());
     }
 
-    private static Task<Dictionary<string, object?>> StepAsync(TestDatabase database, Guid subject) =>
+    internal static Task<Dictionary<string, object?>> StepAsync(TestDatabase database, Guid subject) =>
         RowAsync(database, "SELECT * FROM req.ApprovalStep WHERE SubjectId = @id;", subject);
 
-    private static async Task<int> CountAsync(TestDatabase database, TenantId? tenant = null)
+    internal static async Task<int> CountAsync(TestDatabase database, TenantId? tenant = null)
     {
         await using var connection = await database.OpenAsync(tenant ?? TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

@@ -92,6 +92,7 @@ public static class PermissionMatrix
         Reads(CorrectionView, "API-Corrections", S(Employee), Mgr(Team), O(HrGeneralist), A(TenantAdmin), O(Payroll), O(Auditor), Support()),
         Writes(CorrectionRespondOwn, "API-Corrections", S(Employee)),
         Writes(CorrectionPropose, "API-Corrections", Mgr(Team, CompanyPolicy), O(HrGeneralist), A(TenantAdmin)),
+        Writes(CorrectionCreate, "API-Corrections", S(Employee), Mgr(Team, CompanyPolicy), O(HrGeneralist), A(TenantAdmin)),
         Writes(CorrectionResolve, "API-Corrections", O(HrGeneralist), A(TenantAdmin)),
 
         // API-Timesheets: S · T R · O · A · O R · O R · R.

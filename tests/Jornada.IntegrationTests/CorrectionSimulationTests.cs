@@ -151,8 +151,9 @@ public sealed class CorrectionSimulationTests(SqlServerFixture sql)
         await NotFoundAsync(hr, Target(other, "InvalidatePunch", foreign));
         (await PostAsync(hr, Target(employee, "InvalidatePunch", punch))).Status.ShouldBe(HttpStatusCode.OK);
 
-        // A worker reaches nothing here (x-roles: MGR, HR, ADM): their own requests come with their own route.
-        (await PostAsync(client, Target(employee, "InvalidatePunch", punch))).Status.ShouldBe(HttpStatusCode.Forbidden);
+        // The worker simulates on their own record, before requesting it (07: EMP; part 19h-2), and reaches no other worker.
+        (await PostAsync(client, Target(employee, "InvalidatePunch", punch))).Status.ShouldBe(HttpStatusCode.OK);
+        await NotFoundAsync(client, Target(other, "InvalidatePunch", foreign));
 
         // An invalidated punch is not corrected (RN-180: a new punch is proposed in its place).
         var third = await identity.CreateUserAsync();

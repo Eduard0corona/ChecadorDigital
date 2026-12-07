@@ -45,8 +45,15 @@ public static class Permissions
     /// <summary>API-Corrections: see corrections.</summary>
     public static readonly PermissionCode CorrectionView = new("Correction.View");
 
-    /// <summary>API-Corrections: the worker accepts, rejects or asks for a correction of their own punches.</summary>
+    /// <summary>API-Corrections: the worker accepts, rejects or requests a correction of their own punches (07 §2.3 S: aceptar, rechazar, solicitar).</summary>
     public static readonly PermissionCode CorrectionRespondOwn = new("Correction.RespondOwn");
+
+    /// <summary>
+    /// API-Corrections: the route of <c>POST /corrections</c> and its simulation (07: EMP, MGR si política, HR, ADM; BLK-F1-019 part 19h-2), which the worker
+    /// takes to request a correction of their own punches (RN-187 "Solicitar") and the employer to propose one. Only the route asks for it: whom the person
+    /// reaches is what <see cref="CorrectionRespondOwn"/> (their own record) and <see cref="CorrectionPropose"/> (the others) give.
+    /// </summary>
+    public static readonly PermissionCode CorrectionCreate = new("Correction.Create");
 
     /// <summary>API-Corrections: propose a correction (the worker accepts it; no tacit acceptance, D14).</summary>
     public static readonly PermissionCode CorrectionPropose = new("Correction.Propose");

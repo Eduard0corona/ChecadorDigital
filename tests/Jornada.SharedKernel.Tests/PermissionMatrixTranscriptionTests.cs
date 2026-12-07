@@ -33,7 +33,7 @@ public sealed class PermissionMatrixTranscriptionTests
         { "API-Punches (evidencia)", [PunchViewLocation, PunchViewSelfie], "S — O A — O — — — — —" },
         { "API-Devices", [DeviceManageOwn], "S S S S S — — — — — —" },
         { "API-PunchReviews", [PunchReviewView, PunchReviewResolve, PunchReviewReopen], "— T O A — O·R — — — — R" },
-        { "API-Corrections", [CorrectionView, CorrectionRespondOwn, CorrectionPropose, CorrectionResolve], "S T O A O·R O·R — — — — R" },
+        { "API-Corrections", [CorrectionView, CorrectionRespondOwn, CorrectionCreate, CorrectionPropose, CorrectionResolve], "S T O A O·R O·R — — — — R" },
         { "API-Timesheets", [TimesheetView, TimesheetRespondOwn, TimesheetManage], "S T·R O A O·R O·R — — — — R" },
         { "API-Notices", [NoticeView, NoticeSubmitOwn, NoticeAcknowledge], "S T O A O·R O·R — — — — R" },
         { "API-Requests, API-Vacations, API-Overtime", [RequestView, RequestSubmitOwn, RequestManage], "S T O A O·R O·R — — — — R" },
@@ -102,7 +102,9 @@ public sealed class PermissionMatrixTranscriptionTests
         { PunchReviewReopen, "HrGeneralist TenantAdmin" },
 
         // API-Corrections: S (aceptar, rechazar, solicitar) · T (proponer si política) · O (proponer, resolver) · A.
+        // The route of POST /corrections: "EMP, MGR (si manager_can_propose), HR, ADM" (07 API-Corrections); the worker requests, the others propose.
         { CorrectionRespondOwn, "Employee" },
+        { CorrectionCreate, "Employee Manager Delegate HrGeneralist TenantAdmin" },
         { CorrectionPropose, "Manager Delegate HrGeneralist TenantAdmin" },
         { CorrectionResolve, "HrGeneralist TenantAdmin" },
 

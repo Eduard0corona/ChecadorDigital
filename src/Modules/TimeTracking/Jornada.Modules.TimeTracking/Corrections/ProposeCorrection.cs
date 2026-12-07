@@ -6,6 +6,7 @@ using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.Modules.TimeTracking.Domain.Corrections;
@@ -49,15 +50,21 @@ internal sealed record ProposedLocalTime(string ReferenceTime);
 
 /// <summary>The answer of <c>POST /corrections</c> (07 API-Corrections, <c>201</c>).</summary>
 /// <param name="CorrectionId">The new correction.</param>
-/// <param name="Status">Its status: <c>PendingEmployee</c> for a proposal of the employer.</param>
-/// <param name="ResponseDueAt">Until when the worker may answer (RN-163; 07 <c>Instant</c>).</param>
-/// <param name="ContentSha256">The SHA-256 of its canonical content, in base64url without padding: what the worker accepts (RN-161).</param>
+/// <param name="Status">Its status: <c>PendingEmployee</c> for a proposal of the employer, <c>PendingApproval</c> for a request of the worker.</param>
+/// <param name="ResponseDueAt">Until when the worker may answer a proposal (RN-163; 07 <c>Instant</c>); null for a request, which waits for no answer of theirs.</param>
+/// <param name="ContentSha256">
+/// The SHA-256 of its canonical content, in base64url without padding: what the worker accepts of a proposal (RN-161), and what the approver approves of a
+/// request.
+/// </param>
 /// <param name="ProposedLocal">The proposed time in the reference zone of the workday; null for a kind that proposes none.</param>
-internal sealed record CorrectionProposalResult(Guid CorrectionId, string Status, string ResponseDueAt, string ContentSha256, ProposedLocalTime? ProposedLocal);
+internal sealed record CorrectionProposalResult(Guid CorrectionId, string Status, string? ResponseDueAt, string ContentSha256, ProposedLocalTime? ProposedLocal);
 
-/// <summary>A person of the employer proposes a correction to the record of a worker (07 <c>POST /corrections</c>; RN-160, RN-161; RF-COR-002).</summary>
-/// <param name="Person">The authenticated person who proposes it.</param>
-/// <param name="Scope">Whom they propose corrections to (<see cref="ProposerScope"/>).</param>
+/// <summary>
+/// A person of the employer proposes a correction to the record of a worker, or the worker requests one of their own (07 <c>POST /corrections</c>; RN-160,
+/// RN-161, RN-166, RN-187; RF-COR-002).
+/// </summary>
+/// <param name="Person">The authenticated person who proposes or requests it.</param>
+/// <param name="Scope">Whom they propose corrections to, and whether they request them of their own record (<see cref="ProposerScope"/>).</param>
 /// <param name="Request">The body.</param>
 internal sealed record ProposeCorrectionCommand(UserId Person, ProposerScope Scope, CorrectionProposalRequest Request) : ICommand<CorrectionProposalResult>;
 
@@ -170,18 +177,33 @@ internal sealed class ProposeCorrectionValidator(IClock clock) : IValidator<Prop
 /// <item>the reason (<c>time.PunchNote</c>, kind <c>CorrectionReason</c>) with its salt and its commitment;</item>
 /// <item>the entry <c>CorrectionProposed</c> in the chain of the worker, under the employer of the record, with the commitment of the reason and never its
 /// text;</item>
-/// <item>the correction <c>PendingEmployee</c> with its <c>ContentSha256</c> and its <c>ResponseDueAtUtc</c>, and its first event <c>Proposed</c>;</item>
+/// <item>the correction <c>PendingEmployee</c> with its <c>ContentSha256</c> and its <c>ResponseDueAtUtc</c>, and its first event <c>Proposed</c>; or, for a
+/// request of the worker (origin <c>Employee</c>, inside the window of RN-166), the correction <c>PendingApproval</c> without a time to answer, and its first
+/// event <c>Requested</c>;</item>
 /// <item><c>time.PunchView.OpenCorrectionId</c> of the punch it corrects;</item>
-/// <item><see cref="CorrectionRespondedV1"/> for each one it replaced and <see cref="CorrectionProposedV1"/>;</item>
+/// <item><see cref="CorrectionRespondedV1"/> for each one it replaced, with <see cref="CancelApprovalV1"/> for each one that waited for approval, and
+/// <see cref="CorrectionProposedV1"/>, with <see cref="OpenApprovalV1"/> for a request (ADR-020: the port opens its step in the inbox of its approver);</item>
 /// <item>and its entries in the audit log of the tenant (08 §4.7: "correcciones"), last.</item>
 /// </list>
 /// Nothing changes the punch (P-1) nor the value in force (RN-165): an open correction is only a proposal.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>SUPUESTO:</c> nobody proposes from the route of the employer a correction of their own record (403 <see cref="ConflictOfInterest"/>, RN-201 (1)):
-/// HR or a manager who forgot their own exit requests it as a worker and someone else approves it. The proposal would otherwise agree with no counterpart,
-/// since the same person would propose and accept it (RN-161).
+/// <c>SUPUESTO:</c> nobody proposes from the route of the employer a correction of their own record (RN-201 (1)): HR or a manager who forgot their own exit
+/// requests it as a worker (origin <c>Employee</c>, <see cref="ProposerScope.Self"/>) and someone else approves it. A person who cannot request as a worker
+/// gets 403 <see cref="ConflictOfInterest"/>. The proposal would otherwise agree with no counterpart, since the same person would propose and accept it
+/// (RN-161).
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> the window of RN-166 counts back from today in the reference zone of the workday (the one of <see cref="CorrectionWindow"/>): a workday
+/// before <c>today − Correction.employee_request_window_days</c> is 422 <see cref="CorrectionWindowExpired"/>. Tenants have no closed periods yet (they
+/// arrive with BLK-F3-001), so no request is <c>IsExtemporaneous</c> and none is routed to HR for that reason; nor does any come from an objection to the
+/// weekly summary (RN-169, BLK-F2-005), which RN-166 admits outside the window.
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> a request commits with its command <see cref="OpenApprovalV1"/> in the outbox, so its step is opened at least once even if the process
+/// stops right after the commit; the date the route is decided on is the workday it corrects. A request that a new one replaces, or that HR replaces with a
+/// proposal, commits with <see cref="CancelApprovalV1"/>, so its step leaves the inbox.
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the corrections that the new one replaces are the open ones of the punch and those <c>Rejected</c> or <c>NoResponse</c>, which still
@@ -234,6 +256,12 @@ internal sealed class ProposeCorrectionHandler(
 
     /// <summary>07 §1.3: proposing something of the own record (RN-201 (1)).</summary>
     public const string ConflictOfInterest = "ConflictOfInterest";
+
+    /// <summary>07 §1.3: the worker requests a correction of a workday outside <c>employee_request_window_days</c> (RN-166).</summary>
+    public const string CorrectionWindowExpired = "CorrectionWindowExpired";
+
+    /// <summary>The action of 06 ENT-AuditEntry for a request of the worker.</summary>
+    public const string RequestedAction = "CorrectionRequested";
 
     /// <summary>The statuses in which a correction still waits for an answer or for HR, so a new one of its punch replaces it or is refused.</summary>
     private static readonly string[] UnsettledStatuses =
@@ -300,7 +328,7 @@ internal sealed class ProposeCorrectionHandler(
 
         var employee = target.Employee;
         var change = target.Change;
-        if (await members.GetEmployeeAsync(person, cancellationToken).ConfigureAwait(false) == employee)
+        if (scope.Self != employee && await members.GetEmployeeAsync(person, cancellationToken).ConfigureAwait(false) == employee)
         {
             return Error.Forbidden(ConflictOfInterest, "No puedes proponer correcciones a tu propio registro: solicítala como trabajador.");
         }
@@ -322,15 +350,22 @@ internal sealed class ProposeCorrectionHandler(
             return Error.Conflict(CorrectionWindow.InvalidStateTransition, NotUnderReviewMessage);
         }
 
+        if (await organization.GetCorrectionPoliciesAsync(employee, change.WorkdayDate, cancellationToken).ConfigureAwait(false) is not { } policies)
+        {
+            return CorrectionProposals.Invalid(CorrectionProposals.WorkdayDateField, "El trabajador no tenía relación laboral vigente en esa jornada.");
+        }
+
+        var requesting = window.Origin == CorrectionOrigin.Employee;
+        if (requesting && change.WorkdayDate < now.InZone(window.Zone).Date.PlusDays(-policies.EmployeeRequestWindowDays))
+        {
+            return Error.BusinessRule(
+                CorrectionWindowExpired, "La jornada ya está fuera del plazo para solicitar correcciones (RN-166): pídele a RH que la revise.");
+        }
+
         if (!CorrectionSequence.Simulate(window.InForce, change, now, window.OpenWorkdayMax).IsValid)
         {
             return Error.BusinessRule(
                 CorrectionInvalidSequence, "La corrección deja fuera de secuencia un marcaje de la jornada (RN-022). Simúlala para ver cuál.");
-        }
-
-        if (await organization.GetCorrectionPoliciesAsync(employee, change.WorkdayDate, cancellationToken).ConfigureAwait(false) is not { } policies)
-        {
-            return CorrectionProposals.Invalid(CorrectionProposals.WorkdayDateField, "El trabajador no tenía relación laboral vigente en esa jornada.");
         }
 
         var replaced = new List<(PunchCorrection Correction, CorrectionTransition Row)>();
@@ -351,9 +386,12 @@ internal sealed class ProposeCorrectionHandler(
                 {
                     return Error.Conflict(
                         CorrectionAlreadyOpen,
-                        CorrectionStatuses.IsOpen(status)
-                            ? "El marcaje ya tiene una corrección abierta: solo quien la propuso o RH pueden reemplazarla."
-                            : "El marcaje tiene una corrección rechazada o sin respuesta: solo RH puede proponer de nuevo.");
+                        (CorrectionStatuses.IsOpen(status), requesting) switch
+                        {
+                            (true, true) => "El marcaje ya tiene una corrección que te propusieron: respóndela en lugar de solicitar otra.",
+                            (true, false) => "El marcaje ya tiene una corrección abierta: solo quien la propuso o RH pueden reemplazarla.",
+                            _ => "El marcaje tiene una corrección rechazada o sin respuesta: solo RH puede proponer de nuevo.",
+                        });
                 }
 
                 replaced.Add((previous, row));
@@ -367,7 +405,11 @@ internal sealed class ProposeCorrectionHandler(
         var start = CorrectionMachine.Start(window.Origin);
         var correctionId = Guid.CreateVersion7(timeProvider.GetUtcNow());
         var note = PunchNotes.New(PunchNoteKinds.CorrectionReason, employee, correctionId, reasonText, person, recordedAt, timeProvider);
-        var due = CorrectionDeadline.ResponseDue(Instant.FromDateTimeUtc(recordedAt), window.Zone, policies.EmployeeResponseDays);
+
+        // RN-163: only a proposal waits for the worker; a request waits for its approver, whose step has its own date of escalation (ADR-020).
+        Instant? due = start.Status == CorrectionStatus.PendingEmployee
+            ? CorrectionDeadline.ResponseDue(Instant.FromDateTimeUtc(recordedAt), window.Zone, policies.EmployeeResponseDays)
+            : null;
         var correction = new PunchCorrection
         {
             Id = correctionId,
@@ -389,7 +431,7 @@ internal sealed class ProposeCorrectionHandler(
             IsExtemporaneous = false,
             Status = start.Status.ToString(),
             StatusChangedAtUtc = recordedAt,
-            ResponseDueAtUtc = due.ToDateTimeUtc(),
+            ResponseDueAtUtc = due?.ToDateTimeUtc(),
             AppliedAtUtc = null,
             CreatedPunchId = null,
         };
@@ -427,12 +469,28 @@ internal sealed class ProposeCorrectionHandler(
 
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        foreach (var withdrawn in withdrawals)
+        foreach (var (withdrawn, from) in withdrawals.Zip(replaced, static (row, pair) => (row, pair.Row.From)))
         {
             outbox.Add(new CorrectionRespondedV1(withdrawn.Id, employee, LocalDate.FromDateOnly(withdrawn.WorkdayDate), CorrectionStatusCode.Withdrawn));
+            if (from == CorrectionStatus.PendingApproval)
+            {
+                outbox.Add(new CancelApprovalV1(ApprovalSubjectType.PunchCorrection, withdrawn.Id, ApprovalCancelReason.Superseded));
+            }
         }
 
         outbox.Add(new CorrectionProposedV1(correctionId, employee, change.WorkdayDate, CorrectionLedger.CodeOf(start.Status)));
+        if (requesting)
+        {
+            outbox.Add(new OpenApprovalV1(
+                ApprovalSubjectModule.TimeTracking,
+                ApprovalSubjectType.PunchCorrection,
+                correctionId,
+                employee,
+                ApprovalSubjectKind.PunchCorrection,
+                person,
+                change.WorkdayDate,
+                EffectiveTo: null));
+        }
 
         // IAuditTrail: last, after the facts chained for the worker. The reason stays in its note, never in the audit log (free text).
         foreach (var (withdrawn, from) in withdrawals.Zip(replaced, static (row, pair) => (row, pair.Row.From)))
@@ -447,7 +505,7 @@ internal sealed class ProposeCorrectionHandler(
         }
 
         await audit.RecordAsync(
-            new AuditRecord(ProposedAction, nameof(PunchCorrection), correctionId.ToString("D"))
+            new AuditRecord(requesting ? RequestedAction : ProposedAction, nameof(PunchCorrection), correctionId.ToString("D"))
             {
                 Scope = new JsonObject
                 {
@@ -462,7 +520,7 @@ internal sealed class ProposeCorrectionHandler(
         return new CorrectionProposalResult(
             correctionId,
             correction.Status,
-            PunchViews.InstantText.Format(due),
+            due is { } dueAt ? PunchViews.InstantText.Format(dueAt) : null,
             Base64Url.EncodeToString(correction.ContentSha256),
             change.OccurredAt is { } at ? new ProposedLocalTime(PunchViews.OffsetText.Format(at.InZone(window.Zone).ToOffsetDateTime())) : null);
     }

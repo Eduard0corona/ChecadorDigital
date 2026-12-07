@@ -159,8 +159,8 @@ public sealed class PermissionMatrixTests
     [Fact]
     public void SEC_028_every_condition_of_a_cell_is_where_07_puts_it_and_nowhere_else()
     {
-        // 07 §2.3: "+ grant" (evidencia), "T (proponer si política)" (correcciones), "O (si se otorga)" (exportación para la autoridad, auditor),
-        // "O R (dispositivos)" (bitácora, administrador de dispositivos).
+        // 07 §2.3: "+ grant" (evidencia), "T (proponer si política)" (correcciones; also on Correction.Create, the permission of the route that proposes),
+        // "O (si se otorga)" (exportación para la autoridad, auditor), "O R (dispositivos)" (bitácora, administrador de dispositivos).
         var conditioned = PermissionMatrix.Definitions
             .SelectMany(static definition => definition.Grants.Where(static grant => grant.Condition != PermissionCondition.None)
                 .Select(grant => $"{definition.Permission} {grant.Role.Code} {grant.Condition}"))
@@ -176,6 +176,8 @@ public sealed class PermissionMatrixTests
             "Punch.ViewSelfie Auditor SensitiveDataGrant",
             "Correction.Propose Manager CompanyPolicy",
             "Correction.Propose Delegate CompanyPolicy",
+            "Correction.Create Manager CompanyPolicy",
+            "Correction.Create Delegate CompanyPolicy",
             "Audit.View DeviceAdmin DeviceEntriesOnly",
             "Export.Authority Auditor ExplicitGrant",
         ], ignoreOrder: true);

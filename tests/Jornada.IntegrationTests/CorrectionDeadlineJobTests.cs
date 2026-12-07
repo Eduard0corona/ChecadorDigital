@@ -177,14 +177,29 @@ public sealed class CorrectionDeadlineJobTests(SqlServerFixture sql)
         // A step of a correction that does not exist in the tenant changes nothing either.
         await RunAsync(worker, Guid.CreateVersion7(), daysBefore: null);
         (await EventsAsync(identity.Database)).Count.ShouldBe(events);
+
+        // Nor does a step that runs in the scope of another tenant, even for a proposal of this one whose time ran out: RLS hides it, so the step is done
+        // with nothing to do (no NoResponse, nothing chained nor published, nothing scheduled again) and the proposal still waits for its own step.
+        clock.Now = Evening + Duration.FromMinutes(10);
+        var (expired, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:55:00.000Z"));
+        events = (await EventsAsync(identity.Database)).Count;
+        entries = (await LedgerTests.ReadChainAsync(identity.Database, employee)).Columns.Count;
+        clock.Now = Expires + Duration.FromDays(1);
+        await RunAsync(worker, expired, daysBefore: null, TestDatabase.TenantB);
+        await RunAsync(worker, expired, daysBefore: 1, TestDatabase.TenantB);
+        (await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", expired))["Status"].ShouldBe("PendingEmployee");
+        (await EventsAsync(identity.Database)).Count.ShouldBe(events);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Columns.Count.ShouldBe(entries);
+        jobs.Scheduled.Count.ShouldBe(3);
     }
 
-    // One step, as Hangfire runs it: in the scope of the tenant (TenantJobFilter).
-    private static async Task RunAsync(ServiceProvider worker, Guid correction, int? daysBefore)
+    // One step, as Hangfire runs it: in the scope of its tenant argument (TenantJobFilter), tenant A unless another one is given.
+    private static async Task RunAsync(ServiceProvider worker, Guid correction, int? daysBefore, TenantId? tenant = null)
     {
-        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        var argument = tenant ?? TestDatabase.TenantA;
+        using var tenantScope = TenantScope.Begin(argument);
         await using var scope = worker.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<CorrectionDeadlineJob>().RunAsync(TestDatabase.TenantA, correction, daysBefore, Token);
+        await scope.ServiceProvider.GetRequiredService<CorrectionDeadlineJob>().RunAsync(argument, correction, daysBefore, Token);
     }
 
     // Delivers the outbox to its consumers, as the worker does, and checks every proposal was delivered without an error (the events this worker has no

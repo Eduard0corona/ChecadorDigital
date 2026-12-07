@@ -68,6 +68,26 @@ public sealed class CorrectionDeadlineTests
         CorrectionDeadline.Reminders(proposed - Duration.FromMilliseconds(1), Due, [3]).ShouldHaveSingleItem().DaysBefore.ShouldBe(3);
     }
 
+    [Fact]
+    public void Across_a_change_of_hour_the_reminders_count_whole_days_back_from_the_deadline_so_they_come_an_hour_off_midnight()
+    {
+        var tijuana = DateTimeZoneProviders.Tzdb["America/Tijuana"];
+
+        // Proposed on 2027-03-10 at 10:00 in Tijuana (UTC-8) with 5 days: the last day is the 15th, which ends at 07:00 UTC (UTC-7 since the 14th).
+        var proposed = Instant.FromUtc(2027, 3, 10, 18, 0);
+        var due = CorrectionDeadline.ResponseDue(proposed, tijuana, 5);
+        due.ShouldBe(Instant.FromUtc(2027, 3, 16, 6, 59, 59) + Duration.FromMilliseconds(999));
+
+        // The last day itself starts at its midnight; the days before the change of hour are whole days of 24 hours back (the SUPUESTO of ReminderAt), so
+        // the reminder of 1 day comes at 23:00 of the 13th and the one of 3 days at 23:00 of the 11th, in Tijuana.
+        CorrectionDeadline.ReminderAt(due, 0).ShouldBe(Instant.FromUtc(2027, 3, 15, 7, 0));
+        CorrectionDeadline.ReminderAt(due, 0).InZone(tijuana).LocalDateTime.ShouldBe(new LocalDateTime(2027, 3, 15, 0, 0));
+        CorrectionDeadline.Reminders(proposed, due, [1, 3]).ShouldBe(
+            [new CorrectionReminder(3, Instant.FromUtc(2027, 3, 12, 7, 0)), new CorrectionReminder(1, Instant.FromUtc(2027, 3, 14, 7, 0))]);
+        CorrectionDeadline.ReminderAt(due, 3).InZone(tijuana).LocalDateTime.ShouldBe(new LocalDateTime(2027, 3, 11, 23, 0));
+        CorrectionDeadline.ReminderAt(due, 1).InZone(tijuana).LocalDateTime.ShouldBe(new LocalDateTime(2027, 3, 13, 23, 0));
+    }
+
     // The deadline of a proposal of the 15th in Mexico City: the end of the 20th.
     private static Instant Due => Instant.FromUtc(2027, 1, 21, 5, 59, 59) + Duration.FromMilliseconds(999);
 }

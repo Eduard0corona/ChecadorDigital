@@ -166,7 +166,7 @@ export const PunchReviewsRequestInvalidationBody = zod.object({
 export const PunchReviewsRequestInvalidationResponse = zod.object({
   "correctionId": zod.uuid(),
   "status": zod.string(),
-  "responseDueAt": zod.string(),
+  "responseDueAt": zod.string().nullable(),
   "contentSha256": zod.string(),
   "proposedLocal": zod.union([zod.null(),zod.object({
   "referenceTime": zod.string()
