@@ -1,54 +1,75 @@
-using System.Text.Json.Nodes;
 using Jornada.Modules.TimeTracking.Domain;
+using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.Modules.TimeTracking.Punches;
+using Jornada.SharedKernel;
 using Shouldly;
 using MethodResult = Jornada.Modules.TimeTracking.Punches.MethodResult;
 
 namespace Jornada.Modules.TimeTracking.Tests;
 
 /// <summary>
-/// What the detail and the receipt of a punch read beyond its summary (BLK-F1-006 part 6f-2): its signals from its entry <c>PunchRecorded</c>, with the
-/// severity of the online pipeline (SUPUESTO until <c>time.RiskSignal</c>), and the text of the methods of its receipt (07 <c>PunchReceipt.method</c>).
+/// What the detail and the receipt of a punch read beyond its summary: its signals from <c>time.RiskSignal</c> (BLK-F1-018 part 18a, which replaced the
+/// reading of its entry <c>PunchRecorded</c> of part 6f-2), each one with the severity and the weight it was given, and the text of the methods of its receipt
+/// (07 <c>PunchReceipt.method</c>).
 /// </summary>
 public sealed class PunchReadsTests
 {
-    [Fact]
-    public void The_signals_of_a_punch_are_the_codes_of_its_entry_in_their_order_with_the_severity_the_pipeline_gives_them()
+    private static readonly Punch Recorded = new()
     {
-        var body = new JsonObject { ["signals"] = new JsonArray("NearDuplicate", "ClockSkewExceeded", "OutOfSequence") };
+        Id = Guid.CreateVersion7(),
+        EmployeeId = EmployeeId.From(Guid.CreateVersion7()),
+        RecordedAtUtc = new DateTime(2027, 3, 1, 15, 0, 0, 123, DateTimeKind.Utc),
+    };
 
-        PunchSignals.Of(body, offline: false).ShouldBe(
-        [
-            new RiskSignal(RiskSignalCode.NearDuplicate, Severity.Info),
-            new RiskSignal(RiskSignalCode.ClockSkewExceeded, Severity.Info),
-            new RiskSignal(RiskSignalCode.OutOfSequence, Severity.Medium),
-        ]);
-        PunchSignals.Of(body, offline: true)[1].Severity.ShouldBe(Severity.Medium, "RN-008: offline, the clock of the device is the evidence");
-        PunchSignals.Of(new JsonObject { ["signals"] = new JsonArray() }, offline: false).ShouldBeEmpty();
+    [Theory]
+    [InlineData("NearDuplicate", "Info", 0)]
+    [InlineData("LowLocationAccuracy", "Low", 10)]
+    [InlineData("OutOfSequence", "Medium", 30)]
+    [InlineData("MockLocationDetected", "High", 60)]
+    public void A_signal_of_the_punch_path_is_a_row_with_its_name_its_severity_and_its_weight_by_the_system_with_no_entry_of_its_own(
+        string name, string level, int weight)
+    {
+        var (code, severity) = (Enum.Parse<RiskSignalCode>(name), Enum.Parse<Severity>(level));
+        var id = Guid.CreateVersion7();
+
+        var row = RiskSignalVocabulary.SyncRow(Recorded, new RiskSignal(code, severity), id);
+
+        (row.Id, row.PunchId, row.EmployeeId, row.RecordedAtUtc).ShouldBe((id, Recorded.Id, Recorded.EmployeeId, Recorded.RecordedAtUtc));
+        (row.SignalCode, row.Severity, (int)row.Weight).ShouldBe((name, level, weight), "RN-143: Info 0, Low 10, Medium 30, High 60");
+        (row.DetectedBy, row.LedgerSeq, row.DetailJson).ShouldBe(("Sync", (long?)null, (string?)null), "its entry PunchRecorded names it");
+        (row.ActorKind, row.ActorUserId, row.OnBehalfOfUserId).ShouldBe(("System", (UserId?)null, (UserId?)null));
+        RiskSignalVocabulary.SignalOf(row).ShouldBe(new RiskSignal(code, severity), "the row reads back as the signal it records");
     }
 
     [Fact]
-    public void Every_signal_the_online_pipeline_can_record_has_its_severity_and_the_two_whose_case_the_entry_does_not_say_are_refused()
+    public void The_severity_a_row_keeps_is_the_one_of_its_case_not_the_default_of_the_catalogue()
     {
-        foreach (var code in Enum.GetValues<RiskSignalCode>().Except([RiskSignalCode.ForeignSite, RiskSignalCode.PunchDuringAbsence]))
-        {
-            PunchSignals.Signal(code, offline: false).Code.ShouldBe(code);
-        }
+        var row = RiskSignalVocabulary.SyncRow(Recorded, RiskSignals.ForeignSite(allowed: false), Guid.CreateVersion7());
 
-        Should.Throw<InvalidOperationException>(() => PunchSignals.Signal(RiskSignalCode.ForeignSite, offline: false));
-        Should.Throw<InvalidOperationException>(() => PunchSignals.Signal(RiskSignalCode.PunchDuringAbsence, offline: false));
+        RiskSignalVocabulary.SignalOf(row).ShouldBe(new RiskSignal(RiskSignalCode.ForeignSite, Severity.Medium), "RN-151: a work site not allowed is Medium");
+        row.Weight.ShouldBe((short)30);
     }
 
     [Theory]
-    [InlineData("""{"signals":["NotASignal"]}""")]
-    [InlineData("""{"signals":["nearduplicate"]}""")]
-    [InlineData("""{"signals":["3"]}""")]
-    [InlineData("""{"signals":[3]}""")]
-    [InlineData("""{"signals":[null]}""")]
-    [InlineData("""{"signals":"OutOfSequence"}""")]
-    [InlineData("""{}""")]
-    public void An_entry_that_does_not_name_its_signals_as_the_pipeline_writes_them_is_an_inconsistency(string body) =>
-        Should.Throw<InvalidOperationException>(() => PunchSignals.Of(JsonNode.Parse(body)!.AsObject(), offline: false));
+    [InlineData("NotASignal", "Low")]
+    [InlineData("nearduplicate", "Info")]
+    [InlineData("3", "Low")]
+    [InlineData("", "Low")]
+    [InlineData("NearDuplicate", "Reject")]
+    [InlineData("NearDuplicate", "medium")]
+    [InlineData("NearDuplicate", "2")]
+    public void A_row_with_a_name_or_a_severity_outside_its_check_constraint_is_an_inconsistency(string code, string severity) =>
+        Should.Throw<InvalidOperationException>(() => RiskSignalVocabulary.SignalOf(new PunchRiskSignal { SignalCode = code, Severity = severity }));
+
+    [Fact]
+    public void The_check_constraint_of_the_names_is_the_catalogue_of_06_and_nothing_else()
+    {
+        RiskSignalVocabulary.Codes.ShouldBe(Enum.GetNames<RiskSignalCode>(), ignoreOrder: true, "D35: every name of the catalogue, none more");
+        RiskSignalVocabulary.Codes.Count.ShouldBe(34, "06 §3.6.1 lists 34 names, the three of phase 2 among them");
+        RiskSignalVocabulary.CodeCheck.ShouldBe($"[SignalCode] IN ({string.Join(", ", RiskSignals.Catalogue.Select(static entry => $"'{entry.Code}'"))})");
+        RiskSignalVocabulary.SeverityCheck.ShouldBe("[Severity] IN ('Info', 'Low', 'Medium', 'High')");
+        RiskSignalVocabulary.DetectionCheck.ShouldBe("[DetectedBy] IN ('Sync', 'Async')");
+    }
 
     [Fact]
     public void The_method_of_a_receipt_names_the_methods_of_the_rule_in_spanish_or_the_channel_without_them()

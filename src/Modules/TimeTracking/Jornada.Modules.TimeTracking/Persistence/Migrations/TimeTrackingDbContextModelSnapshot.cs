@@ -703,6 +703,102 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchRiskSignal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DetailJson")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("DetectedBy")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long?>("LedgerSeq")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PunchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("SignalCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(40)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<short>("Weight")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("PunchId");
+
+                    b.HasIndex("TenantId", "PunchId", "SignalCode")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_RiskSignal_PunchId_SignalCode");
+
+                    b.HasIndex("TenantId", "EmployeeId", "RecordedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_RiskSignal");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "EmployeeId", "RecordedAtUtc", "Id"));
+
+                    b.ToTable("RiskSignal", "time", t =>
+                        {
+                            t.HasCheckConstraint("CK_RiskSignal_Actor", "[ActorKind] = 'System' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL");
+
+                            t.HasCheckConstraint("CK_RiskSignal_DetailJson", "[DetailJson] IS NULL OR ISJSON([DetailJson]) = 1");
+
+                            t.HasCheckConstraint("CK_RiskSignal_DetectedBy", "[DetectedBy] IN ('Sync', 'Async')");
+
+                            t.HasCheckConstraint("CK_RiskSignal_LedgerSeq", "([DetectedBy] = 'Sync' AND [LedgerSeq] IS NULL) OR ([DetectedBy] = 'Async' AND [LedgerSeq] IS NOT NULL AND [LedgerSeq] >= 1)");
+
+                            t.HasCheckConstraint("CK_RiskSignal_Severity", "[Severity] IN ('Info', 'Low', 'Medium', 'High')");
+
+                            t.HasCheckConstraint("CK_RiskSignal_SignalCode", "[SignalCode] IN ('NearDuplicate', 'OffTripDestination', 'OutsideScheduleWork', 'EvidenceReencoded', 'ClockSkewExceeded', 'PunchDuringAbsence', 'LowLocationAccuracy', 'ApproximateLocationOnly', 'SelfieQualityLow', 'SequenceGap', 'ForeignSite', 'KioskBurstPunches', 'NewDeviceLogin', 'IpLocationMismatch', 'WeakKeyStorage', 'TimeUnverifiable', 'OfflineDelayExceeded', 'OutOfSequence', 'ImpossibleTravel', 'SharedDevice', 'DeviceMismatch', 'QrTokenExpired', 'AnonymizerIp', 'DeviceIntegrityFailed', 'DeviceRevokedAfterCapture', 'KioskRevokedAfterCapture', 'NewDevice', 'EvidenceNotReceived', 'MockLocationDetected', 'QrTokenReplayed', 'KioskPinMismatch', 'FaceMismatch', 'LivenessFailed', 'KioskUnmanaged')");
+
+                            t.HasCheckConstraint("CK_RiskSignal_Weight", "[Weight] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchStatusChange", b =>
                 {
                     b.Property<Guid>("Id")
@@ -979,6 +1075,16 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_PunchNetwork_Punch");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchRiskSignal", b =>
+                {
+                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.Punch", null)
+                        .WithMany()
+                        .HasForeignKey("PunchId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_RiskSignal_Punch");
                 });
 
             modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchStatusChange", b =>

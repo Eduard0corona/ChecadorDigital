@@ -12,7 +12,8 @@ namespace Jornada.Modules.TimeTracking.Persistence;
 /// <summary>
 /// The context of the <c>time</c> schema (06 §3.6), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: <c>time.Punch</c> (with the
 /// provisional rows of the walking skeleton, 10 BLK-F0-012, beside the canonical ones of BLK-F1-006), the attempts, the two projections of the punch path, the rejected submissions,
-/// the notes of the workers about their punches with their text (D30), and the changes of the status of a punch after its receipt (RN-180).
+/// the notes of the workers about their punches with their text (D30), the changes of the status of a punch after its receipt (RN-180), and the signals of
+/// risk of each punch (06 ENT-RiskSignal, D35).
 /// </summary>
 internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -37,6 +38,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
 
     internal DbSet<PunchLocation> PunchLocations => Set<PunchLocation>();
 
+    internal DbSet<PunchRiskSignal> RiskSignals => Set<PunchRiskSignal>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -52,6 +55,7 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
         ConfigurePunchStatusChange(modelBuilder);
         ConfigurePunchNetwork(modelBuilder);
         ConfigurePunchLocation(modelBuilder);
+        ConfigureRiskSignal(modelBuilder);
     }
 
     // The columns of 06 ENT-Punch that the online punch path writes: all null on a provisional row, all set on a canonical one (the clock skew too, when
@@ -373,6 +377,44 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
             entity.Property(static change => change.ToStatus).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static change => change.Reason).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static change => change.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // 06 ENT-RiskSignal: append-only, clustered by worker and time as 06 writes it, and read by its punch. The database keeps the catalogue of 06 §3.6.1
+    // (D35, TST-082), the four severities, the two detectors, the entry of the chain each one has, and the system as its only actor. SUPUESTO: a punch
+    // carries each signal once (the entry PunchRecorded names them without repeating, and the score adds each one once), so the index by punch of 06 is
+    // unique with the name; it also makes an asynchronous detector that runs twice for one punch add its signal once.
+    private static void ConfigureRiskSignal(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PunchRiskSignal>(entity =>
+        {
+            entity.ToTable("RiskSignal", static table =>
+            {
+                table.HasCheckConstraint("CK_RiskSignal_SignalCode", RiskSignalVocabulary.CodeCheck);
+                table.HasCheckConstraint("CK_RiskSignal_Severity", RiskSignalVocabulary.SeverityCheck);
+                table.HasCheckConstraint("CK_RiskSignal_Weight", "[Weight] >= 0");
+                table.HasCheckConstraint("CK_RiskSignal_DetectedBy", RiskSignalVocabulary.DetectionCheck);
+                table.HasCheckConstraint("CK_RiskSignal_LedgerSeq", RiskSignalVocabulary.LedgerCheck);
+                table.HasCheckConstraint("CK_RiskSignal_DetailJson", "[DetailJson] IS NULL OR ISJSON([DetailJson]) = 1");
+                table.HasCheckConstraint("CK_RiskSignal_Actor", RiskSignalVocabulary.ActorCheck);
+            });
+
+            entity.HasKey(static signal => signal.Id).IsClustered(false);
+            entity.HasIndex(static signal => new { signal.TenantId, signal.EmployeeId, signal.RecordedAtUtc, signal.Id })
+                .HasDatabaseName("CIX_RiskSignal")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static signal => new { signal.TenantId, signal.PunchId, signal.SignalCode })
+                .HasDatabaseName("UQ_RiskSignal_PunchId_SignalCode")
+                .IsUnique();
+            entity.HasOne<Punch>().WithMany().HasForeignKey(static signal => signal.PunchId)
+                .HasConstraintName("FK_RiskSignal_Punch")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static signal => signal.Id).ValueGeneratedNever();
+            entity.Property(static signal => signal.SignalCode).HasMaxLength(40).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static signal => signal.Severity).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static signal => signal.DetectedBy).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static signal => signal.DetailJson).HasMaxLength(500);
+            entity.Property(static signal => signal.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
         });
 
     // 06 ENT-PunchNetwork: one row per punch (the key leads with the tenant, as 06 writes it), clustered by the time of capture, which is the order the

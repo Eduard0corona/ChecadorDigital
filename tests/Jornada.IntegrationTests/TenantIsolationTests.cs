@@ -31,10 +31,10 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
                 "[integ].[ChainHead]", "[integ].[LedgerEntry]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]",
                 "[time].[Punch]", "[time].[PunchAttempt]", "[time].[PunchView]", "[time].[EmployeePunchState]", "[time].[RejectedSubmission]",
                 "[time].[PunchNote]", "[time].[PunchAnnotation]", "[time].[PunchStatusChange]", "[time].[PunchNetwork]",
-                "[time].[PunchLocation]",
+                "[time].[PunchLocation]", "[time].[RiskSignal]",
             ],
             ignoreOrder: true,
-            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003), and the attempts, the projections of the punch, the rejected submissions, the notes of the worker and the changes of status (BLK-F1-006), the network of a web punch (BLK-F1-007) and its location (BLK-F1-010)");
+            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003), and the attempts, the projections of the punch, the rejected submissions, the notes of the worker and the changes of status (BLK-F1-006), the network of a web punch (BLK-F1-007), its location (BLK-F1-010) and its signals (BLK-F1-018)");
         foreach (var table in tables)
         {
             (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A shows its rows and none of another tenant");
