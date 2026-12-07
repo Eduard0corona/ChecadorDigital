@@ -232,6 +232,12 @@
           "Jornada.SharedKernel": "[1.0.0, )"
         }
       },
+      "jornada.modules.requests.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
       "jornada.modules.scheduling.contracts": {
         "type": "Project",
         "dependencies": {

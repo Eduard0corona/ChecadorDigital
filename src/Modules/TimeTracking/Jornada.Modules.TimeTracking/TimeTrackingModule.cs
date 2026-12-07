@@ -1,4 +1,5 @@
 using Jornada.Infrastructure;
+using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.TimeTracking.Corrections;
 using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
@@ -41,6 +42,9 @@ public static class TimeTrackingModule
 
         // 05 §3.4: the queries of other modules (BLK-F1-017: the punches in force for the calculation of the workday).
         services.AddScoped<ITimeTrackingQueries, TimeTrackingQueries>();
+
+        // ADR-020: the card of a correction that the module of approvals stores with its step (BLK-F1-019 part 19h-1).
+        services.AddScoped<IApprovalSubjectProvider, CorrectionApprovalSubject>();
         return services.AddJornadaApplication(typeof(TimeTrackingModule).Assembly);
     }
 

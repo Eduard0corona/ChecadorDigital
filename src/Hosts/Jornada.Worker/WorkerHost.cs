@@ -93,6 +93,9 @@ public static class WorkerHost
         // each tenant that recalculates them.
         builder.Services.AddAttendanceWorker();
 
+        // And the approvals of the subjects of other modules (ADR-020, BLK-F1-019 part 19h-1): the consumer of OpenApprovalV1 that opens their first step.
+        builder.Services.AddRequestsWorker();
+
         // And the daily fact of each worker (05 §11.1, BLK-F1-017 part 17f-2): the consumer that rebuilds the date whose workdays were recalculated.
         builder.Services.AddReportingWorker();
         return builder;

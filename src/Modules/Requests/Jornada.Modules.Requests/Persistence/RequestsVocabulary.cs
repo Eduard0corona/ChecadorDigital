@@ -1,0 +1,43 @@
+using Jornada.Modules.Requests.Contracts.Approvals;
+
+namespace Jornada.Modules.Requests.Persistence;
+
+/// <summary>
+/// The values the columns of text of <c>req</c> admit (06 §3.8), from the enumerations of the port where there is one, so the checks of the table and the
+/// code never drift apart.
+/// </summary>
+internal static class RequestsVocabulary
+{
+    /// <summary><c>SubjectModule</c> vc(16): the modules that ask for approvals (<see cref="ApprovalSubjectModule"/>).</summary>
+    public static IReadOnlyList<string> SubjectModules { get; } = Enum.GetNames<ApprovalSubjectModule>();
+
+    /// <summary><c>SubjectType</c> vc(32): the types of subject (<see cref="ApprovalSubjectType"/>).</summary>
+    public static IReadOnlyList<string> SubjectTypes { get; } = Enum.GetNames<ApprovalSubjectType>();
+
+    /// <summary>The current direct manager of the worker decides (RN-200).</summary>
+    public const string DirectManager = "DirectManager";
+
+    /// <summary>The manager of the direct manager decides (A-1: the level above; BLK-F2-004).</summary>
+    public const string ManagerOfManager = "ManagerOfManager";
+
+    /// <summary>HR of the scope of the worker decides (A-2, A-4).</summary>
+    public const string HrOfScope = "HrOfScope";
+
+    /// <summary>One user decides (a route that names them, BLK-F2-004).</summary>
+    public const string SpecificUser = "SpecificUser";
+
+    /// <summary><c>AssigneeKind</c> vc(24).</summary>
+    public static IReadOnlyList<string> AssigneeKinds { get; } = [DirectManager, ManagerOfManager, HrOfScope, SpecificUser];
+
+    /// <summary>A step waiting for its decision.</summary>
+    public const string Pending = "Pending";
+
+    /// <summary>A step approved, with or without changes.</summary>
+    public const string Approved = "Approved";
+
+    /// <summary>A step rejected.</summary>
+    public const string Rejected = "Rejected";
+
+    /// <summary><c>Status</c> vc(16): also <c>Skipped</c>, <c>Cancelled</c> and <c>Superseded</c> (BLK-F2-004).</summary>
+    public static IReadOnlyList<string> StepStatuses { get; } = [Pending, Approved, Rejected, "Skipped", "Cancelled", "Superseded"];
+}

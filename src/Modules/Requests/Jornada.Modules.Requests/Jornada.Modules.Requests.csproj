@@ -2,8 +2,10 @@
 
   <!--
     Módulo Requests (05 §3.2, §3.3, BLK-F0-003): esquema SQL "req". Cubre solicitudes con rutas de aprobación, delegaciones, saldos de vacaciones y el motor de aprobaciones de todos los módulos (puerto Requests.Contracts.Approvals, ADR-020).
-    Un proyecto con tipos internal; lo único público es RequestsModule. Esqueleto: sin endpoints ni handlers todavía.
-    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio; ninguno ajeno hoy).
+    Un proyecto con tipos internal; lo único público es RequestsModule. Desde BLK-F1-019 parte 19h-1, el esquema req en Persistence/ (los pasos de las
+    aprobaciones), el consumidor de OpenApprovalV1 y la bandeja GET /approvals/inbox en Approvals/.
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 19h-1) y proyectos
+    .Contracts (el propio y, desde 19h-1, el de Organization, por el jefe directo vigente, la política de quién aprueba y los nombres de la bandeja).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (RequestsModule.MapRequestsEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -19,7 +21,14 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Requests.Contracts\Jornada.Modules.Requests.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The integration tests open the steps of the approvals (internal, BLK-F1-019 part 19h-1) over SQL Server, in a tenant scope, as Attendance's. -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
 </Project>

@@ -483,6 +483,131 @@
         "x-reauth": true
       }
     },
+    "/api/v1/approvals/inbox": {
+      "get": {
+        "tags": [
+          "API-Approvals"
+        ],
+        "summary": "Bandeja de aprobaciones: lo que te toca decidir",
+        "description": "Los pasos pendientes que decides, del que escala primero al último, en páginas con cursor: los de jefe directo de los trabajadores que tienes a cargo y, como RH, los de los trabajadores de tu alcance. Nunca los tuyos: nadie aprueba lo suyo (RN-201). Cada uno con su trabajador (nombre e iniciales), la tarjeta de lo que se pide (sin texto libre), cuándo escala, qué puedes hacer con él y su etag para decidir. Se puede filtrar por tipo (subjectType=PunchCorrection), por los que escalan en las próximas 24 horas (dueToday=true) y por escalados (escalated). Con If-None-Match y el ETag de la respuesta anterior, 304 si la página no cambió.",
+        "operationId": "Approvals_Inbox",
+        "parameters": [
+          {
+            "name": "subjectType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dueToday",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "escalated",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalInboxPage"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Approval.Decide",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/audit-entries": {
       "get": {
         "tags": [
@@ -16733,6 +16858,149 @@
           }
         }
       },
+      "ApprovalContextEntry": {
+        "required": [
+          "code",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ApprovalEmployee": {
+        "required": [
+          "id",
+          "displayName",
+          "initials"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "initials": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ApprovalInboxItem": {
+        "required": [
+          "stepId",
+          "subjectType",
+          "subjectId",
+          "level",
+          "employee",
+          "summary",
+          "context",
+          "dueAt",
+          "escalated",
+          "delegatedFrom",
+          "allowedActions",
+          "batchApprovable",
+          "etag"
+        ],
+        "type": "object",
+        "properties": {
+          "stepId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subjectType": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "level": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "employee": {
+            "$ref": "#/components/schemas/ApprovalEmployee"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "context": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalContextEntry"
+            }
+          },
+          "dueAt": {
+            "type": "string"
+          },
+          "escalated": {
+            "type": "boolean"
+          },
+          "delegatedFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "batchApprovable": {
+            "type": "boolean"
+          },
+          "etag": {
+            "type": "string"
+          }
+        }
+      },
+      "ApprovalInboxPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalInboxItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "AssignmentChangeDraft": {
         "required": [
           "validFrom",
@@ -23785,6 +24053,9 @@
     },
     {
       "name": "API-Admin-Policies"
+    },
+    {
+      "name": "API-Approvals"
     },
     {
       "name": "API-BFF"
