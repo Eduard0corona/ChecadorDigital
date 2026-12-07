@@ -73,3 +73,49 @@ export const CorrectionsSimulateResponse = zod.object({
 }))
 })
 
+/**
+ * El trabajador rechaza una corrección que el empleador propuso a su registro, con un comentario obligatorio de hasta 1,000 caracteres (RN-187). El marcaje y su valor vigente no cambian (RN-165) y la corrección queda Rejected, en espera de RH, que puede retirarla, proponer otra o resolverla (RN-164). El comentario queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionResponded). Por ahora el cuerpo solo lleva el comentario: la contrapropuesta llega con la aprobación de las solicitudes del trabajador. Una corrección que no es tuya, o que no existe, da 404; una que ya no espera tu respuesta, o cuyo plazo venció (RN-163), da 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve el mismo rechazo.
+ * @summary Rechazar una corrección propuesta (PendingEmployee → Rejected)
+ */
+export const CorrectionsRejectParams = zod.object({
+  "correctionId": zod.uuid()
+})
+
+export const CorrectionsRejectHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const CorrectionsRejectBody = zod.object({
+  "comment": zod.string().nullable()
+})
+
+export const CorrectionsRejectResponse = zod.object({
+  "correctionId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "fromStatus": zod.string(),
+  "status": zod.string(),
+  "recordedAt": zod.string()
+})
+
+/**
+ * Quien propuso la corrección la retira mientras espera al trabajador (PendingEmployee), y RH en su alcance o la administración la retiran cuando el trabajador la rechazó o no respondió (Rejected, NoResponse), como dice RN-187. El marcaje y su valor vigente no cambian y el marcaje queda libre para otra corrección. El retiro queda con quién y cuándo, encadenado en el ledger del trabajador (CorrectionResponded). Una corrección que no propusiste ni está en tu alcance de RH, o que no existe, da 404; un retiro que no te corresponde desde su estado da 403; una corrección que ya no se puede retirar da 409 InvalidStateTransition. Pide Idempotency-Key.
+ * @summary Retirar una corrección (→ Withdrawn)
+ */
+export const CorrectionsWithdrawParams = zod.object({
+  "correctionId": zod.uuid()
+})
+
+export const CorrectionsWithdrawHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const CorrectionsWithdrawResponse = zod.object({
+  "correctionId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "fromStatus": zod.string(),
+  "status": zod.string(),
+  "recordedAt": zod.string()
+})
+

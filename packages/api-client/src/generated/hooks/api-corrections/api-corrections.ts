@@ -16,8 +16,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CorrectionAnswer,
   CorrectionProposalRequest,
   CorrectionProposalResult,
+  CorrectionRejectionRequest,
   CorrectionSimulation,
   CorrectionSimulationRequest,
   ProblemDetails
@@ -200,4 +202,155 @@ export const useCorrectionsSimulate = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getCorrectionsSimulateMutationOptions(options), queryClient);
+    }
+    export const getCorrectionsRejectUrl = (correctionId: string,) => {
+
+
+
+
+  return `/api/v1/corrections/${correctionId}/reject`
+}
+
+/**
+ * El trabajador rechaza una corrección que el empleador propuso a su registro, con un comentario obligatorio de hasta 1,000 caracteres (RN-187). El marcaje y su valor vigente no cambian (RN-165) y la corrección queda Rejected, en espera de RH, que puede retirarla, proponer otra o resolverla (RN-164). El comentario queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionResponded). Por ahora el cuerpo solo lleva el comentario: la contrapropuesta llega con la aprobación de las solicitudes del trabajador. Una corrección que no es tuya, o que no existe, da 404; una que ya no espera tu respuesta, o cuyo plazo venció (RN-163), da 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve el mismo rechazo.
+ * @summary Rechazar una corrección propuesta (PendingEmployee → Rejected)
+ */
+export const correctionsReject = async (correctionId: string,
+    correctionRejectionRequest: CorrectionRejectionRequest, options?: Parameters<typeof apiFetch>[1]): Promise<CorrectionAnswer> => {
+
+  return apiFetch<CorrectionAnswer>(getCorrectionsRejectUrl(correctionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(correctionRejectionRequest)
+  }
+);}
+
+
+
+
+
+export const getCorrectionsRejectMutationKey = () => ['correctionsReject'] as const;
+
+export const getCorrectionsRejectMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctionsReject>>, TError,CorrectionsRejectMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof correctionsReject>>, TError,CorrectionsRejectMutationVariables, TContext> => {
+
+const mutationKey = getCorrectionsRejectMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof correctionsReject>>, CorrectionsRejectMutationVariables> = (props) => {
+          const {correctionId,data} = props ?? {};
+
+          return  correctionsReject(correctionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CorrectionsRejectMutationResult = NonNullable<Awaited<ReturnType<typeof correctionsReject>>>
+    export type CorrectionsRejectMutationBody = BodyType<CorrectionRejectionRequest>
+    export type CorrectionsRejectMutationError = ErrorType<ProblemDetails>
+    export type CorrectionsRejectMutationVariables = {correctionId: string;data: BodyType<CorrectionRejectionRequest>}
+
+    /**
+ * El trabajador rechaza una corrección que el empleador propuso a su registro, con un comentario obligatorio de hasta 1,000 caracteres (RN-187). El marcaje y su valor vigente no cambian (RN-165) y la corrección queda Rejected, en espera de RH, que puede retirarla, proponer otra o resolverla (RN-164). El comentario queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionResponded). Por ahora el cuerpo solo lleva el comentario: la contrapropuesta llega con la aprobación de las solicitudes del trabajador. Una corrección que no es tuya, o que no existe, da 404; una que ya no espera tu respuesta, o cuyo plazo venció (RN-163), da 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve el mismo rechazo.
+ * @summary Rechazar una corrección propuesta (PendingEmployee → Rejected)
+ */
+export const useCorrectionsReject = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctionsReject>>, TError,CorrectionsRejectMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof correctionsReject>>,
+        TError,
+        CorrectionsRejectMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCorrectionsRejectMutationOptions(options), queryClient);
+    }
+    export const getCorrectionsWithdrawUrl = (correctionId: string,) => {
+
+
+
+
+  return `/api/v1/corrections/${correctionId}/withdraw`
+}
+
+/**
+ * Quien propuso la corrección la retira mientras espera al trabajador (PendingEmployee), y RH en su alcance o la administración la retiran cuando el trabajador la rechazó o no respondió (Rejected, NoResponse), como dice RN-187. El marcaje y su valor vigente no cambian y el marcaje queda libre para otra corrección. El retiro queda con quién y cuándo, encadenado en el ledger del trabajador (CorrectionResponded). Una corrección que no propusiste ni está en tu alcance de RH, o que no existe, da 404; un retiro que no te corresponde desde su estado da 403; una corrección que ya no se puede retirar da 409 InvalidStateTransition. Pide Idempotency-Key.
+ * @summary Retirar una corrección (→ Withdrawn)
+ */
+export const correctionsWithdraw = async (correctionId: string, options?: Parameters<typeof apiFetch>[1]): Promise<CorrectionAnswer> => {
+
+  return apiFetch<CorrectionAnswer>(getCorrectionsWithdrawUrl(correctionId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCorrectionsWithdrawMutationKey = () => ['correctionsWithdraw'] as const;
+
+export const getCorrectionsWithdrawMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctionsWithdraw>>, TError,CorrectionsWithdrawMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof correctionsWithdraw>>, TError,CorrectionsWithdrawMutationVariables, TContext> => {
+
+const mutationKey = getCorrectionsWithdrawMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof correctionsWithdraw>>, CorrectionsWithdrawMutationVariables> = (props) => {
+          const {correctionId} = props ?? {};
+
+          return  correctionsWithdraw(correctionId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CorrectionsWithdrawMutationResult = NonNullable<Awaited<ReturnType<typeof correctionsWithdraw>>>
+
+    export type CorrectionsWithdrawMutationError = ErrorType<ProblemDetails>
+    export type CorrectionsWithdrawMutationVariables = {correctionId: string}
+
+    /**
+ * Quien propuso la corrección la retira mientras espera al trabajador (PendingEmployee), y RH en su alcance o la administración la retiran cuando el trabajador la rechazó o no respondió (Rejected, NoResponse), como dice RN-187. El marcaje y su valor vigente no cambian y el marcaje queda libre para otra corrección. El retiro queda con quién y cuándo, encadenado en el ledger del trabajador (CorrectionResponded). Una corrección que no propusiste ni está en tu alcance de RH, o que no existe, da 404; un retiro que no te corresponde desde su estado da 403; una corrección que ya no se puede retirar da 409 InvalidStateTransition. Pide Idempotency-Key.
+ * @summary Retirar una corrección (→ Withdrawn)
+ */
+export const useCorrectionsWithdraw = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctionsWithdraw>>, TError,CorrectionsWithdrawMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof correctionsWithdraw>>,
+        TError,
+        CorrectionsWithdrawMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCorrectionsWithdrawMutationOptions(options), queryClient);
     }

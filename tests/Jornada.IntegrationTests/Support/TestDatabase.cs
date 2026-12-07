@@ -418,6 +418,42 @@ public sealed class TestDatabase : IAsyncDisposable
     }
 
     /// <summary>
+    /// Records a proposal of HR to invalidate a canonical punch (<see cref="AddCanonicalPunchAsync"/>) of its workday of 15-jan-2027 (BLK-F1-019) with plain
+    /// SQL, as the owner of the database through row-level security: its reason (<c>time.PunchNote</c>, kind <c>CorrectionReason</c>) and the
+    /// <c>time.PunchCorrection</c> in <paramref name="status"/>, proposed by a person of no account, with its time to answer far ahead; a proposal that waits
+    /// is the open one of the punch (<c>PunchView.OpenCorrectionId</c>). Without its events nor its entries of the chain: enough for a suite that only needs
+    /// a correction someone may answer (TST-050, part 19d). Returns the id of the correction.
+    /// </summary>
+    public static async Task<Guid> AddCorrectionAsync(string connectionString, TenantId tenant, Guid employee, Guid punch, string status)
+    {
+        var correction = Guid.CreateVersion7();
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            DECLARE @now datetime2(3) = SYSUTCDATETIME();
+            INSERT INTO [time].PunchNote (Id, TenantId, EmployeeId, Kind, SubjectId, Text, Salt, Commitment, AuthorUserId, CreatedAtUtc)
+            VALUES (@reason, @tenant, @employee, 'CorrectionReason', @correction, N'Propuesta sembrada', CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32), @proposer,
+                @now);
+            INSERT INTO [time].PunchCorrection (Id, TenantId, EmployeeId, WorkdayDate, Kind, TargetPunchId, ReasonCode, ReasonNoteId, Origin, ProposedByUserId,
+                ProposedAtUtc, IsExtemporaneous, ContentSha256, Status, StatusChangedAtUtc, ResponseDueAtUtc)
+            VALUES (@correction, @tenant, @employee, '2027-01-15', 'InvalidatePunch', @punch, 'DuplicatePunch', @reason, 'Hr', @proposer, @now, 0,
+                HASHBYTES('SHA2_256', CONVERT(varchar(36), @correction)), @status, @now, DATEADD(YEAR, 10, @now));
+            UPDATE [time].PunchView SET OpenCorrectionId = @correction WHERE PunchId = @punch AND @status = 'PendingEmployee';
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@punch", punch);
+        command.Parameters.AddWithValue("@correction", correction);
+        command.Parameters.AddWithValue("@reason", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@proposer", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@status", status);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return correction;
+    }
+
+    /// <summary>
     /// Writes the head of the audit log of a tenant in <c>integ</c> (06 ENT-AuditChainHead) with plain SQL, as the owner of the database through row-level
     /// security: before its first entry, at the genesis of <c>jornada-audit/v1</c>.
     /// </summary>

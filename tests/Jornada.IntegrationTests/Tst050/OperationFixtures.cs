@@ -174,6 +174,22 @@ internal static class OperationFixtures
             Headers = static _ => Idempotent(),
         },
 
+        // The answers (part 19d) apply once, so each repeats the same key for the same ids and the second credential gets the first answer again (07 §1.4).
+        // Only its worker rejects a proposal (Correction.RespondOwn), so the isolation suite records one of the caller; HR withdraws one the worker rejected.
+        ["Corrections_Reject"] = new()
+        {
+            Seed = static (database, tenant) => CorrectionAsync(database, tenant, "PendingEmployee"),
+            SeedOwned = static (database, tenant, employee) => OwnCorrectionAsync(database, tenant, employee),
+            Body = static (_, _) => new { comment = "Rechazada en TST-050." },
+            Headers = static ids => SameKey("Corrections_Reject", ids),
+            CallerIsAWorker = true,
+        },
+        ["Corrections_Withdraw"] = new()
+        {
+            Seed = static (database, tenant) => CorrectionAsync(database, tenant, "Rejected"),
+            Headers = static ids => SameKey("Corrections_Withdraw", ids),
+        },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 
@@ -1277,6 +1293,24 @@ internal static class OperationFixtures
         var ids = new Dictionary<string, string>(await CanonicalPunchAsync(database, tenant), StringComparer.Ordinal);
         ids["targetPunchId"] = ids["punchId"];
         return ids;
+    }
+
+    /// <summary>A canonical punch with a proposal of HR to invalidate it in <paramref name="status"/>, named as the correction of the path.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> CorrectionAsync(TestDatabase database, TenantId tenant, string status)
+    {
+        var ids = new Dictionary<string, string>(await CanonicalPunchAsync(database, tenant), StringComparer.Ordinal);
+        var correction = await TestDatabase.AddCorrectionAsync(
+            database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["punchId"]), status);
+        ids["correctionId"] = correction.ToString();
+        return ids;
+    }
+
+    /// <summary>A canonical punch of the caller with a proposal of HR to invalidate it that waits for them.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> OwnCorrectionAsync(TestDatabase database, TenantId tenant, Guid employee)
+    {
+        var punch = Guid.Parse((await OwnPunchAsync(database, tenant, employee))["punchId"]);
+        var correction = await TestDatabase.AddCorrectionAsync(database.ConnectionString, tenant, employee, punch, "PendingEmployee");
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["correctionId"] = correction.ToString() };
     }
 
     /// <summary>A canonical punch "en revisión", named also as the list of punches of a body.</summary>

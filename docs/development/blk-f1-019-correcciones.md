@@ -1,6 +1,6 @@
 # BLK-F1-019 — Correcciones: dominio y API (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) fusionada ([#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)); parte 19c-2 (proponer, §4) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) fusionada ([#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)); parte 19c-2 (proponer, §4) en revisión; parte 19d (rechazar y retirar, §5) en revisión, apilada sobre 19c-2.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** como los bloques anteriores de F1, este empieza sin BLK-F1-011 a BLK-F1-015 (canal móvil, sincronización offline y notificaciones). Lo que necesita la entrega de la notificación (RN-163) o el dispositivo del trabajador lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -9,11 +9,11 @@
 > 1. **19a — núcleo puro** (§1): tipos, estados y orígenes; la forma de una propuesta (RN-160); la máquina de RN-187; la simulación de la secuencia (RN-160); el valor vigente y sus banderas (RN-162); el plazo de respuesta (RN-163). Sin esquema ni endpoints.
 > 2. **19b — esquema:** `time.PunchCorrection` (contenido inmutable por columna, estado proyectado) y `time.PunchCorrectionEvent` (append-only), con sus restricciones escritas desde el dominio, RLS y clases de tabla.
 > 3. **19c — proponer y simular**, en dos PR (§3). **19c-1:** las políticas `Correction`, el alcance "si política" del jefe y `POST /corrections/simulate`. **19c-2:** `POST /corrections` del empleador (jefe si `manager_can_propose`, RH en su alcance → `PendingEmployee`), que rechaza con `ConflictOfInterest` la propuesta sobre el propio registro (RN-201 (1), §1); la propuesta que toma el lugar de la abierta (RN-160); el motivo en `time.PunchNote`; `ContentSha256`; la entrada `CorrectionProposed`; `PunchView.OpenCorrectionId`; `CorrectionProposedV1`.
-> 4. **19d — responder:** `accept` (con `contentSha256`, evidencia y reautenticación si `reauth_on_accept`), `reject` (comentario y contrapropuesta opcional → `PendingApproval` ligada) y `withdraw`; la entrada `CorrectionResponded`.
-> 5. **19e — aplicar:** al pasar a `Accepted` o `EmployerResolved`: valores vigentes en `PunchView`, el marcaje de canal `Correction` de un `AddPunch`, el cambio `InvalidatedByCorrection` de un `InvalidatePunch`, la fecha de un `ReassignWorkdayDate`, las banderas y el recálculo de la jornada (RN-165).
+> 4. **19d — responder** (§5): `reject` con su comentario y `withdraw`, con la entrada `CorrectionResponded`. La aceptación pasa a 19e junto con la aplicación, porque `CK_PunchCorrection_Applied` pide `AppliedAtUtc` en una fila `Accepted`. La contrapropuesta del rechazo pasa a 19h (`PA-019-1`).
+> 5. **19e — aceptar y aplicar:** `accept` (con `contentSha256`, evidencia y reautenticación si `reauth_on_accept`) y, al pasar a `Accepted` o `EmployerResolved`: valores vigentes en `PunchView`, el marcaje de canal `Correction` de un `AddPunch`, el cambio `InvalidatedByCorrection` de un `InvalidatePunch`, la fecha de un `ReassignWorkdayDate`, las banderas y el recálculo de la jornada (RN-165).
 > 6. **19f — plazos:** `CorrectionDeadlineJob` (recordatorios −3/−1 y `NoResponse`, D14) y el atajo `POST /punches/{id}/request-invalidation` de la bandeja (RN-170).
 > 7. **19g — resolución por el empleador:** `POST /corrections/{id}/resolve` (RN-164, `CorrectionResolved`, indicador `CorrectionWithoutConsent`). Depende de la pregunta abierta `PA-019-2`.
-> 8. **19h — solicitud del trabajador:** origen `Employee` → `PendingApproval` con la ventana de RN-166 y su aprobación sin cambios o con cambios (RN-161). Depende de la pregunta abierta `PA-019-1`.
+> 8. **19h — solicitud del trabajador:** origen `Employee` → `PendingApproval` con la ventana de RN-166 y su aprobación sin cambios o con cambios (RN-161), y la contrapropuesta de un rechazo (RN-187), que crea esa solicitud ligada. Depende de la pregunta abierta `PA-019-1`.
 > 9. **19i — lecturas:** `GET /corrections`, `GET /me/corrections` y `GET /corrections/{id}` con original contra propuesto y línea de tiempo (RF-COR-007).
 > 10. **19j — cierre:** TST-026 (sin exportación), TST-027, TST-067, TST-068 e INV-05 de punta a punta, y la revisión de la trazabilidad.
 >
@@ -240,3 +240,51 @@ Arreglos de paso, encontrados por las pruebas de esta parte:
 ### Rollback
 
 Revertir el PR. No hay migración nueva: la declaración del trigger solo cambia cómo EF escribe. Las filas que se hayan creado son append-only y quedan como historia. Una corrección `PendingEmployee` sin endpoint para responderla no cambia ningún valor vigente.
+
+## 5. Rechazar y retirar (parte 19d)
+
+Las dos respuestas que no cambian el valor vigente (RN-165): el trabajador rechaza la propuesta con un comentario, y quien la propuso, o RH, la retira. Ninguna toca el marcaje (P-1). Las dos dejan el marcaje libre para otra corrección (RN-160).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Rechazar | `Corrections/CorrectionEndpoints.cs`, `Corrections/AnswerCorrection.cs` (`RejectCorrectionHandler`) | `POST /api/v1/corrections/{correctionId}/reject` (`Corrections_Reject`, `Correction.RespondOwn`, x-roles EMP, `Idempotency-Key` obligatoria). El cuerpo es `{comment}`: obligatorio, de hasta 1,000 unidades UTF-16 y con UTF-8 válido. Responde `200` con `{correctionId, eventId, fromStatus, status, recordedAt}`. |
+| Retirar | `WithdrawCorrectionHandler` | `POST /api/v1/corrections/{correctionId}/withdraw` (`Corrections_Withdraw`, `Correction.Propose`, x-roles MGR, HR, ADM, `Idempotency-Key` obligatoria), sin cuerpo y con la misma respuesta. El papel sale de la persona: `Proposer` si la propuso, `Hr` si su alcance sin condición (RH, administrador) incluye al trabajador. `CorrectionMachine.Decide(…, Withdraw, …)` decide con el estado guardado. |
+| Orden de la transacción | `CorrectionAnswers` | El candado de la secuencia del trabajador (`PunchLocks.Worker`). La corrección, leída de nuevo con seguimiento. La decisión de la máquina. En un rechazo, el comentario en `time.PunchNote` (tipo `CorrectionResponse`, con sal y compromiso). La entrada `CorrectionResponded`, con el compromiso del comentario y nunca su texto (`noteCommitment` nulo en un retiro). El evento `Rejected` o `Withdrawn` con su `LedgerSeq`. El estado nuevo de la fila. `PunchView.OpenCorrectionId` vacío si apuntaba a esta corrección. Después, `CorrectionRespondedV1` y la bitácora. |
+| Respuestas de error | `CorrectionAnswers.Refused`, `NotFound` | 404 a quien no la ve. 403 `Forbidden` a quien la ve pero no le toca ese paso. 403 `ConflictOfInterest` a quien decidiría sobre su propio registro. 409 `InvalidStateTransition` desde un estado sin ese paso, y a un rechazo fuera de plazo. 428 sin clave. |
+| Bitácora | `IAuditTrail` | `CorrectionRejected` y `CorrectionWithdrawn` con el cambio `Status: <de> → <a>`. Nunca el comentario. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El trabajador ve solo sus propias correcciones.** La de otro trabajador, o una que no existe, da 404 y nunca 403 (07 §2.3), así que la respuesta no dice que existe (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El plazo para responder termina en `ResponseDueAtUtc`, aunque `CorrectionDeadlineJob` (19f) todavía no haya marcado `NoResponse`.** RN-163 dice que al vencer la corrección queda en `NoResponse`, así que un rechazo tardío da 409 `InvalidStateTransition`, como cualquier estado sin respuesta del trabajador en RN-187 (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El cuerpo del rechazo lleva solo el comentario, en el campo `comment`.** 07 no nombra el campo. La contrapropuesta de RN-187 crea una solicitud `PendingApproval` ligada, que necesita a su aprobador (`PA-019-1`, 19h). Hasta entonces el cuerpo la rechaza con 400, como cualquier miembro desconocido. El trabajador podrá pedir otro valor con su propia solicitud cuando exista esa parte (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El evento del rechazo no lleva dispositivo ni dirección** (`DeviceId` e `IpCommitment` nulos), igual que los eventos de 19c-2. RN-161 los pide como evidencia de una aceptación (19e). En un rechazo, la evidencia es el comentario, la persona y la hora confiable (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Ven una corrección para retirarla quien la propuso y RH con el trabajador en su alcance sin condición.** Para cualquier otra persona da 404, así que un jefe que no la propuso no sabe que existe. Quien la ve, pero no puede retirarla desde ese estado, recibe 403 `Forbidden`. RN-187 deja retirar `PendingEmployee` a quien la propuso, y `Rejected` o `NoResponse` solo a RH (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Un retiro sigue el estado guardado.** Quien la propuso todavía puede retirar una propuesta `PendingEmployee` vencida que el job de 19f no ha marcado como `NoResponse`. El retiro no cambia ningún valor y deja el mismo `Withdrawn` que RH elegiría desde `NoResponse` (RN-164) (`PREGUNTA ABIERTA`).
+- **La aceptación pasa a 19e.** `CK_PunchCorrection_Applied` (19b) pide `AppliedAtUtc` en una fila `Accepted`, así que aceptar y aplicar van en la misma transacción. Así no queda una aceptación sin efecto ni una restricción relajada.
+- **El caso del sustituto suelto en el comentario se prueba en el validador.** Por HTTP, el cliente de pruebas ya lo reemplaza al serializar el cuerpo.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-187, RN-160, RN-165, 06 §5.3, 05 §3.5, 08 §4.7 (el trabajador rechaza: evento `Rejected` con papel `AffectedEmployee`, nota `CorrectionResponse` con compromiso, entrada `CorrectionResponded` verificada sin el texto, marcaje intacto y libre, `CorrectionRespondedV1`, bitácora sin el comentario, misma clave → misma respuesta, segundo rechazo → 409) | `CorrectionAnswerTests.RN_187_the_worker_rejects_a_proposal_with_a_comment_apart_its_commitment_in_the_chain_and_the_punch_free_for_another_one` |
+| RN-187, RN-164, 07 §2.3 (retiro por quien propuso desde `PendingEmployee`; RH desde `Rejected` y el administrador desde `NoResponse`; RH y el trabajador → 403; RH sin el trabajador en su alcance, un jefe que no la propuso y un id inexistente → 404; segundo retiro → 409) | `CorrectionAnswerTests.RN_187_the_proposer_withdraws_a_waiting_proposal_HR_one_the_worker_rejected_and_nobody_else_sees_them` |
+| RN-187, RN-163, 07 §1.4 (sin comentario o con uno vacío o largo, contrapropuesta → 400, sin clave → 428, otro trabajador o id inexistente → 404, RH → 403, fuera de plazo → 409, nada guardado) | `CorrectionAnswerTests.A_rejection_is_refused_without_its_comment_with_a_counterproposal_out_of_time_and_to_anyone_but_its_worker`; `RejectCorrectionValidatorTests` |
+| SEC-002, SEC-003, SEC-028, SEC-029, TST-050 | `Tst050Tests` (fixtures `Corrections_Reject` y `Corrections_Withdraw`, con `TestDatabase.AddCorrectionAsync`; lista de SEC-003) |
+
+### Pruebas
+
+- `Jornada.IntegrationTests` en local con SQL Server 2022: `CorrectionAnswerTests` (3), `Tst050Tests` y `ApiOperationTests` (6) en verde. La suite completa corre en CI.
+- `Jornada.Modules.TimeTracking.Tests`: `RejectCorrectionValidatorTests` (5).
+- Cliente Orval regenerado (`packages/api-client/src/generated`).
+
+### Cambios a docs propuestos
+
+- **07 API-Corrections:** el cuerpo de `reject` (`{comment}`, y `counterProposal` cuando exista 19h); la respuesta común de `reject` y `withdraw`; 404 a quien no ve la corrección; 409 a un rechazo después de `ResponseDueAtUtc`.
+- **10 §BLK-F1-019:** la aceptación va con la aplicación (19e), y la contrapropuesta con la solicitud del trabajador (19h).
+- **03 RN-187:** quién ve una corrección para retirarla, y que el retiro de una `PendingEmployee` vencida sigue el estado guardado.
+
+### Rollback
+
+Revertir el PR. No hay migración. Los rechazos y retiros guardados son append-only y quedan como historia. Sus filas terminan en `Rejected` o `Withdrawn`, que las partes siguientes ya esperan.

@@ -13,7 +13,9 @@ namespace Jornada.Modules.TimeTracking.Corrections;
 /// <summary>
 /// The endpoints of API-Corrections (07; BLK-F1-019), under the group of the host that enforces the declared permissions: simulate a correction of the
 /// employer without saving it (<c>POST /api/v1/corrections/simulate</c>, <c>Correction.Propose</c>; part 19c-1) and propose it to the worker
-/// (<c>POST /api/v1/corrections</c>, <c>Correction.Propose</c>; part 19c-2).
+/// (<c>POST /api/v1/corrections</c>, <c>Correction.Propose</c>; part 19c-2); the worker rejects a proposal
+/// (<c>POST /api/v1/corrections/{correctionId}/reject</c>, <c>Correction.RespondOwn</c>; part 19d) and its proposer or HR withdraws a correction
+/// (<c>POST /api/v1/corrections/{correctionId}/withdraw</c>, <c>Correction.Propose</c>; part 19d).
 /// </summary>
 internal static class CorrectionEndpoints
 {
@@ -22,6 +24,9 @@ internal static class CorrectionEndpoints
 
     // RF-COR-002 needs the notification of the worker (CA1, BLK-F1-021) and the screen of the employer (CA2): no x-rf until both exist.
     private static readonly ContractExtensions ProposeContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // RN-187 is a machine, not a requirement: no x-rf until RF-COR-003 (the answer of the worker, with its notification and screen) has its tests.
+    private static readonly ContractExtensions AnswerContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     public static IEndpointRouteBuilder MapCorrectionEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -65,6 +70,36 @@ internal static class CorrectionEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        corrections.MapPost("/corrections/{correctionId:guid}/reject", RejectAsync).WithName("Corrections_Reject")
+            .WithSummary("Rechazar una corrección propuesta (PendingEmployee → Rejected)")
+            .WithDescription(
+                "El trabajador rechaza una corrección que el empleador propuso a su registro, con un comentario obligatorio de hasta 1,000 " +
+                "caracteres (RN-187). El marcaje y su valor vigente no cambian (RN-165) y la corrección queda Rejected, en espera de RH, que puede " +
+                "retirarla, proponer otra o resolverla (RN-164). El comentario queda aparte del registro y entra al ledger del trabajador solo como " +
+                "compromiso (CorrectionResponded). Por ahora el cuerpo solo lleva el comentario: la contrapropuesta llega con la aprobación de las " +
+                "solicitudes del trabajador. Una corrección que no es tuya, o que no existe, da 404; una que ya no espera tu respuesta, o cuyo " +
+                "plazo venció (RN-163), da 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve el mismo rechazo.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionRespondOwn), AnswerContract)
+            .RequireIdempotencyKey()
+            .Produces<CorrectionAnswer>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        corrections.MapPost("/corrections/{correctionId:guid}/withdraw", WithdrawAsync).WithName("Corrections_Withdraw")
+            .WithSummary("Retirar una corrección (→ Withdrawn)")
+            .WithDescription(
+                "Quien propuso la corrección la retira mientras espera al trabajador (PendingEmployee), y RH en su alcance o la administración " +
+                "la retiran cuando el trabajador la rechazó o no respondió (Rejected, NoResponse), como dice RN-187. El marcaje y su valor vigente " +
+                "no cambian y el marcaje queda libre para otra corrección. El retiro queda con quién y cuándo, encadenado en el ledger del trabajador " +
+                "(CorrectionResponded). Una corrección que no propusiste ni está en tu alcance de RH, o que no existe, da 404; un retiro que no te " +
+                "corresponde desde su estado da 403; una corrección que ya no se puede retirar da 409 InvalidStateTransition. Pide Idempotency-Key.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionPropose), AnswerContract)
+            .RequireIdempotencyKey()
+            .Produces<CorrectionAnswer>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         return endpoints;
     }
 
@@ -86,6 +121,21 @@ internal static class CorrectionEndpoints
 
         // 07 §1: the new correction points to its detail (GET /corrections/{correctionId}, part 19i).
         return TypedResults.Created($"/api/v1/corrections/{result.Value.CorrectionId}", result.Value);
+    }
+
+    private static async Task<IResult> RejectAsync(
+        Guid correctionId, CorrectionRejectionRequest request, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.Send(new RejectCorrectionCommand(PunchEndpoints.Person(user), correctionId, request.Comment), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> WithdrawAsync(
+        Guid correctionId, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var granted = await scopes.ResolveAsync(user, Permissions.CorrectionPropose, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Send(new WithdrawCorrectionCommand(PunchEndpoints.Person(user), granted, correctionId), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
     }
 
     private static async Task<IResult> SimulateAsync(
