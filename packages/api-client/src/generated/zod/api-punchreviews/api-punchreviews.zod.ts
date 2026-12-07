@@ -89,6 +89,36 @@ export const PunchReviewsListResponse = zod.object({
 })
 
 /**
+ * Valida de 1 a 50 marcajes en revisión, cada uno como en la validación individual, con un comentario opcional de hasta 1,000 caracteres que cada marcaje guarda en su propia nota. Responde 200 con un resultado por marcaje, en el orden de la petición: Validated con su decisión, o el motivo por el que no se validó (ConflictOfInterest si es tuyo, InvalidStateTransition si no está en revisión, PunchBusy si otro cambio de su trabajador se estaba registrando). Uno que no se valida no detiene a los demás. Si algún marcaje no existe o está fuera de tu alcance, el lote da 404 y no se valida ninguno. Pide Idempotency-Key: reenviar la misma llave devuelve los mismos resultados.
+ * @summary Validar varios marcajes en revisión a la vez (RN-206)
+ */
+export const PunchReviewsValidateBatchHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const PunchReviewsValidateBatchBody = zod.object({
+  "punchIds": zod.array(zod.uuid()).nullable(),
+  "comment": zod.string().nullable()
+})
+
+export const PunchReviewsValidateBatchResponse = zod.object({
+  "results": zod.array(zod.object({
+  "punchId": zod.uuid(),
+  "outcome": zod.string(),
+  "decision": zod.union([zod.null(),zod.object({
+  "punchId": zod.uuid(),
+  "changeId": zod.uuid(),
+  "fromStatus": zod.string(),
+  "status": zod.string(),
+  "statusReasonCategory": zod.string().nullable(),
+  "reason": zod.string(),
+  "recordedAt": zod.string()
+})])
+}))
+})
+
+/**
  * RH o la administración regresa un marcaje válido a revisión con un motivo obligatorio de hasta 1,000 caracteres (RN-180). El marcaje no cambia y vuelve a contar como pendiente de validar; el trabajador ve la categoría ManualReview (RN-143). El cambio queda con quién y cuándo, encadenado en el ledger del trabajador con el compromiso del motivo. Nadie reabre sus propios marcajes: 403 ConflictOfInterest. Un marcaje que no está Valid da 409 InvalidStateTransition. Un marcaje fuera de tu alcance, o que no existe, da 404. Pide Idempotency-Key.
  * @summary Reabrir la revisión de un marcaje válido (Valid → UnderReview)
  */
