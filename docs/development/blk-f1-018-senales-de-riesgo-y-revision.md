@@ -1,6 +1,6 @@
 # BLK-F1-018 — Señales de riesgo y bandeja de revisión de marcajes (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) fusionada ([#247](https://github.com/Eduard0corona/ChecadorDigital/pull/247)); parte 18c-2 (bandeja, §4) fusionada ([#248](https://github.com/Eduard0corona/ChecadorDigital/pull/248)); parte 18c-3 (validación masiva, §5) en revisión; parte 18d (viaje imposible, §6) en revisión después de ella.
+> **Estado (7-dic-2026):** en curso. Parte 18a (`time.RiskSignal`, §1) fusionada ([#245](https://github.com/Eduard0corona/ChecadorDigital/pull/245)); parte 18b (señal asíncrona, §2) fusionada ([#246](https://github.com/Eduard0corona/ChecadorDigital/pull/246)); parte 18c-1 (validar y reabrir, §3) fusionada ([#247](https://github.com/Eduard0corona/ChecadorDigital/pull/247)); parte 18c-2 (bandeja, §4) fusionada ([#248](https://github.com/Eduard0corona/ChecadorDigital/pull/248)); parte 18c-3 (validación masiva, §5) fusionada ([#249](https://github.com/Eduard0corona/ChecadorDigital/pull/249)); parte 18d (viaje imposible, §6) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (7-dic-2026, "Avanzar 18a–18e"):** el bloque empieza sin BLK-F1-013 (sincronización offline), que sigue saltado con BLK-F1-011 a BLK-F1-015, igual que los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026). Las partes que no dependen del canal móvil se construyen ahora, cada una con sus `SUPUESTO:` visibles en su PR; lo que necesita el dispositivo o el *watchdog* de evidencia espera a sus bloques.
 >
@@ -127,14 +127,14 @@ Revertir el PR. No hay migración. Las filas `Async`, sus entradas de la cadena 
 
 | Qué | Dónde | Cómo |
 |---|---|---|
-| Permiso | `SharedKernel/Authorization/Permissions.cs`, `PermissionMatrix.cs` (versión 5) | `PunchReview.Reopen`: HR (alcance `O`) y ADM (`A`), la fila de `/punches/{punchId}/reopen-review` de 07 (RN-180: "RH"). `PunchReview.Resolve` sigue con MGR, DEL, HR y ADM. La transcripción de la matriz lo prueba (`NarrowedCells`). |
+| Permiso | `SharedKernel/Authorization/Permissions.cs`, `PermissionMatrix.cs` (versión 5) | `PunchReview.Reopen`: HR (alcance `O`) y ADM (`A`), la fila de `/punches/{punchId}/reopen-review` de 07 (RN-180: "RH"). `PunchReview.Resolve` sigue con MGR (jefe o delegado), HR y ADM. La transcripción de la matriz lo prueba (`NarrowedCells`). |
 | Endpoints | `Punches/PunchEndpoints.cs` (grupo `API-PunchReviews`) | `POST /api/v1/punches/{punchId}/validate` (`PunchReview.Resolve`, cuerpo `{"comment": …}`) y `POST /api/v1/punches/{punchId}/reopen-review` (`PunchReview.Reopen`, cuerpo `{"reason": …}`). Los dos piden `Idempotency-Key` (07 §1.4), rechazan miembros desconocidos y responden `200` con `PunchReviewDecision` (`punchId`, `changeId`, `fromStatus`, `status`, `statusReasonCategory`, `reason`, `recordedAt`); `400`, `403`, `404` y `409` con problema. `openapi/v1.json` y el cliente Orval se regeneraron. |
 | Comando | `Punches/ReviewPunch.cs` | `ReviewPunchCommand (Person, Scope, PunchId, Reason, Note)` con su validador (la nota de 1 a 1,000 unidades UTF-16 con UTF-8; el comentario es opcional y el motivo obligatorio; los mensajes nunca repiten el texto). El manejador, en una transacción con el candado del trabajador: marcaje canónico en el alcance de la persona o `404`; el propio trabajador `403 ConflictOfInterest` (RN-170, con cualquier rol); la transición de RN-180 o `409 InvalidStateTransition`. Escribe la nota `ReviewComment` (06 ENT-PunchNote, con su sal y su compromiso, ADR-004), la entrada `PunchStatusChanged` con el compromiso y nunca el texto, el `PunchStatusChange` de la persona (`ActorKind` `User`) con su `seq`, y el estado y la categoría de `time.PunchView`. El marcaje nunca se toca (D18). |
 | Eventos | `Punches/PunchStatusEvents.cs` | `PunchStatusChangedV1` y `WorkdayInputsChangedV1` de la fecha local del marcaje, la anterior y la siguiente. Lo comparten la escalada de 18b y las decisiones de quien revisa. |
 
 ### Decisiones y `SUPUESTO:`
 
-- `SUPUESTO:` **Un permiso nuevo, `PunchReview.Reopen`, para HR y ADM.** 07 §2.3 tiene una sola fila `API-PunchReviews` (MGR, DEL, HR, ADM), pero la tabla de endpoints da `reopen-review` solo a HR y ADM, y RN-180 dice "RH". Un jefe o un delegado no reabren (`403`).
+- `SUPUESTO:` **Un permiso nuevo, `PunchReview.Reopen`, para HR y ADM.** 07 §2.3 tiene una sola fila `API-PunchReviews` (MGR, HR, ADM; su leyenda dice "MGR Jefe/Delegado"), pero la tabla de endpoints da `reopen-review` solo a HR y ADM, y RN-180 dice "RH". Un jefe o un delegado no reabren (`403`).
 - `SUPUESTO:` **El comentario de validar es opcional y el motivo de reabrir es obligatorio.** 07 dice "con comentario" para validar y "con motivo" para reabrir; RF-VER-014 CA1 no pide comentario y la validación masiva de 18c-2 tampoco lo tendría. Un comentario enviado en blanco se rechaza en vez de guardarse vacío.
 - `SUPUESTO:` **El motivo de reabrir también es una nota `ReviewComment`** (06 ENT-PunchNote no tiene un `Kind` propio para él), con su compromiso en la cadena como el comentario de validar.
 - `SUPUESTO:` **El propio trabajador recibe `403 ConflictOfInterest` con cualquier rol** (RN-170: "el revisor no puede ser el propio trabajador"; 07 §1). Se compara el registro de trabajador de la persona con el del marcaje. Se revisa después del alcance: a quien no alcanza el marcaje se le responde `404` antes de decirle nada más.
@@ -241,7 +241,7 @@ Revertir el PR. No hay migración. La bandeja solo lee; las entradas `PunchRevie
 - `SUPUESTO:` **a lo más 50 marcajes por lote**, el tamaño de un lote de sincronización (07 §4.2); 07 no fija el de la validación masiva.
 - `SUPUESTO:` **un marcaje que no existe o está fuera del alcance da `404` a todo el lote** en vez de un resultado por elemento: un "no encontrado" por elemento respondería `200` a los ids de otro tenant (SEC-003) y diría cuáles existen. Los demás motivos (RN-170, RN-180, el candado) sí son por elemento.
 - `SUPUESTO:` **un comentario opcional para todo el lote**, como en la validación individual; cada marcaje validado guarda su propia nota con esa misma frase, con su sal y su compromiso (06 ENT-PunchNote).
-- `SUPUESTO:` **el permiso es `PunchReview.Resolve`**, el de la validación individual (07 §2.3, fila `API-PunchReviews`: MGR, DEL, HR, ADM). La tabla de endpoints de 07 lista MGR, HR y ADM para `validate-batch`; un delegado valida en lote igual que uno por uno.
+- `SUPUESTO:` **el permiso es `PunchReview.Resolve`**, el de la validación individual (07 §2.3, fila `API-PunchReviews`). La tabla de endpoints de 07 lista MGR, HR y ADM para `validate-batch`, y la leyenda de 07 §2.3 dice "MGR Jefe/Delegado": un delegado valida en lote igual que uno por uno, sin cambio a 07 (corregido en 18d por el MINOR 4820806117 de [#249](https://github.com/Eduard0corona/ChecadorDigital/pull/249)).
 - `SUPUESTO:` **el propio marcaje del revisor se salta con `ConflictOfInterest`** y no detiene el lote (RN-170).
 - `SUPUESTO:` **sin `batchId` ni `serverInstant`** en la respuesta (07 §4.4 los muestra para la sincronización): cada decisión ya lleva su `changeId` y su `recordedAt`.
 - **Sin entrada de auditoría:** la validación individual no la tiene (§3, RN-180) y el lote es la suma de validaciones.
@@ -267,7 +267,6 @@ Revertir el PR. No hay migración. La bandeja solo lee; las entradas `PunchRevie
 ### Cambios a docs propuestos
 
 - **07 API-PunchReviews:** fijar el cuerpo de `validate-batch` (`punchIds` de 1 a 50 sin repetidos, `comment` opcional), su resultado por elemento (`outcome` con los códigos de la validación individual y la decisión) y que un id inexistente o fuera del alcance da `404` al lote.
-- **07 §2.3 / tabla de endpoints:** decir si un delegado valida en lote (la fila `API-PunchReviews` lo incluye; la tabla de endpoints no).
 
 ### Rollback
 
@@ -308,6 +307,7 @@ Revertir el PR. No hay migración. Las validaciones hechas en lote mientras tant
 - `Jornada.Modules.TimeTracking.Tests`: `ImpossibleTravelTests` (15 nuevas). `PunchGeofenceTests` y `ServerTimeTests` reciben la llave nueva.
 - `Jornada.Modules.Organization.Tests`: `PunchPolicyValuesTests` lee la llave nueva con su candidato más específico.
 - `Jornada.IntegrationTests`: las 2 nuevas de `StructureEndpointsTests` (archivo `StructureEndpointsTests.ImpossibleTravel.cs`), con una API y un worker reales que comparten la base, el reloj y la raíz de las KEK locales. `RiskSignalAdditionTests.Worker` acepta servicios que reemplazar al final. Corren en CI.
+- Lo que lleva de los MINOR de 18c-3 ([#249](https://github.com/Eduard0corona/ChecadorDigital/pull/249)): en `ValidateBatchTests` el lote con un marcaje ajeno lleva otro que sigue "en revisión" al alcance de RH; tras los tres `404` no tiene `ReviewValidated` y la cadena de su trabajador no creció, y un lote de RH solo con él responde `Validated` (el control positivo). La nota de §3 y §5 cita la leyenda de 07 §2.3 ("MGR Jefe/Delegado") y retira la propuesta de cambio a 07 sobre el delegado.
 
 ### Cambios a docs propuestos
 
