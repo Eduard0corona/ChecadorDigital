@@ -364,10 +364,10 @@ public sealed class CorrectionAnswerTests(SqlServerFixture sql)
         return Guid.Parse((string)answer["correctionId"]!);
     }
 
-    private static async Task<HttpStatusCode> StatusAsync(HttpClient client, Guid correction, string verb) =>
+    internal static async Task<HttpStatusCode> StatusAsync(HttpClient client, Guid correction, string verb) =>
         (await SendAsync(client, $"{Corrections}/{correction}/{verb}", null, Guid.NewGuid())).Status;
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body)> SendAsync(HttpClient client, string path, JsonObject? body, Guid? key)
+    internal static async Task<(HttpStatusCode Status, JsonObject Body)> SendAsync(HttpClient client, string path, JsonObject? body, Guid? key)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(path, UriKind.Relative));
         if (body is not null)

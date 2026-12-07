@@ -33,6 +33,8 @@
   <ItemGroup>
     <!-- The unit tests of the module (05 §3.3: tests/Jornada.Modules.<X>.Tests) test its pure rules of the punch directly (BLK-F1-006 part 6a). -->
     <InternalsVisibleTo Include="Jornada.Modules.TimeTracking.Tests" />
+    <!-- The integration tests run the deferred steps of a correction (internal, BLK-F1-019 part 19f) over SQL Server, in a tenant scope, as Attendance's. -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
 </Project>

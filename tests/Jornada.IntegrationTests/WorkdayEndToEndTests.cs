@@ -17,6 +17,7 @@ using Jornada.Modules.Reporting.Persistence;
 using Jornada.Modules.Scheduling;
 using Jornada.Modules.TimeTracking;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.Modules.TimeTracking.Corrections;
 using Jornada.SharedKernel;
 using Jornada.Verifier;
 using Microsoft.EntityFrameworkCore;
@@ -598,6 +599,7 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
             services.AddOutboxDispatcher();
             services.AddTimeTrackingWorker();
             services.AddUnusedHangfire();
+            services.AddSingleton<ICorrectionDeadlineJobs>(new RecordingCorrectionDeadlineJobs());
             services.AddSingleton<IWorkdayRecalculationJobs>(jobs);
             services.AddAttendanceWorker();
             services.AddReportingWorker();
