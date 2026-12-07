@@ -2,6 +2,7 @@ using Jornada.Modules.Attendance.Domain.Workdays;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using NodaTime;
+using NodaTime.Text;
 using static Jornada.Modules.Attendance.Tests.Workdays.Calendars;
 using static Jornada.Modules.Attendance.Tests.Workdays.Punches;
 
@@ -1053,13 +1054,62 @@ public sealed class WorkdayGroupingTests
     }
 
     [Fact]
-    public void RN_160_a_date_the_calendar_does_not_cover_is_ignored_and_RN_004_decides()
+    public void RN_160_a_date_more_than_a_day_from_its_punch_is_ignored_and_RN_004_decides_whichever_days_the_calendar_covers()
     {
-        var calendar = Around(Monday, Monday);
+        // The Wednesday is two days from the Monday: a calendar of Sunday to Tuesday does not cover it and one of Saturday to Thursday does.
+        foreach (var calendar in new[] { Around(Monday, Monday), Around("2027-01-17", Wednesday) })
+        {
+            var group = Group(calendar, In($"{Monday}T09:00") with { AssignedDate = Day(Wednesday) }, Out($"{Monday}T18:00")).ShouldHaveSingleItem();
 
-        var group = Group(calendar, In($"{Monday}T09:00") with { AssignedDate = Day("2027-01-25") }, Out($"{Monday}T18:00")).ShouldHaveSingleItem();
+            group.WorkdayDate.ShouldBe(Day(Monday));
+        }
+    }
 
-        group.WorkdayDate.ShouldBe(Day(Monday));
+    [Fact]
+    public void RN_160_a_workday_with_a_punch_two_days_from_the_date_of_a_correction_keeps_the_date_and_the_shift_of_RN_004()
+    {
+        // An exit of the Tuesday given the Wednesday would move a workday whose entry is on the Monday: it stays where RN-004 puts it.
+        var moved = Group(Around(Monday, Tuesday), In($"{Monday}T22:00"), Out($"{Tuesday}T06:00") with { AssignedDate = Day(Wednesday) }).ShouldHaveSingleItem();
+        (moved.WorkdayDate, moved.Ordinal, moved.Pairing.Gross).ShouldBe((Day(Monday), 1, Duration.FromHours(8)));
+
+        // An entry of the Tuesday given the Monday opens a workday whose exit is on the Wednesday: back to RN-004, with the shift it gives.
+        var tuesday = Shift(($"{Tuesday}T20:00", $"{Wednesday}T04:00"));
+        var calendar = Around(Tuesday, Wednesday, (Tuesday, tuesday));
+        var opened = Group(calendar, In($"{Tuesday}T20:00") with { AssignedDate = Day(Monday) }, Out($"{Wednesday}T02:00")).ShouldHaveSingleItem();
+        var alone = Group(calendar, In($"{Tuesday}T20:00"), Out($"{Wednesday}T02:00")).ShouldHaveSingleItem();
+
+        (opened.WorkdayDate, opened.Ordinal, opened.Scheduled).ShouldBe((Day(Tuesday), 1, tuesday));
+        (opened.WorkdayDate, opened.Scheduled, opened.Pairing.Gross).ShouldBe((alone.WorkdayDate, alone.Scheduled, alone.Pairing.Gross));
+    }
+
+    [Fact]
+    public void RN_024_a_workday_with_the_date_of_a_correction_is_calculated_on_one_day_whichever_day_is_recalculated()
+    {
+        // Each recalculation of a date d reads the punches of d−2..d+2 with the days of d−3..d+3 and keeps the workdays of d, as the reader does: together
+        // they keep each workday once, on the date that the grouping of all the punches gives it.
+        var cases = new (string Name, WorkdayPunch[] Punches, (LocalDate Date, Duration Gross) Expected)[]
+        {
+            ("an entry given a date two days away", [In($"{Monday}T09:00") with { AssignedDate = Day(Wednesday) }, Out($"{Monday}T18:00")], (Day(Monday), Duration.FromHours(9))),
+            ("an exit that would leave the entry two days away", [In($"{Monday}T22:00"), Out($"{Tuesday}T06:00") with { AssignedDate = Day(Wednesday) }], (Day(Monday), Duration.FromHours(8))),
+            ("an entry whose exit would be two days away", [In($"{Tuesday}T20:00") with { AssignedDate = Day(Monday) }, Out($"{Wednesday}T02:00")], (Day(Tuesday), Duration.FromHours(6))),
+            ("an entry given the day before", [In($"{Tuesday}T00:30") with { AssignedDate = Day(Monday) }, Out($"{Tuesday}T06:00")], (Day(Monday), Duration.FromMinutes(330))),
+        };
+
+        foreach (var (name, punches, expected) in cases)
+        {
+            var all = Group(Around("2027-01-16", "2027-01-22"), punches).Select(static group => (group.WorkdayDate, group.Pairing.Gross)).ToList();
+            var recalculated = new List<(LocalDate, Duration)>();
+            for (var date = Day("2027-01-16"); date <= Day("2027-01-22"); date = date.PlusDays(1))
+            {
+                var d = date;
+                var read = punches.Where(punch => punch.At.InZone(MexicoCity).Date is var local && local >= d.PlusDays(-2) && local <= d.PlusDays(2)).ToArray();
+                var calendar = Around(LocalDatePattern.Iso.Format(d.PlusDays(-2)), LocalDatePattern.Iso.Format(d.PlusDays(2)));
+                recalculated.AddRange(Group(calendar, read).Where(group => group.WorkdayDate == d).Select(static group => (group.WorkdayDate, group.Pairing.Gross)));
+            }
+
+            all.ShouldBe([expected], name);
+            recalculated.ShouldBe([expected], name);
+        }
     }
 
     private static IReadOnlyList<WorkdayGroup> Group(WorkdayCalendar calendar, params WorkdayPunch[] punches) =>

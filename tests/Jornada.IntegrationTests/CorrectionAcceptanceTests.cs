@@ -367,6 +367,7 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
             AcceptAsync(client, second, secondContent, Guid.NewGuid()),
             AcceptAsync(client, second, secondContent, Guid.NewGuid()));
         twice.Select(static result => result.Status).Order().ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        ((string?)twice.Single(static result => result.Status == HttpStatusCode.Conflict).Body["code"]).ShouldBe("InvalidStateTransition", "the loser finds it accepted");
         var created = Guid.Parse((string)twice.Single(static result => result.Status == HttpStatusCode.OK).Body["createdPunchId"]!);
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].Punch WHERE CorrectionId = @id;", second)).ShouldBe(1);
         Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", second), "Status", "CreatedPunchId").ShouldBe(["Accepted", created]);

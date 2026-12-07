@@ -61,8 +61,14 @@ internal sealed record WorkdayGroup(
 /// elsewhere than the open workday does not join it. Any other punch with an assigned date moves the workday it falls in to that date (the first such
 /// punch of the workday decides), and the workday gives up its shift. Either way the workday takes the shift of the new date when no workday took it
 /// first and the workday starts before that shift ends (before its end plus <c>missing_clockout_grace_hours</c> when it starts with another type), as
-/// RN-004 reads a shift that contains a punch; otherwise it has none. A date the calendar does not cover (it covers the day before and after the local
-/// dates of the punches) is ignored.
+/// RN-004 reads a shift that contains a punch; otherwise it has none.
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> the date holds only while the workday starts and ends within the day before and the day after it, as any workday of a date
+/// (RN-024): a date more than one day from the local date of its punch is ignored, and so is the date of a workday with a punch more than one day from
+/// it (the entry that took it still opens a workday of its own). Either way RN-004 decides, with the shift it gives. The recalculation of a date reads
+/// the punches of <c>d−2..d+2</c> (<c>WorkdayInputsReader</c>), so it sees whole every workday with a punch on <c>d−1..d+1</c> and gives it the date
+/// that every other recalculation gives it: the result does not depend on which date is recalculated.
 /// </para>
 /// </remarks>
 internal static class WorkdayGrouping
@@ -152,16 +158,25 @@ internal static class WorkdayGrouping
         var shiftsHeld = builders.Where(static builder => builder.Shift is not null).Select(static builder => builder.Date).ToHashSet();
         foreach (var builder in builders)
         {
-            // A punch other than the entry that opened the workday carries the date of a correction: the workday moves there (see the remarks).
-            if (builder.Punches.Concat(builder.Late).Select(punch => Assigned(punch, calendar)).FirstOrDefault(static day => day is not null) is { } assigned
-                && assigned.Date != builder.Date)
+            var all = builder.Punches.Concat(builder.Late).ToList();
+            if (all.Select(punch => Assigned(punch, calendar)).FirstOrDefault(static day => day is not null) is not { } assigned)
             {
-                if (builder.Shift is not null)
-                {
-                    shiftsHeld.Remove(builder.Date);
-                }
+                continue;
+            }
 
-                builder.MoveTo(assigned.Date, ShiftThere(assigned, builder.First, rules) is { } there && shiftsHeld.Add(assigned.Date) ? there : null);
+            if (all.TrueForAll(punch => IsNear(assigned.Date, LocalDateOf(punch, calendar))))
+            {
+                // A punch other than the entry that opened the workday carries the date of a correction: the workday moves there (see the remarks).
+                if (assigned.Date != builder.Date)
+                {
+                    MoveTo(builder, assigned.Date, ShiftThere(assigned, builder.First, rules), shiftsHeld);
+                }
+            }
+            else if (Assigned(builder.First, calendar) is not null)
+            {
+                // The entry that opened the workday took the date, but the workday leaves its reach: back to RN-004 (see the remarks).
+                var (day, shift, _) = Associate(builder.First, calendar, rules);
+                MoveTo(builder, day.Date, shift, shiftsHeld);
             }
         }
 
@@ -329,8 +344,29 @@ internal static class WorkdayGrouping
     private static bool IsNearDuplicate(WorkdayPunch before, WorkdayPunch punch, WorkdayGroupingRules rules) =>
         punch.Type == before.Type && punch.At - before.At <= rules.DuplicateWindow;
 
-    /// <summary>The day of the date a correction gave the punch, when the calendar covers it; null otherwise (RN-004 decides).</summary>
-    private static CalendarDay? Assigned(WorkdayPunch punch, WorkdayCalendar calendar) => punch.AssignedDate is { } date ? calendar.Find(date) : null;
+    /// <summary>
+    /// The day of the date a correction gave the punch, when it is at most one day from the local date of the punch (so the calendar covers it); null
+    /// otherwise (RN-004 decides; see the remarks).
+    /// </summary>
+    private static CalendarDay? Assigned(WorkdayPunch punch, WorkdayCalendar calendar) =>
+        punch.AssignedDate is { } date && IsNear(date, LocalDateOf(punch, calendar)) ? calendar.Find(date) : null;
+
+    /// <summary>The local date of a punch (the <c>d</c> of RN-004).</summary>
+    private static LocalDate LocalDateOf(WorkdayPunch punch, WorkdayCalendar calendar) => calendar.At(calendar.DayOf(punch.At)).Date;
+
+    /// <summary>Whether two dates are at most one day apart: the reach of a workday of a date (RN-024).</summary>
+    private static bool IsNear(LocalDate date, LocalDate other) => date >= other.PlusDays(-1) && date <= other.PlusDays(1);
+
+    /// <summary>Moves a workday to another date with a shift there, if no workday of that date holds it first; the shift it held is free again.</summary>
+    private static void MoveTo(Builder builder, LocalDate date, ScheduledHours? shift, HashSet<LocalDate> shiftsHeld)
+    {
+        if (builder.Shift is not null)
+        {
+            shiftsHeld.Remove(builder.Date);
+        }
+
+        builder.MoveTo(date, shift is not null && shiftsHeld.Add(date) ? shift : null);
+    }
 
     /// <summary>
     /// The shift of the date a correction gave a workday when the workday may take it by its first punch: it starts before the shift ends (an entry) or
@@ -420,7 +456,7 @@ internal static class WorkdayGrouping
             last = punch;
         }
 
-        /// <summary>Moves the workday to the date a correction gave one of its punches, with the shift it may take there.</summary>
+        /// <summary>Moves the workday to another date (that of a correction, or back to RN-004), with the shift it takes there.</summary>
         public void MoveTo(LocalDate assigned, ScheduledHours? shiftThere)
         {
             Date = assigned;

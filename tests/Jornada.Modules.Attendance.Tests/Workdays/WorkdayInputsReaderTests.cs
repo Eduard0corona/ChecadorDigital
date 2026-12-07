@@ -16,7 +16,8 @@ namespace Jornada.Modules.Attendance.Tests.Workdays;
 
 /// <summary>
 /// The inputs of the engine read through the contracts of the other modules (BLK-F1-017 part 17a-3, <see cref="WorkdayInputsReader"/>): the days of
-/// <c>d−2..d+2</c> from Scheduling, the punches of <c>d−1..d+1</c> from TimeTracking (RN-024), the policies and the structure of the worker from
+/// <c>d−3..d+3</c> from Scheduling, the punches of <c>d−2..d+2</c> from TimeTracking (RN-024; one more day on each side since BLK-F1-019 part 19e-3), the
+/// policies and the structure of the worker from
 /// Organization and the legal values of the date from the catalogue (RN-222); since part 17c-1, with the structure and the values it used.
 /// </summary>
 public sealed class WorkdayInputsReaderTests
@@ -73,7 +74,7 @@ public sealed class WorkdayInputsReaderTests
     }
 
     [Fact]
-    public async Task RN_024_the_days_go_from_d_minus_2_to_d_plus_2_with_their_schedule_and_the_punches_are_those_of_d_minus_1_to_d_plus_1()
+    public async Task RN_024_the_days_go_from_d_minus_3_to_d_plus_3_with_their_schedule_and_the_punches_are_those_of_d_minus_2_to_d_plus_2()
     {
         var meal = Guid.CreateVersion7();
         var timeTracking = new TimeTracking([
@@ -81,12 +82,12 @@ public sealed class WorkdayInputsReaderTests
             new PunchInForce(meal, PunchTypeCode.BreakStart, At(14, 0), At(14, 1), PunchStatusCode.UnderReview, true, true, PunchBreakTypeCode.Meal),
         ]);
 
-        var read = (await Reader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, new Catalogue())
+        var read = (await Reader(Scheduling.Placed(Wednesday.PlusDays(-3), Wednesday.PlusDays(3)), timeTracking, new Catalogue())
             .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldNotBeNull();
 
-        timeTracking.Asked.ShouldBe([new Interval(Instant.FromUtc(2027, 3, 9, 6, 0), Instant.FromUtc(2027, 3, 12, 6, 0))]);
-        read.Inputs.Days.Select(static day => day.Date).ShouldBe([.. Enumerable.Range(-2, 5).Select(offset => Wednesday.PlusDays(offset))]);
-        var wednesday = read.Inputs.Days[2];
+        timeTracking.Asked.ShouldBe([new Interval(Instant.FromUtc(2027, 3, 8, 6, 0), Instant.FromUtc(2027, 3, 13, 6, 0))]);
+        read.Inputs.Days.Select(static day => day.Date).ShouldBe([.. Enumerable.Range(-3, 7).Select(offset => Wednesday.PlusDays(offset))]);
+        var wednesday = read.Inputs.Days[3];
         wednesday.ShouldBe(wednesday with
         {
             Zone = DateTimeZoneProviders.Tzdb["America/Mexico_City"],
@@ -109,33 +110,33 @@ public sealed class WorkdayInputsReaderTests
     [Fact]
     public async Task A_day_on_which_the_worker_is_not_placed_only_borders_the_others_with_the_zone_of_the_nearest_day_and_without_a_schedule()
     {
-        // Hired on Wednesday in Monterrey and terminated on Thursday: Monday, Tuesday and Friday have no context.
+        // Hired on Wednesday in Monterrey and terminated on Thursday: Sunday, Monday, Tuesday, Friday and Saturday have no context.
         var scheduling = Scheduling.Placed(Wednesday, Wednesday.PlusDays(1), "America/Monterrey");
 
         var days = (await Reader(scheduling, new TimeTracking([]), new Catalogue()).ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldNotBeNull().Inputs.Days;
 
         var monterrey = DateTimeZoneProviders.Tzdb["America/Monterrey"];
-        foreach (var day in new[] { days[0], days[1], days[4] })
+        foreach (var day in new[] { days[0], days[1], days[2], days[5], days[6] })
         {
             day.ShouldBe(new WorkdayDay(day.Date, monterrey, null, [], DayKind.NonWorkingDay, false, false, null, DayMode.OnSite, false, false, false, []), day.Date.ToString());
         }
 
-        days[3].Scheduled.ShouldNotBeNull();
+        days[4].Scheduled.ShouldNotBeNull();
     }
 
     [Fact]
-    public async Task A_change_of_zone_between_two_days_narrows_the_punches_read_to_those_whose_local_date_is_d_minus_1_to_d_plus_1()
+    public async Task A_change_of_zone_between_two_days_narrows_the_punches_read_to_those_whose_local_date_is_d_minus_2_to_d_plus_2()
     {
-        // Monday in Tijuana (UTC−8 until 14 March) and Friday in Cancún (UTC−5): Tijuana ends Monday at 08:00Z, after the start of Tuesday in Mexico City
-        // (06:00Z), and Cancún starts Friday at 05:00Z, before the end of Thursday in Mexico City (06:00Z).
-        var scheduling = Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2));
-        scheduling.Zones[Wednesday.PlusDays(-2)] = "America/Tijuana";
-        scheduling.Zones[Wednesday.PlusDays(2)] = "America/Cancun";
+        // Sunday in Tijuana (UTC−8 until 14 March) and Saturday in Cancún (UTC−5): Tijuana ends Sunday at 08:00Z, after the start of Monday in Mexico City
+        // (06:00Z), and Cancún starts Saturday at 05:00Z, before the end of Friday in Mexico City (06:00Z).
+        var scheduling = Scheduling.Placed(Wednesday.PlusDays(-3), Wednesday.PlusDays(3));
+        scheduling.Zones[Wednesday.PlusDays(-3)] = "America/Tijuana";
+        scheduling.Zones[Wednesday.PlusDays(3)] = "America/Cancun";
         var timeTracking = new TimeTracking([]);
 
         var read = (await Reader(scheduling, timeTracking, new Catalogue()).ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldNotBeNull();
 
-        timeTracking.Asked.ShouldBe([new Interval(Instant.FromUtc(2027, 3, 9, 8, 0), Instant.FromUtc(2027, 3, 12, 5, 0))]);
+        timeTracking.Asked.ShouldBe([new Interval(Instant.FromUtc(2027, 3, 8, 8, 0), Instant.FromUtc(2027, 3, 13, 5, 0))]);
         read.Inputs.Days[0].Zone.ShouldBe(DateTimeZoneProviders.Tzdb["America/Tijuana"]);
     }
 

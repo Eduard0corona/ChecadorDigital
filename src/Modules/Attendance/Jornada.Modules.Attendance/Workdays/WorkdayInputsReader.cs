@@ -41,10 +41,11 @@ internal sealed class WorkdayInputsReader(
     ISchedulingQueries scheduling, ITimeTrackingQueries timeTracking, IOrganizationQueries organization, ILegalParameters legal)
 {
     /// <summary>
-    /// The days read on each side of the date: the punches of <c>d−1..d+1</c>, where a workday of <c>d</c> can start and end (RN-024), and one more day on
-    /// each side of them, which RN-004 looks at.
+    /// The days read on each side of the date: the punches of <c>d−2..d+2</c> (those of <c>d−1..d+1</c>, where a workday of <c>d</c> can start and end,
+    /// RN-024, and one more day on each side, so that the workday of each of them is read whole and a workday that a correction moves to a date it leaves
+    /// is seen as such, BLK-F1-019 part 19e-3), and one more day on each side of them, which RN-004 looks at.
     /// </summary>
-    private const int Reach = 2;
+    private const int Reach = 3;
 
     /// <summary>The keys of the legal values the calculation reads, in order.</summary>
     private static readonly string[] LegalKeys =
@@ -152,8 +153,8 @@ internal sealed class WorkdayInputsReader(
         new(date, zone, null, [], DayKind.NonWorkingDay, false, false, null, DayMode.OnSite, false, false, false, []);
 
     /// <summary>
-    /// The instants of the punches to read: from the start of <c>d−1</c> to the end of <c>d+1</c>, each in the zone of its day, narrowed where a change of
-    /// zone makes a day overlap the next one, so that every punch read falls on <c>d−1..d+1</c> and the days read cover the day before and the day after
+    /// The instants of the punches to read: from the start of <c>d−2</c> to the end of <c>d+2</c>, each in the zone of its day, narrowed where a change of
+    /// zone makes a day overlap the next one, so that every punch read falls on <c>d−2..d+2</c> and the days read cover the day before and the day after
     /// it (RN-004, <see cref="WorkdayCalendar.DayOf"/>).
     /// </summary>
     private static Interval PunchInterval(WorkdayDay[] days)

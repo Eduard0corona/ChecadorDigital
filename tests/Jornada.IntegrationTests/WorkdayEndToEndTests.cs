@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Jornada.Application;
 using Jornada.Infrastructure.Outbox;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
@@ -431,6 +432,59 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
             () => (night.IsOpen, night.IsIncomplete).ShouldBe((false, false)));
         (await QueueAsync(worker)).ShouldBeEmpty();
         (await PunchesAsync(identity.Database, employee)).ShouldBe(["ClockIn", "ClockOut"], "a reassignment never adds or moves a punch");
+    }
+
+    [Fact]
+    public async Task RN_024_a_reassignment_two_days_from_its_punch_leaves_the_workday_on_its_own_day_whichever_day_is_recalculated()
+    {
+        // Monday 8 March 2027, a worker without a schedule: the entry at 09:00 and the exit at 18:00. HR proposes a reassignment of the entry with the
+        // Tuesday as the workday and the Wednesday as the new date (a day apart, so the proposal passes), two days from the punch; the worker accepts it.
+        var monday = new LocalDate(2027, 3, 8);
+        var clock = new FieldEncryptionTests.MutableClock(At(monday, 9, 0));
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (hired, client) = await PunchPipelineTests.WorkerAsync(identity, api, hired: "2027-01-04");
+        var employee = EmployeeId.From(hired);
+        var jobs = new RecordingJobs();
+        await using var worker = await WorkerAsync(identity.Database, clock, jobs);
+        var entry = await PunchAsync(client, clock, "ClockIn");
+        clock.Now = At(monday, 18, 0);
+        await PunchAsync(client, clock, "ClockOut");
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, hired));
+        clock.Now = At(monday, 19, 0);
+        var proposed = await SendAsync(hr, "/api/v1/corrections", HttpStatusCode.Created, new JsonObject
+        {
+            ["employeeId"] = hired.ToString(),
+            ["workdayDate"] = "2027-03-09",
+            ["kind"] = "ReassignWorkdayDate",
+            ["targetPunchId"] = entry.ToString(),
+            ["proposed"] = new JsonObject { ["workdayDate"] = "2027-03-10" },
+            ["reasonCode"] = "Other",
+            ["reasonText"] = "La jornada pertenece al miércoles.",
+        });
+        clock.Now = At(monday, 19, 5);
+        await SendAsync(
+            client, $"/api/v1/corrections/{(string?)proposed["correctionId"]}/accept", HttpStatusCode.OK, new JsonObject { ["contentSha256"] = (string?)proposed["contentSha256"] });
+        await DeliverAsync(worker, identity.Database);
+        await RecalculateAsync(worker);
+
+        // Each day around the punches is recalculated with what the real reader reads for it: the workday stays on the Monday (RN-004), once.
+        for (var date = monday.PlusDays(-2); date <= monday.PlusDays(4); date = date.PlusDays(1))
+        {
+            using var tenantScope = TenantScope.Begin(Tenant);
+            await using var scope = worker.CreateAsyncScope();
+            var result = await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(new RecalculateWorkdayCommand(employee, date, "CorrectionApplied"), Token);
+            result.IsSuccess.ShouldBeTrue(result.Error?.Message);
+        }
+
+        var workday = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem("the hours of the Monday are neither lost nor counted twice");
+        workday.ShouldSatisfyAllConditions(
+            () => workday.WorkdayDate.ShouldBe(monday.ToDateOnly(), "the Wednesday is two days from the punch: RN-004 decides"),
+            () => (workday.FirstClockInUtc, workday.LastClockOutUtc).ShouldBe((At(monday, 9, 0).ToDateTimeUtc(), (DateTime?)At(monday, 18, 0).ToDateTimeUtc())),
+            () => workday.GrossMinutes.ShouldBe(9 * 60));
     }
 
     private static Instant At(LocalDate date, int hour, int minute) => date.At(new LocalTime(hour, minute)).InZoneStrictly(MexicoCity).ToInstant();

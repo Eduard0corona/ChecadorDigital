@@ -113,7 +113,7 @@ Revertir el PR. Nadie consume la consulta todavía (Attendance la leerá en 17a-
 
 ### Decisiones y `SUPUESTO:`
 
-- `SUPUESTO:` **Se leen los marcajes de `d−1..d+1` (la ventana de RN-024), cada extremo en la zona de su día.** Si un cambio de zona hace que dos días se traslapen, el intervalo se recorta para que todo marcaje leído caiga en `d−1..d+1` y para que el calendario `d−2..d+2` cubra el día anterior y el siguiente de cada uno (RN-004). El recálculo (17c) guarda solo las jornadas con `WorkdayDate = d`.
+- `SUPUESTO:` **Se leen los marcajes de `d−1..d+1` (la ventana de RN-024), cada extremo en la zona de su día.** (Desde BLK-F1-019 parte 19e-3 se leen los de `d−2..d+2` con el calendario de `d−3..d+3`, para ver entera la jornada que una corrección movió de fecha; ver `blk-f1-019-correcciones.md` §8.) Si un cambio de zona hace que dos días se traslapen, el intervalo se recorta para que todo marcaje leído caiga en `d−1..d+1` y para que el calendario `d−2..d+2` cubra el día anterior y el siguiente de cada uno (RN-004). El recálculo (17c) guarda solo las jornadas con `WorkdayDate = d`.
 - `SUPUESTO:` **Todo el cálculo usa los valores de la fecha `d` (RN-222)**, aunque haya marcajes de `d−1` o `d+1` que formen otras jornadas. Esas jornadas se calculan con sus propios valores cuando les toca su turno en la cola.
 - `SUPUESTO:` **Un día en que el trabajador no está colocado (antes del alta o después de la baja) solo bordea.** Toma la zona del día más cercano a `d`, sin horario y como `NonWorkingDay`. Nunca se guarda una jornada de ese día.
 - `SUPUESTO:` **Hasta que existan sus bloques:**
