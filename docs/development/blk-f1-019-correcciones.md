@@ -601,10 +601,12 @@ Revertir el PR. No hay migración ni escritura: es una lectura.
 | UX-072, UX-023, 05 §4.6, 07 §1.5 (RH ve las correcciones de su alcance de la más reciente a la más antigua, con el trabajador, la jornada, el marcaje registrado contra lo propuesto con su hora local, el autor por su nombre, el estado y las fechas; un `AddPunch` sin marcaje coincide con su detalle; filtros por estados, origen, trabajador y jornada; páginas con cursor, y el cursor de otros filtros o de otra lista da 400; auditoría del tenant ve las de los dos trabajadores; el trabajador ve solo las suyas en las dos listas y las pagina) | `CorrectionListTests.UX_072_the_lists_show_the_corrections_in_reach_newest_first_with_the_recorded_and_the_proposed_value_by_filters_and_pages` |
 | SEC-003, 07 §2.3 (RH de otro centro no ve ninguna, y nombrar al trabajador o un id que no existe da 404 `NotFound`; una persona sin expediente tiene la lista vacía; los filtros mal formados dan 400 en es-MX sin repetir el valor) | `CorrectionListTests.SEC_003_a_worker_out_of_reach_is_not_found_and_the_filters_are_checked_without_repeating_their_values` |
 | TST-050 (las dos operaciones en la matriz de permisos y el aislamiento entre tenants) | `Tst050Tests` (fixtures `Corrections_List` y `Corrections_ListMine`) |
+| RN-162, UX-023 (MINOR de [#264](https://github.com/Eduard0corona/ChecadorDigital/pull/264): el detalle de una segunda corrección de un marcaje ya corregido trae el valor registrado y el vigente, cada uno en su zona) | `CorrectionDetailTests.RN_162_the_detail_of_a_punch_already_corrected_shows_its_recorded_value_and_the_one_in_force` |
+| RN-162 (MINOR de [#264](https://github.com/Eduard0corona/ChecadorDigital/pull/264): un `AddPunch` aceptado conserva la zona del marcaje que creó aunque el centro cambie de zona; uno pendiente usa la del centro en ese instante, y sin relación laboral en ese instante, `proposedLocal: null`) | `CorrectionDetailTests.SEC_003_the_detail_of_an_added_punch_is_only_for_whoever_reaches_the_worker` |
 
 ### Pruebas
 
-- `Jornada.IntegrationTests` en local con SQL Server 2022, en verde: `CorrectionListTests`, `CorrectionDetailTests` y `Tst050Tests`. La suite completa corre en CI.
+- `Jornada.IntegrationTests` en local con SQL Server 2022, en verde: `CorrectionListTests`, `CorrectionDetailTests` y `Tst050Tests`. Los dos casos de los MINOR de [#264](https://github.com/Eduard0corona/ChecadorDigital/pull/264) se agregaron sin SQL Server local y corren en CI, como la suite completa.
 
 ### Cambios a docs propuestos
 

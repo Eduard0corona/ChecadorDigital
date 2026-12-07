@@ -113,6 +113,42 @@ public sealed class CorrectionDetailTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_162_the_detail_of_a_punch_already_corrected_shows_its_recorded_value_and_the_one_in_force()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        var site = await ReviewPunchTests.SiteAsync(identity.Database, employee);
+        using var hr = await NamedAsync(identity, api, Proposer, "HrGeneralist", "WorkSite", site);
+        clock.Now = Evening;
+        var (first, content) = await CorrectionAcceptanceTests.ProposedAsync(hr, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        clock.Now = Evening + Duration.FromMinutes(5);
+        var (accepted, answer) = await CorrectionAcceptanceTests.AcceptAsync(client, first, content, Guid.NewGuid());
+        accepted.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
+
+        // A second correction of the same punch: the punch as it was recorded (09:00) and as the accepted one left it in force (08:45), each in its zone.
+        clock.Now = Evening + Duration.FromMinutes(10);
+        var (second, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:30:00.000Z"));
+        var (status, detail) = await PunchReadTests.GetAsync(hr, $"{Corrections}/{second}");
+        status.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
+        Same(
+            detail["punch"]!["original"]!,
+            new JsonObject { ["punchType"] = "ClockIn", ["occurredAt"] = "2027-01-15T15:00:00.000Z", ["referenceTime"] = "2027-01-15T09:00:00.000-06:00" });
+        Same(
+            detail["punch"]!["inForce"]!,
+            new JsonObject { ["punchType"] = "ClockIn", ["occurredAt"] = "2027-01-15T14:45:00.000Z", ["referenceTime"] = "2027-01-15T08:45:00.000-06:00" });
+        Same(detail["proposedLocal"]!, new JsonObject { ["referenceTime"] = "2027-01-15T08:30:00.000-06:00" });
+
+        // The accepted one reads the same punch: what it changed is now the value in force.
+        (status, detail) = await PunchReadTests.GetAsync(hr, $"{Corrections}/{first}");
+        status.ShouldBe(HttpStatusCode.OK);
+        ((string?)detail["punch"]!["inForce"]!["occurredAt"]).ShouldBe("2027-01-15T14:45:00.000Z");
+        ((string?)detail["punch"]!["original"]!["occurredAt"]).ShouldBe("2027-01-15T15:00:00.000Z");
+    }
+
+    [Fact]
     public async Task SEC_003_the_detail_of_an_added_punch_is_only_for_whoever_reaches_the_worker()
     {
         var clock = new FieldEncryptionTests.MutableClock(Nine);
@@ -157,6 +193,32 @@ public sealed class CorrectionDetailTests(SqlServerFixture sql)
         steps.Select(static step => (string?)step!["eventType"]).ShouldBe(["Proposed", "Accepted"]);
         Same(steps[1]!["actor"]!, Actor("User", "AffectedEmployee", Worker));
 
+        // The work site moves to another zone: the accepted one keeps the zone of the punch it created, recorded with it.
+        await UpdateAsync(identity.Database, "UPDATE org.WorkSite SET TimeZone = 'America/Tijuana' WHERE Id = @id;", site);
+        (status, detail) = await PunchReadTests.GetAsync(hr, $"{Corrections}/{correction}");
+        status.ShouldBe(HttpStatusCode.OK);
+        Same(detail["proposedLocal"]!, new JsonObject { ["referenceTime"] = "2027-01-15T18:00:00.000-06:00" });
+
+        // A pending one shows its time in the zone of the work site at that time; without a labour relation at that time, in none.
+        var entry = new JsonObject
+        {
+            ["employeeId"] = employee.ToString(),
+            ["workdayDate"] = "2027-01-14",
+            ["kind"] = "AddPunch",
+            ["proposed"] = new JsonObject { ["punchType"] = "ClockIn", ["occurredAt"] = "2027-01-14T15:00:00.000Z" },
+            ["reasonCode"] = "ForgotToPunch",
+            ["reasonText"] = "El trabajador avisó que entró a las 7:00.",
+        };
+        var (pending, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, entry);
+        (status, detail) = await PunchReadTests.GetAsync(hr, $"{Corrections}/{pending}");
+        status.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
+        Same(detail["proposedLocal"]!, new JsonObject { ["referenceTime"] = "2027-01-14T07:00:00.000-08:00" });
+        await UpdateAsync(identity.Database, "UPDATE org.Employment SET HireDate = '2027-01-15' WHERE EmployeeId = @id;", employee);
+        (status, detail) = await PunchReadTests.GetAsync(hr, $"{Corrections}/{pending}");
+        status.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
+        detail["proposedLocal"].ShouldBeNull();
+        ((string?)detail["proposed"]!["occurredAt"]).ShouldBe("2027-01-14T15:00:00.000Z");
+
         // 07 §2.3: whoever reaches the worker reads it (the auditor of the tenant); anyone else, as a correction that does not exist, gets 404.
         (await PunchReadTests.GetAsync(auditor, $"{Corrections}/{correction}")).Status.ShouldBe(HttpStatusCode.OK);
         foreach (var outsider in new[] { elsewhere, colleague })
@@ -177,6 +239,16 @@ public sealed class CorrectionDetailTests(SqlServerFixture sql)
         await identity.AddMembershipAsync(person, TestDatabase.TenantA.Value);
         await ApiServer.GrantAsync(identity.Database, TestDatabase.TenantA.Value, person, role, scope, scopeId);
         return api.CreateClient(await TokenAsync(identity, person));
+    }
+
+    /// <summary>Changes the organization of the tenant as an administration outside the API would (the row <paramref name="id"/>).</summary>
+    private static async Task UpdateAsync(TestDatabase database, string text, Guid id)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.Parameters.AddWithValue("@id", id);
+        (await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
     }
 
     /// <summary>The id and the <c>seq</c> of each event of the correction, oldest first.</summary>
