@@ -13,19 +13,21 @@ namespace Jornada.Modules.Attendance.Tests.Workdays;
 public sealed class RecalcQueuePolicyTests
 {
     [Fact]
-    public void RN_223_a_change_queues_each_date_of_its_range_both_ends_included()
+    public void RN_223_a_change_queues_each_date_of_its_range_both_ends_included_and_one_more_on_each_side()
     {
-        RecalcQueuePolicy.Days(new LocalDate(2027, 2, 27), new LocalDate(2027, 3, 1))
-            .ShouldBe([new DateOnly(2027, 2, 27), new DateOnly(2027, 2, 28), new DateOnly(2027, 3, 1)]);
-        RecalcQueuePolicy.Days(new LocalDate(2027, 3, 10), new LocalDate(2027, 3, 10)).ShouldBe([new DateOnly(2027, 3, 10)]);
-        RecalcQueuePolicy.Days(new LocalDate(2028, 1, 1), new LocalDate(2028, 12, 31)).Count.ShouldBe(RecalcQueuePolicy.MaxDays, "a leap year is the most");
+        RecalcQueuePolicy.Queued(new LocalDate(2027, 2, 27), new LocalDate(2027, 3, 1))
+            .ShouldBe([new DateOnly(2027, 2, 26), new DateOnly(2027, 2, 27), new DateOnly(2027, 2, 28), new DateOnly(2027, 3, 1), new DateOnly(2027, 3, 2)]);
+        RecalcQueuePolicy.Queued(new LocalDate(2027, 3, 10), new LocalDate(2027, 3, 10))
+            .ShouldBe([new DateOnly(2027, 3, 9), new DateOnly(2027, 3, 10), new DateOnly(2027, 3, 11)], "a reassigned workday can be two days from its punch (RN-160)");
+        RecalcQueuePolicy.Queued(new LocalDate(2028, 1, 1), new LocalDate(2028, 12, 31)).Count
+            .ShouldBe(RecalcQueuePolicy.MaxDays + (2 * RecalcQueuePolicy.Reach), "a leap year is the longest change");
     }
 
     [Fact]
     public void A_change_whose_range_is_reversed_or_longer_than_a_year_is_malformed()
     {
-        Should.Throw<ArgumentException>(() => RecalcQueuePolicy.Days(new LocalDate(2027, 3, 10), new LocalDate(2027, 3, 9))).ParamName.ShouldBe("last");
-        Should.Throw<ArgumentException>(() => RecalcQueuePolicy.Days(new LocalDate(2027, 1, 1), new LocalDate(2028, 1, 2))).ParamName.ShouldBe("last");
+        Should.Throw<ArgumentException>(() => RecalcQueuePolicy.Queued(new LocalDate(2027, 3, 10), new LocalDate(2027, 3, 9))).ParamName.ShouldBe("last");
+        Should.Throw<ArgumentException>(() => RecalcQueuePolicy.Queued(new LocalDate(2027, 1, 1), new LocalDate(2028, 1, 2))).ParamName.ShouldBe("last");
     }
 
     [Fact]

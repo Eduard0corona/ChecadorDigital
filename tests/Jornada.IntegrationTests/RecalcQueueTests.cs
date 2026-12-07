@@ -32,16 +32,20 @@ namespace Jornada.IntegrationTests;
 /// </summary>
 public sealed class RecalcQueueTests(SqlServerFixture sql)
 {
+    private static readonly LocalDate Monday = Wednesday.PlusDays(-2);
+
     private static readonly LocalDate Tuesday = Wednesday.PlusDays(-1);
 
     private static readonly LocalDate Thursday = Wednesday.PlusDays(1);
 
     private static readonly LocalDate Friday = Wednesday.PlusDays(2);
 
+    private static readonly LocalDate Saturday = Wednesday.PlusDays(3);
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task RN_223_a_change_queues_each_of_its_dates_once_and_enqueues_a_job_of_its_tenant_after_its_commit_only_when_a_date_enters()
+    public async Task RN_223_a_change_queues_each_of_its_dates_and_one_more_on_each_side_once_and_enqueues_a_job_of_its_tenant_after_its_commit_only_when_a_date_enters()
     {
         var world = new WorkdayWorld { Now = At(20, 0) };
         var jobs = new RecordingJobs();
@@ -49,15 +53,18 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
         var committed = new List<int>();
         jobs.WhileEnqueuing = tenant => committed.Add(CommittedRows(database.ConnectionString, tenant));
 
+        // From Tuesday to Thursday: Monday and Friday too, since a punch can move its workday to or from a date that a correction gave it, two days away.
         await ChangeAsync(database, TestDatabase.TenantA, Tuesday, Thursday);
 
         (await QueueAsync(database, TestDatabase.TenantA)).ShouldBe([
+            Row(Monday, At(20, 0)),
             Row(Tuesday, At(20, 0)),
             Row(Wednesday, At(20, 0)),
             Row(Thursday, At(20, 0)),
+            Row(Friday, At(20, 0)),
         ]);
         jobs.Enqueued.ShouldBe([TestDatabase.TenantA]);
-        committed.ShouldBe([3], "the job is enqueued once the rows are committed, so it never runs before them");
+        committed.ShouldBe([5], "the job is enqueued once the rows are committed, so it never runs before them");
 
         // A change that overlaps: the dates already queued are queued again (later, and with their attempts back), the new one enters and enqueues a job.
         await SetAttemptsAsync(database, TestDatabase.TenantA, Wednesday, 3);
@@ -65,22 +72,26 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
         await ChangeAsync(database, TestDatabase.TenantA, Wednesday, Friday);
 
         (await QueueAsync(database, TestDatabase.TenantA)).ShouldBe([
-            Row(Tuesday, At(20, 0)),
+            Row(Monday, At(20, 0)),
+            Row(Tuesday, At(20, 5)),
             Row(Wednesday, At(20, 5)),
             Row(Thursday, At(20, 5)),
             Row(Friday, At(20, 5)),
+            Row(Saturday, At(20, 5)),
         ]);
         jobs.Enqueued.ShouldBe([TestDatabase.TenantA, TestDatabase.TenantA]);
-        committed.ShouldBe([3, 4]);
+        committed.ShouldBe([5, 6]);
 
         // A change of dates that are all queued, in the same millisecond: each one is queued a millisecond later, and no job is enqueued.
         await ChangeAsync(database, TestDatabase.TenantA, Thursday, Friday);
 
         (await QueueAsync(database, TestDatabase.TenantA)).ShouldBe([
-            Row(Tuesday, At(20, 0)),
-            Row(Wednesday, At(20, 5)),
+            Row(Monday, At(20, 0)),
+            Row(Tuesday, At(20, 5)),
+            Row(Wednesday, At(20, 5) + Duration.FromMilliseconds(1)),
             Row(Thursday, At(20, 5) + Duration.FromMilliseconds(1)),
             Row(Friday, At(20, 5) + Duration.FromMilliseconds(1)),
+            Row(Saturday, At(20, 5) + Duration.FromMilliseconds(1)),
         ]);
         jobs.Enqueued.Count.ShouldBe(2, "a job already enqueued takes them");
     }
@@ -123,7 +134,7 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
 
         await RunJobAsync(database, TestDatabase.TenantA);
 
-        reads.ShouldBe(2, "the job did not delete the date it held, since it changed meanwhile, and took it again");
+        reads.ShouldBe(6, "the job did not delete the three dates it held (Wednesday and the day on each side), since they changed meanwhile, and took them again");
         (await QueueAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
         (await RecordsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem().Revision.ShouldBe(1, "the second calculation found the same inputs");
         jobs.Enqueued.Count.ShouldBe(1, "the change of a date already queued enqueues nothing");
@@ -147,36 +158,38 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
         {
             await RunJobAsync(database, TestDatabase.TenantA);
 
-            reads.ShouldBe(attempt);
-            var row = (await QueueAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
-            row.Attempts.ShouldBe((short)attempt);
+            // Wednesday and the day on each side, each read once per attempt.
+            reads.ShouldBe(3 * attempt);
+            var rows = await QueueAsync(database, TestDatabase.TenantA);
+            rows.Select(static row => row.Date).ShouldBe([Tuesday.ToDateOnly(), Wednesday.ToDateOnly(), Thursday.ToDateOnly()]);
+            rows.Select(static row => row.Attempts).Distinct().ShouldHaveSingleItem().ShouldBe((short)attempt);
             if (attempt < RecalcQueuePolicy.MaxAttempts)
             {
                 var until = world.Now + RecalcQueuePolicy.Backoff(attempt);
-                row.LockedUntil.ShouldBe(until.ToDateTimeUtc());
-                jobs.Scheduled[^1].ShouldBe((TestDatabase.TenantA, until), "a job of the tenant takes it when its wait ends");
+                rows.Select(static row => row.LockedUntil).Distinct().ShouldHaveSingleItem().ShouldBe(until.ToDateTimeUtc());
+                jobs.Scheduled[^1].ShouldBe((TestDatabase.TenantA, until), "a job of the tenant takes them when their wait ends");
 
-                // Before its wait ends no job takes it.
+                // Before their wait ends no job takes them.
                 world.Now = until - Duration.FromMilliseconds(1);
                 await RunJobAsync(database, TestDatabase.TenantA);
-                reads.ShouldBe(attempt);
+                reads.ShouldBe(3 * attempt);
                 world.Now = until;
             }
             else
             {
-                row.LockedUntil.ShouldBeNull("no batch takes it anyway");
+                rows.ShouldAllBe(row => row.LockedUntil == null, "no batch takes them anyway");
             }
         }
 
         jobs.Scheduled.Count.ShouldBe(RecalcQueuePolicy.MaxAttempts - 1, "no job is scheduled after its last attempt");
         world.Now += Duration.FromHours(5);
         await RunJobAsync(database, TestDatabase.TenantA);
-        reads.ShouldBe(RecalcQueuePolicy.MaxAttempts, "hours later no job takes it either");
+        reads.ShouldBe(3 * RecalcQueuePolicy.MaxAttempts, "hours later no job takes them either");
 
-        // A change gives it its attempts back and, since no job would take it, enqueues one as if it entered the queue.
+        // A change gives them their attempts back and, since no job would take them, enqueues one as if they entered the queue.
         world.WhileReading = null;
         await ChangeAsync(database, TestDatabase.TenantA, Wednesday, Wednesday);
-        (await QueueAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem().Attempts.ShouldBe((short)0);
+        (await QueueAsync(database, TestDatabase.TenantA)).ShouldAllBe(row => row.Attempts == 0);
         jobs.Enqueued.Count.ShouldBe(2);
 
         await RunJobAsync(database, TestDatabase.TenantA);
@@ -214,7 +227,7 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
 
         thrown.ShouldBeAssignableTo<OperationCanceledException>();
         var queue = await QueueAsync(database, TestDatabase.TenantA);
-        queue.Count.ShouldBe(3, "the worker stopped during the first date");
+        queue.Count.ShouldBe(5, "the worker stopped during the first date");
         queue.ShouldAllBe(row => row.LockedUntil == null, "no date waits for the lease of a run that ended");
 
         world.WhileReading = null;
@@ -235,13 +248,14 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
         world.Now = At(20, 1);
         await ChangeAsync(database, TestDatabase.TenantB, Wednesday, Wednesday);
         jobs.Enqueued.ShouldBe([TestDatabase.TenantA, TestDatabase.TenantB]);
-        (await QueueAsync(database, TestDatabase.TenantB)).ShouldBe([Row(Wednesday, At(20, 1))]);
+        (await QueueAsync(database, TestDatabase.TenantB)).ShouldBe([Row(Tuesday, At(20, 1)), Row(Wednesday, At(20, 1)), Row(Thursday, At(20, 1))]);
 
         world.Now = At(20, 2);
         await RunJobAsync(database, TestDatabase.TenantA);
 
         (await QueueAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
-        (await QueueAsync(database, TestDatabase.TenantB)).ShouldBe([Row(Wednesday, At(20, 1))], "untouched: not taken, not held, no attempt");
+        (await QueueAsync(database, TestDatabase.TenantB)).ShouldBe(
+            [Row(Tuesday, At(20, 1)), Row(Wednesday, At(20, 1)), Row(Thursday, At(20, 1))], "untouched: not taken, not held, no attempt");
         (await RecordsAsync(database, TestDatabase.TenantB)).ShouldBeEmpty();
 
         world.Now = At(20, 3);

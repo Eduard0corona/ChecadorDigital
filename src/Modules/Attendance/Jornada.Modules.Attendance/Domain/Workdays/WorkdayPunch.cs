@@ -17,6 +17,8 @@ namespace Jornada.Modules.Attendance.Domain.Workdays;
 /// <param name="Disputed">Whether an <c>EmployerResolved</c> correction affects its value in force (RN-162, flag <c>Disputed</c>).</param>
 /// <param name="BreakType">The type of break: on a <c>BreakStart</c> when the worker gave it (the table and the API accept one without it), on the other
 /// types never (<c>CK_Punch_BreakType</c>).</param>
+/// <param name="AssignedDate">The workday date an accepted <c>ReassignWorkdayDate</c> gave it (RN-004: "la fecha solo cambia por corrección", RN-160);
+/// null while RN-004 gives it its date. Its workday takes that date (<see cref="WorkdayGrouping"/>).</param>
 internal sealed record WorkdayPunch(
     Guid PunchId,
     PunchTypeCode Type,
@@ -25,7 +27,8 @@ internal sealed record WorkdayPunch(
     PunchStatusCode Status,
     bool Corrected = false,
     bool Disputed = false,
-    BreakKind? BreakType = null)
+    BreakKind? BreakType = null,
+    LocalDate? AssignedDate = null)
 {
     /// <summary>Whether it counts only provisionally (RN-030): it is "en revisión" until someone resolves it (D18).</summary>
     public bool Provisional => Status == PunchStatusCode.UnderReview;

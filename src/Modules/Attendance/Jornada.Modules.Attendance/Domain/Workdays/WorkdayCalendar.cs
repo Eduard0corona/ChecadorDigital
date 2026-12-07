@@ -87,4 +87,11 @@ internal sealed class WorkdayCalendar
 
     /// <summary>The day at a position.</summary>
     public CalendarDay At(int index) => days[index];
+
+    /// <summary>The day of a date, or null when the calendar does not cover it.</summary>
+    public CalendarDay? Find(LocalDate date)
+    {
+        var index = Period.Between(days[0].Date, date, PeriodUnits.Days).Days;
+        return index >= 0 && index < days.Length ? days[index] : null;
+    }
 }

@@ -54,16 +54,21 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
 
         // The view changes (06 ENT-PunchView is a projection the application keeps): the return from the meal is invalidated and the exit is corrected to
         // 17:30 by an EmployerResolved correction. The query reads the time in force, so the exit enters the interval with the instant it was received.
-        // The start of the meal is corrected to an exit: without a BreakStart in force it has no type of break (RN-026).
+        // The start of the meal is corrected to an exit: without a BreakStart in force it has no type of break (RN-026). The entry is reassigned to the
+        // workday of the day before (RN-160): the query carries that date.
         await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
         {
             await PunchViewAsync(connection, back, "CurrentStatus = 'Invalidated'");
             await PunchViewAsync(connection, exit, "EffectiveOccurredAtUtc = '2031-09-09T23:30:00', IsCorrected = 1, IsDisputed = 1");
             await PunchViewAsync(connection, meal, "EffectivePunchType = 'ClockOut', IsCorrected = 1");
+            await PunchViewAsync(connection, entry, "WorkdayDate = '2031-09-08', IsCorrected = 1");
         }
 
         var corrected = await PunchesAsync(api, TestDatabase.TenantA, ana, day);
         corrected.Select(static punch => punch.PunchId).ShouldBe([entry, meal, back, again, exit]);
+        corrected[0].ShouldBe(
+            new PunchInForce(entry, PunchTypeCode.ClockIn, Nine, Nine, PunchStatusCode.Valid, true, false, null, new LocalDate(2031, 9, 8)),
+            "the workday an accepted ReassignWorkdayDate gave it (BLK-F1-019 part 19e-3)");
         corrected[1].ShouldBe(new PunchInForce(meal, PunchTypeCode.ClockOut, At(4, 0), At(4, 0), PunchStatusCode.Valid, true, false, null));
         corrected[2].Status.ShouldBe(PunchStatusCode.Invalidated, "the invalidated ones come too: the calculation leaves them out of the hours (RN-020)");
         corrected[4].ShouldBe(new PunchInForce(exit, PunchTypeCode.ClockOut, At(8, 30), At(9, 0), PunchStatusCode.Valid, true, true, null));

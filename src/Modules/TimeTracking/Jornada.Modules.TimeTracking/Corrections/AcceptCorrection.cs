@@ -111,9 +111,9 @@ internal sealed class AcceptCorrectionValidator : IValidator<AcceptCorrectionCom
 /// only when it is the one thing missing.
 /// </para>
 /// <para>
-/// <c>SUPUESTO:</c> a <c>ReassignWorkdayDate</c> is not accepted yet: 409 <see cref="KindNotYetApplicable"/>, and the correction stays
-/// <c>PendingEmployee</c>. The workday it gives is read by the calculation from part 19e-3: until then accepting it would record a value that the
-/// calculation does not follow.
+/// A <c>ReassignWorkdayDate</c> (part 19e-3) leaves the date it gives in <c>PunchView.WorkdayDate</c>, which the calculation follows
+/// (<see cref="ITimeTrackingQueries.GetPunchesInForceAsync"/>). <c>SUPUESTO:</c> that column holds only the date a correction gave; the calculation keeps
+/// its own in <c>att.WorkdayRecord</c> and never writes it there.
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the punch of an <c>AddPunch</c> is placed where the worker was at the proposed time (<see cref="PunchDays"/>: the work site, its zone, the
@@ -157,9 +157,6 @@ internal sealed class AcceptCorrectionHandler(
 
     /// <summary>07 §1.3: the <c>contentSha256</c> sent is not that of the version in force (what the worker saw changed).</summary>
     public const string ContentMismatch = "CorrectionContentMismatch";
-
-    /// <summary>A kind of correction whose effect this version does not apply yet (<c>ReassignWorkdayDate</c>).</summary>
-    public const string KindNotYetApplicable = "CorrectionKindNotYetApplicable";
 
     /// <summary>
     /// The punch of an <c>AddPunch</c> has nowhere to go: at the proposed time the worker had no labour relation in force with the employer of the proposal.
@@ -217,11 +214,6 @@ internal sealed class AcceptCorrectionHandler(
         }
 
         var kind = Enum.Parse<CorrectionKind>(correction.Kind);
-        if (kind == CorrectionKind.ReassignWorkdayDate)
-        {
-            return Error.Conflict(KindNotYetApplicable, "Este tipo de corrección todavía no se puede aceptar.");
-        }
-
         var policies = await organization.GetCorrectionPoliciesAsync(employee, LocalDate.FromDateOnly(correction.WorkdayDate), cancellationToken).ConfigureAwait(false);
         var reauthRequired = policies is not { ReauthOnAccept: false };
         if (reauthRequired && !RecentAuthenticationWindow.IsRecent(command.AuthenticatedAt, now))
@@ -413,6 +405,13 @@ internal sealed class AcceptCorrectionHandler(
         var zone = JornadaTzdb.Provider[punch.ReferenceTimeZone ?? throw new InvalidOperationException("A canonical punch has its reference zone.")];
         var before = Utc(view.EffectiveOccurredAtUtc).InZone(zone).Date;
         var after = effective.Value.At.InZone(zone).Date;
+
+        // The workdays the punch leaves and reaches: those of its local dates before and after and, for a date a correction gave it, those of the date it
+        // had, the one it gets and the workday it was proposed on (RN-004, RN-160).
+        LocalDate?[] dates = [before, after, view.WorkdayDate is { } had ? LocalDate.FromDateOnly(had) : null, effective.Value.WorkdayDate,
+            kind == CorrectionKind.ReassignWorkdayDate ? LocalDate.FromDateOnly(correction.WorkdayDate) : null];
+        var first = dates.OfType<LocalDate>().Min();
+        var last = dates.OfType<LocalDate>().Max();
         view.EffectiveOccurredAtUtc = effective.Value.At.ToDateTimeUtc();
         view.EffectivePunchType = effective.Value.Type.ToString();
         view.WorkdayDate = effective.Value.WorkdayDate?.ToDateOnly();
@@ -421,7 +420,7 @@ internal sealed class AcceptCorrectionHandler(
         view.UpdatedAtUtc = recordedAt;
         if (kind != CorrectionKind.InvalidatePunch)
         {
-            return new PunchEffect(Earliest(before, after), Latest(before, after), StatusChange: null, Created: null);
+            return new PunchEffect(first, last, StatusChange: null, Created: null);
         }
 
         var from = Enum.Parse<PunchStatus>(view.CurrentStatus);
@@ -465,10 +464,6 @@ internal sealed class AcceptCorrectionHandler(
 
     private static Instant Utc(DateTime value) => Instant.FromDateTimeUtc(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
-    private static LocalDate Earliest(LocalDate one, LocalDate other) => one <= other ? one : other;
-
-    private static LocalDate Latest(LocalDate one, LocalDate other) => one >= other ? one : other;
-
     /// <summary>A change of status that an invalidation caused, for <see cref="PunchStatusEvents"/>.</summary>
     private sealed record StatusChangeEffect(Guid PunchId, PunchStatus From, PunchStatus To, DateTime EffectiveAtUtc, string? ReferenceTimeZone);
 
@@ -476,16 +471,18 @@ internal sealed class AcceptCorrectionHandler(
     private sealed record CreatedPunchEffect(Guid PunchId, PunchType Type, Instant At);
 
     /// <summary>What the outbox hears after an acceptance: the days whose workdays read the punch, before and after, or the change of status of an invalidation.</summary>
-    /// <param name="First">The local date of the value in force before or after, the earlier (of the new punch, for an <c>AddPunch</c>).</param>
-    /// <param name="Last">The later one.</param>
+    /// <param name="First">
+    /// The earliest of the local dates of the value in force before and after and of the workday dates involved (of the new punch, for an <c>AddPunch</c>).
+    /// </param>
+    /// <param name="Last">The latest one.</param>
     /// <param name="StatusChange">The change of status of an invalidation; null for every other kind.</param>
     /// <param name="Created">The punch an <c>AddPunch</c> created; null for every other kind.</param>
     private sealed record PunchEffect(LocalDate First, LocalDate Last, StatusChangeEffect? StatusChange, CreatedPunchEffect? Created)
     {
         /// <summary>
         /// A change of status publishes what every change of status publishes (<see cref="PunchStatusEvents"/>: the days of the punch around its time). A change
-        /// of time or type publishes <see cref="WorkdayInputsChange.CorrectionApplied"/> for the days of the old and the new value, and the day before and after
-        /// each (RN-004), so the workday it leaves and the one it reaches are recalculated. A new punch publishes <see cref="PunchRecordedV1"/> (channel
+        /// of time, type or workday date publishes <see cref="WorkdayInputsChange.CorrectionApplied"/> for the days of the old and the new value (and of the
+        /// old and the new workday date), and the day before and after each (RN-004), so the workday it leaves and the one it reaches are recalculated. A new punch publishes <see cref="PunchRecordedV1"/> (channel
         /// <c>Correction</c>, valid, online) first, then the same for its day.
         /// </summary>
         public void Publish(IOutbox outbox, EmployeeId employee)
