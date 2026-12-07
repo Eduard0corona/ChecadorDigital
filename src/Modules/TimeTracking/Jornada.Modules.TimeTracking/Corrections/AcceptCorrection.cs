@@ -203,7 +203,7 @@ internal sealed class AcceptCorrectionHandler(
         accepted.IpCommitment = actor.Current.IpAddress is { } address ? PunchNetworks.Commitment(salt, address) : null;
         accepted.ReauthAtUtc = reauthRequired ? command.AuthenticatedAt?.ToDateTimeUtc() : null;
         accepted.DeviceId = null;
-        var employer = await CorrectionAnswers.EmployerAsync(context, organization, correction, cancellationToken).ConfigureAwait(false);
+        var employer = await CorrectionAnswers.EmployerAsync(context, ledger, correction, cancellationToken).ConfigureAwait(false);
 
         // 05 §5.5: the response first, then the change of status it causes; every row commits with its entry or not at all.
         var entry = await ledger.AppendAsync(
