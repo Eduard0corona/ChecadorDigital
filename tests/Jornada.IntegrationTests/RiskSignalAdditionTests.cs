@@ -117,6 +117,17 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
         (await SignalRowsAsync(identity.Database, punch)).Count.ShouldBe(1);
         (await LedgerTests.ReadChainAsync(identity.Database, employee)).Columns.Count.ShouldBe(3);
         (await EventsAsync(identity.Database)).Count(static message => message.Type == nameof(PunchSignalAddedV1)).ShouldBe(1);
+
+        // The same code with its other severity of 06 §3.6.1 (Info, a vacation): the first one wins and the delivery succeeds. It never reaches the unique
+        // key, so it is never a poison message, and the view keeps the score and the severity of the first signal (D18, RN-143).
+        clock.Now = Nine + Duration.FromMinutes(30);
+        await SendAsync(worker, TestDatabase.TenantA, new AddRiskSignalV1(punch, SignalCode.PunchDuringAbsence, SignalSeverityCode.Info));
+        await DeliverAsync(worker, identity.Database);
+        (await SignalRowsAsync(identity.Database, punch)).ShouldBe([("PunchDuringAbsence", "High", (short)60, "Async", (long?)2, recordedAt)]);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Columns.Count.ShouldBe(3);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch), "CurrentStatus", "RiskScore", "MaxSeverity", "UpdatedAtUtc")
+            .ShouldBe(["UnderReview", (short)60, "High", recordedAt]);
+        (await EventsAsync(identity.Database)).Count(static message => message.Type == nameof(PunchSignalAddedV1)).ShouldBe(1);
     }
 
     [Fact]

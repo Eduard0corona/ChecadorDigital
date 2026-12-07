@@ -126,7 +126,7 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RN_180_the_administrator_reopens_a_valid_punch_with_a_reason_and_HR_validates_it_without_a_comment()
+    public async Task RN_180_the_administrator_reopens_a_valid_punch_with_a_reason_and_the_direct_manager_validates_it_without_a_comment_but_never_reopens()
     {
         const string Reason = "El trabajador avisó que no estaba en la oficina a esa hora.";
         var clock = new FieldEncryptionTests.MutableClock(Nine);
@@ -182,13 +182,21 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
         // Reopening it again: it is no longer valid.
         (await ReviewAsync(admin, punch, "reopen-review", new JsonObject { ["reason"] = Reason }, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.Conflict);
 
-        // HR of the site validates it without a comment: a change without a note, and its entry without a commitment.
-        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await SiteAsync(identity.Database, employee));
+        // The direct manager (a role derived from the structure, D38) never reopens (RN-180: "RH"), and validates it without a comment: a change without a
+        // note, and its entry without a commitment.
+        var boss = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(boss, TestDatabase.TenantA.Value);
+        var bossEmployee = await ApiServer.HireAsync(identity.Database, TestDatabase.TenantA.Value, boss);
+        var (assigned, assignment) = await PostAsync(
+            admin, $"/api/v1/employees/{employee}/manager", new JsonObject { ["managerEmployeeId"] = bossEmployee.ToString(), ["validFrom"] = "2026-01-01" }, Guid.NewGuid());
+        assigned.ShouldBe(HttpStatusCode.Created, assignment.ToJsonString());
+        using var manager = api.CreateClient(await TokenAsync(identity, boss));
+        (await ReviewAsync(manager, punch, "reopen-review", new JsonObject { ["reason"] = Reason }, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.Forbidden);
         clock.Now = Nine + Duration.FromHours(3);
-        var (validated, back) = await ReviewAsync(hr, punch, "validate", new JsonObject(), Guid.NewGuid());
+        var (validated, back) = await ReviewAsync(manager, punch, "validate", new JsonObject(), Guid.NewGuid());
         validated.ShouldBe(HttpStatusCode.OK, back.ToJsonString());
         var change = await RowAsync(identity.Database, "SELECT * FROM [time].PunchStatusChange WHERE Id = @id;", Guid.Parse((string)back["changeId"]!));
-        Pick(change, "FromStatus", "ToStatus", "Reason", "NoteId", "LedgerSeq").ShouldBe(["UnderReview", "Valid", "ReviewValidated", null, 3L]);
+        Pick(change, "FromStatus", "ToStatus", "Reason", "NoteId", "LedgerSeq", "ActorUserId").ShouldBe(["UnderReview", "Valid", "ReviewValidated", null, 3L, boss]);
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchNote WHERE SubjectId = @id;", punch)).ShouldBe(1);
         var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
         chain.Columns.Select(static column => column.Type).ShouldBe(["PunchRecorded", "PunchStatusChanged", "PunchStatusChanged"]);
@@ -237,9 +245,12 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchStatusChange WHERE PunchId = @id;", punch)).ShouldBe(0);
     }
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body)> ReviewAsync(HttpClient client, Guid punchId, string action, JsonObject body, Guid key)
+    private static Task<(HttpStatusCode Status, JsonObject Body)> ReviewAsync(HttpClient client, Guid punchId, string action, JsonObject body, Guid key) =>
+        PostAsync(client, $"/api/v1/punches/{punchId}/{action}", body, key);
+
+    private static async Task<(HttpStatusCode Status, JsonObject Body)> PostAsync(HttpClient client, string path, JsonObject body, Guid key)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"/api/v1/punches/{punchId}/{action}", UriKind.Relative))
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(path, UriKind.Relative))
         {
             Content = JsonContent.Create(body),
         };
