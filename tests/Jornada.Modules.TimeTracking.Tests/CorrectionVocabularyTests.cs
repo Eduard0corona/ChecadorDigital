@@ -65,4 +65,11 @@ public sealed class CorrectionVocabularyTests
         clauses.Single(static clause => clause.Contains($"[Kind] = '{CorrectionKind.AddPunch}'", StringComparison.Ordinal))
             .ShouldContain("[TargetPunchId] IS NULL", Case.Sensitive, "only an added punch has no target");
     }
+
+    [Fact]
+    public void RN_164_a_rejection_and_a_resolution_carry_their_note_except_the_rejection_of_an_approver_whose_comment_stays_in_requests()
+    {
+        CorrectionVocabulary.NoteCheck.ShouldBe(
+            "[EventType] NOT IN ('Rejected', 'EmployerResolved') OR [NoteId] IS NOT NULL OR ([EventType] = 'Rejected' AND [ActorRole] = 'Approver')");
+    }
 }

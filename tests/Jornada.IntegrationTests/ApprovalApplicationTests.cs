@@ -1,0 +1,333 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.SharedKernel;
+using Jornada.Verifier;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NodaTime;
+using Shouldly;
+using static Jornada.IntegrationTests.PunchPipelineTests;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// TimeTracking applies the decision of the approver of a request of the worker (BLK-F1-019 part 19h-3b; ADR-020 <c>ApprovalDecidedV1</c>, RN-187 from
+/// <c>PendingApproval</c>, RN-161, RN-200): the worker delivers the event and the correction takes its step, once, with the approver as its actor and its
+/// entry in the chain of the worker; approved as it was, it is applied as an acceptance; rejected, it frees the punch; approved with changes, it is
+/// withdrawn for a counterproposal that waits for the worker.
+/// </summary>
+public sealed class ApprovalApplicationTests(SqlServerFixture sql)
+{
+    private const string Corrections = "/api/v1/corrections";
+    private const string Reason = "El trabajador avisó que entró antes.";
+    private const string Comment = "Revisé la cámara de la entrada.";
+
+    // 09:00 in Mexico City, when the worker clocks in; 20:00 of that day, when the correction is asked for; 21:30, when it is decided; a minute later,
+    // when the worker delivers the decision to TimeTracking.
+    private static readonly Instant Nine = Instant.FromUtc(2027, 1, 15, 15, 0);
+    private static readonly Instant Evening = Instant.FromUtc(2027, 1, 16, 2, 0);
+    private static readonly Instant Decided = Instant.FromUtc(2027, 1, 16, 3, 30);
+    private static readonly Instant Applied = Instant.FromUtc(2027, 1, 16, 3, 31);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task RN_200_a_request_approved_as_it_was_is_applied_as_an_acceptance_once_with_the_approver_in_its_step_and_its_entry()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        var (bossUser, _, manager) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
+        clock.Now = Evening;
+        var (correction, content) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var (stepId, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, correction);
+        clock.Now = Decided;
+        var (decided, decision, _) = await ApprovalDecisionTests.DecideAsync(manager, stepId, "approve", new JsonObject { ["comment"] = Comment }, Guid.NewGuid(), ifMatch: null);
+        decided.ShouldBe(HttpStatusCode.OK, decision.ToJsonString());
+        var events = (await EventsAsync(identity.Database)).Count;
+
+        clock.Now = Applied;
+        await AppliedAsync(identity.Database, clock);
+
+        // RN-187: agreed by the approver and applied as an acceptance (RN-162), at the time TimeTracking applies it, with no note of its own.
+        var row = await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction);
+        Pick(row, "Status", "StatusChangedAtUtc", "AppliedAtUtc").ShouldBe(["Accepted", Applied.ToDateTimeUtc(), Applied.ToDateTimeUtc()]);
+        var steps = await StepsAsync(identity.Database, correction);
+        Pick(steps[^1], "EventType", "FromStatus", "ToStatus", "ActorRole", "ActorUserId", "NoteId", "RecordedAtUtc")
+            .ShouldBe(["ApprovedAsIs", "PendingApproval", "Accepted", "Approver", bossUser, null, Applied.ToDateTimeUtc()]);
+        var view = await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch);
+        Pick(view, "EffectiveOccurredAtUtc", "IsCorrected", "OpenCorrectionId").ShouldBe([new DateTime(2027, 1, 15, 14, 45, 0, DateTimeKind.Utc), true, null]);
+
+        // The chain of the worker: the step of the approver, with the content they approved; jornada-verify passes.
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        chain.Columns[^1].Type.ShouldBe("CorrectionResponded");
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+        Same(BodyOf(chain.Entries[^1]), new JsonObject
+        {
+            ["correctionId"] = correction.ToString(),
+            ["event"] = "ApprovedAsIs",
+            ["actorRole"] = "Approver",
+            ["actor"] = bossUser.ToString(),
+            ["contentSha256"] = content,
+            ["deviceId"] = null,
+            ["ipCommitment"] = null,
+            ["reauthAt"] = null,
+            ["noteCommitment"] = null,
+        });
+
+        // The answer for Notifications and Attendance, and the days of the old and new time (05 §11.2); the audit log names the step, never the comment.
+        var published = (await EventsAsync(identity.Database)).Skip(events).ToList();
+        published.Select(static message => message.Type).ShouldBe([nameof(CorrectionRespondedV1), nameof(WorkdayInputsChangedV1)]);
+        Read<CorrectionRespondedV1>(published[0]).ShouldBe(new CorrectionRespondedV1(correction, EmployeeId.From(employee), new LocalDate(2027, 1, 15), CorrectionStatusCode.Accepted));
+        Read<WorkdayInputsChangedV1>(published[1]).ShouldBe(
+            new WorkdayInputsChangedV1(EmployeeId.From(employee), new LocalDate(2027, 1, 14), new LocalDate(2027, 1, 16), WorkdayInputsChange.CorrectionApplied));
+        var audited = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
+            .Where(static entry => entry.Action == "CorrectionApprovedAsIs").ShouldHaveSingleItem();
+        (audited.EntityType, audited.EntityId).ShouldBe(("PunchCorrection", correction.ToString("D")));
+        var auditScope = JsonNode.Parse(audited.ScopeJson!)!;
+        ((string?)auditScope["approvalStepId"], (string?)auditScope["decidedBy"], (string?)auditScope["counterProposalId"])
+            .ShouldBe((stepId.ToString("D"), bossUser.ToString("D"), (string?)null));
+        var change = JsonNode.Parse(audited.ChangesJson!)!.AsArray().ShouldHaveSingleItem()!;
+        ((string?)change["field"], (string?)change["before"], (string?)change["after"]).ShouldBe(("Status", (string?)"PendingApproval", (string?)"Accepted"));
+        (audited.ScopeJson + audited.ChangesJson).ShouldNotContain("cámara");
+
+        // The same decision delivered again: the correction no longer waits for approval, so nothing more is written and nothing is retried.
+        var again = Read<ApprovalDecidedV1>((await EventsAsync(identity.Database)).Single(static message => message.Type == nameof(ApprovalDecidedV1)));
+        again.DecidedByEmployeeId.ShouldNotBeNull("Requests names the employee record of who decided");
+        var before = (await EventsAsync(identity.Database)).Count;
+        await using (var worker = ApprovalInboxTests.Worker(identity.Database, clock))
+        {
+            await ApprovalInboxTests.SendAsync(worker, again);
+        }
+
+        await AppliedAsync(identity.Database, clock);
+        (await StepsAsync(identity.Database, correction)).Count.ShouldBe(steps.Count);
+        (await EventsAsync(identity.Database)).Count.ShouldBe(before + 1, "only the decision sent again");
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(chain.Entries.Count);
+    }
+
+    [Fact]
+    public async Task RN_187_a_request_rejected_by_its_approver_frees_the_punch_and_the_worker_can_ask_again()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        var (bossUser, _, manager) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
+        clock.Now = Evening;
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var (stepId, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, correction);
+        clock.Now = Decided;
+        (await ApprovalDecisionTests.DecideAsync(manager, stepId, "reject", new JsonObject { ["comment"] = Comment }, Guid.NewGuid(), ifMatch: null)).Status
+            .ShouldBe(HttpStatusCode.OK);
+        var events = (await EventsAsync(identity.Database)).Count;
+
+        clock.Now = Applied;
+        await AppliedAsync(identity.Database, clock);
+
+        // RN-187: rejected by the approver. Its comment stays with the step in Requests (CK_PunchCorrectionEvent_Note admits this rejection without a note).
+        var row = await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction);
+        Pick(row, "Status", "StatusChangedAtUtc", "AppliedAtUtc").ShouldBe(["Rejected", Applied.ToDateTimeUtc(), null]);
+        Pick((await StepsAsync(identity.Database, correction))[^1], "EventType", "FromStatus", "ToStatus", "ActorRole", "ActorUserId", "NoteId")
+            .ShouldBe(["Rejected", "PendingApproval", "Rejected", "Approver", bossUser, null]);
+        (await ApprovalInboxTests.StepAsync(identity.Database, correction))["NoteId"].ShouldNotBeNull();
+
+        // RN-165: the value in force does not change, and the punch is free again.
+        var view = await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch);
+        Pick(view, "EffectiveOccurredAtUtc", "IsCorrected", "OpenCorrectionId").ShouldBe([new DateTime(2027, 1, 15, 15, 0, 0, DateTimeKind.Utc), false, null]);
+        var published = (await EventsAsync(identity.Database)).Skip(events).ToList();
+        published.Select(static message => message.Type).ShouldBe([nameof(CorrectionRespondedV1)]);
+        Read<CorrectionRespondedV1>(published[0]).ShouldBe(new CorrectionRespondedV1(correction, EmployeeId.From(employee), new LocalDate(2027, 1, 15), CorrectionStatusCode.Rejected));
+        var audited = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
+            .Where(static entry => entry.Action == "CorrectionRejected").ShouldHaveSingleItem();
+        ((string?)JsonNode.Parse(audited.ScopeJson!)!["approvalStepId"]).ShouldBe(stepId.ToString("D"));
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        chain.Columns[^1].Type.ShouldBe("CorrectionResponded");
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+
+        // A rejected request waits for nobody: the worker asks again, and the new request reaches the inbox of the manager.
+        clock.Now = Applied + Duration.FromMinutes(5);
+        var (next, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:40:00.000Z"));
+        await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, next);
+        (await ApprovalInboxTests.ItemsAsync(manager)).ShouldBe([next]);
+    }
+
+    [Fact]
+    public async Task RN_187_a_request_approved_with_changes_is_withdrawn_for_a_counterproposal_of_the_manager_that_waits_for_the_worker()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        var (bossUser, _, manager) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
+        clock.Now = Evening;
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
+        var (stepId, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, correction);
+        clock.Now = Decided;
+        var changes = ApprovalDecisionTests.Proposed(new JsonObject { ["occurredAt"] = "2027-01-15T14:50:00.000Z" });
+        (await ApprovalDecisionTests.DecideAsync(manager, stepId, "approve", new JsonObject { ["changes"] = changes }, Guid.NewGuid(), ifMatch: null)).Status
+            .ShouldBe(HttpStatusCode.OK);
+        var events = (await EventsAsync(identity.Database)).Count;
+
+        clock.Now = Applied;
+        await AppliedAsync(identity.Database, clock);
+
+        // RN-187: the request is withdrawn by the step of the approver.
+        var parent = await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction);
+        Pick(parent, "Status", "StatusChangedAtUtc", "AppliedAtUtc").ShouldBe(["Withdrawn", Applied.ToDateTimeUtc(), null]);
+        Pick((await StepsAsync(identity.Database, correction))[^1], "EventType", "FromStatus", "ToStatus", "ActorRole", "ActorUserId", "NoteId")
+            .ShouldBe(["ApprovedWithChanges", "PendingApproval", "Withdrawn", "Approver", bossUser, null]);
+
+        // Its counterproposal: a proposal of the direct manager, linked to it, for the same punch, with its reason and its own time to answer (RN-163).
+        var counter = await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE ParentCorrectionId = @id;", correction);
+        var counterId = (Guid)counter["Id"]!;
+        Pick(counter, "EmployeeId", "Kind", "TargetPunchId", "ProposedOccurredAtUtc", "ReasonCode", "Origin", "ProposedByUserId", "Status", "ProposedAtUtc", "ResponseDueAtUtc")
+            .ShouldBe([
+                employee,
+                "ChangeTime",
+                punch,
+                new DateTime(2027, 1, 15, 14, 50, 0, DateTimeKind.Utc),
+                "ForgotToPunch",
+                "Manager",
+                bossUser,
+                "PendingEmployee",
+                Applied.ToDateTimeUtc(),
+                new DateTime(2027, 1, 21, 5, 59, 59, 999, DateTimeKind.Utc),
+            ]);
+        Pick((await StepsAsync(identity.Database, counterId)).ShouldHaveSingleItem(), "EventType", "FromStatus", "ToStatus", "ActorRole", "ActorUserId")
+            .ShouldBe(["CounterProposed", null, "PendingEmployee", "Proposer", bossUser]);
+        var reason = await RowAsync(identity.Database, "SELECT * FROM [time].PunchNote WHERE Id = @id;", (Guid)counter["ReasonNoteId"]!);
+        var requested = await RowAsync(identity.Database, "SELECT * FROM [time].PunchNote WHERE Id = @id;", (Guid)parent["ReasonNoteId"]!);
+        Pick(reason, "Kind", "SubjectId", "Text", "AuthorUserId").ShouldBe(["CorrectionReason", counterId, Reason, requested["AuthorUserId"]]);
+
+        // RN-160: the punch is held for the counterproposal, and its value in force waits for the answer of the worker.
+        var view = await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch);
+        Pick(view, "EffectiveOccurredAtUtc", "OpenCorrectionId").ShouldBe([new DateTime(2027, 1, 15, 15, 0, 0, DateTimeKind.Utc), counterId]);
+
+        // The answer to the request, then the new proposal for Notifications; the chain has both, and jornada-verify passes.
+        var published = (await EventsAsync(identity.Database)).Skip(events).ToList();
+        published.Select(static message => message.Type).ShouldBe([nameof(CorrectionRespondedV1), nameof(CorrectionProposedV1)]);
+        Read<CorrectionRespondedV1>(published[0]).ShouldBe(new CorrectionRespondedV1(correction, EmployeeId.From(employee), new LocalDate(2027, 1, 15), CorrectionStatusCode.Withdrawn));
+        Read<CorrectionProposedV1>(published[1]).ShouldBe(new CorrectionProposedV1(counterId, EmployeeId.From(employee), new LocalDate(2027, 1, 15), CorrectionStatusCode.PendingEmployee));
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        chain.Columns.TakeLast(2).Select(static column => column.Type).ShouldBe(["CorrectionResponded", "CorrectionProposed"]);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+
+        // The audit log: the request approved with changes, naming its counterproposal, and the counterproposal proposed, naming the request and the step.
+        var entries = await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA);
+        var approved = entries.Where(static entry => entry.Action == "CorrectionApprovedWithChanges").ShouldHaveSingleItem();
+        ((string?)JsonNode.Parse(approved.ScopeJson!)!["counterProposalId"]).ShouldBe(counterId.ToString("D"));
+        var proposed = entries.Where(entry => entry.Action == "CorrectionProposed" && entry.EntityId == counterId.ToString("D")).ShouldHaveSingleItem();
+        var proposedScope = JsonNode.Parse(proposed.ScopeJson!)!;
+        ((string?)proposedScope["parentCorrectionId"], (string?)proposedScope["approvalStepId"]).ShouldBe((correction.ToString("D"), stepId.ToString("D")));
+
+        // The worker reads it as a proposal of their manager and accepts it (RN-161): the counterproposal is the value in force.
+        var (status, detail) = await PunchReadTests.GetAsync(client, $"{Corrections}/{counterId}");
+        status.ShouldBe(HttpStatusCode.OK, detail.ToJsonString());
+        ((string?)detail["origin"], (string?)detail["parentCorrectionId"], (string?)detail["status"]).ShouldBe(("Manager", correction.ToString(), "PendingEmployee"));
+        ((string?)detail["reason"]!["text"]).ShouldBe(Reason);
+        clock.Now = Applied + Duration.FromMinutes(5);
+        var (accepted, answer) = await CorrectionAcceptanceTests.AcceptAsync(client, counterId, (string)detail["contentSha256"]!, Guid.NewGuid());
+        accepted.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
+        view = await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch);
+        Pick(view, "EffectiveOccurredAtUtc", "OpenCorrectionId").ShouldBe([new DateTime(2027, 1, 15, 14, 50, 0, DateTimeKind.Utc), null]);
+    }
+
+    [Fact]
+    public async Task RN_161_an_added_punch_is_approved_as_it_was_only_while_the_worker_had_a_labour_relation_at_its_time()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        var (_, _, manager) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
+        clock.Now = Evening;
+        var exit = new JsonObject
+        {
+            ["employeeId"] = employee.ToString(),
+            ["workdayDate"] = "2027-01-15",
+            ["kind"] = "AddPunch",
+            ["proposed"] = new JsonObject { ["punchType"] = "ClockOut", ["occurredAt"] = "2027-01-16T00:00:00.000Z" },
+            ["reasonCode"] = "ForgotToPunch",
+            ["reasonText"] = "Salí a las 18:00 y olvidé marcar.",
+        };
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, exit);
+        var (stepId, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, correction);
+        clock.Now = Decided;
+
+        // The relation of the worker no longer covers the time of the punch (its hiring date was moved): approving it as it was is 409, and the step waits.
+        await HiredAsync(identity.Database, employee, "2027-01-16");
+        var (refused, problem, _) = await ApprovalDecisionTests.DecideAsync(manager, stepId, "approve", new JsonObject(), Guid.NewGuid(), ifMatch: null);
+        refused.ShouldBe(HttpStatusCode.Conflict, problem.ToJsonString());
+        ((string?)problem["code"]).ShouldBe("CorrectionNotApplicable");
+        (await ApprovalInboxTests.StepAsync(identity.Database, correction))["Status"].ShouldBe("Pending");
+
+        // Restored, it is approved; then the relation changes again before TimeTracking applies it: the decision no longer fits, and it is dropped
+        // without writing anything (not retried); the request stays as it was.
+        await HiredAsync(identity.Database, employee, "2000-01-01");
+        (await ApprovalDecisionTests.DecideAsync(manager, stepId, "approve", new JsonObject(), Guid.NewGuid(), ifMatch: null)).Status.ShouldBe(HttpStatusCode.OK);
+        await HiredAsync(identity.Database, employee, "2027-01-16");
+        var events = (await EventsAsync(identity.Database)).Count;
+        var steps = (await StepsAsync(identity.Database, correction)).Count;
+        var entries = (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count;
+
+        clock.Now = Applied;
+        await AppliedAsync(identity.Database, clock);
+        (await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction))["Status"].ShouldBe("PendingApproval");
+        (await StepsAsync(identity.Database, correction)).Count.ShouldBe(steps);
+        (await EventsAsync(identity.Database)).Count.ShouldBe(events);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(entries);
+    }
+
+    // The worker delivers every message of the outbox, the decisions to TimeTracking among them: each one without an error, so none is retried.
+    private static async Task AppliedAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock)
+    {
+        await using (var worker = ApprovalInboxTests.Worker(database, clock))
+        {
+            await ApprovalInboxTests.DeliverAsync(worker, database);
+        }
+
+        (await EventsAsync(database)).Where(static message => message.Type == nameof(ApprovalDecidedV1))
+            .Select(static message => (message.ProcessedAtUtc is not null, message.LastError)).ShouldAllBe(static delivery => delivery.Item1 && delivery.LastError == null);
+    }
+
+    /// <summary>Each event of the correction, oldest first, with all its columns.</summary>
+    private static async Task<List<Dictionary<string, object?>>> StepsAsync(TestDatabase database, Guid correction)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT * FROM [time].PunchCorrectionEvent WHERE CorrectionId = @id ORDER BY LedgerSeq;";
+        command.Parameters.AddWithValue("@id", correction);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var rows = new List<Dictionary<string, object?>>();
+        while (await reader.ReadAsync(Token))
+        {
+            rows.Add(Enumerable.Range(0, reader.FieldCount).ToDictionary(reader.GetName, index => reader.IsDBNull(index) ? null : reader.GetValue(index)));
+        }
+
+        return rows;
+    }
+
+    // The hiring date of the relation of the worker, changed as an administration outside the API would.
+    private static async Task HiredAsync(TestDatabase database, Guid employee, string date)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE org.Employment SET HireDate = @date WHERE EmployeeId = @id;";
+        command.Parameters.AddWithValue("@id", employee);
+        command.Parameters.AddWithValue("@date", DateOnly.ParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+    }
+
+    private static void Same(JsonNode actual, JsonNode expected) => JsonNode.DeepEquals(actual, expected).ShouldBeTrue(actual.ToJsonString());
+
+    private static object?[] Pick(Dictionary<string, object?> row, params string[] columns) => [.. columns.Select(column => row[column])];
+}

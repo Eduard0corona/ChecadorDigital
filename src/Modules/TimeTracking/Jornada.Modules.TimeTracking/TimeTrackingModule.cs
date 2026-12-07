@@ -54,7 +54,8 @@ public static class TimeTrackingModule
     /// command <c>AddRiskSignalV1</c> of other modules, which adds a signal to a punch after it was recorded (05 §7.1 step 9; BLK-F1-018 part 18b), and the
     /// detector of impossible travel, which reads <c>PunchRecordedV1</c> (RN-147; part 18d), and the deferred <c>CorrectionDeadlineJob</c> of each proposal of
     /// the employer, which <c>CorrectionProposedV1</c> schedules: its reminders and its <c>NoResponse</c> at the deadline (05 §9.2, RN-163; BLK-F1-019 part
-    /// 19f). It needs the client of Hangfire.
+    /// 19f); and the consumer of <c>ApprovalDecidedV1</c>, which applies the decision of the approver to a request of the worker (ADR-020; part 19h-3b).
+    /// It needs the client of Hangfire.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection.</returns>
@@ -65,6 +66,7 @@ public static class TimeTrackingModule
         services.AddIntegrationEventConsumer<AddRiskSignalV1, AddRiskSignalConsumer>();
         services.AddIntegrationEventConsumer<PunchRecordedV1, ImpossibleTravelDetector>();
         services.AddIntegrationEventConsumer<CorrectionProposedV1, CorrectionDeadlineScheduler>();
+        services.AddIntegrationEventConsumer<ApprovalDecidedV1, ApprovalDecidedConsumer>();
         services.TryAddScoped<ICorrectionDeadlineJobs, HangfireCorrectionDeadlineJobs>();
         services.TryAddScoped<CorrectionDeadlineJob>();
         return services;
