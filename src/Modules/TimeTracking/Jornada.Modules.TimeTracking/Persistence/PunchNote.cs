@@ -69,9 +69,18 @@ internal static class PunchNoteKinds
     /// </summary>
     public const string ReviewComment = "ReviewComment";
 
+    /// <summary>The reason of a correction, in the words of the one who proposes or requests it (06 ENT-PunchCorrection <c>ReasonNoteId</c>, RN-160).</summary>
+    public const string CorrectionReason = "CorrectionReason";
+
+    /// <summary>What the worker or the approver wrote when they answered a correction: the comment of a rejection (RN-187), through <c>time.PunchCorrectionEvent</c>.</summary>
+    public const string CorrectionResponse = "CorrectionResponse";
+
+    /// <summary>The justification of HR when the employer resolves a correction the worker did not accept (RN-164), through <c>time.PunchCorrectionEvent</c>.</summary>
+    public const string EmployerResolution = "EmployerResolution";
+
     /// <summary>The six kinds of 06, in its order.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [PunchComment, PunchAnnotation, "CorrectionReason", "CorrectionResponse", ReviewComment, "EmployerResolution"];
+        [PunchComment, PunchAnnotation, CorrectionReason, CorrectionResponse, ReviewComment, EmployerResolution];
 
     /// <summary>The longest text a note keeps (06: nvc(1000); 07 §3: "≤ 1,000 caracteres").</summary>
     public const int TextMaxLength = 1000;

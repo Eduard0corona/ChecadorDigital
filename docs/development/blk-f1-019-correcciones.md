@@ -1,6 +1,6 @@
 # BLK-F1-019 — Correcciones: dominio y API (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** como los bloques anteriores de F1, este empieza sin BLK-F1-011 a BLK-F1-015 (canal móvil, sincronización offline y notificaciones). Lo que necesita la entrega de la notificación (RN-163) o el dispositivo del trabajador lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -83,3 +83,51 @@
 ### Rollback
 
 Revertir el PR. Es código puro sin esquema, endpoints ni consumidores.
+
+## 2. Esquema (parte 19b)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| `time.PunchCorrection` | `TimeTracking/Persistence/PunchCorrection.cs`, `TimeTrackingDbContext.ConfigurePunchCorrection`, migración `PunchCorrections` | Las columnas y tipos de 06 §10.2. PK no agrupada en `Id`; agrupado único `(TenantId, EmployeeId, WorkdayDate, Id)`; `UQ_PunchCorrection_OpenPerPunch (TenantId, TargetPunchId)` filtrado por los estados abiertos (a lo más una abierta por marcaje, RN-160); `IX_PunchCorrection_PendingEmployeeDue (TenantId, ResponseDueAtUtc) INCLUDE (EmployeeId)` filtrado por `PendingEmployee` (`CorrectionDeadlineJob`); `RowVersion` para la concurrencia de las transiciones. Clase `ContentImmutable` (06 §5.1): la aplicación solo actualiza `Status`, `StatusChangedAtUtc`, `ResponseDueAtUtc`, `AppliedAtUtc` y `CreatedPunchId` (permiso por columna), nadie borra, y `TR_PunchCorrection_ContentImmutable` detiene incluso al dueño de la base. |
+| `time.PunchCorrectionEvent` | `Persistence/PunchCorrectionEvent.cs`, `ConfigurePunchCorrectionEvent` | Las columnas de 06 con el bloque `[E]`. Agrupado único `(TenantId, CorrectionId, RecordedAtUtc, Id)`, que cubre el IX `(TenantId, CorrectionId)` de 06 y da la línea de tiempo en orden. Clase `AppendOnly`: `DENY UPDATE, DELETE` y el trigger `INSTEAD OF`. |
+| Restricciones desde el dominio | `TimeTracking/Corrections/CorrectionVocabulary.cs` | Las CK se escriben desde 19a, no a mano: la forma de cada tipo desde `CorrectionShape.Uses`; los estados abiertos y aplicados desde `CorrectionStatuses`; los estados que alcanza cada origen, con una búsqueda sobre `CorrectionMachine.Transitions` desde `Start`; y las transiciones de los eventos, fila por fila de la tabla. Si la máquina cambia, la siguiente migración lo muestra. |
+| Llaves foráneas | `ConfigurePunchCorrection`, `ConfigurePunchCorrectionEvent` | Las de la DDL de 06 (`TargetPunchId` → `Punch`, `ParentCorrectionId` → la misma tabla), y como en las otras tablas junto al marcaje: el motivo (`ReasonNoteId` → `PunchNote`, único), el marcaje que crea un `AddPunch` (`CreatedPunchId` → `Punch`, único), la corrección del evento y su nota (única). |
+| RLS y aislamiento | `db/security/table-classes.json`, `TestDatabase`, `TenantIsolationTests` | Las dos tablas tienen `TenantId` y quedan bajo la política de RLS con el resto del esquema; la siembra de `AddPunchCompanionsAsync` agrega una propuesta de RH con su motivo y su primer evento, así que la prueba de aislamiento las recorre con los dos tenants. |
+
+### Decisiones y `SUPUESTO:`
+
+- **La base de datos exige la forma estricta de 19a.** `CK_PunchCorrection_Shape` pide los valores de cada tipo y nulos los que no usa (el `SUPUESTO` de §1; la DDL de 06 solo pide los que usa). El cambio a 06 ya está propuesto en §1.
+- `SUPUESTO:` **`CK_PunchCorrection_OriginStatus`: una corrección solo toma los estados que su origen alcanza por RN-187.** Una solicitud del trabajador nunca espera al trabajador, nunca queda sin respuesta y nunca la resuelve el empleador; una propuesta del empleador nunca espera aprobación. 06 no tiene esta CK; se calcula desde la máquina de 19a, así que no agrega una regla nueva (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **`CK_PunchCorrection_Objection`: las correcciones de origen `Objection`, y solo ellas, llevan `ObjectionCaseId`** (RN-169, D29). 06 tiene la columna sin decir cuándo es nula (`PREGUNTA ABIERTA`).
+- **`CK_PunchCorrection_CreatedPunch`: solo un `AddPunch` aplicado tiene `CreatedPunchId`**, como dice la descripción de la columna en 06. `CK_PunchCorrection_Applied` es la de 06.
+- `SUPUESTO:` **`ActorRole` guarda el papel de 19a con el que actuó la persona** (`Proposer`, `AffectedEmployee`, `Approver`, `Hr`, `System`); 06 solo da `vc(32)`. `CK_PunchCorrectionEvent_Transition` admite el primer evento de cada origen por `Proposer` (`Requested`, `Proposed` y las dos contrapropuestas) y cada fila de RN-187 con el papel de esa fila (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El sistema solo actúa como `System` y sin usuario; cualquier otro papel es una persona con su `ActorUserId`** (`CK_PunchCorrectionEvent_Actor`). Así el único evento del sistema es `NoResponse` (D14): nadie más que una persona propone, acepta o resuelve, y nunca hay correcciones automáticas (`PREGUNTA ABIERTA`).
+- **Un rechazo lleva su comentario y una resolución del empleador su justificación y su evidencia** (`CK_PunchCorrectionEvent_Note`, `CK_PunchCorrectionEvent_Evidence`): RN-187 pide comentario al rechazar y RN-164 justificación y evidencia obligatorias; 06 marca `EvidenceAttachmentId` obligatorio en `EmployerResolved`.
+- `SUPUESTO:` **Sin llave foránea para `BatchId`, `ObjectionCaseId`, `EvidenceAttachmentId` ni `DeviceId`.** Sus tablas no existen todavía (`time.CorrectionBatch` de BLK-F2-012, el caso de objeción, `compl.Attachment` de BLK-F2-010, la decisión D2) o son de otro módulo. La migración que cree cada tabla agrega la suya (`PREGUNTA ABIERTA`).
+- **Restricciones menores:** `StatusChangedAtUtc ≥ ProposedAtUtc`, `ReauthAtUtc ≤ RecordedAtUtc`, `LedgerSeq ≥ 1`, un `ReasonCode` no vacío y una corrección que no es su propio padre.
+- **Lo que la base no puede ver queda en el dominio:** que el `FromStatus` de un evento sea el estado vigente de su corrección (una fila contra otra; lo cuida `RowVersion` en las partes 19c y 19d) y que la persona tenga el papel con el que actúa (`CorrectionMachine.Decide`).
+- EF agrega por convención los índices de las llaves foráneas que ningún índice cubre por la izquierda (`IX_PunchCorrection_TargetPunchId`, `IX_PunchCorrection_ParentCorrectionId`, `IX_PunchCorrectionEvent_CorrectionId`). El primero sirve para el historial de correcciones de un marcaje.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| SEC-005, TST-046 (contenido inmutable; eventos append-only para la aplicación y el dueño) | `PunchCorrectionSchemaTests.SEC_005_of_a_correction_only_its_projected_status_changes_and_its_events_are_append_only_for_the_application_and_the_owner` |
+| RN-160 (forma de cada tipo, `d ± 1`, hora no futura, una abierta por marcaje, un motivo por corrección) | `PunchCorrectionSchemaTests.RN_160_the_table_takes_each_kind_with_exactly_its_values_and_refuses_any_other_shape`; `CorrectionVocabularyTests.RN_160_…` (2) |
+| RN-187, RN-164, D14 (primer evento de cada origen, cada fila por su papel, comentario, justificación y evidencia, solo el sistema vence el plazo) | `PunchCorrectionSchemaTests.RN_187_the_events_take_each_first_event_and_each_transition_by_its_part_and_refuse_any_other`; `CorrectionVocabularyTests.RN_187_…` (2), `RN_164_…` (3 casos) |
+| SEC-002, TST-048, TST-049 (aislamiento por tenant de las dos tablas) | `TenantIsolationTests.SEC_002_…` (lista y siembra); `PunchCorrectionSchemaTests.SEC_002_a_correction_or_an_event_of_another_tenant_fails_with_error_33504_and_is_not_seen_by_it`; `RlsCoverageTests.SEC_002_…` |
+
+### Pruebas
+
+- `Jornada.Modules.TimeTracking.Tests`: `CorrectionVocabularyTests` (7 casos); 401 en total, todas verdes.
+- `Jornada.IntegrationTests` en local con SQL Server 2022: `PunchCorrectionSchemaTests` (4), `TenantIsolationTests`, `RlsCoverageTests`, `DatabasePermissionsTests`, `AppendOnlyTests`, `PunchSchemaTests`, `PunchStatusChangeSchemaTests` y `RiskSignalSchemaTests` en verde; la suite completa, en CI.
+- `Jornada.ArchitectureTests` 221 sin cambios.
+
+### Cambios a docs propuestos
+
+- **06 ENT-PunchCorrection:** agregar `CK_PunchCorrection_OriginStatus`, `CK_PunchCorrection_Objection` y `CK_PunchCorrection_CreatedPunch` a la DDL de §10.2, y las llaves de `ReasonNoteId` y `CreatedPunchId`.
+- **06 ENT-PunchCorrectionEvent:** listar los valores de `ActorRole` y escribir la CK de transiciones (primer evento por el proponente; cada fila de RN-187 por su papel) y la del actor del sistema.
+
+### Rollback
+
+Revertir el PR. La migración solo crea las dos tablas, sin datos ni consumidores; su `Down` las borra.

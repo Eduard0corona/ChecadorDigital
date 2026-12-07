@@ -499,6 +499,297 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchCorrection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("AppliedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<Guid?>("CreatedPunchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsExtemporaneous")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ObjectionCaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ParentCorrectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ProposedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("ProposedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ProposedOccurredAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("ProposedPunchType")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateOnly?>("ProposedWorkdayDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(48)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("ReasonNoteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ResponseDueAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("StatusChangedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("TargetPunchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("WorkdayDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("CreatedPunchId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchCorrection_CreatedPunchId")
+                        .HasFilter("[CreatedPunchId] IS NOT NULL");
+
+                    b.HasIndex("ParentCorrectionId");
+
+                    b.HasIndex("ReasonNoteId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchCorrection_ReasonNoteId");
+
+                    b.HasIndex("TargetPunchId");
+
+                    b.HasIndex("TenantId", "ResponseDueAtUtc")
+                        .HasDatabaseName("IX_PunchCorrection_PendingEmployeeDue")
+                        .HasFilter("[Status] = 'PendingEmployee'");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "ResponseDueAtUtc"), new[] { "EmployeeId" });
+
+                    b.HasIndex("TenantId", "TargetPunchId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchCorrection_OpenPerPunch")
+                        .HasFilter("[Status] IN ('PendingEmployee', 'PendingApproval') AND [TargetPunchId] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "EmployeeId", "WorkdayDate", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_PunchCorrection");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "EmployeeId", "WorkdayDate", "Id"));
+
+                    b.ToTable("PunchCorrection", "time", t =>
+                        {
+                            t.HasCheckConstraint("CK_PunchCorrection_Applied", "([Status] IN ('Accepted', 'EmployerResolved') AND [AppliedAtUtc] IS NOT NULL) OR ([Status] NOT IN ('Accepted', 'EmployerResolved') AND [AppliedAtUtc] IS NULL)");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_CreatedPunch", "[CreatedPunchId] IS NULL OR ([Kind] = 'AddPunch' AND [Status] IN ('Accepted', 'EmployerResolved'))");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_Kind", "[Kind] IN ('AddPunch', 'ChangeTime', 'ChangeType', 'InvalidatePunch', 'ReassignWorkdayDate')");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_Objection", "([Origin] = 'Objection' AND [ObjectionCaseId] IS NOT NULL) OR ([Origin] <> 'Objection' AND [ObjectionCaseId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_Origin", "[Origin] IN ('Employee', 'Manager', 'Hr', 'Objection')");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_OriginStatus", "([Origin] = 'Employee' AND [Status] IN ('PendingApproval', 'Accepted', 'Withdrawn', 'Rejected')) OR ([Origin] = 'Manager' AND [Status] IN ('PendingEmployee', 'Accepted', 'Rejected', 'NoResponse', 'Withdrawn', 'EmployerResolved')) OR ([Origin] = 'Hr' AND [Status] IN ('PendingEmployee', 'Accepted', 'Rejected', 'NoResponse', 'Withdrawn', 'EmployerResolved')) OR ([Origin] = 'Objection' AND [Status] IN ('PendingEmployee', 'Accepted', 'Rejected', 'NoResponse', 'Withdrawn', 'EmployerResolved'))");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_Parent", "[ParentCorrectionId] IS NULL OR [ParentCorrectionId] <> [Id]");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_ProposedNotFuture", "[ProposedOccurredAtUtc] IS NULL OR [ProposedOccurredAtUtc] <= [ProposedAtUtc]");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_ProposedPunchType", "[ProposedPunchType] IS NULL OR [ProposedPunchType] IN ('ClockIn', 'ClockOut', 'BreakStart', 'BreakEnd')");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_ReasonCode", "DATALENGTH([ReasonCode]) > 0");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_Shape", "([Kind] = 'AddPunch' AND [TargetPunchId] IS NULL AND [ProposedPunchType] IS NOT NULL AND [ProposedOccurredAtUtc] IS NOT NULL AND [ProposedWorkdayDate] IS NULL) OR ([Kind] = 'ChangeTime' AND [TargetPunchId] IS NOT NULL AND [ProposedPunchType] IS NULL AND [ProposedOccurredAtUtc] IS NOT NULL AND [ProposedWorkdayDate] IS NULL) OR ([Kind] = 'ChangeType' AND [TargetPunchId] IS NOT NULL AND [ProposedPunchType] IS NOT NULL AND [ProposedOccurredAtUtc] IS NULL AND [ProposedWorkdayDate] IS NULL) OR ([Kind] = 'InvalidatePunch' AND [TargetPunchId] IS NOT NULL AND [ProposedPunchType] IS NULL AND [ProposedOccurredAtUtc] IS NULL AND [ProposedWorkdayDate] IS NULL) OR ([Kind] = 'ReassignWorkdayDate' AND [TargetPunchId] IS NOT NULL AND [ProposedPunchType] IS NULL AND [ProposedOccurredAtUtc] IS NULL AND [ProposedWorkdayDate] IS NOT NULL AND ABS(DATEDIFF(day, [WorkdayDate], [ProposedWorkdayDate])) = 1)");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_Status", "[Status] IN ('PendingEmployee', 'PendingApproval', 'Accepted', 'Rejected', 'NoResponse', 'EmployerResolved', 'Withdrawn')");
+
+                            t.HasCheckConstraint("CK_PunchCorrection_StatusChangedAtUtc", "[StatusChangedAtUtc] >= [ProposedAtUtc]");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchCorrectionEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ActorRole")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("CorrectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("EvidenceAttachmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FromStatus")
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("IpCommitment")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<long>("LedgerSeq")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("NoteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ReauthAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("CorrectionId");
+
+                    b.HasIndex("NoteId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchCorrectionEvent_NoteId")
+                        .HasFilter("[NoteId] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "CorrectionId", "RecordedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_PunchCorrectionEvent");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "CorrectionId", "RecordedAtUtc", "Id"));
+
+                    b.ToTable("PunchCorrectionEvent", "time", t =>
+                        {
+                            t.HasCheckConstraint("CK_PunchCorrectionEvent_Actor", "([ActorRole] = 'System' AND [ActorKind] = 'System' AND [ActorUserId] IS NULL AND [OnBehalfOfUserId] IS NULL) OR ([ActorRole] <> 'System' AND [ActorKind] = 'User' AND [ActorUserId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_PunchCorrectionEvent_EventType", "[EventType] IN ('Proposed', 'Requested', 'ApprovedAsIs', 'ApprovedWithChanges', 'Accepted', 'Rejected', 'CounterProposed', 'NoResponse', 'Withdrawn', 'EmployerResolved')");
+
+                            t.HasCheckConstraint("CK_PunchCorrectionEvent_Evidence", "[EventType] <> 'EmployerResolved' OR [EvidenceAttachmentId] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_PunchCorrectionEvent_LedgerSeq", "[LedgerSeq] >= 1");
+
+                            t.HasCheckConstraint("CK_PunchCorrectionEvent_Note", "[EventType] NOT IN ('Rejected', 'EmployerResolved') OR [NoteId] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_PunchCorrectionEvent_ReauthAtUtc", "[ReauthAtUtc] IS NULL OR [ReauthAtUtc] <= [RecordedAtUtc]");
+
+                            t.HasCheckConstraint("CK_PunchCorrectionEvent_Transition", "([FromStatus] IS NULL AND [EventType] = 'Requested' AND [ToStatus] = 'PendingApproval' AND [ActorRole] = 'Proposer') OR ([FromStatus] IS NULL AND [EventType] = 'CounterProposed' AND [ToStatus] = 'PendingApproval' AND [ActorRole] = 'Proposer') OR ([FromStatus] IS NULL AND [EventType] = 'Proposed' AND [ToStatus] = 'PendingEmployee' AND [ActorRole] = 'Proposer') OR ([FromStatus] IS NULL AND [EventType] = 'CounterProposed' AND [ToStatus] = 'PendingEmployee' AND [ActorRole] = 'Proposer') OR ([FromStatus] = 'PendingApproval' AND [EventType] = 'ApprovedAsIs' AND [ToStatus] = 'Accepted' AND [ActorRole] = 'Approver') OR ([FromStatus] = 'PendingApproval' AND [EventType] = 'ApprovedWithChanges' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Approver') OR ([FromStatus] = 'PendingApproval' AND [EventType] = 'Rejected' AND [ToStatus] = 'Rejected' AND [ActorRole] = 'Approver') OR ([FromStatus] = 'PendingEmployee' AND [EventType] = 'Accepted' AND [ToStatus] = 'Accepted' AND [ActorRole] = 'AffectedEmployee') OR ([FromStatus] = 'PendingEmployee' AND [EventType] = 'Rejected' AND [ToStatus] = 'Rejected' AND [ActorRole] = 'AffectedEmployee') OR ([FromStatus] = 'PendingEmployee' AND [EventType] = 'NoResponse' AND [ToStatus] = 'NoResponse' AND [ActorRole] = 'System') OR ([FromStatus] = 'PendingEmployee' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Proposer') OR ([FromStatus] = 'Rejected' AND [EventType] = 'EmployerResolved' AND [ToStatus] = 'EmployerResolved' AND [ActorRole] = 'Hr') OR ([FromStatus] = 'NoResponse' AND [EventType] = 'EmployerResolved' AND [ToStatus] = 'EmployerResolved' AND [ActorRole] = 'Hr') OR ([FromStatus] = 'Rejected' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Hr') OR ([FromStatus] = 'NoResponse' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Hr') OR ([FromStatus] = 'PendingEmployee' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Hr') OR ([FromStatus] = 'PendingApproval' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Proposer') OR ([FromStatus] = 'PendingApproval' AND [EventType] = 'Withdrawn' AND [ToStatus] = 'Withdrawn' AND [ActorRole] = 'Hr')");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchLocation", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -1055,6 +1346,50 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_PunchAnnotation_Punch");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchCorrection", b =>
+                {
+                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.Punch", null)
+                        .WithOne()
+                        .HasForeignKey("Jornada.Modules.TimeTracking.Persistence.PunchCorrection", "CreatedPunchId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_PunchCorrection_CreatedPunch");
+
+                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.PunchCorrection", null)
+                        .WithMany()
+                        .HasForeignKey("ParentCorrectionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_PunchCorrection_Parent");
+
+                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.PunchNote", null)
+                        .WithOne()
+                        .HasForeignKey("Jornada.Modules.TimeTracking.Persistence.PunchCorrection", "ReasonNoteId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_PunchCorrection_ReasonNote");
+
+                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.Punch", null)
+                        .WithMany()
+                        .HasForeignKey("TargetPunchId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_PunchCorrection_TargetPunch");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchCorrectionEvent", b =>
+                {
+                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.PunchCorrection", null)
+                        .WithMany()
+                        .HasForeignKey("CorrectionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_PunchCorrectionEvent_PunchCorrection");
+
+                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.PunchNote", null)
+                        .WithOne()
+                        .HasForeignKey("Jornada.Modules.TimeTracking.Persistence.PunchCorrectionEvent", "NoteId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_PunchCorrectionEvent_PunchNote");
                 });
 
             modelBuilder.Entity("Jornada.Modules.TimeTracking.Persistence.PunchLocation", b =>
