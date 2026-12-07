@@ -121,6 +121,13 @@ internal sealed class AcceptCorrectionValidator : IValidator<AcceptCorrectionCom
 /// kept as the time of the acceptance: the evidence never dates the authentication after the act it allows (<c>CK_PunchCorrectionEvent_ReauthAtUtc</c>),
 /// and the trusted time is the one of the API.
 /// </para>
+/// <para>
+/// <c>SUPUESTO:</c> an acceptance does not touch <c>time.EmployeePunchState</c>: the punch path keeps reading the last punch as it was recorded (type and
+/// trusted time, its step of RN-022 and its open workday of RN-005). Putting the value in force there needs the sequence of the worker played again, with
+/// the schedule and the policies of each day, under this lock. Until then a correction of the last punch can give the next punch an <c>OutOfSequence</c>
+/// or a <c>NearDuplicate</c> it would not have against the value in force: a signal, never a punch lost (D18), and the calculation groups the values in
+/// force (RN-162).
+/// </para>
 /// </remarks>
 internal sealed class AcceptCorrectionHandler(
     TimeTrackingDbContext context,
