@@ -40,10 +40,10 @@ internal sealed record MissingPunchesOfDate(TenantId Tenant, EmployeeId Employee
 /// The system never creates the punch that is missing (P-2): it only records that it is.
 /// </summary>
 /// <remarks>
-/// <c>SUPUESTO</c> (BLK-F1-019 part 19j): a correction that empties a missing punch without filling it (it invalidates the entry that lacked its exit, or
-/// takes it to another date) leaves no resolution: the row is deleted like any other whose punch left the date, because RN-025 resolves a missing punch
-/// only by an accepted <c>AddPunch</c> or a late punch, and the punch it was about no longer counts (RN-020). The detection stays in the outbox
-/// (<see cref="MissingPunchDetectedV1"/>) and the correction in the chain of the worker.
+/// <c>SUPUESTO</c> (BLK-F1-019 part 19j): a correction that empties a missing punch without filling it (it invalidates the punch the missing one was about, the
+/// entry that lacked its exit or the exit that lacked its entry, or takes it to another date) leaves no resolution: the row is deleted like any other whose
+/// punch left the date, because RN-025 resolves a missing punch only by an accepted <c>AddPunch</c> or a late punch, and the punch it was about no longer
+/// counts (RN-020). The detection stays in the outbox (<see cref="MissingPunchDetectedV1"/>) and the correction in the chain of the worker.
 /// </remarks>
 internal static class MissingPunches
 {
