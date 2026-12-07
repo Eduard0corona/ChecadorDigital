@@ -85,8 +85,8 @@ internal enum CorrectionVerdict
     Forbidden,
 
     /// <summary>
-    /// The actor plays the part, but about their own record (07 <c>ConflictOfInterest</c>, 403): nobody approves their own request (RN-201) and HR who
-    /// resolves cannot be the worker (RN-164).
+    /// The actor plays the part, but about their own record (07 <c>ConflictOfInterest</c>, 403): nobody approves their own request nor accepts their own
+    /// proposal (RN-201) and HR who resolves cannot be the worker (RN-164).
     /// </summary>
     ConflictOfInterest,
 }
@@ -171,9 +171,18 @@ internal static class CorrectionMachine
             return new(CorrectionVerdict.Forbidden, null);
         }
 
-        var allowed = played.FirstOrDefault(row => !ExcludesTheWorker(row.Actor) || (actors & CorrectionActors.AffectedEmployee) == CorrectionActors.None);
+        var allowed = played.FirstOrDefault(row => !Conflicts(row, actors));
         return allowed is null ? new(CorrectionVerdict.ConflictOfInterest, null) : new(CorrectionVerdict.Allowed, allowed);
     }
+
+    /// <summary>
+    /// Whether whoever plays <paramref name="actors"/> may not follow <paramref name="row"/> because of who they are towards the correction (RN-201 (1)):
+    /// the worker never plays a part that <see cref="ExcludesTheWorker"/>, and nobody accepts what they proposed themselves, so a proposal of HR or a
+    /// manager about their own record never agrees without someone else (RN-161).
+    /// </summary>
+    public static bool Conflicts(CorrectionTransition row, CorrectionActors actors) =>
+        (ExcludesTheWorker(row.Actor) && actors.HasFlag(CorrectionActors.AffectedEmployee))
+        || (row.Action == CorrectionAction.Accept && actors.HasFlag(CorrectionActors.Proposer));
 
     /// <summary>
     /// Whether the part can never be played by the worker whose record it is: the approver (RN-201, 02 A-1: nobody approves their own request) and HR

@@ -110,6 +110,24 @@ public sealed class CorrectionMachineTests
             .ShouldBe(CorrectionVerdict.Forbidden, "the approval belongs to its approver (RN-161)");
     }
 
+    [Theory]
+    [Trait("TST", "TST-067")]
+    [InlineData("Hr", "Proposer, Hr")]
+    [InlineData("Manager", "Proposer")]
+    [InlineData("Objection", "Proposer, Hr")]
+    public void Nobody_accepts_a_proposal_they_made_about_their_own_record(string origin, string parts)
+    {
+        var proposer = Enum.Parse<CorrectionActors>(parts);
+        var from = CorrectionMachine.Start(Enum.Parse<CorrectionOrigin>(origin)).Status;
+
+        CorrectionMachine.Decide(from, Enum.Parse<CorrectionOrigin>(origin), CorrectionAction.Accept, proposer | Worker).Verdict
+            .ShouldBe(CorrectionVerdict.ConflictOfInterest, "RN-201 (1): it would agree without a counterpart");
+        CorrectionMachine.Decide(from, Enum.Parse<CorrectionOrigin>(origin), CorrectionAction.Accept, Worker).Verdict
+            .ShouldBe(CorrectionVerdict.Allowed, "the worker accepts what someone else proposed");
+        CorrectionMachine.Decide(from, Enum.Parse<CorrectionOrigin>(origin), CorrectionAction.Withdraw, proposer | Worker).Verdict
+            .ShouldBe(CorrectionVerdict.Allowed, "the proposer may still take it back");
+    }
+
     [Fact]
     public void Only_the_proposer_withdraws_a_proposal_while_the_worker_has_not_answered_and_a_request_is_not_withdrawn()
     {
@@ -168,6 +186,7 @@ public sealed class CorrectionMachineTests
             Enum.IsDefined(row.Actor).ShouldBeTrue("each row asks for exactly one part");
             CorrectionStatuses.IsApplied(row.To).ShouldBe(row.Event is CorrectionEventType.ApprovedAsIs or CorrectionEventType.Accepted or CorrectionEventType.EmployerResolved);
             CorrectionMachine.ExcludesTheWorker(row.Actor).ShouldBe(row.Actor is CorrectionActors.Approver or CorrectionActors.Hr);
+            CorrectionMachine.Conflicts(row, CorrectionActors.Proposer).ShouldBe(row.Action == CorrectionAction.Accept, "the proposer accepts nothing they proposed");
         }
 
         CorrectionStatuses.IsApplied(CorrectionStatus.Rejected).ShouldBeFalse();
