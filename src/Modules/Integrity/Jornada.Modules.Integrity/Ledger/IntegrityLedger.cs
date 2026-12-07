@@ -62,7 +62,7 @@ internal sealed class IntegrityLedger(IntegrityDbContext context, ITenantContext
         var parsed = LedgerEntryV1.Parse(entry.CanonicalBytes);
         var body = JsonNode.Parse(entry.CanonicalBytes)!["body"] as JsonObject
             ?? throw new InvalidOperationException("An entry of jornada-ledger/v1 has an object as its body.");
-        return new ChainedFact(parsed.Type, parsed.Source, body.DeepClone().AsObject(), LedgerV1.Fingerprint(entry.EntryHash));
+        return new ChainedFact(parsed.Type, parsed.Source, parsed.Employer, body.DeepClone().AsObject(), LedgerV1.Fingerprint(entry.EntryHash));
     }
 
     public async Task<LedgerReceipt> AppendAsync(LedgerFact fact, CancellationToken cancellationToken)

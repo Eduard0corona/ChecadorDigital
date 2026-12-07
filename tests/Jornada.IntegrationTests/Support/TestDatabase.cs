@@ -418,6 +418,88 @@ public sealed class TestDatabase : IAsyncDisposable
     }
 
     /// <summary>
+    /// Records a proposal of HR to invalidate a canonical punch (<see cref="AddCanonicalPunchAsync"/>) of its workday of 15-jan-2027 (BLK-F1-019) with plain
+    /// SQL, as the owner of the database through row-level security: its reason (<c>time.PunchNote</c>, kind <c>CorrectionReason</c>), the
+    /// <c>time.PunchCorrection</c> in <paramref name="status"/>, proposed by a person of no account, with its time to answer far ahead, and its event
+    /// <c>Proposed</c> with the entry <c>CorrectionProposed</c> after the head of the chain of the worker, under the employer of the punch (computed with the
+    /// library of the verifier), so every answer finds the employer of the proposal (05 §5.4). A proposal that waits is the open one of the punch
+    /// (<c>PunchView.OpenCorrectionId</c>). Without the events of its other statuses: enough for a suite that only needs a correction someone may answer
+    /// (TST-050, part 19d). Returns the id of the correction.
+    /// </summary>
+    public static async Task<Guid> AddCorrectionAsync(string connectionString, TenantId tenant, Guid employee, Guid punch, string status)
+    {
+        var correction = Guid.CreateVersion7();
+        var proposed = Guid.CreateVersion7();
+        var recordedAt = Jornada.Verifier.LedgerV1.TruncateToMilliseconds(DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000));
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        Guid employer;
+        long seq;
+        byte[] previous;
+        await using (var read = connection.CreateCommand())
+        {
+            read.CommandText = """
+                EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+                SELECT p.EmployerId, h.LastSeq, h.LastEntryHash
+                FROM [time].Punch p JOIN integ.ChainHead h ON h.TenantId = p.TenantId AND h.EmployeeId = p.EmployeeId
+                WHERE p.Id = @punch AND p.EmployeeId = @employee;
+                """;
+            read.Parameters.AddWithValue("@tenant", tenant.Value);
+            read.Parameters.AddWithValue("@employee", employee);
+            read.Parameters.AddWithValue("@punch", punch);
+            await using var reader = await read.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+            if (!await reader.ReadAsync(TestContext.Current.CancellationToken))
+            {
+                throw new InvalidOperationException("The punch of a seeded correction is a canonical punch of the worker, with the chain of the worker.");
+            }
+
+            employer = reader.GetGuid(0);
+            seq = reader.GetInt64(1) + 1;
+            previous = (byte[])reader[2];
+        }
+
+        var bytes = Jornada.Verifier.LedgerEntryV1.Canonicalize(
+            tenant.Value, employer, employee, seq, "CorrectionProposed", proposed, recordedAt,
+            new System.Text.Json.Nodes.JsonObject { ["correctionId"] = correction.ToString("D"), ["kind"] = "InvalidatePunch", ["targetPunchId"] = punch.ToString("D") });
+        var hash = Jornada.Verifier.LedgerV1.EntryHash(previous, bytes);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @now datetime2(3) = SYSUTCDATETIME();
+            DECLARE @content binary(32) = HASHBYTES('SHA2_256', CONVERT(varchar(36), @correction));
+            INSERT INTO [time].PunchNote (Id, TenantId, EmployeeId, Kind, SubjectId, Text, Salt, Commitment, AuthorUserId, CreatedAtUtc)
+            VALUES (@reason, @tenant, @employee, 'CorrectionReason', @correction, N'Propuesta sembrada', CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32), @proposer,
+                @now);
+            INSERT INTO [time].PunchCorrection (Id, TenantId, EmployeeId, WorkdayDate, Kind, TargetPunchId, ReasonCode, ReasonNoteId, Origin, ProposedByUserId,
+                ProposedAtUtc, IsExtemporaneous, ContentSha256, Status, StatusChangedAtUtc, ResponseDueAtUtc)
+            VALUES (@correction, @tenant, @employee, '2027-01-15', 'InvalidatePunch', @punch, 'DuplicatePunch', @reason, 'Hr', @proposer, @now, 0,
+                @content, @status, @now, DATEADD(YEAR, 10, @now));
+            INSERT INTO integ.LedgerEntry (TenantId, EmployeeId, Seq, EntryType, SourceId, EmployerId, RecordedAtUtc, CanonicalBytes, PrevHash, EntryHash)
+            VALUES (@tenant, @employee, @seq, 'CorrectionProposed', @proposed, @employer, @recordedAt, @bytes, @previous, @hash);
+            UPDATE integ.ChainHead SET LastSeq = @seq, LastEntryHash = @hash, UpdatedAtUtc = @recordedAt WHERE TenantId = @tenant AND EmployeeId = @employee;
+            INSERT INTO [time].PunchCorrectionEvent (Id, TenantId, CorrectionId, EmployeeId, EventType, ToStatus, ActorRole, ContentSha256, LedgerSeq, RecordedAtUtc,
+                ActorUserId, ActorKind)
+            VALUES (@proposed, @tenant, @correction, @employee, 'Proposed', 'PendingEmployee', 'Proposer', @content, @seq, @now, @proposer, 'User');
+            UPDATE [time].PunchView SET OpenCorrectionId = @correction WHERE PunchId = @punch AND @status = 'PendingEmployee';
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@employer", employer);
+        command.Parameters.AddWithValue("@punch", punch);
+        command.Parameters.AddWithValue("@correction", correction);
+        command.Parameters.AddWithValue("@proposed", proposed);
+        command.Parameters.AddWithValue("@reason", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@proposer", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@status", status);
+        command.Parameters.AddWithValue("@seq", seq);
+        command.Parameters.AddWithValue("@recordedAt", recordedAt.UtcDateTime);
+        command.Parameters.AddWithValue("@bytes", bytes);
+        command.Parameters.AddWithValue("@previous", previous);
+        command.Parameters.AddWithValue("@hash", hash);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return correction;
+    }
+
+    /// <summary>
     /// Writes the head of the audit log of a tenant in <c>integ</c> (06 ENT-AuditChainHead) with plain SQL, as the owner of the database through row-level
     /// security: before its first entry, at the genesis of <c>jornada-audit/v1</c>.
     /// </summary>

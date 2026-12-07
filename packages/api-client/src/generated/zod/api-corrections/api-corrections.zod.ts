@@ -9,7 +9,7 @@ import * as zod from 'zod';
 
 
 /**
- * RH en su alcance, la administración y el jefe sobre su equipo (si la política Correction.manager_can_propose del trabajador lo permite en la fecha de la jornada) proponen un cambio al registro de un trabajador, que queda PendingEmployee hasta que el trabajador lo acepte o lo rechace (RN-161). El marcaje nunca cambia y el valor vigente tampoco hasta que se aplique (RN-165). El cuerpo es el de la simulación más el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta 1,000 caracteres, que queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionProposed). Responde 201 con el id, el estado, el plazo de respuesta (RN-163, al final del último día natural en la zona de la jornada), el contentSha256 que el trabajador acepta (RN-161) y la hora propuesta en esa zona. Si la secuencia de la jornada queda fuera de orden, 422 CorrectionInvalidSequence. La corrección toma el lugar de la que el marcaje tenga abierta, rechazada o sin respuesta cuando quien propone podría retirarla (quien la propuso, o RH); si no, 409 CorrectionAlreadyOpen. Nadie propone sobre su propio registro: 403 ConflictOfInterest. Un trabajador, marcaje o caso de objeción fuera de tu alcance, o que no existe, da 404; un marcaje invalidado, 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.
+ * RH en su alcance, la administración y el jefe sobre su equipo (si la política Correction.manager_can_propose del trabajador lo permite en la fecha de la jornada) proponen un cambio al registro de un trabajador, que queda PendingEmployee hasta que el trabajador lo acepte o lo rechace (RN-161). El marcaje nunca cambia y el valor vigente tampoco hasta que se aplique (RN-165). El cuerpo es el de la simulación más el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta 1,000 caracteres, que queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionProposed). Responde 201 con el id, el estado, el plazo de respuesta (RN-163, al final del último día natural en la zona de la jornada), el contentSha256 que el trabajador acepta (RN-161) y la hora propuesta en esa zona. Si la secuencia de la jornada queda fuera de orden, 422 CorrectionInvalidSequence. La corrección toma el lugar de la que el marcaje tenga abierta, rechazada o sin respuesta cuando quien propone podría retirarla (quien la propuso, o RH); si no, 409 CorrectionAlreadyOpen. Nadie propone sobre su propio registro: 403 ConflictOfInterest. Un trabajador o marcaje fuera de tu alcance, o que no existe, da 404; un marcaje invalidado, 409 InvalidStateTransition. El cuerpo todavía no acepta objectionCaseId (400, hasta los casos de objeción de BLK-F2-005). Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.
  * @summary Proponer una corrección al trabajador (PendingEmployee)
  */
 export const CorrectionsCreateHeader = zod.object({
@@ -71,5 +71,51 @@ export const CorrectionsSimulateResponse = zod.object({
   "proposed": zod.boolean(),
   "offending": zod.boolean()
 }))
+})
+
+/**
+ * El trabajador rechaza una corrección que el empleador propuso a su registro, con un comentario obligatorio de hasta 1,000 caracteres (RN-187). El marcaje y su valor vigente no cambian (RN-165) y la corrección queda Rejected, en espera de RH, que puede retirarla, proponer otra o resolverla (RN-164). El comentario queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionResponded). Por ahora el cuerpo solo lleva el comentario: la contrapropuesta llega con la aprobación de las solicitudes del trabajador. Una corrección que no es tuya, o que no existe, da 404; una que ya no espera tu respuesta, o cuyo plazo venció (RN-163), da 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve el mismo rechazo.
+ * @summary Rechazar una corrección propuesta (PendingEmployee → Rejected)
+ */
+export const CorrectionsRejectParams = zod.object({
+  "correctionId": zod.uuid()
+})
+
+export const CorrectionsRejectHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const CorrectionsRejectBody = zod.object({
+  "comment": zod.string().nullable()
+})
+
+export const CorrectionsRejectResponse = zod.object({
+  "correctionId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "fromStatus": zod.string(),
+  "status": zod.string(),
+  "recordedAt": zod.string()
+})
+
+/**
+ * Quien propuso la corrección la retira mientras espera al trabajador (PendingEmployee), y RH en su alcance o la administración la retiran cuando el trabajador la rechazó o no respondió (Rejected, NoResponse), como dice RN-187. El marcaje y su valor vigente no cambian y el marcaje queda libre para otra corrección. El retiro queda con quién y cuándo, encadenado en el ledger del trabajador (CorrectionResponded). Una corrección que no propusiste ni está en tu alcance de RH, o que no existe, da 404; un retiro que no te corresponde desde su estado da 403; una corrección que ya no se puede retirar da 409 InvalidStateTransition. Pide Idempotency-Key.
+ * @summary Retirar una corrección (→ Withdrawn)
+ */
+export const CorrectionsWithdrawParams = zod.object({
+  "correctionId": zod.uuid()
+})
+
+export const CorrectionsWithdrawHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const CorrectionsWithdrawResponse = zod.object({
+  "correctionId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "fromStatus": zod.string(),
+  "status": zod.string(),
+  "recordedAt": zod.string()
 })
 
