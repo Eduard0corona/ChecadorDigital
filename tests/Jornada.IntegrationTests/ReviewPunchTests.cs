@@ -245,7 +245,7 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchStatusChange WHERE PunchId = @id;", punch)).ShouldBe(0);
     }
 
-    private static Task<(HttpStatusCode Status, JsonObject Body)> ReviewAsync(HttpClient client, Guid punchId, string action, JsonObject body, Guid key) =>
+    internal static Task<(HttpStatusCode Status, JsonObject Body)> ReviewAsync(HttpClient client, Guid punchId, string action, JsonObject body, Guid key) =>
         PostAsync(client, $"/api/v1/punches/{punchId}/{action}", body, key);
 
     private static async Task<(HttpStatusCode Status, JsonObject Body)> PostAsync(HttpClient client, string path, JsonObject body, Guid key)
@@ -260,7 +260,7 @@ public sealed class ReviewPunchTests(SqlServerFixture sql)
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject());
     }
 
-    private static async Task<Guid> SiteAsync(TestDatabase database, Guid employee) =>
+    internal static async Task<Guid> SiteAsync(TestDatabase database, Guid employee) =>
         (Guid)(await RowAsync(database, "SELECT WorkSiteId FROM org.EmployeeAssignment WHERE EmployeeId = @id;", employee))["WorkSiteId"]!;
 
     private static object?[] Pick(Dictionary<string, object?> row, params string[] columns) => [.. columns.Select(column => row[column])];

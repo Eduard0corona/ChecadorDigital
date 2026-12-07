@@ -137,6 +137,9 @@ internal static class OperationFixtures
             Headers = static ids => SameKey("PunchReviews_Reopen", ids),
         },
 
+        // The review inbox (part 18c-2): its work site is an id of the query; a punch "en revisión" so the inbox has an item.
+        ["PunchReviews_List"] = new() { Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant, "UnderReview") },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 

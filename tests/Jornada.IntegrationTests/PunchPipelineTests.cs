@@ -340,7 +340,7 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task The_names_of_the_work_sites_and_the_fingerprints_of_the_entries_are_read_by_id_and_an_unknown_one_is_not_answered()
+    public async Task The_names_of_the_work_sites_and_of_the_workers_and_the_fingerprints_of_the_entries_are_read_by_id_and_an_unknown_one_is_not_answered()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);
@@ -361,6 +361,14 @@ public sealed class PunchPipelineTests(SqlServerFixture sql)
         (await organization.GetWorkSiteNamesAsync([], token)).ShouldBeEmpty();
         await Should.ThrowAsync<ArgumentException>(async () =>
             await organization.GetWorkSiteNamesAsync([.. Enumerable.Range(0, IOrganizationQueries.MaxWorkSiteNames + 1).Select(_ => Guid.CreateVersion7())], token));
+
+        // The name a reviewer sees of a worker (part 18c-2): by id, at most 200 at once, and an id that is not of the tenant is not answered.
+        var worker = EmployeeId.From(employee);
+        (await organization.GetEmployeeDisplayNamesAsync([worker, worker, EmployeeId.From(Guid.CreateVersion7())], token))
+            .ShouldBe(new Dictionary<EmployeeId, string> { [worker] = "Persona De Prueba" });
+        (await organization.GetEmployeeDisplayNamesAsync([], token)).ShouldBeEmpty();
+        await Should.ThrowAsync<ArgumentException>(async () => await organization.GetEmployeeDisplayNamesAsync(
+            [.. Enumerable.Range(0, IOrganizationQueries.MaxEmployeeDisplayNames + 1).Select(_ => EmployeeId.From(Guid.CreateVersion7()))], token));
 
         (await ledger.GetFingerprintsAsync(EmployeeId.From(employee), [1, 1, 2], token))
             .ShouldBe(new Dictionary<long, string> { [1] = LedgerV1.Fingerprint(chain.Entries[0].EntryHash.Span) }, "seq 2 is not in the chain");
