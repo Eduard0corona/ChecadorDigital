@@ -272,6 +272,12 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
         Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch), "EffectiveOccurredAtUtc", "IsCorrected")
             .ShouldBe([Nine.ToDateTimeUtc(), false]);
         (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(3);
+
+        // The other side of the limit (RN-163): at the last millisecond of the fifth day (ResponseDueAtUtc) the worker still accepts.
+        clock.Now = Instant.FromUtc(2027, 1, 21, 5, 59, 59) + Duration.FromMilliseconds(999);
+        var (onTime, answerOnTime) = await AcceptAsync(client, correction, content, Guid.NewGuid());
+        onTime.ShouldBe(HttpStatusCode.OK, answerOnTime.ToJsonString());
+        ((string?)answerOnTime["status"]).ShouldBe("Accepted");
     }
 
     [Fact]
