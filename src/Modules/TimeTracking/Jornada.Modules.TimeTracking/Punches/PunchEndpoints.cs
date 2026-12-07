@@ -3,6 +3,7 @@ using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Identity;
+using Jornada.Modules.TimeTracking.Corrections;
 using Jornada.Modules.TimeTracking.Domain;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
@@ -55,6 +56,9 @@ internal static class PunchEndpoints
 
     // The validation in batch (part 18c-3, RN-206): RF-VER-014 ("Validación masiva") without x-rf, as the other operations of its group.
     private static readonly ContractExtensions ReviewBatchContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // The shortcut of the inbox (BLK-F1-019 part 19f-2, RN-170): a proposal of the employer, so no x-rf until RF-COR-002 and RF-VER-014 have their tests.
+    private static readonly ContractExtensions RequestInvalidationContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     public static IEndpointRouteBuilder MapPunchEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -143,7 +147,7 @@ internal static class PunchEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         // API-PunchReviews (BLK-F1-018 part 18c-1): a person who reviews changes the status of a punch (RN-170, RN-180). Never a correction: the punch
-        // stays as it was (D18).
+        // stays as it was (D18). Its shortcut request-invalidation (BLK-F1-019 part 19f-2) is the one that is: it proposes a correction to the worker.
         var reviews = endpoints.MapGroup("/api/v1").WithTags("API-PunchReviews");
         reviews.MapGet("/punch-reviews", ListReviewsAsync).WithName("PunchReviews_List")
             .WithSummary("Bandeja de revisión de marcajes, por severidad y antigüedad")
@@ -184,6 +188,26 @@ internal static class PunchEndpoints
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchReviewReopen), ReviewContract)
             .RequireIdempotencyKey()
             .Produces<PunchReviewDecision>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        reviews.MapPost("/punches/{punchId:guid}/request-invalidation", RequestInvalidationAsync).WithName("PunchReviews_RequestInvalidation")
+            .WithSummary("Proponer al trabajador la invalidación de un marcaje en revisión (RN-170)")
+            .WithDescription(
+                "El atajo de la bandeja: quien revisa propone al trabajador la corrección InvalidatePunch de un marcaje en revisión, con el motivo " +
+                "del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta 1,000 caracteres, como en " +
+                "POST /corrections. Invalidar sí es corrección (RN-170): la propuesta queda PendingEmployee, el marcaje sigue UnderReview y en el " +
+                "cómputo hasta que el trabajador la acepte, y nada cambia si la rechaza o no responde (D14). La jornada de la corrección es la que " +
+                "ya le dio una corrección al marcaje o, si no, la fecha de su hora vigente en su zona de referencia. Responde 201 como POST " +
+                "/corrections. Proponen RH en su alcance y la administración, y el jefe sobre su equipo si la política Correction.manager_can_propose " +
+                "del trabajador lo permite. Nadie propone sobre su propio marcaje: 403 ConflictOfInterest. Un marcaje que ya no está en revisión da " +
+                "409 InvalidStateTransition; su corrección abierta que no puedes reemplazar, 409 CorrectionAlreadyOpen. Un marcaje fuera de tu " +
+                "alcance, o que no existe, da 404. Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionPropose), RequestInvalidationContract)
+            .RequireIdempotencyKey()
+            .Produces<CorrectionProposalResult>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -326,6 +350,20 @@ internal static class PunchEndpoints
         var command = new ReviewPunchCommand(Person(user), scope, punchId, PunchStatusChangeReason.ReviewReopened, request.Reason);
         var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> RequestInvalidationAsync(
+        Guid punchId, PunchInvalidationRequest request, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await CorrectionEndpoints.ProposerScopeAsync(user, scopes, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Send(new RequestPunchInvalidationCommand(Person(user), scope, punchId, request), cancellationToken).ConfigureAwait(false);
+        if (result.IsFailure)
+        {
+            return result.Error!.ToProblem();
+        }
+
+        // 07 §1: the new correction points to its detail (GET /corrections/{correctionId}, part 19i).
+        return TypedResults.Created($"/api/v1/corrections/{result.Value.CorrectionId}", result.Value);
     }
 
     private static async Task<IResult> RefuseEditAsync(Guid punchId, HttpContext http, ITenantContext tenants, IDispatcher dispatcher)

@@ -25,7 +25,9 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CorrectionProposalResult,
   ProblemDetails,
+  PunchInvalidationRequest,
   PunchReopenRequest,
   PunchReviewDecision,
   PunchReviewPage,
@@ -356,6 +358,82 @@ export const usePunchReviewsReopen = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getPunchReviewsReopenMutationOptions(options), queryClient);
+    }
+    export const getPunchReviewsRequestInvalidationUrl = (punchId: string,) => {
+
+
+
+
+  return `/api/v1/punches/${punchId}/request-invalidation`
+}
+
+/**
+ * El atajo de la bandeja: quien revisa propone al trabajador la corrección InvalidatePunch de un marcaje en revisión, con el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta 1,000 caracteres, como en POST /corrections. Invalidar sí es corrección (RN-170): la propuesta queda PendingEmployee, el marcaje sigue UnderReview y en el cómputo hasta que el trabajador la acepte, y nada cambia si la rechaza o no responde (D14). La jornada de la corrección es la que ya le dio una corrección al marcaje o, si no, la fecha de su hora vigente en su zona de referencia. Responde 201 como POST /corrections. Proponen RH en su alcance y la administración, y el jefe sobre su equipo si la política Correction.manager_can_propose del trabajador lo permite. Nadie propone sobre su propio marcaje: 403 ConflictOfInterest. Un marcaje que ya no está en revisión da 409 InvalidStateTransition; su corrección abierta que no puedes reemplazar, 409 CorrectionAlreadyOpen. Un marcaje fuera de tu alcance, o que no existe, da 404. Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.
+ * @summary Proponer al trabajador la invalidación de un marcaje en revisión (RN-170)
+ */
+export const punchReviewsRequestInvalidation = async (punchId: string,
+    punchInvalidationRequest: PunchInvalidationRequest, options?: Parameters<typeof apiFetch>[1]): Promise<CorrectionProposalResult> => {
+
+  return apiFetch<CorrectionProposalResult>(getPunchReviewsRequestInvalidationUrl(punchId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(punchInvalidationRequest)
+  }
+);}
+
+
+
+
+
+export const getPunchReviewsRequestInvalidationMutationKey = () => ['punchReviewsRequestInvalidation'] as const;
+
+export const getPunchReviewsRequestInvalidationMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof punchReviewsRequestInvalidation>>, TError,PunchReviewsRequestInvalidationMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof punchReviewsRequestInvalidation>>, TError,PunchReviewsRequestInvalidationMutationVariables, TContext> => {
+
+const mutationKey = getPunchReviewsRequestInvalidationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof punchReviewsRequestInvalidation>>, PunchReviewsRequestInvalidationMutationVariables> = (props) => {
+          const {punchId,data} = props ?? {};
+
+          return  punchReviewsRequestInvalidation(punchId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PunchReviewsRequestInvalidationMutationResult = NonNullable<Awaited<ReturnType<typeof punchReviewsRequestInvalidation>>>
+    export type PunchReviewsRequestInvalidationMutationBody = BodyType<PunchInvalidationRequest>
+    export type PunchReviewsRequestInvalidationMutationError = ErrorType<ProblemDetails>
+    export type PunchReviewsRequestInvalidationMutationVariables = {punchId: string;data: BodyType<PunchInvalidationRequest>}
+
+    /**
+ * El atajo de la bandeja: quien revisa propone al trabajador la corrección InvalidatePunch de un marcaje en revisión, con el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta 1,000 caracteres, como en POST /corrections. Invalidar sí es corrección (RN-170): la propuesta queda PendingEmployee, el marcaje sigue UnderReview y en el cómputo hasta que el trabajador la acepte, y nada cambia si la rechaza o no responde (D14). La jornada de la corrección es la que ya le dio una corrección al marcaje o, si no, la fecha de su hora vigente en su zona de referencia. Responde 201 como POST /corrections. Proponen RH en su alcance y la administración, y el jefe sobre su equipo si la política Correction.manager_can_propose del trabajador lo permite. Nadie propone sobre su propio marcaje: 403 ConflictOfInterest. Un marcaje que ya no está en revisión da 409 InvalidStateTransition; su corrección abierta que no puedes reemplazar, 409 CorrectionAlreadyOpen. Un marcaje fuera de tu alcance, o que no existe, da 404. Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.
+ * @summary Proponer al trabajador la invalidación de un marcaje en revisión (RN-170)
+ */
+export const usePunchReviewsRequestInvalidation = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof punchReviewsRequestInvalidation>>, TError,PunchReviewsRequestInvalidationMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof punchReviewsRequestInvalidation>>,
+        TError,
+        PunchReviewsRequestInvalidationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPunchReviewsRequestInvalidationMutationOptions(options), queryClient);
     }
     export const getPunchReviewsValidateUrl = (punchId: string,) => {
 

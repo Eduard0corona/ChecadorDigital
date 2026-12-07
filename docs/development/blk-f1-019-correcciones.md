@@ -1,6 +1,6 @@
 # BLK-F1-019 — Correcciones: dominio y API (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) fusionada ([#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)); parte 19c-2 (proponer, §4) fusionada ([#257](https://github.com/Eduard0corona/ChecadorDigital/pull/257)); parte 19d (rechazar y retirar, §5) fusionada ([#258](https://github.com/Eduard0corona/ChecadorDigital/pull/258)); parte 19e-1 (aceptar y aplicar un cambio de hora, de tipo o una invalidación, §6) fusionada ([#259](https://github.com/Eduard0corona/ChecadorDigital/pull/259)); parte 19e-2 (el marcaje de un `AddPunch` aceptado, §7) fusionada ([#260](https://github.com/Eduard0corona/ChecadorDigital/pull/260)); parte 19e-3 (aceptar `ReassignWorkdayDate` y que el cálculo siga la fecha asignada, §8) en revisión; parte 19f-1 (recordatorios y `NoResponse` al vencer, §9) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) fusionada ([#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)); parte 19c-2 (proponer, §4) fusionada ([#257](https://github.com/Eduard0corona/ChecadorDigital/pull/257)); parte 19d (rechazar y retirar, §5) fusionada ([#258](https://github.com/Eduard0corona/ChecadorDigital/pull/258)); parte 19e-1 (aceptar y aplicar un cambio de hora, de tipo o una invalidación, §6) fusionada ([#259](https://github.com/Eduard0corona/ChecadorDigital/pull/259)); parte 19e-2 (el marcaje de un `AddPunch` aceptado, §7) fusionada ([#260](https://github.com/Eduard0corona/ChecadorDigital/pull/260)); parte 19e-3 (aceptar `ReassignWorkdayDate` y que el cálculo siga la fecha asignada, §8) fusionada ([#261](https://github.com/Eduard0corona/ChecadorDigital/pull/261)); parte 19f-1 (recordatorios y `NoResponse` al vencer, §9) fusionada ([#262](https://github.com/Eduard0corona/ChecadorDigital/pull/262)); parte 19f-2 (el atajo `request-invalidation` de la bandeja, §10) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** como los bloques anteriores de F1, este empieza sin BLK-F1-011 a BLK-F1-015 (canal móvil, sincronización offline y notificaciones). Lo que necesita la entrega de la notificación (RN-163) o el dispositivo del trabajador lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -11,7 +11,7 @@
 > 3. **19c — proponer y simular**, en dos PR (§3). **19c-1:** las políticas `Correction`, el alcance "si política" del jefe y `POST /corrections/simulate`. **19c-2:** `POST /corrections` del empleador (jefe si `manager_can_propose`, RH en su alcance → `PendingEmployee`), que rechaza con `ConflictOfInterest` la propuesta sobre el propio registro (RN-201 (1), §1); la propuesta que toma el lugar de la abierta (RN-160); el motivo en `time.PunchNote`; `ContentSha256`; la entrada `CorrectionProposed`; `PunchView.OpenCorrectionId`; `CorrectionProposedV1`.
 > 4. **19d — responder** (§5): `reject` con su comentario y `withdraw`, con la entrada `CorrectionResponded`. La aceptación pasa a 19e junto con la aplicación, porque `CK_PunchCorrection_Applied` pide `AppliedAtUtc` en una fila `Accepted`. La contrapropuesta del rechazo pasa a 19h (`PA-019-1`).
 > 5. **19e — aceptar y aplicar**, en tres PR: `accept` (con `contentSha256`, evidencia y reautenticación si `reauth_on_accept`) y, al pasar a `Accepted` o `EmployerResolved`: valores vigentes en `PunchView`, el marcaje de canal `Correction` de un `AddPunch`, el cambio `InvalidatedByCorrection` de un `InvalidatePunch`, la fecha de un `ReassignWorkdayDate`, las banderas y el recálculo de la jornada (RN-165). **19e-1** (§6): `accept` con `ChangeTime`, `ChangeType` e `InvalidatePunch`. **19e-2** (§7): el marcaje que crea un `AddPunch`. **19e-3** (§8): el cálculo sigue la fecha de jornada de `PunchView` y se acepta `ReassignWorkdayDate`.
-> 6. **19f — plazos:** `CorrectionDeadlineJob` (recordatorios −3/−1 y `NoResponse`, D14) y el atajo `POST /punches/{id}/request-invalidation` de la bandeja (RN-170). En dos PR: **19f-1** (§9) el job y **19f-2** el atajo de la bandeja.
+> 6. **19f — plazos:** `CorrectionDeadlineJob` (recordatorios −3/−1 y `NoResponse`, D14) y el atajo `POST /punches/{id}/request-invalidation` de la bandeja (RN-170). En dos PR: **19f-1** (§9) el job y **19f-2** (§10) el atajo de la bandeja.
 > 7. **19g — resolución por el empleador:** `POST /corrections/{id}/resolve` (RN-164, `CorrectionResolved`, indicador `CorrectionWithoutConsent`). Depende de la pregunta abierta `PA-019-2`.
 > 8. **19h — solicitud del trabajador:** origen `Employee` → `PendingApproval` con la ventana de RN-166 y su aprobación sin cambios o con cambios (RN-161), y la contrapropuesta de un rechazo (RN-187), que crea esa solicitud ligada. Depende de la pregunta abierta `PA-019-1`.
 > 9. **19i — lecturas:** `GET /corrections`, `GET /me/corrections` y `GET /corrections/{id}` con original contra propuesto y línea de tiempo (RF-COR-007).
@@ -497,3 +497,41 @@ RN-163: el trabajador tiene `employee_response_days` días naturales para respon
 ### Rollback
 
 Revertir el PR. No hay migración. Los jobs ya programados en Hangfire fallan al no encontrar su tipo y quedan en la lista de fallidos, donde se pueden borrar. Una corrección ya marcada `NoResponse` se queda así, con su evento y su entrada en la cadena, porque son append-only. RH la puede retirar (§5) y, con 19g, resolver (RN-164).
+
+## 10. El atajo de la bandeja (parte 19f-2)
+
+RN-170: validar un marcaje en revisión es un evento de estado, no una corrección (BLK-F1-018). **Invalidarlo sí es corrección** (`InvalidatePunch`, `PendingEmployee`): mientras tanto, el marcaje sigue `UnderReview` y en el cómputo. 07 API-PunchReviews da el atajo `POST /punches/{punchId}/request-invalidation` (MGR, HR, ADM; K).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoint | `Punches/PunchEndpoints.cs` (`PunchReviews_RequestInvalidation`) | En el grupo API-PunchReviews, con `Correction.Propose`, `Idempotency-Key` y el mismo 201 con `Location` de `POST /corrections`. El cuerpo es el motivo: `reasonCode` del catálogo y `reasonText` obligatorio de hasta 1,000 caracteres. |
+| Comando | `Corrections/ProposeCorrection.cs` (`RequestPunchInvalidationCommand`, su validador) | El validador revisa el motivo con las mismas reglas que la propuesta (`ProposeCorrectionValidator.ReasonErrors`). |
+| Propuesta | `ProposeCorrectionHandler` | El mismo handler atiende los dos comandos. El atajo lee el marcaje y su jornada, y arma la propuesta `InvalidatePunch`. Después sigue el mismo camino que `POST /corrections` (`ProposeAsync`), con un estado requerido: bajo el candado del trabajador y después del alcance, un marcaje que no está `UnderReview` da 409 `InvalidStateTransition`. Un marcaje fuera de alcance, o que no existe, da 404 con el mensaje del marcaje. |
+| Contrato | `openapi/v1.json`, `packages/api-client` | La operación nueva y `PunchInvalidationRequest`, con el cliente de Orval regenerado. TST-050 tiene su fixture. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El atajo es una propuesta del empleador: pide `Correction.Propose` y su alcance**, no `PunchReview.Resolve`. El jefe propone solo si `Correction.manager_can_propose` lo permite (RN-161). Todo lo demás es `POST /corrections`: el conflicto de interés (el revisor no puede ser el propio trabajador, RN-170), el reemplazo de la corrección abierta (RN-160), la cadena, el outbox y la auditoría (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Solo para un marcaje `UnderReview`:** es el atajo de la bandeja. Otro estado da 409 `InvalidStateTransition`, y la invalidación de un marcaje válido se propone con `POST /corrections` (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **La jornada de la corrección es la que ya le dio una corrección al marcaje** (`PunchView.WorkdayDate`) **o, si no, la fecha de su hora vigente en su zona de referencia**, como la lee la bandeja para `from` y `to`. Una salida después de medianoche cae en el día siguiente a su jornada, lo que RN-160 admite (el marcaje en la jornada, el día anterior o el siguiente). La fecha que calcula Attendance no se lee desde TimeTracking (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **07 no da cuerpo ni respuesta:** el cuerpo es el motivo de `POST /corrections` y la respuesta, su 201 con `Location` (`PREGUNTA ABIERTA`).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-170, RN-161, RN-163, RN-160, RN-180 (RH propone desde la bandeja la invalidación de un marcaje en revisión: 201 con `Location`, la misma llave da la misma respuesta, la fila `InvalidatePunch` de origen `Hr` con su plazo, el marcaje intacto y `UnderReview` con su corrección abierta, cadena `[PunchRecorded, PunchStatusChanged, CorrectionProposed]` verificada; otra propuesta de RH la reemplaza; el trabajador acepta y el marcaje queda `Invalidated` sin borrarse; después, 409) | `PunchInvalidationRequestTests.RN_170_HR_proposes_from_the_inbox_the_invalidation_of_a_punch_under_review_which_stays_under_review_until_the_worker_accepts_it` |
+| RN-170, SEC-002, SEC-003 (un marcaje válido da 409 sin guardar nada; el motivo es obligatorio y del catálogo, sin repetir el valor; un miembro desconocido da 400; fuera de alcance o inexistente, 404; el trabajador, 403; sin llave, 428) | `PunchInvalidationRequestTests.RN_170_the_shortcut_is_only_for_a_punch_under_review_in_reach_with_its_reason_and_never_for_the_worker` |
+| TST-050 (la operación nueva en la matriz de permisos y el aislamiento entre tenants) | `Tst050Tests` (fixture `PunchReviews_RequestInvalidation`) |
+
+### Pruebas
+
+- `Jornada.IntegrationTests` en local con SQL Server 2022, en verde: `PunchInvalidationRequestTests`, `CorrectionProposalTests` y `Tst050Tests`. La suite completa corre en CI.
+
+### Cambios a docs propuestos
+
+- **07 API-PunchReviews:** el cuerpo (`reasonCode`, `reasonText`) y la respuesta (201 como `POST /corrections`) de `request-invalidation`, su permiso (`Correction.Propose`) y el 409 para un marcaje que no está en revisión.
+
+### Rollback
+
+Revertir el PR. No hay migración. Las propuestas hechas con el atajo son correcciones como cualquier otra y se quedan, con su cadena y su auditoría.
