@@ -251,6 +251,46 @@ public sealed class CorrectionAnswerTests(SqlServerFixture sql)
         (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task RN_187_an_added_punch_keeps_the_employer_of_its_proposal_so_its_worker_rejects_it_after_a_termination_dated_back()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
+        clock.Now = Evening;
+        var correction = await ProposedAsync(hr, new JsonObject
+        {
+            ["employeeId"] = employee.ToString(),
+            ["workdayDate"] = Workday,
+            ["kind"] = "AddPunch",
+            ["targetPunchId"] = null,
+            ["proposed"] = new JsonObject { ["punchType"] = "ClockOut", ["occurredAt"] = "2027-01-16T00:05:00.000Z" },
+            ["reasonCode"] = "ForgotToPunch",
+            ["reasonText"] = "El trabajador olvidó marcar su salida.",
+        });
+
+        // A termination dated back (TerminateEmployeeHandler admits it): from the 15th the worker has no labour relation in force at the proposed time.
+        clock.Now = Evening + Duration.FromMinutes(5);
+        var (ended, change) = await SendAsync(hr, $"/api/v1/employees/{employee}/terminate", new JsonObject { ["terminationDate"] = "2027-01-14", ["reasonCode"] = "Resignation" }, Guid.NewGuid());
+        ended.ShouldBe(HttpStatusCode.OK, change.ToJsonString());
+
+        // The worker still rejects it (RN-187, D14): the answer goes to the daily root of the employer the proposal was chained with (05 §5.4), never to one
+        // derived again from the structure in force.
+        clock.Now = Evening + Duration.FromMinutes(10);
+        var (status, answer) = await SendAsync(client, $"{Corrections}/{correction}/reject", new JsonObject { ["comment"] = Comment }, Guid.NewGuid());
+        status.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        var envelopes = chain.Entries.Select(static entry => LedgerEntryV1.Parse(entry.CanonicalBytes)).ToList();
+        envelopes.Select(static envelope => envelope.Type)
+            .ShouldBe([LedgerEntryTypes.PunchRecorded, LedgerEntryTypes.CorrectionProposed, LedgerEntryTypes.CorrectionResponded]);
+        envelopes[2].Employer.ShouldBe(envelopes[1].Employer);
+        envelopes[1].Employer.ShouldBe(envelopes[0].Employer);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+    }
+
     private static JsonObject EntryAt(Guid employee, Guid punch, string at) => new()
     {
         ["employeeId"] = employee.ToString(),

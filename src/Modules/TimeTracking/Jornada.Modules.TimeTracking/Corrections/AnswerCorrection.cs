@@ -95,7 +95,6 @@ internal sealed class RejectCorrectionHandler(
     TimeTrackingDbContext context,
     ITenantContext tenantContext,
     ITenantMembers members,
-    IOrganizationQueries organization,
     IIntegrityLedger ledger,
     IOutbox outbox,
     IAuditTrail audit,
@@ -144,7 +143,7 @@ internal sealed class RejectCorrectionHandler(
         var note = PunchNotes.New(PunchNoteKinds.CorrectionResponse, employee, correction.Id, comment, command.Person, recordedAt, timeProvider);
         var answer = CorrectionAnswers.Event(correction, row, command.Person, recordedAt, timeProvider);
         answer.NoteId = note.Id;
-        var employer = await CorrectionAnswers.EmployerAsync(context, organization, correction, cancellationToken).ConfigureAwait(false);
+        var employer = await CorrectionAnswers.EmployerAsync(context, ledger, correction, cancellationToken).ConfigureAwait(false);
 
         // 05 §5.5: the entry first, so the event carries its seq; the note, the event, the status and the view commit together or not at all.
         var entry = await ledger.AppendAsync(
@@ -191,7 +190,6 @@ internal sealed class WithdrawCorrectionHandler(
     ITenantContext tenantContext,
     ITenantMembers members,
     IEmployeeScopeFilter scopeFilter,
-    IOrganizationQueries organization,
     IIntegrityLedger ledger,
     IOutbox outbox,
     IAuditTrail audit,
@@ -241,7 +239,7 @@ internal sealed class WithdrawCorrectionHandler(
 
         var recordedAt = CorrectionAnswers.Milliseconds(clock.GetCurrentInstant());
         var withdrawn = CorrectionAnswers.Event(correction, row, command.Person, recordedAt, timeProvider);
-        var employer = await CorrectionAnswers.EmployerAsync(context, organization, correction, cancellationToken).ConfigureAwait(false);
+        var employer = await CorrectionAnswers.EmployerAsync(context, ledger, correction, cancellationToken).ConfigureAwait(false);
         var entry = await ledger.AppendAsync(
             new LedgerFact(employee, employer, LedgerEntryTypes.CorrectionResponded, withdrawn.Id, CorrectionLedger.RespondedBody(withdrawn, noteCommitment: null)),
             cancellationToken).ConfigureAwait(false);
@@ -329,21 +327,26 @@ internal static class CorrectionAnswers
     }
 
     /// <summary>
-    /// The employer whose records the correction belongs to (05 §5.4: a leaf of its daily root): of the punch it corrects, or of the worker at the proposed
-    /// time of an added punch, as when it was proposed (<see cref="CorrectionWindow"/>).
+    /// The employer whose records the correction belongs to (05 §5.4: a leaf of its daily root): the one its first step was chained with (the entry
+    /// <c>CorrectionProposed</c>), so every step of a correction lands in the same daily root. It is never derived again from the structure in force: a
+    /// termination or a change of employer dated back would move it, or leave an added punch without one (review of part 19d).
     /// </summary>
-    public static async Task<Guid> EmployerAsync(TimeTrackingDbContext context, IOrganizationQueries organization, PunchCorrection correction, CancellationToken cancellationToken)
+    /// <exception cref="InvalidOperationException">The first step is not in the chain of the worker: an integrity incident.</exception>
+    public static async Task<Guid> EmployerAsync(TimeTrackingDbContext context, IIntegrityLedger ledger, PunchCorrection correction, CancellationToken cancellationToken)
     {
-        if (correction.TargetPunchId is { } punch)
+        var first = await context.PunchCorrectionEvents.AsNoTracking()
+            .Where(step => step.CorrectionId == correction.Id)
+            .OrderBy(static step => step.LedgerSeq)
+            .Select(static step => new { step.Id, step.LedgerSeq })
+            .FirstAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var fact = await ledger.GetFactAsync(correction.EmployeeId, first.LedgerSeq, cancellationToken).ConfigureAwait(false);
+        if (fact is null || fact.Type != LedgerEntryTypes.CorrectionProposed || fact.SourceId != first.Id)
         {
-            var employer = await context.Punches.AsNoTracking().Where(row => row.Id == punch).Select(static row => row.EmployerId).SingleAsync(cancellationToken).ConfigureAwait(false);
-            return employer ?? throw new InvalidOperationException("A corrected punch is canonical: it has the employer of its record.");
+            throw new InvalidOperationException("The first step of a correction is chained as its proposal.");
         }
 
-        var at = correction.ProposedOccurredAtUtc ?? throw new InvalidOperationException("An added punch has its proposed time.");
-        var where = await organization.GetPunchContextAsync(correction.EmployeeId, Instant.FromDateTimeUtc(DateTime.SpecifyKind(at, DateTimeKind.Utc)), cancellationToken)
-            .ConfigureAwait(false);
-        return where?.EmployerId ?? throw new InvalidOperationException("An added punch was proposed while the worker had a labour relation in force at its time.");
+        return fact.EmployerId;
     }
 
     /// <summary>The answer of a step.</summary>

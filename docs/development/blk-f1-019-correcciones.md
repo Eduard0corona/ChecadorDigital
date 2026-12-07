@@ -263,6 +263,7 @@ Las dos respuestas que no cambian el valor vigente (RN-165): el trabajador recha
 - `SUPUESTO:` **Un retiro sigue el estado guardado.** Quien la propuso todavía puede retirar una propuesta `PendingEmployee` vencida que el job de 19f no ha marcado como `NoResponse`. El retiro no cambia ningún valor y deja el mismo `Withdrawn` que RH elegiría desde `NoResponse` (RN-164) (`PREGUNTA ABIERTA`).
 - **La aceptación pasa a 19e.** `CK_PunchCorrection_Applied` (19b) pide `AppliedAtUtc` en una fila `Accepted`, así que aceptar y aplicar van en la misma transacción. Así no queda una aceptación sin efecto ni una restricción relajada.
 - **El caso del sustituto suelto en el comentario se prueba en el validador.** Por HTTP, el cliente de pruebas ya lo reemplaza al serializar el cuerpo.
+- **El empleador de cada respuesta es el de la propuesta encadenada** (MAJOR de la revisión de [#258](https://github.com/Eduard0corona/ChecadorDigital/pull/258)). `CorrectionAnswers.EmployerAsync` lee el empleador de la entrada `CorrectionProposed` del primer evento (`IIntegrityLedger.GetFactAsync`, que ahora devuelve `EmployerId`), y nunca lo vuelve a derivar de Organization. Así, una baja o un cambio de patrón con fecha hacia atrás no deja sin empleador a un `AddPunch` (antes, 500) ni manda la respuesta a la raíz diaria de otro empleador (05 §5.4).
 - **La descripción de `Corrections_Create` ya no promete un 404 para un caso de objeción** (MINOR de [#257](https://github.com/Eduard0corona/ChecadorDigital/pull/257)). Dice que el cuerpo todavía no acepta `objectionCaseId` y responde 400, como el supuesto 5 de §4.
 
 ### Trazabilidad
@@ -272,11 +273,12 @@ Las dos respuestas que no cambian el valor vigente (RN-165): el trabajador recha
 | RN-187, RN-160, RN-165, 06 §5.3, 05 §3.5, 08 §4.7 (el trabajador rechaza: evento `Rejected` con papel `AffectedEmployee`, nota `CorrectionResponse` con compromiso, entrada `CorrectionResponded` verificada sin el texto, marcaje intacto y libre, `CorrectionRespondedV1`, bitácora sin el comentario, misma clave → misma respuesta, segundo rechazo → 409) | `CorrectionAnswerTests.RN_187_the_worker_rejects_a_proposal_with_a_comment_apart_its_commitment_in_the_chain_and_the_punch_free_for_another_one` |
 | RN-187, RN-164, 07 §2.3 (retiro por quien propuso desde `PendingEmployee`; RH desde `Rejected` y el administrador desde `NoResponse`; RH y el trabajador → 403; RH sin el trabajador en su alcance, un jefe que no la propuso y un id inexistente → 404; segundo retiro → 409) | `CorrectionAnswerTests.RN_187_the_proposer_withdraws_a_waiting_proposal_HR_one_the_worker_rejected_and_nobody_else_sees_them` |
 | RN-187, RN-163, 07 §1.4 (sin comentario o con uno vacío o largo, contrapropuesta → 400, sin clave → 428, otro trabajador o id inexistente → 404, RH → 403, fuera de plazo → 409, nada guardado) | `CorrectionAnswerTests.A_rejection_is_refused_without_its_comment_with_a_counterproposal_out_of_time_and_to_anyone_but_its_worker`; `RejectCorrectionValidatorTests` |
+| 05 §5.4, RN-187, D14 (un `AddPunch` rechazado después de una baja con fecha hacia atrás: 200, y la respuesta queda con el empleador de la propuesta) | `CorrectionAnswerTests.RN_187_an_added_punch_keeps_the_employer_of_its_proposal_so_its_worker_rejects_it_after_a_termination_dated_back` |
 | SEC-002, SEC-003, SEC-028, SEC-029, TST-050 | `Tst050Tests` (fixtures `Corrections_Reject` y `Corrections_Withdraw`, con `TestDatabase.AddCorrectionAsync`; lista de SEC-003) |
 
 ### Pruebas
 
-- `Jornada.IntegrationTests` en local con SQL Server 2022: `CorrectionAnswerTests` (3), `Tst050Tests` y `ApiOperationTests` (6) en verde. La suite completa corre en CI.
+- `Jornada.IntegrationTests` en local con SQL Server 2022: `CorrectionAnswerTests` (4), `Tst050Tests` y `ApiOperationTests` (6) en verde. La suite completa corre en CI.
 - `Jornada.Modules.TimeTracking.Tests`: `RejectCorrectionValidatorTests` (5).
 - Cliente Orval regenerado (`packages/api-client/src/generated`).
 
