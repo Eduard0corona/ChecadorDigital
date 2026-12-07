@@ -314,7 +314,7 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
 
         var entry = await PunchAsync(client, clock, "ClockIn");
         clock.Now = At(wednesday, 18, 0);
-        await PunchAsync(client, clock, "ClockOut");
+        var exit = await PunchAsync(client, clock, "ClockOut");
         await DeliverAsync(worker, identity.Database);
         await RecalculateAsync(worker);
         await DeliverAsync(worker, identity.Database);
@@ -323,6 +323,15 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
             () => (valid.IsOpen, valid.IsIncomplete, valid.IsProvisional).ShouldBe((false, false, false)),
             () => (valid.GrossMinutes, valid.EffectiveMinutes, valid.ProvisionalMinutes).ShouldBe((540, 480, 0), "09–18 less the meal of 14–15"));
         (await FactsAsync(worker, employee)).ShouldHaveSingleItem().IsProvisional.ShouldBeFalse();
+
+        // The rows of both punches before the signal: neither the signal, nor the recalculations, nor the validation touch them (D18). The worker
+        // connects as the owner of the database, which DENY UPDATE does not stop, so the test compares every column.
+        const string Punch = "SELECT * FROM [time].Punch WHERE Id = @id;";
+        var before = new[]
+        {
+            PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, Punch, entry)),
+            PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, Punch, exit)),
+        };
 
         clock.Now = At(wednesday, 18, 5);
         await RiskSignalAdditionTests.SendAsync(worker, Tenant, new AddRiskSignalV1(entry, SignalCode.PunchDuringAbsence, SignalSeverityCode.High));
@@ -346,6 +355,8 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
         (await SignalsSentAsync(identity.Database))
             .ShouldBe([new AddRiskSignalV1(entry, SignalCode.PunchDuringAbsence, SignalSeverityCode.High)], "the recalculation sends no OutOfSequence");
         (await PunchesAsync(identity.Database, employee)).ShouldBe(["ClockIn", "ClockOut"]);
+        PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, Punch, entry)).ShouldBe(before[0], "the signal is a fact beside the punch (D18)");
+        PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, Punch, exit)).ShouldBe(before[1]);
         var fact = (await FactsAsync(worker, employee)).ShouldHaveSingleItem();
         fact.ShouldSatisfyAllConditions(
             () => (fact.WorkdayCount, fact.IsProvisional, fact.IsIncomplete, fact.MissingPunchOpenCount).ShouldBe((1, true, false, 0)),
@@ -363,6 +374,8 @@ public sealed class WorkdayEndToEndTests(SqlServerFixture sql)
         (validated.IsProvisional, validated.EffectiveMinutes, validated.ProvisionalMinutes).ShouldBe((false, 480, 0));
         var validatedFact = (await FactsAsync(worker, employee)).ShouldHaveSingleItem();
         (validatedFact.IsProvisional, validatedFact.EffectiveMinutes, validatedFact.ProvisionalMinutes).ShouldBe((false, 480, 0));
+        PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, Punch, entry)).ShouldBe(before[0], "the validation is a change beside the punch (RN-180)");
+        PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, Punch, exit)).ShouldBe(before[1]);
     }
 
     private static Instant At(LocalDate date, int hour, int minute) => date.At(new LocalTime(hour, minute)).InZoneStrictly(MexicoCity).ToInstant();
