@@ -74,6 +74,33 @@ export const CorrectionsSimulateResponse = zod.object({
 })
 
 /**
+ * El trabajador acepta la corrección que el empleador propuso a su registro, con el contentSha256 de la versión que vio (RN-161): si la corrección cambió desde entonces, 409 CorrectionContentMismatch. Aceptar la aplica (RN-162): el marcaje original nunca cambia, pero su valor vigente toma la hora o el tipo propuestos, y una invalidación lo deja Invalidated; la jornada se recalcula. La aceptación queda con su evidencia: quién, cuándo por el reloj del servidor, el contenido aceptado y el compromiso de la IP, encadenados en el ledger del trabajador (CorrectionResponded). Si la política Correction.reauth_on_accept del trabajador lo pide, exige una autenticación de los últimos 10 minutos: si no, 401 ReauthenticationRequired con WWW-Authenticate. Agregar un marcaje y reasignar la fecha de jornada todavía no se aceptan (409 CorrectionKindNotYetApplicable). Una corrección que no es tuya, o que no existe, da 404; una que tú propusiste, 403 ConflictOfInterest; una que ya no espera tu respuesta, o cuyo plazo venció (RN-163), 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma aceptación.
+ * @summary Aceptar una corrección propuesta (PendingEmployee → Accepted)
+ */
+export const CorrectionsAcceptParams = zod.object({
+  "correctionId": zod.uuid()
+})
+
+export const CorrectionsAcceptHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const CorrectionsAcceptBody = zod.object({
+  "contentSha256": zod.string().nullable()
+})
+
+export const CorrectionsAcceptResponse = zod.object({
+  "correctionId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "fromStatus": zod.string(),
+  "status": zod.string(),
+  "recordedAt": zod.string(),
+  "appliedAt": zod.string(),
+  "createdPunchId": zod.uuid().nullable()
+})
+
+/**
  * El trabajador rechaza una corrección que el empleador propuso a su registro, con un comentario obligatorio de hasta 1,000 caracteres (RN-187). El marcaje y su valor vigente no cambian (RN-165) y la corrección queda Rejected, en espera de RH, que puede retirarla, proponer otra o resolverla (RN-164). El comentario queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionResponded). Por ahora el cuerpo solo lleva el comentario: la contrapropuesta llega con la aprobación de las solicitudes del trabajador. Una corrección que no es tuya, o que no existe, da 404; una que ya no espera tu respuesta, o cuyo plazo venció (RN-163), da 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve el mismo rechazo.
  * @summary Rechazar una corrección propuesta (PendingEmployee → Rejected)
  */

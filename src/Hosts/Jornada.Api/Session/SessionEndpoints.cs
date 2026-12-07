@@ -23,7 +23,7 @@ internal static class SessionEndpoints
     public const string MemberPolicy = "member";
 
     /// <summary>05 §8.3: an authentication counts as recent for 10 minutes (exports, sensitive data, changes of rules).</summary>
-    public static readonly Duration ReauthenticationWindow = Duration.FromMinutes(10);
+    public static readonly Duration ReauthenticationWindow = RecentAuthenticationWindow.Window;
 
     private static readonly InstantPattern Rfc3339 = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
 
@@ -55,9 +55,7 @@ internal static class SessionEndpoints
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(permissions);
-        Instant? authenticatedAt = long.TryParse(user.FindFirst(Claims.AuthenticationTime)?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
-            ? Instant.FromUnixTimeSeconds(seconds)
-            : null;
+        var authenticatedAt = RecentAuthenticationWindow.AuthenticatedAt(user);
 
         // 05 §8.5: the roles and permissions of the person in this tenant, loaded per request (never from the token); a role that needs a second factor
         // counts only when the session passed one (EffectivePermissions).

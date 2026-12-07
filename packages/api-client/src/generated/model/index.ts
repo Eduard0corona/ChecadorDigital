@@ -22,6 +22,8 @@ export * from './bffLoginParams';
 export * from './chainEntryView';
 export * from './chainHeadView';
 export * from './chainPage';
+export * from './correctionAcceptance';
+export * from './correctionAcceptanceRequest';
 export * from './correctionAnswer';
 export * from './correctionProposalRequest';
 export * from './correctionProposalResult';

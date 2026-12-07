@@ -15,7 +15,8 @@ namespace Jornada.Modules.TimeTracking.Corrections;
 /// employer without saving it (<c>POST /api/v1/corrections/simulate</c>, <c>Correction.Propose</c>; part 19c-1) and propose it to the worker
 /// (<c>POST /api/v1/corrections</c>, <c>Correction.Propose</c>; part 19c-2); the worker rejects a proposal
 /// (<c>POST /api/v1/corrections/{correctionId}/reject</c>, <c>Correction.RespondOwn</c>; part 19d) and its proposer or HR withdraws a correction
-/// (<c>POST /api/v1/corrections/{correctionId}/withdraw</c>, <c>Correction.Propose</c>; part 19d).
+/// (<c>POST /api/v1/corrections/{correctionId}/withdraw</c>, <c>Correction.Propose</c>; part 19d); the worker accepts a proposal
+/// (<c>POST /api/v1/corrections/{correctionId}/accept</c>, <c>Correction.RespondOwn</c>; part 19e).
 /// </summary>
 internal static class CorrectionEndpoints
 {
@@ -87,6 +88,26 @@ internal static class CorrectionEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+        corrections.MapPost("/corrections/{correctionId:guid}/accept", AcceptAsync).WithName("Corrections_Accept")
+            .WithSummary("Aceptar una corrección propuesta (PendingEmployee → Accepted)")
+            .WithDescription(
+                "El trabajador acepta la corrección que el empleador propuso a su registro, con el contentSha256 de la versión que vio (RN-161): " +
+                "si la corrección cambió desde entonces, 409 CorrectionContentMismatch. Aceptar la aplica (RN-162): el marcaje original nunca " +
+                "cambia, pero su valor vigente toma la hora o el tipo propuestos, y una invalidación lo deja Invalidated; la jornada se recalcula. " +
+                "La aceptación queda con su evidencia: quién, cuándo por el reloj del servidor, el contenido aceptado y el compromiso de la IP, " +
+                "encadenados en el ledger del trabajador (CorrectionResponded). Si la política Correction.reauth_on_accept del trabajador lo pide, " +
+                "exige una autenticación de los últimos 10 minutos: si no, 401 ReauthenticationRequired con WWW-Authenticate. Agregar un marcaje " +
+                "y reasignar la fecha de jornada todavía no se aceptan (409 CorrectionKindNotYetApplicable). Una corrección que no es tuya, o que " +
+                "no existe, da 404; una que tú propusiste, 403 ConflictOfInterest; una que ya no espera tu respuesta, o cuyo plazo venció (RN-163), " +
+                "409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma aceptación.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionRespondOwn), AnswerContract)
+            .RequireIdempotencyKey()
+            .Produces<CorrectionAcceptance>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         corrections.MapPost("/corrections/{correctionId:guid}/withdraw", WithdrawAsync).WithName("Corrections_Withdraw")
             .WithSummary("Retirar una corrección (→ Withdrawn)")
             .WithDescription(
@@ -128,6 +149,21 @@ internal static class CorrectionEndpoints
         Guid correctionId, CorrectionRejectionRequest request, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken)
     {
         var result = await dispatcher.Send(new RejectCorrectionCommand(PunchEndpoints.Person(user), correctionId, request.Comment), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> AcceptAsync(
+        Guid correctionId, CorrectionAcceptanceRequest request, HttpContext http, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var user = http.User;
+        var command = new AcceptCorrectionCommand(PunchEndpoints.Person(user), correctionId, request.ContentSha256, RecentAuthenticationWindow.AuthenticatedAt(user));
+        var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
+        if (result.Error?.Code == AcceptCorrectionHandler.ReauthenticationRequired)
+        {
+            // 07 §1.3 (RFC 9470): the client learns how recent the authentication must be, and the web asks for it again.
+            http.Response.Headers.WWWAuthenticate = RecentAuthenticationWindow.Challenge;
+        }
+
         return result.ToHttpResult();
     }
 

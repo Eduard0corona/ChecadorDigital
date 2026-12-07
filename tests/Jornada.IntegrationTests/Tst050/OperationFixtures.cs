@@ -174,7 +174,7 @@ internal static class OperationFixtures
             Headers = static _ => Idempotent(),
         },
 
-        // The answers (part 19d) apply once, so each repeats the same key for the same ids and the second credential gets the first answer again (07 §1.4).
+        // The answers (parts 19d and 19e) apply once, so each repeats the same key for the same ids and the second credential gets the first answer again (07 §1.4).
         // Only its worker rejects a proposal (Correction.RespondOwn), so the isolation suite records one of the caller; HR withdraws one the worker rejected.
         ["Corrections_Reject"] = new()
         {
@@ -182,6 +182,14 @@ internal static class OperationFixtures
             SeedOwned = static (database, tenant, employee) => OwnCorrectionAsync(database, tenant, employee),
             Body = static (_, _) => new { comment = "Rechazada en TST-050." },
             Headers = static ids => SameKey("Corrections_Reject", ids),
+            CallerIsAWorker = true,
+        },
+        ["Corrections_Accept"] = new()
+        {
+            Seed = static (database, tenant) => CorrectionAsync(database, tenant, "PendingEmployee"),
+            SeedOwned = static (database, tenant, employee) => OwnCorrectionAsync(database, tenant, employee),
+            Body = static (_, ids) => new { contentSha256 = SeededContent(ids["correctionId"]) },
+            Headers = static ids => SameKey("Corrections_Accept", ids),
             CallerIsAWorker = true,
         },
         ["Corrections_Withdraw"] = new()
@@ -1304,6 +1312,13 @@ internal static class OperationFixtures
         ids["correctionId"] = correction.ToString();
         return ids;
     }
+
+    /// <summary>
+    /// The <c>contentSha256</c> of a correction that <see cref="TestDatabase.AddCorrectionAsync"/> seeds: the SHA-256 of its id as SQL Server writes it
+    /// (<c>CONVERT(varchar(36), …)</c>, upper case), in base64url, so the worker accepts the version in force (part 19e-1).
+    /// </summary>
+    private static string SeededContent(string correction) =>
+        System.Buffers.Text.Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(Guid.Parse(correction).ToString("D").ToUpperInvariant())));
 
     /// <summary>A canonical punch of the caller with a proposal of HR to invalidate it that waits for them.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> OwnCorrectionAsync(TestDatabase database, TenantId tenant, Guid employee)

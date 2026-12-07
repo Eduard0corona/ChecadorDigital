@@ -1152,6 +1152,162 @@
         ]
       }
     },
+    "/api/v1/corrections/{correctionId}/accept": {
+      "post": {
+        "tags": [
+          "API-Corrections"
+        ],
+        "summary": "Aceptar una corrección propuesta (PendingEmployee → Accepted)",
+        "description": "El trabajador acepta la corrección que el empleador propuso a su registro, con el contentSha256 de la versión que vio (RN-161): si la corrección cambió desde entonces, 409 CorrectionContentMismatch. Aceptar la aplica (RN-162): el marcaje original nunca cambia, pero su valor vigente toma la hora o el tipo propuestos, y una invalidación lo deja Invalidated; la jornada se recalcula. La aceptación queda con su evidencia: quién, cuándo por el reloj del servidor, el contenido aceptado y el compromiso de la IP, encadenados en el ledger del trabajador (CorrectionResponded). Si la política Correction.reauth_on_accept del trabajador lo pide, exige una autenticación de los últimos 10 minutos: si no, 401 ReauthenticationRequired con WWW-Authenticate. Agregar un marcaje y reasignar la fecha de jornada todavía no se aceptan (409 CorrectionKindNotYetApplicable). Una corrección que no es tuya, o que no existe, da 404; una que tú propusiste, 403 ConflictOfInterest; una que ya no espera tu respuesta, o cuyo plazo venció (RN-163), 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma aceptación.",
+        "operationId": "Corrections_Accept",
+        "parameters": [
+          {
+            "name": "correctionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionAcceptanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionAcceptance"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Correction.RespondOwn",
+        "x-roles": [
+          "EMP"
+        ]
+      }
+    },
     "/api/v1/corrections/{correctionId}/reject": {
       "post": {
         "tags": [
@@ -16288,6 +16444,62 @@
             ]
           }
         }
+      },
+      "CorrectionAcceptance": {
+        "required": [
+          "correctionId",
+          "eventId",
+          "fromStatus",
+          "status",
+          "recordedAt",
+          "appliedAt",
+          "createdPunchId"
+        ],
+        "type": "object",
+        "properties": {
+          "correctionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fromStatus": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "type": "string"
+          },
+          "appliedAt": {
+            "type": "string"
+          },
+          "createdPunchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CorrectionAcceptanceRequest": {
+        "required": [
+          "contentSha256"
+        ],
+        "type": "object",
+        "properties": {
+          "contentSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "CorrectionAnswer": {
         "required": [

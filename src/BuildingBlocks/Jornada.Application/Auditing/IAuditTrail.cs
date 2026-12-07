@@ -36,6 +36,13 @@ public sealed record AuditRecord(string Action, string EntityType, string Entity
 
     /// <summary>The catalog text of the reason (at most 400 characters), or null. Free text goes to the notes of its module, never here.</summary>
     public string? Reason { get; init; }
+
+    /// <summary>
+    /// The salt (32 bytes) of the commitment to the IP of the actor, when the command already committed to that IP with it in a record of its own (the
+    /// <c>ipCommitment</c> of the response to a correction, RN-162): the entry then carries the same commitment, and the IP it keeps for a year verifies
+    /// both. Null for a new random salt, the usual case.
+    /// </summary>
+    public IReadOnlyList<byte>? IpSalt { get; init; }
 }
 
 /// <summary>
