@@ -288,7 +288,7 @@ public sealed class ApprovalApplicationTests(SqlServerFixture sql)
     }
 
     // The worker delivers every message of the outbox, the decisions to TimeTracking among them: each one without an error, so none is retried.
-    private static async Task AppliedAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock)
+    internal static async Task AppliedAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock)
     {
         await using (var worker = ApprovalInboxTests.Worker(database, clock))
         {
@@ -300,7 +300,7 @@ public sealed class ApprovalApplicationTests(SqlServerFixture sql)
     }
 
     /// <summary>Each event of the correction, oldest first, with all its columns.</summary>
-    private static async Task<List<Dictionary<string, object?>>> StepsAsync(TestDatabase database, Guid correction)
+    internal static async Task<List<Dictionary<string, object?>>> StepsAsync(TestDatabase database, Guid correction)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();

@@ -337,6 +337,56 @@ public sealed class CorrectionResolutionTests(SqlServerFixture sql)
         ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task CP_26_HR_rejects_the_counterproposal_of_the_worker_and_then_resolves_the_original_proposal_in_dispute()
+    {
+        var (day, nine) = DayOf(-1);
+        var clock = new FieldEncryptionTests.MutableClock(nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, nine);
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
+        clock.Now = nine + Duration.FromHours(11);
+        var proposedAt = nine - Duration.FromMinutes(15);
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, ChangeTime(employee, punch, day, proposedAt));
+
+        // CP-26: the worker rejects it with the time they say is theirs; without a direct manager, the counterproposal waits for HR of the scope (RN-200).
+        clock.Now = nine + Duration.FromHours(11) + Duration.FromMinutes(5);
+        var counterAt = nine - Duration.FromMinutes(5);
+        var rejection = new JsonObject { ["comment"] = "Entré a las 8:55.", ["counterProposal"] = new JsonObject { ["occurredAt"] = Rfc3339.Format(counterAt) } };
+        var (rejected, answerOfRejection) = await CorrectionAnswerTests.SendAsync(client, $"{Corrections}/{correction}/reject", rejection, Guid.NewGuid());
+        rejected.ShouldBe(HttpStatusCode.OK, answerOfRejection.ToJsonString());
+        var counter = Guid.Parse((string)answerOfRejection["counterProposalId"]!);
+        var (stepId, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, counter);
+        Pick(await ApprovalInboxTests.StepAsync(identity.Database, counter), "AssigneeKind").ShouldBe(["HrOfScope"]);
+
+        // While the counterproposal waits, the proposal it answers is not resolved: the counterproposal is decided first.
+        var now = Now();
+        clock.Now = now;
+        var (early, problemOfEarly, _) = await ResolveAsync(hr, correction, Body(), Guid.NewGuid());
+        early.ShouldBe(HttpStatusCode.Conflict, problemOfEarly.ToJsonString());
+        ((string?)problemOfEarly["code"]).ShouldBe("InvalidStateTransition");
+
+        // HR rejects the counterproposal from the inbox, and the worker delivers the decision to TimeTracking: it frees the punch (RN-187).
+        var (decided, decision, _) = await ApprovalDecisionTests.DecideAsync(
+            hr, stepId, "reject", new JsonObject { ["comment"] = "La caseta registra las 8:45." }, Guid.NewGuid(), ifMatch: null);
+        decided.ShouldBe(HttpStatusCode.OK, decision.ToJsonString());
+        await ApprovalApplicationTests.AppliedAsync(identity.Database, clock);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", counter), "Status").ShouldBe(["Rejected"]);
+
+        // RN-164: then HR resolves the original without the agreement of the worker, and the value in force is the time of HR, in dispute.
+        var (status, answer, _) = await ResolveAsync(hr, correction, Body(), Guid.NewGuid());
+        status.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
+        Pick(answer, "fromStatus", "status").ShouldBe(["Rejected", "EmployerResolved"]);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", punch), "EffectiveOccurredAtUtc", "IsCorrected", "IsDisputed", "OpenCorrectionId")
+            .ShouldBe([proposedAt.ToDateTimeUtc(), true, true, null]);
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        chain.Columns.Select(static column => column.Type)
+            .ShouldBe(["PunchRecorded", "CorrectionProposed", "CorrectionResponded", "CorrectionProposed", "CorrectionResponded", "CorrectionResolved"]);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+    }
+
     // Now, to the second: auth_time is a number of seconds, and the columns keep milliseconds.
     private static Instant Now() => Instant.FromUnixTimeSeconds(SystemClock.Instance.GetCurrentInstant().ToUnixTimeSeconds());
 

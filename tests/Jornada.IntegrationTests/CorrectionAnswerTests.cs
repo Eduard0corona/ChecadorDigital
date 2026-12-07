@@ -62,6 +62,7 @@ public sealed class CorrectionAnswerTests(SqlServerFixture sql)
             ["fromStatus"] = "PendingEmployee",
             ["status"] = "Rejected",
             ["recordedAt"] = "2027-01-16T02:05:00.000Z",
+            ["counterProposalId"] = null,
         });
         var (replayed, again) = await SendAsync(client, $"{Corrections}/{correction}/reject", new JsonObject { ["comment"] = Comment }, key);
         replayed.ShouldBe(HttpStatusCode.OK);
@@ -214,7 +215,7 @@ public sealed class CorrectionAnswerTests(SqlServerFixture sql)
         var path = $"{Corrections}/{correction}/reject";
 
         // The comment (RN-187: "comentario"), by its field and never repeating it (a lone surrogate does not survive JSON: RejectCorrectionValidatorTests);
-        // a counterproposal is a member the body does not know yet (PA-019-1).
+        // a counterproposal that changes nothing is refused before anything is written (part 19h-4, CorrectionCounterProposalTests).
         foreach (var (comment, message) in new (string? Comment, string Message)[]
         {
             (null, "Escribe por qué rechazas la corrección."),
@@ -228,7 +229,9 @@ public sealed class CorrectionAnswerTests(SqlServerFixture sql)
         }
 
         var counter = new JsonObject { ["comment"] = Comment, ["counterProposal"] = new JsonObject { ["occurredAt"] = "2027-01-15T15:00:00.000Z" } };
-        (await SendAsync(client, path, counter, Guid.NewGuid())).Status.ShouldBe(HttpStatusCode.BadRequest);
+        var (unchanged, problemOfUnchanged) = await SendAsync(client, path, counter, Guid.NewGuid());
+        unchanged.ShouldBe(HttpStatusCode.BadRequest, problemOfUnchanged.ToJsonString());
+        problemOfUnchanged["errors"]!.AsObject().ContainsKey("counterProposal.occurredAt").ShouldBeTrue(problemOfUnchanged.ToJsonString());
         var (keyless, problemOfKeyless) = await SendAsync(client, path, new JsonObject { ["comment"] = Comment }, null);
         keyless.ShouldBe((HttpStatusCode)428, problemOfKeyless.ToJsonString());
 

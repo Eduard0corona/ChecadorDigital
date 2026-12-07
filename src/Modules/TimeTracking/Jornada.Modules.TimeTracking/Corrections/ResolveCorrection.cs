@@ -131,9 +131,10 @@ internal sealed class ResolveCorrectionValidator : IValidator<ResolveCorrectionC
 /// body does not have <c>evidenceAttachmentId</c> until then (<see cref="CorrectionResolutionRequest"/>).
 /// </para>
 /// <para>
-/// <c>SUPUESTO:</c> no new proposal, request or acceptance of the same punch can have come in between: a new proposal replaces a correction
-/// <c>Rejected</c> or <c>NoResponse</c> (RN-160), so while this one keeps that status it is the last correction of its punch, and its resolution applies on
-/// top of every other applied one, in the order of RN-162.
+/// <c>SUPUESTO:</c> no new proposal nor request of the same punch can have come in between: a new proposal replaces a correction <c>Rejected</c> or
+/// <c>NoResponse</c> (RN-160). Only a counterproposal of the worker (part 19h-4) is linked to it and keeps it <c>Rejected</c> (RN-187): while that one,
+/// or a counterproposal of its own, waits, the resolution is 409 <see cref="CorrectionWindow.InvalidStateTransition"/>, so it is decided first (CP-26);
+/// once decided, the resolution applies on top of every other applied one, the counterproposal approved included, in the order of RN-162.
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the indicator <c>CorrectionWithoutConsent</c> of the compliance dashboard (RN-164) is computed from the status <c>EmployerResolved</c>
@@ -188,6 +189,12 @@ internal sealed class ResolveCorrectionHandler(
         if (decision.Transition is not { } row)
         {
             return CorrectionAnswers.Refused(decision.Verdict);
+        }
+
+        if (await CorrectionCounterProposals.HasOpenAsync(context, correction, cancellationToken).ConfigureAwait(false))
+        {
+            return Error.Conflict(
+                CorrectionWindow.InvalidStateTransition, "La corrección tiene una contrapropuesta en espera de respuesta: decídela antes de resolverla.");
         }
 
         var now = clock.GetCurrentInstant();

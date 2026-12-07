@@ -5,8 +5,10 @@
  * API REST de Jornada, registro electrónico de jornada. Versionada por ruta (/api/v1); los errores usan Problem Details (RFC 9457) con códigos estables.
  * OpenAPI spec version: 1.0.0
  */
+import type { ProposedValues } from './proposedValues';
 
 export interface CorrectionRejectionRequest {
   /** @nullable */
   comment: string | null;
+  counterProposal?: null | ProposedValues;
 }

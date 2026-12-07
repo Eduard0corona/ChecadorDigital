@@ -131,16 +131,20 @@ internal static class CorrectionEndpoints
                 "El trabajador rechaza una corrección que el empleador propuso a su registro, con un comentario obligatorio de hasta 1,000 " +
                 "caracteres (RN-187). El marcaje y su valor vigente no cambian (RN-165) y la corrección queda Rejected, en espera de RH, que puede " +
                 "retirarla, proponer otra o resolverla (RN-164). El comentario queda aparte del registro y entra al ledger del trabajador solo como " +
-                "compromiso (CorrectionResponded). Por ahora el cuerpo solo lleva el comentario: la contrapropuesta llega con la aprobación de las " +
-                "solicitudes del trabajador. Una corrección que no es tuya, o que no existe, da 404; una que ya no espera tu respuesta, o cuyo " +
-                "plazo venció (RN-163), da 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve el mismo rechazo.")
+                "compromiso (CorrectionResponded). Con counterProposal (los valores de proposed para el mismo tipo, marcaje y jornada) el rechazo " +
+                "abre además una solicitud del trabajador ligada a la corrección, PendingApproval, que su aprobador recibe en la bandeja " +
+                "(counterProposalId); se valida como POST /corrections antes de escribir nada: 400 con los campos bajo counterProposal, 422 " +
+                "CorrectionInvalidSequence si deja la jornada fuera de secuencia. Una corrección que no es tuya, o que no existe, da 404; una que " +
+                "ya no espera tu respuesta, o cuyo plazo venció (RN-163), da 409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma " +
+                "llave devuelve el mismo rechazo.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionRespondOwn), AnswerContract)
             .RequireIdempotencyKey()
-            .Produces<CorrectionAnswer>()
+            .Produces<CorrectionRejection>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
         corrections.MapPost("/corrections/{correctionId:guid}/accept", AcceptAsync).WithName("Corrections_Accept")
             .WithSummary("Aceptar una corrección propuesta (PendingEmployee → Accepted)")
             .WithDescription(
@@ -189,8 +193,8 @@ internal static class CorrectionEndpoints
                 "muestra en su paso. Siempre exige una autenticación de los últimos 10 minutos: si no, 401 ReauthenticationRequired con " +
                 "WWW-Authenticate. Nadie resuelve una corrección de su propio registro: 403 ConflictOfInterest. Un marcaje agregado en una hora en " +
                 "que el trabajador ya no tenía relación laboral con ese empleador da 409 CorrectionNotApplicable. Una corrección fuera de tu alcance, " +
-                "o que no existe, da 404; una que no está Rejected ni NoResponse, o que pidió el trabajador, 409 InvalidStateTransition. Pide " +
-                "Idempotency-Key: reenviar la misma llave devuelve la misma resolución.")
+                "o que no existe, da 404; una que no está Rejected ni NoResponse, que pidió el trabajador o cuya contrapropuesta sigue en espera, " +
+                "409 InvalidStateTransition. Pide Idempotency-Key: reenviar la misma llave devuelve la misma resolución.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.CorrectionResolve), ResolveContract)
             .RequireIdempotencyKey()
             .Produces<CorrectionResolution>()
@@ -240,7 +244,8 @@ internal static class CorrectionEndpoints
     private static async Task<IResult> RejectAsync(
         Guid correctionId, CorrectionRejectionRequest request, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken)
     {
-        var result = await dispatcher.Send(new RejectCorrectionCommand(PunchEndpoints.Person(user), correctionId, request.Comment), cancellationToken).ConfigureAwait(false);
+        var command = new RejectCorrectionCommand(PunchEndpoints.Person(user), correctionId, request.Comment, request.CounterProposal);
+        var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
     }
 

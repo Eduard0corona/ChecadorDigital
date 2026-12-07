@@ -113,7 +113,7 @@ internal sealed class CorrectionApprovalValidator(
         var (target, errors) = CorrectionProposals.Read(SimulationOf(correction, proposed), now);
         if (target is null)
         {
-            return ApprovalSubjectVerdict.Refused(Relabel(errors));
+            return ApprovalSubjectVerdict.Refused(Relabel(errors, ProposedField));
         }
 
         if (SameAsRequested(target.Change, correction))
@@ -125,7 +125,7 @@ internal sealed class CorrectionApprovalValidator(
         var read = await CorrectionWindow.ReadAsync(context, organization, scopeFilter, Approver, target, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
         {
-            return ApprovalSubjectVerdict.Refused(read.Error!.Type == ErrorType.Validation ? Relabel([read.Error]) : read.Error);
+            return ApprovalSubjectVerdict.Refused(read.Error!.Type == ErrorType.Validation ? Relabel([read.Error], ProposedField) : read.Error);
         }
 
         var window = read.Value;
@@ -207,24 +207,30 @@ internal sealed class CorrectionApprovalValidator(
         return placed.IsFailure ? placed.Error : null;
     }
 
-    private static bool SameAsRequested(ProposedChange change, PunchCorrection correction) =>
+    /// <summary>Whether <paramref name="change"/> proposes the values <paramref name="correction"/> already proposes: an answer that is not another one.</summary>
+    internal static bool SameAsRequested(ProposedChange change, PunchCorrection correction) =>
         change.Type?.ToString() == correction.ProposedPunchType
         && change.OccurredAt?.ToDateTimeUtc().Ticks == correction.ProposedOccurredAtUtc?.Ticks
         && change.ProposedWorkdayDate?.ToDateOnly() == correction.ProposedWorkdayDate;
 
-    // The fields of the request (proposed.occurredAt…) are under changes in the body of the approval; the others come from the stored correction, so the
-    // counterproposal as a whole is what does not fit them (an added punch outside the labour relation, a value equal to the one in force).
-    private static Error Relabel(IReadOnlyList<Error> errors)
+    /// <summary>
+    /// The errors of a counterproposal read as a request of <c>POST /corrections</c>, under the field it has in its body (<paramref name="root"/>:
+    /// <c>changes.proposed</c> of an approval, <c>counterProposal</c> of a rejection of the worker). Its values (<c>proposed.occurredAt</c>…) keep their name
+    /// under it; the others come from the stored correction, so the counterproposal as a whole is what does not fit them (an added punch outside the
+    /// labour relation, a value equal to the one in force).
+    /// </summary>
+    internal static Error Relabel(IReadOnlyList<Error> errors, string root)
     {
+        const string values = "proposed";
         var fields = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var (field, messages) in errors.SelectMany(static error => error.FieldErrors ?? new Dictionary<string, string[]>()))
         {
-            var name = field.StartsWith("proposed.", StringComparison.Ordinal) ? ChangesField + "." + field : ProposedField;
+            var name = field.StartsWith(values + ".", StringComparison.Ordinal) ? root + field[values.Length..] : root;
             fields[name] = fields.TryGetValue(name, out var previous) ? [.. previous, .. messages] : messages;
         }
 
         return fields.Count == 0
-            ? Error.InvalidField(ProposedField, ErrorCodes.ValidationFailed, "La contrapropuesta no es válida.")
+            ? Error.InvalidField(root, ErrorCodes.ValidationFailed, "La contrapropuesta no es válida.")
             : Error.Validation(ErrorCodes.ValidationFailed, "La contrapropuesta no es válida.", fields);
     }
 }
