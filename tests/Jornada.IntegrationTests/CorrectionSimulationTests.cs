@@ -131,6 +131,18 @@ public sealed class CorrectionSimulationTests(SqlServerFixture sql)
         await RefusedAsync(Target(employee, "InvalidatePunch", punch, workday: "2027-01-13"), "targetPunchId");
         await RefusedAsync(Target(employee, "ChangeTime", punch, new JsonObject { ["occurredAt"] = "2027-01-13T15:00:00.000Z" }), "proposed.occurredAt");
 
+        // Once the calculation assigned the punch its workday (RN-004), a reassignment to that same workday changes nothing; to the day before, it does.
+        await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "UPDATE [time].PunchView SET WorkdayDate = '2027-01-15' WHERE PunchId = @id;";
+            command.Parameters.AddWithValue("@id", punch);
+            (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+        }
+
+        await RefusedAsync(Target(employee, "ReassignWorkdayDate", punch, new JsonObject { ["workdayDate"] = Workday }, workday: "2027-01-14"), "proposed.workdayDate");
+        (await PostAsync(adminClient, Target(employee, "ReassignWorkdayDate", punch, new JsonObject { ["workdayDate"] = "2027-01-14" }))).Status.ShouldBe(HttpStatusCode.OK);
+
         // Out of reach (07 §2.3): a worker who does not exist, the punch of another worker under this one, and a worker out of the scope of HR.
         await NotFoundAsync(adminClient, Target(Guid.CreateVersion7(), "InvalidatePunch", punch));
         await NotFoundAsync(adminClient, Target(employee, "InvalidatePunch", foreign));

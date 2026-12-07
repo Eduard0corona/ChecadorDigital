@@ -203,6 +203,7 @@ Arreglos de paso, encontrados por las pruebas de esta parte:
 
 - **El modelo de EF declara `TR_PunchCorrection_ContentImmutable`** (`TimeTrackingDbContext`, y el snapshot sin migración nueva, porque EF no crea triggers). Sin esa declaración EF usa `OUTPUT` sin `INTO` al cambiar el estado, y SQL Server lo rechaza (error 334) por el trigger de contenido inmutable de 19b. Es el mismo patrón que `PolicyValue` y `WorkScheduleVersion`.
 - **El hash canónico de `Idempotency-Key` ya no da 500 con un sustituto suelto.** `JsonDocument` acepta el escape `\uD83D`, pero `WriteTo` lo rechaza con `InvalidOperationException`. Ahora ese cuerpo se hashea tal como llegó, y el enlace del endpoint lo rechaza con 400, igual que en el MINOR de [#163](https://github.com/Eduard0corona/ChecadorDigital/pull/163) para el marcaje.
+- **Una reasignación a la jornada donde el marcaje ya está se rechaza** (MINOR de [#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)). `CorrectionWindow` lee `PunchView.WorkdayDate` y, cuando el cálculo ya la asignó, responde 400 en `proposed.workdayDate` a una `ReassignWorkdayDate` hacia esa misma fecha, igual que con la hora o el tipo vigentes. Mientras el cálculo no la asigna (columna nula), la reasignación se juzga solo por su forma y su ventana.
 
 ### Decisiones y `SUPUESTO:`
 
