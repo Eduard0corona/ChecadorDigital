@@ -48,3 +48,19 @@ public sealed record CorrectionProposedV1(Guid CorrectionId, EmployeeId Employee
 /// <param name="WorkdayDate">The workday it corrects.</param>
 /// <param name="Status">Its status after the answer.</param>
 public sealed record CorrectionRespondedV1(Guid CorrectionId, EmployeeId EmployeeId, LocalDate WorkdayDate, CorrectionStatusCode Status);
+
+/// <summary>
+/// A proposal still waits for the worker and its reminder is due (RN-163 <c>reminders_days_before</c>; 05 §9.2 <c>CorrectionDeadlineJob</c>):
+/// Notifications reminds the worker (D26: a generic text), in their work window (RN-150). Only ids, a day, a number and the deadline (05 §3.5).
+/// </summary>
+/// <remarks>
+/// <c>SUPUESTO:</c> 07 §5.2 has no event for the reminders of <c>CorrectionDeadlineJob</c>; this one is proposed in the note of BLK-F1-019 (part 19f). A
+/// job is delivered at least once, so its consumer keeps one reminder per <see cref="CorrectionId"/>, <see cref="ResponseDueAt"/> and
+/// <see cref="DaysBefore"/>.
+/// </remarks>
+/// <param name="CorrectionId">The correction.</param>
+/// <param name="EmployeeId">The worker whose record it corrects, who is reminded.</param>
+/// <param name="WorkdayDate">The workday it corrects.</param>
+/// <param name="DaysBefore">The days before the last day the worker may answer (RN-163: 3 and 1 by default).</param>
+/// <param name="ResponseDueAt">The last instant the worker may answer.</param>
+public sealed record CorrectionReminderDueV1(Guid CorrectionId, EmployeeId EmployeeId, LocalDate WorkdayDate, int DaysBefore, Instant ResponseDueAt);

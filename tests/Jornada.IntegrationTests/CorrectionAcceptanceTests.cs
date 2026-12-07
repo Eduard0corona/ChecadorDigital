@@ -601,7 +601,7 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
 
     private const string Base64UrlAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-    private static JsonObject ChangeTime(Guid employee, Guid punch, string at) => new()
+    internal static JsonObject ChangeTime(Guid employee, Guid punch, string at) => new()
     {
         ["employeeId"] = employee.ToString(),
         ["workdayDate"] = Workday,
@@ -659,14 +659,14 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
         }),
     ];
 
-    private static async Task<(Guid Id, string Content)> ProposedAsync(HttpClient client, JsonObject body)
+    internal static async Task<(Guid Id, string Content)> ProposedAsync(HttpClient client, JsonObject body)
     {
         var (status, answer) = await SendAsync(client, Corrections, body, Guid.NewGuid());
         status.ShouldBe(HttpStatusCode.Created, answer.ToJsonString());
         return (Guid.Parse((string)answer["correctionId"]!), (string)answer["contentSha256"]!);
     }
 
-    private static async Task<(HttpStatusCode Status, JsonObject Body)> AcceptAsync(HttpClient client, Guid correction, string? content, Guid? key)
+    internal static async Task<(HttpStatusCode Status, JsonObject Body)> AcceptAsync(HttpClient client, Guid correction, string? content, Guid? key)
     {
         var (status, body, _) = await AcceptWithHeadersAsync(client, correction, content, key);
         return (status, body);

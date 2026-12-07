@@ -7,6 +7,7 @@ using Jornada.Modules.TimeTracking.Punches;
 using Jornada.Modules.TimeTracking.Time;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jornada.Modules.TimeTracking;
 
@@ -46,7 +47,9 @@ public static class TimeTrackingModule
     /// <summary>
     /// Registers what only the worker runs of the module (after <see cref="AddTimeTrackingModule"/> and <c>AddOutboxDispatcher</c>): the consumer of the
     /// command <c>AddRiskSignalV1</c> of other modules, which adds a signal to a punch after it was recorded (05 §7.1 step 9; BLK-F1-018 part 18b), and the
-    /// detector of impossible travel, which reads <c>PunchRecordedV1</c> (RN-147; part 18d).
+    /// detector of impossible travel, which reads <c>PunchRecordedV1</c> (RN-147; part 18d), and the deferred <c>CorrectionDeadlineJob</c> of each proposal of
+    /// the employer, which <c>CorrectionProposedV1</c> schedules: its reminders and its <c>NoResponse</c> at the deadline (05 §9.2, RN-163; BLK-F1-019 part
+    /// 19f). It needs the client of Hangfire.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection.</returns>
@@ -56,6 +59,9 @@ public static class TimeTrackingModule
 
         services.AddIntegrationEventConsumer<AddRiskSignalV1, AddRiskSignalConsumer>();
         services.AddIntegrationEventConsumer<PunchRecordedV1, ImpossibleTravelDetector>();
+        services.AddIntegrationEventConsumer<CorrectionProposedV1, CorrectionDeadlineScheduler>();
+        services.TryAddScoped<ICorrectionDeadlineJobs, HangfireCorrectionDeadlineJobs>();
+        services.TryAddScoped<CorrectionDeadlineJob>();
         return services;
     }
 

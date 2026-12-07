@@ -1,6 +1,6 @@
 # BLK-F1-019 — Correcciones: dominio y API (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) fusionada ([#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)); parte 19c-2 (proponer, §4) fusionada ([#257](https://github.com/Eduard0corona/ChecadorDigital/pull/257)); parte 19d (rechazar y retirar, §5) fusionada ([#258](https://github.com/Eduard0corona/ChecadorDigital/pull/258)); parte 19e-1 (aceptar y aplicar un cambio de hora, de tipo o una invalidación, §6) fusionada ([#259](https://github.com/Eduard0corona/ChecadorDigital/pull/259)); parte 19e-2 (el marcaje de un `AddPunch` aceptado, §7) fusionada ([#260](https://github.com/Eduard0corona/ChecadorDigital/pull/260)); parte 19e-3 (aceptar `ReassignWorkdayDate` y que el cálculo siga la fecha asignada, §8) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) fusionada ([#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)); parte 19c-2 (proponer, §4) fusionada ([#257](https://github.com/Eduard0corona/ChecadorDigital/pull/257)); parte 19d (rechazar y retirar, §5) fusionada ([#258](https://github.com/Eduard0corona/ChecadorDigital/pull/258)); parte 19e-1 (aceptar y aplicar un cambio de hora, de tipo o una invalidación, §6) fusionada ([#259](https://github.com/Eduard0corona/ChecadorDigital/pull/259)); parte 19e-2 (el marcaje de un `AddPunch` aceptado, §7) fusionada ([#260](https://github.com/Eduard0corona/ChecadorDigital/pull/260)); parte 19e-3 (aceptar `ReassignWorkdayDate` y que el cálculo siga la fecha asignada, §8) en revisión; parte 19f-1 (recordatorios y `NoResponse` al vencer, §9) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** como los bloques anteriores de F1, este empieza sin BLK-F1-011 a BLK-F1-015 (canal móvil, sincronización offline y notificaciones). Lo que necesita la entrega de la notificación (RN-163) o el dispositivo del trabajador lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -11,7 +11,7 @@
 > 3. **19c — proponer y simular**, en dos PR (§3). **19c-1:** las políticas `Correction`, el alcance "si política" del jefe y `POST /corrections/simulate`. **19c-2:** `POST /corrections` del empleador (jefe si `manager_can_propose`, RH en su alcance → `PendingEmployee`), que rechaza con `ConflictOfInterest` la propuesta sobre el propio registro (RN-201 (1), §1); la propuesta que toma el lugar de la abierta (RN-160); el motivo en `time.PunchNote`; `ContentSha256`; la entrada `CorrectionProposed`; `PunchView.OpenCorrectionId`; `CorrectionProposedV1`.
 > 4. **19d — responder** (§5): `reject` con su comentario y `withdraw`, con la entrada `CorrectionResponded`. La aceptación pasa a 19e junto con la aplicación, porque `CK_PunchCorrection_Applied` pide `AppliedAtUtc` en una fila `Accepted`. La contrapropuesta del rechazo pasa a 19h (`PA-019-1`).
 > 5. **19e — aceptar y aplicar**, en tres PR: `accept` (con `contentSha256`, evidencia y reautenticación si `reauth_on_accept`) y, al pasar a `Accepted` o `EmployerResolved`: valores vigentes en `PunchView`, el marcaje de canal `Correction` de un `AddPunch`, el cambio `InvalidatedByCorrection` de un `InvalidatePunch`, la fecha de un `ReassignWorkdayDate`, las banderas y el recálculo de la jornada (RN-165). **19e-1** (§6): `accept` con `ChangeTime`, `ChangeType` e `InvalidatePunch`. **19e-2** (§7): el marcaje que crea un `AddPunch`. **19e-3** (§8): el cálculo sigue la fecha de jornada de `PunchView` y se acepta `ReassignWorkdayDate`.
-> 6. **19f — plazos:** `CorrectionDeadlineJob` (recordatorios −3/−1 y `NoResponse`, D14) y el atajo `POST /punches/{id}/request-invalidation` de la bandeja (RN-170).
+> 6. **19f — plazos:** `CorrectionDeadlineJob` (recordatorios −3/−1 y `NoResponse`, D14) y el atajo `POST /punches/{id}/request-invalidation` de la bandeja (RN-170). En dos PR: **19f-1** (§9) el job y **19f-2** el atajo de la bandeja.
 > 7. **19g — resolución por el empleador:** `POST /corrections/{id}/resolve` (RN-164, `CorrectionResolved`, indicador `CorrectionWithoutConsent`). Depende de la pregunta abierta `PA-019-2`.
 > 8. **19h — solicitud del trabajador:** origen `Employee` → `PendingApproval` con la ventana de RN-166 y su aprobación sin cambios o con cambios (RN-161), y la contrapropuesta de un rechazo (RN-187), que crea esa solicitud ligada. Depende de la pregunta abierta `PA-019-1`.
 > 9. **19i — lecturas:** `GET /corrections`, `GET /me/corrections` y `GET /corrections/{id}` con original contra propuesto y línea de tiempo (RF-COR-007).
@@ -452,3 +452,48 @@ RN-004 da a cada jornada su fecha, y "la fecha solo cambia por corrección `Reas
 ### Rollback
 
 Revertir el PR. No hay migración. Una reasignación ya aceptada deja su fecha en `PunchView.WorkdayDate`. El código anterior la ignora: el cálculo vuelve a RN-004 y responde 409 `CorrectionKindNotYetApplicable` a las nuevas. La corrección aceptada y su entrada en la cadena se quedan, porque son append-only.
+
+## 9. Plazos (parte 19f-1)
+
+RN-163: el trabajador tiene `employee_response_days` días naturales para responder; recibe recordatorios `reminders_days_before` días antes del vencimiento y, al vencer, la corrección queda en `NoResponse`. **Nunca en `Accepted`** (D14). 05 §9.2 lo asigna a `CorrectionDeadlineJob`, diferido, en la cola `default`.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Instantes | `Domain/Corrections/CorrectionDeadline.cs` | `ExpiresAt(due)` es el milisegundo después del último instante para responder (`ResponseDueAtUtc`, §1). `ReminderAt(due, k)` es `ExpiresAt − (k + 1)` días: el inicio del día `k` días antes del último. `Reminders` deja fuera los que caerían en el instante de la propuesta o antes, y los ordena. Con el ejemplo de 07 (último día el 20 en Ciudad de México): recordatorios el 17 y el 19 a las 00:00 locales, vencimiento el 21 a las 00:00. |
+| Programar | `Corrections/CorrectionDeadlines.cs` (`CorrectionDeadlineScheduler`) | Consumidor de `CorrectionProposedV1` en el Worker. Si la propuesta espera al trabajador (`PendingEmployee` con `ResponseDueAtUtc`), programa un paso por recordatorio de la política vigente del día de la jornada y un paso de vencimiento en `ExpiresAt`. Cada paso es un job diferido de Hangfire con el `TenantId` (05 §9.2, `TenantJobFilter`). |
+| Paso | `CorrectionDeadlineJob` | Envía `RemindCorrectionCommand` o `ExpireCorrectionCommand` por `IDispatcher` (transacción, outbox y auditoría). Si el resultado trae `NotBefore`, se programa de nuevo para ese instante. Un error lanza la excepción y Hangfire reintenta. |
+| Recordatorio | `RemindCorrectionHandler` | Si la corrección sigue en `PendingEmployee` y el plazo no ha vencido, publica `CorrectionReminderDueV1` (correction, trabajador, jornada, días antes, `responseDueAt`). Si llega antes de su instante, se reprograma. En otro caso no hace nada. |
+| Vencimiento | `ExpireCorrectionHandler` | Con el candado del trabajador (`PunchLocks`), relee la corrección. Si sigue en `PendingEmployee` y ya pasó `ExpiresAt`, la máquina de RN-187 decide `Expire` por el sistema (`NoResponse`). Agrega el evento del sistema (`ActorRole = 'System'`, `ActorKind = 'System'`, sin usuario), el hecho `CorrectionResponded` en la cadena del trabajador, `CorrectionRespondedV1` (`NoResponse`) y la auditoría `CorrectionNoResponse` del actor sistema. El marcaje, su vista y sus valores vigentes no cambian, y se libera `OpenCorrectionId`. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Los pasos se programan al guardar la propuesta, desde su `ResponseDueAtUtc`.** RN-163 cuenta desde la entrega de la notificación (RN-150), que llega con BLK-F1-021. Un paso que encuentra el plazo más tarde que cuando se programó se reprograma, así que un plazo que la entrega mueva no necesita otro paso (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **"3 y 1 días antes del vencimiento" es el inicio del día 3 (y 1) días antes del último día.** El trabajador lee el 19 que el plazo termina el 20. El instante cuenta días completos hacia atrás desde `ExpiresAt`: en una zona que cambia de desfase en medio cae una hora antes o después de la medianoche. Notificaciones lo entrega de todos modos en la ventana laboral del trabajador (RN-150). Un recordatorio que caería en el instante de la propuesta o antes se omite (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **`CorrectionReminderDueV1` es un evento nuevo** que 07 §5.2 no lista. Un job se entrega al menos una vez, así que su consumidor (Notificaciones, BLK-F1-021) guarda un recordatorio por `(CorrectionId, ResponseDueAt, DaysBefore)`. Ver "Cambios a docs propuestos" (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El evento del sistema lleva el `ContentSha256` de la propuesta** (06: "lo que vio quien actuó") y ningún dispositivo, dirección, reautenticación ni nota: no actuó una persona (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Un paso que ya no tiene nada que hacer termina sin error:** la corrección se respondió, se retiró o ya no espera al trabajador. Así, un recordatorio de una corrección aceptada no sale y un vencimiento repetido no agrega otro evento (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Hasta que llegue Notificaciones (BLK-F1-021), `CorrectionReminderDueV1` no tiene consumidor.** El outbox lo reintenta y al final lo marca como veneno, como ya pasa hoy con `CorrectionRespondedV1`, `PunchStatusChangedV1` y otros eventos sin consumidor. No se pierde: queda en el outbox (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Hasta que corra el job, cuenta el estado guardado**, como en §5 y §6: una respuesta tardía da 409 `InvalidStateTransition` y quien la propuso todavía puede retirarla (`PREGUNTA ABIERTA`).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-163, D14, RN-187, RF-COR-005, TST-067 (parcial: sin aceptación tácita), 05 §9.2 (la propuesta programa los recordatorios −3/−1 y el vencimiento en sus instantes; el recordatorio de −3 solo publica `CorrectionReminderDueV1`; un paso adelantado se reprograma; al vencer, `NoResponse` por el sistema con cadena `[PunchRecorded, CorrectionProposed, CorrectionResponded]` verificada, el marcaje y su vista sin cambios, `CorrectionRespondedV1` y auditoría del sistema; repetir no agrega nada; aceptar después da 409 y RH puede retirarla) | `CorrectionDeadlineJobTests.RN_163_a_proposal_reminds_the_worker_and_at_its_deadline_the_system_leaves_it_NoResponse_never_Accepted` |
+| RN-163, RN-187 (una propuesta que ya no espera al trabajador no programa pasos; el paso de una corrección respondida en medio no cambia nada) | `CorrectionDeadlineJobTests.RN_163_a_proposal_that_no_longer_waits_for_the_worker_gets_no_step_and_a_step_of_one_answered_meanwhile_changes_nothing` |
+| RN-163 (instantes: vencimiento, recordatorios al inicio de los días antes del último, los que caerían antes de la propuesta se omiten) | `CorrectionDeadlineTests` (seis pruebas) |
+
+### Pruebas
+
+- `Jornada.Modules.TimeTracking.Tests` (`CorrectionDeadlineTests`) y `Jornada.ArchitectureTests` en verde.
+- `Jornada.IntegrationTests` en local con SQL Server 2022, en verde: `CorrectionDeadlineJobTests`, `RiskSignalAdditionTests` y la prueba de punta a punta de la reasignación de `WorkdayEndToEndTests` (los dos Workers de prueba registran ahora el consumidor nuevo). La suite completa corre en CI.
+
+### Cambios a docs propuestos
+
+- **07 §5.2:** agregar `CorrectionReminderDueV1` (`correctionId`, `employeeId`, `workdayDate`, `daysBefore`, `responseDueAt`), productor TimeTracking, consumidor Notificaciones.
+- **03 RN-163:** cuándo cae cada recordatorio (los `SUPUESTO:` de arriba).
+- **10 §BLK-F1-019:** 19f en dos partes (19f-1 y 19f-2).
+
+### Rollback
+
+Revertir el PR. No hay migración. Los jobs ya programados en Hangfire fallan al no encontrar su tipo y quedan en la lista de fallidos, donde se pueden borrar. Una corrección ya marcada `NoResponse` se queda así, con su evento y su entrada en la cadena, porque son append-only. RH la puede retirar (§5) y, con 19g, resolver (RN-164).

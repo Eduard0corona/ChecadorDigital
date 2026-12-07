@@ -4,7 +4,10 @@ using Shouldly;
 
 namespace Jornada.Modules.TimeTracking.Tests;
 
-/// <summary>RN-163: the worker answers within <c>employee_response_days</c> natural days, to the end of the last one in their zone.</summary>
+/// <summary>
+/// RN-163: the worker answers within <c>employee_response_days</c> natural days, to the end of the last one in their zone; the proposal becomes
+/// <c>NoResponse</c> the millisecond after, and the reminders of <c>reminders_days_before</c> come at the start of the days before the last one.
+/// </summary>
 public sealed class CorrectionDeadlineTests
 {
     private static readonly DateTimeZone MexicoCity = DateTimeZoneProviders.Tzdb["America/Mexico_City"];
@@ -34,5 +37,37 @@ public sealed class CorrectionDeadlineTests
     public void A_number_of_days_that_is_not_positive_is_a_mistake_of_the_caller()
     {
         Should.Throw<ArgumentOutOfRangeException>(() => CorrectionDeadline.ResponseDue(Instant.FromUtc(2027, 1, 16, 0, 10), MexicoCity, 0));
+        Should.Throw<ArgumentOutOfRangeException>(() => CorrectionDeadline.ReminderAt(Due, -1));
     }
+
+    [Fact]
+    public void The_time_ends_the_millisecond_after_the_last_instant_the_worker_may_answer()
+    {
+        CorrectionDeadline.ExpiresAt(Due).ShouldBe(Instant.FromUtc(2027, 1, 21, 6, 0));
+    }
+
+    [Fact]
+    public void The_reminders_come_at_the_start_of_the_days_before_the_last_one_earliest_first()
+    {
+        // Proposed on the 15th at 20:00 in Mexico City; the last day is the 20th: the 17th and the 19th at 00:00, and the last day itself for 0.
+        var proposed = Instant.FromUtc(2027, 1, 16, 2, 0);
+        CorrectionDeadline.Reminders(proposed, Due, [1, 3]).ShouldBe(
+            [new CorrectionReminder(3, Instant.FromUtc(2027, 1, 17, 6, 0)), new CorrectionReminder(1, Instant.FromUtc(2027, 1, 19, 6, 0))]);
+        CorrectionDeadline.ReminderAt(Due, 0).ShouldBe(Instant.FromUtc(2027, 1, 20, 6, 0));
+        CorrectionDeadline.Reminders(proposed, Due, []).ShouldBeEmpty("the policy may ask for none");
+        CorrectionDeadline.Reminders(proposed, Due, [3, 3]).ShouldHaveSingleItem().DaysBefore.ShouldBe(3);
+    }
+
+    [Fact]
+    public void A_reminder_that_would_come_before_the_proposal_or_at_its_instant_is_left_out()
+    {
+        // Proposed on the 17th at 00:00 in Mexico City with the time of the 15th: the reminder of 3 days would be at that very instant, and the one of 5
+        // before it.
+        var proposed = Instant.FromUtc(2027, 1, 17, 6, 0);
+        CorrectionDeadline.Reminders(proposed, Due, [5, 3, 1]).ShouldBe([new CorrectionReminder(1, Instant.FromUtc(2027, 1, 19, 6, 0))]);
+        CorrectionDeadline.Reminders(proposed - Duration.FromMilliseconds(1), Due, [3]).ShouldHaveSingleItem().DaysBefore.ShouldBe(3);
+    }
+
+    // The deadline of a proposal of the 15th in Mexico City: the end of the 20th.
+    private static Instant Due => Instant.FromUtc(2027, 1, 21, 5, 59, 59) + Duration.FromMilliseconds(999);
 }
