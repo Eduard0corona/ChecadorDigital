@@ -9,6 +9,57 @@ import * as zod from 'zod';
 
 
 /**
+ * Las correcciones que alcanzas con Correction.View, de la propuesta más reciente a la más antigua, en páginas con cursor: de un trabajador (employeeId), en uno o varios estados (status=Rejected&status=NoResponse; las pestañas de UX-072, y EmployerResolved son las disputas), de uno o varios orígenes (origin) y entre dos jornadas (from y to incluidas). Cada una con su trabajador, su jornada, su tipo, su origen, su estado, el marcaje que corrige como se registró contra lo propuesto (con la hora en la zona de la jornada), quién la propuso y sus fechas; el motivo, el valor vigente y la línea de tiempo vienen en el detalle. Un trabajador fuera de tu alcance, o que no existe, da 404; un cursor de otra lista o con otros filtros, 400.
+ * @summary Correcciones de los trabajadores a tu alcance, de la más reciente a la más antigua
+ */
+export const correctionsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const CorrectionsListQueryParams = zod.object({
+  "employeeId": zod.uuid().optional(),
+  "status": zod.array(zod.string()).optional(),
+  "from": zod.string().optional(),
+  "to": zod.string().optional(),
+  "origin": zod.array(zod.string()).optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', correctionsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const CorrectionsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "correctionId": zod.uuid(),
+  "employee": zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string()
+}),
+  "workdayDate": zod.string(),
+  "kind": zod.string(),
+  "origin": zod.string(),
+  "status": zod.string(),
+  "targetPunchId": zod.uuid().nullable(),
+  "original": zod.union([zod.null(),zod.object({
+  "punchType": zod.string(),
+  "occurredAt": zod.string(),
+  "referenceTime": zod.string()
+})]),
+  "proposed": zod.object({
+  "punchType": zod.string().nullable(),
+  "occurredAt": zod.string().nullable(),
+  "workdayDate": zod.string().nullable()
+}),
+  "proposedLocal": zod.union([zod.null(),zod.object({
+  "referenceTime": zod.string()
+})]),
+  "proposedBy": zod.string().nullable(),
+  "proposedAt": zod.string(),
+  "statusChangedAt": zod.string(),
+  "responseDueAt": zod.string().nullable(),
+  "appliedAt": zod.string().nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
  * RH en su alcance, la administración y el jefe sobre su equipo (si la política Correction.manager_can_propose del trabajador lo permite en la fecha de la jornada) proponen un cambio al registro de un trabajador, que queda PendingEmployee hasta que el trabajador lo acepte o lo rechace (RN-161). El marcaje nunca cambia y el valor vigente tampoco hasta que se aplique (RN-165). El cuerpo es el de la simulación más el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta 1,000 caracteres, que queda aparte del registro y entra al ledger del trabajador solo como compromiso (CorrectionProposed). Responde 201 con el id, el estado, el plazo de respuesta (RN-163, al final del último día natural en la zona de la jornada), el contentSha256 que el trabajador acepta (RN-161) y la hora propuesta en esa zona. Si la secuencia de la jornada queda fuera de orden, 422 CorrectionInvalidSequence. La corrección toma el lugar de la que el marcaje tenga abierta, rechazada o sin respuesta cuando quien propone podría retirarla (quien la propuso, o RH); si no, 409 CorrectionAlreadyOpen. Nadie propone sobre su propio registro: 403 ConflictOfInterest. Un trabajador o marcaje fuera de tu alcance, o que no existe, da 404; un marcaje invalidado, 409 InvalidStateTransition. El cuerpo todavía no acepta objectionCaseId (400, hasta los casos de objeción de BLK-F2-005). Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.
  * @summary Proponer una corrección al trabajador (PendingEmployee)
  */
@@ -221,5 +272,52 @@ export const CorrectionsWithdrawResponse = zod.object({
   "fromStatus": zod.string(),
   "status": zod.string(),
   "recordedAt": zod.string()
+})
+
+/**
+ * Las correcciones del expediente de la persona, de la propuesta más reciente a la más antigua, en páginas con cursor, en uno o varios estados (status=PendingEmployee son las que esperan tu respuesta, UX-023). Cada una con el mismo resumen que la lista de RH; el detalle trae el motivo, el plazo y la línea de tiempo. Sin expediente vinculado, la lista está vacía.
+ * @summary Correcciones de tu registro, de la más reciente a la más antigua
+ */
+export const correctionsListMineQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const CorrectionsListMineQueryParams = zod.object({
+  "status": zod.array(zod.string()).optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', correctionsListMineQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const CorrectionsListMineResponse = zod.object({
+  "items": zod.array(zod.object({
+  "correctionId": zod.uuid(),
+  "employee": zod.object({
+  "employeeId": zod.uuid(),
+  "displayName": zod.string()
+}),
+  "workdayDate": zod.string(),
+  "kind": zod.string(),
+  "origin": zod.string(),
+  "status": zod.string(),
+  "targetPunchId": zod.uuid().nullable(),
+  "original": zod.union([zod.null(),zod.object({
+  "punchType": zod.string(),
+  "occurredAt": zod.string(),
+  "referenceTime": zod.string()
+})]),
+  "proposed": zod.object({
+  "punchType": zod.string().nullable(),
+  "occurredAt": zod.string().nullable(),
+  "workdayDate": zod.string().nullable()
+}),
+  "proposedLocal": zod.union([zod.null(),zod.object({
+  "referenceTime": zod.string()
+})]),
+  "proposedBy": zod.string().nullable(),
+  "proposedAt": zod.string(),
+  "statusChangedAt": zod.string(),
+  "responseDueAt": zod.string().nullable(),
+  "appliedAt": zod.string().nullable()
+})),
+  "nextCursor": zod.string().nullable()
 })
 

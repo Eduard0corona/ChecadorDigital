@@ -203,6 +203,8 @@ internal static class OperationFixtures
         },
         // The detail (part 19i-1): its correction is the id of the path, as the detail of a punch.
         ["Corrections_Get"] = new() { Seed = static (database, tenant) => CorrectionAsync(database, tenant, "PendingEmployee") },
+        ["Corrections_List"] = new() { Seed = static (database, tenant) => CorrectionAsync(database, tenant, "PendingEmployee") },
+        ["Corrections_ListMine"] = new(),
         ["Corrections_Withdraw"] = new()
         {
             Seed = static (database, tenant) => CorrectionAsync(database, tenant, "Rejected"),

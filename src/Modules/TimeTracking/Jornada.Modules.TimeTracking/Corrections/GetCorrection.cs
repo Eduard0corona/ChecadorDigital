@@ -164,14 +164,14 @@ internal sealed class GetCorrectionHandler(TimeTrackingDbContext context, IEmplo
             .Where(note => noteIds.Contains(note.Id))
             .ToDictionaryAsync(static note => note.Id, static note => note.Text, cancellationToken)
             .ConfigureAwait(false);
-        var names = await NamesAsync([correction.ProposedByUserId, .. events.Where(static row => row.ActorUserId is not null).Select(static row => row.ActorUserId!.Value)], cancellationToken)
+        var names = await CorrectionReads.NamesAsync(members, [correction.ProposedByUserId, .. events.Where(static row => row.ActorUserId is not null).Select(static row => row.ActorUserId!.Value)], cancellationToken)
             .ConfigureAwait(false);
         (CorrectedPunchView View, DateTimeZone Zone)? punch = correction.TargetPunchId is { } target ? await PunchAsync(target, cancellationToken).ConfigureAwait(false) : null;
-        var proposedLocal = await ProposedLocalAsync(correction, punch?.Zone, cancellationToken).ConfigureAwait(false);
+        var proposedLocal = await CorrectionReads.ProposedLocalAsync(context, organization, correction, punch?.Zone, cancellationToken).ConfigureAwait(false);
         return new CorrectionDetail(
             correction.Id,
             correction.EmployeeId.Value,
-            Day(correction.WorkdayDate),
+            CorrectionReads.Day(correction.WorkdayDate),
             correction.Kind,
             correction.Origin,
             correction.Status,
@@ -179,15 +179,15 @@ internal sealed class GetCorrectionHandler(TimeTrackingDbContext context, IEmplo
             punch?.View,
             new ProposedValues(
                 correction.ProposedPunchType,
-                correction.ProposedOccurredAtUtc is { } at ? Text(at) : null,
-                correction.ProposedWorkdayDate is { } date ? Day(date) : null),
+                correction.ProposedOccurredAtUtc is { } at ? CorrectionReads.Text(at) : null,
+                correction.ProposedWorkdayDate is { } date ? CorrectionReads.Day(date) : null),
             proposedLocal,
             new CorrectionReasonView(correction.ReasonCode, notes.GetValueOrDefault(correction.ReasonNoteId)),
             new CorrectionActorView(PunchVocabulary.UserActor, nameof(CorrectionActors.Proposer), names.GetValueOrDefault(correction.ProposedByUserId)),
-            Text(correction.ProposedAtUtc),
-            Text(correction.StatusChangedAtUtc),
-            correction.ResponseDueAtUtc is { } due ? Text(due) : null,
-            correction.AppliedAtUtc is { } applied ? Text(applied) : null,
+            CorrectionReads.Text(correction.ProposedAtUtc),
+            CorrectionReads.Text(correction.StatusChangedAtUtc),
+            correction.ResponseDueAtUtc is { } due ? CorrectionReads.Text(due) : null,
+            correction.AppliedAtUtc is { } applied ? CorrectionReads.Text(applied) : null,
             correction.CreatedPunchId,
             correction.ParentCorrectionId,
             correction.IsExtemporaneous,
@@ -198,35 +198,12 @@ internal sealed class GetCorrectionHandler(TimeTrackingDbContext context, IEmplo
                     row.FromStatus,
                     row.ToStatus,
                     new CorrectionActorView(row.ActorKind, row.ActorRole, row.ActorUserId is { } actor ? names.GetValueOrDefault(actor) : null),
-                    Text(row.RecordedAtUtc),
+                    CorrectionReads.Text(row.RecordedAtUtc),
                     Base64Url.EncodeToString(row.ContentSha256),
-                    row.ReauthAtUtc is { } reauth ? Text(reauth) : null,
+                    row.ReauthAtUtc is { } reauth ? CorrectionReads.Text(reauth) : null,
                     row.NoteId is { } note ? notes.GetValueOrDefault(note) : null,
                     row.LedgerSeq)),
             ]);
-    }
-
-    private static string Text(DateTime utc) => PunchViews.InstantText.Format(Utc(utc));
-
-    private static Instant Utc(DateTime utc) => Instant.FromDateTimeUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
-
-    private static string Day(DateOnly date) => date.ToString("yyyy'-'MM'-'dd", CultureInfo.InvariantCulture);
-
-    private static string Local(Instant at, DateTimeZone zone) => PunchViews.OffsetText.Format(at.InZone(zone).ToOffsetDateTime());
-
-    /// <summary>The name the tenant shows of each person who acted, by their id; a person no longer in the tenant has none.</summary>
-    private async Task<Dictionary<UserId, string>> NamesAsync(IEnumerable<UserId> people, CancellationToken cancellationToken)
-    {
-        var names = new Dictionary<UserId, string>();
-        foreach (var person in people.Distinct())
-        {
-            if (await members.FindAsync(person, cancellationToken).ConfigureAwait(false) is { } member)
-            {
-                names[person] = member.DisplayName;
-            }
-        }
-
-        return names;
     }
 
     /// <summary>The punch a correction corrects, as it was recorded and in force, with its reference zone.</summary>
@@ -256,47 +233,16 @@ internal sealed class GetCorrectionHandler(TimeTrackingDbContext context, IEmplo
         }
 
         var zone = JornadaTzdb.Provider[zoneId];
-        var original = Utc(row.OriginalOccurredAtUtc);
-        var inForce = Utc(row.EffectiveOccurredAtUtc);
+        var original = CorrectionReads.Utc(row.OriginalOccurredAtUtc);
+        var inForce = CorrectionReads.Utc(row.EffectiveOccurredAtUtc);
         return (
             new CorrectedPunchView(
                 punchId,
                 row.Folio,
-                new PunchValueView(row.PunchType, PunchViews.InstantText.Format(original), Local(original, zone)),
-                new PunchValueView(row.EffectivePunchType, PunchViews.InstantText.Format(inForce), Local(inForce, zone)),
-                row.WorkdayDate is { } date ? Day(date) : null,
+                new PunchValueView(row.PunchType, PunchViews.InstantText.Format(original), CorrectionReads.Local(original, zone)),
+                new PunchValueView(row.EffectivePunchType, PunchViews.InstantText.Format(inForce), CorrectionReads.Local(inForce, zone)),
+                row.WorkdayDate is { } date ? CorrectionReads.Day(date) : null,
                 row.CurrentStatus),
             zone);
-    }
-
-    /// <summary>
-    /// The proposed time in the reference zone of the workday, as <c>POST /corrections</c> answered it: the zone of the punch it corrects or, for an
-    /// <c>AddPunch</c>, the one of the punch it created once applied and, before, the one of the work site of the worker at that time.
-    /// </summary>
-    private async Task<ProposedLocalTime?> ProposedLocalAsync(PunchCorrection correction, DateTimeZone? punchZone, CancellationToken cancellationToken)
-    {
-        if (correction.ProposedOccurredAtUtc is not { } proposed)
-        {
-            return null;
-        }
-
-        var at = Utc(proposed);
-        var zone = punchZone;
-        if (zone is null && correction.CreatedPunchId is { } created)
-        {
-            var zoneId = await context.Punches.AsNoTracking()
-                .Where(row => row.Id == created)
-                .Select(static row => row.ReferenceTimeZone)
-                .SingleOrDefaultAsync(cancellationToken)
-                .ConfigureAwait(false);
-            zone = zoneId is null ? null : JornadaTzdb.Provider[zoneId];
-        }
-
-        if (zone is null && await organization.GetPunchContextAsync(correction.EmployeeId, at, cancellationToken).ConfigureAwait(false) is { } where)
-        {
-            zone = JornadaTzdb.Provider[where.TimeZone];
-        }
-
-        return zone is null ? null : new ProposedLocalTime(Local(at, zone));
     }
 }

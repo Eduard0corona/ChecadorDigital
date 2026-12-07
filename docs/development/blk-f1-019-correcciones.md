@@ -1,6 +1,6 @@
 # BLK-F1-019 — Correcciones: dominio y API (TimeTracking)
 
-> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) fusionada ([#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)); parte 19c-2 (proponer, §4) fusionada ([#257](https://github.com/Eduard0corona/ChecadorDigital/pull/257)); parte 19d (rechazar y retirar, §5) fusionada ([#258](https://github.com/Eduard0corona/ChecadorDigital/pull/258)); parte 19e-1 (aceptar y aplicar un cambio de hora, de tipo o una invalidación, §6) fusionada ([#259](https://github.com/Eduard0corona/ChecadorDigital/pull/259)); parte 19e-2 (el marcaje de un `AddPunch` aceptado, §7) fusionada ([#260](https://github.com/Eduard0corona/ChecadorDigital/pull/260)); parte 19e-3 (aceptar `ReassignWorkdayDate` y que el cálculo siga la fecha asignada, §8) fusionada ([#261](https://github.com/Eduard0corona/ChecadorDigital/pull/261)); parte 19f-1 (recordatorios y `NoResponse` al vencer, §9) fusionada ([#262](https://github.com/Eduard0corona/ChecadorDigital/pull/262)); parte 19f-2 (el atajo `request-invalidation` de la bandeja, §10) fusionada ([#263](https://github.com/Eduard0corona/ChecadorDigital/pull/263)); parte 19i-1 (el detalle de una corrección, §11) en revisión.
+> **Estado (7-dic-2026):** en curso. Parte 19a (núcleo puro, §1) fusionada ([#254](https://github.com/Eduard0corona/ChecadorDigital/pull/254)); parte 19b (esquema, §2) fusionada ([#255](https://github.com/Eduard0corona/ChecadorDigital/pull/255)); parte 19c-1 (políticas, alcance y simulación, §3) fusionada ([#256](https://github.com/Eduard0corona/ChecadorDigital/pull/256)); parte 19c-2 (proponer, §4) fusionada ([#257](https://github.com/Eduard0corona/ChecadorDigital/pull/257)); parte 19d (rechazar y retirar, §5) fusionada ([#258](https://github.com/Eduard0corona/ChecadorDigital/pull/258)); parte 19e-1 (aceptar y aplicar un cambio de hora, de tipo o una invalidación, §6) fusionada ([#259](https://github.com/Eduard0corona/ChecadorDigital/pull/259)); parte 19e-2 (el marcaje de un `AddPunch` aceptado, §7) fusionada ([#260](https://github.com/Eduard0corona/ChecadorDigital/pull/260)); parte 19e-3 (aceptar `ReassignWorkdayDate` y que el cálculo siga la fecha asignada, §8) fusionada ([#261](https://github.com/Eduard0corona/ChecadorDigital/pull/261)); parte 19f-1 (recordatorios y `NoResponse` al vencer, §9) fusionada ([#262](https://github.com/Eduard0corona/ChecadorDigital/pull/262)); parte 19f-2 (el atajo `request-invalidation` de la bandeja, §10) fusionada ([#263](https://github.com/Eduard0corona/ChecadorDigital/pull/263)); parte 19i-1 (el detalle de una corrección, §11) fusionada ([#264](https://github.com/Eduard0corona/ChecadorDigital/pull/264)); parte 19i-2 (las listas de correcciones, §12) en revisión.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** como los bloques anteriores de F1, este empieza sin BLK-F1-011 a BLK-F1-015 (canal móvil, sincronización offline y notificaciones). Lo que necesita la entrega de la notificación (RN-163) o el dispositivo del trabajador lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -14,7 +14,7 @@
 > 6. **19f — plazos:** `CorrectionDeadlineJob` (recordatorios −3/−1 y `NoResponse`, D14) y el atajo `POST /punches/{id}/request-invalidation` de la bandeja (RN-170). En dos PR: **19f-1** (§9) el job y **19f-2** (§10) el atajo de la bandeja.
 > 7. **19g — resolución por el empleador:** `POST /corrections/{id}/resolve` (RN-164, `CorrectionResolved`, indicador `CorrectionWithoutConsent`). Depende de la pregunta abierta `PA-019-2`.
 > 8. **19h — solicitud del trabajador:** origen `Employee` → `PendingApproval` con la ventana de RN-166 y su aprobación sin cambios o con cambios (RN-161), y la contrapropuesta de un rechazo (RN-187), que crea esa solicitud ligada. Depende de la pregunta abierta `PA-019-1`.
-> 9. **19i — lecturas**, en dos PR. **19i-1:** `GET /corrections/{id}` con registrado contra propuesto, plazo y línea de tiempo (RF-COR-007, §11). **19i-2:** las listas `GET /corrections` (UX-072) y `GET /me/corrections` (UX-023).
+> 9. **19i — lecturas**, en dos PR. **19i-1:** `GET /corrections/{id}` con registrado contra propuesto, plazo y línea de tiempo (RF-COR-007, §11). **19i-2:** las listas `GET /corrections` (UX-072) y `GET /me/corrections` (UX-023) (§12).
 > 10. **19j — cierre:** TST-026 (sin exportación), TST-027, TST-067, TST-068 e INV-05 de punta a punta, y la revisión de la trazabilidad.
 >
 > Fuera del bloque (10): correcciones masivas (BLK-F2-012; `BatchId` queda nulo), periodos cerrados (BLK-F3-001; `IsExtemporaneous` queda en falso) y rutas multinivel (BLK-F2-004).
@@ -574,3 +574,44 @@ Revertir el PR. No hay migración. Las propuestas hechas con el atajo son correc
 ### Rollback
 
 Revertir el PR. No hay migración ni escritura: es una lectura.
+
+## 12. Las listas de correcciones (parte 19i-2)
+
+07 API-Corrections da `GET /corrections?employeeId=&status=&from=&to=&origin=` y `GET /me/corrections?status=PendingEmployee`. La primera es la pantalla de RH (UX-072: "Correcciones y disputas", con las pestañas "Esperando al trabajador", "No aceptadas", "Sin respuesta" y "En disputa", y las columnas "trabajador, jornada, original → propuesto, autor, estado, fechas"). La segunda es la del trabajador (UX-023: las correcciones que esperan su respuesta).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoints | `Corrections/CorrectionEndpoints.cs` (`Corrections_List`, `Corrections_ListMine`) | Los dos con `Correction.View`. 200 con `CorrectionPage` (`items`, `nextCursor`). Filtros mal formados o un cursor de otra lista, 400. En la de RH, un trabajador fuera de alcance o inexistente da 404. |
+| Consulta | `Corrections/ListCorrections.cs` (`ListCorrectionsQuery`, `ListMyCorrectionsQuery`, `ListCorrectionsHandler`, `CorrectionLists`) | La lista de RH se acota al alcance del que consulta (`EmployeeScope.EmployeesAsync`, nulo = todo el tenant). La del trabajador, a su expediente (`ITenantMembers.GetEmployeeAsync`); sin expediente, la página está vacía. Se filtra por estados (varios a la vez), por orígenes, por trabajador y por jornada (`from` y `to` incluidas). El orden es de la propuesta más reciente a la más antigua (`ProposedAtUtc`, luego el id), con paginación por llave (*keyset*). El cursor guarda los filtros y no sirve en otra lista ni con otros filtros. Después, una consulta por tipo trae los marcajes corregidos, los nombres de los trabajadores (`GetEmployeeDisplayNamesAsync`) y los de quienes propusieron. |
+| Respuesta | `CorrectionSummary` | El trabajador con su nombre, la jornada, el tipo, el origen, el estado y el marcaje que corrige como se registró (P-1), en UTC y en su zona. Los valores propuestos con la hora en la zona de la jornada, quién la propuso (su nombre), cuándo, el último cambio de estado, el plazo y `appliedAt`. |
+| Lecturas compartidas | `Corrections/CorrectionReads.cs` | Los formatos de 07, los nombres de las personas y la hora propuesta en la zona de la jornada. `GET /corrections/{correctionId}` (19i-1) los usa sin cambiar su respuesta. |
+| Contrato | `openapi/v1.json`, `packages/api-client` | Las dos operaciones y sus esquemas, con el cliente de Orval regenerado. TST-050 tiene sus fixtures, y `Corrections_List` (que recibe `employeeId`) está en la lista de SEC-003. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Las dos listas van de la propuesta más reciente a la más antigua.** Es el historial de RH (UX-072) y también la bandeja del trabajador (UX-023): el plazo de cada corrección sigue el orden de su propuesta (RN-163). Las pestañas de UX-072 son filtros de `status`, con varios a la vez (`status=Rejected&status=NoResponse`). `from` y `to` acotan la jornada que corrige la corrección (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **`GET /me/corrections` pide `Correction.View`**, que la matriz le da a cada trabajador sobre su propio registro (S), y lista las del expediente de la persona. `GET /corrections` lista las del alcance de quien consulta, así que un trabajador que la llama ve solo las suyas (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **Una fila muestra el marcaje como se registró** ("original → propuesto", UX-072), que nunca cambia (P-1). El valor vigente, el motivo y la línea de tiempo se leen en el detalle, así que una página no lee notas ni eventos (`PREGUNTA ABIERTA`).
+- `SUPUESTO:` **El cursor guarda la hora de la propuesta y el id de la última fila**, junto con los filtros. Un cursor de otra lista o con otros filtros da 400, como en la bandeja de revisión (`PREGUNTA ABIERTA`).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| UX-072, UX-023, 05 §4.6, 07 §1.5 (RH ve las correcciones de su alcance de la más reciente a la más antigua, con el trabajador, la jornada, el marcaje registrado contra lo propuesto con su hora local, el autor por su nombre, el estado y las fechas; un `AddPunch` sin marcaje coincide con su detalle; filtros por estados, origen, trabajador y jornada; páginas con cursor, y el cursor de otros filtros o de otra lista da 400; auditoría del tenant ve las de los dos trabajadores; el trabajador ve solo las suyas en las dos listas y las pagina) | `CorrectionListTests.UX_072_the_lists_show_the_corrections_in_reach_newest_first_with_the_recorded_and_the_proposed_value_by_filters_and_pages` |
+| SEC-003, 07 §2.3 (RH de otro centro no ve ninguna, y nombrar al trabajador o un id que no existe da 404 `NotFound`; una persona sin expediente tiene la lista vacía; los filtros mal formados dan 400 en es-MX sin repetir el valor) | `CorrectionListTests.SEC_003_a_worker_out_of_reach_is_not_found_and_the_filters_are_checked_without_repeating_their_values` |
+| TST-050 (las dos operaciones en la matriz de permisos y el aislamiento entre tenants) | `Tst050Tests` (fixtures `Corrections_List` y `Corrections_ListMine`) |
+| RN-162, UX-023 (MINOR de [#264](https://github.com/Eduard0corona/ChecadorDigital/pull/264): el detalle de una segunda corrección de un marcaje ya corregido trae el valor registrado y el vigente, cada uno en su zona) | `CorrectionDetailTests.RN_162_the_detail_of_a_punch_already_corrected_shows_its_recorded_value_and_the_one_in_force` |
+| RN-162 (MINOR de [#264](https://github.com/Eduard0corona/ChecadorDigital/pull/264): un `AddPunch` aceptado conserva la zona del marcaje que creó aunque el centro cambie de zona; uno pendiente usa la del centro en ese instante, y sin relación laboral en ese instante, `proposedLocal: null`) | `CorrectionDetailTests.SEC_003_the_detail_of_an_added_punch_is_only_for_whoever_reaches_the_worker` |
+
+### Pruebas
+
+- `Jornada.IntegrationTests` en local con SQL Server 2022, en verde: `CorrectionListTests`, `CorrectionDetailTests` y `Tst050Tests`. Los dos casos de los MINOR de [#264](https://github.com/Eduard0corona/ChecadorDigital/pull/264) se agregaron sin SQL Server local y corren en CI, como la suite completa.
+
+### Cambios a docs propuestos
+
+- **07 API-Corrections:** el esquema de las respuestas de `GET /corrections` y `GET /me/corrections` (`CorrectionPage`, `CorrectionSummary`), su orden, el filtro `status` con varios valores, `from` y `to` sobre la jornada, el 404 de un `employeeId` fuera de alcance y el permiso de `/me/corrections` (`Correction.View`).
+
+### Rollback
+
+Revertir el PR. No hay migración ni escritura: son lecturas.
