@@ -167,6 +167,77 @@ namespace Jornada.Modules.Requests.Persistence.Migrations
                             t.HasCheckConstraint("CK_ApprovalStep_SummaryJson", "ISJSON([SummaryJson]) = 1");
                         });
                 });
+
+            modelBuilder.Entity("Jornada.Modules.Requests.Persistence.RequestNote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AuthorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Commitment")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime?>("RetainUntilUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<byte[]>("Salt")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("SuppressedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "SubjectId", "CreatedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_RequestNote");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "SubjectId", "CreatedAtUtc", "Id"));
+
+                    b.ToTable("RequestNote", "req", t =>
+                        {
+                            t.HasCheckConstraint("CK_RequestNote_Kind", "[Kind] IN ('DecisionComment')");
+
+                            t.HasCheckConstraint("CK_RequestNote_Suppression", "([Text] IS NOT NULL AND [Salt] IS NOT NULL AND [SuppressedAtUtc] IS NULL) OR ([Text] IS NULL AND [Salt] IS NULL AND [SuppressedAtUtc] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_RequestNote_Text", "[Text] IS NULL OR DATALENGTH([Text]) > 0");
+                        });
+                });
 #pragma warning restore 612, 618
         }
     }

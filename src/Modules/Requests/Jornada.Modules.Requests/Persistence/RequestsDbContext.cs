@@ -6,7 +6,7 @@ namespace Jornada.Modules.Requests.Persistence;
 
 /// <summary>
 /// The context of the <c>req</c> schema (06 §3.8), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: today the steps of the
-/// approvals of the subjects of other modules (BLK-F1-019 part 19h-1, ADR-020).
+/// approvals of the subjects of other modules (BLK-F1-019 part 19h-1, ADR-020) and the comments of their decisions (part 19h-3).
 /// </summary>
 internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -15,12 +15,15 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
 
     internal DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
 
+    internal DbSet<RequestNote> RequestNotes => Set<RequestNote>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
         modelBuilder.HasDefaultSchema(RequestsModule.Schema);
         ConfigureApprovalStep(modelBuilder);
+        ConfigureRequestNote(modelBuilder);
     }
 
     // 06 ENT-ApprovalStep: the two filtered indexes are the inbox (a user, and an employee: DirectManager and ManagerOfManager); the third finds the steps of
@@ -76,6 +79,33 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
             entity.Property(static step => step.SummaryJson).IsRequired();
             entity.Property(static step => step.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
             entity.Property(static step => step.RowVersion).IsRowVersion();
+        });
+
+    // 06 ENT-RequestNote, as 06 ENT-PunchNote: the free text, apart from its decision. A note keeps its text and its salt together until the retention
+    // suppresses both (then it says when), and its commitment always.
+    private static void ConfigureRequestNote(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<RequestNote>(entity =>
+        {
+            entity.ToTable("RequestNote", static table =>
+            {
+                table.HasCheckConstraint("CK_RequestNote_Kind", $"[Kind] IN ({Quoted(RequestsVocabulary.NoteKinds)})");
+                table.HasCheckConstraint(
+                    "CK_RequestNote_Suppression",
+                    "([Text] IS NOT NULL AND [Salt] IS NOT NULL AND [SuppressedAtUtc] IS NULL) OR ([Text] IS NULL AND [Salt] IS NULL AND [SuppressedAtUtc] IS NOT NULL)");
+                table.HasCheckConstraint("CK_RequestNote_Text", "[Text] IS NULL OR DATALENGTH([Text]) > 0");
+            });
+
+            entity.HasKey(static note => note.Id).IsClustered(false);
+            entity.HasIndex(static note => new { note.TenantId, note.SubjectId, note.CreatedAtUtc, note.Id })
+                .HasDatabaseName("CIX_RequestNote")
+                .IsUnique()
+                .IsClustered();
+
+            entity.Property(static note => note.Id).ValueGeneratedNever();
+            entity.Property(static note => note.Kind).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static note => note.Text).HasMaxLength(RequestsVocabulary.NoteMaxLength);
+            entity.Property(static note => note.Salt).HasMaxLength(32).IsFixedLength();
+            entity.Property(static note => note.Commitment).HasMaxLength(32).IsFixedLength();
         });
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));

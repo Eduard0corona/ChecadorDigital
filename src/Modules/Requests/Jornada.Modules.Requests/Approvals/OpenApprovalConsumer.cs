@@ -20,6 +20,12 @@ namespace Jornada.Modules.Requests.Approvals;
 /// one pending step per subject keeps two concurrent deliveries from opening two: the second one fails, is retried and finds the first.
 /// </para>
 /// <para>
+/// The delivery takes the lock of its subject (<see cref="RequestsLocks"/>) before it reads the card, as <see cref="CancelApprovalConsumer"/> does before
+/// it looks for the step: if the cancellation goes first, the subject no longer waits for its approval and the card is null; if the opening goes first,
+/// the cancellation waits for its commit and cancels its step. Without it, two workers could deliver both at once and leave a pending step of a subject
+/// that no longer waits (part 19h-3a).
+/// </para>
+/// <para>
 /// A command that could never be kept is logged and dropped instead of retried forever: a type, module or kind outside the port, a subject without the
 /// date its route is decided on, or a subject that its module no longer finds. A type without its provider is a fault of the deployment, so the
 /// delivery fails and is retried until it has one. The logs carry only the reason, never the subject or the worker (SEC-047).
@@ -51,6 +57,14 @@ internal sealed partial class OpenApprovalConsumer(
 
         var subjectType = integrationEvent.SubjectType.ToString();
         var subjectId = integrationEvent.SubjectId;
+
+        // Before the card is read: a cancellation of the subject that commits meanwhile waits for this delivery and finds its step (RequestsLocks).
+        var subject = RequestsLocks.Subject(eventContext.TenantId, subjectType, subjectId);
+        if (!await RequestsLocks.AcquireAsync(context, subject, cancellationToken).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("The lock of the subject was not granted; the delivery is retried.");
+        }
+
         if (await context.ApprovalSteps.AnyAsync(step => step.SubjectType == subjectType && step.SubjectId == subjectId, cancellationToken).ConfigureAwait(false))
         {
             return;

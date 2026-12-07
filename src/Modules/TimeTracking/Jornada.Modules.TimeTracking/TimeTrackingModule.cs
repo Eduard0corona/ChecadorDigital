@@ -45,6 +45,7 @@ public static class TimeTrackingModule
 
         // ADR-020: the card of a correction that the module of approvals stores with its step (BLK-F1-019 part 19h-1).
         services.AddScoped<IApprovalSubjectProvider, CorrectionApprovalSubject>();
+        services.AddScoped<IApprovalSubjectValidator, CorrectionApprovalValidator>();
         return services.AddJornadaApplication(typeof(TimeTrackingModule).Assembly);
     }
 

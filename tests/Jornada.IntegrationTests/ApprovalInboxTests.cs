@@ -305,7 +305,7 @@ public sealed class ApprovalInboxTests(SqlServerFixture sql)
     }
 
     // The commands of the port that the requests committed, marked delivered without running: so a test decides which command reaches the consumer.
-    private static async Task SetAsideAsync(TestDatabase database)
+    internal static async Task SetAsideAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();

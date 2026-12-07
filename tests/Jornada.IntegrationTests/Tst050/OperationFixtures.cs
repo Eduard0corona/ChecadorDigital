@@ -223,6 +223,21 @@ internal static class OperationFixtures
         // API-Approvals (BLK-F1-019 part 19h-1): the inbox of the person; no ids, and empty without steps.
         ["Approvals_Inbox"] = new(),
 
+        // The decision of a step (part 19h-3): a step of HR of the scope about a seeded request of the worker, which waits for its approval, so whoever
+        // reaches the step decides it (200) and the second credential gets the same answer with the same key; another tenant, 404 (SEC-003).
+        ["Approvals_Approve"] = new()
+        {
+            Seed = static (database, tenant) => ApprovalStepAsync(database, tenant),
+            Body = static (_, _) => new { comment = "Aprobada en TST-050." },
+            Headers = static ids => SameKey("Approvals_Approve", ids),
+        },
+        ["Approvals_Reject"] = new()
+        {
+            Seed = static (database, tenant) => ApprovalStepAsync(database, tenant),
+            Body = static (_, _) => new { comment = "Rechazada en TST-050." },
+            Headers = static ids => SameKey("Approvals_Reject", ids),
+        },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 
@@ -1344,6 +1359,15 @@ internal static class OperationFixtures
     /// </summary>
     private static string SeededContent(string correction) =>
         System.Buffers.Text.Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(Guid.Parse(correction).ToString("D").ToUpperInvariant())));
+
+    /// <summary>A pending step of HR of the scope about a seeded request of a worker of a work site, named by the id of the path.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ApprovalStepAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await CorrectionAsync(database, tenant, "PendingApproval"), StringComparer.Ordinal);
+        var step = await TestDatabase.AddApprovalStepAsync(database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["correctionId"]));
+        ids["stepId"] = step.ToString();
+        return ids;
+    }
 
     /// <summary>A canonical punch of the caller with a proposal of HR to invalidate it that waits for them.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> OwnCorrectionAsync(TestDatabase database, TenantId tenant, Guid employee)

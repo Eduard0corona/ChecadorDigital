@@ -97,6 +97,7 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("att.MissingPunch", TableClass.Projection),
         new TableRule("rep.DailyEmployeeFact", TableClass.Projection),
         new TableRule("req.ApprovalStep", TableClass.Mutable),
+        new TableRule("req.RequestNote", TableClass.Suppressible),
         new TableRule(
             "time.EmployeePunchState",
             TableClass.Suppressible,
@@ -427,10 +428,11 @@ public sealed class TestDatabase : IAsyncDisposable
     /// Records a proposal of HR to invalidate a canonical punch (<see cref="AddCanonicalPunchAsync"/>) of its workday of 15-jan-2027 (BLK-F1-019) with plain
     /// SQL, as the owner of the database through row-level security: its reason (<c>time.PunchNote</c>, kind <c>CorrectionReason</c>), the
     /// <c>time.PunchCorrection</c> in <paramref name="status"/>, proposed by a person of no account, with its time to answer far ahead, and its event
-    /// <c>Proposed</c> with the entry <c>CorrectionProposed</c> after the head of the chain of the worker, under the employer of the punch (computed with the
-    /// library of the verifier), so every answer finds the employer of the proposal (05 §5.4). A proposal that waits is the open one of the punch
-    /// (<c>PunchView.OpenCorrectionId</c>). Without the events of its other statuses: enough for a suite that only needs a correction someone may answer
-    /// (TST-050, part 19d). Returns the id of the correction.
+    /// <c>Proposed</c> (as a request of the worker when <paramref name="status"/> is <c>PendingApproval</c>: origin <c>Employee</c>, no time to answer and
+    /// its event <c>Requested</c>) with the entry <c>CorrectionProposed</c> after the head of the chain of the worker, under the employer of the punch
+    /// (computed with the library of the verifier), so every answer finds the employer of the proposal (05 §5.4). A proposal that waits, or a request that
+    /// waits for its approval, is the open one of the punch (<c>PunchView.OpenCorrectionId</c>). Without the events of its other statuses: enough for a
+    /// suite that only needs a correction someone may answer (TST-050, parts 19d and 19h-3). Returns the id of the correction.
     /// </summary>
     public static async Task<Guid> AddCorrectionAsync(string connectionString, TenantId tenant, Guid employee, Guid punch, string status)
     {
@@ -477,15 +479,16 @@ public sealed class TestDatabase : IAsyncDisposable
                 @now);
             INSERT INTO [time].PunchCorrection (Id, TenantId, EmployeeId, WorkdayDate, Kind, TargetPunchId, ReasonCode, ReasonNoteId, Origin, ProposedByUserId,
                 ProposedAtUtc, IsExtemporaneous, ContentSha256, Status, StatusChangedAtUtc, ResponseDueAtUtc)
-            VALUES (@correction, @tenant, @employee, '2027-01-15', 'InvalidatePunch', @punch, 'DuplicatePunch', @reason, 'Hr', @proposer, @now, 0,
-                @content, @status, @now, DATEADD(YEAR, 10, @now));
+            VALUES (@correction, @tenant, @employee, '2027-01-15', 'InvalidatePunch', @punch, 'DuplicatePunch', @reason, @origin, @proposer, @now, 0,
+                @content, @status, @now, IIF(@status = 'PendingApproval', NULL, DATEADD(YEAR, 10, @now)));
             INSERT INTO integ.LedgerEntry (TenantId, EmployeeId, Seq, EntryType, SourceId, EmployerId, RecordedAtUtc, CanonicalBytes, PrevHash, EntryHash)
             VALUES (@tenant, @employee, @seq, 'CorrectionProposed', @proposed, @employer, @recordedAt, @bytes, @previous, @hash);
             UPDATE integ.ChainHead SET LastSeq = @seq, LastEntryHash = @hash, UpdatedAtUtc = @recordedAt WHERE TenantId = @tenant AND EmployeeId = @employee;
             INSERT INTO [time].PunchCorrectionEvent (Id, TenantId, CorrectionId, EmployeeId, EventType, ToStatus, ActorRole, ContentSha256, LedgerSeq, RecordedAtUtc,
                 ActorUserId, ActorKind)
-            VALUES (@proposed, @tenant, @correction, @employee, 'Proposed', 'PendingEmployee', 'Proposer', @content, @seq, @now, @proposer, 'User');
-            UPDATE [time].PunchView SET OpenCorrectionId = @correction WHERE PunchId = @punch AND @status = 'PendingEmployee';
+            VALUES (@proposed, @tenant, @correction, @employee, IIF(@status = 'PendingApproval', 'Requested', 'Proposed'),
+                IIF(@status = 'PendingApproval', 'PendingApproval', 'PendingEmployee'), 'Proposer', @content, @seq, @now, @proposer, 'User');
+            UPDATE [time].PunchView SET OpenCorrectionId = @correction WHERE PunchId = @punch AND @status IN ('PendingEmployee', 'PendingApproval');
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@employee", employee);
@@ -496,6 +499,9 @@ public sealed class TestDatabase : IAsyncDisposable
         command.Parameters.AddWithValue("@reason", Guid.CreateVersion7());
         command.Parameters.AddWithValue("@proposer", Guid.CreateVersion7());
         command.Parameters.AddWithValue("@status", status);
+
+        // A request of the worker waits for its approver, without a time to answer; every other status starts as a proposal of HR (CK_PunchCorrection_OriginStatus).
+        command.Parameters.AddWithValue("@origin", status == "PendingApproval" ? "Employee" : "Hr");
         command.Parameters.AddWithValue("@seq", seq);
         command.Parameters.AddWithValue("@recordedAt", recordedAt.UtcDateTime);
         command.Parameters.AddWithValue("@bytes", bytes);
@@ -503,6 +509,35 @@ public sealed class TestDatabase : IAsyncDisposable
         command.Parameters.AddWithValue("@hash", hash);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         return correction;
+    }
+
+    /// <summary>
+    /// Writes a pending step of approval of the first level in <c>req.ApprovalStep</c> (06 ENT-ApprovalStep) with plain SQL, as the owner of the database
+    /// through row-level security, as <c>OpenApprovalConsumer</c> opens one for a correction of TimeTracking (BLK-F1-019 part 19h-1): HR of the scope when
+    /// <paramref name="manager"/> is null, the direct manager otherwise.
+    /// </summary>
+    public static async Task<Guid> AddApprovalStepAsync(string connectionString, TenantId tenant, Guid employee, Guid subject, Guid? manager = null)
+    {
+        var step = Guid.CreateVersion7();
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            INSERT INTO req.ApprovalStep (Id, TenantId, SubjectModule, SubjectType, SubjectId, SubjectEmployeeId, RequesterUserId, Level, AssigneeKind,
+                AssigneeEmployeeId, Status, DueAtUtc, EscalationLevel, SummaryJson)
+            VALUES (@step, @tenant, 'TimeTracking', 'PunchCorrection', @subject, @employee, @requester, 1, @kind, @manager, 'Pending',
+                DATEADD(HOUR, 48, SYSUTCDATETIME()), 0, N'{}');
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@step", step);
+        command.Parameters.AddWithValue("@subject", subject);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@requester", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@kind", manager is null ? "HrOfScope" : "DirectManager");
+        command.Parameters.AddWithValue("@manager", manager is { } id ? id : DBNull.Value);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return step;
     }
 
     /// <summary>

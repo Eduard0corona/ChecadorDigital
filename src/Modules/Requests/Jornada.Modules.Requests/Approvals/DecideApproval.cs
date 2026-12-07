@@ -1,0 +1,321 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Jornada.Application;
+using Jornada.Application.Auditing;
+using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Http;
+using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.Requests.Persistence;
+using Jornada.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using NodaTime;
+using NodaTime.Text;
+
+namespace Jornada.Modules.Requests.Approvals;
+
+/// <summary>The body of <c>POST /approvals/{stepId}/approve</c> (07 API-Approvals): an optional comment and the optional <c>changes</c> of its type.</summary>
+/// <param name="Comment">What the approver says (at most 1,000 characters); null or absent for none.</param>
+/// <param name="Changes">The <c>changes</c> of the type of the subject (for a correction, <c>{"proposed":{…}}</c>, a counterproposal); null for none.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record ApprovalApproveRequest(string? Comment, JsonElement? Changes);
+
+/// <summary>The body of <c>POST /approvals/{stepId}/reject</c> (07 API-Approvals): the comment, mandatory (RN-182, RN-184).</summary>
+/// <param name="Comment">Why it is rejected (1 to 1,000 characters).</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record ApprovalRejectRequest(string? Comment);
+
+/// <summary>A step once decided (07 API-Approvals: "paso actualizado").</summary>
+/// <param name="StepId">The step.</param>
+/// <param name="SubjectType">The type of its subject.</param>
+/// <param name="SubjectId">Its subject.</param>
+/// <param name="Status"><c>Approved</c> or <c>Rejected</c>.</param>
+/// <param name="DecidedAt">When, by the trusted clock of the server (07 <c>Instant</c>).</param>
+/// <param name="WithChanges">Whether it was approved with <c>changes</c>.</param>
+/// <param name="ETag">The new version of the step; <c>etag</c> on the wire, as in the inbox.</param>
+internal sealed record ApprovalDecisionView(
+    Guid StepId,
+    string SubjectType,
+    Guid SubjectId,
+    string Status,
+    string DecidedAt,
+    bool WithChanges,
+    [property: JsonPropertyName("etag")] string ETag);
+
+/// <summary>Decides a pending step (07 API-Approvals <c>approve</c> and <c>reject</c>, <c>Approval.Decide</c>; BLK-F1-019 part 19h-3).</summary>
+/// <param name="Person">Who decides.</param>
+/// <param name="Scope">Their scope for <c>Approval.Decide</c>: their team as a manager (T), their units as HR (O) or the whole tenant (A).</param>
+/// <param name="StepId">The step.</param>
+/// <param name="Decision">Approve or reject.</param>
+/// <param name="Comment">The comment; mandatory to reject.</param>
+/// <param name="Changes">The <c>changes</c> of an approval; never in a rejection.</param>
+/// <param name="IfMatch">The <c>etag</c> the person read in the inbox, if they send it (07 §1.6); null to decide on the version in force.</param>
+internal sealed record DecideApprovalCommand(
+    UserId Person,
+    EmployeeScope Scope,
+    Guid StepId,
+    ApprovalDecision Decision,
+    string? Comment,
+    JsonElement? Changes,
+    string? IfMatch)
+    : ICommand<ApprovalDecisionView>;
+
+/// <summary>The shape of the body; the messages are in es-MX and never repeat what was sent.</summary>
+internal sealed class DecideApprovalValidator : IValidator<DecideApprovalCommand>
+{
+    public IReadOnlyList<Error> Validate(DecideApprovalCommand instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        List<Error> errors = [];
+        if (instance.Comment is { } comment)
+        {
+            if (comment.Length > RequestsVocabulary.NoteMaxLength)
+            {
+                errors.Add(Invalid(DecideApprovalHandler.CommentField, "El comentario admite hasta 1,000 caracteres."));
+            }
+            else if (!RequestNotes.IsWellFormed(comment))
+            {
+                errors.Add(Invalid(DecideApprovalHandler.CommentField, "El comentario tiene caracteres que no son texto válido."));
+            }
+        }
+
+        if (instance.Decision == ApprovalDecision.Rejected && string.IsNullOrWhiteSpace(instance.Comment))
+        {
+            errors.Add(Invalid(DecideApprovalHandler.CommentField, "Escribe por qué rechazas la solicitud."));
+        }
+
+        if (instance.Changes is { } changes && changes.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null))
+        {
+            errors.Add(Invalid(DecideApprovalHandler.ChangesField, "Los cambios deben ser un objeto."));
+        }
+
+        return errors;
+    }
+
+    private static Error Invalid(string field, string message) => Error.InvalidField(field, ErrorCodes.ValidationFailed, message);
+}
+
+/// <summary>
+/// Decides a pending step of one level (ADR-020; RN-200, RN-201, A-4): whoever it is assigned to (the direct manager of a <c>DirectManager</c> step) or HR
+/// whose scope reaches its worker, whatever its assignee (A-4: "RH puede resolver"); never the worker it is about (RN-201: 403 <c>ConflictOfInterest</c>).
+/// The module of the subject checks first that it still waits and that the <c>changes</c> are valid (<see cref="IApprovalSubjectValidator"/>). Then, in one
+/// transaction: the step <c>Approved</c> or <c>Rejected</c> with who, when, the <c>changes</c> and the comment (<c>req.RequestNote</c>, apart, with its
+/// commitment), <see cref="ApprovalDecidedV1"/> for the module of the subject (final: one level) and the entry of the audit log, last.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A step out of the reach of the person, or that does not exist, is 404 (07 §2.3); one already decided or cancelled, 409 <c>RequestAlreadyResolved</c>
+/// (RN-203: the first decision wins), also when two decisions race (the version of the row). An <c>If-Match</c> that is not the version in force is 412.
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> the module applies the decision when <see cref="ApprovalDecidedV1"/> arrives, a few seconds later (ADR-020: "eventualmente
+/// consistente"), so the answer has the step and not yet the new status of the subject. <c>ApprovalDecidedV1</c> carries who decided and when, which ADR-020
+/// does not list, so the module records its actor.
+/// </para>
+/// </remarks>
+internal sealed class DecideApprovalHandler(
+    RequestsDbContext context,
+    ITenantMembers members,
+    IEmployeeScopeFilter scopeFilter,
+    IEnumerable<IApprovalSubjectValidator> validators,
+    IOutbox outbox,
+    IAuditTrail audit,
+    IClock clock,
+    TimeProvider timeProvider)
+    : ICommandHandler<DecideApprovalCommand, ApprovalDecisionView>
+{
+    /// <summary>The name of the comment in the body of 07.</summary>
+    public const string CommentField = "comment";
+
+    /// <summary>The name of the changes in the body of 07.</summary>
+    public const string ChangesField = "changes";
+
+    /// <summary>07 §1.3: the step was already decided or cancelled (RN-203: the first decision wins).</summary>
+    public const string RequestAlreadyResolved = "RequestAlreadyResolved";
+
+    /// <summary>07 §1.3: nobody decides about their own record (RN-201, 02 A-1).</summary>
+    public const string ConflictOfInterest = "ConflictOfInterest";
+
+    /// <summary>The action of 06 ENT-AuditEntry for an approved step.</summary>
+    public const string ApprovedAction = "ApprovalApproved";
+
+    /// <summary>The action of 06 ENT-AuditEntry for a rejected step.</summary>
+    public const string RejectedAction = "ApprovalRejected";
+
+    // 07 Instant: UTC with milliseconds and Z.
+    private static readonly InstantPattern InstantText = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
+
+    public async Task<Result<ApprovalDecisionView>> Handle(DecideApprovalCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var step = await context.ApprovalSteps.SingleOrDefaultAsync(row => row.Id == command.StepId, cancellationToken).ConfigureAwait(false);
+        if (step is null || !await ReachesAsync(command, step, cancellationToken).ConfigureAwait(false))
+        {
+            return Error.NotFound(ErrorCodes.NotFound, "No hay un paso de aprobación con ese id a tu alcance.");
+        }
+
+        if (await members.GetEmployeeAsync(command.Person, cancellationToken).ConfigureAwait(false) == step.SubjectEmployeeId)
+        {
+            return Error.Forbidden(ConflictOfInterest, "Nadie decide sobre su propio registro: otra persona debe resolver esta solicitud.");
+        }
+
+        if (step.Status != RequestsVocabulary.Pending)
+        {
+            return AlreadyResolved();
+        }
+
+        if (command.IfMatch is not null && !Matches(command.IfMatch, step.RowVersion))
+        {
+            return Error.PreconditionFailed(
+                ErrorCodes.ConcurrencyConflict, "El paso cambió desde que lo consultaste: vuelve a leer la bandeja y decide sobre la versión nueva.");
+        }
+
+        var type = Enum.Parse<ApprovalSubjectType>(step.SubjectType);
+        var validator = validators.SingleOrDefault(candidate => candidate.SubjectType == type)
+            ?? throw new InvalidOperationException($"No module validates the decisions about subjects of type {type}.");
+        var changes = command.Changes is { ValueKind: JsonValueKind.Object } given ? given : (JsonElement?)null;
+        var verdict = await validator.ValidateAsync(new ApprovalSubjectDecision(step.SubjectId, command.Decision, changes), cancellationToken).ConfigureAwait(false);
+        if (verdict.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
+        // What is kept and published is the canonical form the module validated, never the body as it was sent (ADR-020: the typed changes).
+        if ((changes is null) != (verdict.Changes is null))
+        {
+            throw new InvalidOperationException($"The validator of {type} must return the canonical changes exactly when the decision has changes.");
+        }
+
+        var decidedAt = clock.GetCurrentInstant();
+        var decidedAtUtc = decidedAt.ToDateTimeUtc();
+        var from = step.Status;
+        step.Status = command.Decision == ApprovalDecision.Approved ? RequestsVocabulary.Approved : RequestsVocabulary.Rejected;
+        step.DecidedByUserId = command.Person;
+        step.DecidedAtUtc = decidedAtUtc;
+        step.DecisionPayloadJson = verdict.Changes;
+        step.UpdatedAtUtc = timeProvider.GetUtcNow().UtcDateTime;
+        step.UpdatedByUserId = command.Person;
+        if (!string.IsNullOrEmpty(command.Comment))
+        {
+            var note = RequestNotes.New(step.SubjectEmployeeId, step.Id, command.Comment, command.Person, decidedAtUtc, timeProvider);
+            context.RequestNotes.Add(note);
+            step.NoteId = note.Id;
+        }
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another decision, or a cancellation, landed between the read and the save (RN-203: the first one wins).
+            return AlreadyResolved();
+        }
+
+        outbox.Add(new ApprovalDecidedV1(step.Id, type, step.SubjectId, command.Decision, Final: true, step.DecisionPayloadJson, command.Person, decidedAt));
+
+        // IAuditTrail: last. The comment stays in its note, never in the audit log (free text); the changes are ids, codes and times of the subject.
+        await audit.RecordAsync(
+            new AuditRecord(command.Decision == ApprovalDecision.Approved ? ApprovedAction : RejectedAction, nameof(ApprovalStep), step.Id.ToString("D"))
+            {
+                Scope = new JsonObject
+                {
+                    ["subjectType"] = step.SubjectType,
+                    ["subjectId"] = step.SubjectId.ToString("D"),
+                    ["employeeId"] = step.SubjectEmployeeId.Value.ToString("D"),
+                    ["withChanges"] = changes is not null,
+                },
+                Changes = [AuditChange.Plain("Status", from, step.Status)],
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return new ApprovalDecisionView(
+            step.Id, step.SubjectType, step.SubjectId, step.Status, InstantText.Format(decidedAt), changes is not null, EntityTags.Format(step.RowVersion));
+    }
+
+    // RFC 9110 §13.1.1: If-Match uses the strong comparison, and only a tag of ours names a version (EntityTags.Parse).
+    private static bool Matches(string ifMatch, byte[] version) =>
+        EntityTags.Parse(ifMatch) is { } expected && expected.AsSpan().SequenceEqual(version);
+
+    private static Error AlreadyResolved() =>
+        Error.Conflict(RequestAlreadyResolved, "Esta solicitud ya se resolvió o ya no espera una decisión.");
+
+    // The direct manager decides the steps assigned to them (T); HR decides any step whose worker its units reach (O), or the whole tenant (A), as A-4 says.
+    private async ValueTask<bool> ReachesAsync(DecideApprovalCommand command, ApprovalStep step, CancellationToken cancellationToken)
+    {
+        var scope = command.Scope;
+        var managerKinds = new[] { RequestsVocabulary.DirectManager, RequestsVocabulary.ManagerOfManager };
+        if (scope.IncludesTeam && scope.Employee is { } manager && managerKinds.Contains(step.AssigneeKind) && step.AssigneeEmployeeId == manager)
+        {
+            return true;
+        }
+
+        var hr = ApprovalInboxHandler.HrScope(scope);
+        return !hr.IsNothing && await scopeFilter.ContainsAsync(hr, step.SubjectEmployeeId, cancellationToken).ConfigureAwait(false);
+    }
+}
+
+/// <summary>
+/// What the notes of a decision share (06 ENT-RequestNote, as 06 ENT-PunchNote): a new note with its salt and its commitment
+/// <c>HMAC-SHA256(key = salt, msg = UTF-8(text))</c> (05 §5.3, ADR-004), over the text exactly as written.
+/// </summary>
+internal static class RequestNotes
+{
+    /// <summary>The length of the salt of a commitment (06: b32).</summary>
+    public const int SaltLength = 32;
+
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>A new comment of a decision about <paramref name="step"/>: the text as written, a random salt and its <see cref="Commitment"/>.</summary>
+    /// <exception cref="ArgumentException">The text is not well-formed UTF-16 (a lone surrogate).</exception>
+    public static RequestNote New(EmployeeId employee, Guid step, string text, UserId author, DateTime createdAtUtc, TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        var salt = RandomNumberGenerator.GetBytes(SaltLength);
+        return new RequestNote
+        {
+            Id = Guid.CreateVersion7(timeProvider.GetUtcNow()),
+            EmployeeId = employee,
+            Kind = RequestsVocabulary.DecisionComment,
+            SubjectId = step,
+            Text = text,
+            Salt = salt,
+            Commitment = Commitment(salt, text),
+            AuthorUserId = author,
+            CreatedAtUtc = createdAtUtc,
+        };
+    }
+
+    /// <summary><c>HMAC-SHA256(key = salt, msg = UTF-8(text))</c>, over the text exactly as kept.</summary>
+    /// <exception cref="ArgumentException">The text is not well-formed UTF-16 (a lone surrogate).</exception>
+    public static byte[] Commitment(byte[] salt, string text)
+    {
+        ArgumentNullException.ThrowIfNull(salt);
+        ArgumentNullException.ThrowIfNull(text);
+        try
+        {
+            return HMACSHA256.HashData(salt, StrictUtf8.GetBytes(text));
+        }
+        catch (EncoderFallbackException exception)
+        {
+            throw new ArgumentException("A note is well-formed UTF-16.", nameof(text), exception);
+        }
+    }
+
+    /// <summary>Whether the text has a UTF-8 form (no lone surrogate).</summary>
+    public static bool IsWellFormed(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        try
+        {
+            _ = StrictUtf8.GetByteCount(text);
+            return true;
+        }
+        catch (EncoderFallbackException)
+        {
+            return false;
+        }
+    }
+}
