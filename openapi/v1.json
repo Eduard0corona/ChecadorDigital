@@ -9851,6 +9851,164 @@
         ]
       }
     },
+    "/api/v1/punch-reviews": {
+      "get": {
+        "tags": [
+          "API-PunchReviews"
+        ],
+        "summary": "Bandeja de revisión de marcajes, por severidad y antigüedad",
+        "description": "Los marcajes de los trabajadores que revisas, de la severidad más alta a la más baja (High, Medium, Low, Info y al final los que no tienen señales) y, dentro de cada una, del más antiguo al más reciente, en páginas con cursor. Por omisión, los que están en revisión (status=UnderReview); también con otros estados vigentes, con una o varias severidades (severity=High&severity=Medium), con al menos una de las señales pedidas (signal=PunchDuringAbsence), de un centro o entre dos fechas de negocio (from y to incluidas, en la zona de referencia de cada marcaje). Cada uno con su resumen, su trabajador, su puntaje, sus señales con su código y desde cuándo tiene su estado; sin coordenadas ni fotos (RF-VER-014). Un centro que no existe da 404.",
+        "operationId": "PunchReviews_List",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "signal",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "workSiteId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PunchReviewPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "PunchReview.View",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/punches": {
       "post": {
         "tags": [
@@ -18926,6 +19084,69 @@
           }
         }
       },
+      "PunchReviewItem": {
+        "required": [
+          "punch",
+          "employee",
+          "maxSeverity",
+          "riskScore",
+          "signals",
+          "statusSince"
+        ],
+        "type": "object",
+        "properties": {
+          "punch": {
+            "$ref": "#/components/schemas/PunchSummary"
+          },
+          "employee": {
+            "$ref": "#/components/schemas/ReviewedEmployee"
+          },
+          "maxSeverity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "riskScore": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int16"
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignalView"
+            }
+          },
+          "statusSince": {
+            "type": "string"
+          }
+        }
+      },
+      "PunchReviewPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PunchReviewItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "PunchSubmission": {
         "required": [
           "envelope",
@@ -19430,6 +19651,22 @@
                 "$ref": "#/components/schemas/AssignmentDraft"
               }
             ]
+          }
+        }
+      },
+      "ReviewedEmployee": {
+        "required": [
+          "employeeId",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
           }
         }
       },

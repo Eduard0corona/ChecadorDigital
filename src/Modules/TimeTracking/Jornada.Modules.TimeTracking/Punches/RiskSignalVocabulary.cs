@@ -107,6 +107,23 @@ internal static class RiskSignalVocabulary
         return new RiskSignal(Parse<RiskSignalCode>(row.SignalCode), Parse<Severity>(row.Severity));
     }
 
+    /// <summary>
+    /// The signals of one punch in the order its reads show them: those of the punch path first, in the order of the catalogue (the one of the entry
+    /// <c>PunchRecorded</c>), then those added after it, in the order they were added.
+    /// </summary>
+    public static IReadOnlyList<RiskSignal> Ordered(IEnumerable<PunchRiskSignal> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        return
+        [
+            .. rows.Select(static row => (row.RecordedAtUtc, row.Id, Signal: SignalOf(row)))
+                .OrderBy(static row => row.RecordedAtUtc)
+                .ThenBy(static row => row.Signal.Code)
+                .ThenBy(static row => row.Id)
+                .Select(static row => row.Signal),
+        ];
+    }
+
     private static TEnum Parse<TEnum>(string value)
         where TEnum : struct, Enum =>
         Enum.TryParse<TEnum>(value, ignoreCase: false, out var parsed) && Enum.IsDefined(parsed) && parsed.ToString() == value

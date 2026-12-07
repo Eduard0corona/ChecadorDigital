@@ -24,7 +24,8 @@ namespace Jornada.Modules.TimeTracking.Punches;
 /// (<c>POST /api/v1/punches/{punchId}/annotations</c>, <c>Punch.Record</c>, only the own punches) and read them
 /// (<c>GET /api/v1/punches/{punchId}/annotations</c>, <c>Punch.View</c>). And the decisions of whoever reviews (API-PunchReviews, RN-170, RN-180;
 /// BLK-F1-018 part 18c-1): validate a punch "en revisión" (<c>POST /api/v1/punches/{punchId}/validate</c>, <c>PunchReview.Resolve</c>) and reopen the
-/// review of a valid one (<c>POST /api/v1/punches/{punchId}/reopen-review</c>, <c>PunchReview.Reopen</c>).
+/// review of a valid one (<c>POST /api/v1/punches/{punchId}/reopen-review</c>, <c>PunchReview.Reopen</c>); and their inbox, by severity and age
+/// (<c>GET /api/v1/punch-reviews</c>, <c>PunchReview.View</c>; part 18c-2).
 /// </summary>
 internal static class PunchEndpoints
 {
@@ -47,6 +48,9 @@ internal static class PunchEndpoints
 
     // RF-VER-014 is only partly built here (CA1 without its notification; CA2 is a correction): no x-rf until its criteria have tests (TST-090).
     private static readonly ContractExtensions ReviewContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // The review inbox (part 18c-2): RF-VER-014 again without x-rf, and UX-071 is a screen of its block.
+    private static readonly ContractExtensions ReviewInboxContract = new([], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
 
     public static IEndpointRouteBuilder MapPunchEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -137,6 +141,19 @@ internal static class PunchEndpoints
         // API-PunchReviews (BLK-F1-018 part 18c-1): a person who reviews changes the status of a punch (RN-170, RN-180). Never a correction: the punch
         // stays as it was (D18).
         var reviews = endpoints.MapGroup("/api/v1").WithTags("API-PunchReviews");
+        reviews.MapGet("/punch-reviews", ListReviewsAsync).WithName("PunchReviews_List")
+            .WithSummary("Bandeja de revisión de marcajes, por severidad y antigüedad")
+            .WithDescription(
+                "Los marcajes de los trabajadores que revisas, de la severidad más alta a la más baja (High, Medium, Low, Info y al final los que no " +
+                "tienen señales) y, dentro de cada una, del más antiguo al más reciente, en páginas con cursor. Por omisión, los que están en revisión " +
+                "(status=UnderReview); también con otros estados vigentes, con una o varias severidades (severity=High&severity=Medium), con al menos " +
+                "una de las señales pedidas (signal=PunchDuringAbsence), de un centro o entre dos fechas de negocio (from y to incluidas, en la zona de " +
+                "referencia de cada marcaje). Cada uno con su resumen, su trabajador, su puntaje, sus señales con su código y desde cuándo tiene su " +
+                "estado; sin coordenadas ni fotos (RF-VER-014). Un centro que no existe da 404.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.PunchReviewView), ReviewInboxContract)
+            .Produces<PunchReviewPage>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         reviews.MapPost("/punches/{punchId:guid}/validate", ValidateAsync).WithName("PunchReviews_Validate")
             .WithSummary("Validar un marcaje en revisión (UnderReview → Valid)")
             .WithDescription(
@@ -242,6 +259,26 @@ internal static class PunchEndpoints
     {
         var scope = await scopes.ResolveAsync(user, Permissions.PunchView, cancellationToken).ConfigureAwait(false);
         var result = await dispatcher.Query(new ListPunchAnnotationsQuery(scope, punchId), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> ListReviewsAsync(
+        ClaimsPrincipal user,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        string[]? status,
+        string[]? severity,
+        string[]? signal,
+        Guid? workSiteId,
+        string? from,
+        string? to,
+        int? limit,
+        string? cursor,
+        CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.PunchReviewView, cancellationToken).ConfigureAwait(false);
+        var query = new ListPunchReviewsQuery(scope, status ?? [], severity ?? [], signal ?? [], workSiteId, from, to, limit, cursor);
+        var result = await dispatcher.Query(query, cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult();
     }
 

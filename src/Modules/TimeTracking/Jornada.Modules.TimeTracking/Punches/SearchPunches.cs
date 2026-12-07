@@ -212,7 +212,7 @@ internal sealed class SearchPunchesHandler(
     /// The punches whose time falls between the midnights of <paramref name="from"/> and of the day after <paramref name="to"/> in their zone of
     /// reference. The zones are the ones of the punches in a window wide enough for every offset (UTC−12 to UTC+14), read first.
     /// </summary>
-    private static async Task<IQueryable<Punch>> WithinDatesAsync(IQueryable<Punch> punches, LocalDate? from, LocalDate? to, CancellationToken cancellationToken)
+    internal static async Task<IQueryable<Punch>> WithinDatesAsync(IQueryable<Punch> punches, LocalDate? from, LocalDate? to, CancellationToken cancellationToken)
     {
         var (earliest, latest) = BusinessDates.AnyZone(from, to);
         var around = punches.Where(punch => punch.ReferenceTimeZone != null);
