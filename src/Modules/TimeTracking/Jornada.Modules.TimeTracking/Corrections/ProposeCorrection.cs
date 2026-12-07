@@ -206,10 +206,12 @@ internal sealed class ProposeCorrectionValidator(IClock clock) : IValidator<Prop
 /// proposal, commits with <see cref="CancelApprovalV1"/>, so its step leaves the inbox.
 /// </para>
 /// <para>
-/// <c>SUPUESTO:</c> the corrections that the new one replaces are the open ones of the punch and those <c>Rejected</c> or <c>NoResponse</c>, which still
-/// wait for HR (RN-164: withdraw, propose again or resolve). RN-187 gives "nueva propuesta" from those two statuses to HR alone, so a manager who finds one
-/// gets <see cref="CorrectionAlreadyOpen"/> as for an open one that is not theirs: the code of 07 for "ya hay una corrección" on the punch. The new one is
-/// linked to the latest of them (<c>ParentCorrectionId</c>), so the history shows what it replaced.
+/// <c>SUPUESTO:</c> the corrections that the new one replaces are the open ones of the punch and those <c>Rejected</c> or <c>NoResponse</c> of the
+/// employer, which still wait for HR (RN-164: withdraw, propose again or resolve). A request of the worker that its approver rejected waits for nobody
+/// (RN-164 resolves only a proposal of the employer): it neither blocks a new correction of the punch nor is replaced by it (part 19h-3b). RN-187 gives
+/// "nueva propuesta" from those two statuses to HR alone, so a manager who finds one gets <see cref="CorrectionAlreadyOpen"/> as for an open one that is
+/// not theirs: the code of 07 for "ya hay una corrección" on the punch. The new one is linked to the latest of them (<c>ParentCorrectionId</c>), so the
+/// history shows what it replaced.
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the time to answer counts from the proposal (<c>ResponseDueAtUtc</c> by <see cref="CorrectionDeadline.ResponseDue"/> in the reference
@@ -263,7 +265,14 @@ internal sealed class ProposeCorrectionHandler(
     /// <summary>The action of 06 ENT-AuditEntry for a request of the worker.</summary>
     public const string RequestedAction = "CorrectionRequested";
 
-    /// <summary>The statuses in which a correction still waits for an answer or for HR, so a new one of its punch replaces it or is refused.</summary>
+    private const string RejectedStatus = nameof(CorrectionStatus.Rejected);
+
+    private const string EmployeeOrigin = nameof(CorrectionOrigin.Employee);
+
+    /// <summary>
+    /// The statuses in which a correction still waits for an answer or for HR, so a new one of its punch replaces it or is refused; a rejected request of
+    /// the worker waits for nobody.
+    /// </summary>
     private static readonly string[] UnsettledStatuses =
         [nameof(CorrectionStatus.PendingEmployee), nameof(CorrectionStatus.PendingApproval), nameof(CorrectionStatus.Rejected), nameof(CorrectionStatus.NoResponse)];
 
@@ -372,7 +381,9 @@ internal sealed class ProposeCorrectionHandler(
         if (change.TargetPunchId is { } punchId)
         {
             var unsettled = await context.PunchCorrections
-                .Where(row => row.TargetPunchId == punchId && UnsettledStatuses.Contains(row.Status))
+                .Where(row => row.TargetPunchId == punchId
+                    && UnsettledStatuses.Contains(row.Status)
+                    && !(row.Status == RejectedStatus && row.Origin == EmployeeOrigin))
                 .OrderBy(static row => row.ProposedAtUtc).ThenBy(static row => row.Id)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);

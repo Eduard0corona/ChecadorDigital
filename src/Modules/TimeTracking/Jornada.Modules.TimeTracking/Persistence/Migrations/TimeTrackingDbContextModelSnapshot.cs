@@ -801,7 +801,7 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_PunchCorrectionEvent_LedgerSeq", "[LedgerSeq] >= 1");
 
-                            t.HasCheckConstraint("CK_PunchCorrectionEvent_Note", "[EventType] NOT IN ('Rejected', 'EmployerResolved') OR [NoteId] IS NOT NULL");
+                            t.HasCheckConstraint("CK_PunchCorrectionEvent_Note", "[EventType] NOT IN ('Rejected', 'EmployerResolved') OR [NoteId] IS NOT NULL OR ([EventType] = 'Rejected' AND [ActorRole] = 'Approver')");
 
                             t.HasCheckConstraint("CK_PunchCorrectionEvent_ReauthAtUtc", "[ReauthAtUtc] IS NULL OR [ReauthAtUtc] <= [RecordedAtUtc]");
 

@@ -86,10 +86,12 @@ internal static class CorrectionVocabulary
 
     /// <summary>
     /// <c>CK_PunchCorrectionEvent_Note</c>: a rejection carries its comment (RN-187 "comentario") and a resolution by the employer its justification
-    /// (RN-164).
+    /// (RN-164). The rejection of a request by its approver keeps its comment with its step in Requests (<c>req.RequestNote</c>, BLK-F1-019 part 19h-3a),
+    /// since the port carries no free text (ADR-020), so its event has no note here.
     /// </summary>
     public static string NoteCheck { get; } =
-        $"[EventType] NOT IN ('{CorrectionEventType.Rejected}', '{CorrectionEventType.EmployerResolved}') OR [NoteId] IS NOT NULL";
+        $"[EventType] NOT IN ('{CorrectionEventType.Rejected}', '{CorrectionEventType.EmployerResolved}') OR [NoteId] IS NOT NULL OR "
+        + $"([EventType] = '{CorrectionEventType.Rejected}' AND [ActorRole] = '{CorrectionActors.Approver}')";
 
     /// <summary>
     /// <c>CK_PunchCorrectionEvent_Evidence</c>: a resolution by the employer carries its evidence (06: "obligatorio en <c>EmployerResolved</c>", RN-164), an

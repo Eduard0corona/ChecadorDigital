@@ -156,7 +156,8 @@ internal sealed class DecideApprovalHandler(
             return Error.NotFound(ErrorCodes.NotFound, "No hay un paso de aprobación con ese id a tu alcance.");
         }
 
-        if (await members.GetEmployeeAsync(command.Person, cancellationToken).ConfigureAwait(false) == step.SubjectEmployeeId)
+        var decider = await members.GetEmployeeAsync(command.Person, cancellationToken).ConfigureAwait(false);
+        if (decider == step.SubjectEmployeeId)
         {
             return Error.Forbidden(ConflictOfInterest, "Nadie decide sobre su propio registro: otra persona debe resolver esta solicitud.");
         }
@@ -214,7 +215,7 @@ internal sealed class DecideApprovalHandler(
             return AlreadyResolved();
         }
 
-        outbox.Add(new ApprovalDecidedV1(step.Id, type, step.SubjectId, command.Decision, Final: true, step.DecisionPayloadJson, command.Person, decidedAt));
+        outbox.Add(new ApprovalDecidedV1(step.Id, type, step.SubjectId, command.Decision, Final: true, step.DecisionPayloadJson, command.Person, decider, decidedAt));
 
         // IAuditTrail: last. The comment stays in its note, never in the audit log (free text); the changes are ids, codes and times of the subject.
         await audit.RecordAsync(

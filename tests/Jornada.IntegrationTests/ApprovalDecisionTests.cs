@@ -39,7 +39,7 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
         await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
         var (employee, client) = await WorkerAsync(identity, api);
         var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
-        var (bossUser, manager) = await ManagerAsync(identity, api, employee);
+        var (bossUser, bossEmployee, manager) = await ManagerAsync(identity, api, employee);
         clock.Now = Evening;
         var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
         var (stepId, tag) = await OpenedAsync(identity.Database, clock, correction);
@@ -91,7 +91,15 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
         published.Select(static message => message.Type).ShouldBe([nameof(ApprovalDecidedV1)]);
         published[0].PayloadJson.ShouldNotContain("cámara");
         Read<ApprovalDecidedV1>(published[0]).ShouldBe(new ApprovalDecidedV1(
-            stepId, ApprovalSubjectType.PunchCorrection, correction, ApprovalDecision.Approved, Final: true, DecisionPayloadJson: null, UserId.From(bossUser), Decided));
+            stepId,
+            ApprovalSubjectType.PunchCorrection,
+            correction,
+            ApprovalDecision.Approved,
+            Final: true,
+            DecisionPayloadJson: null,
+            UserId.From(bossUser),
+            EmployeeId.From(bossEmployee),
+            Decided));
         var audited = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
             .Where(static entry => entry.Action == "ApprovalApproved").ShouldHaveSingleItem();
         (audited.EntityType, audited.EntityId, audited.ActorKind, audited.ActorUserId).ShouldBe(("ApprovalStep", stepId.ToString("D"), "User", (Guid?)bossUser));
@@ -111,7 +119,7 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
         (await EventsAsync(identity.Database)).Count.ShouldBe(events + 1);
         (await ApprovalInboxTests.ItemsAsync(manager)).ShouldBeEmpty();
 
-        // Until TimeTracking applies the decision (part 19h-3b), the correction waits as it was.
+        // Until the worker delivers the decision to TimeTracking (part 19h-3b, ApprovalApplicationTests), the correction waits as it was.
         (await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction))["Status"].ShouldBe("PendingApproval");
     }
 
@@ -188,7 +196,7 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
         await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
         var (employee, client) = await WorkerAsync(identity, api);
         var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
-        var (_, manager) = await ManagerAsync(identity, api, employee);
+        var (_, _, manager) = await ManagerAsync(identity, api, employee);
         clock.Now = Evening;
         var (first, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:45:00.000Z"));
         var (stepId, _) = await OpenedAsync(identity.Database, clock, first);
@@ -240,7 +248,7 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
         "\"" + Convert.ToBase64String(version).TrimEnd('=').Replace('+', '-').Replace('/', '_') + "\"";
 
     // The commands of TimeTracking delivered to the module of approvals: the step of the request opened (part 19h-1), with its id and its etag.
-    private static async Task<(Guid StepId, string Tag)> OpenedAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, Guid correction)
+    internal static async Task<(Guid StepId, string Tag)> OpenedAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, Guid correction)
     {
         await using (var worker = ApprovalInboxTests.Worker(database, clock))
         {
@@ -252,8 +260,8 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
         return ((Guid)row["Id"]!, EntityTag((byte[])row["RowVersion"]!));
     }
 
-    // A person hired and named direct manager of the worker from 2026 (D38), with their user.
-    private static async Task<(Guid User, HttpClient Client)> ManagerAsync(IdentityServer identity, ApiServer api, Guid employee)
+    // A person hired and named direct manager of the worker from 2026 (D38), with their user and their employee record.
+    internal static async Task<(Guid User, Guid Employee, HttpClient Client)> ManagerAsync(IdentityServer identity, ApiServer api, Guid employee)
     {
         var adminUser = await identity.CreateUserAsync();
         await identity.AddMembershipAsync(adminUser, TestDatabase.TenantA.Value);
@@ -265,10 +273,10 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
         var (assigned, assignment) = await ReviewPunchTests.PostAsync(
             admin, $"/api/v1/employees/{employee}/manager", new JsonObject { ["managerEmployeeId"] = bossEmployee.ToString(), ["validFrom"] = "2026-01-01" }, Guid.NewGuid());
         assigned.ShouldBe(HttpStatusCode.Created, assignment.ToJsonString());
-        return (boss, api.CreateClient(await TokenAsync(identity, boss)));
+        return (boss, bossEmployee, api.CreateClient(await TokenAsync(identity, boss)));
     }
 
-    private static JsonObject Proposed(JsonObject values) => new() { ["proposed"] = values };
+    internal static JsonObject Proposed(JsonObject values) => new() { ["proposed"] = values };
 
     private static Task RefusedAsync(HttpClient client, Guid step, JsonNode changes, string field) =>
         RefusedAsync(client, step, new JsonObject { ["changes"] = changes }.ToJsonString(), field);
@@ -280,7 +288,7 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
         problem["errors"]!.AsObject().ContainsKey(field).ShouldBeTrue(problem.ToJsonString());
     }
 
-    private static Task<(HttpStatusCode Status, JsonObject Body, string? ETag)> DecideAsync(
+    internal static Task<(HttpStatusCode Status, JsonObject Body, string? ETag)> DecideAsync(
         HttpClient client, Guid step, string action, JsonObject body, Guid? key, string? ifMatch) =>
         DecideAsync(client, step, action, body.ToJsonString(), key, ifMatch);
 

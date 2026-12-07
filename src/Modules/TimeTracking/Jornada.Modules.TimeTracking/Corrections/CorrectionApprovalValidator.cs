@@ -3,8 +3,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Jornada.Application.Authorization;
+using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.TimeTracking.Domain.Corrections;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.Modules.TimeTracking.Punches;
@@ -23,7 +25,8 @@ internal sealed record CorrectionCounterProposal(ProposedValues? Proposed);
 /// <summary>
 /// Checks a decision about a correction before Requests records it (<see cref="IApprovalSubjectValidator"/> of <c>PunchCorrection</c>, ADR-020; BLK-F1-019
 /// part 19h-3): the correction still waits for approval, and a counterproposal (<c>changes.proposed</c>, RN-187) is one that <c>POST /corrections</c>
-/// would admit for the same punch and workday: the shape of its kind, a change of the value in force and a valid sequence (RN-160).
+/// would admit for the same punch and workday: the shape of its kind, a change of the value in force and a valid sequence (RN-160). An <c>AddPunch</c>
+/// approved as it was has somewhere to go: the worker had a labour relation in force with the employer of the request at its time (part 19h-3b).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -40,9 +43,20 @@ internal sealed record CorrectionCounterProposal(ProposedValues? Proposed);
 /// request is refused (it is an approval without changes), as is any for an <c>InvalidatePunch</c>, which has no value to propose. The sequence is
 /// replayed as for HR (the reach was checked by Requests), with the punches in force now.
 /// </para>
+/// <para>
+/// <c>SUPUESTO:</c> an approval without changes is applied at once when its event arrives (<see cref="ApplyCorrectionApprovalHandler"/>), so the punch of
+/// an <c>AddPunch</c> is placed here as an acceptance places it (<see cref="CorrectionApplier.PlaceAsync"/>): without a labour relation in force at its
+/// time with the employer of the request (a termination or a transfer recorded after it), 409 <see cref="CorrectionApplier.NotApplicable"/>, and the
+/// approver can reject it.
+/// </para>
 /// </remarks>
 internal sealed class CorrectionApprovalValidator(
-    TimeTrackingDbContext context, IEmployeeScopeFilter scopeFilter, IOrganizationQueries organization, IClock clock) : IApprovalSubjectValidator
+    TimeTrackingDbContext context,
+    IEmployeeScopeFilter scopeFilter,
+    IOrganizationQueries organization,
+    ISchedulingQueries scheduling,
+    IIntegrityLedger ledger,
+    IClock clock) : IApprovalSubjectValidator
 {
     /// <summary>07 §1.3: the subject no longer waits for a decision (RN-203).</summary>
     public const string RequestAlreadyResolved = "RequestAlreadyResolved";
@@ -53,8 +67,11 @@ internal sealed class CorrectionApprovalValidator(
     /// <summary>The name of the counterproposal in the body of 07.</summary>
     public const string ProposedField = "changes.proposed";
 
-    // Requests checked that the person reaches the worker: the window is read as HR would read it, without a condition.
-    private static readonly ProposerScope Approver = new(EmployeeScope.WholeTenant, EmployeeScope.Nothing);
+    /// <summary>
+    /// The reach the window of a counterproposal is read with: Requests checked that the person reaches the worker, so it is read as HR would read it,
+    /// without a condition.
+    /// </summary>
+    internal static ProposerScope Approver { get; } = new(EmployeeScope.WholeTenant, EmployeeScope.Nothing);
 
     // One spelling of each name and no name twice: with the defaults of the web a second "occurredAt", or an "OccurredAt", would win over the first.
     private static readonly JsonSerializerOptions Strict = new(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = false, AllowDuplicateProperties = false };
@@ -75,7 +92,9 @@ internal sealed class CorrectionApprovalValidator(
 
         if (decision.Changes is not { } changes)
         {
-            return ApprovalSubjectVerdict.Admitted;
+            return decision.Decision == ApprovalDecision.Approved && await PlacedAsync(correction, cancellationToken).ConfigureAwait(false) is { } unplaced
+                ? ApprovalSubjectVerdict.Refused(unplaced)
+                : ApprovalSubjectVerdict.Admitted;
         }
 
         if (decision.Decision != ApprovalDecision.Approved || Read(changes) is not { } proposed)
@@ -91,13 +110,7 @@ internal sealed class CorrectionApprovalValidator(
         }
 
         var now = clock.GetCurrentInstant();
-        var request = new CorrectionSimulationRequest(
-            correction.EmployeeId.Value,
-            correction.WorkdayDate.ToString("yyyy'-'MM'-'dd", CultureInfo.InvariantCulture),
-            correction.Kind,
-            correction.TargetPunchId,
-            proposed);
-        var (target, errors) = CorrectionProposals.Read(request, now);
+        var (target, errors) = CorrectionProposals.Read(SimulationOf(correction, proposed), now);
         if (target is null)
         {
             return ApprovalSubjectVerdict.Refused(Relabel(errors));
@@ -150,7 +163,8 @@ internal sealed class CorrectionApprovalValidator(
         return new JsonObject { [JsonNamingPolicy.CamelCase.ConvertName(nameof(CorrectionCounterProposal.Proposed))] = proposed }.ToJsonString();
     }
 
-    private static ProposedValues? Read(JsonElement changes)
+    /// <summary>The proposed values of the <c>changes</c> of an approval (<c>{"proposed":{…}}</c>); null unless they have that shape and nothing else.</summary>
+    internal static ProposedValues? Read(JsonElement changes)
     {
         try
         {
@@ -160,6 +174,37 @@ internal sealed class CorrectionApprovalValidator(
         {
             return null;
         }
+    }
+
+    /// <summary>The counterproposal as a request of <c>POST /corrections/simulate</c>: the worker, the workday, the kind and the punch of the request.</summary>
+    internal static CorrectionSimulationRequest SimulationOf(PunchCorrection correction, ProposedValues proposed)
+    {
+        ArgumentNullException.ThrowIfNull(correction);
+        return new CorrectionSimulationRequest(
+            correction.EmployeeId.Value,
+            correction.WorkdayDate.ToString("yyyy'-'MM'-'dd", CultureInfo.InvariantCulture),
+            correction.Kind,
+            correction.TargetPunchId,
+            proposed);
+    }
+
+    // An added punch approved as it was is created when its event arrives: where the worker was at its time, as an acceptance places it (part 19e-2).
+    private async Task<Error?> PlacedAsync(PunchCorrection correction, CancellationToken cancellationToken)
+    {
+        if (correction.Kind != nameof(CorrectionKind.AddPunch))
+        {
+            return null;
+        }
+
+        var employer = await CorrectionAnswers.EmployerAsync(context, ledger, correction, cancellationToken).ConfigureAwait(false);
+        var placed = await CorrectionApplier.PlaceAsync(
+            organization,
+            scheduling,
+            correction,
+            employer,
+            "A la hora solicitada el trabajador ya no tenía relación laboral vigente con ese empleador: la solicitud no se puede aplicar.",
+            cancellationToken).ConfigureAwait(false);
+        return placed.IsFailure ? placed.Error : null;
     }
 
     private static bool SameAsRequested(ProposedChange change, PunchCorrection correction) =>
