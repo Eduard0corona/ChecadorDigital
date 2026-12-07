@@ -206,13 +206,16 @@ public sealed class ApprovalDecisionTests(SqlServerFixture sql)
         // The worker replaces the request before the decision: its step waits until CancelApprovalV1 arrives, and TimeTracking finds it resolved.
         var (second, _) = await CorrectionAcceptanceTests.ProposedAsync(client, CorrectionAcceptanceTests.ChangeTime(employee, punch, "2027-01-15T14:40:00.000Z"));
         var counter = Proposed(new JsonObject { ["occurredAt"] = "2027-01-15T14:50:00.000Z" });
-        var (late, problem, _) = await DecideAsync(manager, stepId, "approve", new JsonObject { ["changes"] = counter }, Guid.NewGuid(), ifMatch: null);
+        // Each body gets its own copy: a node belongs to one parent.
+        var (late, problem, _) = await DecideAsync(
+            manager, stepId, "approve", new JsonObject { ["changes"] = counter.DeepClone() }, Guid.NewGuid(), ifMatch: null);
         late.ShouldBe(HttpStatusCode.Conflict, problem.ToJsonString());
         ((string?)problem["code"]).ShouldBe("RequestAlreadyResolved");
 
         // RN-187: the step of the new request, approved with a counterproposal, keeps it for TimeTracking; without a comment there is no note.
         var (next, _) = await OpenedAsync(identity.Database, clock, second);
-        var (status, view, _) = await DecideAsync(manager, next, "approve", new JsonObject { ["comment"] = null, ["changes"] = counter }, Guid.NewGuid(), ifMatch: null);
+        var (status, view, _) = await DecideAsync(
+            manager, next, "approve", new JsonObject { ["comment"] = null, ["changes"] = counter.DeepClone() }, Guid.NewGuid(), ifMatch: null);
         status.ShouldBe(HttpStatusCode.OK, view.ToJsonString());
         ((string?)view["status"], (bool?)view["withChanges"]).ShouldBe(("Approved", (bool?)true));
         var row = await ApprovalInboxTests.StepAsync(identity.Database, second);
