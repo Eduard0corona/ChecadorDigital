@@ -67,6 +67,10 @@ public sealed record PunchContext(
 /// <param name="MarginM">
 /// <c>Verification.margin_m</c> (RN-142; 0 m by default, 0 to 10,000): the benefit of the doubt of RF-VER-002 at the edge of a geofence (BLK-F1-010).
 /// </param>
+/// <param name="ImpossibleTravelKmh">
+/// <c>Verification.impossible_travel_kmh</c> (RN-147; 250 km/h by default, 1 to 2,000): a speed between two consecutive punches of a worker above it carries
+/// <c>ImpossibleTravel</c> (BLK-F1-018 part 18d).
+/// </param>
 public sealed record PunchPolicies(
     Duration DuplicateWindow,
     Duration ClockSkewThreshold,
@@ -76,7 +80,8 @@ public sealed record PunchPolicies(
     Duration OpenWorkdayMax,
     Duration OfflineMaxWindow,
     int MaxAccuracyM,
-    int MarginM);
+    int MarginM,
+    int ImpossibleTravelKmh);
 
 /// <summary>The severities of a risk signal (06 §3.6.1, RN-143) as the choice of <c>Verification.review_min_severity</c> names them, from the least.</summary>
 public static class RiskSeverities

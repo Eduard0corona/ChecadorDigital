@@ -25,7 +25,7 @@ public sealed class PunchPolicyValuesTests
     {
         PunchPolicyValues.Resolve(new Dictionary<string, List<PolicyValueCandidate>>(), Placement, Day)
             .ShouldBe(new PunchPolicies(
-                Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(72), 100, 0));
+                Duration.FromSeconds(60), Duration.FromSeconds(300), RiskSeverities.Medium, 50, Duration.FromHours(4), Duration.FromHours(16), Duration.FromHours(72), 100, 0, 250));
     }
 
     [Fact]
@@ -42,11 +42,12 @@ public sealed class PunchPolicyValuesTests
             ["Verification.offline_max_window_hours"] = [Value(PolicyScopeType.Tenant, null, 48), Value(PolicyScopeType.Employer, Employer, 24)],
             ["Verification.max_accuracy_m"] = [Value(PolicyScopeType.Tenant, null, 80), Value(PolicyScopeType.WorkSite, Site, 50)],
             ["Verification.margin_m"] = [Value(PolicyScopeType.Employee, Worker, 20)],
+            ["Verification.impossible_travel_kmh"] = [Value(PolicyScopeType.Tenant, null, 400), Value(PolicyScopeType.Employer, Employer, 300)],
         };
 
         PunchPolicyValues.Resolve(candidates, Placement, Day)
             .ShouldBe(new PunchPolicies(
-                Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80, Duration.FromHours(2), Duration.FromHours(12), Duration.FromHours(24), 50, 20));
+                Duration.FromSeconds(10), Duration.FromSeconds(120), RiskSeverities.High, 80, Duration.FromHours(2), Duration.FromHours(12), Duration.FromHours(24), 50, 20, 300));
     }
 
     [Fact]
@@ -66,7 +67,7 @@ public sealed class PunchPolicyValuesTests
     }
 
     [Fact]
-    public void The_context_reads_the_nine_keys_and_the_rule_of_verification_once()
+    public void The_context_reads_the_ten_keys_and_the_rule_of_verification_once()
     {
         PunchPolicyValues.Keys.Select(static key => key.ToString()).ShouldBe(
             [
@@ -79,6 +80,7 @@ public sealed class PunchPolicyValuesTests
                 "Verification.offline_max_window_hours",
                 "Verification.max_accuracy_m",
                 "Verification.margin_m",
+                "Verification.impossible_travel_kmh",
                 "Verification.rule_id",
             ],
             ignoreOrder: true);

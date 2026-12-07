@@ -122,8 +122,16 @@ public sealed class ValidateBatchTests(SqlServerFixture sql)
         using var self = api.CreateClient(await TokenAsync(identity, person));
         var mine = await RiskSignalAdditionTests.PunchAsync(self, Nine);
         await SignalAsync(identity, clock, mine, Nine + Duration.FromMinutes(1));
-        var (other, otherWorker) = await UnderReviewAsync(identity, api, clock, Nine + Duration.FromMinutes(5));
+        var (otherWorker, otherClient) = await WorkerAsync(identity, api);
+        clock.Now = Nine + Duration.FromMinutes(5);
+        var other = await RiskSignalAdditionTests.PunchAsync(otherClient, clock.Now);
+        await SignalAsync(identity, clock, other, Nine + Duration.FromMinutes(6));
         var (elsewhere, _) = await UnderReviewAsync(identity, api, clock, Nine + Duration.FromMinutes(10));
+
+        // A second entry in a row of the same worker: "en revisión" when it is recorded (RN-022), and it stays there for the batches of HR below.
+        clock.Now = Nine + Duration.FromMinutes(15);
+        var pending = await RiskSignalAdditionTests.PunchAsync(otherClient, clock.Now, expected: "UnderReview");
+        otherClient.Dispose();
 
         // Their own punch is skipped (RN-170) and the other one is validated.
         clock.Now = Nine + Duration.FromMinutes(30);
@@ -135,20 +143,32 @@ public sealed class ValidateBatchTests(SqlServerFixture sql)
             .ShouldBe(0);
         (await LedgerTests.ReadChainAsync(identity.Database, own)).Columns.Count.ShouldBe(3, "its punch, its signal and its escalation");
 
-        // HR of the site of one worker: a punch of another site, of another tenant or that is no punch makes the whole batch not found, and nothing changes.
+        // HR of the site of one worker: a punch of another site, of another tenant or that is no punch makes the whole batch not found, and nothing changes:
+        // the punch of that worker still "en revisión" beside it is not validated and the chain of the worker does not grow.
         using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, otherWorker));
         var foreign = await TestDatabase.AddCanonicalPunchAsync(
             identity.Database.ConnectionString, TestDatabase.TenantB, Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), "UnderReview");
+        var entries = (await LedgerTests.ReadChainAsync(identity.Database, otherWorker)).Columns.Count;
         foreach (var outside in new[] { elsewhere, foreign, Guid.CreateVersion7() })
         {
             var (notFound, problem) = await ReviewPunchTests.PostAsync(
-                hr, Path, new JsonObject { ["punchIds"] = new JsonArray(other.ToString(), outside.ToString()) }, Guid.NewGuid());
+                hr, Path, new JsonObject { ["punchIds"] = new JsonArray(pending.ToString(), outside.ToString()) }, Guid.NewGuid());
             notFound.ShouldBe(HttpStatusCode.NotFound, problem.ToJsonString());
             ((string?)problem["code"]).ShouldBe("NotFound");
         }
 
-        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchStatusChange WHERE PunchId = @id AND Reason = 'ReviewValidated';", elsewhere))
-            .ShouldBe(0);
+        foreach (var untouched in new[] { pending, elsewhere })
+        {
+            (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchStatusChange WHERE PunchId = @id AND Reason = 'ReviewValidated';", untouched))
+                .ShouldBe(0);
+        }
+
+        (await LedgerTests.ReadChainAsync(identity.Database, otherWorker)).Columns.Count.ShouldBe(entries);
+
+        // The control: HR does reach that punch, and a batch with it alone validates it.
+        var (reached, validated) = await ReviewPunchTests.PostAsync(hr, Path, new JsonObject { ["punchIds"] = new JsonArray(pending.ToString()) }, Guid.NewGuid());
+        reached.ShouldBe(HttpStatusCode.OK, validated.ToJsonString());
+        validated["results"]!.AsArray().Select(static result => (string)result!["outcome"]!).ShouldBe(["Validated"]);
 
         // A worker does not review, nor does an auditor validate (07 §2.3).
         var (_, worker) = await WorkerAsync(identity, api);

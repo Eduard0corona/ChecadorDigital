@@ -101,6 +101,31 @@ internal sealed partial class LocationReading
     }
 
     /// <summary>
+    /// The reading kept as <see cref="Message"/> (decrypted from <c>time.PunchLocation</c>, BLK-F1-018 part 18d), or null when the text is not one: the four
+    /// fields in their order, each by the rules of <see cref="Parse"/>, and the text the reading writes back the same.
+    /// </summary>
+    /// <param name="message">The text of the cipher.</param>
+    /// <param name="mocked">06 <c>PunchLocation.IsMocked</c>, which the text does not carry.</param>
+    /// <param name="approximate">06 <c>PunchLocation.IsApproximate</c>.</param>
+    public static LocationReading? FromMessage(string message, bool mocked, bool approximate)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        var parts = message.Split('|');
+        if (parts.Length != 4
+            || !parts[0].StartsWith("lat=", StringComparison.Ordinal)
+            || !parts[1].StartsWith("lon=", StringComparison.Ordinal)
+            || !parts[2].StartsWith("acc=", StringComparison.Ordinal)
+            || !parts[3].StartsWith("fix=", StringComparison.Ordinal)
+            || !int.TryParse(parts[2].AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out var accuracy))
+        {
+            return null;
+        }
+
+        var reading = Parse(parts[0][4..], parts[1][4..], accuracy, parts[3][4..], mocked, approximate, out _);
+        return reading is not null && reading.Message == message ? reading : null;
+    }
+
+    /// <summary>
     /// 07 <c>fixAt</c> as an instant, or null when it is not one of 07 (<c>^\d{4}-\d{2}-\d{2}T…\.\d{3}Z$</c>): the field <c>uuuu</c> of NodaTime also reads a
     /// sign (<c>-2027-…</c>), so the text must be the one the pattern writes back, and its year from 2 to 9998, as <c>RecordPunch.WallClock</c> asks of the
     /// time of the envelope (a year before 1 cannot become a <c>DateTime</c>).

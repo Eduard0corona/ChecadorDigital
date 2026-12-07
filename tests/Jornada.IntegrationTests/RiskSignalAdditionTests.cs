@@ -207,9 +207,10 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
 
     /// <summary>
     /// The worker over the database of the API (its owner, so the dispatcher can claim the outbox) with the modules the signal reads (the policies of
-    /// Organization) and the consumer of <see cref="AddRiskSignalV1"/>, with the clock of the test as both clocks.
+    /// Organization) and the consumer of <see cref="AddRiskSignalV1"/>, with the clock of the test as both clocks; <paramref name="configure"/> replaces
+    /// services last (the KEKs of the API whose readings it opens, part 18d).
     /// </summary>
-    internal static ServiceProvider Worker(TestDatabase database, FieldEncryptionTests.MutableClock clock) =>
+    internal static ServiceProvider Worker(TestDatabase database, FieldEncryptionTests.MutableClock clock, Action<IServiceCollection>? configure = null) =>
         TestDatabase.BuildServices(database.ConnectionString, services =>
         {
             services.AddJornadaTime();
@@ -226,6 +227,7 @@ public sealed class RiskSignalAdditionTests(SqlServerFixture sql)
             services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
             services.AddOutboxDispatcher();
             services.AddTimeTrackingWorker();
+            configure?.Invoke(services);
         });
 
     /// <summary>Sends the command as Attendance does: in the outbox of a transaction of <paramref name="tenant"/>.</summary>
