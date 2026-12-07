@@ -137,6 +137,15 @@ internal static class OperationFixtures
             Headers = static ids => SameKey("PunchReviews_Reopen", ids),
         },
 
+        // The shortcut of the inbox (BLK-F1-019 part 19f-2): the invalidation of a punch "en revisión", with its reason. Each call takes a fresh key, as the
+        // proposal of the employer: HR and the administrator replace the open one (RN-160), and whoever cannot gets CorrectionAlreadyOpen, past the authorization.
+        ["PunchReviews_RequestInvalidation"] = new()
+        {
+            Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant, "UnderReview"),
+            Body = static (_, _) => new { reasonCode = "Other", reasonText = "Invalidación de TST-050." },
+            Headers = static _ => Idempotent(),
+        },
+
         // The review inbox (part 18c-2): its work site is an id of the query; a punch "en revisión" so the inbox has an item.
         ["PunchReviews_List"] = new() { Seed = static (database, tenant) => CanonicalPunchAsync(database, tenant, "UnderReview") },
 

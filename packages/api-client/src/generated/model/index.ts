@@ -142,6 +142,7 @@ export * from './punchesListParams';
 export * from './punchGeofence';
 export * from './punchGeofencePoint';
 export * from './punchGeofencePolygon';
+export * from './punchInvalidationRequest';
 export * from './punchLocationContext';
 export * from './punchPage';
 export * from './punchReceipt';

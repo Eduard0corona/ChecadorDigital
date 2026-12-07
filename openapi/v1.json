@@ -11756,6 +11756,164 @@
         ]
       }
     },
+    "/api/v1/punches/{punchId}/request-invalidation": {
+      "post": {
+        "tags": [
+          "API-PunchReviews"
+        ],
+        "summary": "Proponer al trabajador la invalidación de un marcaje en revisión (RN-170)",
+        "description": "El atajo de la bandeja: quien revisa propone al trabajador la corrección InvalidatePunch de un marcaje en revisión, con el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta 1,000 caracteres, como en POST /corrections. Invalidar sí es corrección (RN-170): la propuesta queda PendingEmployee, el marcaje sigue UnderReview y en el cómputo hasta que el trabajador la acepte, y nada cambia si la rechaza o no responde (D14). La jornada de la corrección es la que ya le dio una corrección al marcaje o, si no, la fecha de su hora vigente en su zona de referencia. Responde 201 como POST /corrections. Proponen RH en su alcance y la administración, y el jefe sobre su equipo si la política Correction.manager_can_propose del trabajador lo permite. Nadie propone sobre su propio marcaje: 403 ConflictOfInterest. Un marcaje que ya no está en revisión da 409 InvalidStateTransition; su corrección abierta que no puedes reemplazar, 409 CorrectionAlreadyOpen. Un marcaje fuera de tu alcance, o que no existe, da 404. Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.",
+        "operationId": "PunchReviews_RequestInvalidation",
+        "parameters": [
+          {
+            "name": "punchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PunchInvalidationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionProposalResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Correction.Propose",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/punches/{punchId}/validate": {
       "post": {
         "tags": [
@@ -20093,6 +20251,28 @@
             }
           }
         }
+      },
+      "PunchInvalidationRequest": {
+        "required": [
+          "reasonCode",
+          "reasonText"
+        ],
+        "type": "object",
+        "properties": {
+          "reasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasonText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "PunchLocationContext": {
         "required": [

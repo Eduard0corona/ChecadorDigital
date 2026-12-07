@@ -146,6 +146,34 @@ export const PunchReviewsReopenResponse = zod.object({
 })
 
 /**
+ * El atajo de la bandeja: quien revisa propone al trabajador la corrección InvalidatePunch de un marcaje en revisión, con el motivo del catálogo (ForgotToPunch, NoSignal, AppFailure, KioskFailure u Other) y su texto obligatorio de hasta 1,000 caracteres, como en POST /corrections. Invalidar sí es corrección (RN-170): la propuesta queda PendingEmployee, el marcaje sigue UnderReview y en el cómputo hasta que el trabajador la acepte, y nada cambia si la rechaza o no responde (D14). La jornada de la corrección es la que ya le dio una corrección al marcaje o, si no, la fecha de su hora vigente en su zona de referencia. Responde 201 como POST /corrections. Proponen RH en su alcance y la administración, y el jefe sobre su equipo si la política Correction.manager_can_propose del trabajador lo permite. Nadie propone sobre su propio marcaje: 403 ConflictOfInterest. Un marcaje que ya no está en revisión da 409 InvalidStateTransition; su corrección abierta que no puedes reemplazar, 409 CorrectionAlreadyOpen. Un marcaje fuera de tu alcance, o que no existe, da 404. Pide Idempotency-Key: reenviar la misma llave devuelve la misma corrección.
+ * @summary Proponer al trabajador la invalidación de un marcaje en revisión (RN-170)
+ */
+export const PunchReviewsRequestInvalidationParams = zod.object({
+  "punchId": zod.uuid()
+})
+
+export const PunchReviewsRequestInvalidationHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const PunchReviewsRequestInvalidationBody = zod.object({
+  "reasonCode": zod.string().nullable(),
+  "reasonText": zod.string().nullable()
+})
+
+export const PunchReviewsRequestInvalidationResponse = zod.object({
+  "correctionId": zod.uuid(),
+  "status": zod.string(),
+  "responseDueAt": zod.string(),
+  "contentSha256": zod.string(),
+  "proposedLocal": zod.union([zod.null(),zod.object({
+  "referenceTime": zod.string()
+})])
+})
+
+/**
  * Quien revisa da por buena la evidencia de un marcaje en revisión y lo pasa a Valid, con un comentario opcional de hasta 1,000 caracteres. No es una corrección: el marcaje no cambia y el trabajador no acepta nada (RN-170). El cambio queda con quién y cuándo, encadenado en el ledger del trabajador (PunchStatusChanged, con el compromiso del comentario y nunca su texto). Nadie revisa sus propios marcajes: 403 ConflictOfInterest. Un marcaje que no está en revisión da 409 InvalidStateTransition. Un marcaje fuera de tu alcance, o que no existe, da 404. Pide Idempotency-Key: reenviar la misma llave devuelve la misma decisión.
  * @summary Validar un marcaje en revisión (UnderReview → Valid)
  */
