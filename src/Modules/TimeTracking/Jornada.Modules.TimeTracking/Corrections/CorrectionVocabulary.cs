@@ -91,8 +91,12 @@ internal static class CorrectionVocabulary
     public static string NoteCheck { get; } =
         $"[EventType] NOT IN ('{CorrectionEventType.Rejected}', '{CorrectionEventType.EmployerResolved}') OR [NoteId] IS NOT NULL";
 
-    /// <summary><c>CK_PunchCorrectionEvent_Evidence</c>: a resolution by the employer carries its evidence (06: "obligatorio en <c>EmployerResolved</c>", RN-164).</summary>
-    public static string EvidenceCheck { get; } = $"[EventType] <> '{CorrectionEventType.EmployerResolved}' OR [EvidenceAttachmentId] IS NOT NULL";
+    /// <summary>
+    /// <c>CK_PunchCorrectionEvent_Evidence</c>: a resolution by the employer carries its evidence (06: "obligatorio en <c>EmployerResolved</c>", RN-164), an
+    /// attachment or, until the attachments exist, its description in a note (part 19g).
+    /// </summary>
+    public static string EvidenceCheck { get; } =
+        $"[EventType] <> '{CorrectionEventType.EmployerResolved}' OR [EvidenceAttachmentId] IS NOT NULL OR [EvidenceNoteId] IS NOT NULL";
 
     /// <summary>The statuses RN-187 reaches from the first status of <paramref name="origin"/>.</summary>
     public static IReadOnlySet<CorrectionStatus> Reachable(CorrectionOrigin origin)

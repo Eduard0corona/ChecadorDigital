@@ -563,7 +563,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
         });
 
     // 06 ENT-PunchCorrectionEvent: append-only, read by its correction (its history, oldest first). Each event is the first one of its origin or a row of
-    // RN-187 with the part that row asks for; a rejection carries its comment, and a resolution by the employer its justification and its evidence (RN-164).
+    // RN-187 with the part that row asks for; a rejection carries its comment, and a resolution by the employer its justification and its evidence (RN-164):
+    // an attachment or, until BLK-F2-010, a note that describes it (part 19g).
     // Whether the person who acts plays that part needs the identities, so only the domain checks it (CorrectionMachine.Decide).
     private static void ConfigurePunchCorrectionEvent(ModelBuilder modelBuilder) =>
         modelBuilder.Entity<PunchCorrectionEvent>(entity =>
@@ -593,6 +594,13 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 .OnDelete(DeleteBehavior.NoAction);
             entity.HasOne<PunchNote>().WithOne().HasForeignKey<PunchCorrectionEvent>(static correctionEvent => correctionEvent.NoteId)
                 .HasConstraintName("FK_PunchCorrectionEvent_PunchNote")
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasIndex(static correctionEvent => correctionEvent.EvidenceNoteId)
+                .HasDatabaseName("UQ_PunchCorrectionEvent_EvidenceNoteId")
+                .IsUnique()
+                .HasFilter("[EvidenceNoteId] IS NOT NULL");
+            entity.HasOne<PunchNote>().WithOne().HasForeignKey<PunchCorrectionEvent>(static correctionEvent => correctionEvent.EvidenceNoteId)
+                .HasConstraintName("FK_PunchCorrectionEvent_EvidenceNote")
                 .OnDelete(DeleteBehavior.NoAction);
 
             entity.Property(static correctionEvent => correctionEvent.Id).ValueGeneratedNever();

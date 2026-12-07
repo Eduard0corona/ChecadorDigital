@@ -169,6 +169,8 @@ public sealed class PunchCorrectionSchemaTests(SqlServerFixture sql)
             ("PendingEmployee", "Withdrawn", "Withdrawn", "Hr", []),
             ("Rejected", "EmployerResolved", "EmployerResolved", "Hr", [Note(), evidence]),
             ("NoResponse", "EmployerResolved", "EmployerResolved", "Hr", [Note(), evidence]),
+            ("Rejected", "EmployerResolved", "EmployerResolved", "Hr", [Note(), Evidence()]),
+            ("NoResponse", "EmployerResolved", "EmployerResolved", "Hr", [Note(), Evidence()]),
             ("Rejected", "Withdrawn", "Withdrawn", "Hr", []),
             ("NoResponse", "Withdrawn", "Withdrawn", "Hr", []),
         };
@@ -205,6 +207,7 @@ public sealed class PunchCorrectionSchemaTests(SqlServerFixture sql)
             ("a seq out of the chain", [("LedgerSeq", "0")]),
             ("a correction that does not exist", [("CorrectionId", $"'{Guid.CreateVersion7()}'")]),
             ("a note that does not exist", [("NoteId", $"'{Guid.CreateVersion7()}'")]),
+            ("an evidence in words that does not exist", [.. Transition("Rejected", "EmployerResolved", "EmployerResolved", "Hr"), Note(), ("EvidenceNoteId", $"'{Guid.CreateVersion7()}'")]),
         };
         foreach (var (why, change) in refused)
         {
@@ -218,8 +221,16 @@ public sealed class PunchCorrectionSchemaTests(SqlServerFixture sql)
         (await AppendOnlyTests.ExecuteAsync(connection, EventOf(employee, correction, rejection))).ShouldBe(1);
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, EventOf(employee, correction, rejection)))).Number
             .ShouldBe(2601, "UQ_PunchCorrectionEvent_NoteId");
+
+        // So is the evidence described in words of a resolution (part 19g).
+        (string Column, string Value)[] resolution =
+            [.. Transition("Rejected", "EmployerResolved", "EmployerResolved", "Hr"), ("EvidenceNoteId", $"'{await NoteAsync(connection, employee, correction, "ResolutionEvidence")}'")];
+        (await AppendOnlyTests.ExecuteAsync(connection, EventOf(employee, correction, await NotesAsync(connection, employee, correction, [.. resolution, Note()])))).ShouldBe(1);
+        var again = await NotesAsync(connection, employee, correction, [.. resolution, Note()]);
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, EventOf(employee, correction, again)))).Number
+            .ShouldBe(2601, "UQ_PunchCorrectionEvent_EvidenceNoteId");
         (await CountAsync(connection, $"SELECT COUNT(*) FROM [time].PunchCorrectionEvent WHERE CorrectionId = '{correction}';"))
-            .ShouldBe(allowed.Length + 2, "the seeded one, the allowed ones and the rejection");
+            .ShouldBe(allowed.Length + 3, "the seeded one, the allowed ones, the rejection and the resolution");
     }
 
     [Fact]
@@ -273,12 +284,22 @@ public sealed class PunchCorrectionSchemaTests(SqlServerFixture sql)
 
     private const string NotePlaceholder = "@note";
 
+    // The placeholder of the evidence described in words of a resolution, replaced by a real note of its kind (part 19g).
+    private static (string Column, string Value) Evidence() => ("EvidenceNoteId", EvidencePlaceholder);
+
+    private const string EvidencePlaceholder = "@evidence";
+
     private static async Task<(string Column, string Value)[]> NotesAsync(SqlConnection connection, Guid employee, Guid correction, (string Column, string Value)[] change)
     {
         var result = new List<(string Column, string Value)>();
         foreach (var (column, value) in change)
         {
-            result.Add(value == NotePlaceholder ? (column, $"'{await NoteAsync(connection, employee, correction, "CorrectionResponse")}'") : (column, value));
+            result.Add(value switch
+            {
+                NotePlaceholder => (column, $"'{await NoteAsync(connection, employee, correction, "CorrectionResponse")}'"),
+                EvidencePlaceholder => (column, $"'{await NoteAsync(connection, employee, correction, "ResolutionEvidence")}'"),
+                _ => (column, value),
+            });
         }
 
         return [.. result];

@@ -50,6 +50,18 @@ public sealed record CorrectionProposedV1(Guid CorrectionId, EmployeeId Employee
 public sealed record CorrectionRespondedV1(Guid CorrectionId, EmployeeId EmployeeId, LocalDate WorkdayDate, CorrectionStatusCode Status);
 
 /// <summary>
+/// HR resolved a correction the worker rejected or did not answer (07 §5.2 <c>CorrectionResolvedV1</c>; RN-164, D14): it is <c>EmployerResolved</c>, applied
+/// and in dispute, and its fact <c>CorrectionResolved</c> is in the chain of the worker. Notifications tells the worker (RN-164: "notificación al trabajador
+/// con la justificación", which the worker reads in the detail; D26: a generic text); the workdays it changes are recalculated by the events of the change
+/// itself (<see cref="WorkdayInputsChangedV1"/>, <see cref="PunchRecordedV1"/> or those of a change of status). Only ids, a day and an enumeration (05 §3.5).
+/// </summary>
+/// <param name="CorrectionId">The correction.</param>
+/// <param name="EmployeeId">The worker whose record it corrects.</param>
+/// <param name="WorkdayDate">The workday it corrects.</param>
+/// <param name="Status">Its status after the resolution: <c>EmployerResolved</c>.</param>
+public sealed record CorrectionResolvedV1(Guid CorrectionId, EmployeeId EmployeeId, LocalDate WorkdayDate, CorrectionStatusCode Status);
+
+/// <summary>
 /// A proposal still waits for the worker and its reminder is due (RN-163 <c>reminders_days_before</c>; 05 §9.2 <c>CorrectionDeadlineJob</c>):
 /// Notifications reminds the worker (D26: a generic text), in their work window (RN-150). Only ids, a day, a number and the deadline (05 §3.5).
 /// </summary>

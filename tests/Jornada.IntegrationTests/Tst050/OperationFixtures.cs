@@ -211,6 +211,15 @@ internal static class OperationFixtures
             Headers = static ids => SameKey("Corrections_Withdraw", ids),
         },
 
+        // HR resolves a correction the worker rejected (part 19g), with its justification and its evidence described in words; the second credential gets
+        // the first answer again with the same key.
+        ["Corrections_Resolve"] = new()
+        {
+            Seed = static (database, tenant) => CorrectionAsync(database, tenant, "Rejected"),
+            Body = static (_, _) => new { justification = "Resuelta en TST-050.", evidenceText = "Evidencia de TST-050." },
+            Headers = static ids => SameKey("Corrections_Resolve", ids),
+        },
+
         // API-Me (BLK-F1-005 part 5g-1): the context of the punch of the person; without an employee record, InactiveEmployment and no day.
         ["Me_GetPunchContext"] = new(),
 

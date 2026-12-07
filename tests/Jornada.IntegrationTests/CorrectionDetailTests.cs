@@ -281,6 +281,7 @@ public sealed class CorrectionDetailTests(SqlServerFixture sql)
         ["contentSha256"] = content,
         ["reauthenticatedAt"] = null,
         ["note"] = note,
+        ["evidence"] = null,
         ["ledgerSeq"] = step.Seq,
     };
 

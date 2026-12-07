@@ -20,6 +20,8 @@ export interface CorrectionTimelineEntry {
   reauthenticatedAt: string | null;
   /** @nullable */
   note: string | null;
+  /** @nullable */
+  evidence: string | null;
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   ledgerSeq: number | string;
 }

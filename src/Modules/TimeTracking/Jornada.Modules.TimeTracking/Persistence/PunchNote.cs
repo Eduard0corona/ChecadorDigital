@@ -22,7 +22,7 @@ internal sealed class PunchNote : ITenantOwned
 
     /// <summary>
     /// 06: <c>PunchComment</c>, <c>PunchAnnotation</c>, <c>CorrectionReason</c>, <c>CorrectionResponse</c>, <c>ReviewComment</c> or
-    /// <c>EmployerResolution</c>.
+    /// <c>EmployerResolution</c>; and <c>ResolutionEvidence</c> until the attachments exist (<see cref="PunchNoteKinds.ResolutionEvidence"/>).
     /// </summary>
     public string Kind { get; set; } = string.Empty;
 
@@ -78,9 +78,16 @@ internal static class PunchNoteKinds
     /// <summary>The justification of HR when the employer resolves a correction the worker did not accept (RN-164), through <c>time.PunchCorrectionEvent</c>.</summary>
     public const string EmployerResolution = "EmployerResolution";
 
-    /// <summary>The six kinds of 06, in its order.</summary>
+    /// <summary>
+    /// The evidence of HR when the employer resolves a correction (RN-164), described in words, through <c>time.PunchCorrectionEvent.EvidenceNoteId</c>.
+    /// <c>SUPUESTO:</c> temporary (decision <c>PA-019-2</c> of the owner): the attachments of BLK-F2-010 take its place; until then the evidence is a text
+    /// with its commitment in the chain, as any other note.
+    /// </summary>
+    public const string ResolutionEvidence = "ResolutionEvidence";
+
+    /// <summary>The six kinds of 06, in its order, and the evidence of a resolution (BLK-F1-019 part 19g).</summary>
     public static IReadOnlyList<string> All { get; } =
-        [PunchComment, PunchAnnotation, CorrectionReason, CorrectionResponse, ReviewComment, EmployerResolution];
+        [PunchComment, PunchAnnotation, CorrectionReason, CorrectionResponse, ReviewComment, EmployerResolution, ResolutionEvidence];
 
     /// <summary>The longest text a note keeps (06: nvc(1000); 07 §3: "≤ 1,000 caracteres").</summary>
     public const int TextMaxLength = 1000;

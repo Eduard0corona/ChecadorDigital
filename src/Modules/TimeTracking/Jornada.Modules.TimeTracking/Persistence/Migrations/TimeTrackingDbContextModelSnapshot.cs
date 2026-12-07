@@ -728,6 +728,9 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                     b.Property<Guid?>("EvidenceAttachmentId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("EvidenceNoteId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("FromStatus")
                         .HasMaxLength(24)
                         .IsUnicode(false)
@@ -772,6 +775,11 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                     b.HasIndex("CorrectionId");
 
+                    b.HasIndex("EvidenceNoteId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PunchCorrectionEvent_EvidenceNoteId")
+                        .HasFilter("[EvidenceNoteId] IS NOT NULL");
+
                     b.HasIndex("NoteId")
                         .IsUnique()
                         .HasDatabaseName("UQ_PunchCorrectionEvent_NoteId")
@@ -789,7 +797,7 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_PunchCorrectionEvent_EventType", "[EventType] IN ('Proposed', 'Requested', 'ApprovedAsIs', 'ApprovedWithChanges', 'Accepted', 'Rejected', 'CounterProposed', 'NoResponse', 'Withdrawn', 'EmployerResolved')");
 
-                            t.HasCheckConstraint("CK_PunchCorrectionEvent_Evidence", "[EventType] <> 'EmployerResolved' OR [EvidenceAttachmentId] IS NOT NULL");
+                            t.HasCheckConstraint("CK_PunchCorrectionEvent_Evidence", "[EventType] <> 'EmployerResolved' OR [EvidenceAttachmentId] IS NOT NULL OR [EvidenceNoteId] IS NOT NULL");
 
                             t.HasCheckConstraint("CK_PunchCorrectionEvent_LedgerSeq", "[LedgerSeq] >= 1");
 
@@ -997,7 +1005,7 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                     b.ToTable("PunchNote", "time", t =>
                         {
-                            t.HasCheckConstraint("CK_PunchNote_Kind", "[Kind] IN ('PunchComment', 'PunchAnnotation', 'CorrectionReason', 'CorrectionResponse', 'ReviewComment', 'EmployerResolution')");
+                            t.HasCheckConstraint("CK_PunchNote_Kind", "[Kind] IN ('PunchComment', 'PunchAnnotation', 'CorrectionReason', 'CorrectionResponse', 'ReviewComment', 'EmployerResolution', 'ResolutionEvidence')");
 
                             t.HasCheckConstraint("CK_PunchNote_Suppression", "([Text] IS NOT NULL AND [Salt] IS NOT NULL AND [SuppressedAtUtc] IS NULL) OR ([Text] IS NULL AND [Salt] IS NULL AND [SuppressedAtUtc] IS NOT NULL)");
 
@@ -1395,6 +1403,12 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_PunchCorrectionEvent_PunchCorrection");
+
+                    b.HasOne("Jornada.Modules.TimeTracking.Persistence.PunchNote", null)
+                        .WithOne()
+                        .HasForeignKey("Jornada.Modules.TimeTracking.Persistence.PunchCorrectionEvent", "EvidenceNoteId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_PunchCorrectionEvent_EvidenceNote");
 
                     b.HasOne("Jornada.Modules.TimeTracking.Persistence.PunchNote", null)
                         .WithOne()
