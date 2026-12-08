@@ -263,6 +263,56 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>The id and the hash of the version in force of the given kind in the view of a notice.</summary>
+    [Fact]
+    public async Task RF_ADM_014_a_change_of_consent_that_waits_too_long_for_another_one_of_the_same_person_is_told_to_try_again_and_writes_nothing()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (_, employee, client) = await WorkerInAsync(identity, api, TenantA);
+        using var worker = client;
+        var employer = await EmployerOfAsync(identity.Database, employee);
+        var (_, created, etag) = await SendAsync(
+            admin, HttpMethod.Post, PrivacyNotices, new JsonObject
+            {
+                ["employerId"] = employer,
+                ["dataContact"] = NoticeContact,
+                ["fullDraftMarkdown"] = PrivacyNoticeDrafts.Full(),
+                ["simplifiedDraftMarkdown"] = PrivacyNoticeDrafts.Simplified(),
+            });
+        var noticeId = (string)created["id"]!;
+        var (_, _, simplifiedEtag) = await SendAsync(admin, HttpMethod.Post, $"{PrivacyNotices}/{noticeId}/publish", Kind("Simplified"), ifMatch: etag);
+        var (_, published, _) = await SendAsync(admin, HttpMethod.Post, $"{PrivacyNotices}/{noticeId}/publish", Kind("Full"), ifMatch: simplifiedEtag);
+        var (fullId, fullHash) = VersionOf(published, "Full");
+        var rowsBefore = (await ConsentRowsAsync(identity.Database, employee)).Count;
+        var chainBefore = (await LedgerEntriesAsync(identity.Database, employee)).Count;
+
+        // Another change of the consents of the same person holds their lock past the wait of the API: two taps, or the web and the app at once.
+        await using var holder = await identity.Database.OpenAsync(TestDatabase.TenantA);
+        await using var transaction = await holder.BeginTransactionAsync(Token);
+        await using (var take = holder.CreateCommand())
+        {
+            take.Transaction = (SqlTransaction)transaction;
+            take.CommandText = "DECLARE @result int; EXEC @result = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'; SELECT @result;";
+            take.Parameters.AddWithValue("@resource", $"compl.ConsentEvent/{employee:N}");
+            ((int)(await take.ExecuteScalarAsync(Token))!).ShouldBe(0);
+        }
+
+        var (busy, busyProblem, _) = await SendAsync(worker, HttpMethod.Post, $"{MyConsents}/Location/grant", Answer(fullId, fullHash));
+        busy.ShouldBe(HttpStatusCode.Conflict, busyProblem.ToJsonString());
+        ((string?)busyProblem["code"]).ShouldBe("ConsentsBusy");
+        (await SendAsync(worker, HttpMethod.Post, $"{MyConsents}/Communications/revoke")).Status.ShouldBe(HttpStatusCode.Conflict, "revoking waits for the same lock");
+        (await ConsentRowsAsync(identity.Database, employee)).Count.ShouldBe(rowsBefore, "nothing is recorded while another change is in progress");
+        (await LedgerEntriesAsync(identity.Database, employee)).Count.ShouldBe(chainBefore);
+        await transaction.RollbackAsync(Token);
+
+        // Once the other change ends, the grant is recorded once.
+        var (granted, grant, _) = await SendAsync(worker, HttpMethod.Post, $"{MyConsents}/Location/grant", Answer(fullId, fullHash));
+        granted.ShouldBe(HttpStatusCode.Created, grant.ToJsonString());
+        (await ConsentRowsAsync(identity.Database, employee)).Skip(rowsBefore).Select(static row => (row.Purpose, row.Action)).ShouldBe([("Location", "Granted")]);
+        (await LedgerEntriesAsync(identity.Database, employee)).Count.ShouldBe(chainBefore + 1);
+    }
+
     private static (string Id, string ContentSha256) VersionOf(JsonObject view, string kind)
     {
         var version = view["versions"]!.AsArray().Single(item => (string?)item!["kind"] == kind && (string?)item["status"] == "Published")!;

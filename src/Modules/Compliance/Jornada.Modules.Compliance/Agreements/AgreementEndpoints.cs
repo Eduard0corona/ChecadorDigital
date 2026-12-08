@@ -14,7 +14,9 @@ namespace Jornada.Modules.Compliance.Agreements;
 
 /// <summary>
 /// API-Admin-Policies, the agreement of the electronic record of each employer (07: <c>GET/POST /agreements</c>, <c>POST /{id}/versions</c>,
-/// <c>POST /{id}/publish</c>, "ADM", K; RF-ADM-013, RN-189; BLK-F1-020 part 20d). All take <c>Agreement.Manage</c>, the permission of the administrator.
+/// <c>POST /{id}/publish</c>, "ADM", K; RF-ADM-013, RN-189; BLK-F1-020 part 20d). All take <c>Agreement.Manage</c>, the permission of the administrator,
+/// but the progress (<c>Agreement.View</c>, part 20d-2) and the acceptance that HR registers on paper, CCT or regulation
+/// (<c>POST /employees/{employeeId}/agreement-acceptances</c>, <c>Agreement.RecordAcceptance</c>, part 20g).
 /// </summary>
 /// <remarks>
 /// <c>SUPUESTO</c> (part 20d): the draft lives in the agreement (part 20b), so <c>POST /{id}/versions</c> saves the draft of the next version and
@@ -30,6 +32,9 @@ internal static class AgreementEndpoints
     private static readonly ContractExtensions AgreementContract = new(["RF-ADM-013"], ["SEC-029", "SEC-045"], ["ADM"]);
 
     private static readonly ContractExtensions ProgressContract = new(["RF-ADM-013"], ["SEC-003", "SEC-029"], ["HR", "ADM", "AUD"]);
+
+    // SEC-045: the registration is in the audit log, with the IP of HR kept for a year.
+    private static readonly ContractExtensions AcceptanceContract = new(["RF-ADM-013"], ["SEC-003", "SEC-029", "SEC-045"], ["HR", "ADM"]);
 
     public static IEndpointRouteBuilder MapAgreementEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -120,7 +125,33 @@ internal static class AgreementEndpoints
             .Produces<AgreementProgress>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
+        group.MapPost("/employees/{employeeId:guid}/agreement-acceptances", RecordAcceptanceAsync).WithName("AgreementAcceptances_Record")
+            .WithSummary("Registrar que un trabajador aceptó el convenio en papel, por el contrato colectivo o por el reglamento interior")
+            .WithDescription(
+                "RN-189: RH registra la versión que el trabajador tiene pendiente, con el canal (Paper, Cct o InternalRegulation) y la referencia de la "
+                + "evidencia: la cláusula del contrato o del reglamento, o el papel firmado y dónde se archiva (el documento escaneado llegará con los "
+                + "adjuntos). contentSha256 es el hash del texto de la versión que lleva el papel. Queda la misma evidencia que cuando el trabajador acepta: "
+                + "quién registró, la hora confiable del servidor, el compromiso de la IP y el hash, encadenada en el registro del trabajador "
+                + "(AgreementAccepted). La referencia se guarda con el acto y nunca entra a la cadena, ni como hash: es texto libre que puede nombrar a "
+                + "alguien. Un trabajador que no existe o fuera de tu alcance, o una versión que no existe, da "
+                + "404; sin relación laboral vigente con la razón social del convenio, una versión que no es la pendiente o nada pendiente, 409 "
+                + "InvalidStateTransition; un hash que no es el de la versión, 409 AgreementContentMismatch. Pide Idempotency-Key.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.AgreementRecordAcceptance), AcceptanceContract)
+            .RequireIdempotencyKey()
+            .Produces<AgreementActView>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         return endpoints;
+    }
+
+    private static async Task<IResult> RecordAcceptanceAsync(
+        Guid employeeId, AgreementAcceptanceDraft draft, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.AgreementRecordAcceptance, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Send(new RecordAgreementAcceptanceCommand(Person(user), scope, employeeId, draft), cancellationToken).ConfigureAwait(false);
+        // No Location: 07 has no route that reads one acceptance; the progress of the agreement shows the standing it leaves.
+        return result.ToHttpResult(view => TypedResults.Created((string?)null, view));
     }
 
     private static async Task<IResult> ProgressAsync(

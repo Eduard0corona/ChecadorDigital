@@ -7,6 +7,7 @@
  */
 
 export * from './acceptDpaDraft';
+export * from './agreementAcceptanceDraft';
 export * from './agreementActView';
 export * from './agreementAnswerDraft';
 export * from './agreementDocument';

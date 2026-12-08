@@ -445,6 +445,39 @@ export const DpaAcceptResponse = zod.object({
 })
 
 /**
+ * RN-189: RH registra la versión que el trabajador tiene pendiente, con el canal (Paper, Cct o InternalRegulation) y la referencia de la evidencia: la cláusula del contrato o del reglamento, o el papel firmado y dónde se archiva (el documento escaneado llegará con los adjuntos). contentSha256 es el hash del texto de la versión que lleva el papel. Queda la misma evidencia que cuando el trabajador acepta: quién registró, la hora confiable del servidor, el compromiso de la IP y el hash, encadenada en el registro del trabajador (AgreementAccepted). La referencia se guarda con el acto y nunca entra a la cadena, ni como hash: es texto libre que puede nombrar a alguien. Un trabajador que no existe o fuera de tu alcance, o una versión que no existe, da 404; sin relación laboral vigente con la razón social del convenio, una versión que no es la pendiente o nada pendiente, 409 InvalidStateTransition; un hash que no es el de la versión, 409 AgreementContentMismatch. Pide Idempotency-Key.
+ * @summary Registrar que un trabajador aceptó el convenio en papel, por el contrato colectivo o por el reglamento interior
+ */
+export const AgreementAcceptancesRecordParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const AgreementAcceptancesRecordHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const AgreementAcceptancesRecordBody = zod.object({
+  "versionId": zod.uuid().nullable(),
+  "channel": zod.string().nullable(),
+  "externalReference": zod.string().nullable(),
+  "contentSha256": zod.string().nullable()
+})
+
+export const agreementAcceptancesRecordResponseVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementAcceptancesRecordResponse = zod.object({
+  "acceptanceId": zod.uuid(),
+  "versionId": zod.uuid(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementAcceptancesRecordResponseVersionNumberRegExpTwo)]),
+  "action": zod.string(),
+  "channel": zod.string(),
+  "recordedAt": zod.string(),
+  "status": zod.string()
+})
+
+/**
  * Con activeOn, solo la que rige ese día. Un trabajador sin modalidades trabaja de forma presencial.
  * @summary Modalidades base de un trabajador, por fecha de inicio
  */

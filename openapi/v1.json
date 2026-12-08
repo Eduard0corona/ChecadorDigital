@@ -5144,6 +5144,164 @@
         ]
       }
     },
+    "/api/v1/employees/{employeeId}/agreement-acceptances": {
+      "post": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Registrar que un trabajador aceptó el convenio en papel, por el contrato colectivo o por el reglamento interior",
+        "description": "RN-189: RH registra la versión que el trabajador tiene pendiente, con el canal (Paper, Cct o InternalRegulation) y la referencia de la evidencia: la cláusula del contrato o del reglamento, o el papel firmado y dónde se archiva (el documento escaneado llegará con los adjuntos). contentSha256 es el hash del texto de la versión que lleva el papel. Queda la misma evidencia que cuando el trabajador acepta: quién registró, la hora confiable del servidor, el compromiso de la IP y el hash, encadenada en el registro del trabajador (AgreementAccepted). La referencia se guarda con el acto y nunca entra a la cadena, ni como hash: es texto libre que puede nombrar a alguien. Un trabajador que no existe o fuera de tu alcance, o una versión que no existe, da 404; sin relación laboral vigente con la razón social del convenio, una versión que no es la pendiente o nada pendiente, 409 InvalidStateTransition; un hash que no es el de la versión, 409 AgreementContentMismatch. Pide Idempotency-Key.",
+        "operationId": "AgreementAcceptances_Record",
+        "parameters": [
+          {
+            "name": "employeeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgreementAcceptanceDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementActView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-013"
+        ],
+        "x-sec": [
+          "SEC-003",
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.RecordAcceptance",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/employees/{employeeId}/assignments": {
       "get": {
         "tags": [
@@ -20404,6 +20562,42 @@
             ]
           },
           "signatoryRole": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AgreementAcceptanceDraft": {
+        "required": [
+          "versionId",
+          "channel",
+          "externalReference",
+          "contentSha256"
+        ],
+        "type": "object",
+        "properties": {
+          "versionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "channel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "contentSha256": {
             "type": [
               "null",
               "string"

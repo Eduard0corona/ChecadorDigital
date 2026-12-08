@@ -519,6 +519,29 @@ internal static class OperationFixtures
             SeedOwned = static (database, tenant, employee) => OwnAgreementAsync(database, tenant, employee),
             CallerIsAWorker = true,
         },
+        // The acceptance HR registers on paper, by the CCT or by the RIT (part 20g): a worker with the agreement of their employer in force, so version 1 is
+        // pending for them; the second credential repeats the key and gets the first answer (07 §1.4).
+        ["AgreementAcceptances_Record"] = new()
+        {
+            Seed = static async (database, tenant) =>
+            {
+                var employee = await EmployeeAsync(database, tenant);
+                var agreement = await AgreementOfAsync(database, tenant, employee["employment.employerId"], published: true);
+                return new Dictionary<string, string>(employee, StringComparer.Ordinal)
+                {
+                    ["versionId"] = agreement["versionId"],
+                    ["contentSha256"] = agreement["contentSha256"],
+                };
+            },
+            Body = static (_, ids) => new
+            {
+                versionId = ids["versionId"],
+                channel = "Paper",
+                externalReference = "Expediente TST-050, archivo de RH",
+                contentSha256 = ids["contentSha256"],
+            },
+            Headers = static ids => SameKey("AgreementAcceptances_Record", ids),
+        },
         ["Agreements_SaveDraft"] = new()
         {
             Seed = static (database, tenant) => AgreementAsync(database, tenant, published: false),

@@ -158,6 +158,12 @@ public static class Permissions
     /// <summary>API-Admin-Policies (convenio y aviso): publish them.</summary>
     public static readonly PermissionCode AgreementManage = new("Agreement.Manage");
 
+    /// <summary>
+    /// API-Admin-Policies (convenio y aviso): register the acceptance of a worker on paper, by the collective labour contract or by the internal regulation
+    /// (07: <c>POST /employees/{employeeId}/agreement-acceptances</c>, "HR"; RN-189).
+    /// </summary>
+    public static readonly PermissionCode AgreementRecordAcceptance = new("Agreement.RecordAcceptance");
+
     /// <summary>API-Admin-Policies (retención), API-Privacy-Admin (legal hold): see.</summary>
     public static readonly PermissionCode RetentionView = new("Retention.View");
 
