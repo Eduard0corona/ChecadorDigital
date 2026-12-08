@@ -393,7 +393,7 @@ export const getExportsCancelUrl = (exportId: string,) => {
 }
 
 /**
- * Solo quien la pidió (un TenantAdmin que no la pidió recibe 403) y solo en cola: si ya se está generando o terminó, 409 InvalidStateTransition. Queda en la bitácora. Pide Idempotency-Key.
+ * Solo quien la pidió (para cualquier otra persona, también un TenantAdmin, es 404) y solo en cola: si ya se está generando o terminó, 409 InvalidStateTransition. Queda en la bitácora. Pide Idempotency-Key.
  * @summary Cancelar una exportación que pediste mientras espera en la cola
  */
 export const exportsCancel = async (exportId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ExportView> => {
@@ -446,7 +446,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ExportsCancelMutationVariables = {exportId: string}
 
     /**
- * Solo quien la pidió (un TenantAdmin que no la pidió recibe 403) y solo en cola: si ya se está generando o terminó, 409 InvalidStateTransition. Queda en la bitácora. Pide Idempotency-Key.
+ * Solo quien la pidió (para cualquier otra persona, también un TenantAdmin, es 404) y solo en cola: si ya se está generando o terminó, 409 InvalidStateTransition. Queda en la bitácora. Pide Idempotency-Key.
  * @summary Cancelar una exportación que pediste mientras espera en la cola
  */
 export const useExportsCancel = <TError = ErrorType<ProblemDetails>,

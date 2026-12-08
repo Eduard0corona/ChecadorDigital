@@ -10,7 +10,7 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The reads and the cancellation of an export (07 <c>GET /exports</c>, <c>GET /exports/{exportId}</c> and <c>POST /exports/{exportId}/cancel</c>;
 /// RF-AUT-005, RF-REP-012, SEC-029, SEC-045; BLK-F1-029 part 29e-2): the requester and the administrator of the tenant read it, nobody else finds it;
-/// only the requester cancels it and only while it waits in the queue, with its audit entry.
+/// only the requester cancels it (404 for anybody else) and only while it waits in the queue, with its audit entry.
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -71,10 +71,8 @@ public sealed partial class StructureEndpointsTests
         await ShouldNotFindAsync(platformAdmin, HttpMethod.Get, $"{Exports}/{first}");
         await ShouldNotFindAsync(hr, HttpMethod.Get, $"{Exports}/{Guid.NewGuid()}");
 
-        // Only the requester cancels: the administrator reads it but may not (403); whoever does not read it does not find it (404).
-        var (forbidden, forbiddenProblem, _) = await SendAsync(admin, HttpMethod.Post, $"{Exports}/{first}/cancel");
-        forbidden.ShouldBe(HttpStatusCode.Forbidden, forbiddenProblem.ToJsonString());
-        ((string?)forbiddenProblem["code"]).ShouldBe("Forbidden");
+        // Only the requester finds it to cancel it: the administrator reads it but does not (404, which says so), nor whoever does not read it.
+        await ShouldNotFindAsync(admin, HttpMethod.Post, $"{Exports}/{first}/cancel");
         await ShouldNotFindAsync(otherHr, HttpMethod.Post, $"{Exports}/{first}/cancel");
         var (cancelled, cancelledBody, _) = await SendAsync(hr, HttpMethod.Post, $"{Exports}/{first}/cancel");
         cancelled.ShouldBe(HttpStatusCode.OK, cancelledBody.ToJsonString());

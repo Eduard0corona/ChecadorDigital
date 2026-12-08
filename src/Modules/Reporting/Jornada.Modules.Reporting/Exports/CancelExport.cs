@@ -20,12 +20,16 @@ internal sealed record CancelExportCommand(UserId Viewer, Guid ExportId) : IComm
 /// </summary>
 /// <remarks>
 /// <para>
-/// A <c>TenantAdmin</c> who did not request it sees it but does not cancel it (403, 07: only "Solicitante"); anybody else gets the 404 of an export
-/// that does not exist. One that is no longer in the queue (a worker took it, or it was cancelled already) is a 409 <c>InvalidStateTransition</c>, also
-/// when the worker takes it between the read and the save: the row version of the export decides which of the two changes wins.
+/// Only its requester finds it to cancel it (07: only "Solicitante"): a <c>TenantAdmin</c> who did not request it sees it, but gets a 404 that says
+/// so, and anybody else gets the 404 of an export that does not exist (SEC-029 keeps the 403 for the roles outside the contract). One that is no longer
+/// in the queue (a worker took it, or it was cancelled already) is a 409 <c>InvalidStateTransition</c>, also when the worker takes it between the read
+/// and the save: the row version of the export decides which of the two changes wins.
 /// </para>
 /// <para>
-/// <c>SUPUESTO</c> (part 29e-2): a cancellation goes to the audit log as <see cref="ExportReads.ExportCancelled"/> (06 lists the actions of
+/// <c>SUPUESTO</c> (part 29e-2): whoever did not request the export does not find it to cancel it (404), even the <c>TenantAdmin</c> who reads it.
+/// </para>
+/// <para>
+/// <c>SUPUESTO</c>: a cancellation goes to the audit log as <see cref="ExportReads.ExportCancelled"/> (06 lists the actions of
 /// <c>AuditEntry</c> with "…"): the log of exports (UX-076) shows what was requested and what became of it.
 /// </para>
 /// </remarks>
@@ -55,7 +59,7 @@ internal sealed class CancelExportHandler(
 
         if (!ExportJobs.CanCancel(viewer))
         {
-            return Error.Forbidden(ErrorCodes.Forbidden, "Solo quien pidió la exportación puede cancelarla.");
+            return Error.NotFound(ErrorCodes.NotFound, "Solo quien pidió la exportación puede cancelarla.");
         }
 
         var from = job.Status;

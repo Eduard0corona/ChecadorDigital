@@ -79,13 +79,12 @@ internal static class ExportEndpoints
         group.MapPost("/exports/{exportId:guid}/cancel", CancelAsync).WithName("Exports_Cancel")
             .WithSummary("Cancelar una exportación que pediste mientras espera en la cola")
             .WithDescription(
-                "Solo quien la pidió (un TenantAdmin que no la pidió recibe 403) y solo en cola: si ya se está generando o terminó, 409 "
+                "Solo quien la pidió (para cualquier otra persona, también un TenantAdmin, es 404) y solo en cola: si ya se está generando o terminó, 409 "
                 + "InvalidStateTransition. Queda en la bitácora. Pide Idempotency-Key.")
             .RequireAuthorization(AuthorizationPolicies.TenantMember)
             .WithMetadata(CancelContract)
             .RequireIdempotencyKey()
             .Produces<ExportView>()
-            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
         return endpoints;

@@ -292,6 +292,19 @@ internal static class OperationFixtures
             Headers = static _ => Idempotent(),
         },
 
+        // API-Exports, the reads and the cancellation (BLK-F1-029 part 29e-2): for any person of the tenant, who sees what they requested (the TenantAdmin,
+        // all of them). Only its requester cancels an export, once: the isolation suite queues one of the caller, and each repeats the same key for the
+        // same ids, so the second credential gets the first answer again (07 §1.4).
+        ["Exports_List"] = new(),
+        ["Exports_Get"] = new() { Seed = static (database, tenant) => ExportAsync(database, tenant, Guid.CreateVersion7()) },
+        ["Exports_Cancel"] = new()
+        {
+            Seed = static (database, tenant) => ExportAsync(database, tenant, Guid.CreateVersion7()),
+            SeedOwned = static (database, tenant, employee) => OwnExportAsync(database, tenant, employee),
+            Headers = static ids => SameKey("Exports_Cancel", ids),
+            CallerIsAWorker = true,
+        },
+
         // API-Platform, the tenants (BLK-F1-002 part 2f): rows of plat.Tenant, data of the platform without a tenant of their own (PlatformData).
         ["Tenants_List"] = new(),
         ["Tenants_Get"] = new() { Seed = static (database, _) => TenantAsync(database), PlatformData = true },
@@ -1914,6 +1927,39 @@ internal static class OperationFixtures
             [WorkSiteIds] = employee["workSiteId"],
             [EmployeeIds] = employee["employeeId"],
         };
+    }
+
+    /// <summary>An export of payroll in the queue of the tenant, requested by <paramref name="requester"/> (as the owner, through RLS).</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ExportAsync(TestDatabase database, TenantId tenant, Guid requester)
+    {
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO rep.ExportJob (Id, TenantId, Kind, Status, FiltersJson, IncludeSensitive, RequestedByUserId, RequestedAtUtc, ExpiresAtUtc, CutoffJson)
+            VALUES (@id, @tenant, 'Payroll', 'Queued', N'{}', 0, @requester, SYSUTCDATETIME(), DATEADD(DAY, 7, SYSUTCDATETIME()), N'{}');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@requester", requester);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["exportId"] = id.ToString() };
+    }
+
+    /// <summary>An export in the queue requested by the person whose membership in the tenant is linked to <paramref name="employee"/>.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> OwnExportAsync(TestDatabase database, TenantId tenant, Guid employee)
+    {
+        Guid user;
+        await using (var connection = await database.OpenAsync(tenant))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT UserId FROM [identity].TenantMembership WHERE TenantId = @tenant AND EmployeeId = @employee;";
+            command.Parameters.AddWithValue("@tenant", tenant.Value);
+            command.Parameters.AddWithValue("@employee", employee);
+            user = (Guid)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        }
+
+        return await ExportAsync(database, tenant, user);
     }
 
     /// <summary>A row of plat.Tenant, the tenant that the operation names.</summary>
