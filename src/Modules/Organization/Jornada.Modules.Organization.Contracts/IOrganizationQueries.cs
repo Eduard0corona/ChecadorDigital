@@ -143,6 +143,16 @@ public interface IOrganizationQueries
     ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The workers with a labour relation in force at <paramref name="employer"/> on the date of <paramref name="at"/> in the zone of reference of the
+    /// country (<c>America/Mexico_City</c>; 06 ENT-Employment: from the hire date to the termination date, both included), each once with their number at
+    /// that employer, ordered by number and then by id: the progress of the agreement of the employer lists them (RF-ADM-013 CA1, BLK-F1-020 part 20d-2).
+    /// </summary>
+    /// <param name="employer">The employer.</param>
+    /// <param name="at">The moment whose date counts.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<IReadOnlyList<EmployerWorker>> ListEmployerWorkersAsync(Guid employer, Instant at, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The allowed range (RF-VER-009, 05 §7.6, 06 ENT-AllowedIpRange) that a web punch from <paramref name="address"/> matches: an active range of the whole
     /// organization or of <paramref name="workSite"/>, in force on <paramref name="day"/> (<c>[ValidFrom, ValidTo)</c>), whose first and last addresses
     /// hold the address. When several do, the one of the work site before the one of the organization, then the narrowest, then the smallest id, so the

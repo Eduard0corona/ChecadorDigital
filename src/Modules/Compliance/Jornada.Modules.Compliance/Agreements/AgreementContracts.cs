@@ -97,3 +97,36 @@ internal sealed record AgreementVersionView(
     string ContentMarkdown,
     string ContentSha256,
     IReadOnlyList<string> Sections);
+
+/// <summary>The progress of the acceptance of an agreement among the workers of its employer (07: <c>GET /agreements/{id}/acceptance-progress</c>).</summary>
+/// <param name="AgreementId">The agreement.</param>
+/// <param name="EmployerId">Its employer.</param>
+/// <param name="VersionInForce">The version in force; null when none was published or the last one was retired.</param>
+/// <param name="Totals">How many workers within reach are in each standing, whatever the filter of the page.</param>
+/// <param name="Items">The workers of the page, by number.</param>
+/// <param name="NextCursor">The cursor of the next page; null on the last one.</param>
+internal sealed record AgreementProgress(
+    Guid AgreementId,
+    Guid EmployerId,
+    AgreementVersionSummary? VersionInForce,
+    AgreementProgressTotals Totals,
+    IReadOnlyList<AgreementProgressItem> Items,
+    string? NextCursor);
+
+/// <summary>The workers within reach of the caller in each standing (06 ENT-EmployeeAgreementStatus <c>Status</c>).</summary>
+/// <param name="Workers">All of them.</param>
+/// <param name="WithoutAgreement">Never accepted a version.</param>
+/// <param name="Accepted">Accepted a version and have nothing pending.</param>
+/// <param name="PendingReacceptance">Accepted an earlier version and a substantial one is pending.</param>
+/// <param name="Declined">Declined the version pending.</param>
+internal sealed record AgreementProgressTotals(int Workers, int WithoutAgreement, int Accepted, int PendingReacceptance, int Declined);
+
+/// <summary>A worker of the employer and their standing before its agreement (RN-168).</summary>
+/// <param name="EmployeeId">The worker.</param>
+/// <param name="EmployeeNumber">Their number at the employer.</param>
+/// <param name="DisplayName">Their name as the structure shows it.</param>
+/// <param name="Status"><c>WithoutAgreement</c>, <c>Accepted</c>, <c>PendingReacceptance</c> or <c>Declined</c>.</param>
+/// <param name="AcceptedVersionNumber">The number of the last version they accepted; their records are tied to it.</param>
+/// <param name="PendingVersionNumber">The number of the version they are asked to accept.</param>
+internal sealed record AgreementProgressItem(
+    Guid EmployeeId, string EmployeeNumber, string? DisplayName, string Status, int? AcceptedVersionNumber, int? PendingVersionNumber);

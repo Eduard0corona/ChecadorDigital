@@ -129,6 +129,63 @@ export const AgreementsGetResponse = zod.object({
 })
 
 /**
+ * Los trabajadores con relación laboral vigente hoy en la razón social del convenio y a tu alcance (RH en su alcance, la administración y el auditor), por número de empleado, cada uno con su estado: WithoutAgreement (nunca aceptó), Accepted, PendingReacceptance (aceptó una versión anterior y tiene una sustancial pendiente) o Declined, con la versión que aceptó y la que tiene pendiente. totals cuenta a todos los que alcanzas, sin el filtro status. El estado sigue a una publicación o a un retiro un momento después. Un convenio que no existe da 404; un cursor de otro convenio o con otro filtro, 400.
+ * @summary El avance de la aceptación del convenio entre los trabajadores de su razón social
+ */
+export const AgreementsAcceptanceProgressParams = zod.object({
+  "agreementId": zod.uuid()
+})
+
+export const agreementsAcceptanceProgressQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementsAcceptanceProgressQueryParams = zod.object({
+  "status": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const agreementsAcceptanceProgressResponseVersionInForceTwoVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseTotalsWorkersRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseTotalsWithoutAgreementRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseTotalsAcceptedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseTotalsPendingReacceptanceRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseTotalsDeclinedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseItemsItemAcceptedVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseItemsItemPendingVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementsAcceptanceProgressResponse = zod.object({
+  "agreementId": zod.uuid(),
+  "employerId": zod.uuid(),
+  "versionInForce": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseVersionInForceTwoVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})]),
+  "totals": zod.object({
+  "workers": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseTotalsWorkersRegExpTwo)]),
+  "withoutAgreement": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseTotalsWithoutAgreementRegExpTwo)]),
+  "accepted": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseTotalsAcceptedRegExpTwo)]),
+  "pendingReacceptance": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseTotalsPendingReacceptanceRegExpTwo)]),
+  "declined": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseTotalsDeclinedRegExpTwo)])
+}),
+  "items": zod.array(zod.object({
+  "employeeId": zod.uuid(),
+  "employeeNumber": zod.string(),
+  "displayName": zod.string().nullable(),
+  "status": zod.string(),
+  "acceptedVersionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseItemsItemAcceptedVersionNumberRegExpTwo)]).nullable(),
+  "pendingVersionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseItemsItemPendingVersionNumberRegExpTwo)]).nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
  * Exige todas las secciones de NRM-015 (422 AgreementSectionsMissing) y solo variables que se pueden llenar (422 TemplateVariableUnavailable). Las variables se resuelven una vez, al publicar, y el texto queda fijo con su SHA-256. La versión vigente pasa a Superseded. isSubstantial es obligatorio desde la segunda versión: si es true, quienes aceptaron una versión anterior tendrán que aceptar esta; la primera siempre es sustancial. Sin borrador, 409 InvalidStateTransition.
  * @summary Publicar el borrador como la versión vigente del convenio
  */
@@ -881,6 +938,278 @@ export const PoliciesSetResponse = zod.object({
   "workSiteName": zod.string(),
   "message": zod.string()
 })).nullish()
+})
+
+/**
+ * En un orden estable (por id, el del cursor), con la versión vigente del aviso integral y del simplificado. Con employerId, solo el de esa razón social.
+ * @summary Los avisos de privacidad de las razones sociales
+ */
+export const privacyNoticesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PrivacyNoticesListQueryParams = zod.object({
+  "employerId": zod.uuid().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', privacyNoticesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const privacyNoticesListResponseItemsItemFullInForceTwoVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const privacyNoticesListResponseItemsItemSimplifiedInForceTwoVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PrivacyNoticesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "hasDataContact": zod.boolean(),
+  "hasFullDraft": zod.boolean(),
+  "hasSimplifiedDraft": zod.boolean(),
+  "fullInForce": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "kind": zod.string(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', privacyNoticesListResponseItemsItemFullInForceTwoVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})]),
+  "simplifiedInForce": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "kind": zod.string(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', privacyNoticesListResponseItemsItemSimplifiedInForceTwoVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})])
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Una razón social tiene un solo aviso (409 DuplicatePrivacyNotice). Un borrador que no se envía es el que genera el producto: el integral con las seis secciones del art. 15 (## Título {#clave}) y el simplificado, con las variables del aviso donde va la configuración. dataContact es la persona o el departamento de datos personales; sin él no se publica nada (PRV-036).
+ * @summary Crear el aviso de privacidad de una razón social
+ */
+export const PrivacyNoticesCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const PrivacyNoticesCreateBody = zod.object({
+  "employerId": zod.uuid().nullable(),
+  "dataContact": zod.string().nullable(),
+  "fullDraftMarkdown": zod.string().nullable(),
+  "simplifiedDraftMarkdown": zod.string().nullable()
+})
+
+export const privacyNoticesCreateResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PrivacyNoticesCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "dataContact": zod.string().nullable(),
+  "fullDraftMarkdown": zod.string().nullable(),
+  "fullDraftSha256": zod.string().nullable(),
+  "fullDraftSections": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "present": zod.boolean()
+})),
+  "simplifiedDraftMarkdown": zod.string().nullable(),
+  "simplifiedDraftSha256": zod.string().nullable(),
+  "variables": zod.array(zod.object({
+  "key": zod.string(),
+  "description": zod.string(),
+  "available": zod.boolean()
+})),
+  "versions": zod.array(zod.object({
+  "id": zod.uuid(),
+  "kind": zod.string(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', privacyNoticesCreateResponseVersionsItemVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * fullDraftSections dice qué secciones del art. 15 tiene ya el borrador integral; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions trae las de los dos tipos, de la más reciente a la más antigua, sin su texto.
+ * @summary Un aviso de privacidad con su contacto de datos, sus borradores y sus versiones
+ */
+export const PrivacyNoticesGetParams = zod.object({
+  "privacyNoticeId": zod.uuid()
+})
+
+export const privacyNoticesGetResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PrivacyNoticesGetResponse = zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "dataContact": zod.string().nullable(),
+  "fullDraftMarkdown": zod.string().nullable(),
+  "fullDraftSha256": zod.string().nullable(),
+  "fullDraftSections": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "present": zod.boolean()
+})),
+  "simplifiedDraftMarkdown": zod.string().nullable(),
+  "simplifiedDraftSha256": zod.string().nullable(),
+  "variables": zod.array(zod.object({
+  "key": zod.string(),
+  "description": zod.string(),
+  "available": zod.boolean()
+})),
+  "versions": zod.array(zod.object({
+  "id": zod.uuid(),
+  "kind": zod.string(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', privacyNoticesGetResponseVersionsItemVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * Reemplaza el contacto de datos y los dos borradores guardados; null en un borrador lo quita. Una variable que el aviso no tiene se rechaza al guardar; una que todavía no se puede llenar se acepta, pero impide publicar.
+ * @summary Guardar el contacto de datos y los borradores del aviso de privacidad
+ */
+export const PrivacyNoticesSaveParams = zod.object({
+  "privacyNoticeId": zod.uuid()
+})
+
+export const PrivacyNoticesSaveHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const PrivacyNoticesSaveBody = zod.object({
+  "dataContact": zod.string().nullable(),
+  "fullDraftMarkdown": zod.string().nullable(),
+  "simplifiedDraftMarkdown": zod.string().nullable()
+})
+
+export const privacyNoticesSaveResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PrivacyNoticesSaveResponse = zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "dataContact": zod.string().nullable(),
+  "fullDraftMarkdown": zod.string().nullable(),
+  "fullDraftSha256": zod.string().nullable(),
+  "fullDraftSections": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "present": zod.boolean()
+})),
+  "simplifiedDraftMarkdown": zod.string().nullable(),
+  "simplifiedDraftSha256": zod.string().nullable(),
+  "variables": zod.array(zod.object({
+  "key": zod.string(),
+  "description": zod.string(),
+  "available": zod.boolean()
+})),
+  "versions": zod.array(zod.object({
+  "id": zod.uuid(),
+  "kind": zod.string(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', privacyNoticesSaveResponseVersionsItemVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * kind es Full o Simplified. Sin contacto de datos, 422 DataContactMissing (PRV-036). Solo con variables que se pueden llenar (422 TemplateVariableUnavailable). El integral exige las seis secciones del art. 15 (422 PrivacyNoticeSectionsMissing). Las variables se resuelven una vez, al publicar, y el texto queda fijo con su SHA-256. La versión vigente de ese tipo pasa a Superseded. isSubstantial es obligatorio desde la segunda versión de cada tipo: si es true, quienes vieron una versión anterior la verán de nuevo antes de registrar; la primera siempre es sustancial. Sin borrador de ese tipo, 409 InvalidStateTransition.
+ * @summary Publicar el borrador integral o el simplificado como su versión vigente
+ */
+export const PrivacyNoticesPublishParams = zod.object({
+  "privacyNoticeId": zod.uuid()
+})
+
+export const PrivacyNoticesPublishHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const PrivacyNoticesPublishBody = zod.object({
+  "kind": zod.string().nullable(),
+  "isSubstantial": zod.boolean().nullable()
+})
+
+export const privacyNoticesPublishResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PrivacyNoticesPublishResponse = zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "dataContact": zod.string().nullable(),
+  "fullDraftMarkdown": zod.string().nullable(),
+  "fullDraftSha256": zod.string().nullable(),
+  "fullDraftSections": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "present": zod.boolean()
+})),
+  "simplifiedDraftMarkdown": zod.string().nullable(),
+  "simplifiedDraftSha256": zod.string().nullable(),
+  "variables": zod.array(zod.object({
+  "key": zod.string(),
+  "description": zod.string(),
+  "available": zod.boolean()
+})),
+  "versions": zod.array(zod.object({
+  "id": zod.uuid(),
+  "kind": zod.string(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', privacyNoticesPublishResponseVersionsItemVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se mostró.
+ * @summary Una versión publicada del aviso de privacidad con su texto exacto
+ */
+export const PrivacyNoticeVersionsGetParams = zod.object({
+  "privacyNoticeId": zod.uuid(),
+  "versionId": zod.uuid()
+})
+
+export const privacyNoticeVersionsGetResponseVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PrivacyNoticeVersionsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "privacyNoticeId": zod.uuid(),
+  "kind": zod.string(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', privacyNoticeVersionsGetResponseVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentMarkdown": zod.string(),
+  "contentSha256": zod.string(),
+  "sections": zod.array(zod.string())
 })
 
 /**

@@ -311,7 +311,14 @@ internal sealed class ListAgreementsHandler(ComplianceDbContext context, IOrgani
                 agreement.EmployerId,
                 agreement.Title,
                 HasDraft = agreement.DraftMarkdown != null,
-                InForce = context.AgreementVersions.FirstOrDefault(version => version.AgreementId == agreement.Id && version.Status == InForce),
+                // Only the columns of the summary: the text of the version (up to 200 000 characters) is not read for a list.
+                InForce = context.AgreementVersions
+                    .Where(version => version.AgreementId == agreement.Id && version.Status == InForce)
+                    .Select(static version => new
+                    {
+                        version.Id, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc, version.PublishedByUserId, version.ContentSha256,
+                    })
+                    .FirstOrDefault(),
             })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -319,7 +326,20 @@ internal sealed class ListAgreementsHandler(ComplianceDbContext context, IOrgani
         var next = page.Count > limit ? new NameCursor(items[^1].Title, items[^1].Id).Encode(filters) : null;
         return new AgreementPage(
             [.. items.Select(static item => new AgreementSummary(
-                item.Id, item.EmployerId, item.Title, item.HasDraft, item.InForce is null ? null : AgreementRules.Summary(item.InForce)))],
+                item.Id,
+                item.EmployerId,
+                item.Title,
+                item.HasDraft,
+                item.InForce is not { } version
+                    ? null
+                    : new AgreementVersionSummary(
+                        version.Id,
+                        version.VersionNumber,
+                        version.Status,
+                        version.IsSubstantial,
+                        AgreementRules.Instant(version.PublishedAtUtc),
+                        version.PublishedByUserId.Value,
+                        AgreementRules.Hex(version.ContentSha256))))],
             next);
     }
 }
@@ -587,9 +607,9 @@ internal sealed class PublishAgreementHandler(
 /// <summary>
 /// Withdraws the version in force without a successor (RN-189). <c>SUPUESTO</c> (part 20d): 07 has no route for it, and the machine of 20a allows it to the
 /// administrator; nothing is left to accept, and the acceptances already given stay as the evidence of the records made under them. The agreement is
-/// stamped, so its <c>ETag</c> moves.
+/// stamped, so its <c>ETag</c> moves, and <see cref="AgreementVersionRetiredV1"/> goes to the outbox in the same transaction (part 20d-2).
 /// </summary>
-internal sealed class RetireAgreementVersionHandler(ComplianceDbContext context, IAuditTrail audit, TimeProvider timeProvider)
+internal sealed class RetireAgreementVersionHandler(ComplianceDbContext context, IOutbox outbox, IAuditTrail audit, TimeProvider timeProvider)
     : ICommandHandler<RetireAgreementVersionCommand, AgreementView>
 {
     public async Task<Result<AgreementView>> Handle(RetireAgreementVersionCommand command, CancellationToken cancellationToken)
@@ -625,6 +645,7 @@ internal sealed class RetireAgreementVersionHandler(ComplianceDbContext context,
             return AgreementRules.Stale();
         }
 
+        outbox.Add(new AgreementVersionRetiredV1(current.Id, agreement.Id, agreement.EmployerId));
         await audit.RecordAsync(
             new AuditRecord(AgreementRules.AgreementVersionRetired, AgreementRules.VersionEntity, current.Id.ToString("D"))
             {
