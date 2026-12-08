@@ -93,6 +93,26 @@ public sealed partial class StructureEndpointsTests
         Totals(retired).ShouldBe((3, 2, 1, 0, 0));
         Standings(retired).ShouldBe([("E-001", "Accepted", 1, null), ("E-002", "WithoutAgreement", null, null), ("E-003", "WithoutAgreement", null, null)]);
         (await PendingAgreementMessagesAsync(identity.Database)).ShouldBe(0, "every change of the version in force was delivered without an error");
+        (string Employee, string Status, string? Accepted, string? Pending)[] afterRetirement = [(first, "Accepted", v1, null), (second, "WithoutAgreement", null, null)];
+        (await StandingRowsAsync(identity.Database)).ShouldBe(afterRetirement, ignoreOrder: true);
+
+        // The publication of v2 delivered late, after its retirement (05 §9.1: at least once and without a global order), as if its first delivery had
+        // not committed (no record in the inbox): the projector runs again and rebuilds the rows as the versions are when it runs, so nobody gets v2
+        // pending again.
+        await ExecuteAsync(
+            identity.Database,
+            $"""
+            DECLARE @message uniqueidentifier = (
+                SELECT MessageId FROM outbox.OutboxMessage WHERE Type = 'AgreementVersionPublishedV1' AND PayloadJson LIKE N'%{Guid.Parse(v2):D}%');
+            DELETE FROM outbox.InboxMessage WHERE MessageId = @message;
+            UPDATE outbox.OutboxMessage SET ProcessedAtUtc = NULL WHERE MessageId = @message;
+            """);
+        (await PendingAgreementMessagesAsync(identity.Database)).ShouldBe(1, "only the publication of v2 is delivered again");
+        await DeliverAllAsync(worker);
+        (await PendingAgreementMessagesAsync(identity.Database)).ShouldBe(0);
+        (await StandingRowsAsync(identity.Database)).ShouldBe(afterRetirement, ignoreOrder: true, customMessage: "a late publication does not undo the retirement");
+        var (_, late, _) = await SendAsync(admin, HttpMethod.Get, progress);
+        Standings(late).ShouldBe(Standings(retired));
 
         // An agreement of no one, or of another tenant, is not found.
         (await SendAsync(admin, HttpMethod.Get, $"{Agreements}/{Guid.NewGuid()}/acceptance-progress")).Status.ShouldBe(HttpStatusCode.NotFound);
@@ -145,16 +165,21 @@ public sealed partial class StructureEndpointsTests
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
 
-    private static async Task<List<(string Employee, string Status)>> StandingRowsAsync(TestDatabase database)
+    /// <summary>The rows of the projection in tenant A, with the accepted and the pending version of each.</summary>
+    private static async Task<List<(string Employee, string Status, string? Accepted, string? Pending)>> StandingRowsAsync(TestDatabase database)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT EmployeeId, Status FROM compl.EmployeeAgreementStatus;";
+        command.CommandText = "SELECT EmployeeId, Status, AcceptedVersionId, PendingVersionId FROM compl.EmployeeAgreementStatus;";
         await using var reader = await command.ExecuteReaderAsync(Token);
-        List<(string, string)> rows = [];
+        List<(string, string, string?, string?)> rows = [];
         while (await reader.ReadAsync(Token))
         {
-            rows.Add((reader.GetGuid(0).ToString("D"), reader.GetString(1)));
+            rows.Add((
+                reader.GetGuid(0).ToString("D"),
+                reader.GetString(1),
+                await reader.IsDBNullAsync(2, Token) ? null : reader.GetGuid(2).ToString("D"),
+                await reader.IsDBNullAsync(3, Token) ? null : reader.GetGuid(3).ToString("D")));
         }
 
         return rows;

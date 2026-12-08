@@ -66,10 +66,18 @@ internal sealed class AgreementStandingProjector(ComplianceDbContext context, Ti
             return 0;
         }
 
-        var versions = await context.AgreementVersions.AsNoTracking().Where(version => version.AgreementId == agreementId).ToListAsync(cancellationToken)
+        // Only the columns the standings read: the text of a version (up to 200 000 characters) is not loaded to rebuild them.
+        var published = await context.AgreementVersions.AsNoTracking()
+            .Where(version => version.AgreementId == agreementId)
+            .Select(static version => new { version.Id, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc })
+            .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        var numbers = versions.ToDictionary(static version => version.Id, static version => version.VersionNumber);
-        var published = versions.Select(AgreementStandingRows.Published).ToList();
+        var numbers = published.ToDictionary(static version => version.Id, static version => version.VersionNumber);
+        List<PublishedVersion> versions =
+        [
+            .. published.Select(static version => AgreementStandingRows.Published(
+                version.Id, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc)),
+        ];
         var ids = numbers.Keys.ToList();
         var acts = await context.AgreementAcceptances.AsNoTracking()
             .Where(act => ids.Contains(act.AgreementVersionId))
@@ -88,7 +96,7 @@ internal sealed class AgreementStandingProjector(ComplianceDbContext context, Ti
                 .. person.Select(act => new AgreementAct(
                     act.AgreementVersionId, numbers[act.AgreementVersionId], Enum.Parse<AgreementAction>(act.Action), AgreementStandingRows.Instant(act.RecordedAtUtc))),
             ];
-            if (Apply(rows.GetValueOrDefault(person.Key), person.Key, agreement.EmployerId, AgreementStandings.Of(theirs, published), now))
+            if (Apply(rows.GetValueOrDefault(person.Key), person.Key, agreement.EmployerId, AgreementStandings.Of(theirs, versions), now))
             {
                 written++;
             }
@@ -151,7 +159,11 @@ internal static class AgreementStandingRows
     public static Instant Instant(DateTime utc) => NodaTime.Instant.FromDateTimeUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
 
     public static PublishedVersion Published(TimeRecordingAgreementVersion version) =>
-        new(version.Id, version.VersionNumber, Enum.Parse<DocumentVersionStatus>(version.Status), version.IsSubstantial, Instant(version.PublishedAtUtc));
+        Published(version.Id, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc);
+
+    /// <summary>A version from only the columns the domain reads, for the queries that do not load its text.</summary>
+    public static PublishedVersion Published(Guid id, int number, string status, bool isSubstantial, DateTime publishedAtUtc) =>
+        new(id, number, Enum.Parse<DocumentVersionStatus>(status), isSubstantial, Instant(publishedAtUtc));
 }
 
 /// <summary>
@@ -232,10 +244,21 @@ internal sealed class GetAgreementProgressHandler(
             return AgreementRules.NotFound();
         }
 
-        var versions = await context.AgreementVersions.AsNoTracking().Where(version => version.AgreementId == agreement.Id).ToListAsync(cancellationToken)
+        // Only the columns of the summary, as the list of agreements: the text of a version is not read for its progress.
+        var versions = await context.AgreementVersions.AsNoTracking()
+            .Where(version => version.AgreementId == agreement.Id)
+            .Select(static version => new
+            {
+                version.Id, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc, version.PublishedByUserId, version.ContentSha256,
+            })
+            .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var numbers = versions.ToDictionary(static version => version.Id, static version => version.VersionNumber);
-        var inForce = DocumentVersions.InForce([.. versions.Select(AgreementStandingRows.Published)]);
+        var inForce = DocumentVersions.InForce(
+        [
+            .. versions.Select(static version => AgreementStandingRows.Published(
+                version.Id, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc)),
+        ]);
 
         var now = NodaTime.Instant.FromDateTimeOffset(timeProvider.GetUtcNow());
         IEnumerable<EmployerWorker> workers = await organization.ListEmployerWorkersAsync(agreement.EmployerId, now, cancellationToken).ConfigureAwait(false);
@@ -286,7 +309,19 @@ internal sealed class GetAgreementProgressHandler(
                 standing.Pending))
             .ToList();
         var next = more ? new NameCursor(page[^1].Worker.EmployeeNumber, page[^1].Worker.Employee.Value).Encode(filters) : null;
-        var current = inForce is null ? null : AgreementRules.Summary(versions.Single(version => version.Id == inForce.Id));
+        AgreementVersionSummary? current = null;
+        if (inForce is not null)
+        {
+            var version = versions.Single(version => version.Id == inForce.Id);
+            current = new AgreementVersionSummary(
+                version.Id,
+                version.VersionNumber,
+                version.Status,
+                version.IsSubstantial,
+                AgreementRules.Instant(version.PublishedAtUtc),
+                version.PublishedByUserId.Value,
+                AgreementRules.Hex(version.ContentSha256));
+        }
         return new AgreementProgress(agreement.Id, agreement.EmployerId, current, totals, items, next);
     }
 
