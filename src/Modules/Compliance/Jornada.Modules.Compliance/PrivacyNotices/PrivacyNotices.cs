@@ -158,15 +158,13 @@ internal static class PrivacyNoticeRules
 
     public static JsonValue? Text(string? value) => value is null ? null : JsonValue.Create(value);
 
-    public static PrivacyNoticeVersionSummary Summary(PrivacyNoticeVersion version) => new(
-        version.Id,
-        version.Kind,
-        version.VersionNumber,
-        version.Status,
-        version.IsSubstantial,
-        AgreementRules.Instant(version.PublishedAtUtc),
-        version.PublishedByUserId.Value,
-        AgreementRules.Hex(version.ContentSha256));
+    public static PrivacyNoticeVersionSummary Summary(PrivacyNoticeVersion version) => Summary(
+        version.Id, version.Kind, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc, version.PublishedByUserId, version.ContentSha256);
+
+    /// <summary>A summary from only the columns it reads, for the queries that do not load the text of the version or its sections.</summary>
+    public static PrivacyNoticeVersionSummary Summary(
+        Guid id, string kind, int number, string status, bool isSubstantial, DateTime publishedAtUtc, UserId publishedBy, byte[] contentSha256) => new(
+        id, kind, number, status, isSubstantial, AgreementRules.Instant(publishedAtUtc), publishedBy.Value, AgreementRules.Hex(contentSha256));
 
     public static PrivacyNoticeVersionView VersionView(PrivacyNoticeVersion version) => new(
         version.Id,
@@ -181,8 +179,8 @@ internal static class PrivacyNoticeRules
         AgreementRules.Hex(version.ContentSha256),
         JsonSerializer.Deserialize<string[]>(version.SectionsChecklistJson) ?? []);
 
-    /// <summary>The view of a notice: the draft of the full notice checked against art. 15 and the versions of both kinds from the newest.</summary>
-    public static PrivacyNoticeView View(PrivacyNotice notice, IEnumerable<PrivacyNoticeVersion> versions)
+    /// <summary>The view of a notice: the draft of the full notice checked against art. 15 and the summaries of the versions of both kinds, as given.</summary>
+    public static PrivacyNoticeView View(PrivacyNotice notice, IReadOnlyList<PrivacyNoticeVersionSummary> versions)
     {
         var present = notice.FullDraftMarkdown is { } draft ? DocumentSections.Check(draft, DocumentSections.FullPrivacyNotice).Present : [];
         return new(
@@ -195,16 +193,30 @@ internal static class PrivacyNoticeRules
             notice.SimplifiedDraftMarkdown,
             Sha256(notice.SimplifiedDraftMarkdown),
             [.. DocumentTemplate.PrivacyNoticeVariables.Select(static variable => new DocumentVariableView(variable.Key, variable.Description, AvailableVariables.Contains(variable.Key)))],
-            [.. versions.OrderByDescending(static version => version.PublishedAtUtc).ThenByDescending(static version => version.VersionNumber).Select(Summary)],
+            versions,
             EntityTags.Format(notice.RowVersion));
     }
 
-    /// <summary>The versions of a notice, read again after a change.</summary>
+    /// <summary>The versions of a notice from the newest, read again after a change.</summary>
     public static async Task<PrivacyNoticeView> ReadViewAsync(ComplianceDbContext context, PrivacyNotice notice, CancellationToken cancellationToken)
     {
-        var versions = await context.PrivacyNoticeVersions.AsNoTracking().Where(version => version.PrivacyNoticeId == notice.Id).ToListAsync(cancellationToken)
+        // Only the columns of the summaries: the text of a version (up to 200 000 characters) and its sections are not read to list them.
+        var versions = await context.PrivacyNoticeVersions.AsNoTracking()
+            .Where(version => version.PrivacyNoticeId == notice.Id)
+            .OrderByDescending(static version => version.PublishedAtUtc)
+            .ThenByDescending(static version => version.VersionNumber)
+            .Select(static version => new
+            {
+                version.Id, version.Kind, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc, version.PublishedByUserId, version.ContentSha256,
+            })
+            .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        return View(notice, versions);
+        return View(
+            notice,
+            [
+                .. versions.Select(static version => Summary(
+                    version.Id, version.Kind, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc, version.PublishedByUserId, version.ContentSha256)),
+            ]);
     }
 
     /// <summary>The version in force of one kind of a notice, tracked; null when none.</summary>
@@ -333,9 +345,21 @@ internal sealed class ListPrivacyNoticesHandler(ComplianceDbContext context, IOr
                 HasDataContact = notice.DataContact != null,
                 HasFullDraft = notice.FullDraftMarkdown != null,
                 HasSimplifiedDraft = notice.SimplifiedDraftMarkdown != null,
-                Full = context.PrivacyNoticeVersions.FirstOrDefault(version => version.PrivacyNoticeId == notice.Id && version.Kind == FullKind && version.Status == InForce),
-                Simplified = context.PrivacyNoticeVersions.FirstOrDefault(
-                    version => version.PrivacyNoticeId == notice.Id && version.Kind == SimplifiedKind && version.Status == InForce),
+                // Only the columns of the summaries: the text of a version (up to 200 000 characters) and its sections are not read for a list.
+                Full = context.PrivacyNoticeVersions
+                    .Where(version => version.PrivacyNoticeId == notice.Id && version.Kind == FullKind && version.Status == InForce)
+                    .Select(static version => new
+                    {
+                        version.Id, version.Kind, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc, version.PublishedByUserId, version.ContentSha256,
+                    })
+                    .FirstOrDefault(),
+                Simplified = context.PrivacyNoticeVersions
+                    .Where(version => version.PrivacyNoticeId == notice.Id && version.Kind == SimplifiedKind && version.Status == InForce)
+                    .Select(static version => new
+                    {
+                        version.Id, version.Kind, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc, version.PublishedByUserId, version.ContentSha256,
+                    })
+                    .FirstOrDefault(),
             })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -349,8 +373,21 @@ internal sealed class ListPrivacyNoticesHandler(ComplianceDbContext context, IOr
                     item.HasDataContact,
                     item.HasFullDraft,
                     item.HasSimplifiedDraft,
-                    item.Full is null ? null : PrivacyNoticeRules.Summary(item.Full),
-                    item.Simplified is null ? null : PrivacyNoticeRules.Summary(item.Simplified))),
+                    item.Full is not { } full
+                        ? null
+                        : PrivacyNoticeRules.Summary(
+                            full.Id, full.Kind, full.VersionNumber, full.Status, full.IsSubstantial, full.PublishedAtUtc, full.PublishedByUserId, full.ContentSha256),
+                    item.Simplified is not { } simplified
+                        ? null
+                        : PrivacyNoticeRules.Summary(
+                            simplified.Id,
+                            simplified.Kind,
+                            simplified.VersionNumber,
+                            simplified.Status,
+                            simplified.IsSubstantial,
+                            simplified.PublishedAtUtc,
+                            simplified.PublishedByUserId,
+                            simplified.ContentSha256))),
             ],
             next);
     }
