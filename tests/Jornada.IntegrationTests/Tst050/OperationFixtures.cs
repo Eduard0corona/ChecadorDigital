@@ -562,6 +562,39 @@ internal static class OperationFixtures
             Headers = static ids => IfMatchSameKey("PrivacyNotices_Publish", ids),
         },
 
+        // API-Privacy (part 20f-2): the notice and the consents of the person, of the employer of the worker the caller is; anyone else gets 404. The notice
+        // has its full and simplified versions 1 in force: the acknowledgement reads the simplified one, the grant the full one. The consents take the purpose of
+        // the path, which is not an id.
+        ["MyPrivacyNotice_Get"] = new(),
+        ["MyPrivacyNotice_Acknowledge"] = new()
+        {
+            Seed = static (database, tenant) => NoticeOfNewEmployerAsync(database, tenant, "Simplified"),
+            SeedOwned = static (database, tenant, employee) => OwnNoticeAsync(database, tenant, employee, "Simplified"),
+            Body = static (_, ids) => new { versionId = ids["versionId"], contentSha256 = ids["contentSha256"] },
+            Headers = static ids => SameKey("MyPrivacyNotice_Acknowledge", ids),
+            CallerIsAWorker = true,
+        },
+        ["MyPrivacyNotice_GetDocument"] = new()
+        {
+            Seed = static (database, tenant) => NoticeOfNewEmployerAsync(database, tenant, "Full"),
+            SeedOwned = static (database, tenant, employee) => OwnNoticeAsync(database, tenant, employee, "Full"),
+            CallerIsAWorker = true,
+        },
+        ["MyConsents_Get"] = new(),
+        ["MyConsents_Grant"] = new()
+        {
+            Seed = static (database, tenant) => NoticeOfNewEmployerAsync(database, tenant, "Full"),
+            SeedOwned = static (database, tenant, employee) => OwnNoticeAsync(database, tenant, employee, "Full"),
+            Body = static (_, ids) => new { versionId = ids["versionId"], contentSha256 = ids["contentSha256"] },
+            Headers = static ids => SameKey("MyConsents_Grant", ids),
+            CallerIsAWorker = true,
+        },
+        ["MyConsents_Revoke"] = new()
+        {
+            Seed = static (_, _) => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>(StringComparer.Ordinal) { ["purpose"] = "Location" }),
+            Headers = static ids => SameKey("MyConsents_Revoke", ids),
+        },
+
         // API-Admin-Policies (BLK-F1-004 part 4b): the schedule templates. A version starts after the last one, so each call takes a later day.
         ["WorkSchedules_List"] = new(),
         ["WorkSchedules_Create"] = new()
@@ -1405,6 +1438,66 @@ internal static class OperationFixtures
         }
 
         return ids;
+    }
+
+    /// <summary>The privacy notice of a new employer of the tenant, with its versions 1 in force (<see cref="NoticeOfAsync"/>).</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> NoticeOfNewEmployerAsync(TestDatabase database, TenantId tenant, string kind) =>
+        await NoticeOfAsync(database, tenant, (await EmployerAsync(database, tenant))["employerId"], kind);
+
+    /// <summary>The privacy notice of the employer of the worker, with its versions 1 in force (<see cref="NoticeOfAsync"/>).</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> OwnNoticeAsync(TestDatabase database, TenantId tenant, Guid employee, string kind)
+    {
+        string employer;
+        await using (var connection = await database.OpenAsync(tenant))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT EmployerId FROM org.Employment WHERE EmployeeId = @employee;";
+            command.Parameters.AddWithValue("@employee", employee);
+            employer = ((Guid)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).ToString();
+        }
+
+        return await NoticeOfAsync(database, tenant, employer, kind);
+    }
+
+    /// <summary>
+    /// The privacy notice of <paramref name="employer"/> with its full and simplified versions 1 in force; the ids name the version of
+    /// <paramref name="kind"/>, with the hash of its text, and the purpose of a consent.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> NoticeOfAsync(TestDatabase database, TenantId tenant, string employer, string kind)
+    {
+        var id = Guid.CreateVersion7();
+        var fullId = Guid.CreateVersion7();
+        var simplifiedId = Guid.CreateVersion7();
+        var full = DocumentTemplate.Canonical(PrivacyNoticeDrafts.Full());
+        var simplified = DocumentTemplate.Canonical(PrivacyNoticeDrafts.Simplified());
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO compl.PrivacyNotice (Id, TenantId, EmployerId, DataContact) VALUES (@id, @tenant, @employer, @contact);
+            INSERT INTO compl.PrivacyNoticeVersion (Id, TenantId, PrivacyNoticeId, Kind, VersionNumber, Status, ContentMarkdown, ContentSha256, SectionsChecklistJson,
+                IsSubstantial, PublishedAtUtc, PublishedByUserId)
+            VALUES (@full, @tenant, @id, 'Full', 1, 'Published', @fullContent, @fullHash, @sections, 1, SYSUTCDATETIME(), NEWID()),
+                (@simplified, @tenant, @id, 'Simplified', 1, 'Published', @simplifiedContent, @simplifiedHash, '[]', 1, SYSUTCDATETIME(), NEWID());
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@full", fullId);
+        command.Parameters.AddWithValue("@simplified", simplifiedId);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employer", Guid.Parse(employer));
+        command.Parameters.AddWithValue("@contact", PrivacyNoticeContact);
+        command.Parameters.AddWithValue("@fullContent", full);
+        command.Parameters.AddWithValue("@fullHash", SHA256.HashData(Encoding.UTF8.GetBytes(full)));
+        command.Parameters.AddWithValue("@simplifiedContent", simplified);
+        command.Parameters.AddWithValue("@simplifiedHash", SHA256.HashData(Encoding.UTF8.GetBytes(simplified)));
+        command.Parameters.AddWithValue("@sections", JsonSerializer.Serialize(DocumentSections.FullPrivacyNotice.Select(static section => section.Key)));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        var (versionId, content) = kind == "Full" ? (fullId, full) : (simplifiedId, simplified);
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["versionId"] = versionId.ToString(),
+            ["contentSha256"] = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content))),
+            ["purpose"] = "Location",
+        };
     }
 
     /// <summary>

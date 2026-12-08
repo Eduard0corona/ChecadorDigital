@@ -71,6 +71,7 @@ public static class ComplianceModule
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapAuditEndpoints().MapDpaEndpoints().MapAgreementEndpoints().MapPrivacyNoticeEndpoints().MapMyAgreementEndpoints();
+        return endpoints.MapAuditEndpoints().MapDpaEndpoints().MapAgreementEndpoints().MapPrivacyNoticeEndpoints().MapMyAgreementEndpoints()
+            .MapMyPrivacyNoticeEndpoints();
     }
 }

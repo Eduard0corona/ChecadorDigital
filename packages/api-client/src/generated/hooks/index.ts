@@ -8,6 +8,7 @@ export * from './api-geofences/api-geofences';
 export * from './api-integrity/api-integrity';
 export * from './api-me/api-me';
 export * from './api-platform/api-platform';
+export * from './api-privacy/api-privacy';
 export * from './api-punches/api-punches';
 export * from './api-punchreviews/api-punchreviews';
 export * from './api-session/api-session';
