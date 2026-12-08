@@ -219,6 +219,8 @@ function renderNotices(
     save?: (body: PrivacyNoticeEdit) => Reply | undefined;
     publish?: (body: PublishPrivacyNoticeDraft) => Reply | undefined;
     read?: () => Reply | undefined;
+    /** Holds the answer of a save that the API accepted until the promise settles (a slow network). */
+    holdSave?: () => Promise<void>;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -315,7 +317,8 @@ function renderNotices(
         etag,
       };
       stored[index] = saved;
-      return reply({ status: 200, body: saved });
+      const accepted = reply({ status: 200, body: saved });
+      return options.holdSave === undefined ? accepted : options.holdSave().then(() => accepted);
     }
 
     if (rest === '/publish' && method === 'POST') {
@@ -854,6 +857,37 @@ describe('UX-097, the editor of the privacy notice', () => {
       expect(requests(sent, 'GET', NOTICE).length).toBeGreaterThan(reads);
     });
     expect(await draftBox('integral')).toHaveValue(`${FULL}\n\nFin.`);
+  });
+
+  it('keeps what the person writes while the save is on its way, over the version saved, as changes not saved', async () => {
+    const user = userEvent.setup();
+    const gate: { open?: () => void } = {};
+    const held = new Promise<void>((resolve) => {
+      gate.open = resolve;
+    });
+    const { sent, stored } = renderNotices(EDITOR, admin, {
+      notices: [notice()],
+      holdSave: () => held,
+    });
+
+    await user.type(await draftBox('integral'), ' Uno.');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    // The person keeps writing while the answer is on its way.
+    await user.type(await draftBox('integral'), ' Dos.');
+    gate.open?.();
+
+    expect(await screen.findByText(/Guardaste el contacto y los dos borradores/)).toBeVisible();
+    expect(await draftBox('integral')).toHaveValue(`${FULL} Uno. Dos.`);
+    expect(screen.getByText('Tienes cambios sin guardar.')).toBeVisible();
+    expect(stored[0]?.fullDraftMarkdown).toBe(`${FULL} Uno.`);
+
+    // Saving again goes over the version saved, with its ETag.
+    const saved = stored[0]?.etag;
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => {
+      expect(stored[0]?.fullDraftMarkdown).toBe(`${FULL} Uno. Dos.`);
+    });
+    expect(requests(sent, 'PUT', NOTICE)[1]?.headers.get('If-Match')).toBe(saved);
   });
 
   it('keeps the editor and the text of the person when reading what was saved fails, and reads it again on request', async () => {

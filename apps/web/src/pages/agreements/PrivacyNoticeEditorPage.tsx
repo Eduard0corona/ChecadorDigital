@@ -414,10 +414,24 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
     focusOn.current = first;
   };
 
-  const refresh = (view: PrivacyNoticeView) => {
+  // What the API answered to a save or a publication becomes the version the form stands on. What the person wrote while it was on its way (the texts
+  // differ from what was sent, or from the version published) stays in the editor over that version, as changes not saved; otherwise the editor shows
+  // what was saved.
+  const refresh = (view: PrivacyNoticeView, sent?: PrivacyNoticeEdit) => {
     queryClient.setQueryData(getPrivacyNoticesGetQueryKey(view.id), view);
     void queryClient.invalidateQueries({ queryKey: getPrivacyNoticesListQueryKey() });
-    form.reset(valuesOf(view));
+    const now = form.getValues();
+    const wroteSince =
+      sent === undefined
+        ? changedFrom(now)
+        : contactValue(now.dataContact) !== sent.dataContact ||
+          draftValue(now.fullDraftMarkdown) !== sent.fullDraftMarkdown ||
+          draftValue(now.simplifiedDraftMarkdown) !== sent.simplifiedDraftMarkdown;
+    if (wroteSince) {
+      form.setValue('base', valuesOf(view).base);
+    } else {
+      form.reset(valuesOf(view));
+    }
   };
   // The person was told someone else saved first: their texts stay in the editor and stand on the version read now, so the next save goes over it
   // (with no changes of their own, the editor shows that version). Saving waits for that read, or it would go with the ETag it already knows is old; a
@@ -474,8 +488,8 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
   const save = useMutation<PrivacyNoticeView, ApiProblem, PrivacyNoticeEdit>({
     mutationFn: (body) =>
       privacyNoticesSave(notice.id, body, { headers: { 'If-Match': base.etag } }),
-    onSuccess: (view) => {
-      refresh(view);
+    onSuccess: (view, sent) => {
+      refresh(view, sent);
       show({ at: 'save', saved: true });
     },
     onError: (error) => {
