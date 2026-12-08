@@ -494,6 +494,7 @@ internal static class OperationFixtures
         },
         ["Agreements_Get"] = new() { Seed = static (database, tenant) => AgreementAsync(database, tenant, published: false) },
         ["AgreementVersions_Get"] = new() { Seed = static (database, tenant) => AgreementAsync(database, tenant, published: true) },
+        ["Agreements_AcceptanceProgress"] = new() { Seed = static (database, tenant) => AgreementAsync(database, tenant, published: true) },
         ["Agreements_SaveDraft"] = new()
         {
             Seed = static (database, tenant) => AgreementAsync(database, tenant, published: false),
