@@ -130,3 +130,50 @@ internal sealed record AgreementProgressTotals(int Workers, int WithoutAgreement
 /// <param name="PendingVersionNumber">The number of the version they are asked to accept.</param>
 internal sealed record AgreementProgressItem(
     Guid EmployeeId, string EmployeeNumber, string? DisplayName, string Status, int? AcceptedVersionNumber, int? PendingVersionNumber);
+
+/// <summary>
+/// The agreement of the person (07: <c>GET /me/agreement</c>, RN-168, RN-189): the agreement of the employer of their labour relation in force today, their
+/// standing before it, the version they accepted last and the one they are asked to accept, with its exact text.
+/// </summary>
+/// <param name="EmployerId">The employer of the labour relation in force today.</param>
+/// <param name="AgreementId">Its agreement; null when the employer has none yet.</param>
+/// <param name="Title">The title of the agreement; null when there is none.</param>
+/// <param name="Status">
+/// <c>WithoutAgreement</c> (never accepted a version), <c>Accepted</c>, <c>PendingReacceptance</c> (accepted an earlier version and a substantial one is
+/// pending) or <c>Declined</c> (declined the version pending).
+/// </param>
+/// <param name="Accepted">The version they accepted last, by whatever channel; their records are tied to it (03 S-22). Null when they accepted none.</param>
+/// <param name="Pending">The version they are asked to accept, with its text; null when nothing is pending.</param>
+internal sealed record MyAgreementView(Guid EmployerId, Guid? AgreementId, string? Title, string Status, MyAcceptedVersion? Accepted, AgreementDocument? Pending);
+
+/// <summary>The version of the agreement the person accepted last.</summary>
+/// <param name="VersionId">The version.</param>
+/// <param name="VersionNumber">Its number.</param>
+/// <param name="AcceptedAt">When it was accepted, by the trusted time of the server, in RFC 3339 (UTC).</param>
+/// <param name="Channel"><c>App</c>, <c>Web</c>, <c>Paper</c>, <c>Cct</c> or <c>InternalRegulation</c>.</param>
+/// <param name="ContentSha256">SHA-256 of its exact text, in lowercase hexadecimal.</param>
+internal sealed record MyAcceptedVersion(Guid VersionId, int VersionNumber, string AcceptedAt, string Channel, string ContentSha256);
+
+/// <summary>A published version of the agreement with its exact text, as the person reads it before accepting (UX-003).</summary>
+/// <param name="VersionId">The version.</param>
+/// <param name="VersionNumber">Its number.</param>
+/// <param name="IsSubstantial">Whether it asks again those who accepted an earlier version.</param>
+/// <param name="PublishedAt">When it was published, in RFC 3339 (UTC).</param>
+/// <param name="ContentMarkdown">Its exact text, in Markdown; what is accepted.</param>
+/// <param name="ContentSha256">SHA-256 of that text, in lowercase hexadecimal: what <c>accept</c> and <c>decline</c> send back.</param>
+internal sealed record AgreementDocument(Guid VersionId, int VersionNumber, bool IsSubstantial, string PublishedAt, string ContentMarkdown, string ContentSha256);
+
+/// <summary>The answer of the person to the version pending (07: <c>POST /me/agreement/accept</c> and <c>/decline</c>).</summary>
+/// <param name="VersionId">The version shown; only the one pending is answered.</param>
+/// <param name="ContentSha256">The SHA-256 of the text shown, in hexadecimal: if the version is not that text, nothing is recorded.</param>
+internal sealed record AgreementAnswerDraft(Guid? VersionId, string? ContentSha256);
+
+/// <summary>The act recorded (06 ENT-AgreementAcceptance) and the standing it leaves.</summary>
+/// <param name="AcceptanceId">The act.</param>
+/// <param name="VersionId">The version answered.</param>
+/// <param name="VersionNumber">Its number ("Aceptaste el convenio v3 el 13/11/2026 10:21").</param>
+/// <param name="Action"><c>Accepted</c> or <c>Declined</c>.</param>
+/// <param name="Channel">How it was given: <c>Web</c> for now.</param>
+/// <param name="RecordedAt">When, by the trusted time of the server, in RFC 3339 (UTC).</param>
+/// <param name="Status">The standing of the person after it.</param>
+internal sealed record AgreementActView(Guid AcceptanceId, Guid VersionId, int VersionNumber, string Action, string Channel, string RecordedAt, string Status);

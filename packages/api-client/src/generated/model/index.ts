@@ -7,6 +7,9 @@
  */
 
 export * from './acceptDpaDraft';
+export * from './agreementActView';
+export * from './agreementAnswerDraft';
+export * from './agreementDocument';
 export * from './agreementDraftEdit';
 export * from './agreementPage';
 export * from './agreementProgress';
@@ -141,6 +144,8 @@ export * from './managerAssignmentView';
 export * from './managerDraft';
 export * from './managerHistory';
 export * from './methodResult';
+export * from './myAcceptedVersion';
+export * from './myAgreementView';
 export * from './myPunchContext';
 export * from './newEmployeeDraft';
 export * from './personDraft';
