@@ -1,17 +1,28 @@
 using Jornada.Application;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Reporting.Domain.Exports;
 using Microsoft.EntityFrameworkCore;
 
 namespace Jornada.Modules.Reporting.Persistence;
 
 /// <summary>
-/// The context of the <c>rep</c> schema (06 §3.11), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: today the daily fact
-/// of each worker (BLK-F1-017 part 17f-1). The facts are projections (06 §5.1): the attendance of each date rebuilds them (04 §2.7).
+/// The context of the <c>rep</c> schema (06 §3.11), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: the daily fact of
+/// each worker (BLK-F1-017 part 17f-1) and the exports with their files (BLK-F1-029 part 29d). The facts are projections (06 §5.1): the attendance of
+/// each date rebuilds them (04 §2.7); an export and its files are its log (R-AUD), not a projection.
 /// </summary>
 internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
 {
     private const string BinaryCollation = "Latin1_General_100_BIN2";
+
+    /// <summary>The length of a SHA-256 (<c>b32</c> in 06).</summary>
+    private const int HashLength = 32;
+
+    /// <summary>The statuses of an export before a worker takes it, or that never reached one (<see cref="Domain.Exports.ExportJobs"/>).</summary>
+    private static readonly string[] NotStartedStatuses = [nameof(ExportJobStatus.Queued), nameof(ExportJobStatus.Cancelled)];
+
+    /// <summary>The statuses of an export whose files were written.</summary>
+    private static readonly string[] WrittenStatuses = [nameof(ExportJobStatus.Completed), nameof(ExportJobStatus.Expired)];
 
     /// <summary>The minutes of a day: none is negative.</summary>
     private static readonly string[] MinuteColumns =
@@ -23,12 +34,18 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
 
     internal DbSet<DailyEmployeeFact> DailyEmployeeFacts => Set<DailyEmployeeFact>();
 
+    internal DbSet<ExportJob> ExportJobs => Set<ExportJob>();
+
+    internal DbSet<ExportFile> ExportFiles => Set<ExportFile>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
         modelBuilder.HasDefaultSchema(ReportingModule.Schema);
         ConfigureDailyEmployeeFact(modelBuilder);
+        ConfigureExportJob(modelBuilder);
+        ConfigureExportFile(modelBuilder);
     }
 
     // 06 ENT-DailyEmployeeFact: clustered by date (the reports read a period of the tenant), unique by worker and date (the upsert of each date reads it
@@ -72,6 +89,111 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
             entity.Property(static fact => fact.ActualWorkdayType).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static fact => fact.ReferenceTimeZone).HasMaxLength(ReportingVocabulary.TimeZoneMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static fact => fact.EffectiveWorkMode).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // 06 ENT-ExportJob (BLK-F1-029 part 29d): clustered by tenant and request, newest first (06's index, the list of 07 GET /exports in a stable order).
+    // Content-immutable (db/security): its request never changes; its status and what the generation writes do, as ExportJobs moves them. Its key with
+    // the tenant is what its files refer to: a foreign key is checked without row-level security (MINOR of #120).
+    private static void ConfigureExportJob(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<ExportJob>(entity =>
+        {
+            entity.ToTable("ExportJob", static table =>
+            {
+                table.HasCheckConstraint("CK_ExportJob_Kind", $"[Kind] IN ({Quoted(Enum.GetNames<ExportKind>())})");
+                table.HasCheckConstraint("CK_ExportJob_Status", $"[Status] IN ({Quoted(Enum.GetNames<ExportJobStatus>())})");
+                table.HasCheckConstraint("CK_ExportJob_ReasonCode", $"[ReasonCode] IS NULL OR [ReasonCode] IN ({Quoted(Enum.GetNames<ExportReasonCode>())})");
+                table.HasCheckConstraint(
+                    "CK_ExportJob_ReportCode",
+                    $"([Kind] = '{ExportKind.Report}' AND [ReportCode] IS NOT NULL AND [ReportCode] LIKE 'REP-[0-9][0-9][0-9]')"
+                    + $" OR ([Kind] <> '{ExportKind.Report}' AND [ReportCode] IS NULL)");
+
+                // RN-242 and RF-AUT-005 CA1: an authority export always has its template, its reason and its reference.
+                table.HasCheckConstraint(
+                    "CK_ExportJob_Authority",
+                    $"[Kind] <> '{ExportKind.Authority}' OR ([TemplateId] IS NOT NULL AND [ReasonCode] IS NOT NULL AND [Reference] IS NOT NULL AND LEN([Reference]) > 0)");
+
+                // PRV-035 and RF-AUT-002 CA2: what is minimised by default goes in only with its justification, and a justification only with it.
+                table.HasCheckConstraint(
+                    "CK_ExportJob_Sensitive",
+                    "([IncludeSensitive] = 1 AND [SensitiveJustification] IS NOT NULL AND LEN([SensitiveJustification]) > 0)"
+                    + " OR ([IncludeSensitive] = 0 AND [SensitiveJustification] IS NULL)");
+                table.HasCheckConstraint("CK_ExportJob_FiltersJson", "ISJSON([FiltersJson], OBJECT) = 1");
+                table.HasCheckConstraint("CK_ExportJob_CutoffJson", "ISJSON([CutoffJson], OBJECT) = 1");
+                table.HasCheckConstraint("CK_ExportJob_ExpiresAtUtc", "[ExpiresAtUtc] > [RequestedAtUtc]");
+
+                // The statuses of ExportJobs: started unless it waits or was cancelled waiting; written, with its rows, exactly when completed or expired;
+                // its error exactly when failed. Each comparison goes with IS NOT NULL: a CHECK constraint passes when its condition is unknown.
+                table.HasCheckConstraint(
+                    "CK_ExportJob_Started",
+                    $"([Status] IN ({Quoted(NotStartedStatuses)}) AND [StartedAtUtc] IS NULL)"
+                    + $" OR ([Status] NOT IN ({Quoted(NotStartedStatuses)}) AND [StartedAtUtc] IS NOT NULL AND [StartedAtUtc] >= [RequestedAtUtc])");
+                table.HasCheckConstraint(
+                    "CK_ExportJob_Completed",
+                    $"([Status] IN ({Quoted(WrittenStatuses)}) AND [CompletedAtUtc] IS NOT NULL AND [CompletedAtUtc] >= [StartedAtUtc]"
+                    + " AND [RowCount] IS NOT NULL AND [RowCount] >= 0)"
+                    + $" OR ([Status] NOT IN ({Quoted(WrittenStatuses)}) AND [CompletedAtUtc] IS NULL AND [RowCount] IS NULL)");
+                table.HasCheckConstraint(
+                    "CK_ExportJob_ErrorCode",
+                    $"([Status] = '{ExportJobStatus.Failed}' AND [ErrorCode] IS NOT NULL AND LEN([ErrorCode]) > 0)"
+                    + $" OR ([Status] <> '{ExportJobStatus.Failed}' AND [ErrorCode] IS NULL)");
+
+                // The protection of a content-immutable table (db/security, 06 §5.1).
+                table.HasTrigger("TR_ExportJob_ContentImmutable");
+            });
+
+            entity.HasKey(static job => job.Id).IsClustered(false);
+            entity.HasIndex(static job => new { job.TenantId, job.RequestedAtUtc, job.Id })
+                .HasDatabaseName("CIX_ExportJob")
+                .IsUnique()
+                .IsClustered()
+                .IsDescending(false, true, true);
+            entity.HasAlternateKey(static job => new { job.TenantId, job.Id }).HasName("UQ_ExportJob_TenantId_Id");
+
+            entity.Property(static job => job.Id).ValueGeneratedNever();
+            entity.Property(static job => job.Kind).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.ReportCode).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.ReasonCode).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.Reference).HasMaxLength(AuthorityExportRequests.MaxReferenceLength);
+            entity.Property(static job => job.SensitiveJustification).HasMaxLength(AuthorityExportRequests.MaxJustificationLength);
+            entity.Property(static job => job.ManifestSha256).HasMaxLength(HashLength).IsFixedLength();
+            entity.Property(static job => job.ManifestKid).HasMaxLength(64).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.VerificationCode).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.ErrorCode).HasMaxLength(64).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static job => job.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static job => job.RowVersion).IsRowVersion();
+        });
+
+    // 06 ENT-ExportFile (BLK-F1-029 part 29d): clustered by its key, the files of an export together. Append-only (db/security). Its blob is under its
+    // tenant and its export (05 §4.5 (6), §11.4), in lower case as the API writes identifiers (05 §14); its name is safe in a header and a path.
+    private static void ConfigureExportFile(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<ExportFile>(entity =>
+        {
+            entity.ToTable("ExportFile", static table =>
+            {
+                table.HasCheckConstraint("CK_ExportFile_FileName", "LEN([FileName]) > 0 AND [FileName] NOT LIKE '%[^a-z0-9._-]%' AND [FileName] NOT LIKE '.%'");
+                table.HasCheckConstraint(
+                    "CK_ExportFile_BlobPath",
+                    "[BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + LOWER(CONVERT(char(36), [ExportJobId])) + '/_%'");
+                table.HasCheckConstraint("CK_ExportFile_SizeBytes", "[SizeBytes] >= 0");
+                table.HasCheckConstraint("CK_ExportFile_ContentType", "LEN([ContentType]) > 0");
+
+                // The protection of an append-only table (db/security, 06 §5.1).
+                table.HasTrigger("TR_ExportFile_AppendOnly");
+            });
+
+            entity.HasKey(static file => new { file.TenantId, file.ExportJobId, file.FileName }).IsClustered();
+            entity.HasOne<ExportJob>()
+                .WithMany()
+                .HasForeignKey(static file => new { file.TenantId, file.ExportJobId })
+                .HasPrincipalKey(static job => new { job.TenantId, job.Id })
+                .HasConstraintName("FK_ExportFile_ExportJob")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static file => file.FileName).HasMaxLength(64).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static file => file.BlobPath).HasMaxLength(200).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static file => file.Sha256).HasMaxLength(HashLength).IsFixedLength();
+            entity.Property(static file => file.ContentType).HasMaxLength(100).IsUnicode(false).UseCollation(BinaryCollation);
         });
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));
