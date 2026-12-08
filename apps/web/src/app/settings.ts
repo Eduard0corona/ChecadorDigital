@@ -90,7 +90,9 @@ export const settingsScreens: readonly SettingsScreen[] = [
     description: keyFromSelector(($) => $.page.settings.agreements),
     icon: ScrollText,
     // UX-097 (BLK-F1-020 part 20i-1): every route of the agreements and of the data processing agreement asks for Agreement.Manage
-    // (`AgreementEndpoints`, `DpaEndpoints`), which only the administrator holds.
+    // (`AgreementEndpoints`, `DpaEndpoints`), which only the administrator holds. The progress of the acceptance (part 20i-2) asks only for
+    // Agreement.View, which HR and the auditor hold too, but it is reached from the list of the agreements, which only Agreement.Manage reads
+    // (07: GET /agreements, "ADM"): the entry keeps it (SUPUESTO of part 20i-2).
     permission: 'Agreement.Manage',
   },
   {

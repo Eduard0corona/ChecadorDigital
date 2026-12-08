@@ -2576,7 +2576,8 @@ export const esMX = {
     },
     // UX-090, minimal (BLK-F1-008 part 8h): the steps to operate and the list "Listo para operar" (RF-ADM-001 CA2).
     // UX-097, the agreement of the electronic record of each employer, its versions and the data processing agreement of the tenant (PRV-001;
-    // BLK-F1-020 part 20i-1). The progress of the acceptance and the privacy notice arrive with the next parts.
+    // BLK-F1-020 part 20i-1), and the progress of its acceptance with the acceptance on paper, CCT or regulation (part 20i-2). The privacy notice
+    // arrives with the next part.
     agreements: {
       title: 'Convenio de registro electrónico',
       intro:
@@ -2757,6 +2758,103 @@ export const esMX = {
         frame: 'Texto de la versión {{number}} en un celular',
         back: 'Volver al convenio',
         notFound: 'Esa versión del convenio no existe.',
+      },
+      // The progress of the acceptance among the workers of the employer (RF-ADM-013 CA1, RN-168; 07: GET /agreements/{id}/acceptance-progress;
+      // BLK-F1-020 part 20i-2).
+      progress: {
+        title: 'Avance de la aceptación del convenio',
+        open: 'Ver el avance de la aceptación',
+        listLink: 'Avance',
+        openFor: 'Ver el avance de la aceptación del convenio de {{name}}',
+        intro:
+          'Las personas con relación laboral vigente hoy en la razón social y a tu alcance, con su estado ante el convenio. No aceptarlo no impide registrar la jornada. El estado cambia un momento después de publicar una versión.',
+        noVersion: 'No hay una versión vigente: nadie tiene una versión por aceptar.',
+        sha: 'Huella SHA-256 de la versión vigente',
+        back: 'Volver al convenio',
+        summary: {
+          heading: 'Avance',
+          share: '{{percent}} aceptado',
+          shareDetail: '{{accepted}} de {{workers}} personas no tienen nada por aceptar.',
+          help: 'Los totales cuentan a todas las personas a tu alcance, sin importar el filtro de la lista.',
+          workers: 'Personas',
+          accepted: 'Aceptaron',
+          withoutAgreement: 'Sin convenio aceptado',
+          pendingReacceptance: 'Deben aceptar de nuevo',
+          declined: 'Rechazaron',
+          nobody:
+            'Nadie a tu alcance tiene hoy una relación laboral vigente con esta razón social.',
+        },
+        statuses: {
+          Accepted: 'Aceptó',
+          PendingReacceptance: 'Debe aceptar de nuevo',
+          Declined: 'Rechazó',
+        },
+        filters: {
+          label: 'Filtrar el avance',
+          status: 'Estado',
+          all: 'Todos los estados',
+        },
+        list: {
+          caption: 'Las personas de la razón social con su estado ante el convenio',
+          number: 'Número',
+          name: 'Nombre',
+          status: 'Estado',
+          accepted: 'Versión aceptada',
+          pending: 'Versión por aceptar',
+          actions: 'Acciones',
+          none: 'Ninguna',
+          unnamed: 'Sin nombre',
+          record: 'Registrar aceptación',
+          recordFor: 'Registrar la aceptación en papel, CCT o reglamento de {{name}}',
+          updating: 'Se está actualizando; vuelve a cargar en un momento.',
+          more: 'Ver más',
+          noMatch: 'Nadie está en ese estado.',
+        },
+      },
+      // The acceptance on paper, CCT or regulation that HR registers (RN-189, RN-161; 07: POST /employees/{employeeId}/agreement-acceptances;
+      // BLK-F1-020 part 20i-2).
+      record: {
+        title: 'Registrar la aceptación de {{who}}',
+        who: '{{name}} (número {{number}})',
+        whoUnnamed: 'la persona con número {{number}}',
+        version: 'Versión {{number}} del convenio, publicada el {{date}}.',
+        sha: 'Huella SHA-256 del texto',
+        intro:
+          'Para quien aceptó el convenio en un papel firmado, por una cláusula del contrato colectivo o por el reglamento interior de trabajo.',
+        channel: 'Medio de la aceptación',
+        channelError: 'Elige el medio de la aceptación.',
+        channels: {
+          Paper: 'Papel firmado',
+          Cct: 'Cláusula del contrato colectivo (CCT)',
+          InternalRegulation: 'Reglamento interior de trabajo',
+        },
+        reference: 'Referencia',
+        referenceHelp:
+          'Dónde consta la aceptación, en una línea de hasta 200 caracteres: dónde se archiva el papel firmado (por ejemplo, expediente 1043 del archivo de RH), la cláusula del contrato colectivo (CCT 2026, cláusula 14) o el artículo del reglamento interior (artículo 22).',
+        referenceError: 'Escribe la referencia en una sola línea, de hasta 200 caracteres.',
+        confirm:
+          'Confirmo que el documento que respalda la aceptación es de la versión {{number}} del convenio.',
+        confirmError: 'Confirma que el documento es de la versión {{number}} del convenio.',
+        evidence:
+          'Queda registrado quién la registró, cuándo, la versión, la huella del texto y la dirección IP, encadenado en el registro de la persona. No se puede deshacer.',
+        counts: 'La aceptación cuenta desde que la registras, no desde el día en que se firmó.',
+        scan: 'Por ahora se guarda la referencia; el documento escaneado se podrá adjuntar cuando exista la carga de archivos.',
+        submit: 'Registrar la aceptación',
+        cancel: 'Cancelar',
+        close: 'Cerrar',
+        done: 'Registraste la aceptación de {{who}} de la versión {{number}} ({{channel}}) el {{date}} a las {{time}}, hora de la Ciudad de México.',
+        failures: {
+          notFound:
+            'No se registró nada: la persona ya no está a tu alcance o la versión ya no existe. El avance se volvió a cargar.',
+          notPending:
+            'No se registró nada: la persona ya no tiene esta versión por aceptar (quizá ya la aceptó o se publicó otra) o ya no tiene una relación laboral vigente con esta razón social. El avance se volvió a cargar.',
+          mismatch:
+            'No se registró nada: la huella no coincide con el texto de la versión. El avance se volvió a cargar; revisa que el documento sea de la versión vigente.',
+          forbidden: {
+            title: 'No puedes registrar esta aceptación',
+            body: 'Tu rol no permite registrar aceptaciones de esta persona, o ya no está a tu alcance.',
+          },
+        },
       },
     },
     // The data processing agreement of the tenant (PRV-001; 07: GET /dpa and POST /dpa/accept), and why a capture of workers waits for it.

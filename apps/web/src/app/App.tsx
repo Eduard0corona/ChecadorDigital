@@ -5,6 +5,7 @@ import { I18nextProvider } from 'react-i18next';
 import { RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { AgreementEditorPage } from '../pages/agreements/AgreementEditorPage';
+import { AgreementProgressPage } from '../pages/agreements/AgreementProgressPage';
 import { AgreementsPage } from '../pages/agreements/AgreementsPage';
 import { AgreementVersionPage } from '../pages/agreements/AgreementVersionPage';
 import { DpaPage } from '../pages/agreements/DpaPage';
@@ -466,6 +467,17 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Agreement.Manage">
             <AgreementVersionPage />
+          </RequirePermission>
+        ),
+      },
+      // The progress of the acceptance and the acceptance on paper, CCT or regulation (BLK-F1-020 part 20i-2): the progress asks for Agreement.View
+      // (07: GET /agreements/{id}/acceptance-progress, "HR, ADM, AUD"), and the registration in it for Agreement.RecordAcceptance, which the page
+      // checks. It reads the employer with Organization.View, which all of them hold.
+      {
+        path: 'configuracion/convenio/:agreementId/avance',
+        element: (
+          <RequirePermission permission="Agreement.View">
+            <AgreementProgressPage />
           </RequirePermission>
         ),
       },

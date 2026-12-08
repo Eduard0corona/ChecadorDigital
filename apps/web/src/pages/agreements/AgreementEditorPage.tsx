@@ -28,6 +28,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router';
 import { z } from 'zod';
 import { useIdempotencyKey } from '../../app/idempotency';
+import { useHoldsOverOthers } from '../../app/session';
 import { useEmployer } from '../employers/employer';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { Messages } from '../schedules/NewSchedulePage';
@@ -54,6 +55,7 @@ import {
 } from './agreement';
 import { DpaNotAcceptedNotice, isDpaNotAccepted } from './DpaNotice';
 import { MarkdownView, PhoneFrame } from './Markdown';
+import { VIEW_PERMISSION, progressPath } from './progress';
 
 const ids = { title: 'convenio-titulo', draft: 'convenio-texto' } as const;
 
@@ -103,7 +105,8 @@ function Frame({ children }: { children: ReactNode }) {
 /**
  * UX-097, the editor of the agreement of an employer (RF-ADM-013, NRM-014, NRM-015, PRV-007; BLK-F1-020 part 20i-1): its title and the draft of its next
  * version in Markdown with limited formatting and insertable variables, the live list of the mandatory sections as the API detects them in the saved
- * draft, a preview on a phone, the publication with the question of a substantial change, and the published versions.
+ * draft, a preview on a phone, the publication with the question of a substantial change, and the published versions. Whoever reads the progress of
+ * its acceptance (`Agreement.View`, which the administrator holds) gets the way to it (part 20i-2).
  */
 export function AgreementEditorPage() {
   const { t } = useTranslation();
@@ -243,6 +246,7 @@ function Editor({ agreement }: { agreement: AgreementView }) {
   const [general, setGeneral] = useState<string[]>([]);
   const [reloading, setReloading] = useState(false);
   const inForce = inForceOf(agreement);
+  const canSeeProgress = useHoldsOverOthers(VIEW_PERMISSION);
 
   const schema = useMemo(
     () =>
@@ -441,10 +445,18 @@ function Editor({ agreement }: { agreement: AgreementView }) {
                 date: formatDate(inForce.publishedAt, REFERENCE_ZONE),
               })}
         </p>
-        <div>
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
           <Link className="text-primary underline underline-offset-4" to={AGREEMENTS}>
             {t(($) => $.page.agreements.editor.back)}
           </Link>
+          {canSeeProgress && (
+            <Link
+              className="text-primary underline underline-offset-4"
+              to={progressPath(agreement.id)}
+            >
+              {t(($) => $.page.agreements.progress.open)}
+            </Link>
+          )}
         </div>
       </header>
       {created && (

@@ -12,7 +12,7 @@ const tabClasses = ({ isActive }: { isActive: boolean }) =>
 
 /**
  * The sections of UX-097 that exist so far: the agreements of the employers and the data processing agreement of the tenant (PRV-001). The progress of
- * the acceptance and the privacy notice arrive with the next parts of BLK-F1-020.
+ * the acceptance is of each agreement, so it opens from its row and its editor (part 20i-2); the privacy notice arrives with the next part of BLK-F1-020.
  */
 export function AgreementsTabs() {
   const { t } = useTranslation();

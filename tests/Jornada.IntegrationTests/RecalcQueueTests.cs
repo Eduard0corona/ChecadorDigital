@@ -377,9 +377,9 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
             .Select(static m => m.LastError).ToListAsync(Token)).ShouldBeEmpty("every change was delivered");
     }
 
-    /// <summary>Publishes an answer of Ana to a version of the agreement of her employer in a transaction of the tenant, and delivers it to its consumer.</summary>
     /// <summary>
-    /// Publishes an answer of Ana to the agreement in a transaction and delivers it; <paramref name="beforeDelivery"/> runs between the two (a later hour).
+    /// Publishes an answer of Ana to a version of the agreement of her employer in a transaction of the tenant, and delivers it to its consumer;
+    /// <paramref name="beforeDelivery"/> runs between the two (a later hour).
     /// </summary>
     private static async Task AnswerAgreementAsync(TestDatabase database, TenantId tenant, AgreementActionCode action, Action? beforeDelivery = null)
     {
