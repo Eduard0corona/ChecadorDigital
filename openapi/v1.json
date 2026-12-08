@@ -7684,6 +7684,111 @@
         ]
       }
     },
+    "/api/v1/exports": {
+      "get": {
+        "tags": [
+          "API-Exports"
+        ],
+        "summary": "Las exportaciones que pediste, o todas las del tenant si eres TenantAdmin, de la más reciente a la más antigua",
+        "description": "Para el centro de descargas (UX-113): tipo, estado, quién la pidió y cuándo, hasta cuándo viven sus archivos (filesAvailable dice si ya se pueden descargar), folio de verificación y hash del manifiesto. kind y status filtran; limit va de 1 a 200 (50 por defecto) y cursor es el nextCursor de la página anterior con los mismos filtros.",
+        "operationId": "Exports_List",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-AUT-005",
+          "RF-REP-012"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-054"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/exports/authority": {
       "post": {
         "tags": [
@@ -7837,6 +7942,241 @@
           "AUD"
         ],
         "x-reauth": true
+      }
+    },
+    "/api/v1/exports/{exportId}": {
+      "get": {
+        "tags": [
+          "API-Exports"
+        ],
+        "summary": "Una exportación con su estado, lo que cubre, su corte y sus archivos con su SHA-256",
+        "description": "Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. Los archivos aparecen cuando se completa; cada uno se descarga con un enlace de 24 h a lo más (D39).",
+        "operationId": "Exports_Get",
+        "parameters": [
+          {
+            "name": "exportId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-AUT-005",
+          "RF-REP-012"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-054"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
+        ]
+      }
+    },
+    "/api/v1/exports/{exportId}/cancel": {
+      "post": {
+        "tags": [
+          "API-Exports"
+        ],
+        "summary": "Cancelar una exportación que pediste mientras espera en la cola",
+        "description": "Solo quien la pidió (un TenantAdmin que no la pidió recibe 403) y solo en cola: si ya se está generando o terminó, 409 InvalidStateTransition. Queda en la bitácora. Pide Idempotency-Key.",
+        "operationId": "Exports_Cancel",
+        "parameters": [
+          {
+            "name": "exportId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ValidationFailed: la cabecera Idempotency-Key no es un UUID.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-AUT-005"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
+        ]
       }
     },
     "/api/v1/geofences/evaluate": {
@@ -22365,6 +22705,53 @@
           }
         }
       },
+      "AuthorityExportScope": {
+        "required": [
+          "employerId",
+          "workSiteIds",
+          "employeeIds",
+          "includeSensitive",
+          "templateId",
+          "reference"
+        ],
+        "type": "object",
+        "properties": {
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workSiteIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "employeeIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "includeSensitive": {
+            "$ref": "#/components/schemas/ExportSensitiveChoice"
+          },
+          "templateId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "AuthorityExportTemplateDetail": {
         "required": [
           "template",
@@ -24518,6 +24905,93 @@
           }
         }
       },
+      "ExportCutoff": {
+        "required": [
+          "basis",
+          "takenAt"
+        ],
+        "type": "object",
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "takenAt": {
+            "type": "string"
+          }
+        }
+      },
+      "ExportFileView": {
+        "required": [
+          "fileId",
+          "name",
+          "sha256",
+          "sizeBytes",
+          "contentType"
+        ],
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "contentType": {
+            "type": "string"
+          }
+        }
+      },
+      "ExportPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportSummary"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ExportRequester": {
+        "required": [
+          "userId",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ExportSensitiveChoice": {
         "required": [
           "coordinates",
@@ -24530,6 +25004,101 @@
           },
           "selfies": {
             "type": "boolean"
+          }
+        }
+      },
+      "ExportSummary": {
+        "required": [
+          "exportId",
+          "kind",
+          "reportCode",
+          "status",
+          "reasonCode",
+          "from",
+          "to",
+          "requestedAt",
+          "requestedBy",
+          "expiresAt",
+          "filesAvailable",
+          "verificationCode",
+          "manifestSha256",
+          "rowCount",
+          "errorCode"
+        ],
+        "type": "object",
+        "properties": {
+          "exportId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reportCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "reasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "requestedBy": {
+            "$ref": "#/components/schemas/ExportRequester"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "filesAvailable": {
+            "type": "boolean"
+          },
+          "verificationCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "manifestSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -24554,6 +25123,67 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "ExportView": {
+        "required": [
+          "summary",
+          "authority",
+          "startedAt",
+          "completedAt",
+          "cutoff",
+          "manifestKid",
+          "files"
+        ],
+        "type": "object",
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/ExportSummary"
+          },
+          "authority": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AuthorityExportScope"
+              }
+            ]
+          },
+          "startedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cutoff": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExportCutoff"
+              }
+            ]
+          },
+          "manifestKid": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportFileView"
+            }
           }
         }
       },

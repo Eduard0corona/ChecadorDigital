@@ -13,7 +13,8 @@ namespace Jornada.Modules.Reporting.Exports;
 
 /// <summary>
 /// API-Exports, the asynchronous exports (07: <c>POST /exports/authority</c>, "HR, ADM, AUD (si se otorga) — reauth", K; RF-AUT-001..006, SEC-054;
-/// BLK-F1-029 part 29e). The request queues the export and answers at once; the job of 29g generates it.
+/// BLK-F1-029 part 29e). The request queues the export and answers at once; the job of 29g generates it. Its requester and a <c>TenantAdmin</c> follow
+/// it (<c>GET /exports</c>, <c>GET /exports/{exportId}</c>: "Solicitante, ADM"), and its requester cancels it while it waits (<c>/cancel</c>, K).
 /// </summary>
 internal static class ExportEndpoints
 {
@@ -22,6 +23,13 @@ internal static class ExportEndpoints
     // SEC-029: the matrix decides who requests it; SEC-045 and SEC-054: the request is in the audit log with who, what, why and the justification.
     private static readonly ContractExtensions AuthorityContract =
         new(["RF-AUT-001", "RF-AUT-002", "RF-AUT-005", "RF-AUT-006"], ["SEC-029", "SEC-045", "SEC-054"], ["HR", "ADM", "AUD"]);
+
+    // 07: "Solicitante, ADM". Anybody of the tenant can be the requester of some export (the certificate of the worker, RF-MAR-014; the reports of 04),
+    // so the roles are those of any session (07 §2.3) and the handler decides which exports each one sees: the requester their own, the administrator of
+    // the tenant all of them, anybody else none. SEC-029: the backend decides, not the UI.
+    private static readonly ContractExtensions ReadContract = new(["RF-AUT-005", "RF-REP-012"], ["SEC-029", "SEC-054"], ContractExtensions.SessionRoles);
+
+    private static readonly ContractExtensions CancelContract = new(["RF-AUT-005"], ["SEC-029", "SEC-045"], ContractExtensions.SessionRoles);
 
     public static IEndpointRouteBuilder MapExportEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -46,8 +54,52 @@ internal static class ExportEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/exports", ListAsync).WithName("Exports_List")
+            .WithSummary("Las exportaciones que pediste, o todas las del tenant si eres TenantAdmin, de la más reciente a la más antigua")
+            .WithDescription(
+                "Para el centro de descargas (UX-113): tipo, estado, quién la pidió y cuándo, hasta cuándo viven sus archivos (filesAvailable dice si ya "
+                + "se pueden descargar), folio de verificación y hash del manifiesto. kind y status filtran; limit va de 1 a 200 (50 por defecto) y "
+                + "cursor es el nextCursor de la página anterior con los mismos filtros.")
+            .RequireAuthorization(AuthorizationPolicies.TenantMember)
+            .WithMetadata(ReadContract)
+            .Produces<ExportPage>()
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        group.MapGet("/exports/{exportId:guid}", GetAsync).WithName("Exports_Get")
+            .WithSummary("Una exportación con su estado, lo que cubre, su corte y sus archivos con su SHA-256")
+            .WithDescription(
+                "Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. Los archivos aparecen cuando se completa; cada uno "
+                + "se descarga con un enlace de 24 h a lo más (D39).")
+            .RequireAuthorization(AuthorizationPolicies.TenantMember)
+            .WithMetadata(ReadContract)
+            .Produces<ExportView>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/exports/{exportId:guid}/cancel", CancelAsync).WithName("Exports_Cancel")
+            .WithSummary("Cancelar una exportación que pediste mientras espera en la cola")
+            .WithDescription(
+                "Solo quien la pidió (un TenantAdmin que no la pidió recibe 403) y solo en cola: si ya se está generando o terminó, 409 "
+                + "InvalidStateTransition. Queda en la bitácora. Pide Idempotency-Key.")
+            .RequireAuthorization(AuthorizationPolicies.TenantMember)
+            .WithMetadata(CancelContract)
+            .RequireIdempotencyKey()
+            .Produces<ExportView>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         return endpoints;
     }
+
+    private static async Task<IResult> ListAsync(
+        string? kind, string? status, int? limit, string? cursor, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+        (await dispatcher.Query(new ListExportsQuery(Person(user), kind, status, limit, cursor), cancellationToken).ConfigureAwait(false)).ToHttpResult();
+
+    private static async Task<IResult> GetAsync(Guid exportId, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+        (await dispatcher.Query(new GetExportQuery(Person(user), exportId), cancellationToken).ConfigureAwait(false)).ToHttpResult();
+
+    private static async Task<IResult> CancelAsync(Guid exportId, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken) =>
+        (await dispatcher.Send(new CancelExportCommand(Person(user), exportId), cancellationToken).ConfigureAwait(false)).ToHttpResult();
 
     private static async Task<IResult> RequestAuthorityAsync(
         AuthorityExportDraft draft, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
@@ -60,5 +112,5 @@ internal static class ExportEndpoints
     private static UserId Person(ClaimsPrincipal user) =>
         UserId.TryParse(user.FindFirst(JornadaOidc.SubjectClaim)?.Value, provider: null, out var person)
             ? person
-            : throw new InvalidOperationException("An endpoint with a permission ran without the subject of the caller.");
+            : throw new InvalidOperationException("An endpoint of a person ran without the subject of the caller.");
 }
