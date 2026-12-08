@@ -939,7 +939,8 @@ describe('UX-078, the change of the adscription of a worker', () => {
       expect(within(after).getAllByRole('row')).toHaveLength(3);
     });
     expect(within(after).getByText(formatLocalDate(addDays(from, -1)))).toBeInTheDocument();
-    expect(within(after).getByText('Por empezar')).toBeInTheDocument();
+    // The state of the new row needs the work sites, read apart: it says "Cargando…" until they arrive.
+    expect(await within(after).findByText('Por empezar')).toBeInTheDocument();
   });
 
   it('does not send a day that is not after the first day of the adscription in force, nor the same adscription', async () => {
