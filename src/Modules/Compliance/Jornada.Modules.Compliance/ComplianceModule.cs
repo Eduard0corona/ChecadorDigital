@@ -1,5 +1,6 @@
 using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Encryption;
+using Jornada.Modules.Compliance.Agreements;
 using Jornada.Modules.Compliance.Auditing;
 using Jornada.Modules.Compliance.Dpa;
 using Jornada.Modules.Compliance.Persistence;
@@ -55,13 +56,14 @@ public static class ComplianceModule
     }
 
     /// <summary>
-    /// Maps the module endpoints under its own <c>MapGroup</c> (05 §3.3): the audit log (<c>GET /audit-entries</c>, BLK-F1-003 part 3c-3c) and the data
-    /// processing agreement (<c>GET /dpa</c>, <c>POST /dpa/accept</c>, BLK-F1-020 part 20c). Returns the same builder to allow chaining.
+    /// Maps the module endpoints under its own <c>MapGroup</c> (05 §3.3): the audit log (<c>GET /audit-entries</c>, BLK-F1-003 part 3c-3c), the data
+    /// processing agreement (<c>GET /dpa</c>, <c>POST /dpa/accept</c>, BLK-F1-020 part 20c) and the agreements of the employers (<c>/agreements</c>, part
+    /// 20d). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapComplianceEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapAuditEndpoints().MapDpaEndpoints();
+        return endpoints.MapAuditEndpoints().MapDpaEndpoints().MapAgreementEndpoints();
     }
 }

@@ -6,6 +6,971 @@
     "version": "1.0.0"
   },
   "paths": {
+    "/api/v1/agreements": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Los convenios de registro electrónico de las razones sociales",
+        "description": "Por título, con la versión vigente de cada uno. Con employerId, solo el de esa razón social.",
+        "operationId": "Agreements_List",
+        "parameters": [
+          {
+            "name": "employerId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-013"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      },
+      "post": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Crear el convenio de una razón social",
+        "description": "Una razón social tiene un solo convenio (409 DuplicateAgreement). draftMarkdown es el primer borrador, opcional: Markdown con las secciones obligatorias (## Título {#clave}) y las variables del convenio ({razon_social}).",
+        "operationId": "Agreements_Create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgreementDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-013"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreementId}": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Un convenio con su borrador y sus versiones",
+        "description": "draftSections dice qué secciones obligatorias de NRM-015 tiene ya el borrador; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions va de la más reciente a la más antigua, sin su texto.",
+        "operationId": "Agreements_Get",
+        "parameters": [
+          {
+            "name": "agreementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-013"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreementId}/publish": {
+      "post": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Publicar el borrador como la versión vigente del convenio",
+        "description": "Exige todas las secciones de NRM-015 (422 AgreementSectionsMissing) y solo variables que se pueden llenar (422 TemplateVariableUnavailable). Las variables se resuelven una vez, al publicar, y el texto queda fijo con su SHA-256. La versión vigente pasa a Superseded. isSubstantial es obligatorio desde la segunda versión: si es true, quienes aceptaron una versión anterior tendrán que aceptar esta; la primera siempre es sustancial. Sin borrador, 409 InvalidStateTransition.",
+        "operationId": "Agreements_Publish",
+        "parameters": [
+          {
+            "name": "agreementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishAgreementDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-013"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreementId}/retire": {
+      "post": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Retirar la versión vigente del convenio sin publicar otra",
+        "description": "Nadie queda con algo por aceptar; las aceptaciones ya dadas siguen siendo la evidencia de los registros hechos con ellas. Sin versión vigente, 409 InvalidStateTransition.",
+        "operationId": "Agreements_Retire",
+        "parameters": [
+          {
+            "name": "agreementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ValidationFailed: la cabecera Idempotency-Key no es un UUID.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-013"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreementId}/versions": {
+      "post": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Guardar el borrador de la siguiente versión del convenio",
+        "description": "Reemplaza el título y el borrador guardados. Una variable que el convenio no tiene se rechaza al guardar; una que todavía no se puede llenar se acepta, pero impide publicar.",
+        "operationId": "Agreements_SaveDraft",
+        "parameters": [
+          {
+            "name": "agreementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgreementDraftEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict: otra solicitud con la misma Idempotency-Key sigue en curso (con Retry-After), o ya se aplicó y su respuesta no se conservó (sin Retry-After: consulta el recurso).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-013"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreementId}/versions/{versionId}": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Una versión publicada del convenio con su texto exacto",
+        "description": "contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se acepta.",
+        "operationId": "AgreementVersions_Get",
+        "parameters": [
+          {
+            "name": "agreementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementVersionView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-013"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/allowed-ip-ranges": {
       "get": {
         "tags": [
@@ -17334,6 +18299,244 @@
           }
         }
       },
+      "AgreementDraftEdit": {
+        "required": [
+          "title",
+          "draftMarkdown"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "draftMarkdown": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AgreementPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgreementSummary"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AgreementSummary": {
+        "required": [
+          "id",
+          "employerId",
+          "title",
+          "hasDraft",
+          "versionInForce"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "hasDraft": {
+            "type": "boolean"
+          },
+          "versionInForce": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AgreementVersionSummary"
+              }
+            ]
+          }
+        }
+      },
+      "AgreementVersionSummary": {
+        "required": [
+          "id",
+          "versionNumber",
+          "status",
+          "isSubstantial",
+          "publishedAt",
+          "publishedByUserId",
+          "contentSha256"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isSubstantial": {
+            "type": "boolean"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "publishedByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contentSha256": {
+            "type": "string"
+          }
+        }
+      },
+      "AgreementVersionView": {
+        "required": [
+          "id",
+          "agreementId",
+          "versionNumber",
+          "status",
+          "isSubstantial",
+          "publishedAt",
+          "publishedByUserId",
+          "contentMarkdown",
+          "contentSha256",
+          "sections"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agreementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isSubstantial": {
+            "type": "boolean"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "publishedByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contentMarkdown": {
+            "type": "string"
+          },
+          "contentSha256": {
+            "type": "string"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AgreementView": {
+        "required": [
+          "id",
+          "employerId",
+          "title",
+          "draftMarkdown",
+          "draftSha256",
+          "draftSections",
+          "variables",
+          "versions",
+          "etag"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "draftMarkdown": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "draftSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "draftSections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentSectionState"
+            }
+          },
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentVariableView"
+            }
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgreementVersionSummary"
+            }
+          },
+          "etag": {
+            "type": "string"
+          }
+        }
+      },
       "AllowedIpRangeDraft": {
         "required": [
           "cidr",
@@ -18817,6 +20020,35 @@
           }
         }
       },
+      "CreateAgreementDraft": {
+        "required": [
+          "employerId",
+          "title",
+          "draftMarkdown"
+        ],
+        "type": "object",
+        "properties": {
+          "employerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "draftMarkdown": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CurrentAddressView": {
         "required": [
           "address",
@@ -18957,6 +20189,44 @@
           },
           "etag": {
             "type": "string"
+          }
+        }
+      },
+      "DocumentSectionState": {
+        "required": [
+          "key",
+          "name",
+          "present"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "present": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DocumentVariableView": {
+        "required": [
+          "key",
+          "description",
+          "available"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
           }
         }
       },
@@ -21856,6 +23126,20 @@
           }
         },
         "additionalProperties": false
+      },
+      "PublishAgreementDraft": {
+        "required": [
+          "isSubstantial"
+        ],
+        "type": "object",
+        "properties": {
+          "isSubstantial": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
       },
       "PunchAnnotationList": {
         "required": [

@@ -234,6 +234,14 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
         await context.Employers.AsNoTracking().AnyAsync(row => row.Id == employer, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async ValueTask<string?> GetEmployerLegalNameAsync(Guid employer, CancellationToken cancellationToken) =>
+        await context.Employers.AsNoTracking()
+            .Where(row => row.Id == employer)
+            .Select(static row => row.LegalName)
+            .SingleOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async ValueTask<bool> EmployeeExistsAsync(EmployeeId employee, CancellationToken cancellationToken)
     {
         var id = employee.Value;

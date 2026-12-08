@@ -26,8 +26,14 @@ import type {
 
 import type {
   AcceptDpaDraft,
+  AgreementDraftEdit,
+  AgreementPage,
+  AgreementVersionView,
+  AgreementView,
+  AgreementsListParams,
   AuditEntriesListParams,
   AuditEntryPage,
+  CreateAgreementDraft,
   DpaAcceptanceView,
   DpaView,
   EffectiveHolidayPage,
@@ -52,6 +58,7 @@ import type {
   PolicyValuePage,
   PolicyValueView,
   ProblemDetails,
+  PublishAgreementDraft,
   RoleAssignmentDraft,
   RoleAssignmentPage,
   RoleAssignmentView,
@@ -121,6 +128,662 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getAgreementsListUrl = (params?: AgreementsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/agreements?${stringifiedParams}` : `/api/v1/agreements`
+}
+
+/**
+ * Por título, con la versión vigente de cada uno. Con employerId, solo el de esa razón social.
+ * @summary Los convenios de registro electrónico de las razones sociales
+ */
+export const agreementsList = async (params?: AgreementsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<AgreementPage> => {
+
+  return apiFetch<AgreementPage>(getAgreementsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAgreementsListQueryKey = (params?: AgreementsListParams,) => {
+    return [
+    `/api/v1/agreements`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAgreementsListQueryOptions = <TData = Awaited<ReturnType<typeof agreementsList>>, TError = ErrorType<ProblemDetails>>(params?: AgreementsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAgreementsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof agreementsList>>> = ({ signal }) => agreementsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof agreementsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AgreementsListQueryResult = NonNullable<Awaited<ReturnType<typeof agreementsList>>>
+export type AgreementsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Por título, con la versión vigente de cada uno. Con employerId, solo el de esa razón social.
+ * @summary Los convenios de registro electrónico de las razones sociales
+ */
+export function useAgreementsList<TData = Awaited<ReturnType<typeof agreementsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  AgreementsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof agreementsList>>,
+          TError,
+          Awaited<ReturnType<typeof agreementsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Por título, con la versión vigente de cada uno. Con employerId, solo el de esa razón social.
+ * @summary Los convenios de registro electrónico de las razones sociales
+ */
+export function useAgreementsList<TData = Awaited<ReturnType<typeof agreementsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: AgreementsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof agreementsList>>,
+          TError,
+          Awaited<ReturnType<typeof agreementsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Por título, con la versión vigente de cada uno. Con employerId, solo el de esa razón social.
+ * @summary Los convenios de registro electrónico de las razones sociales
+ */
+export function useAgreementsList<TData = Awaited<ReturnType<typeof agreementsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: AgreementsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Por título, con la versión vigente de cada uno. Con employerId, solo el de esa razón social.
+ * @summary Los convenios de registro electrónico de las razones sociales
+ */
+export function useAgreementsList<TData = Awaited<ReturnType<typeof agreementsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: AgreementsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAgreementsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAgreementsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/agreements`
+}
+
+/**
+ * Una razón social tiene un solo convenio (409 DuplicateAgreement). draftMarkdown es el primer borrador, opcional: Markdown con las secciones obligatorias (## Título {#clave}) y las variables del convenio ({razon_social}).
+ * @summary Crear el convenio de una razón social
+ */
+export const agreementsCreate = async (createAgreementDraft: CreateAgreementDraft, options?: Parameters<typeof apiFetch>[1]): Promise<AgreementView> => {
+
+  return apiFetch<AgreementView>(getAgreementsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createAgreementDraft)
+  }
+);}
+
+
+
+
+
+export const getAgreementsCreateMutationKey = () => ['agreementsCreate'] as const;
+
+export const getAgreementsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof agreementsCreate>>, TError,AgreementsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof agreementsCreate>>, TError,AgreementsCreateMutationVariables, TContext> => {
+
+const mutationKey = getAgreementsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof agreementsCreate>>, AgreementsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  agreementsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AgreementsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof agreementsCreate>>>
+    export type AgreementsCreateMutationBody = BodyType<CreateAgreementDraft>
+    export type AgreementsCreateMutationError = ErrorType<ProblemDetails>
+    export type AgreementsCreateMutationVariables = {data: BodyType<CreateAgreementDraft>}
+
+    /**
+ * Una razón social tiene un solo convenio (409 DuplicateAgreement). draftMarkdown es el primer borrador, opcional: Markdown con las secciones obligatorias (## Título {#clave}) y las variables del convenio ({razon_social}).
+ * @summary Crear el convenio de una razón social
+ */
+export const useAgreementsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof agreementsCreate>>, TError,AgreementsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof agreementsCreate>>,
+        TError,
+        AgreementsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAgreementsCreateMutationOptions(options), queryClient);
+    }
+    export const getAgreementsGetUrl = (agreementId: string,) => {
+
+
+
+
+  return `/api/v1/agreements/${agreementId}`
+}
+
+/**
+ * draftSections dice qué secciones obligatorias de NRM-015 tiene ya el borrador; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions va de la más reciente a la más antigua, sin su texto.
+ * @summary Un convenio con su borrador y sus versiones
+ */
+export const agreementsGet = async (agreementId: string, options?: Parameters<typeof apiFetch>[1]): Promise<AgreementView> => {
+
+  return apiFetch<AgreementView>(getAgreementsGetUrl(agreementId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAgreementsGetQueryKey = (agreementId: string,) => {
+    return [
+    `/api/v1/agreements/${agreementId}`
+    ] as const;
+    }
+
+
+export const getAgreementsGetQueryOptions = <TData = Awaited<ReturnType<typeof agreementsGet>>, TError = ErrorType<ProblemDetails>>(agreementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAgreementsGetQueryKey(agreementId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof agreementsGet>>> = ({ signal }) => agreementsGet(agreementId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: agreementId !== null && agreementId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof agreementsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AgreementsGetQueryResult = NonNullable<Awaited<ReturnType<typeof agreementsGet>>>
+export type AgreementsGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * draftSections dice qué secciones obligatorias de NRM-015 tiene ya el borrador; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions va de la más reciente a la más antigua, sin su texto.
+ * @summary Un convenio con su borrador y sus versiones
+ */
+export function useAgreementsGet<TData = Awaited<ReturnType<typeof agreementsGet>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof agreementsGet>>,
+          TError,
+          Awaited<ReturnType<typeof agreementsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * draftSections dice qué secciones obligatorias de NRM-015 tiene ya el borrador; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions va de la más reciente a la más antigua, sin su texto.
+ * @summary Un convenio con su borrador y sus versiones
+ */
+export function useAgreementsGet<TData = Awaited<ReturnType<typeof agreementsGet>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof agreementsGet>>,
+          TError,
+          Awaited<ReturnType<typeof agreementsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * draftSections dice qué secciones obligatorias de NRM-015 tiene ya el borrador; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions va de la más reciente a la más antigua, sin su texto.
+ * @summary Un convenio con su borrador y sus versiones
+ */
+export function useAgreementsGet<TData = Awaited<ReturnType<typeof agreementsGet>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * draftSections dice qué secciones obligatorias de NRM-015 tiene ya el borrador; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions va de la más reciente a la más antigua, sin su texto.
+ * @summary Un convenio con su borrador y sus versiones
+ */
+export function useAgreementsGet<TData = Awaited<ReturnType<typeof agreementsGet>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAgreementsGetQueryOptions(agreementId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAgreementsPublishUrl = (agreementId: string,) => {
+
+
+
+
+  return `/api/v1/agreements/${agreementId}/publish`
+}
+
+/**
+ * Exige todas las secciones de NRM-015 (422 AgreementSectionsMissing) y solo variables que se pueden llenar (422 TemplateVariableUnavailable). Las variables se resuelven una vez, al publicar, y el texto queda fijo con su SHA-256. La versión vigente pasa a Superseded. isSubstantial es obligatorio desde la segunda versión: si es true, quienes aceptaron una versión anterior tendrán que aceptar esta; la primera siempre es sustancial. Sin borrador, 409 InvalidStateTransition.
+ * @summary Publicar el borrador como la versión vigente del convenio
+ */
+export const agreementsPublish = async (agreementId: string,
+    publishAgreementDraft: PublishAgreementDraft, options?: Parameters<typeof apiFetch>[1]): Promise<AgreementView> => {
+
+  return apiFetch<AgreementView>(getAgreementsPublishUrl(agreementId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(publishAgreementDraft)
+  }
+);}
+
+
+
+
+
+export const getAgreementsPublishMutationKey = () => ['agreementsPublish'] as const;
+
+export const getAgreementsPublishMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof agreementsPublish>>, TError,AgreementsPublishMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof agreementsPublish>>, TError,AgreementsPublishMutationVariables, TContext> => {
+
+const mutationKey = getAgreementsPublishMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof agreementsPublish>>, AgreementsPublishMutationVariables> = (props) => {
+          const {agreementId,data} = props ?? {};
+
+          return  agreementsPublish(agreementId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AgreementsPublishMutationResult = NonNullable<Awaited<ReturnType<typeof agreementsPublish>>>
+    export type AgreementsPublishMutationBody = BodyType<PublishAgreementDraft>
+    export type AgreementsPublishMutationError = ErrorType<ProblemDetails>
+    export type AgreementsPublishMutationVariables = {agreementId: string;data: BodyType<PublishAgreementDraft>}
+
+    /**
+ * Exige todas las secciones de NRM-015 (422 AgreementSectionsMissing) y solo variables que se pueden llenar (422 TemplateVariableUnavailable). Las variables se resuelven una vez, al publicar, y el texto queda fijo con su SHA-256. La versión vigente pasa a Superseded. isSubstantial es obligatorio desde la segunda versión: si es true, quienes aceptaron una versión anterior tendrán que aceptar esta; la primera siempre es sustancial. Sin borrador, 409 InvalidStateTransition.
+ * @summary Publicar el borrador como la versión vigente del convenio
+ */
+export const useAgreementsPublish = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof agreementsPublish>>, TError,AgreementsPublishMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof agreementsPublish>>,
+        TError,
+        AgreementsPublishMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAgreementsPublishMutationOptions(options), queryClient);
+    }
+    export const getAgreementsRetireUrl = (agreementId: string,) => {
+
+
+
+
+  return `/api/v1/agreements/${agreementId}/retire`
+}
+
+/**
+ * Nadie queda con algo por aceptar; las aceptaciones ya dadas siguen siendo la evidencia de los registros hechos con ellas. Sin versión vigente, 409 InvalidStateTransition.
+ * @summary Retirar la versión vigente del convenio sin publicar otra
+ */
+export const agreementsRetire = async (agreementId: string, options?: Parameters<typeof apiFetch>[1]): Promise<AgreementView> => {
+
+  return apiFetch<AgreementView>(getAgreementsRetireUrl(agreementId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getAgreementsRetireMutationKey = () => ['agreementsRetire'] as const;
+
+export const getAgreementsRetireMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof agreementsRetire>>, TError,AgreementsRetireMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof agreementsRetire>>, TError,AgreementsRetireMutationVariables, TContext> => {
+
+const mutationKey = getAgreementsRetireMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof agreementsRetire>>, AgreementsRetireMutationVariables> = (props) => {
+          const {agreementId} = props ?? {};
+
+          return  agreementsRetire(agreementId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AgreementsRetireMutationResult = NonNullable<Awaited<ReturnType<typeof agreementsRetire>>>
+
+    export type AgreementsRetireMutationError = ErrorType<ProblemDetails>
+    export type AgreementsRetireMutationVariables = {agreementId: string}
+
+    /**
+ * Nadie queda con algo por aceptar; las aceptaciones ya dadas siguen siendo la evidencia de los registros hechos con ellas. Sin versión vigente, 409 InvalidStateTransition.
+ * @summary Retirar la versión vigente del convenio sin publicar otra
+ */
+export const useAgreementsRetire = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof agreementsRetire>>, TError,AgreementsRetireMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof agreementsRetire>>,
+        TError,
+        AgreementsRetireMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAgreementsRetireMutationOptions(options), queryClient);
+    }
+    export const getAgreementsSaveDraftUrl = (agreementId: string,) => {
+
+
+
+
+  return `/api/v1/agreements/${agreementId}/versions`
+}
+
+/**
+ * Reemplaza el título y el borrador guardados. Una variable que el convenio no tiene se rechaza al guardar; una que todavía no se puede llenar se acepta, pero impide publicar.
+ * @summary Guardar el borrador de la siguiente versión del convenio
+ */
+export const agreementsSaveDraft = async (agreementId: string,
+    agreementDraftEdit: AgreementDraftEdit, options?: Parameters<typeof apiFetch>[1]): Promise<AgreementView> => {
+
+  return apiFetch<AgreementView>(getAgreementsSaveDraftUrl(agreementId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(agreementDraftEdit)
+  }
+);}
+
+
+
+
+
+export const getAgreementsSaveDraftMutationKey = () => ['agreementsSaveDraft'] as const;
+
+export const getAgreementsSaveDraftMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof agreementsSaveDraft>>, TError,AgreementsSaveDraftMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof agreementsSaveDraft>>, TError,AgreementsSaveDraftMutationVariables, TContext> => {
+
+const mutationKey = getAgreementsSaveDraftMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof agreementsSaveDraft>>, AgreementsSaveDraftMutationVariables> = (props) => {
+          const {agreementId,data} = props ?? {};
+
+          return  agreementsSaveDraft(agreementId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AgreementsSaveDraftMutationResult = NonNullable<Awaited<ReturnType<typeof agreementsSaveDraft>>>
+    export type AgreementsSaveDraftMutationBody = BodyType<AgreementDraftEdit>
+    export type AgreementsSaveDraftMutationError = ErrorType<ProblemDetails>
+    export type AgreementsSaveDraftMutationVariables = {agreementId: string;data: BodyType<AgreementDraftEdit>}
+
+    /**
+ * Reemplaza el título y el borrador guardados. Una variable que el convenio no tiene se rechaza al guardar; una que todavía no se puede llenar se acepta, pero impide publicar.
+ * @summary Guardar el borrador de la siguiente versión del convenio
+ */
+export const useAgreementsSaveDraft = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof agreementsSaveDraft>>, TError,AgreementsSaveDraftMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof agreementsSaveDraft>>,
+        TError,
+        AgreementsSaveDraftMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAgreementsSaveDraftMutationOptions(options), queryClient);
+    }
+    export const getAgreementVersionsGetUrl = (agreementId: string,
+    versionId: string,) => {
+
+
+
+
+  return `/api/v1/agreements/${agreementId}/versions/${versionId}`
+}
+
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se acepta.
+ * @summary Una versión publicada del convenio con su texto exacto
+ */
+export const agreementVersionsGet = async (agreementId: string,
+    versionId: string, options?: Parameters<typeof apiFetch>[1]): Promise<AgreementVersionView> => {
+
+  return apiFetch<AgreementVersionView>(getAgreementVersionsGetUrl(agreementId,versionId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAgreementVersionsGetQueryKey = (agreementId: string,
+    versionId: string,) => {
+    return [
+    `/api/v1/agreements/${agreementId}/versions/${versionId}`
+    ] as const;
+    }
+
+
+export const getAgreementVersionsGetQueryOptions = <TData = Awaited<ReturnType<typeof agreementVersionsGet>>, TError = ErrorType<ProblemDetails>>(agreementId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementVersionsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAgreementVersionsGetQueryKey(agreementId,versionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof agreementVersionsGet>>> = ({ signal }) => agreementVersionsGet(agreementId,versionId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: agreementId !== null && agreementId !== undefined && versionId !== null && versionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof agreementVersionsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AgreementVersionsGetQueryResult = NonNullable<Awaited<ReturnType<typeof agreementVersionsGet>>>
+export type AgreementVersionsGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se acepta.
+ * @summary Una versión publicada del convenio con su texto exacto
+ */
+export function useAgreementVersionsGet<TData = Awaited<ReturnType<typeof agreementVersionsGet>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string,
+    versionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementVersionsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof agreementVersionsGet>>,
+          TError,
+          Awaited<ReturnType<typeof agreementVersionsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se acepta.
+ * @summary Una versión publicada del convenio con su texto exacto
+ */
+export function useAgreementVersionsGet<TData = Awaited<ReturnType<typeof agreementVersionsGet>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementVersionsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof agreementVersionsGet>>,
+          TError,
+          Awaited<ReturnType<typeof agreementVersionsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se acepta.
+ * @summary Una versión publicada del convenio con su texto exacto
+ */
+export function useAgreementVersionsGet<TData = Awaited<ReturnType<typeof agreementVersionsGet>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementVersionsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se acepta.
+ * @summary Una versión publicada del convenio con su texto exacto
+ */
+export function useAgreementVersionsGet<TData = Awaited<ReturnType<typeof agreementVersionsGet>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementVersionsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAgreementVersionsGetQueryOptions(agreementId,versionId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export const getAuditEntriesListUrl = (params?: AuditEntriesListParams,) => {
   const normalizedParams = new URLSearchParams();
