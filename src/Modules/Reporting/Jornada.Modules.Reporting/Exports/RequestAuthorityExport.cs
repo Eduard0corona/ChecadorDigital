@@ -107,6 +107,10 @@ internal sealed class RequestAuthorityExportValidator : IValidator<RequestAuthor
 /// or their work site (RF-AUT-001 CA1).
 /// </para>
 /// <para>
+/// <c>SUPUESTO</c>: the own scope of <c>Export.Authority</c> (S, "constancia propia" in the matrix) is the certificate of the worker (RF-MAR-014), not this
+/// package, which 07 gives to HR, the administrator and the auditor: a scope that reaches only the own records of the caller is refused (403).
+/// </para>
+/// <para>
 /// <c>SUPUESTO</c>: the auditor holds <c>Export.Authority</c> only "si se otorga" (07), and that grant (<c>ExplicitGrant</c>) has no storage yet, so their
 /// scope reaches nobody and they get 403 until the grant arrives (fails closed).
 /// </para>
@@ -287,7 +291,8 @@ internal sealed class RequestAuthorityExportHandler(
             return true;
         }
 
-        if (request.EmployeeIds.Count == 0 || scope.IsNothing)
+        // The own records (S of Export.Authority) are the certificate of the worker ("constancia propia", RF-MAR-014), not a package for an authority.
+        if (request.EmployeeIds.Count == 0 || scope.Units.IsEmpty)
         {
             return false;
         }

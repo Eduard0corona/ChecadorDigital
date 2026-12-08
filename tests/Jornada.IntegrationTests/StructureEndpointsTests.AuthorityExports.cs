@@ -65,9 +65,13 @@ public sealed partial class StructureEndpointsTests
         futureProblem["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["to"]);
 
         // Who may: HR and the administrator; payroll does not hold the permission, and the auditor holds it only "si se otorga", a grant with no storage
-        // yet, so it reaches nobody.
+        // yet, so it reaches nobody (fails closed).
         await ShouldRefuseAsync(payroll, ExportDraft(employer, from, to), HttpStatusCode.Forbidden, "Forbidden");
         await ShouldRefuseAsync(auditor, ExportDraft(employer, from, to), HttpStatusCode.Forbidden, "Forbidden");
+
+        // The own scope of a worker (S, "constancia propia") is their certificate, not a package for an authority, not even of their own record.
+        using var worker = await LinkedPersonAsync(identity, api, first, Roles.Employee);
+        await ShouldRefuseAsync(worker, ExportDraft(employer, from, to, employees: [first]), HttpStatusCode.Forbidden, "Forbidden");
 
         // What it names exists: the employer (404), its work sites where it operated in the period, its workers (400).
         await ShouldRefuseAsync(admin, ExportDraft(Guid.NewGuid().ToString(), from, to), HttpStatusCode.NotFound, "NotFound");
