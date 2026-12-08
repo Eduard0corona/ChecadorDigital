@@ -38,6 +38,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Los hechos de una exportación detrás de los contratos de los módulos (BLK-F1-029 parte 29f), para generarla de punta a punta (29g-3). -->
+    <Compile Include="..\Jornada.Modules.Reporting.Tests\Exports\ExportSources.cs" Link="Exports\ExportSources.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Una tzdb real anterior a la ley de 2022 (tests/fixtures/tzdb/README.md): otra versión y otros desplazamientos que la embebida (4f-2b). -->
     <None Include="..\fixtures\tzdb\tzdb2022a.nzd" Link="Fixtures\tzdb2022a.nzd" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

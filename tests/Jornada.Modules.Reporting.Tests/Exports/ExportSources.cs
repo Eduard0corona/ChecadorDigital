@@ -10,6 +10,7 @@ using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using NodaTime;
+using Shouldly;
 
 namespace Jornada.Modules.Reporting.Tests.Exports;
 
