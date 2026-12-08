@@ -6,8 +6,9 @@ import type {
   PrivacyNoticeVersionSummary,
   SessionResponse,
 } from '@jornada/api-client';
+import { getMyPrivacyNoticeGetQueryKey } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, onlineManager } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
@@ -235,7 +236,7 @@ function renderPortal(
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   });
   render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
-  return { sent, router };
+  return { sent, router, queryClient };
 }
 
 const reads = (sent: Sent[], path: string, method = 'GET') =>
@@ -248,7 +249,14 @@ const noticeTitle = () => screen.findByRole('heading', { level: 2, name: 'Cómo 
 
 const panel = () => screen.queryByRole('region', { name: 'Registrar mi jornada' });
 
+/** Lets the reads in flight arrive and React render what they change: the cache tells its observers on a later task, after the read resolves. */
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
 afterEach(() => {
+  onlineManager.setOnline(true);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -443,6 +451,62 @@ describe('the privacy notice before any capture in the portal of the worker (UX-
     expect(panel()).not.toBeInTheDocument();
     expect(reads(sent, '/api/v1/me/punches')).toHaveLength(0);
   });
+
+  it('keeps the punch panel when the network comes back, without reading the notice again: the read of the opening decides until the page opens again', async () => {
+    const { sent } = renderPortal('/mi', {
+      notices: [
+        { status: 200, body: notice({ mustAcknowledge: false, lastAcknowledged: seen(1) }) },
+        { status: 200, body: notice({ simplified: simplified(2), lastAcknowledged: seen(1) }) },
+      ],
+    });
+    expect(await screen.findByRole('button', { name: /Registrar entrada/ })).toBeInTheDocument();
+
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    await settle();
+
+    // A punch whose answer was lost while the network was down stays in its panel, with its key and its time (RN-023).
+    expect(screen.getByRole('button', { name: /Registrar entrada/ })).toBeInTheDocument();
+    expect(panel()).toBeInTheDocument();
+    expect(screen.queryByText('Actualizando…')).not.toBeInTheDocument();
+    expect(reads(sent, '/api/v1/me/privacy-notice')).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      'a version published meanwhile',
+      { status: 200, body: notice({ simplified: simplified(2), lastAcknowledged: seen(1) }) },
+    ],
+    ['a failure', problem(503, 'ServiceUnavailable')],
+  ])(
+    'keeps the punch panel once shown when a later read of the notice brings %s',
+    async (_, later) => {
+      const { sent, queryClient } = renderPortal('/mi', {
+        notices: [
+          { status: 200, body: notice({ mustAcknowledge: false, lastAcknowledged: seen(1) }) },
+          later,
+        ],
+      });
+      expect(await screen.findByRole('button', { name: /Registrar entrada/ })).toBeInTheDocument();
+
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: getMyPrivacyNoticeGetQueryKey() });
+      });
+      await settle();
+
+      expect(reads(sent, '/api/v1/me/privacy-notice')).toHaveLength(2);
+      expect(panel()).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Registrar entrada/ })).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: 'Cómo usamos tus datos' }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
 
   it.each([
     ['the network fails', 'network' as const],
