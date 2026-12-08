@@ -267,7 +267,7 @@ internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> 
 
             entity.Property(static acceptance => acceptance.Id).ValueGeneratedNever();
             entity.Property(static acceptance => acceptance.Action).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
-            entity.Property(static acceptance => acceptance.Channel).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static acceptance => acceptance.Channel).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static acceptance => acceptance.ContentSha256).HasMaxLength(HashLength).IsFixedLength();
             entity.Property(static acceptance => acceptance.IpCommitment).HasMaxLength(HashLength).IsFixedLength();
             entity.Property(static acceptance => acceptance.ExternalReference).HasMaxLength(ExternalReferenceMaxLength);

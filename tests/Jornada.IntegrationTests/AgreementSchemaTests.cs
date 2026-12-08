@@ -313,19 +313,22 @@ public sealed class AgreementSchemaTests(SqlServerFixture sql)
             (await CountAsync(other, $"SELECT COUNT(*) FROM {table};")).ShouldBe(0, $"{table}: the filter predicate of TenantIsolation");
         }
 
-        // An agreement and a notice of another employer without versions, so moving them meets only the block predicate: the key of one with versions is
-        // held by their foreign keys.
+        // An agreement and a notice of another employer without versions, and the standing of a person without an agreement, so moving them meets only the
+        // block predicate: the key of one with versions is held by their foreign keys (547 before the predicate is evaluated).
         var loose = Guid.CreateVersion7();
+        var looseEmployee = Guid.CreateVersion7();
         (await AppendOnlyTests.ExecuteAsync(owner, $"""
             INSERT INTO compl.TimeRecordingAgreement (Id, TenantId, EmployerId, Title) VALUES (NEWID(), {TenantA}, '{loose}', N'Sin versiones');
             INSERT INTO compl.PrivacyNotice (Id, TenantId, EmployerId) VALUES (NEWID(), {TenantA}, '{loose}');
-            """)).ShouldBe(2, "control");
+            INSERT INTO compl.EmployeeAgreementStatus (TenantId, EmployeeId, EmployerId, Status, UpdatedAtUtc)
+            VALUES ({TenantA}, '{looseEmployee}', '{loose}', 'WithoutAgreement', SYSUTCDATETIME());
+            """)).ShouldBe(3, "control");
 
         // The application updates and deletes the agreements, the notices and the standings (06 §5.1), so neither may reach a row of another tenant (MINOR
         // 4817718508 of #235): tenant B changes and deletes nothing of A, and A cannot move its row to B.
         foreach (var (table, rows) in new[]
         {
-            ("compl.TimeRecordingAgreement", $"EmployerId = '{loose}'"), ("compl.PrivacyNotice", $"EmployerId = '{loose}'"), ("compl.EmployeeAgreementStatus", "1 = 1"),
+            ("compl.TimeRecordingAgreement", $"EmployerId = '{loose}'"), ("compl.PrivacyNotice", $"EmployerId = '{loose}'"), ("compl.EmployeeAgreementStatus", $"EmployeeId = '{looseEmployee}'"),
         })
         {
             (await AppendOnlyTests.ExecuteAsync(other, $"UPDATE {table} SET TenantId = TenantId;")).ShouldBe(0, $"{table}: an update from tenant B");
