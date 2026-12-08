@@ -132,7 +132,8 @@ internal static class AgreementEndpoints
                 + "evidencia: la cláusula del contrato o del reglamento, o el papel firmado y dónde se archiva (el documento escaneado llegará con los "
                 + "adjuntos). contentSha256 es el hash del texto de la versión que lleva el papel. Queda la misma evidencia que cuando el trabajador acepta: "
                 + "quién registró, la hora confiable del servidor, el compromiso de la IP y el hash, encadenada en el registro del trabajador "
-                + "(AgreementAccepted) con el SHA-256 de la referencia. Un trabajador que no existe o fuera de tu alcance, o una versión que no existe, da "
+                + "(AgreementAccepted). La referencia se guarda con el acto y nunca entra a la cadena, ni como hash: es texto libre que puede nombrar a "
+                + "alguien. Un trabajador que no existe o fuera de tu alcance, o una versión que no existe, da "
                 + "404; sin relación laboral vigente con la razón social del convenio, una versión que no es la pendiente o nada pendiente, 409 "
                 + "InvalidStateTransition; un hash que no es el de la versión, 409 AgreementContentMismatch. Pide Idempotency-Key.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.AgreementRecordAcceptance), AcceptanceContract)

@@ -41,14 +41,12 @@ public sealed class AgreementAcceptancesTests
     }
 
     [Fact]
-    public void RN_189_the_reference_is_kept_without_spaces_at_the_ends_and_in_NFC_so_the_same_text_has_the_same_hash()
+    public void RN_189_the_reference_is_kept_without_spaces_at_the_ends_and_in_NFC_so_the_same_text_is_kept_the_same_way()
     {
         var decomposed = "Cláusula 12 del CCT";
 
         AgreementAcceptances.Reference($"  {decomposed}\t ").ShouldBe("Cláusula 12 del CCT".Normalize(NormalizationForm.FormC));
-        AgreementAcceptances.EvidenceHash(AgreementAcceptances.Reference(decomposed)!)
-            .ShouldBe(AgreementAcceptances.EvidenceHash(AgreementAcceptances.Reference("Cláusula 12 del CCT")!));
-        AgreementAcceptances.EvidenceHash("Cláusula 12 del CCT").ShouldBe(SHA256.HashData(Encoding.UTF8.GetBytes("Cláusula 12 del CCT")));
+        string.Equals(AgreementAcceptances.Reference(decomposed), AgreementAcceptances.Reference("Cláusula 12 del CCT"), StringComparison.Ordinal).ShouldBeTrue();
     }
 
     [Theory]
@@ -92,21 +90,28 @@ public sealed class AgreementAcceptancesTests
     }
 
     [Fact]
-    public void RN_161_what_HR_registers_carries_as_evidence_the_SHA_256_of_its_reference_with_no_device()
+    public void RN_161_what_HR_registers_leaves_nothing_of_its_reference_in_the_chain_not_even_its_hash_and_no_device()
     {
+        const string reference = "Papel firmado, expediente de Ana Ruiz Pérez, archivero 3";
         var act = new AgreementAcceptance
         {
             AgreementVersionId = Version,
             Action = "Accepted",
             Channel = "Paper",
             ContentSha256 = new byte[32],
-            ExternalReference = "Expediente 14, archivo de RH",
+            ExternalReference = reference,
         };
 
         var body = AnswerAgreementHandler.Body(act);
+        var json = body.ToJsonString();
 
         ((string?)body["channel"]).ShouldBe("Paper");
-        ((string?)body["evidenceSha256"]).ShouldBe(Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes("Expediente 14, archivo de RH"))));
+        body["evidenceSha256"].ShouldBeNull("the hash of the scanned paper, which waits for the attachments");
         body["deviceId"].ShouldBeNull();
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(reference));
+        json.ShouldNotContain("Ana Ruiz", Case.Insensitive);
+        json.ShouldNotContain(Base64Url.EncodeToString(hash));
+        json.ShouldNotContain(Convert.ToHexString(hash), Case.Insensitive);
+        json.ShouldNotContain(Convert.ToBase64String(hash));
     }
 }
