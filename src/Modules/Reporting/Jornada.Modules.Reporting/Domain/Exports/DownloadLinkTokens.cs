@@ -15,7 +15,10 @@ internal sealed record DownloadLinkClaims(Guid TenantId, Guid UserId, Guid Expor
 
 /// <summary>A token and when it stops opening its file.</summary>
 /// <param name="Token">The token, safe in a query string.</param>
-/// <param name="ExpiresAt">The last instant it opens the file (07 <c>expiresAt</c>), a whole second.</param>
+/// <param name="ExpiresAt">
+/// When it stops opening the file (07 <c>expiresAt</c>), a whole millisecond: it opens it before that instant, never at it, as the files of an export
+/// expire (<see cref="ExportJobs.FilesAvailable"/>).
+/// </param>
 internal sealed record DownloadLink(string Token, Instant ExpiresAt);
 
 /// <summary>What a token is worth for a request.</summary>
@@ -37,7 +40,7 @@ internal enum DownloadLinkVerdict
 /// make one, and the link is issued again whenever it is asked for while the file exists. Each issue and each download goes to the log (part 29i).
 /// </summary>
 /// <remarks>
-/// The token is <c>base64url(version ‖ expiry in Unix seconds, big endian ‖ HMAC)</c>: no identifier travels in it (they are in the route), and the HMAC is
+/// The token is <c>base64url(version ‖ expiry in Unix milliseconds, big endian ‖ HMAC)</c>: no identifier travels in it (they are in the route), and the HMAC is
 /// checked before the expiry, so a forged token is <see cref="DownloadLinkVerdict.Invalid"/>, never <see cref="DownloadLinkVerdict.Expired"/>. The key
 /// comes from Key Vault (part 29i); a new key makes the links already issued invalid, and they are issued again.
 /// </remarks>
@@ -58,31 +61,37 @@ internal static class DownloadLinkTokens
     private static readonly byte[] Domain = Encoding.UTF8.GetBytes("jornada-export-download/v1");
 
     /// <summary>
-    /// A link for <paramref name="claims"/> issued at <paramref name="now"/>: it expires 24 hours later, rounded down to the second so it never lasts more,
-    /// or when the file expires if that comes first.
+    /// A link for <paramref name="claims"/> issued at <paramref name="now"/>: it expires 24 hours later, rounded down to the millisecond so it never lasts
+    /// more, or when the file expires if that comes first, so it never opens a file that already expired.
     /// </summary>
+    /// <remarks>
+    /// 06 <c>ExpiresAtUtc</c> is <c>datetime2(3)</c>, a whole millisecond: while the file exists a link can always be issued, and it is in force when it is
+    /// born. The exception is for a caller that asks after the file expired; part 29i answers <c>ExportFileExpired</c> before, with
+    /// <see cref="ExportJobs.LinkRefusal"/>.
+    /// </remarks>
     /// <param name="key">The key of the links, at least <see cref="MinKeyLength"/> bytes.</param>
     /// <param name="claims">The file and its user.</param>
     /// <param name="now">Now.</param>
-    /// <param name="fileExpiresAt">When the file expires (06 <c>ExpiresAtUtc</c>); after <paramref name="now"/>.</param>
+    /// <param name="fileExpiresAt">When the file expires (06 <c>ExpiresAtUtc</c>), after <paramref name="now"/>.</param>
     public static DownloadLink Issue(ReadOnlySpan<byte> key, DownloadLinkClaims claims, Instant now, Instant fileExpiresAt)
     {
         CheckKey(key);
         ArgumentNullException.ThrowIfNull(claims);
-        if (fileExpiresAt <= now)
+        var expiry = Math.Min((now + MaxLifetime).ToUnixTimeMilliseconds(), fileExpiresAt.ToUnixTimeMilliseconds());
+        var expiresAt = Instant.FromUnixTimeMilliseconds(expiry);
+        if (expiresAt <= now)
         {
             throw new InvalidOperationException("A download link is issued only while its file exists.");
         }
 
-        var expiresAt = Instant.FromUnixTimeSeconds(Math.Min((now + MaxLifetime).ToUnixTimeSeconds(), fileExpiresAt.ToUnixTimeSeconds()));
         Span<byte> token = stackalloc byte[TokenLength];
         token[0] = Version;
-        BinaryPrimitives.WriteInt64BigEndian(token[1..], expiresAt.ToUnixTimeSeconds());
-        Mac(key, claims, expiresAt.ToUnixTimeSeconds(), token[(1 + sizeof(long))..]);
+        BinaryPrimitives.WriteInt64BigEndian(token[1..], expiry);
+        Mac(key, claims, expiry, token[(1 + sizeof(long))..]);
         return new DownloadLink(Base64Url.EncodeToString(token), expiresAt);
     }
 
-    /// <summary>What <paramref name="token"/> is worth for <paramref name="claims"/> at <paramref name="now"/>: in force until its expiry, included.</summary>
+    /// <summary>What <paramref name="token"/> is worth for <paramref name="claims"/> at <paramref name="now"/>: in force before its expiry, not at it.</summary>
     /// <param name="key">The key of the links.</param>
     /// <param name="token">The token of the query string.</param>
     /// <param name="claims">The file of the route and the user of the session.</param>
@@ -109,7 +118,7 @@ internal static class DownloadLinkTokens
             return DownloadLinkVerdict.Invalid;
         }
 
-        return now <= Instant.FromUnixTimeSeconds(expiry) ? DownloadLinkVerdict.Valid : DownloadLinkVerdict.Expired;
+        return now < Instant.FromUnixTimeMilliseconds(expiry) ? DownloadLinkVerdict.Valid : DownloadLinkVerdict.Expired;
     }
 
     private static void Mac(ReadOnlySpan<byte> key, DownloadLinkClaims claims, long expiry, Span<byte> destination)

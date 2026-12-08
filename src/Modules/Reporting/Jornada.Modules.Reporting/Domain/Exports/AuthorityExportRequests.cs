@@ -1,6 +1,5 @@
 using Jornada.SharedKernel;
 using NodaTime;
-using NodaTime.Text;
 
 namespace Jornada.Modules.Reporting.Domain.Exports;
 
@@ -105,10 +104,11 @@ internal sealed record ExportRequestProblem(string Code, string Field, string Me
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>SUPUESTO</c> (BLK-F1-029 part 29b): the period is of at most <see cref="MaxPeriodYears"/> years and ends today at the latest, in the zone of
-/// reference of the tenant. Five years is the longest any record is kept after a worker leaves (R-LAB, D17); what the retention of each worker already
-/// removed simply is not in the file, and what is blocked is exported, because handing it to the authority is the legal obligation the block keeps it
-/// for. UX-075's "periodo fuera de retención → error con el límite" is the message of the limit here.
+/// <c>SUPUESTO</c> (BLK-F1-029 part 29b): the period has no longest length; it ends today at the latest, in the zone of reference of the tenant. How long
+/// a record is kept is configurable by employer and counts after the worker leaves (D17, C-04), so a fixed length would refuse records still kept (a
+/// worker active since years ago). What the retention already removed simply is not in the file, and what is blocked is exported, because handing it to
+/// the authority is the legal obligation the block keeps it for. UX-075's "periodo fuera de retención → error con el límite" arrives with the retention
+/// by employer (06 ENT-RetentionPolicy, BLK-F2-001), which knows the limit; until then nothing is purged.
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c>: a justification without anything sensitive is dropped, not rejected (the switches of UX-075 may be turned off after writing it), and
@@ -118,9 +118,6 @@ internal sealed record ExportRequestProblem(string Code, string Field, string Me
 /// </remarks>
 internal static class AuthorityExportRequests
 {
-    /// <summary>The longest period, in years (R-LAB, D17).</summary>
-    public const int MaxPeriodYears = 5;
-
     /// <summary>The longest reference (06 <c>Reference</c> nvc(120)).</summary>
     public const int MaxReferenceLength = 120;
 
@@ -132,8 +129,6 @@ internal static class AuthorityExportRequests
 
     /// <summary>The most workers named one by one.</summary>
     public const int MaxEmployees = 1000;
-
-    private static readonly LocalDatePattern DayMonthYear = LocalDatePattern.CreateWithInvariantCulture("dd'/'MM'/'uuuu");
 
     /// <summary>The reasons by their exact name: <see cref="Enum.TryParse{TEnum}(string, out TEnum)"/> would also take a number or a list.</summary>
     private static readonly Dictionary<string, ExportReasonCode> Reasons =
@@ -231,11 +226,6 @@ internal static class AuthorityExportRequests
         else if (to > today)
         {
             found.Add(Invalid("to", "El periodo termina hoy a más tardar."));
-        }
-        else if (from < to.PlusYears(-MaxPeriodYears))
-        {
-            var earliest = DayMonthYear.Format(to.PlusYears(-MaxPeriodYears));
-            found.Add(Invalid("from", $"El periodo es de a lo más {MaxPeriodYears} años: para terminar el {DayMonthYear.Format(to)} empieza el {earliest} o después."));
         }
     }
 

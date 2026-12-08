@@ -155,17 +155,11 @@ public sealed class AuthorityExportRequestsTests
     }
 
     [Fact]
-    public void The_period_is_of_at_most_five_years_and_the_message_gives_the_limit()
+    public void A_period_of_any_length_passes_because_the_retention_is_configurable_and_counts_after_the_worker_leaves()
     {
-        var to = new LocalDate(2027, 6, 30);
-
-        AuthorityExportRequests.Check(Valid with { From = new LocalDate(2022, 6, 30), To = to }, Today, out var none).ShouldNotBeNull();
+        // D17 and C-04: a worker active since 2019 keeps every record since then, so a period that long is not out of retention.
+        AuthorityExportRequests.Check(Valid with { From = new LocalDate(2019, 1, 1), To = Today }, Today, out var none).ShouldNotBeNull();
         none.ShouldBeEmpty();
-        AuthorityExportRequests.Check(Valid with { From = new LocalDate(2022, 6, 29), To = to }, Today, out var problems).ShouldBeNull();
-
-        problems.ShouldBe([new ExportRequestProblem(
-            ErrorCodes.ValidationFailed, "from", "El periodo es de a lo más 5 años: para terminar el 30/06/2027 empieza el 30/06/2022 o después.")]);
-        AuthorityExportRequests.CodeOf(problems).ShouldBe(ErrorCodes.ValidationFailed);
     }
 
     [Fact]
