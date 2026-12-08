@@ -311,7 +311,14 @@ internal sealed class ListAgreementsHandler(ComplianceDbContext context, IOrgani
                 agreement.EmployerId,
                 agreement.Title,
                 HasDraft = agreement.DraftMarkdown != null,
-                InForce = context.AgreementVersions.FirstOrDefault(version => version.AgreementId == agreement.Id && version.Status == InForce),
+                // Only the columns of the summary: the text of the version (up to 200 000 characters) is not read for a list.
+                InForce = context.AgreementVersions
+                    .Where(version => version.AgreementId == agreement.Id && version.Status == InForce)
+                    .Select(static version => new
+                    {
+                        version.Id, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc, version.PublishedByUserId, version.ContentSha256,
+                    })
+                    .FirstOrDefault(),
             })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -319,7 +326,20 @@ internal sealed class ListAgreementsHandler(ComplianceDbContext context, IOrgani
         var next = page.Count > limit ? new NameCursor(items[^1].Title, items[^1].Id).Encode(filters) : null;
         return new AgreementPage(
             [.. items.Select(static item => new AgreementSummary(
-                item.Id, item.EmployerId, item.Title, item.HasDraft, item.InForce is null ? null : AgreementRules.Summary(item.InForce)))],
+                item.Id,
+                item.EmployerId,
+                item.Title,
+                item.HasDraft,
+                item.InForce is not { } version
+                    ? null
+                    : new AgreementVersionSummary(
+                        version.Id,
+                        version.VersionNumber,
+                        version.Status,
+                        version.IsSubstantial,
+                        AgreementRules.Instant(version.PublishedAtUtc),
+                        version.PublishedByUserId.Value,
+                        AgreementRules.Hex(version.ContentSha256))))],
             next);
     }
 }
