@@ -3125,12 +3125,68 @@ export const esMX = {
       loadFailed:
         'Antes de registrar tu jornada debes ver el aviso de privacidad de tu empresa, y no pudimos cargarlo. Revisa tu conexión e inténtalo de nuevo.',
     },
-    // UX-042 in the portal of the worker (`/mi/documentos`, 09 §3.2; BLK-F1-020 part 20j-1): for now only the privacy notice, with the version in force,
-    // the one the person saw and the way to read it again. The agreement arrives with part 20j-2.
+    // UX-003 in the portal of the worker (`[WT]`; RF-ADM-013, PRV-034, NRM-014/015, D15, RN-189; BLK-F1-020 part 20j-2): the agreement of the employer,
+    // next to the punch panel and never instead of it (D15), accepted only after reading it to the end, with the exact version and its hash.
+    myAgreement: {
+      title: 'Convenio de registro de jornada',
+      subtitle: 'El acuerdo sobre cómo se registra tu jornada',
+      // 09 UX-003, "Estados": the header of a new version.
+      updated: 'Tu empresa actualizó el convenio',
+      updatedBody:
+        'Aceptaste la versión {{accepted}}; esta es la versión {{number}}. Mientras no la aceptes, tus registros siguen ligados a la que aceptaste.',
+      previous: 'Descargar la versión {{number}} que aceptaste (archivo de texto)',
+      reviewTitle: 'Versión {{number}} por aceptar',
+      text: 'Texto del convenio, versión {{number}}',
+      version: 'Versión {{number}}, publicada el {{date}}.',
+      download: 'Descargar el convenio (versión {{number}}, archivo de texto)',
+      // The microcopy of 09 UX-003.
+      noBlock:
+        'Si no lo aceptas, puedes seguir registrando tu jornada. Tu empresa verá que está pendiente.',
+      keep: 'Puedes descargar lo que aceptaste cuando quieras en Mis documentos.',
+      // 09 UX-003, "A11y": why "Acepto el convenio" is disabled.
+      readFirst: 'Lee el convenio hasta el final para poder aceptarlo',
+      accept: 'Acepto el convenio',
+      later: 'Ahora no',
+      // 09 UX-003, "Acciones": "Aceptaste el convenio v3 el 13/11/2026 10:21".
+      accepted: 'Aceptaste el convenio v{{number}} el {{date}} {{time}}',
+      toDocuments: 'Ver lo que aceptaste en Mis documentos',
+      // What stays in "Mi jornada" after "Ahora no", or for a version the person declined elsewhere (UX-010: the banner "convenio pendiente").
+      postponed:
+        'El convenio de registro de jornada sigue pendiente. Puedes seguir registrando tu jornada y aceptarlo cuando quieras, aquí o en Mis documentos.',
+      review: 'Revisar y aceptar',
+      changed:
+        'Tu empresa publicó otra versión del convenio mientras lo leías, y no se registró nada. Esta es la versión vigente: léela hasta el final para aceptarla.',
+      failedTitle: 'No se registró tu aceptación',
+      failed:
+        'No pudimos registrar que aceptaste el convenio. Inténtalo de nuevo con «Acepto el convenio».',
+      // 09 UX-003, "Estados", without a connection.
+      offline: 'Para aceptar necesitas conexión. Puedes hacerlo después desde Mis documentos.',
+      loadFailed:
+        'No pudimos cargar tu convenio de registro de jornada. Puedes seguir registrando tu jornada y consultarlo después en Mis documentos.',
+    },
+    // UX-042 in the portal of the worker (`/mi/documentos`, 09 §3.2; BLK-F1-020 parts 20j-1 and 20j-2): the agreement (the version accepted, its download
+    // and "Revisar y aceptar") and the privacy notice (the version in force, the one the person saw and the way to read it again).
     myDocuments: {
       title: 'Mis documentos',
       noRelation:
         'No tienes una relación laboral vigente, así que no hay documentos de tu empresa que consultar.',
+      agreement: {
+        title: 'Convenio de registro',
+        none: 'Tu empresa todavía no publica su convenio de registro de jornada.',
+        status: 'Estado',
+        statuses: {
+          Accepted: 'Aceptado',
+          PendingReacceptance: 'Versión nueva por aceptar',
+          Declined: 'Declinaste la versión pendiente',
+        },
+        accepted: 'Versión aceptada',
+        acceptedValue: 'Versión {{number}}, el {{date}} a las {{time}}',
+        notAccepted: 'Todavía no has aceptado ninguna versión',
+        download: 'Descargar el convenio que aceptaste (versión {{number}}, archivo de texto)',
+        pending:
+          'Tienes la versión {{number}} por aceptar. Mientras no la aceptes puedes seguir registrando tu jornada.',
+        loadFailedTitle: 'No pudimos cargar tu convenio',
+      },
       privacy: {
         title: 'Aviso de privacidad',
         none: 'Tu empresa todavía no publica su aviso de privacidad.',
