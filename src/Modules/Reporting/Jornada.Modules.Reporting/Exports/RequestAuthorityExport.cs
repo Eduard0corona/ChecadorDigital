@@ -108,15 +108,20 @@ internal sealed class RequestAuthorityExportValidator : IValidator<RequestAuthor
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c>: the own scope of <c>Export.Authority</c> (S, "constancia propia" in the matrix) is the certificate of the worker (RF-MAR-014), not this
-/// package, which 07 gives to HR, the administrator and the auditor: a scope that reaches only the own records of the caller is refused (403).
+/// package, which 07 gives to HR, the administrator and the auditor: a scope that reaches no unit of the organization (only the own records of the
+/// caller) finds no employer (404, as one that does not exist, so it cannot tell which exist; and 403 stays for the roles outside the matrix, SEC-029).
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c>: the auditor holds <c>Export.Authority</c> only "si se otorga" (07), and that grant (<c>ExplicitGrant</c>) has no storage yet, so their
-/// scope reaches nobody and they get 403 until the grant arrives (fails closed).
+/// scope reaches nobody and they find no employer (404) until the grant arrives (fails closed).
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c>: the template is optional; without it the export goes with the one in force today, and with it, with that code and version among those
 /// of today (RN-242: "vigente o anterior"); with a code and no version, the newest of that code.
+/// </para>
+/// <para>
+/// <c>SUPUESTO</c>: a work site or a worker named that does not exist in the tenant (or is of another tenant) is a 404, as the employer (SEC-003); a work
+/// site of the tenant where the employer did not operate in the period is a 400 in <c>workSiteIds</c>.
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c>: the reference and the justification are free text that may name someone, so the audit entry keeps only their digest (as the reference
@@ -154,9 +159,12 @@ internal sealed class RequestAuthorityExportHandler(
             return Refusal(problems);
         }
 
-        if (!await organization.EmployerExistsAsync(request.EmployerId, cancellationToken).ConfigureAwait(false))
+        // A scope that reaches no unit of the organization (the own records, or the auditor without their grant) finds no employer, as one that does not
+        // exist: it cannot tell which exist (the second and third SUPUESTO).
+        if ((!command.Scope.IsWholeTenant && command.Scope.Units.IsEmpty)
+            || !await organization.EmployerExistsAsync(request.EmployerId, cancellationToken).ConfigureAwait(false))
         {
-            return Error.NotFound(ErrorCodes.NotFound, "La razón social no existe.");
+            return Error.NotFound(ErrorCodes.NotFound, "No encontramos esa razón social.");
         }
 
         if (!await CoversAsync(command.Scope, request, cancellationToken).ConfigureAwait(false))
@@ -301,7 +309,7 @@ internal sealed class RequestAuthorityExportHandler(
         return request.EmployeeIds.All(employee => reached.Contains(EmployeeId.From(employee)));
     }
 
-    /// <summary>A work site named that is not of the tenant, or where the employer did not operate on any day of the period; null when all are.</summary>
+    /// <summary>A work site named that is not of the tenant (404), or where the employer did not operate on any day of the period (400); null when all are.</summary>
     private async Task<Error?> WorkSiteProblemAsync(AuthorityExportRequest request, CancellationToken cancellationToken)
     {
         foreach (var site in request.WorkSiteIds)
@@ -309,7 +317,7 @@ internal sealed class RequestAuthorityExportHandler(
             var employers = await organization.GetWorkSiteEmployersAsync(site, cancellationToken).ConfigureAwait(false);
             if (employers is null)
             {
-                return AuthorityExports.Invalid("workSiteIds", "Uno de los centros de trabajo no existe.");
+                return Error.NotFound(ErrorCodes.NotFound, "No encontramos uno de los centros de trabajo.");
             }
 
             if (!employers.Employers.Any(period =>
@@ -322,7 +330,7 @@ internal sealed class RequestAuthorityExportHandler(
         return null;
     }
 
-    /// <summary>A worker named who is not of the tenant; null when all are.</summary>
+    /// <summary>A worker named who is not of the tenant (404); null when all are.</summary>
     private async Task<Error?> EmployeeProblemAsync(AuthorityExportRequest request, CancellationToken cancellationToken)
     {
         foreach (var chunk in request.EmployeeIds.Select(EmployeeId.From).Chunk(IOrganizationQueries.MaxEmployeeDisplayNames))
@@ -330,7 +338,7 @@ internal sealed class RequestAuthorityExportHandler(
             var found = await organization.GetEmployeeDisplayNamesAsync(chunk, cancellationToken).ConfigureAwait(false);
             if (found.Count != chunk.Length)
             {
-                return AuthorityExports.Invalid("employeeIds", "Uno de los trabajadores no existe.");
+                return Error.NotFound(ErrorCodes.NotFound, "No encontramos a uno de los trabajadores.");
             }
         }
 

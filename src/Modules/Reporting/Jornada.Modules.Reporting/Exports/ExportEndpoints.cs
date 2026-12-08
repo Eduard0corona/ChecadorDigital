@@ -33,8 +33,8 @@ internal static class ExportEndpoints
                 "Pone la exportación en cola y responde 202 con su id; GET /exports/{id} la sigue. employerId, from, to, reasonCode (Inspection, Lawsuit, "
                 + "InternalAudit, EmployeeRequest u Other) y reference son obligatorios: sin motivo o referencia, 422 ExportReasonRequired. El periodo termina "
                 + "hoy a más tardar, en la zona de referencia. Sin workSiteIds, todos los centros de la razón social; sin employeeIds, todos los trabajadores "
-                + "adscritos en el periodo, también los dados de baja. Tu alcance debe cubrir todo lo que pides (403): la razón social, cada centro nombrado o "
-                + "cada trabajador nombrado. Sin template, la plantilla vigente hoy; con ella, esa versión o una anterior. Las coordenadas exactas o las fotos "
+                + "adscritos en el periodo, también los dados de baja. Una razón social, un centro o un trabajador que no existe en el tenant es 404. Tu "
+                + "alcance debe cubrir todo lo que pides (403): la razón social, cada centro nombrado o cada trabajador nombrado. Sin template, la plantilla vigente hoy; con ella, esa versión o una anterior. Las coordenadas exactas o las fotos "
                 + "solo con sensitiveJustification (422 SensitiveExportJustificationRequired), que queda en la bitácora. Pide una autenticación reciente e "
                 + "Idempotency-Key.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.ExportAuthority), AuthorityContract)

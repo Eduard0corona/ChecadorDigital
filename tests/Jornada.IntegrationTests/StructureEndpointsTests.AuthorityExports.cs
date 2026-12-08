@@ -64,29 +64,25 @@ public sealed partial class StructureEndpointsTests
         future.ShouldBe(HttpStatusCode.BadRequest, futureProblem.ToJsonString());
         futureProblem["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["to"]);
 
-        // Who may: HR and the administrator; payroll does not hold the permission, and the auditor holds it only "si se otorga", a grant with no storage
-        // yet, so it reaches nobody (fails closed).
+        // Who may: HR and the administrator; payroll does not hold the permission (403), and the auditor holds it only "si se otorga", a grant with no
+        // storage yet, so their scope reaches nobody and finds no employer (404, fails closed).
         await ShouldRefuseAsync(payroll, ExportDraft(employer, from, to), HttpStatusCode.Forbidden, "Forbidden");
-        await ShouldRefuseAsync(auditor, ExportDraft(employer, from, to), HttpStatusCode.Forbidden, "Forbidden");
+        await ShouldRefuseAsync(auditor, ExportDraft(employer, from, to), HttpStatusCode.NotFound, "NotFound");
 
-        // The own scope of a worker (S, "constancia propia") is their certificate, not a package for an authority, not even of their own record.
+        // The own scope of a worker (S, "constancia propia") is their certificate, not a package for an authority, not even of their own record: it
+        // reaches no unit of the organization, so it finds no employer (404, as one that does not exist).
         using var worker = await LinkedPersonAsync(identity, api, first, Roles.Employee);
-        await ShouldRefuseAsync(worker, ExportDraft(employer, from, to, employees: [first]), HttpStatusCode.Forbidden, "Forbidden");
+        await ShouldRefuseAsync(worker, ExportDraft(employer, from, to, employees: [first]), HttpStatusCode.NotFound, "NotFound");
 
-        // What it names exists: the employer (404), its work sites where it operated in the period, its workers (400).
+        // What it names exists: the employer, its work sites and its workers (404, SEC-003); a work site where the employer did not operate in the period
+        // is a 400.
         await ShouldRefuseAsync(admin, ExportDraft(Guid.NewGuid().ToString(), from, to), HttpStatusCode.NotFound, "NotFound");
-        var (unknownSite, unknownSiteProblem, _) =
-            await SendAsync(admin, HttpMethod.Post, AuthorityExports, ExportDraft(employer, from, to, workSites: [Guid.NewGuid().ToString()]));
-        unknownSite.ShouldBe(HttpStatusCode.BadRequest, unknownSiteProblem.ToJsonString());
-        unknownSiteProblem["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["workSiteIds"]);
+        await ShouldRefuseAsync(admin, ExportDraft(employer, from, to, workSites: [Guid.NewGuid().ToString()]), HttpStatusCode.NotFound, "NotFound");
         var (foreignSite, foreignSiteProblem, _) =
             await SendAsync(admin, HttpMethod.Post, AuthorityExports, ExportDraft(employer, from, to, workSites: [otherEmployerSite]));
         foreignSite.ShouldBe(HttpStatusCode.BadRequest, "the employer does not operate at that work site");
         foreignSiteProblem["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["workSiteIds"]);
-        var (unknownWorker, unknownWorkerProblem, _) =
-            await SendAsync(admin, HttpMethod.Post, AuthorityExports, ExportDraft(employer, from, to, employees: [first, Guid.NewGuid().ToString()]));
-        unknownWorker.ShouldBe(HttpStatusCode.BadRequest, unknownWorkerProblem.ToJsonString());
-        unknownWorkerProblem["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["employeeIds"]);
+        await ShouldRefuseAsync(admin, ExportDraft(employer, from, to, employees: [first, Guid.NewGuid().ToString()]), HttpStatusCode.NotFound, "NotFound");
 
         // The template: the one in force or an earlier one; one the catalogue does not offer today is refused.
         var unknownTemplate = ExportDraft(employer, from, to);
