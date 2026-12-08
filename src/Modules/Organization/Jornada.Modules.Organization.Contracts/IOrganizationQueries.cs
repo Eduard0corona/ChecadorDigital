@@ -102,6 +102,14 @@ public interface IOrganizationQueries
     /// <param name="cancellationToken">Cancels the query.</param>
     ValueTask<bool> EmployerExistsAsync(Guid employer, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The legal name of an employer of the tenant (06 ENT-Employer <c>LegalName</c>), active or not; null when the tenant has no employer with that id. The
+    /// agreement of the electronic record inserts it as <c>{razon_social}</c> when a version is published (BLK-F1-020).
+    /// </summary>
+    /// <param name="employer">The employer.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<string?> GetEmployerLegalNameAsync(Guid employer, CancellationToken cancellationToken);
+
     /// <summary>Whether a worker of the tenant has that id (06 ENT-Employee), hired, terminated or not yet hired: an assignment of schedule names them (BLK-F1-004).</summary>
     /// <param name="employee">The worker.</param>
     /// <param name="cancellationToken">Cancels the query.</param>

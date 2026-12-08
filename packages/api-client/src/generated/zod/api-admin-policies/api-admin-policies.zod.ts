@@ -9,6 +9,295 @@ import * as zod from 'zod';
 
 
 /**
+ * Por título, con la versión vigente de cada uno. Con employerId, solo el de esa razón social.
+ * @summary Los convenios de registro electrónico de las razones sociales
+ */
+export const agreementsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementsListQueryParams = zod.object({
+  "employerId": zod.uuid().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', agreementsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const agreementsListResponseItemsItemVersionInForceTwoVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "title": zod.string(),
+  "hasDraft": zod.boolean(),
+  "versionInForce": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsListResponseItemsItemVersionInForceTwoVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})])
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * Una razón social tiene un solo convenio (409 DuplicateAgreement). draftMarkdown es el primer borrador, opcional: Markdown con las secciones obligatorias (## Título {#clave}) y las variables del convenio ({razon_social}).
+ * @summary Crear el convenio de una razón social
+ */
+export const AgreementsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const AgreementsCreateBody = zod.object({
+  "employerId": zod.uuid().nullable(),
+  "title": zod.string().nullable(),
+  "draftMarkdown": zod.string().nullable()
+})
+
+export const agreementsCreateResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "title": zod.string(),
+  "draftMarkdown": zod.string().nullable(),
+  "draftSha256": zod.string().nullable(),
+  "draftSections": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "present": zod.boolean()
+})),
+  "variables": zod.array(zod.object({
+  "key": zod.string(),
+  "description": zod.string(),
+  "available": zod.boolean()
+})),
+  "versions": zod.array(zod.object({
+  "id": zod.uuid(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsCreateResponseVersionsItemVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * draftSections dice qué secciones obligatorias de NRM-015 tiene ya el borrador; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions va de la más reciente a la más antigua, sin su texto.
+ * @summary Un convenio con su borrador y sus versiones
+ */
+export const AgreementsGetParams = zod.object({
+  "agreementId": zod.uuid()
+})
+
+export const agreementsGetResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "title": zod.string(),
+  "draftMarkdown": zod.string().nullable(),
+  "draftSha256": zod.string().nullable(),
+  "draftSections": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "present": zod.boolean()
+})),
+  "variables": zod.array(zod.object({
+  "key": zod.string(),
+  "description": zod.string(),
+  "available": zod.boolean()
+})),
+  "versions": zod.array(zod.object({
+  "id": zod.uuid(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsGetResponseVersionsItemVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * Exige todas las secciones de NRM-015 (422 AgreementSectionsMissing) y solo variables que se pueden llenar (422 TemplateVariableUnavailable). Las variables se resuelven una vez, al publicar, y el texto queda fijo con su SHA-256. La versión vigente pasa a Superseded. isSubstantial es obligatorio desde la segunda versión: si es true, quienes aceptaron una versión anterior tendrán que aceptar esta; la primera siempre es sustancial. Sin borrador, 409 InvalidStateTransition.
+ * @summary Publicar el borrador como la versión vigente del convenio
+ */
+export const AgreementsPublishParams = zod.object({
+  "agreementId": zod.uuid()
+})
+
+export const AgreementsPublishHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const AgreementsPublishBody = zod.object({
+  "isSubstantial": zod.boolean().nullable()
+})
+
+export const agreementsPublishResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementsPublishResponse = zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "title": zod.string(),
+  "draftMarkdown": zod.string().nullable(),
+  "draftSha256": zod.string().nullable(),
+  "draftSections": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "present": zod.boolean()
+})),
+  "variables": zod.array(zod.object({
+  "key": zod.string(),
+  "description": zod.string(),
+  "available": zod.boolean()
+})),
+  "versions": zod.array(zod.object({
+  "id": zod.uuid(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsPublishResponseVersionsItemVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * Nadie queda con algo por aceptar; las aceptaciones ya dadas siguen siendo la evidencia de los registros hechos con ellas. Sin versión vigente, 409 InvalidStateTransition.
+ * @summary Retirar la versión vigente del convenio sin publicar otra
+ */
+export const AgreementsRetireParams = zod.object({
+  "agreementId": zod.uuid()
+})
+
+export const AgreementsRetireHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const agreementsRetireResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementsRetireResponse = zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "title": zod.string(),
+  "draftMarkdown": zod.string().nullable(),
+  "draftSha256": zod.string().nullable(),
+  "draftSections": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "present": zod.boolean()
+})),
+  "variables": zod.array(zod.object({
+  "key": zod.string(),
+  "description": zod.string(),
+  "available": zod.boolean()
+})),
+  "versions": zod.array(zod.object({
+  "id": zod.uuid(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsRetireResponseVersionsItemVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * Reemplaza el título y el borrador guardados. Una variable que el convenio no tiene se rechaza al guardar; una que todavía no se puede llenar se acepta, pero impide publicar.
+ * @summary Guardar el borrador de la siguiente versión del convenio
+ */
+export const AgreementsSaveDraftParams = zod.object({
+  "agreementId": zod.uuid()
+})
+
+export const AgreementsSaveDraftHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const AgreementsSaveDraftBody = zod.object({
+  "title": zod.string().nullable(),
+  "draftMarkdown": zod.string().nullable()
+})
+
+export const agreementsSaveDraftResponseVersionsItemVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementsSaveDraftResponse = zod.object({
+  "id": zod.uuid(),
+  "employerId": zod.uuid(),
+  "title": zod.string(),
+  "draftMarkdown": zod.string().nullable(),
+  "draftSha256": zod.string().nullable(),
+  "draftSections": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "present": zod.boolean()
+})),
+  "variables": zod.array(zod.object({
+  "key": zod.string(),
+  "description": zod.string(),
+  "available": zod.boolean()
+})),
+  "versions": zod.array(zod.object({
+  "id": zod.uuid(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsSaveDraftResponseVersionsItemVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})),
+  "etag": zod.string()
+})
+
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se acepta.
+ * @summary Una versión publicada del convenio con su texto exacto
+ */
+export const AgreementVersionsGetParams = zod.object({
+  "agreementId": zod.uuid(),
+  "versionId": zod.uuid()
+})
+
+export const agreementVersionsGetResponseVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementVersionsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "agreementId": zod.uuid(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementVersionsGetResponseVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentMarkdown": zod.string(),
+  "contentSha256": zod.string(),
+  "sections": zod.array(zod.string())
+})
+
+/**
  * Quién hizo qué, sobre qué entidad, cuándo y con qué rol (RF-ADM-017). Un campo personal solo dice que cambió y trae el digest del tenant de campo|valor, nunca el valor. actor es la persona del tenant que actuó; entityType y entityId, la entidad; action, la acción; fromInstant (inclusivo) y toInstant (exclusivo) acotan el instante, en RFC 3339. Quien alcanza todo el tenant ve todas las entradas; con un alcance menor, solo las de los trabajadores que alcanza hoy. Un actor que nunca perteneció al tenant, o una entidad sin entradas a tu alcance, da 404. prevHash y entryHash son los de la cadena de la bitácora del tenant (jornada-audit/v1).
  * @summary La bitácora de auditoría del tenant, de la más reciente a la más antigua
  */

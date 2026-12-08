@@ -10,6 +10,7 @@ using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance;
 using Jornada.Modules.Integrity;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.SharedKernel;
 using Jornada.Verifier;
 using Microsoft.Data.SqlClient;
@@ -332,6 +333,9 @@ public sealed class AuditTrailTests(SqlServerFixture sql)
             services.AddSingleton(clock ?? SystemClock.Instance);
             services.AddSingleton(actor);
             services.AddComplianceModule();
+            // The handlers of the agreement read the employers of Organization (BLK-F1-020, part 20d): this host has no
+            // Organization module and no test here calls them, so the factory is never invoked (nor validated at build).
+            services.AddScoped<IOrganizationQueries>(static _ => throw new InvalidOperationException("This host has no Organization module."));
             services.AddAuditLogOfTheHost();
             services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
         });

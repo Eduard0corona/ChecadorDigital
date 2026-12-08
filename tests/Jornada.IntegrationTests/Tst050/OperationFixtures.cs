@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Compliance.Domain.Documents;
 using Jornada.Modules.Compliance.Dpa;
 using Jornada.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
@@ -478,6 +480,36 @@ internal static class OperationFixtures
                 signatoryRole = "Dirección general",
             },
             Headers = static _ => Idempotent(),
+        },
+
+        // API-Admin-Policies (BLK-F1-020 part 20d): the agreement of an employer. Creating one needs an employer without an agreement; the others, an agreement
+        // with a complete draft and, to read or retire a version, one in force. The changes repeat the same key for the same ids, so the second credential
+        // gets the first answer again (07 §1.4) instead of a stale If-Match or a duplicate.
+        ["Agreements_List"] = new() { Seed = static (database, tenant) => AgreementAsync(database, tenant, published: false) },
+        ["Agreements_Create"] = new()
+        {
+            Seed = static (database, tenant) => EmployerAsync(database, tenant),
+            Body = static (_, ids) => new { employerId = ids["employerId"], title = "TST-050", draftMarkdown = AgreementDrafts.Complete() },
+            Headers = static ids => SameKey("Agreements_Create", ids),
+        },
+        ["Agreements_Get"] = new() { Seed = static (database, tenant) => AgreementAsync(database, tenant, published: false) },
+        ["AgreementVersions_Get"] = new() { Seed = static (database, tenant) => AgreementAsync(database, tenant, published: true) },
+        ["Agreements_SaveDraft"] = new()
+        {
+            Seed = static (database, tenant) => AgreementAsync(database, tenant, published: false),
+            Body = static (_, _) => new { title = "TST-050", draftMarkdown = AgreementDrafts.Complete("Cambio de TST-050.\n") },
+            Headers = static ids => IfMatchSameKey("Agreements_SaveDraft", ids),
+        },
+        ["Agreements_Publish"] = new()
+        {
+            Seed = static (database, tenant) => AgreementAsync(database, tenant, published: false),
+            Body = static (_, _) => new { isSubstantial = true },
+            Headers = static ids => IfMatchSameKey("Agreements_Publish", ids),
+        },
+        ["Agreements_Retire"] = new()
+        {
+            Seed = static (database, tenant) => AgreementAsync(database, tenant, published: true),
+            Headers = static ids => IfMatchSameKey("Agreements_Retire", ids),
         },
 
         // API-Admin-Policies (BLK-F1-004 part 4b): the schedule templates. A version starts after the last one, so each call takes a later day.
@@ -1208,6 +1240,56 @@ internal static class OperationFixtures
     /// every credential of the isolation suite because the second one repeats the request and the record of the key answers it again (07 §1.4); the ids of
     /// another tenant, or mixed ones, make another key.
     /// </summary>
+    /// <summary>The <c>If-Match</c> of the seed with the same key for the same ids (<see cref="SameKey"/>): a transition of a resource of configuration that applies once.</summary>
+    private static Dictionary<string, string> IfMatchSameKey(string operation, IReadOnlyDictionary<string, string> ids) =>
+        new(SameKey(operation, ids), StringComparer.Ordinal) { [EntityTags.IfMatchHeader] = ids[Etag] };
+
+    /// <summary>
+    /// An agreement with a complete draft for a new employer of the tenant (as the owner, through RLS), with its version, and, when
+    /// <paramref name="published"/>, its version 1 in force instead of the draft.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> AgreementAsync(TestDatabase database, TenantId tenant, bool published)
+    {
+        var employer = (await EmployerAsync(database, tenant))["employerId"];
+        var id = Guid.CreateVersion7();
+        var versionId = Guid.CreateVersion7();
+        var content = AgreementDrafts.Complete();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = published
+            ? """
+                INSERT INTO compl.TimeRecordingAgreement (Id, TenantId, EmployerId, Title) VALUES (@id, @tenant, @employer, N'TST-050');
+                INSERT INTO compl.TimeRecordingAgreementVersion (Id, TenantId, AgreementId, VersionNumber, Status, ContentMarkdown, ContentSha256, SectionsChecklistJson,
+                    IsSubstantial, PublishedAtUtc, PublishedByUserId)
+                VALUES (@version, @tenant, @id, 1, 'Published', @content, @hash, @sections, 1, SYSUTCDATETIME(), NEWID());
+                SELECT RowVersion FROM compl.TimeRecordingAgreement WHERE Id = @id;
+                """
+            : """
+                INSERT INTO compl.TimeRecordingAgreement (Id, TenantId, EmployerId, Title, DraftMarkdown) OUTPUT inserted.RowVersion
+                VALUES (@id, @tenant, @employer, N'TST-050', @content);
+                """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@version", versionId);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employer", Guid.Parse(employer));
+        command.Parameters.AddWithValue("@content", content);
+        command.Parameters.AddWithValue("@hash", SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+        command.Parameters.AddWithValue("@sections", JsonSerializer.Serialize(DocumentSections.Agreement.Select(static section => section.Key)));
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        var ids = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["agreementId"] = id.ToString(),
+            ["employerId"] = employer,
+            [Etag] = EntityTags.Format(version),
+        };
+        if (published)
+        {
+            ids["versionId"] = versionId.ToString();
+        }
+
+        return ids;
+    }
+
     private static Dictionary<string, string> SameKey(string operation, IReadOnlyDictionary<string, string> ids)
     {
         var text = operation + "|" + string.Join("|", ids.OrderBy(static pair => pair.Key, StringComparer.Ordinal).Select(static pair => $"{pair.Key}={pair.Value}"));
