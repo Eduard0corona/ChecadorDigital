@@ -8,6 +8,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
+using OpenIddict.Validation;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -35,7 +36,14 @@ public sealed partial class WorkdayEndToEndTests
         var thursday = monday.PlusDays(3);
         var clock = new FieldEncryptionTests.MutableClock(At(monday, 8, 0));
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        await using var api = await ApiServer.StartAsync(identity, services =>
+        {
+            // Compliance takes the hour of the act from the TimeProvider (RN-161): the clock of the test too, so the relation of the worker is in force
+            // and each acceptance falls on its day of the week. The bearer tokens, issued at the real hour, are still validated with the real one.
+            services.Replace(ServiceDescriptor.Singleton<IClock>(clock));
+            services.Replace(ServiceDescriptor.Singleton<TimeProvider>(new ClockTime(clock)));
+            services.Configure<OpenIddictValidationOptions>(static options => options.TimeProvider = TimeProvider.System);
+        });
         var (ana, anaClient) = await PlacedWorkerAsync(identity, api, NineToSix);
         using var anaApp = anaClient;
         var (bruno, brunoClient) = await PlacedWorkerAsync(identity, api, NineToSix);

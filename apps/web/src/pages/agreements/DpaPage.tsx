@@ -19,7 +19,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { keyFromSelector } from 'i18next';
 import { CircleAlert } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -28,7 +28,7 @@ import { LoadingRows } from '../schedules/SchedulesPage';
 import { Messages } from '../schedules/NewSchedulePage';
 import { REFERENCE_ZONE } from './agreement';
 import { AgreementsTabs } from './AgreementsTabs';
-import { useDpa } from './AgreementsPage';
+import { dpaQuery, useDpa } from './AgreementsPage';
 import { MarkdownView } from './Markdown';
 
 /** The longest name and role of whoever signs (`ComplianceDbContext.SignatoryNameMaxLength`, `SignatoryRoleMaxLength`). */
@@ -37,9 +37,12 @@ const ROLE_MAX = 100;
 
 const ids = { name: 'dpa-nombre', role: 'dpa-cargo', read: 'dpa-leido' } as const;
 
-/** What the API answered to an acceptance that the page shows in its place. */
+/**
+ * What the API answered to an acceptance that the page shows in its place. After a text that changed (`mismatch`) or an acceptance by someone else
+ * (`concurrent`), `reload` is the failure of the read of the contract again, when the person asked for it and it failed.
+ */
 type Failure =
-  { kind: 'mismatch' } | { kind: 'concurrent' } | { kind: 'other'; problem: ApiProblem };
+  { kind: 'mismatch' | 'concurrent'; reload?: ApiProblem } | { kind: 'other'; problem: ApiProblem };
 
 /**
  * The data processing agreement of the tenant (PRV-001; 07: GET /dpa and POST /dpa/accept; BLK-F1-020 part 20i-1): the exact text of the version in
@@ -58,12 +61,14 @@ export function DpaPage() {
       </h1>
       <AgreementsTabs />
       <p className="max-w-prose text-muted-foreground">{t(($) => $.page.dpa.intro)}</p>
-      {dpa.isPending ? (
-        <LoadingRows />
-      ) : dpa.isError ? (
-        <ErrorState onRetry={() => void dpa.refetch()} supportCode={dpa.error.supportCode} />
-      ) : (
+      {/* A read that fails once the contract is on the page keeps it, and the name and the role of whoever signs: only a page that has read nothing
+          shows the error. */}
+      {dpa.data !== undefined ? (
         <Contract dpa={dpa.data} />
+      ) : dpa.isPending ? (
+        <LoadingRows />
+      ) : (
+        <ErrorState onRetry={() => void dpa.refetch()} supportCode={dpa.error.supportCode} />
       )}
     </section>
   );
@@ -150,6 +155,7 @@ function AcceptForm({ dpa, onAccepted }: { dpa: DpaView; onAccepted: () => void 
   const headingId = useId();
   const [failure, setFailure] = useState<Failure | null>(null);
   const [general, setGeneral] = useState<string[]>([]);
+  const [reloading, setReloading] = useState(false);
   const schema = useMemo(
     () =>
       z.object({
@@ -187,6 +193,12 @@ function AcceptForm({ dpa, onAccepted }: { dpa: DpaView; onAccepted: () => void 
     mode: 'onTouched',
     defaultValues: { signatoryName: '', signatoryRole: '', read: false },
   });
+  // The reading is confirmed of one text: when the contract read again is another version or hash (after `DpaContentMismatch`), the box goes back to
+  // unchecked and the person confirms they read the new one; the name and the role of whoever signs stay.
+  const { resetField } = form;
+  useEffect(() => {
+    resetField('read');
+  }, [dpa.version, dpa.contentSha256, resetField]);
 
   const keyFor = useIdempotencyKey();
   const accept = useMutation<DpaAcceptanceView, ApiProblem, AcceptDpaDraft>({
@@ -219,6 +231,25 @@ function AcceptForm({ dpa, onAccepted }: { dpa: DpaView; onAccepted: () => void 
       setGeneral(rest);
     },
   });
+
+  // The contract is read again where the person asked for it; accepting waits for that read, or it would send the version it knows is old. A read that
+  // fails keeps the contract and the form, and says so next to the button.
+  const reload = (kind: 'mismatch' | 'concurrent') => {
+    setReloading(true);
+    void queryClient
+      .query({ ...dpaQuery, staleTime: 0 })
+      .then(
+        () => {
+          setFailure(null);
+        },
+        (error: unknown) => {
+          setFailure({ kind, reload: error as ApiProblem });
+        },
+      )
+      .finally(() => {
+        setReloading(false);
+      });
+  };
 
   const errors = form.formState.errors;
   const summary =
@@ -321,7 +352,11 @@ function AcceptForm({ dpa, onAccepted }: { dpa: DpaView; onAccepted: () => void 
         <p className="max-w-prose text-muted-foreground">{t(($) => $.page.dpa.form.evidence)}</p>
         <Messages messages={general} />
         <div>
-          <Button aria-busy={accept.isPending} disabled={accept.isPending} type="submit">
+          <Button
+            aria-busy={accept.isPending || reloading}
+            disabled={accept.isPending || reloading}
+            type="submit"
+          >
             {t(($) => $.page.dpa.form.submit)}
           </Button>
         </div>
@@ -332,11 +367,19 @@ function AcceptForm({ dpa, onAccepted }: { dpa: DpaView; onAccepted: () => void 
                 ? t(($) => $.page.dpa.mismatch)
                 : t(($) => $.page.dpa.concurrent)}
             </p>
+            {failure.reload !== undefined && (
+              <p className="max-w-prose">
+                {t(($) => $.page.dpa.reloadFailed)}
+                {failure.reload.supportCode &&
+                  ` ${t(($) => $.state.error.supportCode, { code: failure.reload.supportCode })}`}
+              </p>
+            )}
             <div>
               <Button
+                aria-busy={reloading}
+                disabled={reloading}
                 onClick={() => {
-                  setFailure(null);
-                  void queryClient.invalidateQueries({ queryKey: getDpaGetQueryKey() });
+                  reload(failure.kind);
                 }}
                 type="button"
                 variant="outline"
