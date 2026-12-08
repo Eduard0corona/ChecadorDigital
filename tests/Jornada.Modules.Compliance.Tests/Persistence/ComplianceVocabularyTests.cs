@@ -81,7 +81,7 @@ public sealed class ComplianceVocabularyTests
         {
             foreach (var action in Enum.GetValues<ConsentAction>())
             {
-                var granted = new[] { new ConsentFact(purpose, ConsentAction.Granted, Start) };
+                var granted = new[] { new ConsentFact(purpose, ConsentAction.Granted, Start, Sequence: 1) };
                 var recorded = Consents.Decide([], purpose, action) == ConsentDecision.Record || Consents.Decide(granted, purpose, action) == ConsentDecision.Record;
                 if (recorded)
                 {

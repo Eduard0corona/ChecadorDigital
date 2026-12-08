@@ -36,8 +36,12 @@ internal enum ConsentAction
 /// <param name="Purpose">What it is about.</param>
 /// <param name="Action">What happened.</param>
 /// <param name="At">When, by the trusted time.</param>
+/// <param name="Sequence">
+/// Its place in the chain of the person (<c>LedgerSeq</c>), which orders their events: the trusted time of the server can go back (an NTP adjustment, two
+/// instances with slightly different clocks), so a later event can carry an earlier time.
+/// </param>
 /// <param name="NoticeVersionNumber">With <see cref="ConsentPurpose.PrivacyNoticeShown"/>, the number of the version shown; otherwise null.</param>
-internal sealed record ConsentFact(ConsentPurpose Purpose, ConsentAction Action, Instant At, int? NoticeVersionNumber = null);
+internal sealed record ConsentFact(ConsentPurpose Purpose, ConsentAction Action, Instant At, long Sequence, int? NoticeVersionNumber = null);
 
 /// <summary>What a request to grant or revoke a consent leads to.</summary>
 internal enum ConsentDecision
@@ -71,15 +75,17 @@ internal static class Consents
     /// <summary>The purposes a person can grant or revoke in the MVP.</summary>
     public static readonly IReadOnlyList<ConsentPurpose> Revocable = [ConsentPurpose.Location, ConsentPurpose.Communications];
 
-    /// <summary>Whether <paramref name="purpose"/> is granted after <paramref name="facts"/>: its last grant or revocation.</summary>
+    /// <summary>
+    /// Whether <paramref name="purpose"/> is granted after <paramref name="facts"/>: its last grant or revocation in the order of the chain
+    /// (<see cref="ConsentFact.Sequence"/>), never of the clock.
+    /// </summary>
     /// <param name="facts">The consent events of the person, in any order.</param>
     /// <param name="purpose">The purpose.</param>
     public static bool IsGranted(IReadOnlyCollection<ConsentFact> facts, ConsentPurpose purpose)
     {
         ArgumentNullException.ThrowIfNull(facts);
         return facts.Where(fact => fact.Purpose == purpose && fact.Action is ConsentAction.Granted or ConsentAction.Revoked)
-            .OrderBy(static fact => fact.At)
-            .LastOrDefault()?.Action == ConsentAction.Granted;
+            .MaxBy(static fact => fact.Sequence)?.Action == ConsentAction.Granted;
     }
 
     /// <summary>What a request to <paramref name="action"/> the consent of <paramref name="purpose"/> leads to.</summary>
