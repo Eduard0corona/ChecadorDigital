@@ -1,6 +1,6 @@
 # BLK-F1-029 — Motor de exportación, plantillas y bitácora (Reporting y Platform)
 
-> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8) y 29f-1 (contratos de Organization, §9) fusionadas; parte 29f-2 (contrato de TimeTracking, §10) en este PR.
+> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9) y 29f-2 (contrato de TimeTracking, §10) fusionadas; parte 29f-3 (contratos de Attendance e Integrity, §11) en este PR.
 >
 > El bloque (10 BLK-F1-029) genera, de forma asíncrona, las exportaciones para la autoridad a partir de plantillas versionadas del catálogo de la plataforma, con motivo, referencia y bitácora (RF-AUT-001, 002, 005, 006; NRM-057; PRV-035; SEC-054 en parte; D39). Sus dependencias (BLK-F1-001, 017, 019 y 020) están fusionadas. Ya existen: la tabla `plat.AuthorityExportTemplate` (sin dominio, endpoints ni semilla; la semilla del catálogo tiene `authority_export_format = null`), la cola `JornadaQueues.Exports` (sin consumidor), el contenedor `exports` en Bicep (sin política de ciclo de vida), el permiso `Export.Authority` (`PermissionMatrix`: RH, `TenantAdmin` y Auditor con concesión explícita), `RequireRecentAuthentication()` y las acciones `ExportRequested` y `ExportDownloaded` del vocabulario de la bitácora (sin uso). Plan de partes:
 >
@@ -335,3 +335,28 @@ La prueba está en `tests/Jornada.IntegrationTests/TimeTrackingQueriesTests.cs` 
 | RF-AUT-002 CA1 (hora local y de referencia con desplazamiento, método de verificación; parcial: el archivo llega en 29g) | `GetPunchesForExportAsync`, `PunchForExport` | `TimeTrackingQueriesTests.RF_AUT_002_a_punch_for_the_export_…` |
 | RF-AUT-002 CA2 (coordenadas exactas solo con justificación), D34 (retención de la ubicación), PRV-035 | `GetPunchesForExportAsync` (`withCoordinates`, `ReadingsAsync`) | `TimeTrackingQueriesTests.RF_AUT_002_a_punch_for_the_export_…` (sin pedirlas, ninguna; vencida, no sale) |
 | SEC-002 (cada tenant lee solo lo suyo) | RLS y filtro del tenant de `TimeTrackingDbContext` | `TimeTrackingQueriesTests.RF_AUT_002_a_punch_for_the_export_…` (otro tenant: vacío) |
+
+## 11. Contratos de Attendance e Integrity (parte 29f-3)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Jornadas para exportar | `IAttendanceQueries.GetWorkdaysForExportAsync`, `WorkdayForExport` | Las jornadas calculadas de un trabajador cuya fecha cae en el rango, por fecha y luego por su lugar en ella (`Ordinal`, RN-005); una fecha sin jornada no sale. Cada una con lo que el cálculo escribió en `att.WorkdayRecord`: razón social y centro con que se calculó, zona de referencia, modalidad, tipo de día, festivo y si se designó a trabajarlo, clasificación (RN-045), primera entrada y última salida vigentes (una abierta no tiene fin: la salida nunca se estima), los minutos (S_d, bruto, W_d, pausas, provisionales, en disputa, ordinarios, excedentes, descanso y festivo), las banderas de RN-031 con `NoAgreement` y `Exempt`, y la versión del cálculo y del conjunto de reglas (RN-222). Son las columnas `workday.*` del vocabulario de 29a. |
+| Fecha de jornada de cada marcaje | `WorkdayForExport.PunchIds` | Los marcajes que el cálculo puso en la jornada, los invalidados incluidos, leídos de `SegmentsJson` (`punches` e `invalidated`): de ahí toma el generador la columna `punch.workdayDate` (RN-004), que el marcaje solo trae cuando una corrección `ReassignWorkdayDate` se la dio. |
+| Corte por `seq` | `IIntegrityLedger.GetChainHeadsAsync`, `ChainCut` | La cabeza de la cadena de hasta 200 trabajadores (una página de relaciones de 29f-1): su último `seq` y el `entryHash` de esa entrada, sin bloquear nada. Un trabajador sin cadena no sale, uno repetido se lee una vez y otro tenant no ve nada (RLS). Leída dentro de la transacción `SNAPSHOT` de 29g, la cabeza y los hechos que la exportación lee son del mismo momento: es el corte `ChainHeadSeq` de 07. |
+| Dobles de prueba | `RacingAttendanceQueries` | El miembro nuevo delega en la consulta real. |
+
+Las pruebas están en `tests/Jornada.IntegrationTests/RecalculateWorkdayTests.cs` (`RF_AUT_002_a_workday_for_the_export_…`: una jornada que escribe el recálculo real, junto a una segunda jornada abierta de la misma fecha con minutos ya clasificados y jornadas fuera del rango; comprueba el orden, los valores, las banderas, los marcajes de cada jornada y que otro tenant no ve nada) y en `tests/Jornada.IntegrationTests/LedgerTests.cs` (`RF_AUT_001_the_heads_of_the_chains_are_the_cut_…`: dos cadenas, un trabajador sin cadena, el verificador que recorre la cadena hasta el corte, otro tenant y el límite de 200).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La jornada se exporta como el cálculo la escribió**, con la razón social, el centro y el calendario de ese cálculo, no los de hoy: es lo que se calculó (RN-222), y si algo cambió después, el recálculo ya escribió la jornada nueva.
+- `SUPUESTO:` **Los minutos que aún no se clasifican salen en 0** (ordinarios, excedentes, descanso y festivo, hasta el bloque que los clasifica), igual que en `att.WorkdayRecord`; el archivo no distingue "0" de "aún no clasificado".
+- `SUPUESTO:` **El corte se lee por páginas de 200 trabajadores**, como las relaciones de 29f-1; qué guarda `CutoffJson` lo decide 29g y qué declara el manifiesto, BLK-F1-030.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-AUT-002 (jornadas con inicio, fin y minutos; parcial: el archivo llega en 29g) | `GetWorkdaysForExportAsync`, `WorkdayForExport` | `RecalculateWorkdayTests.RF_AUT_002_a_workday_for_the_export_…` |
+| RF-AUT-001 (el manifiesto de integridad declara el corte por `seq` de cada cadena, 05 §11.4; parcial: el manifiesto es de BLK-F1-030) | `GetChainHeadsAsync`, `ChainCut` | `LedgerTests.RF_AUT_001_the_heads_of_the_chains_are_the_cut_…` |
+| SEC-002 (cada tenant lee solo lo suyo) | RLS y filtros de `AttendanceDbContext` e `IntegrityDbContext` | Las dos pruebas (otro tenant: vacío) |
