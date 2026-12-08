@@ -218,6 +218,7 @@ function renderNotices(
     create?: (body: CreatePrivacyNoticeDraft) => Reply | undefined;
     save?: (body: PrivacyNoticeEdit) => Reply | undefined;
     publish?: (body: PublishPrivacyNoticeDraft) => Reply | undefined;
+    read?: () => Reply | undefined;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -289,7 +290,7 @@ function renderNotices(
     }
 
     if (rest === undefined && method === 'GET') {
-      return reply({ status: 200, body: current });
+      return reply(options.read?.() ?? { status: 200, body: current });
     }
 
     if (rest === undefined && method === 'PUT') {
@@ -850,6 +851,35 @@ describe('UX-097, the editor of the privacy notice', () => {
     await user.click(within(alert).getByRole('button', { name: 'Cargar lo guardado' }));
     await waitFor(() => {
       expect(requests(sent, 'GET', NOTICE).length).toBeGreaterThan(reads);
+    });
+    expect(await draftBox('integral')).toHaveValue(`${FULL}\n\nFin.`);
+  });
+
+  it('keeps the editor and the text of the person when reading what was saved fails, and reads it again on request', async () => {
+    const user = userEvent.setup();
+    let failing = false;
+    renderNotices(EDITOR, admin, {
+      notices: [notice()],
+      save: () => problem(412, 'ConcurrencyConflict'),
+      read: () => (failing ? problem(403, 'Forbidden') : undefined),
+    });
+
+    await replace(user, await draftBox('integral'), `${FULL}\n\nFin.`);
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    failing = true;
+    await user.click(
+      within(await screen.findByRole('alert')).getByRole('button', { name: 'Cargar lo guardado' }),
+    );
+
+    expect(await screen.findByText(/No se pudo cargar lo guardado/)).toHaveTextContent(
+      'Código: 7F3K-2QXA',
+    );
+    expect(await draftBox('integral')).toHaveValue(`${FULL}\n\nFin.`);
+
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Cargar lo guardado' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
     expect(await draftBox('integral')).toHaveValue(`${FULL}\n\nFin.`);
   });

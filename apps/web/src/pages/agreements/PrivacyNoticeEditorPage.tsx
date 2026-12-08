@@ -61,6 +61,7 @@ import {
   inForceOf,
   isNoticeKind,
   nextNumberOf,
+  privacyNoticeQuery,
   privacyNoticeVersionPath,
   publicationBlock,
   usePrivacyNotice,
@@ -101,7 +102,8 @@ const named = (names: string[]) => both.format(names.map((name) => `{${name}}`))
 
 /** What the API answered to a save or a publication that the page shows in its place (a missing contact goes to its field). */
 type Failure =
-  | { kind: 'changed' }
+  /** Someone else saved first (412); `reload` is the failure of the read of what they saved, when the person asked for it and it failed. */
+  | { kind: 'changed'; reload?: ApiProblem }
   | { kind: 'notFound' }
   | { kind: 'sections' }
   | { kind: 'variables' }
@@ -168,6 +170,12 @@ export function PrivacyNoticeEditorPage() {
   const { privacyNoticeId = '' } = useParams();
   const notice = usePrivacyNotice(privacyNoticeId);
 
+  // A read that fails once there is a notice on the page (after a 412 or a refused publication) keeps the editor, and the text the person has not saved
+  // with it: only a page that has read nothing shows the error.
+  if (notice.data !== undefined) {
+    return <Editor notice={notice.data} />;
+  }
+
   if (notice.isPending) {
     return (
       <Frame>
@@ -176,28 +184,29 @@ export function PrivacyNoticeEditorPage() {
     );
   }
 
-  if (notice.isError) {
-    return (
-      <Frame>
-        {notice.error.status === 404 ? (
-          <p className="rounded-card border border-border p-4" role="alert">
-            {t(($) => $.page.privacyNotices.editor.notFound)}
-          </p>
-        ) : (
-          <ErrorState
-            onRetry={() => void notice.refetch()}
-            supportCode={notice.error.supportCode}
-          />
-        )}
-      </Frame>
-    );
-  }
-
-  return <Editor notice={notice.data} />;
+  return (
+    <Frame>
+      {notice.error.status === 404 ? (
+        <p className="rounded-card border border-border p-4" role="alert">
+          {t(($) => $.page.privacyNotices.editor.notFound)}
+        </p>
+      ) : (
+        <ErrorState onRetry={() => void notice.refetch()} supportCode={notice.error.supportCode} />
+      )}
+    </Frame>
+  );
 }
 
 /** The message of a failure that has no field. */
-function FailureMessage({ failure, onReload }: { failure: Failure; onReload: () => void }) {
+function FailureMessage({
+  failure,
+  onReload,
+  reloading,
+}: {
+  failure: Failure;
+  onReload: () => void;
+  reloading: boolean;
+}) {
   const { t } = useTranslation();
   if (failure.kind === 'other') {
     return (
@@ -225,9 +234,22 @@ function FailureMessage({ failure, onReload }: { failure: Failure; onReload: () 
       role="alert"
     >
       <p className="max-w-prose">{message}</p>
+      {failure.kind === 'changed' && failure.reload !== undefined && (
+        <p className="max-w-prose">
+          {t(($) => $.page.privacyNotices.editor.failures.reloadFailed)}
+          {failure.reload.supportCode &&
+            ` ${t(($) => $.state.error.supportCode, { code: failure.reload.supportCode })}`}
+        </p>
+      )}
       {failure.kind === 'changed' && (
         <div>
-          <Button onClick={onReload} type="button" variant="outline">
+          <Button
+            aria-busy={reloading}
+            disabled={reloading}
+            onClick={onReload}
+            type="button"
+            variant="outline"
+          >
             {t(($) => $.page.privacyNotices.editor.failures.reload)}
           </Button>
         </div>
@@ -359,19 +381,21 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
     setBase(view.etag);
   };
   // The person was told someone else saved first: the text stays in the editor and stands on the version read now, so the next save goes over it.
-  // Saving waits for that read, or it would go with the ETag it already knows is old.
+  // Saving waits for that read, or it would go with the ETag it already knows is old; a read that fails keeps the ETag and says so where it was asked.
   const reload = () => {
-    show(null);
+    const at = outcome?.at ?? 'save';
     setReloading(true);
-    const key = getPrivacyNoticesGetQueryKey(notice.id);
     void queryClient
-      .invalidateQueries({ queryKey: key })
-      .then(() => {
-        const view = queryClient.getQueryData<PrivacyNoticeView>(key);
-        if (view !== undefined) {
+      .query({ ...privacyNoticeQuery(notice.id), staleTime: 0 })
+      .then(
+        (view) => {
+          show(null);
           setBase(view.etag);
-        }
-      })
+        },
+        (error: unknown) => {
+          show({ at, failure: { kind: 'changed', reload: error as ApiProblem } });
+        },
+      )
       .finally(() => {
         setReloading(false);
       });
@@ -695,7 +719,12 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
               </p>
             )}
             {outcome?.at === 'save' && 'failure' in outcome && (
-              <FailureMessage failure={outcome.failure} key={shown?.seq} onReload={reload} />
+              <FailureMessage
+                failure={outcome.failure}
+                key={shown?.seq}
+                onReload={reload}
+                reloading={reloading}
+              />
             )}
           </form>
         </div>
@@ -759,7 +788,12 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
             </FocusedMessage>
           )}
           {outcome?.at === 'publish' && 'failure' in outcome && (
-            <FailureMessage failure={outcome.failure} key={shown?.seq} onReload={reload} />
+            <FailureMessage
+              failure={outcome.failure}
+              key={shown?.seq}
+              onReload={reload}
+              reloading={reloading}
+            />
           )}
           <Preview
             draft={drafts[kind]}

@@ -3059,6 +3059,8 @@ export const esMX = {
           changed:
             'Otra persona cambió el aviso mientras lo editabas, y no se guardó nada. Tus cambios siguen en el editor: carga lo guardado y vuelve a guardar sobre esa versión, o descarta tus cambios.',
           reload: 'Cargar lo guardado',
+          reloadFailed:
+            'No se pudo cargar lo guardado. Tus cambios siguen en el editor; vuelve a intentarlo.',
           noContact:
             'No se publicó: falta el contacto de datos personales, y sin él no se publica ningún aviso. Captúralo y guarda.',
           sections:

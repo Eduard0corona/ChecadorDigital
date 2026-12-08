@@ -6,7 +6,7 @@ import {
   type PrivacyNoticeVersionSummary,
   type PrivacyNoticeView,
 } from '@jornada/api-client';
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { AGREEMENTS, variableProblems } from './agreement';
 
 /** Where the privacy notices of the employers are listed (UX-097, "Aviso de privacidad"): a tab of the entry of the agreement. */
@@ -145,10 +145,14 @@ export function publicationBlock(
   return null;
 }
 
-/** A privacy notice read from the API (GET /privacy-notices/{id}), with its contact, its drafts, its sections, its variables and its versions. */
-export function usePrivacyNotice(privacyNoticeId: string) {
-  return useQuery<PrivacyNoticeView, ApiProblem>({
+/** The read of a privacy notice (GET /privacy-notices/{id}), with its contact, its drafts, its sections, its variables and its versions. */
+export const privacyNoticeQuery = (privacyNoticeId: string) =>
+  queryOptions<PrivacyNoticeView, ApiProblem>({
     queryKey: getPrivacyNoticesGetQueryKey(privacyNoticeId),
     queryFn: ({ signal }) => privacyNoticesGet(privacyNoticeId, { signal }),
   });
+
+/** A privacy notice read from the API (GET /privacy-notices/{id}), with its contact, its drafts, its sections, its variables and its versions. */
+export function usePrivacyNotice(privacyNoticeId: string) {
+  return useQuery(privacyNoticeQuery(privacyNoticeId));
 }
