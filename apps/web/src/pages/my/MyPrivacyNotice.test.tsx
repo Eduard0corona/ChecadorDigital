@@ -8,7 +8,7 @@ import type {
 } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { QueryClient } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -110,8 +110,8 @@ interface Reply {
   body?: unknown;
 }
 
-/** An answer of the fake API: a reply, a network failure, or one that never arrives. */
-type Answer = Reply | 'network' | 'hang';
+/** An answer of the fake API: a reply, a network failure, one that never arrives, or one that arrives when the test releases it. */
+type Answer = Reply | 'network' | 'hang' | Promise<Reply>;
 
 const problem = (status: number, code: string): Reply => ({
   status,
@@ -157,6 +157,10 @@ function renderPortal(
       headers: new Headers(init.headers),
     });
     const reply = (answer: Answer | undefined): Promise<Response> => {
+      if (answer instanceof Promise) {
+        return answer.then(reply);
+      }
+
       if (answer === 'network') {
         return Promise.reject(new TypeError('Failed to fetch'));
       }
@@ -398,6 +402,46 @@ describe('the privacy notice before any capture in the portal of the worker (UX-
     });
     expect(panel()).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Registrar/ })).not.toBeInTheDocument();
+  });
+
+  it('PRV_007_reads_the_notice_again_when_Mi_jornada_opens_with_an_earlier_read_in_the_cache_and_never_shows_the_punch_panel_before_that_read', async () => {
+    const gate: { open?: () => void } = {};
+    const held = new Promise<void>((resolve) => {
+      gate.open = resolve;
+    });
+    const { sent } = renderPortal('/mi/documentos', {
+      notices: [
+        { status: 200, body: notice({ mustAcknowledge: false, lastAcknowledged: seen(1) }) },
+        // Meanwhile the employer published a substantial version: the read made when "Mi jornada" opens says it, but arrives later.
+        held.then(() => ({
+          status: 200,
+          body: notice({ simplified: simplified(2), lastAcknowledged: seen(1) }),
+        })),
+      ],
+    });
+    await screen.findByRole('region', { name: 'Aviso de privacidad' });
+
+    const nav = screen.getByRole('navigation', { name: 'Menú principal' });
+    await userEvent.click(within(nav).getByRole('link', { name: 'Mi jornada' }));
+
+    // The read in the cache (nothing pending) does not open the panel: the gate waits for the read made now.
+    expect(await screen.findByText('Actualizando…')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(reads(sent, '/api/v1/me/privacy-notice')).toHaveLength(2);
+    });
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar/ })).not.toBeInTheDocument();
+    expect(reads(sent, '/api/v1/me/punches')).toHaveLength(0);
+
+    await act(async () => {
+      gate.open?.();
+      await held;
+    });
+
+    expect(await noticeTitle()).toBeInTheDocument();
+    expect(screen.getByText('Versión 2, publicada el 02/11/2026.')).toBeInTheDocument();
+    expect(panel()).not.toBeInTheDocument();
+    expect(reads(sent, '/api/v1/me/punches')).toHaveLength(0);
   });
 
   it.each([
