@@ -119,7 +119,8 @@ internal sealed class RejectCorrectionValidator : IValidator<RejectCorrectionCom
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the proposal rejected still waits for HR (RN-164) while the counterproposal waits for approval: an approval of the counterproposal
-/// applies it, and HR can still withdraw or resolve the proposal (CP-26: HR rejects the counterproposal and resolves the original).
+/// applies it, and then HR can only withdraw the proposal; a rejection of the counterproposal leaves HR to withdraw or resolve the proposal (CP-26: HR
+/// rejects the counterproposal and resolves the original).
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the event of a rejection carries no device nor address (<c>DeviceId</c>, <c>IpCommitment</c> null), as the events of 19c-2: RN-161 asks

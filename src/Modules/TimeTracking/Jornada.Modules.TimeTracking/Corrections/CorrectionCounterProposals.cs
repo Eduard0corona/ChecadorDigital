@@ -123,10 +123,11 @@ internal static class CorrectionCounterProposals
     }
 
     /// <summary>
-    /// Whether a counterproposal that answers <paramref name="correction"/>, directly or through another counterproposal (RN-187), still waits (RN-160):
-    /// the proposal of the employer rejected with one stays <c>Rejected</c> while the counterproposal waits for approval.
+    /// Where the counterproposals that answer <paramref name="correction"/>, directly or through another counterproposal (RN-187), stand: one still waits
+    /// (RN-160), one was agreed or resolved and changed the value in force (RN-162), or none of them did either. The proposal of the employer rejected with a
+    /// counterproposal stays <c>Rejected</c> in any case.
     /// </summary>
-    public static async Task<bool> HasOpenAsync(TimeTrackingDbContext context, PunchCorrection correction, CancellationToken cancellationToken)
+    public static async Task<CounterProposalLine> LineAsync(TimeTrackingDbContext context, PunchCorrection correction, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(correction);
@@ -138,21 +139,56 @@ internal static class CorrectionCounterProposals
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var parents = linked.ToDictionary(static row => row.Id, static row => row.ParentCorrectionId);
-        foreach (var open in linked.Where(static row => CorrectionStatuses.IsOpen(Enum.Parse<CorrectionStatus>(row.Status))))
+        var line = CounterProposalLine.None;
+        foreach (var row in linked)
         {
-            // A parent is always older than its child, so the line ends; the count bounds it all the same.
-            var parent = open.ParentCorrectionId;
-            for (var step = 0; parent is { } id && step <= linked.Count; step++)
+            var status = Enum.Parse<CorrectionStatus>(row.Status);
+            var state = CorrectionStatuses.IsOpen(status) ? CounterProposalLine.Open
+                : CorrectionStatuses.IsApplied(status) ? CounterProposalLine.Applied
+                : CounterProposalLine.None;
+            if (state == CounterProposalLine.None || !Answers(row.ParentCorrectionId, correction.Id, parents))
             {
-                if (id == correction.Id)
-                {
-                    return true;
-                }
-
-                parent = parents.GetValueOrDefault(id);
+                continue;
             }
+
+            if (state == CounterProposalLine.Open)
+            {
+                return CounterProposalLine.Open;
+            }
+
+            line = CounterProposalLine.Applied;
+        }
+
+        return line;
+    }
+
+    // Whether the line of parents that starts at parent reaches the correction. A parent is always older than its child, so the line ends; the count of
+    // linked corrections bounds it all the same.
+    private static bool Answers(Guid? parent, Guid correction, Dictionary<Guid, Guid?> parents)
+    {
+        for (var step = 0; parent is { } id && step <= parents.Count; step++)
+        {
+            if (id == correction)
+            {
+                return true;
+            }
+
+            parent = parents.GetValueOrDefault(id);
         }
 
         return false;
     }
+}
+
+/// <summary>Where the counterproposals that answer a correction stand (RN-187, see <see cref="CorrectionCounterProposals.LineAsync"/>).</summary>
+internal enum CounterProposalLine
+{
+    /// <summary>None waits nor changed the value in force: rejected, withdrawn, without an answer, or there is none.</summary>
+    None,
+
+    /// <summary>One still waits for its answer (RN-160).</summary>
+    Open,
+
+    /// <summary>One was agreed or resolved: it changed the value in force (RN-162).</summary>
+    Applied,
 }
