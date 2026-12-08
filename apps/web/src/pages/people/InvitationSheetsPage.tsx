@@ -11,6 +11,7 @@ import { Printer, QrCode as QrIcon } from 'lucide-react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
+import { DpaNotAcceptedNotice, isDpaNotAccepted } from '../agreements/DpaNotice';
 import { chosenWorkersOf, type ChosenWorker } from './invitations';
 import { PEOPLE } from './person';
 import { QrCode } from './QrCode';
@@ -217,7 +218,10 @@ export function InvitationSheetsPage() {
         ))}
       </ul>
       {print.isError &&
-        (print.error.isNetworkError || print.error.status >= 500 ? (
+        (isDpaNotAccepted(print.error) ? (
+          // PRV-001: no invitation is issued until the data processing agreement in force is accepted.
+          <DpaNotAcceptedNotice variant="refused" />
+        ) : print.error.isNetworkError || print.error.status >= 500 ? (
           <ErrorState
             onRetry={() => {
               print.mutate(workers.map((worker) => worker.id));

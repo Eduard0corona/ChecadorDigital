@@ -179,6 +179,7 @@ describe('the menu (09 §3.5)', () => {
           'Policy.Manage',
           'Policy.Configure',
           'AllowedIpRange.Manage',
+          'Agreement.Manage',
         ]),
       ).map((screen) => screen.path),
     ).toEqual([
@@ -189,6 +190,7 @@ describe('the menu (09 §3.5)', () => {
       '/configuracion/estructura',
       '/configuracion/horarios',
       '/configuracion/politicas',
+      '/configuracion/convenio',
     ]);
     expect(settingsFor(new Set(['Organization.View', 'Policy.View']))).toEqual([]);
   });

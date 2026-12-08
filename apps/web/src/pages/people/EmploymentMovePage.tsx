@@ -31,6 +31,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
 import { readWhole, useLeaveGoneChoice } from '../../app/choices';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import { DpaNotAcceptedNotice, isDpaNotAccepted } from '../agreements/DpaNotice';
 import { useWorkSites } from '../employers/EmployerRegistrationsPage';
 import { serverToday } from '../policies/group';
 import { Messages } from '../schedules/NewSchedulePage';
@@ -803,7 +804,10 @@ function MoveForm({
           </p>
         )}
         {failure?.kind === 'other' &&
-          (failure.problem.status === 403 ? (
+          (isDpaNotAccepted(failure.problem) ? (
+            // PRV-001: the API registers or rehires no one until the data processing agreement in force is accepted.
+            <DpaNotAcceptedNotice variant="refused" />
+          ) : failure.problem.status === 403 ? (
             <ErrorState
               body={t(($) => $.page.people.record.forbidden.body)}
               supportCode={failure.problem.supportCode}

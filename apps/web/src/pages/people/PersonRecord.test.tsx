@@ -939,7 +939,8 @@ describe('UX-078, the change of the adscription of a worker', () => {
       expect(within(after).getAllByRole('row')).toHaveLength(3);
     });
     expect(within(after).getByText(formatLocalDate(addDays(from, -1)))).toBeInTheDocument();
-    expect(within(after).getByText('Por empezar')).toBeInTheDocument();
+    // The state of the new row needs the work sites, read apart: it says "Cargando…" until they arrive.
+    expect(await within(after).findByText('Por empezar')).toBeInTheDocument();
   });
 
   it('does not send a day that is not after the first day of the adscription in force, nor the same adscription', async () => {
@@ -1711,6 +1712,22 @@ describe('UX-078, the rehire of a worker (RF-ADM-015)', () => {
       await screen.findByText(/^Alguien registró otro movimiento de este trabajador/),
     ).toBeInTheDocument();
     expect(movesSent(sent, 'rehire')).toHaveLength(4);
+  });
+
+  it('PRV_001_says_that_no_rehire_is_registered_until_the_data_processing_agreement_is_accepted', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRecord(REHIRE, hr, {
+      ...endedOn('2026-11-15'),
+      rehire: () => problem(409, 'DpaNotAccepted'),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Registrar reingreso' }));
+
+    const notice = await screen.findByRole('alert', {
+      name: 'Falta aceptar el contrato de encargo',
+    });
+    expect(notice).toHaveTextContent(/No se guardó nada\./);
+    expect(movesSent(sent, 'rehire')).toHaveLength(1);
   });
 
   it('refuses a worker whose relation is in force, and offers the rehire after a programmed termination', async () => {

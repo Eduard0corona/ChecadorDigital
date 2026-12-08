@@ -6,6 +6,7 @@ import {
   ListChecks,
   MapPin,
   Network,
+  ScrollText,
   ShieldCheck,
   UserCog,
   type LucideIcon,
@@ -82,6 +83,15 @@ export const settingsScreens: readonly SettingsScreen[] = [
     // Every write of the screen (the rules, the groups and their members, the values) asks for Policy.Configure, which only the administrator holds;
     // human resources read it with Policy.View.
     permission: 'Policy.Configure',
+  },
+  {
+    path: '/configuracion/convenio',
+    label: keyFromSelector(($) => $.nav.agreements),
+    description: keyFromSelector(($) => $.page.settings.agreements),
+    icon: ScrollText,
+    // UX-097 (BLK-F1-020 part 20i-1): every route of the agreements and of the data processing agreement asks for Agreement.Manage
+    // (`AgreementEndpoints`, `DpaEndpoints`), which only the administrator holds.
+    permission: 'Agreement.Manage',
   },
   {
     path: '/configuracion/roles',
