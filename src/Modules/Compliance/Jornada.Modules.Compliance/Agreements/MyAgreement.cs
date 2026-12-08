@@ -317,7 +317,8 @@ internal sealed class AnswerAgreementHandler(
 
     /// <summary>
     /// The body of <c>AgreementAccepted</c> (06 §5.3): <c>agreementVersionId</c>, <c>action</c>, <c>channel</c>, <c>contentSha256</c>, <c>evidenceSha256</c>
-    /// (the scanned paper registered by HR; null for an act of the person), <c>deviceId</c> and <c>ipCommitment</c>; bytes in Base64Url.
+    /// (the evidence of what HR registers: the SHA-256 of its reference while the scanned paper cannot be attached, part 20g; null for an act of the
+    /// person), <c>deviceId</c> and <c>ipCommitment</c>; bytes in Base64Url.
     /// </summary>
     internal static JsonObject Body(AgreementAcceptance act) => new()
     {
@@ -325,7 +326,7 @@ internal sealed class AnswerAgreementHandler(
         ["action"] = act.Action,
         ["channel"] = act.Channel,
         ["contentSha256"] = Base64Url.EncodeToString(act.ContentSha256),
-        ["evidenceSha256"] = null,
+        ["evidenceSha256"] = act.ExternalReference is { } reference ? Base64Url.EncodeToString(AgreementAcceptances.EvidenceHash(reference)) : null,
         ["deviceId"] = act.DeviceId?.ToString("D"),
         ["ipCommitment"] = act.IpCommitment is { } commitment ? Base64Url.EncodeToString(commitment) : null,
     };

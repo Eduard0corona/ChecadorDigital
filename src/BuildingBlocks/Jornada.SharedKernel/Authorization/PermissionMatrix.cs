@@ -15,7 +15,7 @@ namespace Jornada.SharedKernel.Authorization;
 public static class PermissionMatrix
 {
     /// <summary>The version of the matrix; it goes up with every change of a grant.</summary>
-    public const int Version = 5;
+    public const int Version = 6;
 
     /// <summary>Every permission with its group and the roles that hold it.</summary>
     public static IReadOnlyList<PermissionDefinition> Definitions { get; } = Build();
@@ -151,6 +151,9 @@ public static class PermissionMatrix
         Writes(AgreementAcceptOwn, "API-Agreement", S(Employee), Mgr(Self)),
         Reads(AgreementView, "API-Admin-Policies", O(HrGeneralist), A(TenantAdmin), O(Auditor), Support()),
         Writes(AgreementManage, "API-Admin-Policies", A(TenantAdmin)),
+        // Registering an acceptance on paper, CCT or regulation: "HR", the row of /employees/{employeeId}/agreement-acceptances in 07 (RN-189: "RH"), and the
+        // administrator, who holds the whole group (BLK-F1-020 part 20g).
+        Writes(AgreementRecordAcceptance, "API-Admin-Policies", O(HrGeneralist), A(TenantAdmin)),
 
         // API-Admin-Policies (retención) · API-Privacy-Admin (legal hold): O R · A · O R.
         Reads(RetentionView, "API-Admin-Policies", O(HrGeneralist), A(TenantAdmin), O(Auditor)),

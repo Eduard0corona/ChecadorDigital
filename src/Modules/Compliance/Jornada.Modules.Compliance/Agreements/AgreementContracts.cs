@@ -173,7 +173,17 @@ internal sealed record AgreementAnswerDraft(Guid? VersionId, string? ContentSha2
 /// <param name="VersionId">The version answered.</param>
 /// <param name="VersionNumber">Its number ("Aceptaste el convenio v3 el 13/11/2026 10:21").</param>
 /// <param name="Action"><c>Accepted</c> or <c>Declined</c>.</param>
-/// <param name="Channel">How it was given: <c>Web</c> for now.</param>
+/// <param name="Channel">How it was given: <c>Web</c> by the person; <c>Paper</c>, <c>Cct</c> or <c>InternalRegulation</c> registered by HR.</param>
 /// <param name="RecordedAt">When, by the trusted time of the server, in RFC 3339 (UTC).</param>
 /// <param name="Status">The standing of the person after it.</param>
 internal sealed record AgreementActView(Guid AcceptanceId, Guid VersionId, int VersionNumber, string Action, string Channel, string RecordedAt, string Status);
+
+/// <summary>An acceptance that HR registers for a worker (07: <c>POST /employees/{employeeId}/agreement-acceptances</c>; RN-189).</summary>
+/// <param name="VersionId">The version accepted; only the one pending for the worker is registered.</param>
+/// <param name="Channel"><c>Paper</c> (signed paper), <c>Cct</c> (a clause of the collective labour contract) or <c>InternalRegulation</c> (the internal work regulation).</param>
+/// <param name="ExternalReference">
+/// The evidence in text, up to 200 characters in one line: the clause of the contract or the regulation, or the paper signed and where it is kept. Its
+/// SHA-256 enters the chain of the worker.
+/// </param>
+/// <param name="ContentSha256">The SHA-256 of the text of the version the paper carries, in hexadecimal: if it is not that of the version, nothing is recorded.</param>
+internal sealed record AgreementAcceptanceDraft(Guid? VersionId, string? Channel, string? ExternalReference, string? ContentSha256);

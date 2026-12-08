@@ -26,6 +26,8 @@ import type {
 
 import type {
   AcceptDpaDraft,
+  AgreementAcceptanceDraft,
+  AgreementActView,
   AgreementDraftEdit,
   AgreementPage,
   AgreementProgress,
@@ -1229,6 +1231,82 @@ export const useDpaAccept = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getDpaAcceptMutationOptions(options), queryClient);
+    }
+    export const getAgreementAcceptancesRecordUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/agreement-acceptances`
+}
+
+/**
+ * RN-189: RH registra la versión que el trabajador tiene pendiente, con el canal (Paper, Cct o InternalRegulation) y la referencia de la evidencia: la cláusula del contrato o del reglamento, o el papel firmado y dónde se archiva (el documento escaneado llegará con los adjuntos). contentSha256 es el hash del texto de la versión que lleva el papel. Queda la misma evidencia que cuando el trabajador acepta: quién registró, la hora confiable del servidor, el compromiso de la IP y el hash, encadenada en el registro del trabajador (AgreementAccepted) con el SHA-256 de la referencia. Un trabajador que no existe o fuera de tu alcance, o una versión que no existe, da 404; sin relación laboral vigente con la razón social del convenio, una versión que no es la pendiente o nada pendiente, 409 InvalidStateTransition; un hash que no es el de la versión, 409 AgreementContentMismatch. Pide Idempotency-Key.
+ * @summary Registrar que un trabajador aceptó el convenio en papel, por el contrato colectivo o por el reglamento interior
+ */
+export const agreementAcceptancesRecord = async (employeeId: string,
+    agreementAcceptanceDraft: AgreementAcceptanceDraft, options?: Parameters<typeof apiFetch>[1]): Promise<AgreementActView> => {
+
+  return apiFetch<AgreementActView>(getAgreementAcceptancesRecordUrl(employeeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(agreementAcceptanceDraft)
+  }
+);}
+
+
+
+
+
+export const getAgreementAcceptancesRecordMutationKey = () => ['agreementAcceptancesRecord'] as const;
+
+export const getAgreementAcceptancesRecordMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof agreementAcceptancesRecord>>, TError,AgreementAcceptancesRecordMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof agreementAcceptancesRecord>>, TError,AgreementAcceptancesRecordMutationVariables, TContext> => {
+
+const mutationKey = getAgreementAcceptancesRecordMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof agreementAcceptancesRecord>>, AgreementAcceptancesRecordMutationVariables> = (props) => {
+          const {employeeId,data} = props ?? {};
+
+          return  agreementAcceptancesRecord(employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AgreementAcceptancesRecordMutationResult = NonNullable<Awaited<ReturnType<typeof agreementAcceptancesRecord>>>
+    export type AgreementAcceptancesRecordMutationBody = BodyType<AgreementAcceptanceDraft>
+    export type AgreementAcceptancesRecordMutationError = ErrorType<ProblemDetails>
+    export type AgreementAcceptancesRecordMutationVariables = {employeeId: string;data: BodyType<AgreementAcceptanceDraft>}
+
+    /**
+ * RN-189: RH registra la versión que el trabajador tiene pendiente, con el canal (Paper, Cct o InternalRegulation) y la referencia de la evidencia: la cláusula del contrato o del reglamento, o el papel firmado y dónde se archiva (el documento escaneado llegará con los adjuntos). contentSha256 es el hash del texto de la versión que lleva el papel. Queda la misma evidencia que cuando el trabajador acepta: quién registró, la hora confiable del servidor, el compromiso de la IP y el hash, encadenada en el registro del trabajador (AgreementAccepted) con el SHA-256 de la referencia. Un trabajador que no existe o fuera de tu alcance, o una versión que no existe, da 404; sin relación laboral vigente con la razón social del convenio, una versión que no es la pendiente o nada pendiente, 409 InvalidStateTransition; un hash que no es el de la versión, 409 AgreementContentMismatch. Pide Idempotency-Key.
+ * @summary Registrar que un trabajador aceptó el convenio en papel, por el contrato colectivo o por el reglamento interior
+ */
+export const useAgreementAcceptancesRecord = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof agreementAcceptancesRecord>>, TError,AgreementAcceptancesRecordMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof agreementAcceptancesRecord>>,
+        TError,
+        AgreementAcceptancesRecordMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAgreementAcceptancesRecordMutationOptions(options), queryClient);
     }
     export const getWorkModesListUrl = (employeeId: string,
     params?: WorkModesListParams,) => {
