@@ -10415,6 +10415,436 @@
         ]
       }
     },
+    "/api/v1/me/consents": {
+      "get": {
+        "tags": [
+          "API-Privacy"
+        ],
+        "summary": "Tus consentimientos y cuándo cambió cada uno",
+        "description": "Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio. Uno que nunca otorgaste no está otorgado. La biometría llega en la Fase 2.",
+        "operationId": "MyConsents_Get",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyConsentsView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Agreement.AcceptOwn",
+        "x-roles": [
+          "EMP",
+          "MGR"
+        ]
+      }
+    },
+    "/api/v1/me/consents/{purpose}/grant": {
+      "post": {
+        "tags": [
+          "API-Privacy"
+        ],
+        "summary": "Otorgar un consentimiento",
+        "description": "purpose es Location o Communications. versionId y contentSha256 son los del aviso integral vigente que leíste, el que dice para qué se usan tus datos. Queda la evidencia encadenada en tu registro (ConsentRecorded) y tu IP en la bitácora. Si ya estaba otorgado, responde 200 con su estado y no registra nada. Sin aviso integral publicado, 409 PrivacyNoticeNotPublished; otra versión, 409 InvalidStateTransition; otro hash, 409 PrivacyNoticeContentMismatch. Pide Idempotency-Key.",
+        "operationId": "MyConsents_Grant",
+        "parameters": [
+          {
+            "name": "purpose",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NoticeReadingDraft"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyConsentView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyConsentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.AcceptOwn",
+        "x-roles": [
+          "EMP",
+          "MGR"
+        ]
+      }
+    },
+    "/api/v1/me/consents/{purpose}/revoke": {
+      "post": {
+        "tags": [
+          "API-Privacy"
+        ],
+        "summary": "Revocar un consentimiento",
+        "description": "purpose es Location o Communications. Revocar no pide cuerpo ni depende del aviso vigente: queda registrado contra la versión del consentimiento que terminas, encadenado en tu registro, y tu IP en la bitácora. Si no estaba otorgado, responde 200 con su estado y no registra nada. Pide Idempotency-Key.",
+        "operationId": "MyConsents_Revoke",
+        "parameters": [
+          {
+            "name": "purpose",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyConsentView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyConsentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.AcceptOwn",
+        "x-roles": [
+          "EMP",
+          "MGR"
+        ]
+      }
+    },
     "/api/v1/me/corrections": {
       "get": {
         "tags": [
@@ -10520,6 +10950,343 @@
           "PAY",
           "AUD",
           "SUP"
+        ]
+      }
+    },
+    "/api/v1/me/privacy-notice": {
+      "get": {
+        "tags": [
+          "API-Privacy"
+        ],
+        "summary": "El aviso de privacidad de tu empresa y si debes verlo antes de registrar",
+        "description": "El aviso de la razón social de tu relación laboral vigente hoy (la contratación más reciente si tienes varias): simplified es la versión vigente del aviso simplificado con su texto exacto y su SHA-256; full, la del aviso integral, que se descarga con su ruta de documento; dataContact, a quién acudir para ejercer tus derechos. mustAcknowledge dice si debes ver el simplificado antes de cualquier captura: nunca viste uno, o hay una versión sustancial posterior a la última que viste. Sin aviso publicado, sus campos son null y no hay nada que ver. Sin relación laboral vigente, 404.",
+        "operationId": "MyPrivacyNotice_Get",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPrivacyNoticeView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Agreement.AcceptOwn",
+        "x-roles": [
+          "EMP",
+          "MGR"
+        ]
+      }
+    },
+    "/api/v1/me/privacy-notice/acknowledge": {
+      "post": {
+        "tags": [
+          "API-Privacy"
+        ],
+        "summary": "Registrar que viste el aviso de privacidad simplificado vigente",
+        "description": "versionId y contentSha256 son los del aviso simplificado que viste con GET /me/privacy-notice. No es una aceptación: el registro de jornada no se basa en tu consentimiento. Queda la evidencia: quién, la hora confiable del servidor y el hash del texto, encadenada en tu registro (ConsentRecorded), y tu IP en la bitácora. Una versión que no es la vigente da 409 InvalidStateTransition; un hash que no es el de la versión, 409 PrivacyNoticeContentMismatch; una versión que no es del aviso de tu empresa, 404. Si ya habías visto esa versión, responde 200 con ese registro y no registra nada. Pide Idempotency-Key.",
+        "operationId": "MyPrivacyNotice_Acknowledge",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NoticeReadingDraft"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeAcknowledgementView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeAcknowledgementView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.AcceptOwn",
+        "x-roles": [
+          "EMP",
+          "MGR"
+        ]
+      }
+    },
+    "/api/v1/me/privacy-notice/versions/{versionId}/document": {
+      "get": {
+        "tags": [
+          "API-Privacy"
+        ],
+        "summary": "Descargar el texto exacto de una versión del aviso de privacidad",
+        "description": "El texto en Markdown de una versión vigente del aviso de tu empresa (integral o simplificado), o de una que viste o sobre la que otorgaste o revocaste un consentimiento: su SHA-256 es el contentSha256 de la versión, y va también en Repr-Digest. Cualquier otra versión da 404.",
+        "operationId": "MyPrivacyNotice_GetDocument",
+        "parameters": [
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Agreement.AcceptOwn",
+        "x-roles": [
+          "EMP",
+          "MGR"
         ]
       }
     },
@@ -23948,6 +24715,114 @@
           }
         }
       },
+      "MyConsentsView": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyConsentView"
+            }
+          }
+        }
+      },
+      "MyConsentView": {
+        "required": [
+          "purpose",
+          "granted",
+          "changedAt",
+          "privacyNoticeVersionId"
+        ],
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string"
+          },
+          "granted": {
+            "type": "boolean"
+          },
+          "changedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "privacyNoticeVersionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "MyPrivacyNoticeView": {
+        "required": [
+          "employerId",
+          "privacyNoticeId",
+          "dataContact",
+          "simplified",
+          "full",
+          "mustAcknowledge",
+          "lastAcknowledged"
+        ],
+        "type": "object",
+        "properties": {
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "privacyNoticeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "dataContact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "simplified": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PrivacyNoticeDocument"
+              }
+            ]
+          },
+          "full": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PrivacyNoticeVersionSummary"
+              }
+            ]
+          },
+          "mustAcknowledge": {
+            "type": "boolean"
+          },
+          "lastAcknowledged": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NoticeAcknowledgementView"
+              }
+            ]
+          }
+        }
+      },
       "MyPunchContext": {
         "required": [
           "status",
@@ -24059,6 +24934,58 @@
               {
                 "$ref": "#/components/schemas/AssignmentDraft"
               }
+            ]
+          }
+        }
+      },
+      "NoticeAcknowledgementView": {
+        "required": [
+          "id",
+          "versionId",
+          "versionNumber",
+          "acknowledgedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "acknowledgedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "NoticeReadingDraft": {
+        "required": [
+          "versionId",
+          "contentSha256"
+        ],
+        "type": "object",
+        "properties": {
+          "versionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "contentSha256": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }
@@ -24735,6 +25662,47 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        }
+      },
+      "PrivacyNoticeDocument": {
+        "required": [
+          "id",
+          "kind",
+          "versionNumber",
+          "isSubstantial",
+          "publishedAt",
+          "contentMarkdown",
+          "contentSha256"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "versionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isSubstantial": {
+            "type": "boolean"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "contentMarkdown": {
+            "type": "string"
+          },
+          "contentSha256": {
+            "type": "string"
           }
         }
       },
@@ -28181,6 +29149,9 @@
     },
     {
       "name": "API-Platform"
+    },
+    {
+      "name": "API-Privacy"
     },
     {
       "name": "API-PunchReviews"
