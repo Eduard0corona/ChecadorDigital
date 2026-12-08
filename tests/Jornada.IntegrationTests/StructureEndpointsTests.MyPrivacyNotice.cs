@@ -205,6 +205,28 @@ public sealed partial class StructureEndpointsTests
         ((string?)oldProblem["code"]).ShouldBe("InvalidStateTransition");
         (await NoticeDownloadAsync(worker, simplifiedId)).Status.ShouldBe(HttpStatusCode.OK, "a version the person saw stays readable");
 
+        // The notice of another employer of the same tenant is not theirs (SEC-003): its versions, with their exact hashes, are not found to acknowledge, to
+        // grant a consent against or to download, and nothing is recorded for the worker.
+        var (_, foreign, foreignEtag) = await SendAsync(
+            admin, HttpMethod.Post, PrivacyNotices, new JsonObject
+            {
+                ["employerId"] = await EmployerAsync(admin, "XYZ010101AAA"),
+                ["dataContact"] = NoticeContact,
+                ["fullDraftMarkdown"] = PrivacyNoticeDrafts.Full(),
+                ["simplifiedDraftMarkdown"] = PrivacyNoticeDrafts.Simplified(),
+            });
+        var foreignId = (string)foreign["id"]!;
+        var (_, foreignSimplified, foreignSimplifiedEtag) = await SendAsync(
+            admin, HttpMethod.Post, $"{PrivacyNotices}/{foreignId}/publish", Kind("Simplified"), ifMatch: foreignEtag);
+        var (_, foreignFull, _) = await SendAsync(admin, HttpMethod.Post, $"{PrivacyNotices}/{foreignId}/publish", Kind("Full"), ifMatch: foreignSimplifiedEtag);
+        var (foreignSimplifiedId, foreignSimplifiedHash) = VersionOf(foreignSimplified, "Simplified");
+        var (foreignFullId, foreignFullHash) = VersionOf(foreignFull, "Full");
+        var foreignAcknowledgement = Answer(foreignSimplifiedId, foreignSimplifiedHash);
+        (await SendAsync(worker, HttpMethod.Post, AcknowledgeMyPrivacyNotice, foreignAcknowledgement)).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await SendAsync(worker, HttpMethod.Post, $"{MyConsents}/Location/grant", Answer(foreignFullId, foreignFullHash))).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await NoticeDownloadAsync(worker, foreignFullId)).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await ConsentRowsAsync(identity.Database, employee)).Count.ShouldBe(3, "no event on the notice of another employer is recorded for the worker");
+
         // The notice is of its tenant: a worker of tenant B has none, and the versions of tenant A are not found for them.
         var (_, _, otherClient) = await WorkerInAsync(identity, api, TestDatabase.TenantB.Value);
         using var otherWorker = otherClient;
@@ -213,6 +235,13 @@ public sealed partial class StructureEndpointsTests
         (await NoticeDownloadAsync(otherWorker, fullId)).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(otherWorker, HttpMethod.Post, AcknowledgeMyPrivacyNotice, Answer(v2, simplifiedHash))).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(otherWorker, HttpMethod.Post, $"{MyConsents}/Location/grant", Answer(fullId, fullHash))).Status.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    /// <summary>The id and the hash of the version in force of the given kind in the view of a notice.</summary>
+    private static (string Id, string ContentSha256) VersionOf(JsonObject view, string kind)
+    {
+        var version = view["versions"]!.AsArray().Single(item => (string?)item!["kind"] == kind && (string?)item["status"] == "Published")!;
+        return ((string)version["id"]!, (string)version["contentSha256"]!);
     }
 
     private static List<(string Purpose, bool Granted, string? VersionId)> ConsentItems(JsonObject view) =>
