@@ -205,6 +205,53 @@ public sealed partial class StructureEndpointsTests
         ((string?)oldProblem["code"]).ShouldBe("InvalidStateTransition");
         (await NoticeDownloadAsync(worker, simplifiedId)).Status.ShouldBe(HttpStatusCode.OK, "a version the person saw stays readable");
 
+        // The notice of another employer of the same tenant is not theirs (SEC-003): its versions, with their exact hashes, are not found to acknowledge, to
+        // grant a consent against or to download, and nothing is recorded for the worker.
+        var foreignEmployer = await EmployerAsync(admin, "XYZ010101AAA");
+        var (_, foreign, foreignEtag) = await SendAsync(
+            admin, HttpMethod.Post, PrivacyNotices, new JsonObject
+            {
+                ["employerId"] = foreignEmployer,
+                ["dataContact"] = NoticeContact,
+                ["fullDraftMarkdown"] = PrivacyNoticeDrafts.Full(),
+                ["simplifiedDraftMarkdown"] = PrivacyNoticeDrafts.Simplified(),
+            });
+        var foreignId = (string)foreign["id"]!;
+        var (_, foreignSimplified, foreignSimplifiedEtag) = await SendAsync(
+            admin, HttpMethod.Post, $"{PrivacyNotices}/{foreignId}/publish", Kind("Simplified"), ifMatch: foreignEtag);
+        var (_, foreignFull, _) = await SendAsync(admin, HttpMethod.Post, $"{PrivacyNotices}/{foreignId}/publish", Kind("Full"), ifMatch: foreignSimplifiedEtag);
+        var (foreignSimplifiedId, foreignSimplifiedHash) = VersionOf(foreignSimplified, "Simplified");
+        var (foreignFullId, foreignFullHash) = VersionOf(foreignFull, "Full");
+        var foreignAcknowledgement = Answer(foreignSimplifiedId, foreignSimplifiedHash);
+        (await SendAsync(worker, HttpMethod.Post, AcknowledgeMyPrivacyNotice, foreignAcknowledgement)).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await SendAsync(worker, HttpMethod.Post, $"{MyConsents}/Location/grant", Answer(foreignFullId, foreignFullHash))).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await NoticeDownloadAsync(worker, foreignFullId)).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await ConsentRowsAsync(identity.Database, employee)).Count.ShouldBe(3, "no event on the notice of another employer is recorded for the worker");
+
+        // A transfer to that employer: a consent is given to the responsible of the data, the employer of the notice it refers to (LFPDPPP art. 15 fr. III,
+        // PRV-006). Before the new employer nothing is granted until the worker grants it against its full notice, and they see its notice as the first
+        // time; what they granted to the first employer stays in their record and stays downloadable.
+        var (regranted, _, _) = await SendAsync(worker, HttpMethod.Post, $"{MyConsents}/Location/grant", Answer(fullId, fullHash));
+        regranted.ShouldBe(HttpStatusCode.Created);
+        await TransferAsync(identity.Database, employee, Guid.Parse(foreignEmployer));
+        var (_, transferred, _) = await SendAsync(worker, HttpMethod.Get, MyConsents);
+        ConsentItems(transferred).ShouldBe([("Location", false, null), ("Communications", false, null)]);
+        var (_, newEmployer, _) = await SendAsync(worker, HttpMethod.Get, MyPrivacyNotice);
+        ((string?)newEmployer["employerId"], (string?)newEmployer["privacyNoticeId"], (bool)newEmployer["mustAcknowledge"]!).ShouldBe((foreignEmployer, foreignId, true));
+        newEmployer["lastAcknowledged"].ShouldBeNull();
+        var (grantedThere, grantThere) = await AnswerThroughGatewayAsync(
+            worker, $"{MyConsents}/Location/grant", Answer(foreignFullId, foreignFullHash), Guid.NewGuid().ToString());
+        grantedThere.ShouldBe(HttpStatusCode.Created, grantThere.ToJsonString());
+        ((bool)grantThere["granted"]!, (string?)grantThere["privacyNoticeVersionId"]).ShouldBe((true, foreignFullId));
+        var (_, afterTransfer, _) = await SendAsync(worker, HttpMethod.Get, MyConsents);
+        ConsentItems(afterTransfer).ShouldBe([("Location", true, foreignFullId), ("Communications", false, null)]);
+        (await ConsentRowsAsync(identity.Database, employee)).Select(static row => (row.Purpose, row.Action, row.VersionId)).Skip(3).ShouldBe(
+        [
+            ("Location", "Granted", Guid.Parse(fullId)),
+            ("Location", "Granted", Guid.Parse(foreignFullId)),
+        ]);
+        (await NoticeDownloadAsync(worker, fullId)).Status.ShouldBe(HttpStatusCode.OK, "a version the person consented on stays readable");
+
         // The notice is of its tenant: a worker of tenant B has none, and the versions of tenant A are not found for them.
         var (_, _, otherClient) = await WorkerInAsync(identity, api, TestDatabase.TenantB.Value);
         using var otherWorker = otherClient;
@@ -213,6 +260,84 @@ public sealed partial class StructureEndpointsTests
         (await NoticeDownloadAsync(otherWorker, fullId)).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(otherWorker, HttpMethod.Post, AcknowledgeMyPrivacyNotice, Answer(v2, simplifiedHash))).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(otherWorker, HttpMethod.Post, $"{MyConsents}/Location/grant", Answer(fullId, fullHash))).Status.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    /// <summary>The id and the hash of the version in force of the given kind in the view of a notice.</summary>
+    [Fact]
+    public async Task RF_ADM_014_a_change_of_consent_that_waits_too_long_for_another_one_of_the_same_person_is_told_to_try_again_and_writes_nothing()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (_, employee, client) = await WorkerInAsync(identity, api, TenantA);
+        using var worker = client;
+        var employer = await EmployerOfAsync(identity.Database, employee);
+        var (_, created, etag) = await SendAsync(
+            admin, HttpMethod.Post, PrivacyNotices, new JsonObject
+            {
+                ["employerId"] = employer,
+                ["dataContact"] = NoticeContact,
+                ["fullDraftMarkdown"] = PrivacyNoticeDrafts.Full(),
+                ["simplifiedDraftMarkdown"] = PrivacyNoticeDrafts.Simplified(),
+            });
+        var noticeId = (string)created["id"]!;
+        var (_, _, simplifiedEtag) = await SendAsync(admin, HttpMethod.Post, $"{PrivacyNotices}/{noticeId}/publish", Kind("Simplified"), ifMatch: etag);
+        var (_, published, _) = await SendAsync(admin, HttpMethod.Post, $"{PrivacyNotices}/{noticeId}/publish", Kind("Full"), ifMatch: simplifiedEtag);
+        var (fullId, fullHash) = VersionOf(published, "Full");
+        var rowsBefore = (await ConsentRowsAsync(identity.Database, employee)).Count;
+        var chainBefore = (await LedgerEntriesAsync(identity.Database, employee)).Count;
+
+        // Another change of the consents of the same person holds their lock past the wait of the API: two taps, or the web and the app at once.
+        await using var holder = await identity.Database.OpenAsync(TestDatabase.TenantA);
+        await using var transaction = await holder.BeginTransactionAsync(Token);
+        await using (var take = holder.CreateCommand())
+        {
+            take.Transaction = (SqlTransaction)transaction;
+            take.CommandText = "DECLARE @result int; EXEC @result = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'; SELECT @result;";
+            take.Parameters.AddWithValue("@resource", $"compl.ConsentEvent/{employee:N}");
+            ((int)(await take.ExecuteScalarAsync(Token))!).ShouldBe(0);
+        }
+
+        var (busy, busyProblem, _) = await SendAsync(worker, HttpMethod.Post, $"{MyConsents}/Location/grant", Answer(fullId, fullHash));
+        busy.ShouldBe(HttpStatusCode.Conflict, busyProblem.ToJsonString());
+        ((string?)busyProblem["code"]).ShouldBe("ConsentsBusy");
+        (await SendAsync(worker, HttpMethod.Post, $"{MyConsents}/Communications/revoke")).Status.ShouldBe(HttpStatusCode.Conflict, "revoking waits for the same lock");
+        (await ConsentRowsAsync(identity.Database, employee)).Count.ShouldBe(rowsBefore, "nothing is recorded while another change is in progress");
+        (await LedgerEntriesAsync(identity.Database, employee)).Count.ShouldBe(chainBefore);
+        await transaction.RollbackAsync(Token);
+
+        // Once the other change ends, the grant is recorded once.
+        var (granted, grant, _) = await SendAsync(worker, HttpMethod.Post, $"{MyConsents}/Location/grant", Answer(fullId, fullHash));
+        granted.ShouldBe(HttpStatusCode.Created, grant.ToJsonString());
+        (await ConsentRowsAsync(identity.Database, employee)).Skip(rowsBefore).Select(static row => (row.Purpose, row.Action)).ShouldBe([("Location", "Granted")]);
+        (await LedgerEntriesAsync(identity.Database, employee)).Count.ShouldBe(chainBefore + 1);
+    }
+
+    private static (string Id, string ContentSha256) VersionOf(JsonObject view, string kind)
+    {
+        var version = view["versions"]!.AsArray().Single(item => (string?)item!["kind"] == kind && (string?)item["status"] == "Published")!;
+        return ((string)version["id"]!, (string)version["contentSha256"]!);
+    }
+
+    /// <summary>
+    /// The transfer of the worker to <paramref name="employer"/> as the owner of the database records it: the relation in force ends the day before yesterday
+    /// and the new one starts yesterday, in the reference zone of the dates of the relations.
+    /// </summary>
+    private static async Task TransferAsync(TestDatabase database, Guid employee, Guid employer)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @today date = CAST(SYSDATETIMEOFFSET() AT TIME ZONE 'Central Standard Time (Mexico)' AS date);
+            DECLARE @ended date = DATEADD(day, -2, @today), @hired date = DATEADD(day, -1, @today);
+            UPDATE org.Employment SET TerminationDate = @ended, TerminationReasonCode = 'EmployerTransfer' WHERE EmployeeId = @employee AND TerminationDate IS NULL;
+            INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, IsTrustedPosition, PayPeriodFrequency, CreatedAtUtc)
+            VALUES (NEWID(), @tenant, @employee, @employer, N'B-001', @hired, @hired, 0, 'Weekly', SYSUTCDATETIME());
+            """;
+        command.Parameters.Add(new SqlParameter("@tenant", TestDatabase.TenantA.Value));
+        command.Parameters.Add(new SqlParameter("@employee", employee));
+        command.Parameters.Add(new SqlParameter("@employer", employer));
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(2);
     }
 
     private static List<(string Purpose, bool Granted, string? VersionId)> ConsentItems(JsonObject view) =>
