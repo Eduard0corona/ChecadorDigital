@@ -89,6 +89,8 @@ public sealed class AgreementStandingTests
         AgreementStandings.Decide(newcomer, AgreementAction.Accepted, AgreementChannel.InternalRegulation, V2.Id).ShouldBe(AgreementRefusal.None);
         AgreementStandings.Decide(newcomer, AgreementAction.Accepted, AgreementChannel.Web, V1.Id).ShouldBe(AgreementRefusal.NotThePendingVersion);
         AgreementStandings.Decide(newcomer, AgreementAction.Declined, AgreementChannel.Paper, V2.Id).ShouldBe(AgreementRefusal.ChannelNotForAction);
+        AgreementStandings.Decide(newcomer, AgreementAction.Declined, AgreementChannel.Cct, V2.Id).ShouldBe(AgreementRefusal.ChannelNotForAction);
+        AgreementStandings.Decide(newcomer, AgreementAction.Declined, AgreementChannel.InternalRegulation, V2.Id).ShouldBe(AgreementRefusal.ChannelNotForAction);
 
         var current = AgreementStandings.Of([Accepted(V2, February.Plus(Duration.FromHours(1)))], [V1, V2]);
         AgreementStandings.Decide(current, AgreementAction.Accepted, AgreementChannel.Web, V2.Id).ShouldBe(AgreementRefusal.NothingPending);
