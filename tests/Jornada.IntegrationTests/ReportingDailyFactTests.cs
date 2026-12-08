@@ -254,6 +254,7 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
             services.AddMetrics();
             services.AddAttendanceModule();
             services.AddReportingModule();
+            services.AddUnusedExportServices();
 
             // The worker of Reporting also registers the nightly reconciliation (part 17f-3), with its jobs: unused here.
             services.AddUnusedHangfire();

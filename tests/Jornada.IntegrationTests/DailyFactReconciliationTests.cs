@@ -294,6 +294,7 @@ public sealed class DailyFactReconciliationTests(SqlServerFixture sql)
             services.AddMetrics();
             services.AddAttendanceModule();
             services.AddReportingModule();
+            services.AddUnusedExportServices();
             services.AddUnusedHangfire();
             services.AddSingleton<ITenantDirectory>(new FixedTenantDirectory(TestDatabase.TenantA));
             services.AddReportingWorker();
