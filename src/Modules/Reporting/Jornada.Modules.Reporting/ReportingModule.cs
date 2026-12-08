@@ -22,13 +22,18 @@ public static class ReportingModule
     internal const string Schema = "rep";
 
     /// <summary>
-    /// Registers the module in the container: the context of the <c>rep</c> schema (BLK-F1-017 part 17f-1) and the command and query handlers and
-    /// validators of this assembly (the request of an authority export, part 29e).
+    /// Registers the module in the container: the context of the <c>rep</c> schema (BLK-F1-017 part 17f-1), the command and query handlers and
+    /// validators of this assembly (the exports of part 29e) and the limit of the exports in progress of a tenant (part 29e-3).
     /// </summary>
     public static IServiceCollection AddReportingModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        // Wrong limits fail the start of the host, not the first export.
+        services.AddOptions<ExportQueueLimits>()
+            .BindConfiguration(ExportQueueLimits.Section)
+            .Validate(static limits => limits.IsValid, "RateLimiting:Exports: InProgress va de 1 a 10000 y RetryAfterSeconds de 1 a 3600.")
+            .ValidateOnStart();
         services.AddTenantDbContext<ReportingDbContext>(Schema);
         return services.AddJornadaApplication(typeof(ReportingModule).Assembly);
     }

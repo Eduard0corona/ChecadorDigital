@@ -60,7 +60,7 @@ builder.Services.AddJornadaAuditActor();
 // Authorization by permission (05 §8.5): the roles from SQL with a cache of 60 seconds, the matrix, and the denial of whatever declares nothing.
 builder.Services.AddJornadaPermissions();
 
-// The rate limiting of 07 §1.7 (partitioned token buckets in the memory of each instance, 05 §14.7): punch-online.
+// The rate limiting of 07 §1.7 (partitioned token buckets in the memory of each instance, 05 §14.7): punch-online and exports.
 builder.Services.AddJornadaRateLimiting();
 builder.Services.AddJornadaSessionEndpoints(builder.Configuration);
 builder.Services.AddJornadaBffEndpoints();

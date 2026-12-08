@@ -7795,7 +7795,7 @@
           "API-Exports"
         ],
         "summary": "Pedir el paquete probatorio del registro electrónico para una inspección o un juicio",
-        "description": "Pone la exportación en cola y responde 202 con su id; GET /exports/{id} la sigue. employerId, from, to, reasonCode (Inspection, Lawsuit, InternalAudit, EmployeeRequest u Other) y reference son obligatorios: sin motivo o referencia, 422 ExportReasonRequired. El periodo termina hoy a más tardar, en la zona de referencia. Sin workSiteIds, todos los centros de la razón social; sin employeeIds, todos los trabajadores adscritos en el periodo, también los dados de baja. Una razón social, un centro o un trabajador que no existe en el tenant es 404. Tu alcance debe cubrir todo lo que pides (403): la razón social, cada centro nombrado o cada trabajador nombrado. Sin template, la plantilla vigente hoy; con ella, esa versión o una anterior. Las coordenadas exactas o las fotos solo con sensitiveJustification (422 SensitiveExportJustificationRequired), que queda en la bitácora. Pide una autenticación reciente e Idempotency-Key.",
+        "description": "Pone la exportación en cola y responde 202 con su id; GET /exports/{id} la sigue. employerId, from, to, reasonCode (Inspection, Lawsuit, InternalAudit, EmployeeRequest u Other) y reference son obligatorios: sin motivo o referencia, 422 ExportReasonRequired. El periodo termina hoy a más tardar, en la zona de referencia. Sin workSiteIds, todos los centros de la razón social; sin employeeIds, todos los trabajadores adscritos en el periodo, también los dados de baja. Una razón social, un centro o un trabajador que no existe en el tenant es 404. Tu alcance debe cubrir todo lo que pides (403): la razón social, cada centro nombrado o cada trabajador nombrado. Sin template, la plantilla vigente hoy; con ella, esa versión o una anterior. Las coordenadas exactas o las fotos solo con sensitiveJustification (422 SensitiveExportJustificationRequired), que queda en la bitácora. Pide una autenticación reciente e Idempotency-Key. Cuota exports del tenant: 20 solicitudes por hora y a lo más 3 exportaciones en curso (en cola o generándose); más allá, 429 RateLimited con Retry-After.",
         "operationId": "Exports_RequestAuthority",
         "parameters": [
           {
@@ -7913,6 +7913,37 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7941,7 +7972,8 @@
           "ADM",
           "AUD"
         ],
-        "x-reauth": true
+        "x-reauth": true,
+        "x-rate-limit-policy": "exports"
       }
     },
     "/api/v1/exports/{exportId}": {

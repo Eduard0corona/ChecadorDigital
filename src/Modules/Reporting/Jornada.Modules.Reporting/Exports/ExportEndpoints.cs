@@ -8,13 +8,15 @@ using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
 
 namespace Jornada.Modules.Reporting.Exports;
 
 /// <summary>
 /// API-Exports, the asynchronous exports (07: <c>POST /exports/authority</c>, "HR, ADM, AUD (si se otorga) — reauth", K; RF-AUT-001..006, SEC-054;
 /// BLK-F1-029 part 29e). The request queues the export and answers at once; the job of 29g generates it. Its requester and a <c>TenantAdmin</c> follow
-/// it (<c>GET /exports</c>, <c>GET /exports/{exportId}</c>: "Solicitante, ADM"), and its requester cancels it while it waits (<c>/cancel</c>, K).
+/// it (<c>GET /exports</c>, <c>GET /exports/{exportId}</c>: "Solicitante, ADM"), and its requester cancels it while it waits (<c>/cancel</c>, K). A
+/// request counts against the quota <c>exports</c> of its tenant (07 §1.7, part 29e-3): the host counts 20 an hour, the handler 3 in progress.
 /// </summary>
 internal static class ExportEndpoints
 {
@@ -44,10 +46,12 @@ internal static class ExportEndpoints
                 + "adscritos en el periodo, también los dados de baja. Una razón social, un centro o un trabajador que no existe en el tenant es 404. Tu "
                 + "alcance debe cubrir todo lo que pides (403): la razón social, cada centro nombrado o cada trabajador nombrado. Sin template, la plantilla vigente hoy; con ella, esa versión o una anterior. Las coordenadas exactas o las fotos "
                 + "solo con sensitiveJustification (422 SensitiveExportJustificationRequired), que queda en la bitácora. Pide una autenticación reciente e "
-                + "Idempotency-Key.")
+                + "Idempotency-Key. Cuota exports del tenant: 20 solicitudes por hora y a lo más 3 exportaciones en curso (en cola o generándose); más allá, "
+                + "429 RateLimited con Retry-After.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.ExportAuthority), AuthorityContract)
             .RequireRecentAuthentication()
             .RequireIdempotencyKey()
+            .RequireRateLimiting(RateLimitPolicies.Exports)
             .Produces<ExportAccepted>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -101,11 +105,17 @@ internal static class ExportEndpoints
         (await dispatcher.Send(new CancelExportCommand(Person(user), exportId), cancellationToken).ConfigureAwait(false)).ToHttpResult();
 
     private static async Task<IResult> RequestAuthorityAsync(
-        AuthorityExportDraft draft, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+        AuthorityExportDraft draft,
+        ClaimsPrincipal user,
+        HttpContext http,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        IOptions<ExportQueueLimits> queueLimits,
+        CancellationToken cancellationToken)
     {
         var scope = await scopes.ResolveAsync(user, Permissions.ExportAuthority, cancellationToken).ConfigureAwait(false);
         var result = await dispatcher.Send(new RequestAuthorityExportCommand(Person(user), scope, draft), cancellationToken).ConfigureAwait(false);
-        return result.ToHttpResult(accepted => TypedResults.Accepted($"{Prefix}/exports/{accepted.ExportId:D}", accepted));
+        return ExportQueue.Answer(result, http, queueLimits.Value, accepted => TypedResults.Accepted($"{Prefix}/exports/{accepted.ExportId:D}", accepted));
     }
 
     private static UserId Person(ClaimsPrincipal user) =>

@@ -9,6 +9,7 @@ using Jornada.Modules.Reporting.Domain.Exports;
 using Jornada.Modules.Reporting.Persistence;
 using Jornada.SharedKernel;
 using NodaTime;
+using Microsoft.Extensions.Options;
 using NodaTime.Text;
 
 namespace Jornada.Modules.Reporting.Exports;
@@ -131,6 +132,10 @@ internal sealed class RequestAuthorityExportValidator : IValidator<RequestAuthor
 /// <c>SUPUESTO</c>: the reference and the justification are free text that may name someone, so the audit entry keeps only their digest (as the reference
 /// of an acceptance on paper, part 20g) and their text stays on the request, whose content never changes (<c>TR_ExportJob_ContentImmutable</c>).
 /// </para>
+/// <para>
+/// <c>SUPUESTO</c> (part 29e-3): the exports in progress of 07 §1.7 ("≤ 3 en curso") are those of the tenant waiting or being generated, of any kind and
+/// of any requester; a request past them is a 429 <c>RateLimited</c> with <c>Retry-After</c> (<see cref="ExportQueue"/>), counted after every other check.
+/// </para>
 /// </remarks>
 internal sealed class RequestAuthorityExportHandler(
     ReportingDbContext context,
@@ -138,6 +143,8 @@ internal sealed class RequestAuthorityExportHandler(
     IEmployeeScopeFilter scopeFilter,
     IAuthorityExportTemplates templates,
     IAuditTrail audit,
+    ITenantContext tenantContext,
+    IOptions<ExportQueueLimits> queueLimits,
     TimeProvider timeProvider)
     : ICommandHandler<RequestAuthorityExportCommand, ExportAccepted>
 {
@@ -197,6 +204,14 @@ internal sealed class RequestAuthorityExportHandler(
                 draft.Template is null
                     ? "No hay una plantilla de exportación vigente hoy: avisa a soporte."
                     : "Esa plantilla no existe o no se puede usar hoy: elige la vigente o una anterior.");
+        }
+
+        // 07 §1.7 exports: at most InProgress exports of the tenant waiting or running, counted under the lock of the tenant (part 29e-3). Last of the
+        // checks, so a request with a mistake hears about its mistake and not about the queue.
+        var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("An export is of one tenant: a command runs with its tenant in scope.");
+        if (await ExportQueue.RefusalAsync(context, tenant, queueLimits.Value, cancellationToken).ConfigureAwait(false) is { } full)
+        {
+            return full;
         }
 
         var job = new ExportJob

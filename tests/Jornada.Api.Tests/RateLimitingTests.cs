@@ -13,12 +13,15 @@ using Shouldly;
 namespace Jornada.Api.Tests;
 
 /// <summary>
-/// The quota of the online punches (07 §1.7, <c>punch-online</c>; BLK-F1-006 part 6g-2): a token bucket for each person in each tenant, and a 429
-/// <c>RateLimited</c> that says how long to wait. The real host with two punches a minute and a burst of two (<see cref="RateLimitedApiFactory"/>).
+/// The quotas of 07 §1.7 that the host counts: the online punches (<c>punch-online</c>; BLK-F1-006 part 6g-2), a token bucket for each person in each
+/// tenant, and the requests of exports (<c>exports</c>; BLK-F1-029 part 29e-3), one for each tenant; past them, a 429 <c>RateLimited</c> that says how long
+/// to wait. The real host with two punches a minute and a burst of two, and two requests of exports an hour (<see cref="RateLimitedApiFactory"/>).
 /// </summary>
 public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFixture<RateLimitedApiFactory>
 {
     private const string Path = TestEndpoints.Prefix + "/rate-limited";
+
+    private const string ExportsPath = TestEndpoints.Prefix + "/rate-limited-exports";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -134,9 +137,80 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
         Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:PunchOnline");
     }
 
-    private static async Task<HttpResponseMessage> GetAsync(HttpClient client, string? person)
+    [Fact]
+    public void The_limit_of_the_exports_by_default_is_that_of_07_a_bucket_of_twenty_that_gets_one_back_every_three_minutes_without_a_queue()
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Path);
+        var limits = new ExportsLimits();
+        limits.RequestsPerHour.ShouldBe(20);
+        limits.IsValid.ShouldBeTrue();
+
+        var bucket = limits.ToTokenBucket();
+        bucket.TokenLimit.ShouldBe(20);
+        bucket.TokensPerPeriod.ShouldBe(1);
+        bucket.ReplenishmentPeriod.ShouldBe(TimeSpan.FromMinutes(3));
+        bucket.QueueLimit.ShouldBe(0);
+        bucket.AutoReplenishment.ShouldBeTrue();
+
+        // From one request an hour to one every 36 ms.
+        new ExportsLimits { RequestsPerHour = 0 }.IsValid.ShouldBeFalse();
+        new ExportsLimits { RequestsPerHour = 100_001 }.IsValid.ShouldBeFalse();
+        new ExportsLimits { RequestsPerHour = 100_000 }.ToTokenBucket().ReplenishmentPeriod.ShouldBe(TimeSpan.FromMilliseconds(36));
+    }
+
+    [Fact]
+    public void Each_tenant_has_a_bucket_of_exports_shared_by_its_people_and_a_request_without_a_tenant_has_none()
+    {
+        var tenant = Guid.CreateVersion7().ToString();
+        var other = Guid.CreateVersion7().ToString();
+
+        ExportsPolicy.PartitionOf(Person(tenant, Guid.CreateVersion7().ToString())).ShouldBe(tenant);
+        ExportsPolicy.PartitionOf(Person(tenant, Guid.CreateVersion7().ToString())).ShouldBe(tenant);
+        ExportsPolicy.PartitionOf(Person(other, Guid.CreateVersion7().ToString())).ShouldBe(other);
+
+        // The platform has no exports of a tenant, and a request without a session answers 401 before.
+        ExportsPolicy.PartitionOf(Person(tenant: null, Guid.CreateVersion7().ToString())).ShouldBeNull();
+        ExportsPolicy.PartitionOf(new ClaimsPrincipal(new ClaimsIdentity([new Claim(JornadaOidc.TenantIdClaim, tenant)]))).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Past_its_requests_of_the_hour_a_tenant_gets_429_RateLimited_with_the_policy_exports_and_another_tenant_does_not()
+    {
+        var tenant = Guid.CreateVersion7().ToString();
+        using var client = factory.CreateClient();
+
+        (await GetAsync(client, tenant + "|" + Guid.CreateVersion7(), ExportsPath)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await GetAsync(client, tenant + "|" + Guid.CreateVersion7(), ExportsPath)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // The third of the tenant in the same hour, by a third person: the bucket of the tenant is empty, and it gets one back every 30 minutes.
+        using var rejected = await GetAsync(client, tenant + "|" + Guid.CreateVersion7(), ExportsPath);
+        rejected.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        ((string?)JsonNode.Parse(await rejected.Content.ReadAsStringAsync(Token))!["code"]).ShouldBe("RateLimited");
+        var seconds = int.Parse(rejected.Headers.GetValues("Retry-After").Single(), System.Globalization.CultureInfo.InvariantCulture);
+        seconds.ShouldBeInRange(1, 1_800);
+        rejected.Headers.GetValues(RateLimitResponse.PolicyHeader).Single().ShouldBe("\"exports\";q=2;w=3600");
+        rejected.Headers.GetValues(RateLimitResponse.LimitHeader).Single().ShouldBe($"\"exports\";r=0;t={seconds}");
+
+        // Another tenant has its own bucket; the online punches of the tenant are another policy.
+        (await GetAsync(client, Guid.CreateVersion7() + "|" + Guid.CreateVersion7(), ExportsPath)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await GetAsync(client, tenant + "|" + Guid.CreateVersion7())).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public void The_host_reads_the_limit_of_the_exports_from_its_configuration()
+    {
+        factory.Services.GetRequiredService<IOptions<ExportsLimits>>().Value.RequestsPerHour.ShouldBe(2);
+    }
+
+    [Fact]
+    public void A_wrong_limit_of_the_exports_stops_the_host()
+    {
+        using var wrong = new WrongExportsLimitsApiFactory();
+        Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:Exports");
+    }
+
+    private static async Task<HttpResponseMessage> GetAsync(HttpClient client, string? person, string path = Path)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
         if (person is not null)
         {
             request.Headers.Add(TestEndpoints.TestPersonHeader, person);
@@ -175,6 +249,15 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
         {
             base.ConfigureWebHost(builder);
             builder.UseSetting(PunchOnlineLimits.Section + ":Burst", "0");
+        }
+    }
+
+    private sealed class WrongExportsLimitsApiFactory : RateLimitedApiFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting(ExportsLimits.Section + ":RequestsPerHour", "0");
         }
     }
 }

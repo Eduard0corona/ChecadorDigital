@@ -36,6 +36,9 @@ public static class ProblemMapping
         // 07 §1.3: a method a resource never accepts answers 405 with the code of its rule (PunchEditNotAllowed), the same as one routing refuses.
         [ErrorType.MethodNotAllowed] = new(StatusCodes.Status405MethodNotAllowed, ProblemCodes.MethodNotAllowed, "El método HTTP no está permitido para este recurso"),
 
+        // 07 §1.7: a quota the handler counts (the exports of a tenant in progress) answers as the rate limiter does, and its endpoint sends Retry-After.
+        [ErrorType.RateLimited] = new(StatusCodes.Status429TooManyRequests, ProblemCodes.RateLimited, "Se excedió el límite de solicitudes; intenta más tarde"),
+
         // SUPUESTO: a bare Failure is a 500. A domain failure is never one: it is a Conflict (409) or a BusinessRule (422), by its code.
         [ErrorType.Failure] = new(StatusCodes.Status500InternalServerError, ProblemCodes.InternalError, "Ocurrió un error inesperado"),
     }.ToFrozenDictionary();
@@ -55,7 +58,7 @@ public static class ProblemMapping
 
         // 429 and 503 carry Retry-After and the mobile client decides whether to retry by the code (07 §1.3): a rate limiter that
         // writes no body (its default rejection is a bare 503) must not come out as RequestRejected or InternalError.
-        [StatusCodes.Status429TooManyRequests] = new(StatusCodes.Status429TooManyRequests, ProblemCodes.RateLimited, "Se excedió el límite de solicitudes; intenta más tarde"),
+        [StatusCodes.Status429TooManyRequests] = ByErrorType[ErrorType.RateLimited],
         [StatusCodes.Status503ServiceUnavailable] = new(StatusCodes.Status503ServiceUnavailable, ProblemCodes.ServiceUnavailable, "El servicio no está disponible por el momento; intenta más tarde"),
     }.ToFrozenDictionary();
 
