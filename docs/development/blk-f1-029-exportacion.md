@@ -217,3 +217,35 @@ Las pruebas están en `tests/Jornada.Modules.Reporting.Tests/Exports/RequestAuth
 | RN-242, RF-AUT-006 (plantilla vigente o anterior) | `RequestAuthorityExportHandler.Template` | `RequestAuthorityExportTests.RN_242_without_a_template_…`, `StructureEndpointsTests.RF_AUT_005_…` |
 | SEC-029 (matriz y alcance: RH de un centro, auditor sin permiso explícito, nómina), SEC-002, SEC-003 (ids de otro tenant) | `ExportEndpoints`, `RequestAuthorityExportHandler` | `StructureEndpointsTests.RF_AUT_005_…`, `Tst050Tests` |
 | SEC-045, SEC-054, PRV-035 (la solicitud en la bitácora con quién, alcance, motivo y justificación) | `RequestAuthorityExportHandler` | `StructureEndpointsTests.RF_AUT_005_…` |
+
+## 7. Lecturas y cancelación (parte 29e-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoints | `Reporting/Exports/ExportEndpoints.cs` | API-Exports (07: `GET /exports?kind=&status=` y `GET /exports/{exportId}` para "Solicitante, ADM"; `POST /exports/{exportId}/cancel` para el solicitante, K). La matriz no tiene un permiso para leer exportaciones, así que los tres piden la política de cualquier persona del tenant (`AuthorizationPolicies.TenantMember`, la misma de `/me/session`), declaran los roles de cualquier sesión y el manejador decide qué ve cada quien. |
+| Quién ve qué | `ExportReads.ViewerAsync`, `ListExportsHandler` | El solicitante ve sus exportaciones; el administrador del tenant (TenantAdmin con alcance de todo el tenant) ve todas; nadie más ve ninguna. Una exportación que quien llama no ve responde 404, igual que una que no existe, para no revelar que existe. Una persona de la plataforma no lee las exportaciones del tenant. |
+| Lista | `ListExportsHandler`, `ListExportsValidator` | Filtros `kind` y `status` con los nombres exactos de 07; `limit` de 1 a 200 (50 por omisión); de la más reciente a la más antigua con cursor opaco atado a los filtros que lo hicieron (`NameCursor`): un cursor de otros filtros es 400 en `cursor`. Cada elemento lleva quién la pidió (identificador y nombre visible), el periodo, el estado, la caducidad (`expiresAt`) y si los archivos siguen disponibles (D39: hasta un milisegundo antes de caducar). |
+| Detalle | `GetExportHandler` | El resumen, para una exportación a la autoridad su alcance (razón social, centros, trabajadores, qué es sensible, plantilla y referencia), el corte (`cutoff`, cuando 29g lo tome), la clave del manifiesto y los archivos de `rep.ExportFile` ordenados por nombre (aún ninguno: los escribe 29g). Los enlaces de descarga llegan con 29i. |
+| Cancelar | `CancelExportHandler` | Solo el solicitante (otra persona que la ve, como el administrador, recibe 403) y solo mientras espera en `Queued` (`ExportJobs.Next`): en cualquier otro estado, o si un trabajador la tomó en el mismo instante (`RowVersion`), 409 `InvalidStateTransition`. Deja la entrada `ExportCancelled` en la bitácora con quién, su rol y el cambio de estado. |
+| Contrato | `openapi/v1.json`, `packages/api-client` | `ExportPage`, `ExportSummary`, `ExportRequester`, `ExportView`, `AuthorityExportScope`, `ExportCutoff` y `ExportFileView`; el cliente de Orval regenerado. |
+
+Las pruebas están en `tests/Jornada.Modules.Reporting.Tests/Exports/ExportReadsTests.cs` (los filtros, el cursor, el periodo, el alcance, el corte y la disponibilidad de los archivos) y en `tests/Jornada.IntegrationTests/StructureEndpointsTests.ExportReads.cs` (de punta a punta: quién lee qué, las páginas, el detalle, el 404 para quien no la ve, el 403 del administrador al cancelar, el 409 al cancelar dos veces, la bitácora y otro tenant).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **"ADM" de 07 es el administrador con alcance de todo el tenant**: un TenantAdmin asignado a una razón social o a un centro ve solo lo que pidió, como cualquier otra persona.
+- `SUPUESTO:` **Las lecturas y cancelar usan la política de cualquier persona del tenant en lugar de un permiso nuevo de la matriz**, porque 07 los da al solicitante, que puede ser cualquier persona (la constancia propia, los reportes de 04), y la regla de quién ve qué vive en el manejador; agregar un permiso `Export.View` a la matriz sería un cambio del paquete normativo.
+- `SUPUESTO:` **Una exportación que quien llama no ve responde 404 y no 403**, para no revelar que existe (los casos IDOR de SEC-029); el 403 queda para quien la ve pero no puede cancelarla.
+- `SUPUESTO:` **El identificador de un archivo (`fileId`) es su nombre**: `rep.ExportFile` tiene como llave el tenant, la exportación y el nombre, sin un identificador propio.
+- `SUPUESTO:` **La acción de bitácora de la cancelación es `ExportCancelled`**: 06 enumera las acciones con "…" y cada módulo nombra las suyas.
+- `SUPUESTO:` **El detalle muestra la referencia de la solicitud pero no la justificación de lo sensible**: la referencia es el folio que quien pide y el administrador necesitan para reconocerla; la justificación queda en la fila y su digest en la bitácora.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 07 API-Exports (lista y detalle para el solicitante y el administrador; cancelar solo en cola) | `ListExportsHandler`, `GetExportHandler`, `CancelExportHandler` | `StructureEndpointsTests.RF_AUT_005_the_requester_and_the_administrator_read_an_export_…` |
+| RF-AUT-005, RF-REP-012 (parcial: la lista del centro de exportaciones; UX-113 llega con la web) | `ExportReads`, `ListExportsValidator` | `ExportReadsTests`, `StructureEndpointsTests.RF_AUT_005_the_requester_…` |
+| D39, SEC-054 (los archivos viven 7 días) | `ExportReads.Summary` | `ExportReadsTests` (un milisegundo antes y en la caducidad) |
+| SEC-029 (quién ve qué, IDOR con 404, la plataforma no lee el tenant), SEC-002 (otro tenant) | `ExportReads.ViewerAsync`, `ExportEndpoints` | `StructureEndpointsTests.RF_AUT_005_the_requester_…` |
+| SEC-045 (la cancelación en la bitácora) | `CancelExportHandler` | `StructureEndpointsTests.RF_AUT_005_the_requester_…` |
