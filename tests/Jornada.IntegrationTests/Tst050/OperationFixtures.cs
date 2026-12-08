@@ -305,6 +305,10 @@ internal static class OperationFixtures
             CallerIsAWorker = true,
         },
 
+        // API-Exports, the download links (BLK-F1-029 part 29i-1): a completed export of the tenant, which the TenantAdmin sees, with one file whose name
+        // is its own, so the name of the file of the other tenant is not a file of this export (404).
+        ["Exports_IssueDownloadLink"] = new() { Seed = static (database, tenant) => CompletedExportAsync(database, tenant) },
+
         // API-Platform, the tenants (BLK-F1-002 part 2f): rows of plat.Tenant, data of the platform without a tenant of their own (PlatformData).
         ["Tenants_List"] = new(),
         ["Tenants_Get"] = new() { Seed = static (database, _) => TenantAsync(database), PlatformData = true },
@@ -1944,6 +1948,30 @@ internal static class OperationFixtures
         command.Parameters.AddWithValue("@requester", requester);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["exportId"] = id.ToString() };
+    }
+
+    /// <summary>A completed export of <paramref name="tenant"/> with one file under its prefix, as the generation writes it (part 29g-3), that lives 7 days.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> CompletedExportAsync(TestDatabase database, TenantId tenant)
+    {
+        var id = Guid.CreateVersion7();
+        var file = $"jornadas-{Guid.NewGuid():N}.csv";
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @now datetime2(3) = SYSUTCDATETIME();
+            INSERT INTO rep.ExportJob (Id, TenantId, Kind, [Status], FiltersJson, IncludeSensitive, RequestedByUserId, RequestedAtUtc, StartedAtUtc,
+                                       CompletedAtUtc, [RowCount], ExpiresAtUtc, CutoffJson)
+            VALUES (@id, @tenant, 'Payroll', 'Completed', N'{}', 0, NEWID(), @now, @now, @now, 1, DATEADD(DAY, 7, @now), N'{}');
+            INSERT INTO rep.ExportFile (TenantId, ExportJobId, [FileName], BlobPath, Sha256, SizeBytes, ContentType)
+            VALUES (@tenant, @id, @file, LOWER(CONVERT(char(36), @tenant)) + '/' + LOWER(CONVERT(char(36), @id)) + '/' + LOWER(CONVERT(char(36), NEWID())),
+                    @sha, 1, 'text/csv; charset=utf-8');
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@file", file);
+        command.Parameters.AddWithValue("@sha", new byte[32]);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["exportId"] = id.ToString(), ["fileId"] = file };
     }
 
     /// <summary>An export in the queue requested by the person whose membership in the tenant is linked to <paramref name="employee"/>.</summary>
