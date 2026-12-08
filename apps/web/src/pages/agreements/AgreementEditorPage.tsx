@@ -37,6 +37,7 @@ import {
   LEGAL_NAME_VARIABLE,
   REFERENCE_ZONE,
   TITLE_MAX,
+  agreementQuery,
   appendBlock,
   applyFormat,
   createdOf,
@@ -67,7 +68,8 @@ const named = (names: string[]) => both.format(names.map((name) => `{${name}}`))
 
 /** What the API answered to a save or a publication that the page shows in its place. */
 type Failure =
-  | { kind: 'changed' }
+  /** Someone else saved first (412); `reload` is the failure of the read of what they saved, when the person asked for it and it failed. */
+  | { kind: 'changed'; reload?: ApiProblem }
   | { kind: 'notFound' }
   | { kind: 'sections' }
   | { kind: 'variables' }
@@ -108,6 +110,12 @@ export function AgreementEditorPage() {
   const { agreementId = '' } = useParams();
   const agreement = useAgreement(agreementId);
 
+  // A read that fails once there is an agreement on the page (after a 412 or a refused publication) keeps the editor, and the text the person has not
+  // saved with it: only a page that has read nothing shows the error.
+  if (agreement.data !== undefined) {
+    return <Editor agreement={agreement.data} />;
+  }
+
   if (agreement.isPending) {
     return (
       <Frame>
@@ -116,28 +124,32 @@ export function AgreementEditorPage() {
     );
   }
 
-  if (agreement.isError) {
-    return (
-      <Frame>
-        {agreement.error.status === 404 ? (
-          <p className="rounded-card border border-border p-4" role="alert">
-            {t(($) => $.page.agreements.editor.notFound)}
-          </p>
-        ) : (
-          <ErrorState
-            onRetry={() => void agreement.refetch()}
-            supportCode={agreement.error.supportCode}
-          />
-        )}
-      </Frame>
-    );
-  }
-
-  return <Editor agreement={agreement.data} />;
+  return (
+    <Frame>
+      {agreement.error.status === 404 ? (
+        <p className="rounded-card border border-border p-4" role="alert">
+          {t(($) => $.page.agreements.editor.notFound)}
+        </p>
+      ) : (
+        <ErrorState
+          onRetry={() => void agreement.refetch()}
+          supportCode={agreement.error.supportCode}
+        />
+      )}
+    </Frame>
+  );
 }
 
 /** The message of a failure that has no field. */
-function FailureMessage({ failure, onReload }: { failure: Failure; onReload: () => void }) {
+function FailureMessage({
+  failure,
+  onReload,
+  reloading,
+}: {
+  failure: Failure;
+  onReload: () => void;
+  reloading: boolean;
+}) {
   const { t } = useTranslation();
   if (failure.kind === 'other') {
     return isDpaNotAccepted(failure.problem) ? (
@@ -160,9 +172,22 @@ function FailureMessage({ failure, onReload }: { failure: Failure; onReload: () 
   return (
     <div className="flex flex-col gap-3 rounded-card border border-border p-4" role="alert">
       <p className="max-w-prose">{message}</p>
+      {failure.kind === 'changed' && failure.reload !== undefined && (
+        <p className="max-w-prose">
+          {t(($) => $.page.agreements.editor.failures.reloadFailed)}
+          {failure.reload.supportCode &&
+            ` ${t(($) => $.state.error.supportCode, { code: failure.reload.supportCode })}`}
+        </p>
+      )}
       {failure.kind === 'changed' && (
         <div>
-          <Button onClick={onReload} type="button" variant="outline">
+          <Button
+            aria-busy={reloading}
+            disabled={reloading}
+            onClick={onReload}
+            type="button"
+            variant="outline"
+          >
             {t(($) => $.page.agreements.editor.failures.reload)}
           </Button>
         </div>
@@ -235,19 +260,21 @@ function Editor({ agreement }: { agreement: AgreementView }) {
     setBase(view.etag);
   };
   // The person was told someone else saved first: the text stays in the editor and stands on the version read now, so the next save goes over it.
-  // Saving waits for that read, or it would go with the ETag it already knows is old.
+  // Saving waits for that read, or it would go with the ETag it already knows is old; a read that fails keeps the ETag and says so where it was asked.
   const reload = () => {
-    setOutcome(null);
+    const at = outcome?.at ?? 'save';
     setReloading(true);
-    const key = getAgreementsGetQueryKey(agreement.id);
     void queryClient
-      .invalidateQueries({ queryKey: key })
-      .then(() => {
-        const view = queryClient.getQueryData<AgreementView>(key);
-        if (view !== undefined) {
+      .query({ ...agreementQuery(agreement.id), staleTime: 0 })
+      .then(
+        (view) => {
+          setOutcome(null);
           setBase(view.etag);
-        }
-      })
+        },
+        (error: unknown) => {
+          setOutcome({ at, failure: { kind: 'changed', reload: error as ApiProblem } });
+        },
+      )
       .finally(() => {
         setReloading(false);
       });
@@ -549,7 +576,7 @@ function Editor({ agreement }: { agreement: AgreementView }) {
               </p>
             )}
             {outcome?.at === 'save' && 'failure' in outcome && (
-              <FailureMessage failure={outcome.failure} onReload={reload} />
+              <FailureMessage failure={outcome.failure} onReload={reload} reloading={reloading} />
             )}
           </form>
         </div>
@@ -598,7 +625,7 @@ function Editor({ agreement }: { agreement: AgreementView }) {
             </p>
           )}
           {outcome?.at === 'publish' && 'failure' in outcome && (
-            <FailureMessage failure={outcome.failure} onReload={reload} />
+            <FailureMessage failure={outcome.failure} onReload={reload} reloading={reloading} />
           )}
           <Preview
             draft={draft}

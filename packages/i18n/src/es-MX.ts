@@ -2714,6 +2714,8 @@ export const esMX = {
           changed:
             'Otra persona cambió el convenio mientras lo editabas, y no se guardó nada. Tu texto sigue en el editor: carga lo guardado y vuelve a guardar sobre esa versión, o descarta tus cambios.',
           reload: 'Cargar lo guardado',
+          reloadFailed:
+            'No se pudo cargar lo guardado. Tu texto sigue en el editor; vuelve a intentarlo.',
           sections:
             'El texto que se publicaría no tiene todas las secciones obligatorias. Revisa la lista.',
           variables:

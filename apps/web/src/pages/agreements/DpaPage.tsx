@@ -19,7 +19,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { keyFromSelector } from 'i18next';
 import { CircleAlert } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -187,6 +187,12 @@ function AcceptForm({ dpa, onAccepted }: { dpa: DpaView; onAccepted: () => void 
     mode: 'onTouched',
     defaultValues: { signatoryName: '', signatoryRole: '', read: false },
   });
+  // The reading is confirmed of one text: when the contract read again is another version or hash (after `DpaContentMismatch`), the box goes back to
+  // unchecked and the person confirms they read the new one; the name and the role of whoever signs stay.
+  const { resetField } = form;
+  useEffect(() => {
+    resetField('read');
+  }, [dpa.version, dpa.contentSha256, resetField]);
 
   const keyFor = useIdempotencyKey();
   const accept = useMutation<DpaAcceptanceView, ApiProblem, AcceptDpaDraft>({

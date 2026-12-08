@@ -186,6 +186,7 @@ function renderAgreements(
     save?: (body: AgreementDraftEdit) => Reply | undefined;
     publish?: (body: PublishAgreementDraft) => Reply | undefined;
     accept?: (body: unknown) => Reply | undefined;
+    read?: () => Reply | undefined;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -279,7 +280,7 @@ function renderAgreements(
     }
 
     if (rest === undefined && method === 'GET') {
-      return reply({ status: 200, body: current });
+      return reply(options.read?.() ?? { status: 200, body: current });
     }
 
     if (rest === '/versions' && method === 'POST') {
@@ -351,7 +352,11 @@ function renderAgreements(
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router, stored };
+  /** Publishes another version of the data processing agreement, as the platform would. */
+  const publishContract = (next: DpaView) => {
+    contract = next;
+  };
+  return { sent, router, stored, publishContract };
 }
 
 const requests = (sent: Sent[], method: string, path: string) =>
@@ -647,6 +652,37 @@ describe('UX-097, the editor of the agreement', () => {
     expect(stored[0]?.draftMarkdown).toBe(`${COMPLETE} Fin.`);
   });
 
+  it('keeps the editor and the text of the person when reading what was saved fails, and reads it again on request', async () => {
+    const user = userEvent.setup();
+    let failing = false;
+    renderAgreements(EDITOR, admin, {
+      agreements: [agreement({ draftMarkdown: FIRST_SECTION })],
+      save: () => problem(412, 'ConcurrencyConflict'),
+      read: () => (failing ? problem(403, 'Forbidden') : undefined),
+    });
+
+    await replaceDraft(user, COMPLETE);
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    failing = true;
+    await user.click(
+      within(await screen.findByRole('alert')).getByRole('button', { name: 'Cargar lo guardado' }),
+    );
+
+    const alert = await screen.findByText(/No se pudo cargar lo guardado/);
+    expect(alert).toHaveTextContent('Código: 7F3K-2QXA');
+    expect(await draftBox()).toHaveValue(COMPLETE);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Convenio de Comercial Andina',
+    );
+
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Cargar lo guardado' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+    expect(await draftBox()).toHaveValue(COMPLETE);
+  });
+
   it('inserts a variable where the cursor is, shows its value in the preview, and offers none that cannot be filled', async () => {
     const user = userEvent.setup();
     renderAgreements(EDITOR, admin, {
@@ -935,10 +971,19 @@ describe('PRV-001, the data processing agreement', () => {
     expect(screen.queryByRole('button', { name: 'Aceptar el contrato' })).not.toBeInTheDocument();
   });
 
-  it('says that the contract changed while it was read (DpaContentMismatch) and reads it again', async () => {
+  it('says that the contract changed while it was read (DpaContentMismatch), reads it again and asks to confirm the reading of the new one', async () => {
     const user = userEvent.setup();
-    const { sent } = renderAgreements(DPA, admin, {
-      accept: () => problem(409, 'DpaContentMismatch'),
+    const next: DpaView = { ...dpa(), version: '2026-02', contentSha256: sha('c0ffee22') };
+    const { sent, publishContract } = renderAgreements(DPA, admin, {
+      // The platform published another version while the person read the first one.
+      accept: (body) => {
+        if ((body as { version: string }).version !== '2026-01') {
+          return undefined;
+        }
+
+        publishContract(next);
+        return problem(409, 'DpaContentMismatch');
+      },
     });
 
     await user.type(await screen.findByLabelText(/^Nombre de quien firma/), 'Laura Méndez');
@@ -953,5 +998,18 @@ describe('PRV-001, the data processing agreement', () => {
     await waitFor(() => {
       expect(requests(sent, 'GET', '/api/v1/dpa').length).toBeGreaterThan(reads);
     });
+    expect(await screen.findByText('2026-02')).toBeVisible();
+
+    // The reading confirmed was of the other text: the box is unchecked again, and the name and role stay.
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByLabelText(/^Nombre de quien firma/)).toHaveValue('Laura Méndez');
+    await user.click(screen.getByRole('button', { name: 'Aceptar el contrato' }));
+    expect(requests(sent, 'POST', '/api/v1/dpa/accept')).toHaveLength(1);
+
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Aceptar el contrato' }));
+    expect(await screen.findByText(/Aceptaste el contrato/)).toBeVisible();
+    const [, second] = requests(sent, 'POST', '/api/v1/dpa/accept');
+    expect(second?.body).toMatchObject({ version: '2026-02', contentSha256: sha('c0ffee22') });
   });
 });
