@@ -65,4 +65,16 @@ public sealed class ProductionHostTests(ProductionApiFactory factory) : IClassFi
         failure.ShouldContain("Activation:CodePepper");
         failure.ShouldNotContain("Telemetry:Pseudonymization:Key");
     }
+
+    [Fact]
+    public void SEC_054_without_a_key_of_the_download_links_the_Production_host_refuses_to_start()
+    {
+        using var withoutKey = new ProductionWithoutDownloadLinkKeyApiFactory();
+
+        // Without Exports:DownloadLinkKey no export could be downloaded: the host fails closed at its start (BLK-F1-029 part 29i-1), and the message names
+        // the setting, never a value.
+        var failure = Should.Throw<Exception>(() => withoutKey.CreateClient()).ToString();
+        failure.ShouldContain("Exports:DownloadLinkKey");
+        failure.ShouldNotContain("Activation:CodePepper");
+    }
 }
