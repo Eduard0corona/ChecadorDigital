@@ -27,8 +27,9 @@ internal sealed record MissingPunchesOfDate(TenantId Tenant, EmployeeId Employee
 /// <item>One without its row opens it (<c>Open</c>, detected now) and publishes <see cref="MissingPunchDetectedV1"/>.</item>
 /// <item>One whose row was resolved opens it again, as detected now and not escalated, and publishes the event again: the punch that had filled it no
 /// longer counts.</item>
-/// <item>An open row whose missing punch no longer stands is <c>ResolvedByPunch</c> only when a punch filled it (<see cref="Filled"/>): its entry now has
-/// its exit, its break its end, or its exit its entry (a late punch that synced, or one of a correction).</item>
+/// <item>An open row whose missing punch no longer stands is resolved only when a punch filled it (<see cref="FilledBy"/>): its entry now has its exit,
+/// its break its end, or its exit its entry. RN-025 names the two ways: a late punch that synced leaves it <c>ResolvedByPunch</c>, and a punch that a
+/// correction added or whose value in force a correction gave (its flag <c>Corrected</c>, RN-162) leaves it <c>ResolvedByCorrection</c>.</item>
 /// <item>Otherwise, when an earlier punch that synced late took the place of its punch (RN-022 leaves that one out of sequence) and the workday lacks the
 /// same punch about the new one, the row moves to it (<see cref="MovedTo"/>): the new row keeps when it was detected and escalated, and the event does not
 /// go out again, because it is the same missing punch.</item>
@@ -39,9 +40,10 @@ internal sealed record MissingPunchesOfDate(TenantId Tenant, EmployeeId Employee
 /// The system never creates the punch that is missing (P-2): it only records that it is.
 /// </summary>
 /// <remarks>
-/// <c>SUPUESTO:</c> until the corrections of BLK-F1-019 exist, every resolution is <c>ResolvedByPunch</c>; that block tells a punch of a correction (channel
-/// <c>Correction</c>) apart and leaves <c>ResolvedByCorrection</c>, and it also decides what an invalidation that empties a missing punch leaves (today the row
-/// is deleted).
+/// <c>SUPUESTO</c> (BLK-F1-019 part 19j): a correction that empties a missing punch without filling it (it invalidates the punch the missing one was about, the
+/// entry that lacked its exit or the exit that lacked its entry, or takes it to another date) leaves no resolution: the row is deleted like any other whose
+/// punch left the date, because RN-025 resolves a missing punch only by an accepted <c>AddPunch</c> or a late punch, and the punch it was about no longer
+/// counts (RN-020). The detection stays in the outbox (<see cref="MissingPunchDetectedV1"/>) and the correction in the chain of the worker.
 /// </remarks>
 internal static class MissingPunches
 {
@@ -64,9 +66,9 @@ internal static class MissingPunches
         var moved = new Dictionary<Guid, MissingPunchRecord>();
         foreach (var row in byId.Values.Where(row => row.Status == AttendanceVocabulary.Open && standing.All(missing => missing.Id != row.Id)).ToList())
         {
-            if (Filled(date, row))
+            if (FilledBy(date, row) is { } punch)
             {
-                row.Status = AttendanceVocabulary.ResolvedByPunch;
+                row.Status = punch.Corrected ? AttendanceVocabulary.ResolvedByCorrection : AttendanceVocabulary.ResolvedByPunch;
                 row.UpdatedAtUtc = at;
             }
             else
@@ -142,29 +144,32 @@ internal static class MissingPunches
     }
 
     /// <summary>
-    /// Whether a punch filled the missing punch of the row: it no longer stands, and the punch it is about now has what it lacked in a workday of the date.
-    /// An entry (<c>ClockOut</c> missing) starts a segment that has its exit, a start of break (<c>BreakEnd</c> missing) starts a break that has its end
-    /// (its <c>BreakEnd</c>, or the <c>ClockOut</c> that closed it, RN-022 <c>ClosedByClockOut</c>), and an exit (<c>ClockIn</c> missing) ends a segment.
-    /// The row does not keep its punch: the identifier names it (that of the row with the punch).
+    /// The punch that filled the missing punch of the row, or null: it no longer stands, and the punch it is about now has what it lacked in a workday of
+    /// the date. An entry (<c>ClockOut</c> missing) starts a segment that has its exit, a start of break (<c>BreakEnd</c> missing) starts a break that has
+    /// its end (its <c>BreakEnd</c>, or the <c>ClockOut</c> that closed it, RN-022 <c>ClosedByClockOut</c>), and an exit (<c>ClockIn</c> missing) ends a
+    /// segment that has its entry; the punch returned is that exit, that end or that entry. The row does not keep its punch: the identifier names it (that
+    /// of the row with the punch).
     /// </summary>
-    public static bool Filled(MissingPunchesOfDate date, MissingPunchRecord row)
+    public static WorkdayPunch? FilledBy(MissingPunchesOfDate date, MissingPunchRecord row)
     {
         ArgumentNullException.ThrowIfNull(date);
         ArgumentNullException.ThrowIfNull(row);
         var type = Enum.Parse<PunchTypeCode>(row.MissingType);
         if (Standing(date).Any(standing => standing.Id == row.Id))
         {
-            return false;
+            return null;
         }
 
         var segments = date.Workdays.SelectMany(static workday => workday.Segments).ToList();
         return type switch
         {
-            PunchTypeCode.ClockOut => segments.Any(segment => segment.End is not null && date.IdOf(type, segment.Start.PunchId) == row.Id),
-            PunchTypeCode.BreakEnd => segments.SelectMany(static segment => segment.Breaks)
-                .Any(taken => taken.End is not null && date.IdOf(type, taken.Start.PunchId) == row.Id),
-            PunchTypeCode.ClockIn => segments.Any(segment => segment.End is { } end && date.IdOf(type, end.PunchId) == row.Id),
-            _ => false,
+            PunchTypeCode.ClockOut => segments.Where(segment => date.IdOf(type, segment.Start.PunchId) == row.Id)
+                .Select(static segment => segment.End).FirstOrDefault(static end => end is not null),
+            PunchTypeCode.BreakEnd => segments.SelectMany(static segment => segment.Breaks).Where(taken => date.IdOf(type, taken.Start.PunchId) == row.Id)
+                .Select(static taken => taken.End).FirstOrDefault(static end => end is not null),
+            PunchTypeCode.ClockIn => segments.Where(segment => segment.End is { } end && date.IdOf(type, end.PunchId) == row.Id)
+                .Select(static segment => segment.Start).FirstOrDefault(),
+            _ => null,
         };
     }
 

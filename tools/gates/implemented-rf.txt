@@ -70,3 +70,12 @@ RF-VER-002 BLK-F1-010
 # local de municipios, sin llamadas HTTP salientes (CA1); una ubicación simulada pasa el método y queda UnderReview con MockLocationDetected (CA2).
 # RF-VER-001 no se registra aquí: BLK-F1-010 implementa su parte del servidor y la web, y su CA1 (permisos del paquete de la app) cierra con BLK-F1-012.
 RF-VER-003 BLK-F1-010
+
+# BLK-F1-019 (partes 19e, 19h-2…19h-4 y 19j): el trabajador acepta la salida que RH propone y queda Accepted con su evidencia y el valor vigente
+# (CA1); rechaza con "salí a las 19:30", la contrapropuesta llega a RH y la jornada no cambia (CA2, CP-26). La pantalla y la notificación del
+# trabajador (UX-023, BLK-F1-021/022) no se registran aquí: sus pruebas llegan con sus bloques.
+RF-COR-003 BLK-F1-019
+
+# BLK-F1-019 (partes 19h-2…19h-4 y 19j): la salida que el trabajador solicita a las 18:05 y su jefe aprueba sin cambios queda Accepted con origen
+# del trabajador (CA1); aprobada a las 18:00 vuelve al trabajador como contrapropuesta, que la acepta (CA2, CP-27).
+RF-COR-004 BLK-F1-019

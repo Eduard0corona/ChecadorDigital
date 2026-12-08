@@ -113,6 +113,38 @@ public sealed class MissingPunchTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_025_a_missing_punch_a_correction_fills_is_resolved_by_correction_and_one_a_correction_empties_leaves_no_row()
+    {
+        var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9)], Now = At(21, 0) };
+        await using var database = await CreateAsync(world);
+        var exit = MissingPunchIds.Of(TestDatabase.TenantA, Ana, Wednesday, PunchTypeCode.ClockOut, ClockIn);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        (await RowsAsync(database, TestDatabase.TenantA)).Select(static row => (row.Id, row.Status)).ShouldBe([(exit, AttendanceVocabulary.Open)]);
+
+        // RN-025: the exit of 18:00 is the punch of an AddPunch accepted or resolved by the employer (RN-162: corrected, here in dispute too), so the
+        // missing exit is resolved by correction, with the instant of the recalculation.
+        world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18) with { Corrected = true, Disputed = true }];
+        world.Now = At(22, 0);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        var resolved = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (resolved.Id, resolved.Status, resolved.UpdatedAtUtc).ShouldBe((exit, AttendanceVocabulary.ResolvedByCorrection, (DateTime?)At(22, 0).ToDateTimeUtc()));
+        (await DetectedAsync(database)).Count.ShouldBe(1, "a resolution publishes nothing");
+
+        // Then only the exit is left (the entry no longer counts): it lacks its entry at once, and the resolved row stays as history. A correction then
+        // invalidates that exit: nothing filled the missing entry and the exit no longer counts (RN-020), so its row goes, like any other whose punch left
+        // the date (SUPUESTO of part 19j).
+        world.Punches = [Punch(ClockOut, PunchTypeCode.ClockOut, 18)];
+        world.Now = At(23, 0);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        var entry = MissingPunchIds.Of(TestDatabase.TenantA, Ana, Wednesday, PunchTypeCode.ClockIn, ClockOut);
+        (await RowsAsync(database, TestDatabase.TenantA)).Select(static row => (row.Id, row.Status))
+            .ShouldBe([(exit, AttendanceVocabulary.ResolvedByCorrection), (entry, AttendanceVocabulary.Open)], ignoreOrder: true);
+        world.Punches = [Punch(ClockOut, PunchTypeCode.ClockOut, 18) with { Status = PunchStatusCode.Invalidated, Corrected = true }];
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        (await RowsAsync(database, TestDatabase.TenantA)).Select(static row => (row.Id, row.Status)).ShouldBe([(exit, AttendanceVocabulary.ResolvedByCorrection)]);
+    }
+
+    [Fact]
     public async Task RN_022_an_earlier_entry_that_syncs_late_takes_the_place_of_the_entry_and_the_missing_exit_moves_to_it_without_another_event()
     {
         var earlier = Guid.Parse("0199c000-0000-7000-8000-000000000104");
