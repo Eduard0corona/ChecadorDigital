@@ -64,10 +64,14 @@ internal static partial class DocumentTemplate
         new("conservacion_del_registro", "Tiempo que se conserva el registro de jornada"),
     ];
 
-    /// <summary>The variables of the privacy notice (PRV-004, PRV-036, UX-002).</summary>
+    /// <summary>
+    /// The variables of the privacy notice (PRV-004, PRV-036, UX-002). <c>SUPUESTO</c> (part 20e): <c>{domicilio_responsable}</c> is the address of art. 15
+    /// fr. I; the fiscal address of the employer is personal data when it is a natural person, and the form it takes in the notice is the administrator's.
+    /// </summary>
     public static readonly IReadOnlyList<TemplateVariable> PrivacyNoticeVariables =
     [
         new("razon_social", "Nombre de la razón social"),
+        new("domicilio_responsable", "Domicilio de la razón social como responsable de los datos"),
         new("contacto_de_datos", "Persona o departamento de datos personales"),
         new("datos_por_metodo", "Datos que se registran por método habilitado"),
         new("retencion_foto_dias", "Días que se conserva la foto de evidencia"),

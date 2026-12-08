@@ -12851,6 +12851,769 @@
         ]
       }
     },
+    "/api/v1/privacy-notices": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Los avisos de privacidad de las razones sociales",
+        "description": "En un orden estable (por id, el del cursor), con la versión vigente del aviso integral y del simplificado. Con employerId, solo el de esa razón social.",
+        "operationId": "PrivacyNotices_List",
+        "parameters": [
+          {
+            "name": "employerId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyNoticePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      },
+      "post": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Crear el aviso de privacidad de una razón social",
+        "description": "Una razón social tiene un solo aviso (409 DuplicatePrivacyNotice). Un borrador que no se envía es el que genera el producto: el integral con las seis secciones del art. 15 (## Título {#clave}) y el simplificado, con las variables del aviso donde va la configuración. dataContact es la persona o el departamento de datos personales; sin él no se publica nada (PRV-036).",
+        "operationId": "PrivacyNotices_Create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePrivacyNoticeDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyNoticeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/privacy-notices/{privacyNoticeId}": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Un aviso de privacidad con su contacto de datos, sus borradores y sus versiones",
+        "description": "fullDraftSections dice qué secciones del art. 15 tiene ya el borrador integral; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions trae las de los dos tipos, de la más reciente a la más antigua, sin su texto.",
+        "operationId": "PrivacyNotices_Get",
+        "parameters": [
+          {
+            "name": "privacyNoticeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyNoticeView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      },
+      "put": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Guardar el contacto de datos y los borradores del aviso de privacidad",
+        "description": "Reemplaza el contacto de datos y los dos borradores guardados; null en un borrador lo quita. Una variable que el aviso no tiene se rechaza al guardar; una que todavía no se puede llenar se acepta, pero impide publicar.",
+        "operationId": "PrivacyNotices_Save",
+        "parameters": [
+          {
+            "name": "privacyNoticeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivacyNoticeEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyNoticeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "PreconditionRequired: falta la cabecera If-Match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/privacy-notices/{privacyNoticeId}/publish": {
+      "post": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Publicar el borrador integral o el simplificado como su versión vigente",
+        "description": "kind es Full o Simplified. Sin contacto de datos, 422 DataContactMissing (PRV-036). Solo con variables que se pueden llenar (422 TemplateVariableUnavailable). El integral exige las seis secciones del art. 15 (422 PrivacyNoticeSectionsMissing). Las variables se resuelven una vez, al publicar, y el texto queda fijo con su SHA-256. La versión vigente de ese tipo pasa a Superseded. isSubstantial es obligatorio desde la segunda versión de cada tipo: si es true, quienes vieron una versión anterior la verán de nuevo antes de registrar; la primera siempre es sustancial. Sin borrador de ese tipo, 409 InvalidStateTransition.",
+        "operationId": "PrivacyNotices_Publish",
+        "parameters": [
+          {
+            "name": "privacyNoticeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishPrivacyNoticeDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyNoticeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/privacy-notices/{privacyNoticeId}/versions/{versionId}": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Una versión publicada del aviso de privacidad con su texto exacto",
+        "description": "contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se mostró.",
+        "operationId": "PrivacyNoticeVersions_Get",
+        "parameters": [
+          {
+            "name": "privacyNoticeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyNoticeVersionView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-014"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/punch-reviews": {
       "get": {
         "tags": [
@@ -20315,6 +21078,42 @@
           }
         }
       },
+      "CreatePrivacyNoticeDraft": {
+        "required": [
+          "employerId",
+          "dataContact",
+          "fullDraftMarkdown",
+          "simplifiedDraftMarkdown"
+        ],
+        "type": "object",
+        "properties": {
+          "employerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "dataContact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fullDraftMarkdown": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "simplifiedDraftMarkdown": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CurrentAddressView": {
         "required": [
           "address",
@@ -23291,6 +24090,291 @@
           }
         }
       },
+      "PrivacyNoticeEdit": {
+        "required": [
+          "dataContact",
+          "fullDraftMarkdown",
+          "simplifiedDraftMarkdown"
+        ],
+        "type": "object",
+        "properties": {
+          "dataContact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fullDraftMarkdown": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "simplifiedDraftMarkdown": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PrivacyNoticePage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrivacyNoticeSummary"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PrivacyNoticeSummary": {
+        "required": [
+          "id",
+          "employerId",
+          "hasDataContact",
+          "hasFullDraft",
+          "hasSimplifiedDraft",
+          "fullInForce",
+          "simplifiedInForce"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hasDataContact": {
+            "type": "boolean"
+          },
+          "hasFullDraft": {
+            "type": "boolean"
+          },
+          "hasSimplifiedDraft": {
+            "type": "boolean"
+          },
+          "fullInForce": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PrivacyNoticeVersionSummary"
+              }
+            ]
+          },
+          "simplifiedInForce": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PrivacyNoticeVersionSummary"
+              }
+            ]
+          }
+        }
+      },
+      "PrivacyNoticeVersionSummary": {
+        "required": [
+          "id",
+          "kind",
+          "versionNumber",
+          "status",
+          "isSubstantial",
+          "publishedAt",
+          "publishedByUserId",
+          "contentSha256"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "versionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isSubstantial": {
+            "type": "boolean"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "publishedByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contentSha256": {
+            "type": "string"
+          }
+        }
+      },
+      "PrivacyNoticeVersionView": {
+        "required": [
+          "id",
+          "privacyNoticeId",
+          "kind",
+          "versionNumber",
+          "status",
+          "isSubstantial",
+          "publishedAt",
+          "publishedByUserId",
+          "contentMarkdown",
+          "contentSha256",
+          "sections"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "privacyNoticeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "versionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isSubstantial": {
+            "type": "boolean"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "publishedByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contentMarkdown": {
+            "type": "string"
+          },
+          "contentSha256": {
+            "type": "string"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PrivacyNoticeView": {
+        "required": [
+          "id",
+          "employerId",
+          "dataContact",
+          "fullDraftMarkdown",
+          "fullDraftSha256",
+          "fullDraftSections",
+          "simplifiedDraftMarkdown",
+          "simplifiedDraftSha256",
+          "variables",
+          "versions",
+          "etag"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dataContact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fullDraftMarkdown": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fullDraftSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fullDraftSections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentSectionState"
+            }
+          },
+          "simplifiedDraftMarkdown": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "simplifiedDraftSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentVariableView"
+            }
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrivacyNoticeVersionSummary"
+            }
+          },
+          "etag": {
+            "type": "string"
+          }
+        }
+      },
       "ProblemDetails": {
         "required": [
           "type",
@@ -23399,6 +24483,27 @@
         ],
         "type": "object",
         "properties": {
+          "isSubstantial": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "PublishPrivacyNoticeDraft": {
+        "required": [
+          "kind",
+          "isSubstantial"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "isSubstantial": {
             "type": [
               "null",
