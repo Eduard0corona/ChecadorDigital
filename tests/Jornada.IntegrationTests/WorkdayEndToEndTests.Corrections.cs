@@ -1,11 +1,14 @@
 using System.Buffers.Text;
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.TimeTracking.Corrections;
+using Jornada.ServiceDefaults;
 using Jornada.SharedKernel;
 using Jornada.Verifier;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +29,9 @@ namespace Jornada.IntegrationTests;
 public sealed partial class WorkdayEndToEndTests
 {
     private const string Corrections = "/api/v1/corrections";
+
+    // The API behind the gateway, as in production: the address of the worker that accepts comes in X-Forwarded-For (CorrectionAcceptanceTests).
+    private static readonly ClientAddressPolicy Gateway = new(RequestFrontEnd.AppService, [IPNetwork.Parse("10.40.0.0/24")]);
 
     private const string Justification = "El reloj checador del centro registró la salida a las 18:00 y el trabajador no presentó otra constancia.";
 
@@ -145,7 +151,8 @@ public sealed partial class WorkdayEndToEndTests
         await DeliverAsync(worker, identity.Database);
         await UnchangedAsync(worker, employee, day, clock.Now, "a proposal that waits for the worker changes no calculation");
 
-        // RF-COR-003 CA1: accepted with its evidence (the worker, the time, the hash of the content accepted, RN-161).
+        // RF-COR-003 CA1: accepted with its evidence (the worker, the time, the hash of the content accepted, the address and the device; RN-161,
+        // TST-067).
         clock.Now = At(day, 22, 40);
         var (accepted, answer) = await CorrectionAcceptanceTests.AcceptAsync(client, proposal.Id, proposal.Content, Guid.NewGuid());
         accepted.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
@@ -154,6 +161,14 @@ public sealed partial class WorkdayEndToEndTests
         Pick(acceptance, "EventType", "ToStatus", "ActorRole", "ActorKind", "RecordedAtUtc").ShouldBe(["Accepted", "Accepted", "AffectedEmployee", "User", clock.Now.ToDateTimeUtc()]);
         acceptance["ActorUserId"].ShouldNotBeNull();
         ((byte[])acceptance["ContentSha256"]!).ShouldBe(Base64Url.DecodeFromChars(proposal.Content));
+
+        // ADR-004: the address enters the event as its commitment, under the salt the audit entry keeps with it; the web carries no device id (19d).
+        var audited = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
+            .Where(static entry => entry.Action == "CorrectionAccepted").ShouldHaveSingleItem();
+        var (address, salt) = await CorrectionAcceptanceTests.NetworkAsync(identity.Database, audited.Id);
+        address.ShouldBe(IPAddress.Parse("189.203.4.12").GetAddressBytes());
+        ((byte[])acceptance["IpCommitment"]!).ShouldBe(HMACSHA256.HashData(salt, Encoding.UTF8.GetBytes("189.203.4.12")), "HMAC-SHA256(salt, canonical IP), ADR-004");
+        acceptance["DeviceId"].ShouldBeNull();
 
         // The workday closes with the exit agreed: corrected, not in dispute, and the missing exit resolved by the correction (RN-025).
         await DeliverAsync(worker, identity.Database);
@@ -353,7 +368,11 @@ public sealed partial class WorkdayEndToEndTests
     {
         var clock = new FieldEncryptionTests.MutableClock(Now());
         var identity = await IdentityServer.StartAsync(sql);
-        var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var api = await ApiServer.StartAsync(identity, services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IClock>(clock));
+            services.Replace(ServiceDescriptor.Singleton(Gateway));
+        });
         var day = await dayOf(identity.Database);
         clock.Now = At(day, 9, 0);
         // A direct manager named from 2026 (ApprovalDecisionTests.ManagerAsync) starts within that employment (D38).

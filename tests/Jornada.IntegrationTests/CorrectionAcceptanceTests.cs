@@ -708,7 +708,7 @@ public sealed class CorrectionAcceptanceTests(SqlServerFixture sql)
         return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync(Token))!.AsObject());
     }
 
-    private static async Task<(byte[] Address, byte[] Salt)> NetworkAsync(TestDatabase database, long auditEntry)
+    internal static async Task<(byte[] Address, byte[] Salt)> NetworkAsync(TestDatabase database, long auditEntry)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
