@@ -396,7 +396,7 @@ describe('UX-097, the agreement in the settings', () => {
 
     const screens = await screen.findByRole('navigation', { name: 'Pantallas de configuración' });
     expect(
-      within(screens).getByRole('link', { name: /Convenio y contrato de encargo/ }),
+      within(screens).getByRole('link', { name: /Convenio y aviso de privacidad/ }),
     ).toHaveAttribute('href', LIST);
   });
 

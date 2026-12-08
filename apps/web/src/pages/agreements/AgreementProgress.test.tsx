@@ -391,7 +391,7 @@ describe('UX-097, who reaches the progress of the acceptance', () => {
 
     const screens = await screen.findByRole('navigation', { name: 'Pantallas de configuración' });
     expect(
-      within(screens).queryByRole('link', { name: /Convenio y contrato de encargo/ }),
+      within(screens).queryByRole('link', { name: /Convenio y aviso de privacidad/ }),
     ).not.toBeInTheDocument();
   });
 

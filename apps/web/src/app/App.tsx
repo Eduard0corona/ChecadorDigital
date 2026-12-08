@@ -10,6 +10,10 @@ import { AgreementsPage } from '../pages/agreements/AgreementsPage';
 import { AgreementVersionPage } from '../pages/agreements/AgreementVersionPage';
 import { DpaPage } from '../pages/agreements/DpaPage';
 import { NewAgreementPage } from '../pages/agreements/NewAgreementPage';
+import { NewPrivacyNoticePage } from '../pages/agreements/NewPrivacyNoticePage';
+import { PrivacyNoticeEditorPage } from '../pages/agreements/PrivacyNoticeEditorPage';
+import { PrivacyNoticesPage } from '../pages/agreements/PrivacyNoticesPage';
+import { PrivacyNoticeVersionPage } from '../pages/agreements/PrivacyNoticeVersionPage';
 import { AssistantPage } from '../pages/assistant/AssistantPage';
 import { EmployerFormPage } from '../pages/employers/EmployerFormPage';
 import { EmployerRegistrationsPage } from '../pages/employers/EmployerRegistrationsPage';
@@ -443,6 +447,45 @@ export const routes: RouteObject[] = [
             <RequirePermission permission="Organization.View">
               <NewAgreementPage />
             </RequirePermission>
+          </RequirePermission>
+        ),
+      },
+      // The privacy notice of each employer (BLK-F1-020 part 20i-3), a tab of the same entry: every route asks for Agreement.Manage (07:
+      // /privacy-notices, "ADM"; `PrivacyNoticeEndpoints`), and the list and the new notice also read the employers (Organization.View). Only opaque
+      // ids go in the path, never the contact of the data.
+      {
+        path: 'configuracion/convenio/aviso-de-privacidad',
+        element: (
+          <RequirePermission permission="Agreement.Manage">
+            <RequirePermission permission="Organization.View">
+              <PrivacyNoticesPage />
+            </RequirePermission>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/convenio/aviso-de-privacidad/nuevo',
+        element: (
+          <RequirePermission permission="Agreement.Manage">
+            <RequirePermission permission="Organization.View">
+              <NewPrivacyNoticePage />
+            </RequirePermission>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/convenio/aviso-de-privacidad/:privacyNoticeId',
+        element: (
+          <RequirePermission permission="Agreement.Manage">
+            <PrivacyNoticeEditorPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/convenio/aviso-de-privacidad/:privacyNoticeId/versiones/:versionId',
+        element: (
+          <RequirePermission permission="Agreement.Manage">
+            <PrivacyNoticeVersionPage />
           </RequirePermission>
         ),
       },

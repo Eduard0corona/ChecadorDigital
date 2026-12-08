@@ -404,24 +404,11 @@ function Editor({ agreement }: { agreement: AgreementView }) {
               )}
             </FormField>
 
-            <div
-              aria-label={t(($) => $.page.agreements.editor.form.format.label)}
-              className="flex flex-wrap gap-2"
-              role="group"
-            >
-              {FORMATS.map((format) => (
-                <Button
-                  key={format}
-                  onClick={() => {
-                    edit((text, start, end) => applyFormat(text, start, end, format));
-                  }}
-                  type="button"
-                  variant="outline"
-                >
-                  {t(($) => $.page.agreements.editor.form.format[format])}
-                </Button>
-              ))}
-            </div>
+            <FormatToolbar
+              onFormat={(format) => {
+                edit((text, start, end) => applyFormat(text, start, end, format));
+              }}
+            />
 
             <FormField
               description={t(($) => $.page.agreements.editor.form.draftHelp)}
@@ -604,11 +591,36 @@ function Editor({ agreement }: { agreement: AgreementView }) {
   );
 }
 
+/** The formats of the text (UX-097: "títulos, listas, negritas"), applied where the cursor is; the privacy notice uses them too (part 20i-3). */
+export function FormatToolbar({ onFormat }: { onFormat: (format: Format) => void }) {
+  const { t } = useTranslation();
+  return (
+    <div
+      aria-label={t(($) => $.page.agreements.editor.form.format.label)}
+      className="flex flex-wrap gap-2"
+      role="group"
+    >
+      {FORMATS.map((format) => (
+        <Button
+          key={format}
+          onClick={() => {
+            onFormat(format);
+          }}
+          type="button"
+          variant="outline"
+        >
+          {t(($) => $.page.agreements.editor.form.format[format])}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 /**
- * The variables of the agreement (`variables` of the API): the ones the API fills when it publishes are inserted where the cursor is; the others are
- * listed apart, since a draft that uses them is saved but not published (422 `TemplateVariableUnavailable`).
+ * The variables of a document (`variables` of the API, the agreement's or the privacy notice's): the ones the API fills when it publishes are inserted
+ * where the cursor is; the others are listed apart, since a draft that uses them is saved but not published (422 `TemplateVariableUnavailable`).
  */
-function Variables({
+export function Variables({
   variables,
   onInsert,
 }: {
@@ -673,19 +685,22 @@ function Variables({
 }
 
 /**
- * The live list of the mandatory sections (UX-097, NRM-015): what the API detected in the saved draft (`draftSections`), each with an icon and its state
- * in words, never color alone (09 §2.4). A section whose heading is not in the text yet can be added at its end, with the anchor the API reads.
+ * The live list of the mandatory sections (UX-097, NRM-015; the six of art. 15 of the full privacy notice, PRV-004): what the API detected in the saved
+ * draft (`draftSections`, `fullDraftSections`), each with an icon and its state in words, never color alone (09 §2.4). A section whose heading is not in
+ * the text yet can be added at its end, with the anchor the API reads. `help` gives the example of an anchor of the document.
  */
-function Checklist({
+export function Checklist({
   sections,
   draft,
   dirty,
   onAdd,
+  help,
 }: {
   sections: DocumentSectionState[];
   draft: string;
   dirty: boolean;
   onAdd: (section: DocumentSectionState) => void;
+  help?: string;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -741,7 +756,7 @@ function Checklist({
         ))}
       </ul>
       <p className="text-note text-muted-foreground">
-        {t(($) => $.page.agreements.editor.sections.help)}
+        {help ?? t(($) => $.page.agreements.editor.sections.help)}
       </p>
     </section>
   );
@@ -978,8 +993,16 @@ function Publish({
   );
 }
 
-/** The draft as a worker would read it on a phone (UX-097: "vista previa en celular"), as it is typed. */
-function Preview({ draft, variable }: { draft: string; variable: (name: string) => ReactNode }) {
+/** The draft as a worker would read it on a phone (UX-097: "vista previa en celular"), as it is typed. `frame` names the document in the frame. */
+export function Preview({
+  draft,
+  variable,
+  frame,
+}: {
+  draft: string;
+  variable: (name: string) => ReactNode;
+  frame?: string;
+}) {
   const { t } = useTranslation();
   const headingId = useId();
   return (
@@ -990,7 +1013,7 @@ function Preview({ draft, variable }: { draft: string; variable: (name: string) 
       <p className="max-w-prose text-muted-foreground">
         {t(($) => $.page.agreements.editor.preview.help)}
       </p>
-      <PhoneFrame label={t(($) => $.page.agreements.editor.preview.frame)}>
+      <PhoneFrame label={frame ?? t(($) => $.page.agreements.editor.preview.frame)}>
         {draft.trim().length === 0 ? (
           <p className="text-muted-foreground">
             {t(($) => $.page.agreements.editor.preview.empty)}
