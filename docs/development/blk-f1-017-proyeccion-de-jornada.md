@@ -413,7 +413,7 @@ Revertir el squash. La migración solo agrega una columna nula y un índice: el 
 ### Decisiones
 
 - **Sin `SUPUESTO:` nuevos.** La parte solo prueba lo que ya está en `main` y en 17d-1 y 17d-2.
-- **Q12 de BLK-F1-006 sigue abierta, y la prueba lo deja a la vista.** `PunchRecordedV1` y `ScheduleAssignmentChangedV1` no tienen consumidor: el worker no conoce su tipo, los deja en el outbox y los reintenta hasta volverlos *poison* con su alerta. `MissingPunchDetectedV1` (17d-1) queda igual hasta que Notifications lo consuma. La prueba solo exige que se entregue cada `WorkdayInputsChangedV1`. Desde el 8-dic-2026, Q12 está resuelta con ADR-IMP-008: `ScheduleAssignmentChangedV1` y `MissingPunchDetectedV1` están declarados sin consumidor, y el *worker* los marca como procesados al primer despacho, sin reintentos ni alerta. Lo publicado antes de su primer consumidor no se le vuelve a entregar. `PunchRecordedV1` ya tiene consumidor (`ImpossibleTravelDetector`).
+- **Q12 de BLK-F1-006 seguía abierta al cerrar este bloque; se resolvió el 8-dic-2026 con ADR-IMP-008.** Entonces `PunchRecordedV1` y `ScheduleAssignmentChangedV1` no tenían consumidor: el worker no conocía su tipo, los dejaba en el outbox y los reintentaba hasta volverlos *poison* con su alerta, y `MissingPunchDetectedV1` (17d-1) quedaba igual. La prueba solo exige que se entregue cada `WorkdayInputsChangedV1`. Hoy `PunchRecordedV1` tiene consumidor (`ImpossibleTravelDetector`), y `ScheduleAssignmentChangedV1` y `MissingPunchDetectedV1` están declarados sin consumidor: el *worker* los marca como procesados al primer despacho, sin reintentos ni alerta, y lo publicado antes de su primer consumidor no se le vuelve a entregar.
 - **La parte offline de RF-MAR-008 CA1** sigue fuera: es de BLK-F1-013, saltado con BLK-F1-011 (encabezado de esta nota).
 
 ### Trazabilidad
@@ -497,7 +497,7 @@ Revertir el squash. La tabla es nueva y nada la lee todavía; se puede quitar de
 - **Sin evento de salida.** Reporting no publica nada todavía; los agregados (`rep.AggDirty`, 04 §2.7 paso 4) son de BLK-F3-003.
 - **Lo que este evento no cubre, sin `SUPUESTO`** (lo reconcilia el barrido de 17f-3, 04 §2.7 paso 6):
   - Una fecha que nunca tuvo jornadas (un descanso, un día sin marcajes) no recibe ningún `WorkdayRecalculatedV1`, así que todavía no tiene fila densa.
-  - Un cambio de la estructura, del calendario o de los faltantes que no cambia las jornadas de la fecha (un traslado, un festivo nuevo, un faltante que solo cambia de tipo) no publica el evento. Los cambios de horario además esperan la Q12 de BLK-F1-006: `ScheduleAssignmentChangedV1` no tiene consumidor.
+  - Un cambio de la estructura, del calendario o de los faltantes que no cambia las jornadas de la fecha (un traslado, un festivo nuevo, un faltante que solo cambia de tipo) no publica el evento. Los cambios de horario tampoco lo publican: `ScheduleAssignmentChangedV1` no tiene consumidor (está declarado sin consumidor, ADR-IMP-008).
 - **Sin datos personales nuevos.** El día de asistencia y el hecho llevan solo identificadores, minutos y banderas (04 §2.2).
 
 ### Trazabilidad
@@ -552,7 +552,7 @@ Revertir el squash. No hay migraciones. Las filas que el consumidor escribió en
 - **Una transacción por trabajador.** Mantiene sus bloqueos solo mientras lee y escribe sus ocho fechas; un choque deja para la noche siguiente solo a ese trabajador, y los demás quedan escritos.
 - **Trabajadores visitados:** los vigentes según Organization, aunque no tengan filas, porque les faltan las densas, y los que tienen filas en el rango, aunque ya no estén vigentes, para borrar las que sobran. Un trabajador vigente sin adscripción no tiene día de asistencia (§11), así que no tiene fila.
 - **Reintentos:** el job del tenant y el fan-out reintentan 3 veces y después se borran. Repetirlos solo vuelve a reconciliar.
-- **Lo que repara además de lo que faltaba:** dentro de `d−7..d`, los cambios que no publican `WorkdayRecalculatedV1` (§11): un traslado, un festivo nuevo o un cambio de horario sin consumidor (la Q12 de BLK-F1-006).
+- **Lo que repara además de lo que faltaba:** dentro de `d−7..d`, los cambios que no publican `WorkdayRecalculatedV1` (§11): un traslado, un festivo nuevo o un cambio de horario sin consumidor (`ScheduleAssignmentChangedV1`, declarado sin consumidor por ADR-IMP-008).
 - **Sin datos personales.** Las métricas solo llevan la etiqueta `status`. Los logs no tienen parámetros (1708) o solo el tipo de la excepción (1709), y los argumentos del job son el tenant y la zona.
 
 ### Trazabilidad
