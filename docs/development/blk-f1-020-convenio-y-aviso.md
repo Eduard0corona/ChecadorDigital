@@ -1,6 +1,6 @@
 # BLK-F1-020 — Convenio, aviso de privacidad, DPA y consentimientos (Compliance)
 
-> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2) y 20c (DPA, §3) fusionadas; partes 20d-1 (administración del convenio, §4), 20d-2 (avance de la aceptación, §5), 20e (administración del aviso de privacidad, §6) y 20f-1 (el convenio del trabajador, §7) en revisión; 20f-1 en este PR.
+> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2), 20c (DPA, §3), 20d-1 (administración del convenio, §4), 20d-2 (avance de la aceptación, §5) y 20e (administración del aviso de privacidad, §6) fusionadas; parte 20f-1 (el convenio del trabajador, §7) en revisión en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (8-dic-2026, "Adelantar sin la app"):** 10 hace depender este bloque de BLK-F1-012 (app móvil), que sigue detrás de BLK-F1-011 (credenciales de Play Integrity y atestación nativa). Como en los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026), se hace todo lo que no necesita la app: el backend del módulo `Compliance`, la web de administración (UX-097) y UX-002 y UX-003 en el portal web del trabajador (`[WT]`). La variante móvil de UX-002 y UX-003 llega con BLK-F1-012. Lo que dependa del dispositivo (`DeviceId` de la aceptación, reautenticación local) lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -209,7 +209,7 @@ RF-ADM-013, RN-189 y NRM-015: el administrador redacta el convenio de cada razó
 RF-ADM-013 CA1 y RN-168: RH, el administrador y el auditor ven, por convenio, quién lo aceptó, quién tiene pendiente una versión sustancial, quién la rechazó y quién nunca aceptó. La parte agrega:
 
 - **`GET /api/v1/agreements/{agreementId}/acceptance-progress`** (`Agreements_AcceptanceProgress`, `Agreement.View`: HR y AUD en su alcance, ADM en todo el tenant; API-Admin-Policies). Responde la versión vigente, los totales (`workers`, `withoutAgreement`, `accepted`, `pendingReacceptance`, `declined`) y una página de trabajadores con su número, nombre, estado, versión aceptada y versión pendiente. Filtro `status` (uno de los cuatro estados), `limit` y `cursor`. Un estado desconocido o un cursor de otro filtro responden 400; un convenio que no existe o de otro tenant, 404.
-- **Proyección `compl.EmployeeAgreementStatus`** (`AgreementStandingProjector`): por cada trabajador con actos sobre el convenio, el estado que da `AgreementStandings.Of` (20a) con sus actos y las versiones publicadas. Se recalcula al entregar `AgreementVersionPublishedV1` o el nuevo `AgreementVersionRetiredV1`, dentro de la transacción del inbox, con el convenio bloqueado (`UPDLOCK, HOLDLOCK`) para que dos entregas del mismo convenio no se crucen. Solo escribe las filas que cambian.
+- **Proyección `compl.EmployeeAgreementStatus`** (`AgreementStandingProjector`): por cada trabajador con actos sobre el convenio, el estado que da `AgreementStandings.Of` (20a) con sus actos y las versiones publicadas. Se recalcula al entregar `AgreementVersionPublishedV1` o el nuevo `AgreementVersionRetiredV1`, dentro de la transacción del inbox, con el convenio bloqueado (`UPDLOCK, HOLDLOCK`) para que dos entregas del mismo convenio no se crucen. Solo escribe las filas que cambian. Una entrega repetida o tardía (por ejemplo, la publicación de una versión que llega después de su retiro) reconstruye las filas como están las versiones al correr. La proyección y el avance leen solo las columnas que usan de cada versión, sin su texto (ajuste de 20e por la revisión de 20d-2).
 - **`AgreementVersionRetiredV1`** (`Compliance.Contracts`): el retiro de 20d-1 ahora también escribe en el outbox, en la misma transacción, solo con ids.
 - **`IOrganizationQueries.ListEmployerWorkersAsync`:** los trabajadores con relación laboral vigente en la razón social en la fecha de Ciudad de México, con su número, ordenados por número.
 
@@ -227,7 +227,7 @@ RF-ADM-013 CA1 y RN-168: RH, el administrador y el auditor ven, por convenio, qu
 
 | ID | Prueba(s) |
 |---|---|
-| RF-ADM-013 CA1, RN-168 (estado de cada trabajador de la razón social y solo de ella, totales, filtro, páginas, alcance por centro, la proyección sigue la publicación de una versión sustancial y el retiro, filas solo de quien actuó, 404 de otro tenant) | `StructureEndpointsTests.RF_ADM_013_CA1_the_progress_shows_the_standing_of_each_worker_of_the_employer_and_follows_each_change_of_the_version_in_force` |
+| RF-ADM-013 CA1, RN-168 (estado de cada trabajador de la razón social y solo de ella, totales, filtro, páginas, alcance por centro, la proyección sigue la publicación de una versión sustancial y el retiro, la publicación entregada tarde no deshace el retiro, filas solo de quien actuó, 404 de otro tenant) | `StructureEndpointsTests.RF_ADM_013_CA1_the_progress_shows_the_standing_of_each_worker_of_the_employer_and_follows_each_change_of_the_version_in_force` |
 | SEC-003, SEC-029 (TST-050) | `Tst050Tests` con el fixture `Agreements_AcceptanceProgress` |
 
 ### Cambios a docs propuestos (PR de documentación aparte)

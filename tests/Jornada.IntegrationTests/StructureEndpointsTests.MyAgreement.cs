@@ -125,7 +125,7 @@ public sealed partial class StructureEndpointsTests
         ledger[1].Canonical.ShouldContain("\"action\":\"Accepted\"");
         ledger[1].Canonical.ShouldContain($"\"contentSha256\":\"{Base64Url.EncodeToString(Convert.FromHexString(hash))}\"");
         ledger[1].Canonical.ShouldContain($"\"ipCommitment\":\"{Base64Url.EncodeToString(row.IpCommitment!)}\"");
-        (await StandingRowsAsync(identity.Database)).ShouldBe([(employee.ToString("D"), "Accepted")]);
+        (await StandingRowsAsync(identity.Database)).ShouldBe(new[] { (employee.ToString("D"), "Accepted", (string?)v1, (string?)null) });
         var messages = await AgreementAcceptedMessagesAsync(identity.Database);
         messages.Count.ShouldBe(2);
         messages.ShouldAllBe(message => message.Contains(employee.ToString("D")) && message.Contains(id));
