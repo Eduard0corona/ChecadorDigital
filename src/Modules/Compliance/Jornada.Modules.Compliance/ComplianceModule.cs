@@ -49,6 +49,10 @@ public static class ComplianceModule
         services.AddScoped<AgreementStandingProjector>();
         services.AddIntegrationEventConsumer<AgreementVersionPublishedV1, AgreementVersionsChangedConsumer>();
         services.AddIntegrationEventConsumer<AgreementVersionRetiredV1, AgreementVersionsChangedConsumer>();
+
+        // Published with no consumer yet (ADR-IMP-008): the worker marks its messages processed. 07 §5.2 gives it to Notifications and to the NoAgreement
+        // flag of Attendance (BLK-F1-020, part 20h), and the first of those blocks removes this line.
+        services.AddIntegrationEventWithoutConsumer<AgreementAcceptedV1>();
         return services.AddJornadaApplication(typeof(ComplianceModule).Assembly);
     }
 

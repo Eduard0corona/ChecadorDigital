@@ -264,14 +264,14 @@ El script se probó contra SQL Server 2022, con otras tablas en la política y c
 
 > **Estado (8-dic-2026):** cambio posterior al bloque, a raíz de la `PREGUNTA ABIERTA` Q12 de BLK-F1-006 y de `AgreementAcceptedV1` (BLK-F1-020, parte 20f-1). El dueño eligió el registro explícito entre tres opciones.
 
-**Problema.** Nueve tipos que el código escribe en el outbox no tenían consumidor en el *worker*: sus consumidores de 07 §5.2 (Notifications, Reporting, Attendance) llegan en bloques posteriores. El transporte los trataba como eventos de una versión nueva, así que cada mensaje agotaba sus 10 intentos y quedaba como *poison*, con alerta falsa. `CorrectionResolvedV1` lo mostraba (primer commit del PR).
+**Problema.** Diez tipos que el código escribe en el outbox no tenían consumidor en el *worker*: sus consumidores de 07 §5.2 (Notifications, Reporting, Attendance) llegan en bloques posteriores. El transporte los trataba como eventos de una versión nueva, así que cada mensaje agotaba sus 10 intentos y quedaba como *poison*, con alerta falsa. `CorrectionResolvedV1` lo mostraba (primer commit del PR).
 
 | Pieza | Dónde | Qué hace |
 |---|---|---|
 | `AddIntegrationEventWithoutConsumer<TEvent>` | `OutboxServiceCollectionExtensions` | El módulo productor declara un evento que publica y que ningún módulo de esta versión consume todavía. |
 | `IntegrationEventRegistry.DeclareWithoutConsumer` | `Jornada.Infrastructure/Outbox` | El tipo declarado queda conocido (mismo control de nombre único que un consumidor) y sin *handlers*. |
 | `InProcessIntegrationEventTransport` | ídem | Un tipo conocido sin *handlers* no se entrega: el despachador lo marca como procesado al primer despacho, sin ámbito de DI, sin transacción, sin fila en el inbox y sin leer la carga. Un tipo desconocido sigue lanzando `UnknownIntegrationEventException` y se reintenta hasta volverse *poison*. |
-| Declaraciones | `Add{X}Module` de TimeTracking (6), Attendance, Organization y Scheduling | Cada una con los consumidores previstos de 07 §5.2. El bloque del primer consumidor quita su línea. |
+| Declaraciones | `Add{X}Module` de TimeTracking (6), Attendance, Organization, Scheduling y Compliance | Cada una con los consumidores previstos de 07 §5.2. El bloque del primer consumidor quita su línea. |
 | `WorkerIntegrationEventsTests`, `PublishedIntegrationEvents` | `tests/Jornada.Api.Tests` | Todo tipo que el código de los *hosts* pasa a `IOutbox.Add<T>` (tabla `MethodSpec` de cada ensamblado `Jornada.*` que cargan los tres *hosts*) y todo tipo que un script de `db/` escribe en `outbox.OutboxMessage` debe estar consumido por el *worker* real (`WorkerHost.CreateBuilder`) o declarado. Una declaración con consumidor o sin productor falla. Una llamada con argumento genérico o con un tipo no `sealed` falla, porque no se puede atribuir a un evento. |
 
 **Trazabilidad:**
@@ -296,4 +296,4 @@ El script se probó contra SQL Server 2022, con otras tablas en la política y c
 - **Lo publicado antes del primer consumidor no se vuelve a entregar.** No hay datos productivos todavía, y el consumidor reconstruye desde la fuente lo que necesite (05 §9.1). El primer consumidor de un evento declarado es un consumidor nuevo de un evento existente: se despliega sin traslape o con `…V2` (§5).
 - **El escáner no ve un tipo que se escriba en el outbox sin `IOutbox.Add<T>` ni un script de `db/`.** Hoy no hay ninguno: el único `INSERT` en C# es `OutboxReader`, que recibe el nombre que fijó `IOutbox.Add`.
 
-**Rollback:** revertir el *squash*. Sin migraciones. Con el código anterior, los mensajes de los nueve tipos vuelven a reintentarse hasta volverse *poison*. Los que ya se marcaron como procesados quedan así, porque no tenían consumidor.
+**Rollback:** revertir el *squash*. Sin migraciones. Con el código anterior, los mensajes de los diez tipos vuelven a reintentarse hasta volverse *poison*. Los que ya se marcaron como procesados quedan así, porque no tenían consumidor.

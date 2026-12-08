@@ -4,7 +4,7 @@
 
 - 05 §9.1 y ADR-011: el despachador del outbox invoca a los *handlers* suscritos al evento, registra la entrega en el inbox y marca el mensaje como procesado. Tras 10 intentos fallidos, el mensaje pasa a *poison* con alerta.
 - El transporte en proceso (`InProcessIntegrationEventTransport`, BLK-F0-005) tiene un `SUPUESTO:`. Un tipo que el *worker* no conoce se reintenta y no se descarta: en un despliegue escalonado, un *worker* viejo puede leer el evento de una versión nueva, y el *worker* nuevo todavía debe recibirlo. Hasta hoy, "conocer" un tipo era tener al menos un consumidor registrado.
-- Varios bloques publican eventos de 07 §5.2 antes de que exista su consumidor: Notifications, Reporting y Attendance llegan después. Al 8-dic-2026, el *worker* no consume nueve tipos que el código escribe en el outbox:
+- Varios bloques publican eventos de 07 §5.2 antes de que exista su consumidor: Notifications, Reporting y Attendance llegan después. Al 8-dic-2026, el *worker* no consume diez tipos que el código escribe en el outbox:
 
   | Productor | Eventos | Consumidores de 07 §5.2 |
   |---|---|---|
@@ -13,8 +13,9 @@
   | Attendance | `MissingPunchDetectedV1` | Notifications |
   | Organization | `PolicyChangedV1` | Attendance |
   | Scheduling | `ScheduleAssignmentChangedV1` | Attendance |
+  | Compliance | `AgreementAcceptedV1` (BLK-F1-020, parte 20f-1) | Notifications, Attendance (bandera `NoAgreement`, parte 20h) |
 
-  Hubo un décimo, `AgreementVersionPublishedV1` de Compliance, hasta que BLK-F1-020 (parte 20d-2) le dio consumidor. `AgreementAcceptedV1` (parte 20f-1) se sumará a la lista.
+  Hubo otro de Compliance, `AgreementVersionPublishedV1`, hasta que BLK-F1-020 (parte 20d-2) le dio consumidor.
 - Con un *worker* en marcha, cada mensaje de esos agota sus 10 intentos y queda como *poison*. Dispara una alerta falsa, deja filas que nunca se marcan como procesadas y esconde los *poison* de verdad.
 - Es la `PREGUNTA ABIERTA` Q12 de BLK-F1-006, sin respuesta hasta ahora. Su opción por defecto (A, "publicarlos ya: esperan en el outbox y se vuelven a despachar cuando llegue el consumidor") no se cumple: un *poison* no se vuelve a reclamar, y la limpieza de 05 §9.2 borra el outbox a los 7 días.
 
@@ -44,7 +45,7 @@
 
 | Alternativa | Por qué no |
 |---|---|
-| No escribir el evento hasta que exista su consumidor (Q12-B) | Quita del código y de sus pruebas nueve eventos de 07 §5.2 ya entregados. Obliga a cada bloque consumidor a tocar el módulo productor y sus pruebas. También necesita una prueba que impida publicar sin consumidor, así que no ahorra nada |
+| No escribir el evento hasta que exista su consumidor (Q12-B) | Quita del código y de sus pruebas diez eventos de 07 §5.2 ya entregados. Obliga a cada bloque consumidor a tocar el módulo productor y sus pruebas. También necesita una prueba que impida publicar sin consumidor, así que no ahorra nada |
 | Un consumidor que no hace nada, por evento, en el módulo productor | Cada mensaje abriría un ámbito de DI, una transacción y una fila de inbox sin efecto, en eventos que salen con cada marcaje (05 §20: hasta 2,000 msg/s). Además, un consumidor vacío no se distingue de uno real, así que ninguna prueba avisa cuando hay que quitarlo, y el productor quedaría "consumiendo" su propio evento |
 | Dejar los mensajes en el outbox, sin contar intentos, hasta que llegue el consumidor | El outbox crecería sin tope con mensajes pendientes de cada marcaje, y la reclamación los recorrería. Al llegar el consumidor, entregaría de golpe meses de eventos viejos, por ejemplo recordatorios de corrección vencidos. Y contradice la limpieza de 7 días de 05 §9.2 |
 | Marcar como procesado todo tipo sin consumidor, declarado o no | Pierde los eventos de una versión nueva que lee un *worker* viejo durante un despliegue escalonado: el `SUPUESTO:` del transporte existe para evitarlo |
