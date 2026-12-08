@@ -1,6 +1,6 @@
 # BLK-F1-020 — Convenio, aviso de privacidad, DPA y consentimientos (Compliance)
 
-> **Estado (8-dic-2026):** en curso. Parte 20a (núcleo puro, §1) en este PR.
+> **Estado (8-dic-2026):** en curso. Parte 20a (núcleo puro, §1) fusionada; parte 20b (esquema `compl`, §2) en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (8-dic-2026, "Adelantar sin la app"):** 10 hace depender este bloque de BLK-F1-012 (app móvil), que sigue detrás de BLK-F1-011 (credenciales de Play Integrity y atestación nativa). Como en los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026), se hace todo lo que no necesita la app: el backend del módulo `Compliance`, la web de administración (UX-097) y UX-002 y UX-003 en el portal web del trabajador (`[WT]`). La variante móvil de UX-002 y UX-003 llega con BLK-F1-012. Lo que dependa del dispositivo (`DeviceId` de la aceptación, reautenticación local) lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -80,3 +80,48 @@ No registra requisitos nuevos en los gates: los CA de RF-ADM-013/014 y los crite
 - 06 ENT-TimeRecordingAgreementVersion y ENT-PrivacyNotice: columna `IsSubstantial` bit (PRV-007, UX-097), y la forma del ancla de las secciones obligatorias en `SectionsChecklistJson`.
 - 03 RN-189: la fila "`Accepted` → nueva versión publicada → `PendingReacceptance`" solo para una versión sustancial; agregar "`Declined` → aceptar la misma versión → `Accepted`".
 - 09 UX-097: las anclas de las secciones y el catálogo de variables de cada documento.
+
+## 2. Esquema `compl` (parte 20b)
+
+Migración `AgreementsAndPrivacyNotices` del módulo `Compliance`. Las ocho tablas tienen `TenantId`, así que el RLS genérico (`010_rls.sql`) las cubre sin cambios; las clases de tabla van en `db/security/table-classes.json`. Las restricciones de valores y de forma se escriben desde las enumeraciones y las reglas del dominio de 20a (`Persistence/ComplianceVocabulary.cs`), para que una fila que el dominio rechaza tampoco se pueda insertar, la escriba quien la escriba.
+
+| Tabla | Clase | Qué guarda y qué asegura |
+|---|---|---|
+| `compl.TimeRecordingAgreement` | `Mutable` | Un convenio por razón social (`CIX_…` único en `(TenantId, EmployerId)`), con su título y el borrador (`DraftMarkdown`, hasta 200,000 caracteres como `DocumentTemplate`). |
+| `compl.TimeRecordingAgreementVersion` | `ContentImmutable` (solo `Status`) | Una versión por publicación: número por convenio (único), `Status` en `Published`, `Superseded` o `Retired`, texto publicado, `ContentSha256`, `SectionsChecklistJson` (arreglo JSON), `IsSubstantial` (la primera siempre sustancial), quién y cuándo publicó. A lo más una `Published` por convenio (índice único filtrado `UQ_…_InForce`, RN-189). |
+| `compl.AgreementAcceptance` | `AppendOnly` | Cada acto de aceptar o declinar. Declinar solo por la propia persona (`App` o `Web`, D15). La evidencia según el canal: la app y la web sin referencia ni adjunto; el papel con su referencia o su escaneo; el CCT y el reglamento con su cláusula (RN-168). Solo la app lleva dispositivo. Actor siempre un usuario; `ReauthAtUtc` no después del registro; `LedgerSeq` ≥ 1. |
+| `compl.EmployeeAgreementStatus` | `Projection` | El estado de cada persona por razón social (PK de 06). La forma de cada estado: sin convenio no hay versión aceptada; aceptado sin pendiente; reaceptación pendiente con las dos; declinado con pendiente, aceptada antes o no. La aceptada y la pendiente nunca son la misma. |
+| `compl.PrivacyNotice` | `Mutable` | Un aviso por razón social, con el contacto de datos (PRV-036) y los borradores del integral y del simplificado. |
+| `compl.PrivacyNoticeVersion` | `ContentImmutable` (solo `Status`) | Como la versión del convenio, con `Kind` (`Full`, `Simplified`); el número y la versión vigente son por aviso y tipo. |
+| `compl.ConsentEvent` | `AppendOnly` | El aviso mostrado (`PrivacyNoticeShown` con `Shown` y siempre con su versión) o un consentimiento otorgado o revocado (PRV-005, PRV-006). Lo registra la persona con su usuario; un quiosco solo registra el aviso mostrado y se nombra como dispositivo (UX-062). |
+| `compl.DpaAcceptance` | `AppendOnly` | Una aceptación por tenant y versión del DPA (único), firmada por el administrador que la registra (`ActorUserId = AcceptedByUserId`, PRV-001). |
+
+Las referencias entre tablas del tenant son llaves foráneas compuestas sobre `(TenantId, Id)`: una llave foránea se revisa sin RLS, y una sobre el `Id` solo dejaría colgar la fila de un tenant de la de otro (MINOR de #120). Las versiones apuntan a su convenio o aviso; la aceptación y el estado, a la versión del convenio; el evento de consentimiento, a la versión del aviso.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El borrador vive en la fila del convenio o del aviso y una versión nace publicada.** 06 pone `Draft` entre los estados de la versión, pero una versión de contenido inmutable no puede ser un borrador que se edita: el borrador se guarda en `DraftMarkdown` (o `FullDraftMarkdown` y `SimplifiedDraftMarkdown`) y publicar inserta la versión con el texto resuelto (§1, `DocumentTemplate.Render`). Así la clase `ContentImmutable` no necesita excepciones y `Draft` nunca aparece en la tabla.
+- `SUPUESTO:` **Sin `CurrentVersionId` en el convenio.** La versión vigente es la única `Published` del convenio (o del aviso y tipo), que asegura el índice único filtrado; una columna aparte en una tabla `Mutable` podría contradecirla.
+- `SUPUESTO:` **Un aviso por razón social, con el tipo en la versión.** 06 dice "misma forma que el convenio" y pone `Kind` en la versión: el número de versión y la vigente son por aviso y tipo, y el integral y el simplificado avanzan por separado. El contacto de datos (PRV-036) vive en el aviso de la razón social.
+- `SUPUESTO:` **`RenderedPdfBlobPath` no se crea todavía.** Llega con la parte del PDF (la descarga de lo aceptado sirve primero el texto exacto, ver arriba), como una columna nueva que admite nulos (expand).
+- `SUPUESTO:` **El quiosco solo registra el aviso mostrado.** Un consentimiento (ubicación, comunicaciones) siempre lo da la persona con su usuario; el sistema nunca registra uno. `Biometric` queda en el vocabulario de 06, pero el dominio lo rechaza en el MVP (D11).
+- `SUPUESTO:` **El DPA se acepta una vez por versión.** Aceptar otra vez la misma versión se rechaza (índice único); la parte 20c responde con la aceptación existente.
+- `SUPUESTO:` **`EmployeeAgreementStatus` no lleva llave foránea a la razón social ni al trabajador**, como las demás proyecciones de otros módulos: Organization es otro módulo (05 §3.5) y la proyección se reconstruye desde las aceptaciones.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| SEC-005, TST-046 (append-only y contenido inmutable) | `AgreementSchemaTests.SEC_005_of_a_version_only_its_status_changes_and_the_acceptances_the_consents_and_the_dpa_are_append_only` |
+| SEC-002, TST-049 (aislamiento) | `AgreementSchemaTests.SEC_002_the_agreements_the_notices_and_the_standings_of_a_tenant_are_invisible_and_closed_to_another`; `TenantIsolationTests` con las ocho tablas sembradas para los dos tenants |
+| RN-189 (a lo más una vigente; versión del mismo tenant) | `AgreementSchemaTests.RN_189_…`; `ComplianceVocabularyTests.RN_189_a_version_row_is_born_published_so_it_never_takes_the_draft_status` |
+| RN-168, D15 (evidencia por canal; solo la persona declina; forma del estado) | `AgreementSchemaTests.RN_168_D15_…`, `RN_168_the_standing_…`; `ComplianceVocabularyTests.D15_…`, `RN_168_every_standing_the_domain_reaches_fits_the_shape_of_its_status_and_every_status_has_one` (todas las secuencias de hasta tres actos sobre cinco catálogos); `AgreementStandingTests.RN_189_…` con `Cct` e `InternalRegulation` (MINOR 4835240916 de #277) |
+| PRV-005, PRV-006 (aviso mostrado y consentimientos) | `AgreementSchemaTests.PRV_005_PRV_006_…`; `ComplianceVocabularyTests.PRV_005_…` |
+| PRV-001 (DPA) | `AgreementSchemaTests.PRV_001_a_tenant_accepts_each_version_of_the_dpa_once_signed_by_the_administrator_who_accepts_it` |
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 06 ENT-TimeRecordingAgreement y ENT-PrivacyNotice: el borrador en la fila del documento (`DraftMarkdown`; `FullDraftMarkdown` y `SimplifiedDraftMarkdown`), sin `CurrentVersionId`, y `Draft` fuera de los estados de la versión; el índice único filtrado de la versión vigente.
+- 06 ENT-PrivacyNotice: `DataContact` nvc(400) **DP** (PRV-036) y el número de versión por tipo.
+- 06 ENT-TimeRecordingAgreementVersion y ENT-PrivacyNoticeVersion: `IsSubstantial` bit (ya propuesto en §1).
+- 06 §5.1: las clases de las ocho tablas.

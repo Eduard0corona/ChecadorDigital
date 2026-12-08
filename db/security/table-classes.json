@@ -13,6 +13,9 @@
     "att.WorkdayRecord": {
       "class": "Projection"
     },
+    "compl.AgreementAcceptance": {
+      "class": "AppendOnly"
+    },
     "compl.AuditEntry": {
       "class": "AppendOnly",
       "retentionDelete": true
@@ -20,8 +23,35 @@
     "compl.AuditEntryNetwork": {
       "class": "Suppressible"
     },
+    "compl.ConsentEvent": {
+      "class": "AppendOnly"
+    },
+    "compl.DpaAcceptance": {
+      "class": "AppendOnly"
+    },
+    "compl.EmployeeAgreementStatus": {
+      "class": "Projection"
+    },
+    "compl.PrivacyNotice": {
+      "class": "Mutable"
+    },
+    "compl.PrivacyNoticeVersion": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status"
+      ]
+    },
     "compl.TenantDataKey": {
       "class": "AppendOnly"
+    },
+    "compl.TimeRecordingAgreement": {
+      "class": "Mutable"
+    },
+    "compl.TimeRecordingAgreementVersion": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status"
+      ]
     },
     "integ.AuditChainHead": {
       "class": "ContentImmutable",

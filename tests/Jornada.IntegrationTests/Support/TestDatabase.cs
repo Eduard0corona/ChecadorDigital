@@ -48,6 +48,14 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("compl.TenantDataKey", TableClass.AppendOnly),
         new TableRule("compl.AuditEntry", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule("compl.AuditEntryNetwork", TableClass.Suppressible),
+        new TableRule("compl.TimeRecordingAgreement", TableClass.Mutable),
+        new TableRule("compl.TimeRecordingAgreementVersion", TableClass.ContentImmutable, MutableColumns: ["Status"]),
+        new TableRule("compl.AgreementAcceptance", TableClass.AppendOnly),
+        new TableRule("compl.EmployeeAgreementStatus", TableClass.Projection),
+        new TableRule("compl.PrivacyNotice", TableClass.Mutable),
+        new TableRule("compl.PrivacyNoticeVersion", TableClass.ContentImmutable, MutableColumns: ["Status"]),
+        new TableRule("compl.ConsentEvent", TableClass.AppendOnly),
+        new TableRule("compl.DpaAcceptance", TableClass.AppendOnly),
         new TableRule("org.Employer", TableClass.Mutable),
         new TableRule("org.EmployerRegistration", TableClass.Mutable),
         new TableRule("org.RoleAssignment", TableClass.Mutable),
@@ -678,6 +686,58 @@ public sealed class TestDatabase : IAsyncDisposable
     }
 
     /// <summary>
+    /// Writes with plain SQL, as the owner of the database through row-level security, one row of a tenant in each table of the agreement and the privacy
+    /// notice (BLK-F1-020 part 20b): the agreement of a new employer with its first version published, the acceptance of a worker on the web and their
+    /// standing, the notice of the employer with its first simplified version, the notice shown to the worker, and the acceptance of the data processing
+    /// agreement in <paramref name="dpaVersion"/>.
+    /// </summary>
+    public static async Task<AgreementRows> AddAgreementRowsAsync(string connectionString, TenantId tenant, string dpaVersion = "2026-12")
+    {
+        var rows = new AgreementRows(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
+            Guid.CreateVersion7());
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            DECLARE @content binary(32) = HASHBYTES('SHA2_256', N'Convenio v1');
+            INSERT INTO compl.TimeRecordingAgreement (Id, TenantId, EmployerId, Title) VALUES (@agreement, @tenant, @employer, N'Convenio de registro');
+            INSERT INTO compl.TimeRecordingAgreementVersion (Id, TenantId, AgreementId, VersionNumber, Status, ContentMarkdown, ContentSha256,
+                SectionsChecklistJson, IsSubstantial, PublishedAtUtc, PublishedByUserId)
+            VALUES (@version, @tenant, @agreement, 1, 'Published', N'## Medio electrónico {#medio-electronico}', @content, N'["medio-electronico"]', 1,
+                SYSUTCDATETIME(), @user);
+            INSERT INTO compl.AgreementAcceptance (Id, TenantId, EmployeeId, AgreementVersionId, Action, Channel, ContentSha256, LedgerSeq, RecordedAtUtc,
+                ActorUserId, ActorKind)
+            VALUES (NEWID(), @tenant, @employee, @version, 'Accepted', 'Web', @content, 1, SYSUTCDATETIME(), @user, 'User');
+            INSERT INTO compl.EmployeeAgreementStatus (TenantId, EmployeeId, EmployerId, Status, AcceptedVersionId, UpdatedAtUtc)
+            VALUES (@tenant, @employee, @employer, 'Accepted', @version, SYSUTCDATETIME());
+            INSERT INTO compl.PrivacyNotice (Id, TenantId, EmployerId, DataContact) VALUES (@notice, @tenant, @employer, N'Departamento de datos personales');
+            INSERT INTO compl.PrivacyNoticeVersion (Id, TenantId, PrivacyNoticeId, Kind, VersionNumber, Status, ContentMarkdown, ContentSha256,
+                SectionsChecklistJson, IsSubstantial, PublishedAtUtc, PublishedByUserId)
+            VALUES (@noticeVersion, @tenant, @notice, 'Simplified', 1, 'Published', N'Aviso de privacidad simplificado', @content, N'[]', 1, SYSUTCDATETIME(),
+                @user);
+            INSERT INTO compl.ConsentEvent (Id, TenantId, EmployeeId, Purpose, Action, PrivacyNoticeVersionId, ContentSha256, LedgerSeq, RecordedAtUtc,
+                ActorUserId, ActorKind)
+            VALUES (NEWID(), @tenant, @employee, 'PrivacyNoticeShown', 'Shown', @noticeVersion, @content, 2, SYSUTCDATETIME(), @user, 'User');
+            INSERT INTO compl.DpaAcceptance (Id, TenantId, DpaVersion, ContentSha256, AcceptedByUserId, SignatoryName, SignatoryRole, RecordedAtUtc,
+                ActorUserId, ActorKind)
+            VALUES (NEWID(), @tenant, @dpa, @content, @user, N'Persona firmante', N'Dirección general', SYSUTCDATETIME(), @user, 'User');
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employer", rows.Employer);
+        command.Parameters.AddWithValue("@employee", rows.Employee);
+        command.Parameters.AddWithValue("@user", rows.User);
+        command.Parameters.AddWithValue("@agreement", rows.Agreement);
+        command.Parameters.AddWithValue("@version", rows.Version);
+        command.Parameters.AddWithValue("@notice", rows.Notice);
+        command.Parameters.AddWithValue("@noticeVersion", rows.NoticeVersion);
+        command.Parameters.AddWithValue("@dpa", dpaVersion);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return rows;
+    }
+
+    /// <summary>
     /// Adds the row of a tenant to <c>plat.Tenant</c> (06 ENT-Tenant) with plain SQL, as the owner of the database: active, in Mexico Central, with a
     /// random short code of the alphabet of Crockford and the name of its KEK. The tenants of the tests have no row unless a test adds it.
     /// </summary>
@@ -712,3 +772,6 @@ public sealed class TestDatabase : IAsyncDisposable
 
     public async ValueTask DisposeAsync() => await Services.DisposeAsync();
 }
+
+/// <summary>The ids of the rows <see cref="TestDatabase.AddAgreementRowsAsync"/> writes.</summary>
+public sealed record AgreementRows(Guid Employer, Guid Employee, Guid User, Guid Agreement, Guid Version, Guid Notice, Guid NoticeVersion);
