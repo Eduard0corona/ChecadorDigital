@@ -17,7 +17,7 @@ public sealed partial class StructureEndpointsTests
 {
     [Fact]
     [Trait("TST", "TST-069")]
-    public async Task TST_069_the_agreement_is_published_only_with_its_corrections_and_once_accepted_in_the_app_or_on_paper_its_exact_text_is_chained_and_downloadable_and_the_punch_never_waits_for_it()
+    public async Task TST_069_the_agreement_needs_its_corrections_and_its_acceptance_in_the_app_or_on_paper_chains_its_exact_text_without_holding_the_punch()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);
@@ -87,8 +87,10 @@ public sealed partial class StructureEndpointsTests
         // On paper: Bruno, hired by another employer of the tenant, signs the v1 of his employer, and HR registers it with its channel and reference.
         var (_, bruno, brunoClient) = await WorkerInAsync(identity, api, TenantA);
         using var brunoApp = brunoClient;
-        var (_, brunoAgreement, brunoEtag) = await SendAsync(admin, HttpMethod.Post, Agreements, AgreementDraft(await EmployerOfAsync(identity.Database, bruno), AgreementDrafts.Complete()));
-        var (_, brunoPublished, _) = await SendAsync(admin, HttpMethod.Post, $"{Agreements}/{(string)brunoAgreement["id"]!}/publish", Substantial(true), ifMatch: brunoEtag);
+        var brunoEmployer = await EmployerOfAsync(identity.Database, bruno);
+        var (_, brunoAgreement, brunoEtag) = await SendAsync(admin, HttpMethod.Post, Agreements, AgreementDraft(brunoEmployer, AgreementDrafts.Complete()));
+        var brunoPublish = $"{Agreements}/{(string)brunoAgreement["id"]!}/publish";
+        var (_, brunoPublished, _) = await SendAsync(admin, HttpMethod.Post, brunoPublish, Substantial(true), ifMatch: brunoEtag);
         var brunoV1 = (string)brunoPublished["versions"]![0]!["id"]!;
         var brunoHash = (string)brunoPublished["versions"]![0]!["contentSha256"]!;
         var (recorded, paper, _) = await SendAsync(hr, HttpMethod.Post, AcceptancesOf(bruno.ToString("D")), Registration(brunoV1, "Paper", PaperReference, brunoHash));

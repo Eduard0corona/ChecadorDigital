@@ -770,7 +770,7 @@ Las preguntas de los `SUPUESTO` de §1 a §16, agrupadas por tema; el detalle y 
 
 | ID | Prueba(s) |
 |---|---|
-| TST-069 (I: las cinco cláusulas por la API, con la aceptación en la app y en papel) | `StructureEndpointsTests.TST_069_the_agreement_is_published_only_with_its_corrections_and_once_accepted_in_the_app_or_on_paper_its_exact_text_is_chained_and_downloadable_and_the_punch_never_waits_for_it` (pendiente de CI) |
+| TST-069 (I: las cinco cláusulas por la API, con la aceptación en la app y en papel) | `StructureEndpointsTests.TST_069_the_agreement_needs_its_corrections_and_its_acceptance_in_the_app_or_on_paper_chains_its_exact_text_without_holding_the_punch` (pendiente de CI) |
 | RF-ADM-014 CA1 (el aviso nuevo en el siguiente inicio de sesión, antes del panel, y "Entendido" lo registra con su hash) | `MyPrivacyNotice.test.tsx`: `RF_ADM_014_CA1_presents_a_new_notice_at_the_next_sign_in_and_records_its_acknowledgement` |
 | TST-093 (PRV-004, PRV-005, PRV-007, PRV-036) y TST-090 (RF-ADM-014) | `tools/check_sec_tests.py` y `tools/check_rf_tests.py` con los registros nuevos |
 | TST-040, TST-069 (resto) | Las tablas de arriba |
