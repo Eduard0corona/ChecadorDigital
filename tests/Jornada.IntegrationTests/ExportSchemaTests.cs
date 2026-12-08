@@ -54,7 +54,7 @@ public sealed class ExportSchemaTests(SqlServerFixture sql)
         foreach (var (statement, constraint, reason) in (IEnumerable<(string, string, string)>)[
             (JobOf(Guid.CreateVersion7(), ("Kind", "'authority'")), "CK_ExportJob_Kind", "case-sensitive"),
             (JobOf(Guid.CreateVersion7(), ("Kind", "'Inspection'")), "CK_ExportJob_Kind", ""),
-            (JobOf(Guid.CreateVersion7(), ("Status", "'Done'")), "CK_ExportJob_Status", ""),
+            (JobOf(Guid.CreateVersion7(), [.. Running, ("Status", "'Done'")]), "CK_ExportJob_Status", "started, so that only the status is wrong"),
             (JobOf(Guid.CreateVersion7(), ("ReasonCode", "'Juicio'")), "CK_ExportJob_ReasonCode", "a reason by its name in English"),
             (JobOf(Guid.CreateVersion7(), ("Kind", "'Report'")), "CK_ExportJob_ReportCode", "a report without its code"),
             (JobOf(Guid.CreateVersion7(), ("Kind", "'Report'"), ("ReportCode", "'REP-01'")), "CK_ExportJob_ReportCode", "REP-### of 04"),
