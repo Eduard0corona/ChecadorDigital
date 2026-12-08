@@ -719,6 +719,26 @@ describe('the agreement in "Mi jornada" (UX-003 [WT], BLK-F1-020 part 20j-2)', (
     expect(panel()).toBeInTheDocument();
   });
 
+  it('keeps the card with the version read when reading the agreement again after a 409 fails, and says so in a line', async () => {
+    renderPortal('/mi', {
+      agreements: [{ status: 200, body: agreement() }, problem(403, 'Forbidden')],
+      acceptances: [problem(409, 'AgreementContentMismatch')],
+    });
+    await card();
+    readToEnd(frameOf(1));
+
+    await userEvent.click(acceptButton());
+
+    expect(
+      await screen.findByText(
+        'No pudimos cargar tu convenio de registro de jornada. Puedes seguir registrando tu jornada y consultarlo después en Mis documentos.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Versión 1, publicada el 02/11/2026.')).toBeInTheDocument();
+    expect(acceptButton()).toBeInTheDocument();
+    expect(panel()).toBeInTheDocument();
+  });
+
   it('says in a line that the agreement could not be read, and the punch panel stays', async () => {
     renderPortal('/mi', { agreements: [problem(500, 'Unexpected')] });
 
