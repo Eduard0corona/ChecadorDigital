@@ -49,34 +49,50 @@ function Gate({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   // Read again each time the portal opens: a version published since the last visit shows before the next punch (PRV-007). Always, even with a read
   // in the cache ("Mis documentos", the full notice or an earlier visit share its key), and the gate waits for that read: what the cache holds is not
-  // what the API says now, so it never lets the panel show (nor a punch start) and then take it away when the read arrives.
-  const notice = useMyPrivacyNoticeGet({ query: { refetchOnMount: 'always' } });
+  // what the API says now, so it never lets the panel show (nor a punch start) and then take it away when the read arrives. Not again when the
+  // network comes back: the read of the opening decides until the page opens again.
+  const notice = useMyPrivacyNoticeGet({
+    query: { refetchOnMount: 'always', refetchOnReconnect: false },
+  });
   const [changed, setChanged] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
-
-  if (notice.isPending || !notice.isFetchedAfterMount) {
-    return <LoadingRows />;
+  // Once a read made since the page opened lets the panel show, the panel stays until the page opens again, whatever a later read of the key says (a
+  // failure, a version published meanwhile): taking it away would unmount a punch whose answer was lost, with its key and its time (RN-023).
+  const [released, setReleased] = useState(false);
+  const read = notice.isPending || !notice.isFetchedAfterMount ? null : notice;
+  const clear =
+    read !== null && (read.isError ? read.error.status === 404 : noticeToSee(read.data) === null);
+  if (clear && !released) {
+    setReleased(true);
   }
 
-  if (notice.isError && notice.error.status !== 404) {
-    return (
-      <ErrorState
-        body={t(($) => $.page.myPrivacyNotice.loadFailed)}
-        onRetry={() => void notice.refetch()}
-        supportCode={notice.error.supportCode}
-        title={t(($) => $.page.myPrivacyNotice.loadFailedTitle)}
-      />
-    );
-  }
-
-  const simplified = notice.isError ? null : noticeToSee(notice.data);
-  if (notice.isError || simplified === null) {
+  if (released || clear) {
     return (
       <>
         {acknowledged && <Done />}
         {children}
       </>
     );
+  }
+
+  if (read === null) {
+    return <LoadingRows />;
+  }
+
+  if (read.isError) {
+    return (
+      <ErrorState
+        body={t(($) => $.page.myPrivacyNotice.loadFailed)}
+        onRetry={() => void read.refetch()}
+        supportCode={read.error.supportCode}
+        title={t(($) => $.page.myPrivacyNotice.loadFailedTitle)}
+      />
+    );
+  }
+
+  const simplified = noticeToSee(read.data);
+  if (simplified === null) {
+    return children;
   }
 
   return (
@@ -93,9 +109,9 @@ function Gate({ children }: { children: ReactNode }) {
       onChanged={() => {
         setChanged(true);
       }}
-      refreshing={notice.isFetching}
+      refreshing={read.isFetching}
       simplified={simplified}
-      view={notice.data}
+      view={read.data}
     />
   );
 }
