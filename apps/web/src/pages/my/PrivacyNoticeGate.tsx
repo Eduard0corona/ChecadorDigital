@@ -31,8 +31,9 @@ import {
 /**
  * UX-002 before any capture in the portal of the worker (`[WT]`; RF-ADM-014, PRV-005, PRV-007, PRV-036; BLK-F1-020 part 20j-1): what it wraps (the
  * punch panel) shows only once the person has nothing pending of the privacy notice of their employer. While `GET /me/privacy-notice` loads, a
- * skeleton; when it fails, "Necesitas conexión para continuar" with a retry, never the panel (a punch of the web needs the network anyway); when the API
- * says a simplified notice is pending (never seen, or a substantial version after the last one seen), the notice with "Entendido" in place of the panel.
+ * skeleton, also when the cache holds an earlier read (the gate decides with the read made when it opens); when it fails, "Necesitas conexión para
+ * continuar" with a retry, never the panel (a punch of the web needs the network anyway); when the API says a simplified notice is pending (never seen,
+ * or a substantial version after the last one seen), the notice with "Entendido" in place of the panel.
  *
  * The rule is the client's (block note, `SUPUESTO` "Aviso antes de cualquier captura"): the server never refuses a punch for a notice not seen, because a
  * real punch is never discarded (D18) and the record of the working day does not rest on consent (08 S-04). So nothing holds the panel when nothing
@@ -46,12 +47,14 @@ export function PrivacyNoticeGate({ children }: { children: ReactNode }) {
 
 function Gate({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  // Read again each time the portal opens: a version published since the last visit shows before the next punch (PRV-007).
-  const notice = useMyPrivacyNoticeGet();
+  // Read again each time the portal opens: a version published since the last visit shows before the next punch (PRV-007). Always, even with a read
+  // in the cache ("Mis documentos", the full notice or an earlier visit share its key), and the gate waits for that read: what the cache holds is not
+  // what the API says now, so it never lets the panel show (nor a punch start) and then take it away when the read arrives.
+  const notice = useMyPrivacyNoticeGet({ query: { refetchOnMount: 'always' } });
   const [changed, setChanged] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
 
-  if (notice.isPending) {
+  if (notice.isPending || !notice.isFetchedAfterMount) {
     return <LoadingRows />;
   }
 
