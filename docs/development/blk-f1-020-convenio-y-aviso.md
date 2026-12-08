@@ -1,6 +1,6 @@
 # BLK-F1-020 — Convenio, aviso de privacidad, DPA y consentimientos (Compliance)
 
-> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2), 20c (DPA, §3), 20d-1 (administración del convenio, §4), 20d-2 (avance de la aceptación, §5), 20e (administración del aviso de privacidad, §6), 20f-1 (el convenio del trabajador, §7), 20f-2 (el aviso y los consentimientos del trabajador, §8) y 20g (la aceptación en papel, CCT o reglamento registrada por RH, §9) fusionadas; parte 20h (`NoAgreement` desde Compliance, §10) en revisión; 20i-1 (la web de administración del convenio y del DPA, §11), 20i-2 (el avance de la aceptación y la aceptación en papel en la web, §12) y 20i-3 (el aviso de privacidad en la web, §13) en revisión; 20j-1 (el aviso de privacidad en el portal del trabajador, §14) en revisión; 20j-2 (el convenio en el portal del trabajador, §15) en este PR.
+> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2), 20c (DPA, §3), 20d-1 (administración del convenio, §4), 20d-2 (avance de la aceptación, §5), 20e (administración del aviso de privacidad, §6), 20f-1 (el convenio del trabajador, §7), 20f-2 (el aviso y los consentimientos del trabajador, §8), 20g (la aceptación en papel, CCT o reglamento registrada por RH, §9) y 20h (`NoAgreement` desde Compliance, §10) fusionadas; 20i-1 (la web de administración del convenio y del DPA, §11), 20i-2 (el avance de la aceptación y la aceptación en papel en la web, §12), 20i-3 (el aviso de privacidad en la web, §13), 20j-1 (el aviso de privacidad en el portal del trabajador, §14) y 20j-2 (el convenio en el portal del trabajador, §15) en revisión; 20k (el cierre, §16) en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (8-dic-2026, "Adelantar sin la app"):** 10 hace depender este bloque de BLK-F1-012 (app móvil), que sigue detrás de BLK-F1-011 (credenciales de Play Integrity y atestación nativa). Como en los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026), se hace todo lo que no necesita la app: el backend del módulo `Compliance`, la web de administración (UX-097) y UX-002 y UX-003 en el portal web del trabajador (`[WT]`). La variante móvil de UX-002 y UX-003 llega con BLK-F1-012. Lo que dependa del dispositivo (`DeviceId` de la aceptación, reautenticación local) lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -16,7 +16,7 @@
 > 8. **20h — `NoAgreement` desde Compliance:** la consulta de la versión vigente de un trabajador en un instante (contrato de Compliance), que reemplaza el `SUPUESTO` de `WorkdayInputsReader`, y el recálculo de la jornada al aceptar. CP-40 de integración.
 > 9. **20i — web de administración (UX-097):** editor del convenio con la lista de secciones y las variables, publicar con la pregunta de cambio sustancial, avance con la aceptación en papel, aviso de privacidad con el contacto de datos, y la aceptación del DPA.
 > 10. **20j — portal del trabajador (UX-002 y UX-003 en `[WT]`)**, en dos PR. **20j-1** (§14): el aviso antes de cualquier captura y su consulta en "Mis documentos" (UX-042). **20j-2** (§15): el convenio con `requireScrollToEnd`, "Ahora no" y la descarga de lo aceptado.
-> 11. **20k — cierre:** TST-069, TST-040 (sin la exportación, que es de BLK-F1-030) de punta a punta, los `PRV_###` de TST-093 y la revisión de la trazabilidad.
+> 11. **20k — cierre** (§16): TST-069, TST-040 (sin la exportación, que es de BLK-F1-030) de punta a punta, los `PRV_###` de TST-093 y la revisión de la trazabilidad.
 >
 > Fuera del bloque (10): el texto legal (lo valida un abogado, PA-02; aquí solo plantillas con marcadores), la exportación con el convenio (BLK-F1-029 y BLK-F1-030), los recordatorios y alertas a RH (BLK-F1-021), el consentimiento biométrico y la EIPD (F2, D11).
 >
@@ -674,3 +674,109 @@ Cada `SUPUESTO` se lleva también como `PREGUNTA ABIERTA` en el PR.
 - 09 UX-042 `[WT]`: la sección "Convenio de registro" con el estado, la versión aceptada con fecha y hora, la descarga de lo aceptado y "Revisar y aceptar", que despliega UX-003 en la misma página.
 - 03 RN-189 (o 09 UX-003): quién y cuándo registra "Declinar" si "Ahora no" no lo hace.
 - 06 y 07 (si se quiere "Ver qué cambió" o "En resumen"): un resumen de cambios o de puntos por versión del convenio.
+
+## 16. Cierre del bloque (parte 20k)
+
+El cierre de 10 BLK-F1-020 ("Terminado cuando: TST-040 (CP-40, sin la parte de exportación), TST-069; RF-ADM-013 CA1/CA2, RF-ADM-014 CA1"): TST-069 de punta a punta por la API, el estado de TST-040, el registro en los gates de TST-090 y TST-093 de lo que el bloque deja probado, y la revisión de la trazabilidad de las partes 20a a 20j-2. No cambia el comportamiento del producto. La parte agrega:
+
+- **TST-069 de integración** (`StructureEndpointsTests.AgreementEndToEnd.cs`, `[Trait("TST", "TST-069")]`): con los relojes reales y una relación vigente desde 2000, el administrador crea el convenio de la razón social de Ana sin las dos secciones de correcciones ("Procedimiento ante errores u omisiones" y "Validación de correcciones"), y publicarlo da 422 `AgreementSectionsMissing` con las dos en el `detail`, sin nada pendiente para Ana. Con las nueve secciones se publica la v1. Ana marca su entrada sin convenio aceptado y el marcaje se registra `Valid` y se encadena (`PunchRecorded`); su estado sigue `WithoutAgreement`. Lee la v1, cuyo hash es el SHA-256 del texto que ve, la acepta, y su cadena recibe `AgreementAccepted` con ese hash en Base64Url después del marcaje. Descarga lo que aceptó: el mismo texto, cuyo SHA-256 es el hash encadenado, con su `Repr-Digest`. Bruno, de otra razón social del tenant, firma en papel la v1 de la suya y RH la registra con su canal y su referencia: la fila dice `Paper`, la referencia queda en texto y sin escaneo (`EvidenceAttachmentId` en null), y la cadena de Bruno lleva `"channel":"Paper"`, `"evidenceSha256":null` y el hash del texto, sin la referencia. Bruno ve la aceptación como suya y descarga el texto que firmó.
+- **RF-ADM-014 CA1 en la web** (`MyPrivacyNotice.test.tsx`): una visita con el aviso vigente ya visto muestra el panel; tras una v2 sustancial, el siguiente inicio de sesión presenta el aviso antes del panel y "Entendido" registra la v2 con su hash y su `Idempotency-Key`.
+- **Los gates:** PRV-004, PRV-005, PRV-007 y PRV-036 en `tools/gates/implemented-sec.txt` (TST-093) y RF-ADM-014 en `tools/gates/implemented-rf.txt` (TST-090), con el comentario de qué los cumple. Lo que no se registra, y por qué, va abajo.
+- **El comentario de `Declined`** en `AgreementStanding.cs` (el acto y el estado), que lo igualaba con "Ahora no": declinar es un acto explícito que se registra con `/me/agreement/decline` y se encadena; "Ahora no" no registra nada (D14, §15). Solo comentarios.
+- **Esta sección**, con el estado del bloque arriba.
+
+### TST-069, cláusula por cláusula
+
+TST-069 (11, niveles I y E): "Dada una plantilla sin la sección 'procedimiento de correcciones' · cuando RH intenta publicarla → bloqueada (NRM-015); al aceptar en app se encadena `AgreementAccepted` con hash del documento exacto; la aceptación en papel queda con canal y escaneo; el trabajador descarga lo que aceptó; el marcaje nunca se bloquea por falta de convenio".
+
+| Cláusula | Unitaria (U) | Integración (I) | Web (vitest y Testing Library sobre la app y sus rutas) |
+|---|---|---|---|
+| Sin la sección de correcciones no se publica (NRM-015). En el producto publica el administrador (`Agreement.Manage`, §4) | `DocumentSectionsTests.NRM_015_TST_069_an_agreement_without_one_of_its_sections_cannot_be_published` (9 casos) | `TST_069_…` (422 `AgreementSectionsMissing` con las dos secciones de correcciones); `RF_ADM_013_an_administrator_publishes_the_agreement_of_an_employer_only_with_the_sections_of_nrm_015_and_each_version_fixes_its_text` (§4) | `Agreements.test.tsx`: `NRM_015_keeps_Publicar_disabled_until_the_saved_draft_has_every_section_and_while_there_are_unsaved_changes`, `says what the API found missing and reads the agreement again` (§11) |
+| Al aceptar se encadena `AgreementAccepted` con el hash del documento exacto (RN-161) | `MyAgreementTests.RN_161_the_body_of_AgreementAccepted_carries_the_fields_of_06_with_the_bytes_in_Base64Url_and_no_evidence_for_an_act_of_the_person` (§7) | `TST_069_…`; `RF_ADM_013_the_worker_answers_the_exact_version_pending_and_the_act_keeps_its_evidence_chained_in_their_record` (§7) | `MyAgreement.test.tsx`: `RF_ADM_013_records_the_exact_version_and_hash_shown_with_an_Idempotency_Key_and_confirms_the_acceptance`, `RF_ADM_013_keeps_Acepto_el_convenio_disabled_until_the_end_of_the_text_and_says_why` (§15). En la app móvil (canal `App`, `DeviceId`), con BLK-F1-012 |
+| La aceptación en papel queda con su canal; el escaneo, pendiente (`SUPUESTO` del inicio) | `AgreementAcceptancesTests.RN_161_what_HR_registers_leaves_nothing_of_its_reference_in_the_chain_not_even_its_hash_and_no_device` (§9) | `TST_069_…`; `RN_189_HR_registers_the_acceptance_of_the_pending_version_with_the_evidence_of_an_act_of_the_person_and_its_reference_out_of_the_chain` (§9) | `AgreementProgress.test.tsx`: `RN_189_registers_on_paper_the_version_pending_with_its_hash_and_an_Idempotency_Key_and_reads_the_progress_again` (§12) |
+| El trabajador descarga lo que aceptó (el texto exacto; el PDF, después) | — | `TST_069_…` (el SHA-256 de lo descargado es el hash encadenado, en la app y en papel); `RF_ADM_013_the_worker_answers_…` (§7, `Repr-Digest`) | `RF_ADM_013_shows_the_standing_the_version_accepted_with_its_date_and_the_download_of_what_was_accepted`, `RF_ADM_013_counts_the_download_of_the_exact_text_as_read` (§15) |
+| El marcaje nunca se bloquea por falta de convenio (D15, RN-168) | `AgreementStandingTests.D15_declining_is_recorded_without_undoing_an_earlier_acceptance_and_is_not_terminal` (§1); `WorkdayCalculatorTests.RN_168_without_an_agreement_of_register_the_workday_is_flagged` (§10) | `TST_069_…` (marcaje `Valid` y encadenado con la v1 pendiente); `WorkdayEndToEndTests.CP_40_…` (§10: la jornada sin convenio lleva `NoAgreement` y los mismos minutos) | `RF_ADM_013_CA2_records_a_punch_while_the_agreement_waits_unaccepted`, `RN_168_D15_shows_the_agreement_pending_next_to_the_punch_panel_which_comes_first_and_stays_usable` (§15) |
+| Nivel E (Playwright) | — | — | No se agrega (ver el `SUPUESTO`); queda pendiente |
+
+### TST-040 (CP-40) sin la exportación
+
+- **U:** `AgreementStandingTests.CP_40_with_v2_published_whoever_accepted_v1_stays_tied_to_it_pending_v2_and_a_new_worker_has_no_agreement` (§1) y `WorkdayCalculatorTests.CP_40_with_v2_accepted_on_the_Tuesday_the_Monday_stays_tied_to_v1_and_the_Tuesday_takes_v2` (§10).
+- **I:** `WorkdayEndToEndTests.CP_40_the_worker_who_accepted_v1_keeps_it_while_v2_is_pending_and_a_worker_without_an_acceptance_has_NoAgreement_until_they_accept` (§10, `[Trait("TST", "TST-040")]`).
+- **E:** ninguna pantalla muestra todavía la bandera: no hay endpoint que la sirva (`att.WorkdayRecord.HasNoAgreement` y `WorkdayRecalculatedV1.Flags` la llevan, `rep.DailyEmployeeFact` no), y ni el portal ni la web de administración la leen. El panel, el reporte con "registro no acordado" y la exportación con el convenio son de BLK-F1-029 y BLK-F1-030, que cierran TST-040 en su parte de exportación (10 BLK-F1-030, "Terminado cuando"). Ver el `SUPUESTO`.
+
+### Requisitos registrados en los gates
+
+| Requisito | Gate | Pruebas que lo cumplen (además de las de integración de sus partes) |
+|---|---|---|
+| PRV-004 (aviso integral con las seis fracciones del art. 15) | TST-093 | `DocumentSectionsTests.PRV_004_…`, `PrivacyNoticeTemplatesTests.PRV_004_…`; `PrivacyNotices.test.tsx` y `privacyNotice.test.ts`: `PRV_004_…`; `MyPrivacyNotice.test.tsx`: `PRV_004_leads_to_the_full_notice_in_force_…` |
+| PRV-005 (aviso simplificado antes de cualquier captura y `PrivacyNoticeShown{version}`) | TST-093 | `AgreementSchemaTests.PRV_005_PRV_006_…`, `ConsentsTests.PRV_005_PRV_007_…`, `MyPrivacyNoticeTests.PRV_005_…` (2), `ComplianceVocabularyTests.PRV_005_…`; `MyPrivacyNotice.test.tsx`: `PRV_005_…` (4) |
+| PRV-007 (cambio sustancial: volver a aceptar o ver, con la evidencia de la anterior) | TST-093 | `DocumentVersionsTests.PRV_007_…`, `AgreementStandingTests.PRV_007_…`, `ConsentsTests.PRV_005_PRV_007_…`; `Agreements.test.tsx`, `PrivacyNotices.test.tsx`, `privacyNotice.test.ts` y `MyPrivacyNotice.test.tsx`: `PRV_007_…` |
+| PRV-036 (sin contacto de datos no se publica el aviso) | TST-093 | `DocumentSectionsTests.PRV_036_…`, `PrivacyNoticeTemplatesTests.PRV_036_…`; `PrivacyNotices.test.tsx` (2), `privacyNotice.test.ts` y `MyPrivacyNotice.test.tsx`: `PRV_036_…` |
+| RF-ADM-014 CA1 (el aviso nuevo en el siguiente inicio de sesión y su registro); CA2 es de Fase 2 | TST-090 | `MyPrivacyNotice.test.tsx`: `RF_ADM_014_CA1_presents_a_new_notice_at_the_next_sign_in_and_records_its_acknowledgement`; `StructureEndpointsTests.RF_ADM_014_the_worker_sees_the_simplified_notice_before_any_capture_…` (§8) |
+
+PRV-001 ya estaba registrado desde 20c (§3). No se registran:
+
+- **RF-ADM-013:** su CA1 (`AgreementProgress.test.tsx`, `RF_ADM_013_CA1_…`) y su CA2 (`MyAgreement.test.tsx`, `RF_ADM_013_CA2_…`) tienen prueba nombrada, pero el gate exige todos sus CA y el CA3 (la exportación para la autoridad con la versión aceptada y la evidencia de cada trabajador) es de BLK-F1-030, que lo registra con esa prueba. Lo dice el comentario de `implemented-rf.txt`.
+- **PRV-034:** el marcaje sin convenio se registra (las pruebas de la última fila de TST-069), pero su criterio E pide que "el reporte de cumplimiento lo muestra como 'registro no acordado'", que es de BLK-F1-029 y BLK-F1-030. Ninguna prueba se llama `PRV_034_…` sola (el gate no cuenta `RF_ADM_013_PRV_034_…`, porque el identificador va después de `_`), y nombrarla así antes del reporte declararía cumplido lo que falta.
+- **PRV-006:** 10 lo pone en este bloque (PRV-004…007), pero su criterio es una pantalla propia con el texto configurado antes del diálogo de permisos del sistema operativo en el primer marcaje con GPS: la app de BLK-F1-012, que este bloque dejó fuera con la aprobación del dueño ("Adelantar sin la app"). El portal web ya dice, antes de que el navegador pida la ubicación, qué se lee y para qué (BLK-F1-010), con un texto fijo y no el configurado, y sin prueba `PRV_006_…`. `AgreementSchemaTests.PRV_005_PRV_006_…` prueba el vocabulario de `compl.ConsentEvent`, no esa pantalla, y el gate no la cuenta para PRV-006.
+
+### Fuera del bloque, y adónde va
+
+| Qué | Adónde |
+|---|---|
+| El texto legal del convenio, del aviso y del DPA (aquí solo plantillas con marcadores y el DPA "pendiente de revisión legal") | PA-02 (abogado) |
+| El PDF del convenio y del aviso (`RenderedPdfBlobPath`, QuestPDF), que reemplaza la descarga del texto exacto | Una parte posterior o BLK-F1-027 |
+| El documento escaneado de la aceptación en papel (`EvidenceAttachmentId`, `evidenceSha256` en `AgreementAccepted`) | `compl.Attachment` con BLK-F2-010 y la carga de archivos que espera la decisión de 9f-2 |
+| Los recordatorios al trabajador y las alertas a RH (convenio pendiente o declinado) | BLK-F1-021 |
+| El panel y el reporte con "registro no acordado" (PRV-034), `NoAgreement` en `rep.DailyEmployeeFact`, la exportación con el convenio y la evidencia (RF-ADM-013 CA3, TST-040 en su parte de exportación) | BLK-F1-029 y BLK-F1-030 |
+| UX-002 y UX-003 en la app móvil: la aceptación con canal `App`, `DeviceId` y reautenticación local; la pantalla de PRV-006 antes del permiso del sistema | BLK-F1-012 |
+| El aviso en el quiosco (solo se registra el aviso mostrado, §2) | El bloque del quiosco |
+| El consentimiento biométrico y la EIPD | Fase 2 (D11) |
+| TST-069 en Playwright (nivel E) | Un PR posterior (ver el `SUPUESTO`) |
+
+### Decisiones y `SUPUESTO:`
+
+Cada `SUPUESTO` se lleva también como `PREGUNTA ABIERTA` en el PR.
+
+- `SUPUESTO:` **TST-069 en Playwright no se agrega en este PR.** El segundo factor del administrador se da de alta dentro de `web-admin.spec.ts` y su secreto TOTP vive solo en esa prueba, así que la publicación tendría que ir ahí y la parte del trabajador en `web-sign-in.spec.ts`: las dos pruebas, que hoy corren cada una por su cuenta, dependerían del orden. Además la razón social de la siembra (`JRE000101AA1`) se crea una vez por tenant, así que una segunda corrida local en el mismo tenant ya encontraría su convenio (uno por razón social, 409 `DuplicateAgreement`, y "Nuevo convenio" no la ofrece). Evitarlo pide que la siembra dé una razón social nueva en cada corrida o que publique el convenio ella misma por el módulo `Compliance` (con su hash, sus secciones y la proyección), y ninguno de los dos es un cambio pequeño. Tampoco se puede correr aquí (sin Docker), y un error rompería el job `e2e`, que cubre los flujos de otros bloques. Mientras tanto, la API va de punta a punta en `TST_069_…`, y la web, en las pruebas de componentes sobre la app real y sus rutas (tabla de arriba). ¿Se agrega en un PR propio con la siembra que publica el convenio, o junto con la app (BLK-F1-012)?
+- `SUPUESTO:` **TST-040 no tiene nivel E en este bloque**: ninguna pantalla muestra `NoAgreement` (BLK-F1-030), y no se construye UI para eso. ¿Basta con la prueba de integración CP-40 hasta BLK-F1-030?
+- `SUPUESTO:` **PRV-005 y PRV-007 se registran con el portal web.** Sus criterios dicen "abre la app"; aquí se cumplen en el portal web del trabajador (`[WT]`), que es la aplicación con que la persona registra mientras no hay app móvil. La app de BLK-F1-012 debe pasar las mismas pruebas, y el gate ya las exige. Es distinto de RF-VER-001, que BLK-F1-010 no registró porque su CA1 son los permisos del paquete de la app. ¿Se registran ahora, o se esperan a BLK-F1-012?
+- `SUPUESTO:` **RF-ADM-014 CA1 se prueba en la web.** "Se presenta en el siguiente inicio de sesión" es lo que hace el portal al abrir "Mi jornada" con un aviso pendiente (20j-1); la API ya tiene su prueba de integración (§8). ¿Hace falta además una prueba de integración `RF_ADM_014_CA1_…` que inicie sesión otra vez?
+- `SUPUESTO:` **La prueba de TST-069 usa los relojes reales**, sin reemplazar `IClock` ni `TimeProvider`: la relación de Ana y de Bruno es vigente desde 2000, la regla por defecto del trabajo remoto no pide método, y el reloj de pared del sobre es el de ese momento. Así no depende del ajuste de relojes de CP-40 en `main`.
+
+### Preguntas abiertas del bloque
+
+Las preguntas de los `SUPUESTO` de §1 a §16, agrupadas por tema; el detalle y las razones de cada una están en su sección.
+
+1. **Texto legal y plantillas** (inicio, §3, §6, §11): plantillas con marcadores y el DPA en código "pendiente de revisión legal" hasta PA-02. ¿Se ofrece una plantilla de texto de ejemplo marcada así al empezar el convenio?
+2. **Cambio sustancial** (inicio, §1, §8, §11, §13): `IsSubstantial` en la versión (06 no lo tiene); solo una versión sustancial pide volver a aceptar o ver; la primera no pregunta; una versión nueva del integral no revoca ni vuelve a pedir los consentimientos. ¿Se sigue así, o RN-189 se aplica a toda versión nueva? ¿Un integral sustancial debe pedir que se vea de nuevo?
+3. **Descarga de lo aceptado** (inicio, §2, §7, §11, §15): el texto exacto en `text/markdown` en lugar del PDF; la descarga cuenta como leer; la página de una versión en la web de administración no la ofrece. ¿Basta el texto exacto hasta el PDF (BLK-F1-027)?
+4. **Aceptación en papel** (inicio, §9, §12): el permiso `Agreement.RecordAcceptance` para RH y el administrador; la referencia en texto, fuera de la cadena y sin escaneo; una persona a la vez; la huella de la versión vigente con una casilla de confirmación; el avance sin el canal. ¿Debe la cadena probar la referencia (nota suprimible con compromiso)? ¿RH captura la huella impresa? ¿Hace falta el lote? ¿Se agrega el canal al avance? ¿Basta la referencia hasta los adjuntos?
+5. **Declinar** (§1, §12, §15, §16): "Ahora no" no registra nada; el portal nunca llama a `decline`; una versión declinada por otro canal empieza plegada; "Rechazó" usa el estado `danger`. ¿Debe "Ahora no" registrar el rechazo, o se agrega un "No acepto el convenio" explícito? ¿Se pide una confirmación adicional al registrar en papel a quien declinó?
+6. **Aviso antes de cualquier captura** (inicio, §2, §14): se cumple en el cliente, porque el servidor nunca rechaza un marcaje; un error al leer el aviso no deja marcar desde la web; sin `Agreement.AcceptOwn` no se lee; sin integral vigente, el simplificado se registra igual; el quiosco solo registra el aviso mostrado. ¿Se deja marcar cuando la API del aviso falla? ¿Se da `Agreement.AcceptOwn` a todo rol con `Punch.Record` para sí? ¿La API exige el integral para publicar el simplificado?
+7. **PRV-006** (§16): ¿el texto del portal antes del permiso de ubicación del navegador debe ser el configurado por el tenant, y en qué bloque se registra PRV-006 (BLK-F1-012)?
+8. **Contacto de datos** (inicio, §6, §13): vive en el aviso de cada razón social, en una línea. ¿Debe admitir varias líneas o vivir en otra entidad (cambio a 06)?
+9. **Consentimientos** (§8): cuentan solo dentro del aviso de la razón social vigente; `ConsentEvent` sin IP. ¿Revocar debe alcanzar al aviso de una relación anterior? ¿Se agrega la IP (cambio a 06)?
+10. **Avance de la aceptación** (§5, §12): proyección dispersa; "% aceptado" cuenta solo `Accepted`; RH llega por enlace, sin entrada en Configuración; el registro en papel vive en el avance, no en la ficha. ¿Se cuenta aparte a quien tiene vigente una versión anterior? ¿Se da a RH una entrada propia?
+11. **`NoAgreement`** (§10): el instante de la jornada es su primer marcaje; la aceptación en papel cuenta desde que RH la registra; el hecho diario de Reporting no lleva la bandera. ¿Se confirma el primer marcaje? ¿La aceptación en papel debe contar desde la fecha del papel?
+12. **Reautenticación y dispositivo** (§7, §15): aceptar desde la web no pide reautenticación ni lleva dispositivo. ¿Debe pedirse? (03 no tiene la clave de política.)
+13. **Fechas** (§11, §14, §15): en la hora de la Ciudad de México. ¿Se usa la zona del día de la persona, o la del centro principal de la razón social?
+14. **Portal del trabajador** (§14, §15): la tarjeta del convenio después del panel; sin "Paso 3 de 5", "En resumen" ni "Ver qué cambió"; "Revisar y aceptar" en la misma página de "Mis documentos"; leer es llegar al final o descargar; sin reintento en "Mi jornada"; el aviso en "Mis documentos" y no en UX-043. ¿Se prefiere la tarjeta arriba o un banner? ¿Se agrega un resumen de cambios por versión (cambio a 06 y 07)?
+15. **Web de administración** (§11, §12, §13): "Publicar" exige guardar; ante un 412 el texto se queda; las variables sin valor no se insertan; el DPA en una pestaña con confirmación de lectura; retirar no está en la web; `DpaNotAccepted` solo donde la API lo devuelve; un borrador del aviso a la vez; el contacto en la vista previa sin guardar. Cada una con su pregunta en su sección.
+16. **Contrato y modelo** (§2, §4, §5, §6, §7, §8): rutas y códigos que 07 no tiene (`GET /{id}`, `GET /{id}/versions/{versionId}`, `POST /{id}/retire`, `PUT /privacy-notices/{id}`, `DuplicateAgreement`, `AgreementSectionsMissing`, `TemplateVariableUnavailable`, `DpaContentMismatch`, `PrivacyNoticeContentMismatch`, `ConsentsBusy`…), `AgreementVersionRetiredV1` y los campos de más de `AgreementAcceptedV1`; en 06, el borrador en la fila, sin `CurrentVersionId`, un aviso por razón social, sin `RenderedPdfBlobPath` todavía y `EmployeeAgreementStatus` sin llaves foráneas. Van en los cambios a docs propuestos de cada sección.
+17. **Gates y E2E** (§16): TST-069 en Playwright; TST-040 sin nivel E; PRV-005 y PRV-007 registrados con la web; RF-ADM-014 CA1 probado en la web.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| TST-069 (I: las cinco cláusulas por la API, con la aceptación en la app y en papel) | `StructureEndpointsTests.TST_069_the_agreement_is_published_only_with_its_corrections_and_once_accepted_in_the_app_or_on_paper_its_exact_text_is_chained_and_downloadable_and_the_punch_never_waits_for_it` (pendiente de CI) |
+| RF-ADM-014 CA1 (el aviso nuevo en el siguiente inicio de sesión, antes del panel, y "Entendido" lo registra con su hash) | `MyPrivacyNotice.test.tsx`: `RF_ADM_014_CA1_presents_a_new_notice_at_the_next_sign_in_and_records_its_acknowledgement` |
+| TST-093 (PRV-004, PRV-005, PRV-007, PRV-036) y TST-090 (RF-ADM-014) | `tools/check_sec_tests.py` y `tools/check_rf_tests.py` con los registros nuevos |
+| TST-040, TST-069 (resto) | Las tablas de arriba |
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 11 TST-069: "cuando RH intenta publicarla" por "cuando quien administra el convenio intenta publicarla" (en el producto publica `TenantAdmin` con `Agreement.Manage`, §4), y "con canal y escaneo" con la nota de que el escaneo espera los adjuntos (BLK-F2-010).
+- 10 BLK-F1-020: PRV-006 depende de la app (BLK-F1-012) o de una pantalla del portal con el texto configurado; PRV-034 cierra con el reporte de BLK-F1-029 y BLK-F1-030.
+- 08 PRV-005 y PRV-007: "abre la app" por "abre la app o el portal web".

@@ -79,3 +79,9 @@ RF-COR-003 BLK-F1-019
 # BLK-F1-019 (partes 19h-2…19h-4 y 19j): la salida que el trabajador solicita a las 18:05 y su jefe aprueba sin cambios queda Accepted con origen
 # del trabajador (CA1); aprobada a las 18:00 vuelve al trabajador como contrapropuesta, que la acepta (CA2, CP-27).
 RF-COR-004 BLK-F1-019
+
+# BLK-F1-020 partes 20e, 20f-2, 20i-3 y 20j-1 (registrado en el cierre, 20k, con la prueba de su CA1): el aviso de privacidad por razón social
+# y los consentimientos separados y revocables. Un aviso nuevo se presenta en el siguiente inicio de sesión del portal y "Entendido" registra
+# la versión vista (CA1); el CA2 es de Fase 2 (biometría, D11). RF-ADM-013 no se registra todavía: su CA1 y su CA2 ya tienen prueba, pero su
+# CA3 (la exportación para la autoridad con la versión aceptada y la evidencia) es de BLK-F1-030, que lo registra con esa prueba.
+RF-ADM-014 BLK-F1-020

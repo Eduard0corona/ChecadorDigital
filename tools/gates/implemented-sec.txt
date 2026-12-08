@@ -61,3 +61,15 @@ SEC-045 BLK-F1-010
 # BLK-F1-020 parte 20c: un tenant que no aceptó la versión vigente del contrato de encargo no da de alta, reingresa ni invita trabajadores (409
 # DpaNotAccepted), y la aceptación queda con quién, cuándo, la versión, el hash del texto y la IP en la bitácora (el criterio de 08 PRV-001).
 PRV-001 BLK-F1-020
+
+# BLK-F1-020 partes 20a, 20e y 20i-3 (registrados en el cierre, 20k): el aviso integral se genera de la configuración con las seis fracciones
+# del art. 15 y no se publica sin ellas (PRV-004), y ningún aviso se publica sin el contacto de datos de su razón social, que el aviso y el
+# portal muestran (PRV-036).
+PRV-004 BLK-F1-020
+PRV-036 BLK-F1-020
+
+# BLK-F1-020 partes 20a, 20d-1, 20f, 20i y 20j (registrados en el cierre, 20k): el aviso simplificado antes de cualquier captura en el portal
+# web (UX-002 [WT]), con su registro PrivacyNoticeShown{version} (PRV-005), y la versión sustancial del aviso o del convenio que se vuelve a
+# pedir conservando la evidencia de la anterior (PRV-007). La variante de la app móvil llega con BLK-F1-012 y debe pasar las mismas pruebas.
+PRV-005 BLK-F1-020
+PRV-007 BLK-F1-020
