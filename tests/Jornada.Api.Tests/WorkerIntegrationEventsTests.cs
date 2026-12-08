@@ -59,14 +59,34 @@ public sealed partial class WorkerIntegrationEventsTests
         var registry = WorkerRegistry();
         var db = Path.Combine(RepoRoot.Find(), "db");
         var written = Directory.EnumerateFiles(db, "*.sql", SearchOption.AllDirectories)
-            .Select(File.ReadAllText)
-            .Where(static text => OutboxInsert().IsMatch(text))
-            .SelectMany(static text => EventName().Matches(text).Select(static match => match.Groups["name"].Value))
+            .SelectMany(static path => EventsAScriptCanWriteToTheOutbox(File.ReadAllText(path)))
             .ToHashSet(StringComparer.Ordinal);
 
         written.ShouldContain(nameof(MembershipActivatedV1), "control: the procedure of the redemption of an activation code (db/security/057_identity_redeem.sql)");
         written.Where(name => !registry.TryResolve(name, out _)).Order(StringComparer.Ordinal).ShouldBeEmpty(
             "a script writes these events and the worker neither consumes them nor has them declared without consumer (ADR-IMP-008)");
+    }
+
+    [Fact]
+    public void The_scan_of_db_sees_the_events_of_every_form_that_names_the_outbox()
+    {
+        // T-SQL takes INTO as optional, brackets around each part of the name, a database before the schema, spaces around the dots and a literal with or
+        // without N, and dynamic SQL doubles the quotes. MERGE and OUTPUT INTO write the table too, so any script that names it is read.
+        string[] forms =
+        [
+            "INSERT outbox.OutboxMessage (Type) VALUES (N'NoIntoSampleV1');",
+            "insert into [outbox].[OutboxMessage] (Type) values ('BracketsSampleV1');",
+            "INSERT INTO outbox.[OutboxMessage] (Type) VALUES (N'OneBracketSampleV1');",
+            "INSERT INTO [Jornada].[outbox] . [OutboxMessage] (Type) VALUES (N'DatabaseSampleV1');",
+            "EXEC sp_executesql N'INSERT INTO outbox.OutboxMessage (Type) VALUES (N''DynamicSampleV1'');';",
+            "MERGE outbox.OutboxMessage AS target USING (VALUES (N'MergeSampleV1')) AS source (Type) ON 1 = 0 WHEN NOT MATCHED THEN INSERT (Type) VALUES (source.Type);",
+        ];
+        forms.SelectMany(EventsAScriptCanWriteToTheOutbox).ShouldBe(
+            ["NoIntoSampleV1", "BracketsSampleV1", "OneBracketSampleV1", "DatabaseSampleV1", "DynamicSampleV1", "MergeSampleV1"]);
+
+        EventsAScriptCanWriteToTheOutbox("INSERT INTO outbox.OutboxMessageArchive (Type) VALUES (N'ArchiveSampleV1');").ShouldBeEmpty("another table");
+        EventsAScriptCanWriteToTheOutbox("INSERT INTO myoutbox.OutboxMessage (Type) VALUES (N'OtherSchemaSampleV1');").ShouldBeEmpty("another schema");
+        EventsAScriptCanWriteToTheOutbox("SELECT N'SelectSampleV1';").ShouldBeEmpty("a script that does not name the outbox");
     }
 
     [Fact]
@@ -116,11 +136,19 @@ public sealed partial class WorkerIntegrationEventsTests
         return [.. seen.Values];
     }
 
-    [GeneratedRegex(@"INSERT\s+INTO\s+outbox\.OutboxMessage\b", RegexOptions.IgnoreCase)]
-    private static partial Regex OutboxInsert();
+    /// <summary>
+    /// The names of events in a script that names the table of the outbox, in any form: whatever writes it (INSERT, MERGE, OUTPUT INTO) names it. A literal
+    /// that looks like an event in such a script and is not one fails the test, which errs on the side of the alert.
+    /// </summary>
+    private static IEnumerable<string> EventsAScriptCanWriteToTheOutbox(string sql) =>
+        OutboxTable().IsMatch(sql) ? EventName().Matches(sql).Select(static match => match.Groups["name"].Value) : [];
 
-    // The type of the message in a literal of T-SQL, quoted once or, inside dynamic SQL, twice: N'XxxV1' or N''XxxV1''.
-    [GeneratedRegex(@"N'{1,2}(?<name>[A-Z][A-Za-z0-9]*V[0-9]+)'{1,2}")]
+    // outbox.OutboxMessage with or without brackets on each part, spaces around the dot, and a database before it.
+    [GeneratedRegex(@"(?<![A-Za-z0-9_])\[?outbox\]?\s*\.\s*\[?OutboxMessage\]?(?![A-Za-z0-9_])", RegexOptions.IgnoreCase)]
+    private static partial Regex OutboxTable();
+
+    // The type of the message in a literal of T-SQL, with or without N, quoted once or, inside dynamic SQL, twice: 'XxxV1', N'XxxV1' or N''XxxV1''.
+    [GeneratedRegex(@"N?'{1,2}(?<name>[A-Z][A-Za-z0-9]*V[0-9]+)'{1,2}")]
     private static partial Regex EventName();
 }
 

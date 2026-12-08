@@ -272,24 +272,27 @@ El script se probó contra SQL Server 2022, con otras tablas en la política y c
 | `IntegrationEventRegistry.DeclareWithoutConsumer` | `Jornada.Infrastructure/Outbox` | El tipo declarado queda conocido (mismo control de nombre único que un consumidor) y sin *handlers*. |
 | `InProcessIntegrationEventTransport` | ídem | Un tipo conocido sin *handlers* no se entrega: el despachador lo marca como procesado al primer despacho, sin ámbito de DI, sin transacción, sin fila en el inbox y sin leer la carga. Un tipo desconocido sigue lanzando `UnknownIntegrationEventException` y se reintenta hasta volverse *poison*. |
 | Declaraciones | `Add{X}Module` de TimeTracking (6), Attendance, Organization y Scheduling | Cada una con los consumidores previstos de 07 §5.2. El bloque del primer consumidor quita su línea. |
-| `WorkerIntegrationEventsTests`, `PublishedIntegrationEvents` | `tests/Jornada.Api.Tests` | Todo tipo que el código de los *hosts* pasa a `IOutbox.Add<T>` (tabla `MethodSpec` de cada ensamblado `Jornada.*` que cargan los tres *hosts*) y todo tipo que un script de `db/` escribe en `outbox.OutboxMessage` debe estar consumido por el *worker* real (`WorkerHost.CreateBuilder`) o declarado. Una declaración con consumidor o sin productor falla. Una llamada con argumento genérico o con un tipo no `sealed` falla, porque no se puede atribuir a un evento. |
+| `WorkerIntegrationEventsTests`, `PublishedIntegrationEvents` | `tests/Jornada.Api.Tests` | Todo tipo que el código de los *hosts* pasa a `IOutbox.Add<T>` (tabla `MethodSpec` de cada ensamblado `Jornada.*` que cargan los tres *hosts*) y todo nombre de evento de un script de `db/` que nombra `outbox.OutboxMessage`, en cualquier forma, debe estar consumido por el *worker* real (`WorkerHost.CreateBuilder`) o declarado. Una declaración con consumidor o sin productor falla. Una llamada con argumento genérico o con un tipo no `sealed` falla, porque no se puede atribuir a un evento. |
 
 **Trazabilidad:**
 
 | ID | Prueba(s) |
 |---|---|
-| ADR-IMP-008 (declarado: procesado sin transacción ni inbox) | `OutboxTests.An_event_a_module_publishes_without_consumer_is_marked_processed_at_the_first_dispatch_with_no_transaction_and_no_inbox_record` |
+| ADR-IMP-008 (declarado: procesado sin ámbito, sin transacción, sin inbox y sin leer la carga) | `OutboxTests.An_event_a_module_publishes_without_consumer_is_marked_processed_at_the_first_dispatch_without_a_scope_a_transaction_an_inbox_record_or_reading_its_payload` |
 | ADR-IMP-008 (desconocido: *poison* tras el máximo de intentos) | `OutboxTests.An_event_the_worker_does_not_know_is_still_retried_until_it_is_poison_after_the_maximum_attempts` |
 | `SUPUESTO:` del despliegue escalonado con un evento nuevo | `OutboxTests.In_a_rolling_deployment_an_older_worker_retries_a_new_event_and_the_newer_worker_that_declares_it_marks_it_processed` |
 | Una declaración vieja no oculta a un consumidor | `OutboxTests.A_declaration_without_consumer_does_not_hide_a_consumer_of_the_same_event` |
 | Ningún evento publicado sin consumidor ni declaración (en adelante) | `WorkerIntegrationEventsTests.Every_event_the_hosts_publish_is_consumed_by_the_worker_or_declared_without_consumer`, `Every_event_a_script_of_db_writes_to_the_outbox_is_known_to_the_worker` |
 | Ninguna declaración vieja | `WorkerIntegrationEventsTests.Every_event_declared_without_consumer_is_published_and_still_has_no_consumer` |
 | El escáner ve lambdas y métodos `async` y reporta lo que no puede atribuir | `WorkerIntegrationEventsTests.The_scan_finds_the_events_of_lambdas_and_async_methods_and_reports_what_it_cannot_attribute` |
+| La lectura de `db/` ve toda forma que nombra la tabla del outbox (sin `INTO`, con corchetes, con base de datos, `MERGE`, literal sin `N`, SQL dinámico) | `WorkerIntegrationEventsTests.The_scan_of_db_sees_the_events_of_every_form_that_names_the_outbox` |
 
 **Mutaciones** (todas detectadas):
 - quitar la declaración de `PunchStatusChangedV1`: falla la cobertura y nombra el tipo;
 - declarar `PunchRecordedV1`, que ya tiene consumidor: falla la prueba de declaraciones viejas y nombra el tipo;
-- registrar la declaración sin que el tipo quede conocido: el mensaje declarado vuelve a reintentarse (falla la prueba de integración).
+- registrar la declaración sin que el tipo quede conocido: el mensaje declarado vuelve a reintentarse (falla la prueba de integración);
+- leer la carga antes de buscar *handlers*: el mensaje con una carga que no es el evento cuenta un intento con `JsonException` (falla la prueba de integración);
+- abrir el ámbito de DI antes de buscar *handlers*: el contador de ámbitos pasa de 1 a 2 (falla la prueba de integración).
 
 **`SUPUESTO:`**
 - **La declaración va en `Add{X}Module`, no en una extensión de *worker*.** Describe lo que publica el módulo, Scheduling y Compliance no tienen extensión de *worker*, y en la API no tiene efecto (no hay despachador).

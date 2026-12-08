@@ -211,24 +211,43 @@ public sealed class OutboxTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task An_event_a_module_publishes_without_consumer_is_marked_processed_at_the_first_dispatch_with_no_transaction_and_no_inbox_record()
+    public async Task An_event_a_module_publishes_without_consumer_is_marked_processed_at_the_first_dispatch_without_a_scope_a_transaction_an_inbox_record_or_reading_its_payload()
     {
         // CorrectionResolvedV1 is written by TimeTracking (19h) and 07 §5.2 gives it to Notifications and Attendance, which do not consume it yet: the module
-        // declares it without consumer (ADR-IMP-008), as the worker does here.
-        await using var database = await CreateAsync(configure: services => services.AddIntegrationEventWithoutConsumer<CorrectionResolvedV1>(), countDeliveries: true);
+        // declares it without consumer (ADR-IMP-008), as the worker does here. The transport counts the scopes it opens: each handler runs in a scope of
+        // its own, with the transaction of its unit of work.
+        await using var database = await CreateAsync(
+            configure: services =>
+            {
+                services.AddIntegrationEventWithoutConsumer<CorrectionResolvedV1>();
+                services.AddSingleton(provider => new CountingScopeFactory(provider.GetRequiredService<IServiceScopeFactory>()));
+                services.AddSingleton(provider => new InProcessIntegrationEventTransport(
+                    provider.GetRequiredService<CountingScopeFactory>(), provider.GetRequiredService<IntegrationEventRegistry>(), provider.GetRequiredService<TimeProvider>()));
+            },
+            countDeliveries: true);
         await AddCorrectionResolvedAsync(database);
 
-        (await DispatchAsync(database)).ShouldBe(1);
+        // A payload that is no CorrectionResolvedV1: reading it would throw, count an attempt and store the error.
+        await ExecuteAsync(database, $$"""
+            INSERT INTO outbox.OutboxMessage (MessageId, TenantId, Type, PayloadJson, OccurredAtUtc, AvailableAtUtc, Attempts)
+            VALUES (NEWID(), '{{TestDatabase.TenantA.Value}}', 'CorrectionResolvedV1', N'[]', SYSUTCDATETIME(), SYSUTCDATETIME(), 0);
+            """);
+        (await AddEventAsync(database, TestDatabase.TenantA)).IsSuccess.ShouldBeTrue("control: an event with a consumer, in the same batch");
+
+        (await DispatchAsync(database)).ShouldBe(3);
         (await DispatchAsync(database)).ShouldBe(0, "nothing is left to claim");
 
-        var message = (await MessagesAsync(database)).ShouldHaveSingleItem();
-        message.ShouldSatisfyAllConditions(
-            () => message.Type.ShouldBe(nameof(CorrectionResolvedV1)),
-            () => message.ProcessedAtUtc.ShouldNotBeNull("no consumer is waiting for it, so it is not retried"),
-            () => message.Attempts.ShouldBe((short)0, "no failed attempt, so no poison and no alert"),
-            () => message.LastError.ShouldBeNull());
-        database.Services.GetRequiredService<CountingTransport>().Deliveries.Count.ShouldBe(1, "control: the transport received it");
-        (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.InboxMessage;")).ShouldBe(0, "no handler ran, so no delivery is recorded");
+        var messages = await MessagesAsync(database);
+        var declared = messages.Where(static message => message.Type == nameof(CorrectionResolvedV1)).ToList();
+        declared.Count.ShouldBe(2);
+        declared.ShouldAllBe(message => message.ProcessedAtUtc != null, "no consumer is waiting for it, so it is not retried");
+        declared.ShouldAllBe(message => message.Attempts == 0, "no failed attempt, so no poison and no alert");
+        declared.ShouldAllBe(message => message.LastError == null, "its payload was not read, not even the one that is no CorrectionResolvedV1");
+        messages.Single(static message => message.Type == nameof(SampleHappenedV1)).ProcessedAtUtc.ShouldNotBeNull("control: the consumed event was delivered");
+
+        database.Services.GetRequiredService<CountingTransport>().Deliveries.Count.ShouldBe(3, "control: the transport received the three messages");
+        database.Services.GetRequiredService<CountingScopeFactory>().Created.ShouldBe(1, "only the handler of the consumed event got a scope and a transaction");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.InboxMessage;")).ShouldBe(1, "only the delivery of the consumed event is recorded");
     }
 
     [Fact]
@@ -558,6 +577,20 @@ public sealed class ConsumerLog
 
     /// <summary>A pause inside the consumer, so that two dispatchers overlap.</summary>
     public TimeSpan Delay { get; set; }
+}
+
+/// <summary>Counts the scopes the transport opens: one per handler, for its unit of work and its transaction.</summary>
+internal sealed class CountingScopeFactory(IServiceScopeFactory inner) : IServiceScopeFactory
+{
+    private int _created;
+
+    public int Created => Volatile.Read(ref _created);
+
+    public IServiceScope CreateScope()
+    {
+        Interlocked.Increment(ref _created);
+        return inner.CreateScope();
+    }
 }
 
 /// <summary>Counts every message the dispatchers hand to the transport, before the inbox.</summary>

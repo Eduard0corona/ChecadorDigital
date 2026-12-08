@@ -31,7 +31,7 @@
    - "no conocer" ahora significa que ningún consumidor lo consume y ningún módulo lo declaró;
    - el `SUPUESTO:` del despliegue escalonado no cambia: un *worker* viejo reintenta un tipo nuevo, y el *worker* nuevo lo entrega o lo marca según su versión.
 4. **Una prueba de la composición del *worker* real lo hace cumplir** (`WorkerIntegrationEventsTests`, en `Jornada.Api.Tests`):
-   - **Qué tipos se publican:** los que el código de los tres *hosts* pasa a `IOutbox.Add<T>`. Se leen de la tabla `MethodSpec` de cada ensamblado `Jornada.*` que los *hosts* cargan, que cubre lambdas y métodos `async`. Se suman los tipos que un script de `db/` escribe en `outbox.OutboxMessage`: hoy, `MembershipActivatedV1` de `057_identity_redeem.sql`.
+   - **Qué tipos se publican:** los que el código de los tres *hosts* pasa a `IOutbox.Add<T>`. Se leen de la tabla `MethodSpec` de cada ensamblado `Jornada.*` que los *hosts* cargan, que cubre lambdas y métodos `async`. Se suman los nombres de evento de todo script de `db/` que nombra `outbox.OutboxMessage` en cualquier forma (con o sin `INTO` y corchetes, `MERGE`, `OUTPUT INTO`, SQL dinámico): hoy, `MembershipActivatedV1` de `057_identity_redeem.sql`.
    - **Falla si un tipo publicado no tiene consumidor ni declaración.**
    - **Falla si una declaración quedó vieja:** su evento ya tiene consumidor, o nadie lo publica.
    - **Falla si una llamada a `IOutbox.Add` no se puede atribuir a un evento:** un argumento genérico, o un tipo que no es `sealed` (el outbox escribe el nombre del tipo en tiempo de ejecución).
