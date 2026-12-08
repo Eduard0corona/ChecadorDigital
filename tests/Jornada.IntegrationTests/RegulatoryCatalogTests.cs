@@ -289,7 +289,6 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
                 ("DELETE FROM plat.RegulatoryParameterSet WHERE Code = 'X-DRAFT';", 229),
                 ("UPDATE plat.StatutoryHoliday SET HolidayDate = '2031-01-02';", 229),
                 ("DELETE FROM plat.StatutoryHoliday;", 229),
-                ("INSERT INTO plat.AuthorityExportTemplate (Id, Code, Version, DefinitionJson, ValidFrom, Status, ParameterSetId) SELECT NEWID(), 'X', 1, N'{}', '2027-01-01', 'Draft', Id FROM plat.RegulatoryParameterSet WHERE Code = 'X-DRAFT';", 229),
             })
             {
                 (await Should.ThrowAsync<SqlException>(() => RlsCoverageTests.ExecuteAsync(connection, statement))).Number.ShouldBe(error, statement);

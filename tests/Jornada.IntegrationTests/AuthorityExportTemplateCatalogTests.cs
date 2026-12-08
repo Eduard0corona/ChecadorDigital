@@ -144,15 +144,30 @@ public sealed class AuthorityExportTemplateCatalogTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_004_the_application_reads_the_templates_but_does_not_write_them_yet()
+    public async Task SEC_004_the_application_creates_drafts_and_moves_their_status_but_never_edits_or_deletes_a_template()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
         await using var connection = new SqlConnection(await AppLoginAsync(database));
         await connection.OpenAsync(Token);
 
+        // What the endpoints of the platform need (BLK-F1-029 part 29c-2): read, insert a draft and publish it.
         await AppendOnlyTests.ExecuteAsync(connection, "SELECT COUNT(*) FROM plat.AuthorityExportTemplate;");
-        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
-            connection, "UPDATE plat.AuthorityExportTemplate SET Status = 'Retired' WHERE " + OwnFormat + ";"))).Number.ShouldBe(229);
+        await AppendOnlyTests.ExecuteAsync(connection, """
+            INSERT INTO plat.AuthorityExportTemplate (Id, Code, Version, DefinitionJson, ValidFrom, Status, ParameterSetId)
+            SELECT '88888888-8888-8888-8888-888888888888', 'APP', 1, N'{}', '2027-01-01', 'Draft', Id FROM plat.RegulatoryParameterSet WHERE Code = 'LFT-2026-05';
+            UPDATE plat.AuthorityExportTemplate SET Status = 'Published' WHERE Id = '88888888-8888-8888-8888-888888888888';
+            """);
+
+        // 229: no permission on the object; 230: no permission on the column (only the status is granted).
+        foreach (var (statement, error) in new[]
+        {
+            ("UPDATE plat.AuthorityExportTemplate SET DefinitionJson = N'{ }' WHERE Code = 'APP';", 230),
+            ("UPDATE plat.AuthorityExportTemplate SET ValidTo = '2030-01-01' WHERE Code = 'APP';", 230),
+            ("DELETE FROM plat.AuthorityExportTemplate WHERE Code = 'APP';", 229),
+        })
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(error, statement);
+        }
     }
 
     private static async Task<Guid> OwnFormatIdAsync(SqlConnection connection)
