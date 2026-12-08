@@ -1,6 +1,6 @@
 # BLK-F1-029 — Motor de exportación, plantillas y bitácora (Reporting y Platform)
 
-> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12), 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13) y 29g-3 (job de la cola `exports`, §14) fusionadas; parte 29i-1 (enlaces de descarga, §15) en este PR.
+> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12), 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13), 29g-3 (job de la cola `exports`, §14) y 29i-1 (enlaces de descarga, §15) fusionadas; parte 29i-2 (descarga del archivo, §16) en este PR.
 >
 > El bloque (10 BLK-F1-029) genera, de forma asíncrona, las exportaciones para la autoridad a partir de plantillas versionadas del catálogo de la plataforma, con motivo, referencia y bitácora (RF-AUT-001, 002, 005, 006; NRM-057; PRV-035; SEC-054 en parte; D39). Sus dependencias (BLK-F1-001, 017, 019 y 020) están fusionadas. Ya existen: la tabla `plat.AuthorityExportTemplate` (sin dominio, endpoints ni semilla; la semilla del catálogo tiene `authority_export_format = null`), la cola `JornadaQueues.Exports` (sin consumidor), el contenedor `exports` en Bicep (sin política de ciclo de vida), el permiso `Export.Authority` (`PermissionMatrix`: RH, `TenantAdmin` y Auditor con concesión explícita), `RequireRecentAuthentication()` y las acciones `ExportRequested` y `ExportDownloaded` del vocabulario de la bitácora (sin uso). Plan de partes:
 >
@@ -12,7 +12,7 @@
 > 6. **29f — contratos de datos**, en tres partes: **29f-1** (§9) lo que Reporting lee de Organization (RFC y registros patronales de la razón social, código y nombre de los centros, y por páginas las relaciones laborales del periodo con su número y adscripciones, incluidas las que terminaron en él); **29f-2** (§10) los marcajes vigentes de TimeTracking con lo que registró cada uno y, solo si se piden y siguen guardadas, sus coordenadas; **29f-3** lo de Attendance e Integrity (inicio, fin y minutos de la jornada, cabezas de las cadenas para el corte por `seq`).
 > 7. **29g — generación**, en tres partes: **29g-1** (§12) el generador, que arma las filas y los archivos de la plantilla desde los contratos de 29f, con el SHA-256 de cada archivo y el corte por `seq`, probado con dobles; **29g-2** (§13) la infraestructura: el almacén Blob (prefijo `{tenantId}/` y nombre UUID sin datos personales, 05 §13.5) probado con Azurite, y la lectura con aislamiento `SNAPSHOT` sobre la conexión compartida; **29g-3** (§14) el job de la cola `exports` (`ExportFile` con SHA-256, `CutoffJson`, `ExportCompletedV1`), con RF-AUT-001 CA1 y RF-AUT-002 CA1/CA2 de punta a punta.
 > 8. **29h — XLSX y PDF:** MiniExcel en *streaming* y QuestPDF (licencia "con condición", 05 §3.4.1 A-07), con su vigilancia de licencias.
-> 9. **29i — descarga**, en tres partes: **29i-1** (§15) la llave de Key Vault y `POST /exports/{id}/files/{fileId}/download-links` con la entrada de la bitácora; **29i-2** `GET …/content?token=` (sesión **y** token, `Cache-Control: no-store`, `ExportDownloaded` en la bitácora), TST-086 y TST-052; **29i-3** la limpieza a los 7 días con la política de ciclo de vida del contenedor.
+> 9. **29i — descarga**, en tres partes: **29i-1** (§15) la llave de Key Vault y `POST /exports/{id}/files/{fileId}/download-links` con la entrada de la bitácora; **29i-2** (§16) `GET …/content?token=` (sesión **y** token, `Cache-Control: no-store`, `ExportDownloaded` en la bitácora), TST-086 y TST-052; **29i-3** la limpieza a los 7 días con la política de ciclo de vida del contenedor.
 > 10. **29j — web de exportación:** UX-075 (asistente de 4 pasos) y UX-113 (lista de descargas).
 > 11. **29k — web de bitácora:** UX-076 (pestañas "Acciones" y "Exportaciones", con su CSV).
 > 12. **29l — cierre:** RF en el registro de pruebas, trazabilidad y el informativo de 1 trabajador × 1 año ≤ 30 s.
@@ -533,3 +533,56 @@ Las pruebas unitarias son `ExportDownloadOptionsTests`: la llave efímera en Dev
 | D39, SEC-054, TST-086 (parcial: el enlace ≤ 24 h y nunca más que el archivo; la descarga con sesión y token es de 29i-2) | `DownloadLinkTokens`, `IssueDownloadLinkHandler` | `StructureEndpointsTests.RF_AUT_005_…`, `ExportDownloadOptionsTests.RF_AUT_005_the_link_is_relative_to_the_origin_…` |
 | SEC-054 (la llave en Key Vault; falla cerrado sin ella) | `ExportDownloadOptionsValidator`, `ExportDownloadOptionsSetup` | `ExportDownloadOptionsTests.SEC_054_…`, `ProductionHostTests.SEC_054_without_a_key_of_the_download_links_…` |
 | 07 §1.3 (`ReauthenticationRequired` para la autoridad), 08 (autenticación reciente) | `IssueDownloadLinkHandler`, `RecentAuthenticationWindow` | `StructureEndpointsTests.RF_AUT_005_…` |
+
+## 16. Descarga del archivo (parte 29i-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoint | `ExportEndpoints`, `DownloadExportFileHandler` | `GET /exports/{exportId}/files/{fileId}/content?token=` (07), con la política `TenantMember` y `Cache-Control: no-store`. Pide la sesión **y** el token (D39). Es un GET, así que la cookie del BFF basta: `X-CSRF` solo se pide a los métodos que cambian algo, y la web abre el enlace tal cual. |
+| Orden de las respuestas | `DownloadExportFileHandler` | El mismo de 29i-1 (§15): 1) una exportación que quien pide no ve responde 404; 2) su estado responde 409 `ExportFileExpired` o 409 `InvalidStateTransition`; 3) un archivo que no es de la exportación responde 404. Después viene el token: 4) uno que no abre (de otra persona, otro tenant, otra exportación u otro archivo; alterado o ausente) responde 404, y uno vencido responde 410 `DownloadLinkExpired`. 5) La entrada de la bitácora. 6) Al final se abre el blob; si ya no existe, responde 404 y la transacción se revierte, así que esa descarga no queda en la bitácora. |
+| Respuesta | `ExportEndpoints.DownloadAsync`, `IExportBlobStore.OpenReadAsync` | El archivo en *stream* desde el contenedor `exports`. La ruta del archivo debe llevar el prefijo del tenant del scope (29g-2). `Content-Type` es el del archivo, y `Content-Disposition` es `attachment` con su nombre. `Content-Length` sale de `SizeBytes`, porque el flujo de Azure no permite buscar. `Repr-Digest: sha-256=:…:` (RFC 9530) lleva el SHA-256 de `rep.ExportFile`, para que quien descarga lo compruebe. El handler libera el flujo cuando termina la petición. |
+| Bitácora | `IAuditTrail`, acción `ExportDownloaded` | Cada descarga, en la misma transacción: quién, su rol, la exportación y en `scope` el archivo. El token nunca, porque es una credencial. |
+| 410 | `ErrorType.Gone`, `Error.Gone`, `ProblemMapping` | Una categoría nueva del SharedKernel. Responde 410 con el código `DownloadLinkExpired`, el único 410 de 07 §1.3. |
+| Contenedor | `ExportDownloadOptions.ContainerUri`, `ExportDownloadOptionsValidator`, `UnconfiguredExportBlobStore` | `Exports:ContainerUri` es obligatorio en `Jornada.Api` fuera de Development y de las pruebas: sin él, el host no arranca (SEC-054, igual que la llave). En Development y en las pruebas puede faltar; entonces el almacén falla cualquier uso con una excepción, porque ahí no se completa ninguna exportación. `AddReportingWorker` registra ese mismo almacén cuando el Worker no tiene contenedor, solo para que resuelvan todos los handlers del módulo (incluida la descarga); la generación sigue sin registrarse. |
+| Infraestructura | `infra/main.bicep`, `infra/modules/appservice.bicep` | El contenedor `exports` tiene sus propios roles: Contributor para el Worker, que genera, y Reader para la Api, que solo lee. `readsExports` le da a la Api `Exports__ContainerUri`. |
+| Contrato | `DownloadContract` | RF-AUT-005; SEC-029 (ningún archivo se sirve por URL pública) y SEC-054 (enlace ≤ 24 h, contenedor y llave obligatorios). |
+
+Las pruebas de integración son `StructureEndpointsTests.TST_086_a_link_opens_the_file_only_with_the_session_of_its_person_until_it_expires_and_each_download_is_in_the_log`. Corren con la API, Azurite y un reloj que se mueve, y cubren:
+
+- Sin sesión, responde 401.
+- Responden 404: otra persona de RH; un `TenantAdmin` con el enlace de RH; un token alterado; sin token; y otro nombre de archivo.
+- Quien pidió la exportación recibe 200 con los bytes, el tipo, el nombre, la longitud, `Repr-Digest` y `no-store`.
+- A las 24 h y 1 s, el enlace responde 410 `DownloadLinkExpired`.
+- Un enlace nuevo vuelve a abrir el archivo.
+- Un blob borrado responde 404.
+- La bitácora tiene una entrada `ExportDownloaded` por descarga servida, con su rol, y nunca el token.
+- A los 7 días, el archivo responde 409 `ExportFileExpired`.
+- RH de otro tenant responde 404.
+
+`ExportBlobStoreTests.TST_052_a_committed_file_reads_back_from_its_first_byte_…` prueba la lectura del almacén contra Azurite: el archivo se lee desde el primer byte, uno que falta es `null` y uno de otro tenant se rechaza.
+
+TST-050 cubre `Exports_DownloadFile`. Su fixture siembra una exportación completa con su token (con la llave de la prueba), porque la operación necesita el token además de los ids. `Query` es un campo nuevo de `OperationFixture` para los parámetros de consulta que no son ids. Las pruebas unitarias son:
+
+- `ExportDownloadOptionsTests`: el contenedor obligatorio, el almacén que falla en Development, el almacén del contenedor registrado antes y el del Worker sin contenedor.
+- `ProductionHostTests.SEC_054_without_the_container_of_the_exports_the_Production_host_refuses_to_start`.
+- `ProblemCatalogTests` y `ErrorTests`, para la categoría nueva.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Un token que no abre responde 404**, no 401 ni 403: así no revela si la exportación o el archivo existen para otra persona. Solo el vencido responde 410, porque 07 §1.3 y TST-086 lo piden.
+- `SUPUESTO:` **El estado se revisa antes que el token**, como en 29i-1: un archivo vencido responde 409 `ExportFileExpired` aunque su enlace también haya vencido.
+- `SUPUESTO:` **La descarga queda en la bitácora cuando empieza el *stream***: la transacción se confirma cuando el blob ya se abrió. Una descarga cortada a la mitad queda registrada igual.
+- `SUPUESTO:` **`Repr-Digest` (RFC 9530) lleva el SHA-256** que ya guarda `rep.ExportFile`. No se usa `Content-MD5`, que es obsoleto.
+- `SUPUESTO:` **La Api exige el contenedor fuera de Development y de las pruebas**, igual que la llave: sin él no podría servir ningún archivo, y un 500 en cada descarga sería peor que no arrancar.
+- `SUPUESTO:` **Si un despliegue anterior le dio Contributor a la Api sobre `exports`, ese rol se quita a mano**: el despliegue incremental no borra asignaciones ([guía del dueño](../operations/azure-bootstrap.md) §6).
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-AUT-005 (descargar con el enlace; cada descarga en la bitácora), 07 `GET …/content?token=` | `DownloadExportFileHandler`, `ExportEndpoints` | `StructureEndpointsTests.TST_086_a_link_opens_the_file_only_with_the_session_of_its_person_…` |
+| D39, TST-086 (sesión **y** token; 410 a las 24 h y 1 s; cada descarga en la bitácora) | `DownloadExportFileHandler`, `DownloadLinkTokens` | `StructureEndpointsTests.TST_086_…` |
+| TST-052 (el archivo se lee del contenedor con el prefijo del tenant) | `BlobExportStore.OpenReadAsync` | `ExportBlobStoreTests.TST_052_…` |
+| SEC-029, SEC-054 (sin URL pública; contenedor y llave obligatorios) | `ExportDownloadOptionsValidator`, `UnconfiguredExportBlobStore`, Bicep | `ExportDownloadOptionsTests.SEC_054_anywhere_else_a_missing_container_fails_the_start`, `ProductionHostTests.SEC_054_without_the_container_…` |
+| 07 §1.3 (`DownloadLinkExpired`, 410) | `ErrorType.Gone`, `ProblemMapping` | `ProblemCatalogTests`, `StructureEndpointsTests.TST_086_…` |
+| TST-050 (autorización de cada operación) | `OperationFixtures` (`Exports_DownloadFile`) | `Tst050Tests` |
