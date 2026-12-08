@@ -101,8 +101,42 @@ BEGIN
 END;');
 END;
 
+-- plat.AuthorityExportTemplate (06 ENT-AuthorityExportTemplate; BLK-F1-029 parte 29c): las plantillas de la exportación para la autoridad (RN-242,
+--   RF-AUT-006). jornada_app_role la lee (el catálogo que ve Reporting); el alta de borradores y su publicación llegan con los endpoints de plataforma.
+--   El trigger protege cada versión aun frente al dueño de la base, porque una exportación guarda la versión con la que se generó (RN-242: se puede
+--   regenerar con una anterior):
+--     * una versión nunca se borra: se retira (51004);
+--     * nace como borrador y solo cambia su estado, de borrador a publicada o retirada y de publicada a retirada; su código, versión, definición,
+--       vigencia y set no cambian nunca (51005). Una corrección es otra versión.
+--   La semilla de JORNADA-PROPIA (db/seed/plat/020_authority_export_templates.sql) también la crea como borrador y la publica.
 IF OBJECT_ID(N'plat.AuthorityExportTemplate', N'U') IS NOT NULL
+BEGIN
     GRANT SELECT ON plat.AuthorityExportTemplate TO jornada_app_role;
+    EXEC (N'CREATE OR ALTER TRIGGER plat.TR_AuthorityExportTemplate_Lifecycle ON plat.AuthorityExportTemplate AFTER INSERT, UPDATE, DELETE AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM deleted AS d WHERE NOT EXISTS (SELECT 1 FROM inserted AS i WHERE i.Id = d.Id))
+        THROW 51004, N''Una versión de una plantilla de exportación no se borra: se retira, y una exportación conserva la versión con la que se generó (RN-242).'', 1;
+
+    -- Una fila pasa solo si la condición es verdadera: CASE deja fuera también lo desconocido (un NULL comparado).
+    IF EXISTS (SELECT 1
+               FROM inserted AS i
+               LEFT JOIN deleted AS d ON d.Id = i.Id
+               WHERE CASE WHEN d.Id IS NULL AND i.Status = ''Draft'' THEN 1
+                          WHEN d.Id IS NOT NULL
+                               AND HASHBYTES(''SHA2_256'', i.Code) = HASHBYTES(''SHA2_256'', d.Code)
+                               AND i.Version = d.Version
+                               AND HASHBYTES(''SHA2_256'', i.DefinitionJson) = HASHBYTES(''SHA2_256'', d.DefinitionJson)
+                               AND i.ValidFrom = d.ValidFrom
+                               AND EXISTS (SELECT i.ValidTo INTERSECT SELECT d.ValidTo)
+                               AND i.ParameterSetId = d.ParameterSetId
+                               AND (i.Status = d.Status
+                                    OR (d.Status = ''Draft'' AND i.Status IN (''Published'', ''Retired''))
+                                    OR (d.Status = ''Published'' AND i.Status = ''Retired'')) THEN 1
+                          ELSE 0 END = 0)
+        THROW 51005, N''Una versión de una plantilla de exportación nace como borrador y solo cambia su estado (borrador, publicada, retirada); lo demás no cambia: una corrección es otra versión (RN-242).'', 1;
+END;');
+END;
 
 -- plat.Tenant (06 ENT-Tenant; BLK-F1-002 parte 2f): las organizaciones cliente, sin datos personales de trabajadores.
 --   jornada_app_role: SELECT e INSERT, lo que pide el alta asistida de POST /platform/tenants (RF-PLT-001). SUPUESTO: sin UPDATE ni DELETE mientras nada
