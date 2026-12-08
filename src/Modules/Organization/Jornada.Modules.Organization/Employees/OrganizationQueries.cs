@@ -286,6 +286,19 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
             .Select(static row => new EmployerWorker(EmployeeId.From(row.EmployeeId), row.EmployeeNumber))];
     }
 
+    /// <summary>The relations of the worker in force on the date, by hire date from the last one (one per employer, as in the list of the workers).</summary>
+    public async ValueTask<IReadOnlyList<Guid>> GetEmployersInForceAsync(EmployeeId employee, Instant at, CancellationToken cancellationToken)
+    {
+        var day = at.InZone(ReferenceZone).Date.ToDateOnly();
+        var id = employee.Value;
+        var rows = await context.Employments.AsNoTracking()
+            .Where(row => row.EmployeeId == id && row.HireDate <= day && (row.TerminationDate == null || row.TerminationDate >= day))
+            .Select(static row => new { row.EmployerId, row.HireDate })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return [.. rows.OrderByDescending(static row => row.HireDate).ThenBy(static row => row.EmployerId).Select(static row => row.EmployerId).Distinct()];
+    }
+
     /// <summary>
     /// The worker, then all their rows of <c>org.Employment</c>, <c>org.EmployeeAssignment</c> (with the zone of the work site and the department), <c>org.TeamMembership</c>
     /// and <c>org.PolicyGroupMembership</c> (with the priority of the group).

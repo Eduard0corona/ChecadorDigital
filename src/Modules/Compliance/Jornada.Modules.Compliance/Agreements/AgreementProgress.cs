@@ -88,39 +88,60 @@ internal sealed class AgreementStandingProjector(ComplianceDbContext context, Ti
                 .. person.Select(act => new AgreementAct(
                     act.AgreementVersionId, numbers[act.AgreementVersionId], Enum.Parse<AgreementAction>(act.Action), AgreementStandingRows.Instant(act.RecordedAtUtc))),
             ];
-            var standing = AgreementStandings.Of(theirs, published);
-            var status = standing.Status.ToString();
-            var pending = standing.PendingVersion?.Id;
-            if (rows.GetValueOrDefault(person.Key) is { } row)
+            if (Apply(rows.GetValueOrDefault(person.Key), person.Key, agreement.EmployerId, AgreementStandings.Of(theirs, published), now))
             {
-                if (row.Status == status && row.AcceptedVersionId == standing.AcceptedVersion && row.PendingVersionId == pending)
-                {
-                    continue;
-                }
-
-                row.Status = status;
-                row.AcceptedVersionId = standing.AcceptedVersion;
-                row.PendingVersionId = pending;
-                row.UpdatedAtUtc = now;
+                written++;
             }
-            else
-            {
-                context.EmployeeAgreementStatuses.Add(new EmployeeAgreementProjection
-                {
-                    EmployeeId = person.Key,
-                    EmployerId = agreement.EmployerId,
-                    Status = status,
-                    AcceptedVersionId = standing.AcceptedVersion,
-                    PendingVersionId = pending,
-                    UpdatedAtUtc = now,
-                });
-            }
-
-            written++;
         }
 
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return written;
+    }
+
+    /// <summary>
+    /// Writes the row of one person as <paramref name="standing"/> says, without saving: the act of the person (part 20f-1) saves it with itself, in its
+    /// transaction and under the lock of the agreement it already holds, so the projection never shows a standing without its act.
+    /// </summary>
+    /// <param name="employee">The person.</param>
+    /// <param name="employer">The employer of the agreement.</param>
+    /// <param name="standing">Their standing with the act.</param>
+    /// <param name="cancellationToken">Cancels the read of the row.</param>
+    public async Task WriteAsync(EmployeeId employee, Guid employer, AgreementStanding standing, CancellationToken cancellationToken)
+    {
+        var row = await context.EmployeeAgreementStatuses.SingleOrDefaultAsync(row => row.EmployeeId == employee && row.EmployerId == employer, cancellationToken)
+            .ConfigureAwait(false);
+        Apply(row, employee, employer, standing, timeProvider.GetUtcNow().UtcDateTime);
+    }
+
+    /// <summary>Updates <paramref name="row"/>, or adds the row when there is none; whether something changed.</summary>
+    private bool Apply(EmployeeAgreementProjection? row, EmployeeId employee, Guid employer, AgreementStanding standing, DateTime now)
+    {
+        var status = standing.Status.ToString();
+        var pending = standing.PendingVersion?.Id;
+        if (row is not null)
+        {
+            if (row.Status == status && row.AcceptedVersionId == standing.AcceptedVersion && row.PendingVersionId == pending)
+            {
+                return false;
+            }
+
+            row.Status = status;
+            row.AcceptedVersionId = standing.AcceptedVersion;
+            row.PendingVersionId = pending;
+            row.UpdatedAtUtc = now;
+            return true;
+        }
+
+        context.EmployeeAgreementStatuses.Add(new EmployeeAgreementProjection
+        {
+            EmployeeId = employee,
+            EmployerId = employer,
+            Status = status,
+            AcceptedVersionId = standing.AcceptedVersion,
+            PendingVersionId = pending,
+            UpdatedAtUtc = now,
+        });
+        return true;
     }
 }
 
