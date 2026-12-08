@@ -113,6 +113,28 @@ public sealed class ExportTemplateParserTests
         problems.ShouldContain(problem);
     }
 
+    [Theory]
+    [InlineData("""{ "name": "a", "dataset": "workdays", "format": "csv", "columns": [{ "field": "employee.number", "header": "\ud800" }] }""")]
+    [InlineData("""{ "name": "a", "dataset": "workdays", "format": "csv", "columns": [{ "field": "employee.number", "header": "N\udc00" }] }""")]
+    [InlineData("""{ "name": "a", "dataset": "workdays", "format": "csv", "\udc00": 1, "columns": [{{Column}}] }""")]
+    public void A_text_or_a_name_with_a_lone_surrogate_of_utf16_is_a_definition_that_is_not_json_never_an_exception(string file)
+    {
+        ExportTemplateParser.Parse(Template(file.Replace("{{Column}}", Column, StringComparison.Ordinal)), out var problems).ShouldBeNull();
+
+        problems.ShouldBe(["La definición: no es un JSON válido."]);
+    }
+
+    [Fact]
+    public void A_pair_of_surrogates_of_utf16_is_read_as_its_character()
+    {
+        var definition = ExportTemplateParser.Parse(
+            Template("""{ "name": "a", "dataset": "workdays", "format": "csv", "columns": [{ "field": "employee.number", "header": "N\ud83d\ude00" }] }"""),
+            out var problems);
+
+        problems.ShouldBeEmpty();
+        definition!.Files[0].Columns[0].Header.ShouldBe("N\U0001F600");
+    }
+
     [Fact]
     public void A_definition_longer_than_its_limit_is_rejected_before_it_is_read()
     {
