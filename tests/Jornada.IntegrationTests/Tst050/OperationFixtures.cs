@@ -7,8 +7,11 @@ using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance.Domain.Documents;
 using Jornada.Modules.Compliance.Dpa;
+using Jornada.Modules.Reporting.Domain.Exports;
 using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
+using NodaTime;
 
 namespace Jornada.IntegrationTests.Tst050;
 
@@ -27,6 +30,12 @@ internal sealed record OperationFixture
     /// <c>If-Match</c>); none by default. Called once per request, so a key of idempotency is fresh every time.
     /// </summary>
     public Func<IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>>? Headers { get; init; }
+
+    /// <summary>
+    /// The parameters of the query that are not ids, from the values that <see cref="Seed"/> returned (the <c>token</c> of a download link); none by
+    /// default.
+    /// </summary>
+    public Func<IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>>? Query { get; init; }
 
     /// <summary>Creates, in a tenant, what the ids of the operation name, and returns their values by the name of the parameter or property.</summary>
     public Func<TestDatabase, TenantId, Task<IReadOnlyDictionary<string, string>>>? Seed { get; init; }
@@ -72,6 +81,9 @@ internal sealed record OperationFixture
 /// <summary>The fixtures of every operation of the document of the host of TST-050: the real ones (openapi/v1.json) and those of example.</summary>
 internal static class OperationFixtures
 {
+    /// <summary>The key of the download links of the host of the suite (<c>Tst050Tests</c>), so a fixture signs the token of the file it creates.</summary>
+    public static readonly string DownloadLinkKey = Convert.ToBase64String(Enumerable.Range(7, DownloadLinkTokens.MinKeyLength).Select(static b => (byte)b).ToArray());
+
     public static IReadOnlyDictionary<string, OperationFixture> All { get; } = new Dictionary<string, OperationFixture>(StringComparer.Ordinal)
     {
         // API-BFF and API-Session (BLK-F0-006).
@@ -308,6 +320,16 @@ internal static class OperationFixtures
         // API-Exports, the download links (BLK-F1-029 part 29i-1): a completed export of the tenant, which the TenantAdmin sees, with one file whose name
         // is its own, so the name of the file of the other tenant is not a file of this export (404).
         ["Exports_IssueDownloadLink"] = new() { Seed = static (database, tenant) => CompletedExportAsync(database, tenant) },
+
+        // The download (part 29i-2) needs the token of a link issued to the caller: the isolation suite completes an export of the caller in each tenant
+        // and signs its token with the key of the host of the suite; the matrix of roles completes one of somebody else, which nobody else may open (404).
+        ["Exports_DownloadFile"] = new()
+        {
+            Seed = static (database, tenant) => CompletedExportAsync(database, tenant),
+            SeedOwned = static (database, tenant, employee) => OwnCompletedExportAsync(database, tenant, employee),
+            Query = static ids => new Dictionary<string, string>(StringComparer.Ordinal) { ["token"] = ids["token"] },
+            CallerIsAWorker = true,
+        },
 
         // API-Platform, the tenants (BLK-F1-002 part 2f): rows of plat.Tenant, data of the platform without a tenant of their own (PlatformData).
         ["Tenants_List"] = new(),
@@ -1950,18 +1972,24 @@ internal static class OperationFixtures
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["exportId"] = id.ToString() };
     }
 
-    /// <summary>A completed export of <paramref name="tenant"/> with one file under its prefix, as the generation writes it (part 29g-3), that lives 7 days.</summary>
-    private static async Task<IReadOnlyDictionary<string, string>> CompletedExportAsync(TestDatabase database, TenantId tenant)
+    /// <summary>
+    /// A completed export of <paramref name="tenant"/> requested by <paramref name="requester"/> (somebody else by default) with one file of one byte under
+    /// its prefix, as the generation writes it (part 29g-3), that lives 7 days; and the <c>token</c> of a link to that file issued to the requester, signed
+    /// with <see cref="DownloadLinkKey"/>.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> CompletedExportAsync(TestDatabase database, TenantId tenant, Guid? requester = null)
     {
         var id = Guid.CreateVersion7();
         var file = $"jornadas-{Guid.NewGuid():N}.csv";
+        var person = requester ?? Guid.NewGuid();
+        var now = Instant.FromUnixTimeMilliseconds(SystemClock.Instance.GetCurrentInstant().ToUnixTimeMilliseconds());
+        var expiresAt = now + Duration.FromDays(7);
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            DECLARE @now datetime2(3) = SYSUTCDATETIME();
             INSERT INTO rep.ExportJob (Id, TenantId, Kind, [Status], FiltersJson, IncludeSensitive, RequestedByUserId, RequestedAtUtc, StartedAtUtc,
                                        CompletedAtUtc, [RowCount], ExpiresAtUtc, CutoffJson)
-            VALUES (@id, @tenant, 'Payroll', 'Completed', N'{}', 0, NEWID(), @now, @now, @now, 1, DATEADD(DAY, 7, @now), N'{}');
+            VALUES (@id, @tenant, 'Payroll', 'Completed', N'{}', 0, @requester, @now, @now, @now, 1, @expires, N'{}');
             INSERT INTO rep.ExportFile (TenantId, ExportJobId, [FileName], BlobPath, Sha256, SizeBytes, ContentType)
             VALUES (@tenant, @id, @file, LOWER(CONVERT(char(36), @tenant)) + '/' + LOWER(CONVERT(char(36), @id)) + '/' + LOWER(CONVERT(char(36), NEWID())),
                     @sha, 1, 'text/csv; charset=utf-8');
@@ -1970,24 +1998,31 @@ internal static class OperationFixtures
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@file", file);
         command.Parameters.AddWithValue("@sha", new byte[32]);
+        command.Parameters.AddWithValue("@requester", person);
+        command.Parameters.Add(new SqlParameter("@now", System.Data.SqlDbType.DateTime2) { Scale = 3, Value = now.ToDateTimeUtc() });
+        command.Parameters.Add(new SqlParameter("@expires", System.Data.SqlDbType.DateTime2) { Scale = 3, Value = expiresAt.ToDateTimeUtc() });
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        return new Dictionary<string, string>(StringComparer.Ordinal) { ["exportId"] = id.ToString(), ["fileId"] = file };
+        var link = DownloadLinkTokens.Issue(Convert.FromBase64String(DownloadLinkKey), new DownloadLinkClaims(tenant.Value, person, id, file), now, expiresAt);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["exportId"] = id.ToString(), ["fileId"] = file, ["token"] = link.Token };
     }
 
-    /// <summary>An export in the queue requested by the person whose membership in the tenant is linked to <paramref name="employee"/>.</summary>
-    private static async Task<IReadOnlyDictionary<string, string>> OwnExportAsync(TestDatabase database, TenantId tenant, Guid employee)
-    {
-        Guid user;
-        await using (var connection = await database.OpenAsync(tenant))
-        {
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT UserId FROM [identity].TenantMembership WHERE TenantId = @tenant AND EmployeeId = @employee;";
-            command.Parameters.AddWithValue("@tenant", tenant.Value);
-            command.Parameters.AddWithValue("@employee", employee);
-            user = (Guid)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
-        }
+    /// <summary>A completed export of the person whose membership in the tenant is linked to <paramref name="employee"/>, with the token of its link.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> OwnCompletedExportAsync(TestDatabase database, TenantId tenant, Guid employee) =>
+        await CompletedExportAsync(database, tenant, await MemberOfAsync(database, tenant, employee));
 
-        return await ExportAsync(database, tenant, user);
+    /// <summary>An export in the queue requested by the person whose membership in the tenant is linked to <paramref name="employee"/>.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> OwnExportAsync(TestDatabase database, TenantId tenant, Guid employee) =>
+        await ExportAsync(database, tenant, await MemberOfAsync(database, tenant, employee));
+
+    /// <summary>The person whose membership in <paramref name="tenant"/> is linked to <paramref name="employee"/>.</summary>
+    private static async Task<Guid> MemberOfAsync(TestDatabase database, TenantId tenant, Guid employee)
+    {
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT UserId FROM [identity].TenantMembership WHERE TenantId = @tenant AND EmployeeId = @employee;";
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", employee);
+        return (Guid)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
     /// <summary>A row of plat.Tenant, the tenant that the operation names.</summary>

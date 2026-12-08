@@ -3,11 +3,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Jornada.Infrastructure.Exports;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Reporting.Exports;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 
 namespace Jornada.IntegrationTests.Tst050;
@@ -156,7 +159,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "Agreements_Retire", "Agreements_AcceptanceProgress", "PrivacyNotices_List", "PrivacyNotices_Create", "PrivacyNotices_Get",
                 "PrivacyNoticeVersions_Get", "PrivacyNotices_Save", "PrivacyNotices_Publish", "MyAgreement_Accept", "MyAgreement_Decline",
                 "MyAgreement_GetDocument", "MyPrivacyNotice_Acknowledge", "MyPrivacyNotice_GetDocument", "MyConsents_Grant",
-                "AgreementAcceptances_Record", "Exports_RequestAuthority", "Exports_Get", "Exports_Cancel", "Exports_IssueDownloadLink",
+                "AgreementAcceptances_Record", "Exports_RequestAuthority", "Exports_Get", "Exports_Cancel", "Exports_IssueDownloadLink", "Exports_DownloadFile",
             ],
             ignoreOrder: true);
 
@@ -239,17 +242,28 @@ public sealed class Tst050Tests(SqlServerFixture sql)
     {
         services.AddTenantDbContext<SampleDbContext>(SampleDbContext.Schema);
         services.AddTransient<IStartupFilter, ExampleEndpoints>();
+
+        // The fixtures sign the tokens of their download links with this key, and every file they create opens as one byte (part 29i-2).
+        services.PostConfigure<ExportDownloadOptions>(static options => options.DownloadLinkKey = OperationFixtures.DownloadLinkKey);
+        services.Replace(ServiceDescriptor.Scoped<IExportBlobStore, OneByteExportStore>());
     });
 
     private static async Task<HttpStatusCode> SendAsync(HttpClient client, ApiOperation operation, IReadOnlyDictionary<string, string> path, Guid tenant)
     {
-        using var request = new HttpRequestMessage(new HttpMethod(operation.Method), operation.PathWith(path));
+        var fixture = OperationFixtures.All[operation.Id];
+        var uri = operation.PathWith(path);
+        if (fixture.Query?.Invoke(path) is { Count: > 0 } query)
+        {
+            var pairs = query.Select(static pair => pair.Key + "=" + Uri.EscapeDataString(pair.Value));
+            uri += (uri.Contains('?', StringComparison.Ordinal) ? "&" : "?") + string.Join('&', pairs);
+        }
+
+        using var request = new HttpRequestMessage(new HttpMethod(operation.Method), uri);
         if (operation.Csrf)
         {
             request.Headers.Add("X-CSRF", "1");
         }
 
-        var fixture = OperationFixtures.All[operation.Id];
         if (fixture.Body?.Invoke(tenant, path) is { } body)
         {
             request.Content = JsonContent.Create(body);
@@ -297,6 +311,18 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         }
 
         return Path.Combine(root.ShouldNotBeNull().FullName, "openapi", "v1.json");
+    }
+
+    /// <summary>The files of the exports the fixtures create: one byte each, the size their rows say, so a download that reaches the store succeeds.</summary>
+    private sealed class OneByteExportStore : IExportBlobStore
+    {
+        public string NewPath(Guid exportJobId) => throw new NotSupportedException();
+
+        public IExportBlobUpload Start(string path, string contentType) => throw new NotSupportedException();
+
+        public Task<Stream?> OpenReadAsync(string path, CancellationToken cancellationToken) => Task.FromResult<Stream?>(new MemoryStream([0x2A]));
+
+        public Task<bool> DeleteAsync(string path, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     /// <summary>
