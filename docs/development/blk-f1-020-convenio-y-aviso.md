@@ -1,6 +1,6 @@
 # BLK-F1-020 — Convenio, aviso de privacidad, DPA y consentimientos (Compliance)
 
-> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2) y 20c (DPA, §3) fusionadas; partes 20d-1 (administración del convenio, §4), 20d-2 (avance de la aceptación, §5) y 20e (administración del aviso de privacidad, §6) en revisión; 20e en este PR.
+> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2) y 20c (DPA, §3) fusionadas; partes 20d-1 (administración del convenio, §4), 20d-2 (avance de la aceptación, §5), 20e (administración del aviso de privacidad, §6) y 20f-1 (el convenio del trabajador, §7) en revisión; 20f-1 en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (8-dic-2026, "Adelantar sin la app"):** 10 hace depender este bloque de BLK-F1-012 (app móvil), que sigue detrás de BLK-F1-011 (credenciales de Play Integrity y atestación nativa). Como en los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026), se hace todo lo que no necesita la app: el backend del módulo `Compliance`, la web de administración (UX-097) y UX-002 y UX-003 en el portal web del trabajador (`[WT]`). La variante móvil de UX-002 y UX-003 llega con BLK-F1-012. Lo que dependa del dispositivo (`DeviceId` de la aceptación, reautenticación local) lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -11,7 +11,7 @@
 > 3. **20c — DPA:** `GET /dpa` y `POST /dpa/accept` con evidencia en la bitácora (PRV-001), y la guardia `DpaNotAccepted` (409) en los comandos de alta e invitación de Organization (05 §3.5, TST-093 `PRV_001_…`).
 > 4. **20d — convenio, administración**, en dos PR. **20d-1** (§4): `/agreements` (crear, borrador, publicar con la lista de NRM-015 y la pregunta de cambio sustancial, retirar) y `AgreementVersionPublishedV1`. **20d-2** (§5): la proyección `compl.EmployeeAgreementStatus`, que sigue cada publicación y retiro, y `GET /agreements/{id}/acceptance-progress` con los trabajadores de la razón social.
 > 5. **20e — aviso de privacidad, administración** (§6): `/privacy-notices` (integral y simplificado, generados de la configuración, PRV-004) con el contacto de datos obligatorio para publicar (PRV-036).
-> 6. **20f — trabajador**, en dos PR. **20f-1:** `GET /me/agreement`, `accept` (evidencia RN-161: usuario, hora confiable, IP comprometida con HMAC por ADR-004, hash del documento; entrada `AgreementAccepted`; `AgreementAcceptedV1`), `decline` y la descarga de lo aceptado. **20f-2:** `GET /me/privacy-notice`, `acknowledge` (`ConsentRecorded` con `PrivacyNoticeShown`) y `/me/consents` (otorgar y revocar).
+> 6. **20f — trabajador**, en dos PR. **20f-1** (§7): `GET /me/agreement`, `accept` (evidencia RN-161: usuario, hora confiable, IP comprometida con HMAC por ADR-004, hash del documento; entrada `AgreementAccepted`; `AgreementAcceptedV1`), `decline` y la descarga de lo aceptado. **20f-2:** `GET /me/privacy-notice`, `acknowledge` (`ConsentRecorded` con `PrivacyNoticeShown`) y `/me/consents` (otorgar y revocar).
 > 7. **20g — aceptación en papel, CCT o reglamento** registrada por RH (`POST /employees/{employeeId}/agreement-acceptances`).
 > 8. **20h — `NoAgreement` desde Compliance:** la consulta de la versión vigente de un trabajador en un instante (contrato de Compliance), que reemplaza el `SUPUESTO` de `WorkdayInputsReader`, y el recálculo de la jornada al aceptar. CP-40 de integración.
 > 9. **20i — web de administración (UX-097):** editor del convenio con la lista de secciones y las variables, publicar con la pregunta de cambio sustancial, avance con la aceptación en papel, aviso de privacidad con el contacto de datos, y la aceptación del DPA.
@@ -276,3 +276,43 @@ RF-ADM-014, PRV-004 y PRV-036: el administrador parte del aviso integral y del s
 - 07 §1.5: los códigos `DuplicatePrivacyNotice` (409), `PrivacyNoticeSectionsMissing` (422) y `DataContactMissing` (422).
 - 07 §3 API-Admin-Policies: `GET /privacy-notices/{id}`, `GET /privacy-notices/{id}/versions/{versionId}` y `PUT /privacy-notices/{id}`, `If-Match` en los cambios y `kind` en el cuerpo de `publish`.
 - 08 PRV-004: la variable del domicilio del responsable y qué partes del aviso generado quedan para el administrador mientras no tengan fuente.
+
+## 7. El convenio del trabajador (parte 20f-1)
+
+RF-ADM-013, D15, RN-161 y RN-189: el trabajador lee el convenio de la razón social de su relación laboral vigente, acepta o declina la versión exacta que tiene pendiente, y descarga lo que aceptó. La parte agrega, todo con `Agreement.AcceptOwn` (EMP y MGR) en API-Agreement:
+
+- **`GET /api/v1/me/agreement`** (`MyAgreement_Get`): la razón social, el convenio (si existe), el estado de la persona (`WithoutAgreement`, `Accepted`, `PendingReacceptance` o `Declined`, el de `AgreementStandings.Of` de 20a con sus actos), la última versión que aceptó (`accepted`: número, hora, canal y SHA-256) y la que tiene pendiente (`pending`: texto exacto, SHA-256, si es sustancial y cuándo se publicó). Sin relación laboral vigente responde 404.
+- **`POST /api/v1/me/agreement/accept`** y **`/decline`** (`MyAgreement_Accept`, `MyAgreement_Decline`, `Idempotency-Key`): el cuerpo lleva el `versionId` y el `contentSha256` que el trabajador leyó. La versión debe ser la pendiente (409 `InvalidStateTransition` si no hay nada pendiente, si es otra, o si ya la declinó) y el hash, el de su texto (409 `AgreementContentMismatch`). Una versión que no es del convenio de su razón social responde 404. Responde 201 con el acto (`AgreementActView`) y el estado que deja; la misma llave repite la respuesta.
+- **Evidencia (RN-161) en una sola transacción:** la fila append-only de `compl.AgreementAcceptance` (canal `Web`, la persona como actor, la hora del servidor al milisegundo, el SHA-256 del texto y el compromiso de la IP); la entrada `AgreementAccepted` en la cadena del trabajador con el cuerpo de 06 §5.3 (`action` dice si aceptó o declinó); la fila de la proyección `EmployeeAgreementStatus` (`AgreementStandingProjector.WriteAsync`, sin esperar al outbox); `AgreementAcceptedV1` en el outbox, solo con ids; y la bitácora (`AgreementAccepted` o `AgreementDeclined` sobre `AgreementAcceptance`) con la versión, el número, el canal, el hash y el estado antes y después. El compromiso es `HMAC-SHA256(sal, IP canónica)` (ADR-004) con la misma sal que la bitácora guarda junto a la IP por un año (`AuditRecord.IpSalt`), así que la IP de la bitácora reproduce el compromiso del acto.
+- **`GET /api/v1/me/agreement/versions/{versionId}/document`** (`MyAgreement_GetDocument`): el texto exacto de una versión como `text/markdown`, con `Repr-Digest: sha-256=:…:` (RFC 9530) y `Content-Disposition: attachment; filename="convenio-vN.md"`. Se sirve una versión que la persona aceptó por cualquier canal (de cualquier razón social) o la que tiene pendiente hoy; cualquier otra, 404.
+- **`IOrganizationQueries.GetEmployersInForceAsync`:** las razones sociales de las relaciones laborales vigentes de una persona en la fecha de Ciudad de México, la contratación más reciente primero.
+- **`AgreementAcceptedV1`** (`Compliance.Contracts`): `agreementVersionId`, `agreementId`, `employerId`, `employeeId` y `action` (07 §5.2), para Notifications y para la bandera `NoAgreement` de Attendance (20h).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El convenio de la persona es el de la razón social de su relación vigente hoy; con varias, el de la contratación más reciente.** 07 da una sola ruta `/me/agreement` sin razón social. Quien no tiene relación vigente recibe 404 al leer y al responder, pero conserva la descarga de lo que aceptó.
+- `SUPUESTO:` **El estado de la persona se calcula al leer**, con sus actos y las versiones publicadas, igual que la proyección. Así la respuesta nunca muestra el estado de antes de una publicación que el outbox aún no entrega.
+- `SUPUESTO:` **El canal es `Web`, sin dispositivo ni reautenticación.** No hay una clave de política que pida reautenticar para el convenio, y la app llega con BLK-F1-012 (canal `App` con su dispositivo).
+- `SUPUESTO:` **Solo se responde la versión pendiente y con el hash de su texto** (UX-003: se acepta lo que se mostró). Los códigos son 409 `InvalidStateTransition` y el nuevo 409 `AgreementContentMismatch`; una versión que no es del convenio de su razón social responde 404 para no revelar convenios ajenos.
+- `SUPUESTO:` **Aceptar y declinar responden 201 Created**, porque cada uno crea un acto nuevo (append-only), con `Location` a `/me/agreement`.
+- `SUPUESTO:` **La descarga es el texto exacto en `text/markdown` y no el PDF.** El hash del texto es la evidencia y su descarga lo reproduce (`Repr-Digest`). El PDF de 07 y UX-003 queda para una parte posterior o para BLK-F1-027, como se propuso en el plan.
+- `SUPUESTO:` **La fila de la proyección se escribe en la transacción del acto**, con el convenio bloqueado (`UPDLOCK, HOLDLOCK`) como en la proyección de 20d-2, para que el avance de RH vea el acto en cuanto se confirma.
+- `SUPUESTO:` **`AgreementAcceptedV1` lleva además `agreementId` y la acción como enum `AgreementActionCode`.** 07 §5.2 nombra `employeeId` y `action`; el resto son ids para que el consumidor no tenga que leer Compliance. Todavía no tiene consumidor: lo tendrán Notifications y la bandera `NoAgreement` (20h).
+- `SUPUESTO:` **La bitácora registra los dos actos con acciones distintas** (`AgreementAccepted` y `AgreementDeclined`) sobre la entidad `AgreementAcceptance`.
+- `x-sec` lleva SEC-002 (RLS por tenant), SEC-003 (aislamiento), SEC-028 (rol y alcance: solo lo de la persona del token), SEC-029 (matriz) y, en aceptar y declinar, SEC-045 (la bitácora del acto con la IP).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RF-ADM-013, D15, RN-161, RN-189 (sin relación vigente 404, RH 403, sin convenio, texto exacto con su hash, validación, `AgreementContentMismatch`, versión ajena 404, declinar sin repetir, aceptar después de declinar, réplica idempotente, nada pendiente 409, fila del acto, bitácora con la IP y la sal que reproducen el compromiso, `AgreementAccepted` con `body.action` en la cadena, proyección, `AgreementAcceptedV1`, descarga con `Repr-Digest`, versión sustancial deja `PendingReacceptance`, aislamiento) | `StructureEndpointsTests.RF_ADM_013_the_worker_answers_the_exact_version_pending_and_the_act_keeps_its_evidence_chained_in_their_record` |
+| RN-161 (cuerpo de `AgreementAccepted` de 06 §5.3) | `MyAgreementTests.RN_161_the_body_of_AgreementAccepted_carries_the_fields_of_06_with_the_bytes_in_Base64Url_and_no_evidence_for_an_act_of_the_person`, `MyAgreementTests.RN_161_without_an_address_the_body_says_so_with_a_null_commitment` |
+| RF-ADM-013 (validación de la respuesta) | `MyAgreementTests.RF_ADM_013_the_answer_names_the_version_read_and_its_hash_as_64_hexadecimal_characters` |
+| SEC-002, SEC-003, SEC-028, SEC-029 (TST-050) | `Tst050Tests` con los fixtures `MyAgreement_Get`, `MyAgreement_Accept`, `MyAgreement_Decline` y `MyAgreement_GetDocument` |
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 07 §3 API-Agreement: la forma de `GET /me/agreement` (`accepted`, `pending`, estado), el cuerpo de `accept` y `decline` (`versionId`, `contentSha256`) y su 201; la descarga en `text/markdown` con `Repr-Digest` mientras no exista el PDF.
+- 07 §1.5: el código `AgreementContentMismatch` (409).
+- 07 §5.2: los campos de `AgreementAcceptedV1` (`agreementId` y la acción).
+- 05 (contratos entre módulos): `IOrganizationQueries.GetEmployersInForceAsync`.
