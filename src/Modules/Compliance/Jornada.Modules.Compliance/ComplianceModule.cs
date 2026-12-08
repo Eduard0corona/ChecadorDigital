@@ -64,12 +64,13 @@ public static class ComplianceModule
     /// <summary>
     /// Maps the module endpoints under its own <c>MapGroup</c> (05 §3.3): the audit log (<c>GET /audit-entries</c>, BLK-F1-003 part 3c-3c), the data
     /// processing agreement (<c>GET /dpa</c>, <c>POST /dpa/accept</c>, BLK-F1-020 part 20c), the agreements of the employers (<c>/agreements</c>, part
-    /// 20d) and their privacy notices (<c>/privacy-notices</c>, part 20e). Returns the same builder to allow chaining.
+    /// 20d), their privacy notices (<c>/privacy-notices</c>, part 20e) and the agreement as the person answers it (<c>/me/agreement</c>, part 20f-1).
+    /// Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapComplianceEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapAuditEndpoints().MapDpaEndpoints().MapAgreementEndpoints().MapPrivacyNoticeEndpoints();
+        return endpoints.MapAuditEndpoints().MapDpaEndpoints().MapAgreementEndpoints().MapPrivacyNoticeEndpoints().MapMyAgreementEndpoints();
     }
 }

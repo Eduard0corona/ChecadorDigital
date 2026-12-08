@@ -495,6 +495,30 @@ internal static class OperationFixtures
         ["Agreements_Get"] = new() { Seed = static (database, tenant) => AgreementAsync(database, tenant, published: false) },
         ["AgreementVersions_Get"] = new() { Seed = static (database, tenant) => AgreementAsync(database, tenant, published: true) },
         ["Agreements_AcceptanceProgress"] = new() { Seed = static (database, tenant) => AgreementAsync(database, tenant, published: true) },
+        // The agreement of the person (part 20f-1): the version pending of the employer of the worker the caller is; anyone else gets 404.
+        ["MyAgreement_Get"] = new(),
+        ["MyAgreement_Accept"] = new()
+        {
+            Seed = static (database, tenant) => AgreementAsync(database, tenant, published: true),
+            SeedOwned = static (database, tenant, employee) => OwnAgreementAsync(database, tenant, employee),
+            Body = static (_, ids) => new { versionId = ids["versionId"], contentSha256 = ids["contentSha256"] },
+            Headers = static ids => SameKey("MyAgreement_Accept", ids),
+            CallerIsAWorker = true,
+        },
+        ["MyAgreement_Decline"] = new()
+        {
+            Seed = static (database, tenant) => AgreementAsync(database, tenant, published: true),
+            SeedOwned = static (database, tenant, employee) => OwnAgreementAsync(database, tenant, employee),
+            Body = static (_, ids) => new { versionId = ids["versionId"], contentSha256 = ids["contentSha256"] },
+            Headers = static ids => SameKey("MyAgreement_Decline", ids),
+            CallerIsAWorker = true,
+        },
+        ["MyAgreement_GetDocument"] = new()
+        {
+            Seed = static (database, tenant) => AgreementAsync(database, tenant, published: true),
+            SeedOwned = static (database, tenant, employee) => OwnAgreementAsync(database, tenant, employee),
+            CallerIsAWorker = true,
+        },
         ["Agreements_SaveDraft"] = new()
         {
             Seed = static (database, tenant) => AgreementAsync(database, tenant, published: false),
@@ -1269,9 +1293,30 @@ internal static class OperationFixtures
     /// An agreement with a complete draft for a new employer of the tenant (as the owner, through RLS), with its version, and, when
     /// <paramref name="published"/>, its version 1 in force instead of the draft.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<string, string>> AgreementAsync(TestDatabase database, TenantId tenant, bool published)
+    private static async Task<IReadOnlyDictionary<string, string>> AgreementAsync(TestDatabase database, TenantId tenant, bool published) =>
+        await AgreementOfAsync(database, tenant, (await EmployerAsync(database, tenant))["employerId"], published);
+
+    /// <summary>
+    /// The agreement of the employer of <paramref name="employee"/> (the worker the caller is in the tenant), with its version 1 in force: the version the
+    /// person has pending, and its <c>contentSha256</c> (part 20f-1).
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> OwnAgreementAsync(TestDatabase database, TenantId tenant, Guid employee)
     {
-        var employer = (await EmployerAsync(database, tenant))["employerId"];
+        string employer;
+        await using (var connection = await database.OpenAsync(tenant))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT EmployerId FROM org.Employment WHERE EmployeeId = @employee;";
+            command.Parameters.AddWithValue("@employee", employee);
+            employer = ((Guid)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).ToString();
+        }
+
+        return await AgreementOfAsync(database, tenant, employer, published: true);
+    }
+
+    /// <summary>The agreement of <paramref name="employer"/> with a draft or, when <paramref name="published"/>, with its version 1 in force instead.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> AgreementOfAsync(TestDatabase database, TenantId tenant, string employer, bool published)
+    {
         var id = Guid.CreateVersion7();
         var versionId = Guid.CreateVersion7();
         var content = AgreementDrafts.Complete();
@@ -1306,6 +1351,7 @@ internal static class OperationFixtures
         if (published)
         {
             ids["versionId"] = versionId.ToString();
+            ids["contentSha256"] = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
         }
 
         return ids;
