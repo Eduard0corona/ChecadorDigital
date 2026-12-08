@@ -1,6 +1,6 @@
 # BLK-F1-020 — Convenio, aviso de privacidad, DPA y consentimientos (Compliance)
 
-> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2) y 20c (DPA, §3) fusionadas; partes 20d-1 (administración del convenio, §4) y 20d-2 (avance de la aceptación, §5) en revisión; 20d-2 en este PR.
+> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2) y 20c (DPA, §3) fusionadas; partes 20d-1 (administración del convenio, §4), 20d-2 (avance de la aceptación, §5) y 20e (administración del aviso de privacidad, §6) en revisión; 20e en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (8-dic-2026, "Adelantar sin la app"):** 10 hace depender este bloque de BLK-F1-012 (app móvil), que sigue detrás de BLK-F1-011 (credenciales de Play Integrity y atestación nativa). Como en los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026), se hace todo lo que no necesita la app: el backend del módulo `Compliance`, la web de administración (UX-097) y UX-002 y UX-003 en el portal web del trabajador (`[WT]`). La variante móvil de UX-002 y UX-003 llega con BLK-F1-012. Lo que dependa del dispositivo (`DeviceId` de la aceptación, reautenticación local) lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -10,7 +10,7 @@
 > 2. **20b — esquema `compl`:** `TimeRecordingAgreement`/`Version` (contenido inmutable al publicar), `AgreementAcceptance` (append-only), `EmployeeAgreementStatus` (proyección), `PrivacyNotice`/`Version`, `ConsentEvent` (append-only) y `DpaAcceptance` (append-only), con RLS, clases de tabla y restricciones escritas desde el dominio.
 > 3. **20c — DPA:** `GET /dpa` y `POST /dpa/accept` con evidencia en la bitácora (PRV-001), y la guardia `DpaNotAccepted` (409) en los comandos de alta e invitación de Organization (05 §3.5, TST-093 `PRV_001_…`).
 > 4. **20d — convenio, administración**, en dos PR. **20d-1** (§4): `/agreements` (crear, borrador, publicar con la lista de NRM-015 y la pregunta de cambio sustancial, retirar) y `AgreementVersionPublishedV1`. **20d-2** (§5): la proyección `compl.EmployeeAgreementStatus`, que sigue cada publicación y retiro, y `GET /agreements/{id}/acceptance-progress` con los trabajadores de la razón social.
-> 5. **20e — aviso de privacidad, administración:** `/privacy-notices` (integral y simplificado, generados de la configuración, PRV-004) con el contacto de datos obligatorio para publicar (PRV-036).
+> 5. **20e — aviso de privacidad, administración** (§6): `/privacy-notices` (integral y simplificado, generados de la configuración, PRV-004) con el contacto de datos obligatorio para publicar (PRV-036).
 > 6. **20f — trabajador**, en dos PR. **20f-1:** `GET /me/agreement`, `accept` (evidencia RN-161: usuario, hora confiable, IP comprometida con HMAC por ADR-004, hash del documento; entrada `AgreementAccepted`; `AgreementAcceptedV1`), `decline` y la descarga de lo aceptado. **20f-2:** `GET /me/privacy-notice`, `acknowledge` (`ConsentRecorded` con `PrivacyNoticeShown`) y `/me/consents` (otorgar y revocar).
 > 7. **20g — aceptación en papel, CCT o reglamento** registrada por RH (`POST /employees/{employeeId}/agreement-acceptances`).
 > 8. **20h — `NoAgreement` desde Compliance:** la consulta de la versión vigente de un trabajador en un instante (contrato de Compliance), que reemplaza el `SUPUESTO` de `WorkdayInputsReader`, y el recálculo de la jornada al aceptar. CP-40 de integración.
@@ -235,3 +235,44 @@ RF-ADM-013 CA1 y RN-168: RH, el administrador y el auditor ven, por convenio, qu
 - 07 §3 API-Admin-Policies: la forma de la respuesta de `GET /agreements/{id}/acceptance-progress` (totales, página, filtro `status`).
 - 07 §5.2: el evento `AgreementVersionRetiredV1`.
 - 06 ENT-EmployeeAgreementStatus: la proyección es dispersa (solo quien actuó).
+
+## 6. Administración del aviso de privacidad (parte 20e)
+
+RF-ADM-014, PRV-004 y PRV-036: el administrador parte del aviso integral y del simplificado que genera el producto, escribe lo que el servidor todavía no puede llenar y publica cada uno solo con el contacto de datos personales y, el integral, con las seis secciones del art. 15. La parte agrega, todo con `Agreement.Manage` (solo ADM) en API-Admin-Policies:
+
+- **`GET /api/v1/privacy-notices`** (`PrivacyNotices_List`): los avisos del tenant por id, con cursor y filtro `employerId`. Cada uno trae si tiene contacto de datos y borradores, y la versión vigente de cada tipo. Una razón social que no existe responde 404.
+- **`POST /api/v1/privacy-notices`** (`PrivacyNotices_Create`, `Idempotency-Key`): crea el aviso de una razón social con el contacto de datos (opcional al crear) y los borradores. Un borrador que no se envía se genera (`PrivacyNoticeTemplates`): el integral con las seis secciones y el simplificado, los dos con `{razon_social}` y `{contacto_de_datos}`. Responde 201 con el aviso y su `ETag`. La razón social debe existir (404) y no tener ya aviso (409 `DuplicatePrivacyNotice`).
+- **`GET /api/v1/privacy-notices/{privacyNoticeId}`** (`PrivacyNotices_Get`): el aviso con el contacto, los dos borradores (texto y SHA-256), la lista de secciones del borrador integral, el catálogo de variables con cuáles puede llenar el servidor, y todas sus versiones de la más nueva a la más vieja.
+- **`GET /api/v1/privacy-notices/{privacyNoticeId}/versions/{versionId}`** (`PrivacyNoticeVersions_Get`): una versión publicada con su texto exacto, su hash y sus secciones.
+- **`PUT /api/v1/privacy-notices/{privacyNoticeId}`** (`PrivacyNotices_Save`, `If-Match`): reemplaza el contacto y los dos borradores (`null` los vacía). El contacto se guarda sin espacios a los lados (a lo más 400 caracteres, nunca en blanco) y los borradores, canónicos y validados contra el catálogo de variables del aviso. Si nada cambia, no escribe.
+- **`POST /api/v1/privacy-notices/{privacyNoticeId}/publish`** (`PrivacyNotices_Publish`, `Idempotency-Key` e `If-Match`): convierte el borrador del tipo del cuerpo (`kind`: `Full` o `Simplified`) en su versión vigente. Sin borrador de ese tipo responde 409 `InvalidStateTransition`. Sin contacto de datos responde 422 `DataContactMissing` (PRV-036). Una variable sin fuente responde 422 `TemplateVariableUnavailable`. El integral resuelto sin todas las secciones responde 422 `PrivacyNoticeSectionsMissing` con sus nombres. La numeración y la pregunta de cambio sustancial son por tipo: la primera versión de cada tipo siempre es sustancial y, a partir de la segunda, el administrador debe decir si el cambio lo es (400 `isSubstantial`). La versión vigente anterior del mismo tipo pasa a `Superseded` y el borrador de ese tipo se vacía.
+- **Bitácora:** `PrivacyNoticeCreated`, `PrivacyNoticeSaved` y `PrivacyNoticeVersionPublished`, con la razón social, el tipo, el número, el estado y los hashes de los borradores. El contacto va como dato personal (`AuditChange.Personal`, nunca en claro) y el texto nunca, solo su SHA-256.
+- **Variable `{domicilio_responsable}`** en el catálogo del aviso: el domicilio del responsable que pide la fr. I del art. 15.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El contacto de datos vive en el aviso de cada razón social** (`compl.PrivacyNotice.DataContact`, 20b), como se propuso en el plan: 06 no lo modela. Se guarda el texto que captura el administrador (la persona o el departamento y cómo contactarlo).
+- `SUPUESTO:` **El servidor genera los borradores cuando no se envían (PRV-004), con marcadores en lugar del texto legal** (PA-02). Solo `{razon_social}` y `{contacto_de_datos}` se resuelven al publicar. Los datos por método, los días de retención de la foto, los subencargados y el domicilio todavía no tienen una fuente por razón social: siguen en el catálogo marcadas "no disponible", y un borrador que las usa se guarda pero no se publica (422 `TemplateVariableUnavailable`) hasta que el administrador escriba ese texto o exista la fuente.
+- `SUPUESTO:` **El contacto se revisa antes que las variables y las secciones**, para que el administrador sepa primero lo que bloquea por ley (PRV-036). El texto publicado lleva el contacto ya resuelto, porque el art. 29 pide que aparezca en el aviso.
+- `SUPUESTO:` **Los códigos nuevos son 409 `DuplicatePrivacyNotice`, 422 `PrivacyNoticeSectionsMissing` y 422 `DataContactMissing`.** 07 nombra las rutas sin códigos.
+- `SUPUESTO:` **`GET /{id}`, `GET /{id}/versions/{versionId}` y `PUT /{id}` no están en 07**, que solo nombra `GET/POST /privacy-notices` y `/{id}/publish`. El editor de UX-097 lee el aviso, sus versiones y guarda el contacto y los borradores. El guardado es un `PUT` con `If-Match`, como las demás actualizaciones completas del repositorio; publicar lleva además el `Idempotency-Key` de 07.
+- `SUPUESTO:` **El tipo se elige en el cuerpo de `publish`**, porque 07 da una sola ruta para los dos avisos. La numeración y el cambio sustancial son por tipo, porque cada uno se muestra y se reconoce por separado (PRV-005, PRV-007).
+- `SUPUESTO:` **La publicación del aviso no escribe un evento de integración.** Nadie lo consume todavía; el aviso pendiente del trabajador (20f-2) se calcula al leer, con la versión vigente.
+- `SUPUESTO:` **Los avisos no se retiran.** Una razón social siempre necesita un aviso vigente una vez publicado; se reemplaza con una versión nueva.
+- `SUPUESTO:` **Leer el aviso también pide `Agreement.Manage`**, como el convenio: el contacto y los borradores son de la administración; el trabajador lee la versión vigente por `/me/privacy-notice` (20f-2).
+- `x-sec` lleva SEC-029 (matriz) y SEC-045 (la bitácora del cambio); PRV-004 y PRV-036 van en las descripciones.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RF-ADM-014, PRV-004, PRV-036 (avisos generados con las seis secciones, contacto obligatorio para publicar, variables sin fuente, secciones del art. 15, texto exacto con su hash, numeración y cambio sustancial por tipo, sustituir, bitácora sin el contacto en claro ni el texto, aislamiento) | `StructureEndpointsTests.RF_ADM_014_an_administrator_publishes_the_privacy_notices_of_an_employer_only_with_the_data_contact_and_the_sections_of_art_15` |
+| PRV-004, PRV-036 (plantillas generadas) | `PrivacyNoticeTemplatesTests.PRV_004_the_generated_full_notice_has_the_six_sections_of_art_15_and_only_the_variables_of_a_notice`, `PrivacyNoticeTemplatesTests.PRV_036_both_generated_notices_name_the_data_contact_and_the_parts_without_a_source_keep_them_from_being_published_as_they_are` |
+| SEC-029, SEC-003 (TST-050) | `Tst050Tests` con los fixtures `PrivacyNotices_List`, `PrivacyNotices_Create`, `PrivacyNotices_Get`, `PrivacyNoticeVersions_Get`, `PrivacyNotices_Save` y `PrivacyNotices_Publish` |
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 06 ENT-PrivacyNotice: el contacto de datos (`DataContact`) y los borradores de cada tipo; `IsSubstantial` y la numeración por tipo en la versión.
+- 07 §1.5: los códigos `DuplicatePrivacyNotice` (409), `PrivacyNoticeSectionsMissing` (422) y `DataContactMissing` (422).
+- 07 §3 API-Admin-Policies: `GET /privacy-notices/{id}`, `GET /privacy-notices/{id}/versions/{versionId}` y `PUT /privacy-notices/{id}`, `If-Match` en los cambios y `kind` en el cuerpo de `publish`.
+- 08 PRV-004: la variable del domicilio del responsable y qué partes del aviso generado quedan para el administrador mientras no tengan fuente.
