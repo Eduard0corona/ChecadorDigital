@@ -148,6 +148,9 @@ public sealed record Error
     /// <summary>Creates an error of the <see cref="ErrorType.RateLimited"/> category: a quota the handler counts is used up (429, 07 §1.7).</summary>
     public static Error RateLimited(string code, string message) => new(code, message, ErrorType.RateLimited);
 
+    /// <summary>Creates an error of the <see cref="ErrorType.Gone"/> category: the address of what the request names no longer opens it (410).</summary>
+    public static Error Gone(string code, string message) => new(code, message, ErrorType.Gone);
+
     private static readonly string[] ReservedExtensions = ["type", "title", "status", "detail", "instance", "errors", "code", "reason", "traceId"];
 
     /// <summary>Whether <paramref name="code"/> is a stable code: ASCII letters and digits, starting with an upper-case letter.</summary>

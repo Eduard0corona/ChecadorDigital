@@ -17,11 +17,15 @@ namespace Jornada.Modules.Reporting.Exports;
 /// BLK-F1-029 part 29e). The request queues the export and answers at once; the job of 29g generates it. Its requester and a <c>TenantAdmin</c> follow
 /// it (<c>GET /exports</c>, <c>GET /exports/{exportId}</c>: "Solicitante, ADM"), and its requester cancels it while it waits (<c>/cancel</c>, K). A
 /// request counts against the quota <c>exports</c> of its tenant (07 §1.7, part 29e-3): the host counts 20 an hour, the handler 3 in progress. Whoever
-/// sees an export asks for the download link of each of its files (<c>/files/{fileId}/download-links</c>, part 29i-1).
+/// sees an export asks for the download link of each of its files (<c>/files/{fileId}/download-links</c>, part 29i-1), and downloads the file with
+/// that link and their session (<c>/files/{fileId}/content?token=</c>, part 29i-2).
 /// </summary>
 internal static class ExportEndpoints
 {
     internal const string Prefix = "/api/v1";
+
+    /// <summary>The header of RFC 9530 with the SHA-256 of a downloaded file.</summary>
+    internal const string ReprDigest = "Repr-Digest";
 
     // SEC-029: the matrix decides who requests it; SEC-045 and SEC-054: the request is in the audit log with who, what, why and the justification.
     private static readonly ContractExtensions AuthorityContract =
@@ -36,6 +40,9 @@ internal static class ExportEndpoints
 
     // 07: "Solicitante, ADM (reauth para autoridad)"; RF-AUT-005 and SEC-054: a link of 24 h at most, issued again while the file exists, in the log.
     private static readonly ContractExtensions DownloadLinkContract = new(["RF-AUT-005"], ["SEC-029", "SEC-054"], ContractExtensions.SessionRoles);
+
+    // 07: "Descarga (stream; exige sesión y token vigente; bitácora ExportDownloaded)", "Solicitante, ADM"; RF-AUT-005, PRV-035, D39.
+    private static readonly ContractExtensions DownloadContract = new(["RF-AUT-005"], ["SEC-029", "SEC-054"], ContractExtensions.SessionRoles);
 
     public static IEndpointRouteBuilder MapExportEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -112,6 +119,23 @@ internal static class ExportEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapGet("/exports/{exportId:guid}/files/{fileId}/content", DownloadAsync).WithName("Exports_DownloadFile")
+            .WithSummary("Descargar un archivo de una exportación con su enlace de descarga")
+            .WithDescription(
+                "Es el downloadUrl de POST /exports/{exportId}/files/{fileId}/download-links: pide el token del enlace y además la sesión de la persona a "
+                + "quien se emitió (sin sesión, 401). Un token que no se emitió para ti y para este archivo es 404, como una exportación que no ves; uno "
+                + "vencido (24 h a lo más, D39), 410 DownloadLinkExpired: pide otro enlace. Si los archivos de la exportación ya vencieron (7 días), 409 "
+                + "ExportFileExpired. El archivo llega en stream, con su nombre en Content-Disposition, su tamaño en Content-Length y su SHA-256 en "
+                + "Repr-Digest (el mismo de GET /exports/{exportId}). Cada descarga queda en la bitácora. La respuesta no se guarda en caché "
+                + "(Cache-Control: no-store).")
+            .RequireAuthorization(AuthorizationPolicies.TenantMember)
+            .WithMetadata(DownloadContract)
+            .NoStore()
+            .Produces<Stream>(StatusCodes.Status200OK, "application/octet-stream")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status410Gone);
         return endpoints;
     }
 
@@ -137,6 +161,20 @@ internal static class ExportEndpoints
         }
 
         return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> DownloadAsync(
+        Guid exportId, string fileId, string? token, HttpContext http, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.Send(new DownloadExportFileCommand(Person(http.User), exportId, fileId, token), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult(file =>
+        {
+            // RFC 9530: the client checks the bytes it got against the SHA-256 that GET /exports/{exportId} and the manifest list. The stream does not
+            // seek, so the length comes from the row, and the server refuses to send a body of another length.
+            http.Response.ContentLength = file.SizeBytes;
+            http.Response.Headers[ReprDigest] = $"sha-256=:{Convert.ToBase64String(file.Sha256)}:";
+            return TypedResults.Stream(file.Content, file.ContentType, file.FileName);
+        });
     }
 
     private static async Task<IResult> RequestAuthorityAsync(

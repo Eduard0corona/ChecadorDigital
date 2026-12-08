@@ -39,6 +39,9 @@ public static class ProblemMapping
         // 07 §1.7: a quota the handler counts (the exports of a tenant in progress) answers as the rate limiter does, and its endpoint sends Retry-After.
         [ErrorType.RateLimited] = new(StatusCodes.Status429TooManyRequests, ProblemCodes.RateLimited, "Se excedió el límite de solicitudes; intenta más tarde"),
 
+        // 07 §1.3: the only 410 is DownloadLinkExpired (D39), so it is the default of the category, as RateLimited is of 429.
+        [ErrorType.Gone] = new(StatusCodes.Status410Gone, ProblemCodes.DownloadLinkExpired, "El enlace ya no está vigente"),
+
         // SUPUESTO: a bare Failure is a 500. A domain failure is never one: it is a Conflict (409) or a BusinessRule (422), by its code.
         [ErrorType.Failure] = new(StatusCodes.Status500InternalServerError, ProblemCodes.InternalError, "Ocurrió un error inesperado"),
     }.ToFrozenDictionary();

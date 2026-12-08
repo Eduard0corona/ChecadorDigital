@@ -46,13 +46,19 @@ public static class ReportingModule
     }
 
     /// <summary>
-    /// Registers what only the API needs to issue the download links of the exports (D39, SEC-054; BLK-F1-029 part 29i-1): the key of
-    /// <c>Exports:DownloadLinkKey</c>, validated at the start of the host (it fails closed outside Development and the tests, where it is ephemeral). The
-    /// worker issues no links, so it does not need the key.
+    /// Registers what only the API needs to issue the download links of the exports and to download their files (D39, SEC-054; BLK-F1-029 parts 29i-1
+    /// and 29i-2): the key of <c>Exports:DownloadLinkKey</c> and the container of <c>Exports:ContainerUri</c>, validated at the start of the host (both
+    /// fail closed outside Development and the tests, where the key is ephemeral and the container may be missing). The worker issues no links and
+    /// serves no downloads, so it does not need the key.
     /// </summary>
+    /// <remarks>
+    /// After <c>AddJornadaExportFiles</c>, whose store of the container is the one the downloads read; without a container (Development, the tests) the
+    /// store registered here fails any use, because no export completes there.
+    /// </remarks>
     public static IServiceCollection AddReportingDownloads(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.TryAddScoped<IExportBlobStore, UnconfiguredExportBlobStore>();
         services.AddOptions<ExportDownloadOptions>().BindConfiguration(ExportDownloadOptions.SectionName).ValidateOnStart();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<ExportDownloadOptions>, ExportDownloadOptionsSetup>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ExportDownloadOptions>, ExportDownloadOptionsValidator>());
@@ -65,7 +71,8 @@ public static class ReportingModule
     /// store of the files of the exports (<c>AddJornadaExportFiles</c> with <c>Exports:ContainerUri</c>, before this), the generation of the exports in the
     /// queue <c>exports</c> (<see cref="ExportRequestedV1"/>, BLK-F1-029 part 29g-3): without a store there is nowhere to write their files, nothing is
     /// registered, the worker marks the requests processed (ADR-IMP-008) and the exports wait in the queue. It needs <see cref="AddReportingModule"/>,
-    /// the queries of Attendance, Organization, TimeTracking and Integrity, the templates and the tenants of Platform, and Hangfire.
+    /// the queries of Attendance, Organization, TimeTracking and Integrity, the templates and the tenants of Platform, and Hangfire. Without a store it
+    /// registers the one that fails any use, only so that every handler of the module resolves: the worker downloads nothing.
     /// </summary>
     public static IServiceCollection AddReportingWorker(this IServiceCollection services)
     {
@@ -89,6 +96,9 @@ public static class ReportingModule
             services.AddIntegrationEventWithoutConsumer<ExportRequestedV1>();
         }
 
+        // The worker serves no downloads, but AddJornadaApplication registers every handler of the module, the download among them (part 29i-2): without a
+        // container its store is the one that fails any use, after the check above, so the generation stays unregistered.
+        services.TryAddScoped<IExportBlobStore, UnconfiguredExportBlobStore>();
         return services;
     }
 

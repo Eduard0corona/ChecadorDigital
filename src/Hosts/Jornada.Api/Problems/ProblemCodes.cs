@@ -60,6 +60,9 @@ public static class ProblemCodes
     /// <summary>The quota of the caller is used up (429, 07 §1.7); the response carries <c>Retry-After</c>.</summary>
     public const string RateLimited = "RateLimited";
 
+    /// <summary>A download link of an export that expired (410, 07 §1.3, D39): the client asks for a new one with <c>/download-links</c>.</summary>
+    public const string DownloadLinkExpired = "DownloadLinkExpired";
+
     /// <summary>Any other client error the framework rejects by itself (4xx without a more specific code).</summary>
     public const string RequestRejected = "RequestRejected";
 
@@ -97,6 +100,7 @@ public static class ProblemCodes
         UnsupportedMediaType,
         PreconditionRequired,
         RateLimited,
+        DownloadLinkExpired,
         RequestRejected,
         IdempotencyKeyReused,
         IdempotencyKeyRequired,

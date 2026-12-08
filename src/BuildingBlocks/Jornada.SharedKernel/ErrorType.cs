@@ -60,4 +60,10 @@ public enum ErrorType
     /// <c>Retry-After</c>, and the same request may succeed later.
     /// </summary>
     RateLimited,
+
+    /// <summary>
+    /// What the request names existed, but its address no longer opens it, and sending it again never will (410): 07 §1.3 <c>DownloadLinkExpired</c>, a
+    /// download link of an export that expired (D39, BLK-F1-029 part 29i-2). The answer says how to get a new address (another link).
+    /// </summary>
+    Gone,
 }

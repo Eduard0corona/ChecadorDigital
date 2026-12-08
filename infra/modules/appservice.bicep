@@ -62,7 +62,7 @@ param tzdbContainerUri string
 @description('El URI del contenedor basemaps de la cuenta de Storage (05 §7.2): operación publica ahí el Marco Geoestadístico del INEGI y el Worker carga los municipios cada mes (docs/operations/marco-geoestadistico.md).')
 param basemapsContainerUri string
 
-@description('El URI del contenedor exports de la cuenta de Storage (05 §11.4): el Worker escribe ahí los archivos de cada exportación, bajo {tenantId}/{exportId}/ y con nombre UUID (BLK-F1-029 parte 29g-2).')
+@description('El URI del contenedor exports de la cuenta de Storage (05 §11.4): el Worker escribe ahí los archivos de cada exportación, bajo {tenantId}/{exportId}/ y con nombre UUID (BLK-F1-029 parte 29g-2), y la Api los lee para su descarga (parte 29i-2).')
 param exportsContainerUri string
 
 @description('El prefijo de snet-agw cuando hay Application Gateway (staging y prod); vacío sin él (dev). Las apps solo creen X-Forwarded-For y X-Original-Host cuando el salto anterior al front-end de App Service es de esta subred (ADR-IMP-001, SEC-020).')
@@ -110,6 +110,8 @@ var apps = [
     // Sirve el mapa de la web desde basemaps (Reader): el PMTiles por rangos, las fuentes y los íconos (ADR-022, BLK-F1-010 parte 10f-1).
     loadsBasemaps: true
     writesExports: false
+    // Descarga en stream los archivos de las exportaciones desde exports (Reader, BLK-F1-029 parte 29i-2): sin el contenedor no arranca.
+    readsExports: true
   }
   {
     name: 'app-jornada-id-${environmentName}'
@@ -120,6 +122,7 @@ var apps = [
     usesTenantKeys: false
     loadsBasemaps: false
     writesExports: false
+    readsExports: false
   }
   {
     // Sin entrada (05 §18.3): nunca tiene acceso público ni private endpoint.
@@ -137,6 +140,7 @@ var apps = [
     loadsBasemaps: true
     // Genera las exportaciones de la cola exports y escribe sus archivos en exports (Contributor, 05 §11.4, BLK-F1-029 parte 29g-2).
     writesExports: true
+    readsExports: false
   }
 ]
 
@@ -188,7 +192,8 @@ var basemapsSettings = {
   Basemaps__ContainerUri: basemapsContainerUri
 }
 
-// Los archivos de las exportaciones (05 §11.4): sin este valor el Worker no registra la generación y cada exportación espera en la cola.
+// Los archivos de las exportaciones (05 §11.4): sin este valor el Worker no registra la generación y cada exportación espera en la cola, y la Api
+// no arranca (no podría descargar ningún archivo).
 var exportsSettings = {
   Exports__ContainerUri: exportsContainerUri
 }
@@ -211,7 +216,7 @@ var appSettings = [
     OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=${environmentName}'
     // Solo Entra ID: la app entra a SQL con su identidad (usuario contenido de 05 §4.4), sin contraseña.
     ConnectionStrings__Sql: 'Server=tcp:${sqlHost},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;User Id=${app.identity.clientId};Encrypt=True;TrustServerCertificate=False;Connect Timeout=30'
-  }, clientAddressSettings, app.usesTenantKeys ? tenantKeySettings : {}, app.loadsBasemaps ? basemapsSettings : {}, app.writesExports ? exportsSettings : {})
+  }, clientAddressSettings, app.usesTenantKeys ? tenantKeySettings : {}, app.loadsBasemaps ? basemapsSettings : {}, app.writesExports || app.readsExports ? exportsSettings : {})
 ]
 
 // La connection string no es un secreto: sin Entra ID no permite enviar telemetría.
