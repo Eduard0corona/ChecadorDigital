@@ -4,6 +4,7 @@ import {
   CalendarClock,
   ChartColumn,
   ClipboardCheck,
+  FileText,
   House,
   Landmark,
   Settings,
@@ -47,6 +48,15 @@ export const menu: readonly MenuItem[] = [
     label: keyFromSelector(($) => $.nav.myDay),
     icon: Timer,
     ownPermission: 'Punch.Record',
+  },
+  // UX-042 of the worker (`/mi/documentos`, 09 §3.2; BLK-F1-020 part 20j-1): their privacy notice, read again whenever they want. It goes with the
+  // permission the API reads it with (Agreement.AcceptOwn, the person over themselves): a session that records its punch without it would open a
+  // section the API refuses.
+  {
+    path: '/mi/documentos',
+    label: keyFromSelector(($) => $.nav.myDocuments),
+    icon: FileText,
+    ownPermission: 'Agreement.AcceptOwn',
   },
   {
     path: '/asistencia',
@@ -97,6 +107,14 @@ export const menu: readonly MenuItem[] = [
     permission: 'Platform.View',
   },
 ];
+
+/**
+ * Whether another entry of the menu lives under this one (`/mi/documentos` under `/mi`): such an entry is the current one only on its own path, so a
+ * page of the other one never lights both. An entry with nothing below it stays current on its subpages (`/configuracion/convenio`).
+ */
+export function hasEntryBelow(path: string): boolean {
+  return menu.some((item) => item.path.startsWith(`${path}/`));
+}
 
 /**
  * Whether the session is only a worker: it records its own punches and manages no one. Its start page is the portal (`/mi`, 09 §3.4), so the start
