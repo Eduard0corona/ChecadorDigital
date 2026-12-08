@@ -1,5 +1,6 @@
 using Jornada.Infrastructure;
 using Jornada.Infrastructure.Identity;
+using Jornada.Modules.Compliance.Dpa;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,8 @@ using Microsoft.Extensions.Logging;
 // worker of the tenant with a labour relation and an adscription in force, so its punch has a context (BLK-F1-002 part 2e-4: without them it is not
 // recorded). The account of the administrator (BLK-F1-008 part 8i) has its password, no second factor and the role TenantAdmin over the tenant, without a
 // worker: what the assisted onboarding leaves (RF-PLT-001, BLK-F1-002 part 2f), so the test enrols its app. A third account, without a password nor roles,
-// is the person to whom the administrator assigns one; it never signs in, so the worker stays only a worker. Configuration: ConnectionStrings:Sql,
+// is the person to whom the administrator assigns one; it never signs in, so the worker stays only a worker. The tenant has accepted the data processing
+// agreement in force (BLK-F1-020 part 20c), so the administrator may create and invite workers. Configuration: ConnectionStrings:Sql,
 // E2E:Email, E2E:Password, E2E:AdminEmail, E2E:AdminPassword, E2E:TargetEmail, E2E:Tenant and E2E:EmployeeNumber (environment variables E2E__Email and so
 // on). Nothing it receives is written to the output.
 var builder = Host.CreateApplicationBuilder(args);
@@ -152,6 +154,15 @@ await ExecuteInTenantAsync(connectionString, tenant, """
     INSERT INTO org.RoleAssignment (Id, TenantId, UserId, Role, ScopeType, ScopeId, ValidFrom, ValidTo, GrantedByUserId, CreatedAtUtc)
     VALUES (NEWID(), @tenant, @user, 'TenantAdmin', 'Tenant', NULL, '2000-01-01', NULL, @user, SYSUTCDATETIME());
     """, ("@user", admin)).ConfigureAwait(false);
+
+// The acceptance of the data processing agreement in force by the tenant (PRV-001, BLK-F1-020 part 20c), signed by the administrator: without it the
+// administrator cannot create nor invite a worker (409 DpaNotAccepted). Once per version, so it stays from an earlier run.
+await ExecuteInTenantAsync(connectionString, tenant, """
+    IF NOT EXISTS (SELECT 1 FROM compl.DpaAcceptance WHERE TenantId = @tenant AND DpaVersion = @version)
+        INSERT INTO compl.DpaAcceptance (Id, TenantId, DpaVersion, ContentSha256, AcceptedByUserId, SignatoryName, SignatoryRole, RecordedAtUtc,
+            ActorUserId, ActorKind)
+        VALUES (NEWID(), @tenant, @version, @content, @user, N'Administración E2E', N'Administración', SYSUTCDATETIME(), @user, 'User');
+    """, ("@user", admin), ("@version", DpaDocument.Version), ("@content", DpaDocument.ContentSha256.ToArray())).ConfigureAwait(false);
 Console.WriteLine("E2E accounts ready.");
 return 0;
 

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Compliance.Dpa;
 using Jornada.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -463,6 +464,21 @@ internal static class OperationFixtures
 
         // API-Admin-Policies (BLK-F1-003 part 3c-3c): the audit log, filtered by a person of the tenant and an entity with an entry.
         ["AuditEntries_List"] = new() { Seed = static (database, tenant) => AuditedActionAsync(database, tenant) },
+
+        // API-Admin-Policies (BLK-F1-020 part 20c): the data processing agreement, which the host accepts in the test tenants when it starts (ApiServer),
+        // so each acceptance of the version in force answers that one (200).
+        ["Dpa_Get"] = new(),
+        ["Dpa_Accept"] = new()
+        {
+            Body = static (_, _) => new
+            {
+                version = DpaDocument.Version,
+                contentSha256 = Convert.ToHexStringLower(DpaDocument.ContentSha256.AsSpan()),
+                signatoryName = "Persona firmante",
+                signatoryRole = "Dirección general",
+            },
+            Headers = static _ => Idempotent(),
+        },
 
         // API-Admin-Policies (BLK-F1-004 part 4b): the schedule templates. A version starts after the last one, so each call takes a later day.
         ["WorkSchedules_List"] = new(),

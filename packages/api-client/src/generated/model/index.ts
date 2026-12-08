@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './acceptDpaDraft';
 export * from './allowedIpRangeDraft';
 export * from './allowedIpRangePage';
 export * from './allowedIpRangesListParams';
@@ -58,6 +59,8 @@ export * from './departmentMove';
 export * from './departmentPage';
 export * from './departmentsListParams';
 export * from './departmentView';
+export * from './dpaAcceptanceView';
+export * from './dpaView';
 export * from './effectiveHolidayPage';
 export * from './effectiveHolidayView';
 export * from './effectivePolicyGetParams';

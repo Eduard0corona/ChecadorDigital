@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using Jornada.DbMigrator;
 using Jornada.Infrastructure.Tenancy;
+using Jornada.Modules.Compliance.Dpa;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Authorization;
@@ -40,7 +41,14 @@ internal sealed class ApiServer : IAsyncDisposable
     /// <summary>The connection of the host: a SQL login that only has <c>jornada_app_role</c>.</summary>
     public string ConnectionString { get; }
 
-    public static async Task<ApiServer> StartAsync(IdentityServer identity, Action<IServiceCollection>? configure = null)
+    /// <param name="identity">The identity host, whose database the API shares.</param>
+    /// <param name="configure">Changes to the services of the host.</param>
+    /// <param name="dpaAccepted">
+    /// Whether the test tenants (<see cref="TestDatabase.TenantA"/> and <see cref="TestDatabase.TenantB"/>) have accepted the data processing agreement in
+    /// force (PRV-001, BLK-F1-020 part 20c): without it no worker can be created, rehired or invited (409 <c>DpaNotAccepted</c>), so it is there unless a
+    /// test of that refusal says otherwise.
+    /// </param>
+    public static async Task<ApiServer> StartAsync(IdentityServer identity, Action<IServiceCollection>? configure = null, bool dpaAccepted = true)
     {
         // The roles of the people (plat and org, BLK-F0-007), the data keys of the envelope encryption (compl, BLK-F1-002), the schedules (sched,
         // BLK-F1-004), the punches (time, BLK-F0-012), the steps of the approvals (req, BLK-F1-019 part 19h-1), the chains of hashes (integ, BLK-F1-003),
@@ -54,6 +62,12 @@ internal sealed class ApiServer : IAsyncDisposable
                 ],
                 TestDatabase.Classification)
             .MigrateAsync(identity.Database.ConnectionString, TestContext.Current.CancellationToken);
+        if (dpaAccepted)
+        {
+            await AcceptDpaAsync(identity.Database.ConnectionString, TestDatabase.TenantA);
+            await AcceptDpaAsync(identity.Database.ConnectionString, TestDatabase.TenantB);
+        }
+
         var connectionString = await CreateAppLoginAsync(identity.Database);
         var factory = new WebApplicationFactory<Api::Program>().WithWebHostBuilder(host =>
         {
@@ -127,6 +141,31 @@ internal sealed class ApiServer : IAsyncDisposable
         var response = await web.GetAsync(callback.PathAndQuery, TestContext.Current.CancellationToken);
         response.StatusCode.ShouldBe(HttpStatusCode.Redirect, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         return response;
+    }
+
+    /// <summary>
+    /// The acceptance of the data processing agreement in force (<see cref="DpaDocument"/>) by a tenant, written with plain SQL as the owner of the database
+    /// through row-level security, so that it adds no entry to the audit log of the tests. Once per tenant and version: a test that starts the host twice on
+    /// the same database finds it there.
+    /// </summary>
+    public static async Task AcceptDpaAsync(string connectionString, TenantId tenant)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            IF NOT EXISTS (SELECT 1 FROM compl.DpaAcceptance WHERE TenantId = @tenant AND DpaVersion = @version)
+                INSERT INTO compl.DpaAcceptance (Id, TenantId, DpaVersion, ContentSha256, AcceptedByUserId, SignatoryName, SignatoryRole, RecordedAtUtc,
+                    ActorUserId, ActorKind)
+                VALUES (NEWID(), @tenant, @version, @content, @user, N'Persona firmante', N'Dirección general', SYSUTCDATETIME(), @user, 'User');
+            """;
+        var user = Guid.CreateVersion7();
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@version", DpaDocument.Version);
+        command.Parameters.AddWithValue("@content", DpaDocument.ContentSha256.ToArray());
+        command.Parameters.AddWithValue("@user", user);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
     private static async Task<string> CreateAppLoginAsync(TestDatabase database)

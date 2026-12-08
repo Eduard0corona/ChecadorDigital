@@ -43,7 +43,8 @@ internal static class EmployeeEndpoints
             .WithSummary("Registrar un trabajador con su relación laboral y su adscripción")
             .WithDescription(
                 "Sin correo ni celular se registra solo para kiosco, y la solicitud lo confirma con usesKioskOnly (RF-ADM-006 CA1). El número de empleado no se "
-                + "repite en la razón social (CA2). CURP, RFC y NSS son opcionales y se guardan cifrados.")
+                + "repite en la razón social (CA2). CURP, RFC y NSS son opcionales y se guardan cifrados. Mientras la organización no acepte el contrato de "
+                + "encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), EmployeeContract)
             .RequireIdempotencyKey()
             .ReturnsEntityTag()
@@ -118,7 +119,9 @@ internal static class EmployeeEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
         group.MapPost("/employees/{employeeId:guid}/rehire", RehireAsync).WithName("Employees_Rehire")
             .WithSummary("Reingresar a un trabajador dado de baja con una relación laboral nueva")
-            .WithDescription("La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate.")
+            .WithDescription(
+                "La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate. Mientras la "
+                + "organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), EmploymentContract)
             .RequireIdempotencyKey()
             .Produces<EmploymentChangeView>()

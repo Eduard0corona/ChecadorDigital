@@ -3322,6 +3322,225 @@
         ]
       }
     },
+    "/api/v1/dpa": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "El contrato de encargo vigente y si la organización ya lo aceptó",
+        "description": "El texto exacto de la versión vigente del contrato de encargo del tratamiento de datos (PRV-001) y su SHA-256, que es lo que se acepta. acceptance es la aceptación de esa versión por la organización, o null si nadie la ha aceptado. Mientras no se acepte, no se pueden dar de alta trabajadores ni enviarles invitaciones (409 DpaNotAccepted).",
+        "operationId": "Dpa_Get",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DpaView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-PLT-001"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/dpa/accept": {
+      "post": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Aceptar la versión vigente del contrato de encargo en nombre de la organización",
+        "description": "version y contentSha256 son los de la versión que se leyó con GET /dpa; si el contrato cambió desde entonces, 409 DpaContentMismatch. signatoryName y signatoryRole son el nombre y el cargo de quien firma. Queda la evidencia: quién, cuándo, qué versión, el hash del texto y la IP, en la bitácora de auditoría. La organización acepta cada versión una vez: si ya estaba aceptada, responde 200 con esa aceptación y no registra nada.",
+        "operationId": "Dpa_Accept",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptDpaDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DpaAcceptanceView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DpaAcceptanceView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-PLT-001"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Agreement.Manage",
+        "x-roles": [
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/employees": {
       "get": {
         "tags": [
@@ -3451,7 +3670,7 @@
           "API-Admin-Organization"
         ],
         "summary": "Registrar un trabajador con su relación laboral y su adscripción",
-        "description": "Sin correo ni celular se registra solo para kiosco, y la solicitud lo confirma con usesKioskOnly (RF-ADM-006 CA1). El número de empleado no se repite en la razón social (CA2). CURP, RFC y NSS son opcionales y se guardan cifrados.",
+        "description": "Sin correo ni celular se registra solo para kiosco, y la solicitud lo confirma con usesKioskOnly (RF-ADM-006 CA1). El número de empleado no se repite en la razón social (CA2). CURP, RFC y NSS son opcionales y se guardan cifrados. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).",
         "operationId": "Employees_Create",
         "parameters": [
           {
@@ -4424,7 +4643,7 @@
           "API-Admin-Organization"
         ],
         "summary": "Reingresar a un trabajador dado de baja con una relación laboral nueva",
-        "description": "La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate.",
+        "description": "La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).",
         "operationId": "Employees_Rehire",
         "parameters": [
           {
@@ -8202,7 +8421,7 @@
           "API-Admin-Organization"
         ],
         "summary": "Imprimir el código de activación de hasta 100 trabajadores",
-        "description": "Cada trabajador recibe un código nuevo de 7 días con su QR y el anterior deja de servir; su invitación abierta lo sigue y cuenta un recordatorio, o se abre una. Todos o ninguno. Sin Idempotency-Key: la respuesta lleva los códigos en claro y no se guarda; repetirla imprime códigos nuevos. Un trabajador solo de kiosco no tiene cuenta que activar (422 EmployeeKioskOnly).",
+        "description": "Cada trabajador recibe un código nuevo de 7 días con su QR y el anterior deja de servir; su invitación abierta lo sigue y cuenta un recordatorio, o se abre una. Todos o ninguno. Sin Idempotency-Key: la respuesta lleva los códigos en claro y no se guarda; repetirla imprime códigos nuevos. Un trabajador solo de kiosco no tiene cuenta que activar (422 EmployeeKioskOnly). Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).",
         "operationId": "Invitations_Print",
         "parameters": [
           {
@@ -17080,6 +17299,41 @@
   },
   "components": {
     "schemas": {
+      "AcceptDpaDraft": {
+        "required": [
+          "version",
+          "contentSha256",
+          "signatoryName",
+          "signatoryRole"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "contentSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "signatoryName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "signatoryRole": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "AllowedIpRangeDraft": {
         "required": [
           "cidr",
@@ -18703,6 +18957,73 @@
           },
           "etag": {
             "type": "string"
+          }
+        }
+      },
+      "DpaAcceptanceView": {
+        "required": [
+          "id",
+          "version",
+          "contentSha256",
+          "acceptedAt",
+          "acceptedByUserId",
+          "signatoryName",
+          "signatoryRole"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string"
+          },
+          "contentSha256": {
+            "type": "string"
+          },
+          "acceptedAt": {
+            "type": "string"
+          },
+          "acceptedByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "signatoryName": {
+            "type": "string"
+          },
+          "signatoryRole": {
+            "type": "string"
+          }
+        }
+      },
+      "DpaView": {
+        "required": [
+          "version",
+          "contentMarkdown",
+          "contentSha256",
+          "acceptance"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "contentMarkdown": {
+            "type": "string"
+          },
+          "contentSha256": {
+            "type": "string"
+          },
+          "acceptance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DpaAcceptanceView"
+              }
+            ]
           }
         }
       },

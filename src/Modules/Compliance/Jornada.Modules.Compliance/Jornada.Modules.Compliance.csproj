@@ -5,7 +5,8 @@
     Un proyecto con tipos internal; lo único público es ComplianceModule. Desde BLK-F1-002 (parte 2c) guarda las DEK envueltas de cada tenant
     (compl.TenantDataKey, ADR-004) para el cifrado de sobre de Jornada.Infrastructure; desde BLK-F1-003 (parte 3c-3c) consulta la bitácora (GET /audit-entries).
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia y cifrado) y proyectos .Contracts: el propio y,
-    desde BLK-F1-003 (parte 3c-2b), Integrity.Contracts, del que solo usa el puerto de la cadena de la bitácora (IAuditChain, espacio Ledger; regla 6).
+    desde BLK-F1-003 (parte 3c-2b), Integrity.Contracts, del que solo usa el puerto de la cadena de la bitácora (IAuditChain, espacio Ledger; regla 6);
+    desde BLK-F1-020 (parte 20c), Organization.Contracts (núcleo, 05 §3.4), para implementar IDpaStatus, la guardia de PRV-001 que Organization declara.
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (ComplianceModule.MapComplianceEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -24,11 +25,15 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
     <ProjectReference Include="..\..\Integrity\Jornada.Modules.Integrity.Contracts\Jornada.Modules.Integrity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- Desde BLK-F1-020 (parte 20a): las pruebas unitarias del núcleo puro (Domain/) ven sus tipos internos. -->
     <InternalsVisibleTo Include="Jornada.Modules.Compliance.Tests" />
+    <!-- Desde la parte 20c: las pruebas de integración y la siembra E2E aceptan el DPA vigente (DpaDocument) en los tenants de prueba. -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
+    <InternalsVisibleTo Include="Jornada.E2E.Seed" />
   </ItemGroup>
 
 </Project>

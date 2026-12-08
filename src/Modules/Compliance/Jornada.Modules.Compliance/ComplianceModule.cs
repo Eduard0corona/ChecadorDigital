@@ -1,7 +1,9 @@
 using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Encryption;
 using Jornada.Modules.Compliance.Auditing;
+using Jornada.Modules.Compliance.Dpa;
 using Jornada.Modules.Compliance.Persistence;
+using Jornada.Modules.Organization.Contracts.Dpa;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -23,7 +25,9 @@ public static class ComplianceModule
     /// <summary>
     /// Registers the module in the container: the store of the data keys of the envelope encryption (<see cref="ITenantDataKeyStore"/> over
     /// <c>compl.TenantDataKey</c>, ADR-004), on a connection of its own outside the unit of work; the business audit log (<see cref="IAuditTrail"/> over
-    /// <c>compl.AuditEntry</c>, BLK-F1-003 part 3c-2b), on the shared connection in the transaction of the command; and the command and query handlers and
+    /// <c>compl.AuditEntry</c>, BLK-F1-003 part 3c-2b), on the shared connection in the transaction of the command; whether the tenant accepted the data
+    /// processing agreement (<see cref="IDpaStatus"/>, the guard of PRV-001 that Organization declares and asks, BLK-F1-020 part 20c; it replaces the
+    /// answer of Organization without Compliance, whatever the order of the modules); and the command and query handlers and
     /// validators of this assembly (the query of the audit log, part 3c-3c). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock
     /// (<c>AddJornadaTime</c>), the encryption (<c>AddJornadaEncryption</c>, which uses the store), the chain of the audit log (the Integrity module), the
     /// actor of the audit log (<see cref="IAuditActorAccessor"/>: without one, recording fails instead of naming the system) and, for the query, the scope
@@ -37,6 +41,7 @@ public static class ComplianceModule
         services.AddTenantDbContext<ComplianceDbContext>(Schema);
         services.AddSingleton<ITenantDataKeyStore, SqlTenantDataKeyStore>();
         services.TryAddScoped<IAuditTrail, AuditTrail>();
+        services.Replace(ServiceDescriptor.Scoped<IDpaStatus, DpaStatus>());
         return services.AddJornadaApplication(typeof(ComplianceModule).Assembly);
     }
 
@@ -50,13 +55,13 @@ public static class ComplianceModule
     }
 
     /// <summary>
-    /// Maps the module endpoints under its own <c>MapGroup</c> (05 §3.3): the audit log (<c>GET /audit-entries</c>, BLK-F1-003 part 3c-3c). Returns the
-    /// same builder to allow chaining.
+    /// Maps the module endpoints under its own <c>MapGroup</c> (05 §3.3): the audit log (<c>GET /audit-entries</c>, BLK-F1-003 part 3c-3c) and the data
+    /// processing agreement (<c>GET /dpa</c>, <c>POST /dpa/accept</c>, BLK-F1-020 part 20c). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapComplianceEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapAuditEndpoints();
+        return endpoints.MapAuditEndpoints().MapDpaEndpoints();
     }
 }

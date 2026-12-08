@@ -305,7 +305,7 @@ export const EmployeesListResponse = zod.object({
 })
 
 /**
- * Sin correo ni celular se registra solo para kiosco, y la solicitud lo confirma con usesKioskOnly (RF-ADM-006 CA1). El número de empleado no se repite en la razón social (CA2). CURP, RFC y NSS son opcionales y se guardan cifrados.
+ * Sin correo ni celular se registra solo para kiosco, y la solicitud lo confirma con usesKioskOnly (RF-ADM-006 CA1). El número de empleado no se repite en la razón social (CA2). CURP, RFC y NSS son opcionales y se guardan cifrados. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).
  * @summary Registrar un trabajador con su relación laboral y su adscripción
  */
 export const EmployeesCreateHeader = zod.object({
@@ -614,7 +614,7 @@ export const EmployeeManagerAssignResponse = zod.object({
 })
 
 /**
- * La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate.
+ * La antigüedad la decide RH (RN-100): la nueva fecha de ingreso, o un día anterior que reconozca en seniorityDate. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).
  * @summary Reingresar a un trabajador dado de baja con una relación laboral nueva
  */
 export const EmployeesRehireParams = zod.object({
@@ -1087,7 +1087,7 @@ export const InvitationsListResponse = zod.object({
 })
 
 /**
- * Cada trabajador recibe un código nuevo de 7 días con su QR y el anterior deja de servir; su invitación abierta lo sigue y cuenta un recordatorio, o se abre una. Todos o ninguno. Sin Idempotency-Key: la respuesta lleva los códigos en claro y no se guarda; repetirla imprime códigos nuevos. Un trabajador solo de kiosco no tiene cuenta que activar (422 EmployeeKioskOnly).
+ * Cada trabajador recibe un código nuevo de 7 días con su QR y el anterior deja de servir; su invitación abierta lo sigue y cuenta un recordatorio, o se abre una. Todos o ninguno. Sin Idempotency-Key: la respuesta lleva los códigos en claro y no se guarda; repetirla imprime códigos nuevos. Un trabajador solo de kiosco no tiene cuenta que activar (422 EmployeeKioskOnly). Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).
  * @summary Imprimir el código de activación de hasta 100 trabajadores
  */
 export const InvitationsPrintHeader = zod.object({

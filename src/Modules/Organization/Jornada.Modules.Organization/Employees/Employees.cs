@@ -5,6 +5,7 @@ using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Organization.Auditing;
+using Jornada.Modules.Organization.Contracts.Dpa;
 using Jornada.Modules.Organization.Domain.Invitations;
 using Jornada.Modules.Organization.Invitations;
 using Jornada.Modules.Organization.Persistence;
@@ -132,12 +133,18 @@ internal sealed class ListEmployeesValidator : IValidator<ListEmployeesQuery>
 /// is unique in the employer among the relations in force (RF-ADM-006 CA2) and the CURP in the tenant. CURP, RFC and NSS are encrypted with the id of the
 /// new row in their AAD before the insert, so no value ever reaches SQL in the clear (SEC-034).
 /// </summary>
-internal sealed class CreateEmployeeHandler(OrganizationDbContext context, IFieldEncryptor encryptor, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
+internal sealed class CreateEmployeeHandler(
+    OrganizationDbContext context, IFieldEncryptor encryptor, IAuditTrail audit, TimeProvider timeProvider, IClock clock, IDpaStatus dpa)
     : ICommandHandler<CreateEmployeeCommand, EmployeeView>
 {
     public async Task<Result<EmployeeView>> Handle(CreateEmployeeCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (await DpaGuard.RefusalAsync(dpa, cancellationToken).ConfigureAwait(false) is { } noDpa)
+        {
+            return noDpa;
+        }
+
         var person = command.Draft.Person!;
         var job = command.Draft.Employment!;
         var place = command.Draft.Assignment!;

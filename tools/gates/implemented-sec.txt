@@ -57,3 +57,7 @@ SEC-020 BLK-F1-007
 # BLK-F1-010 parte 10b-1: RH cambia una geocerca y la bitácora dice quién, cuándo, la versión anterior y la nueva, con su hash encadenado desde el
 # génesis hasta la cabeza del tenant (el criterio de 08 SEC-045).
 SEC-045 BLK-F1-010
+
+# BLK-F1-020 parte 20c: un tenant que no aceptó la versión vigente del contrato de encargo no da de alta, reingresa ni invita trabajadores (409
+# DpaNotAccepted), y la aceptación queda con quién, cuándo, la versión, el hash del texto y la IP en la bitácora (el criterio de 08 PRV-001).
+PRV-001 BLK-F1-020
