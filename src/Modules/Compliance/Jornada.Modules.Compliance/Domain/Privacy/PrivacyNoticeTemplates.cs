@@ -13,6 +13,11 @@ namespace Jornada.Modules.Compliance.Domain.Privacy;
 /// days of the photo, the subprocessors, the address of the responsible) keep the draft from being published until the administrator writes that text, so a
 /// notice is never published with a part the product would have to invent.
 /// </para>
+/// <para>
+/// The location of the data (PRV-004: "lista la ubicación de los datos") is fixed text, because it is a fact of the product and not of the tenant: everything
+/// at rest in Azure Mexico Central (D12, D22), with the only exception of the mail, whose metadata stay in the United States (D42), and push and SMS as transit
+/// with minimal content (D22). D22 and D42 ask for both to be declared in the notice.
+/// </para>
 /// </remarks>
 internal static class PrivacyNoticeTemplates
 {
@@ -39,6 +44,8 @@ internal static class PrivacyNoticeTemplates
         ## Transferencias de datos {#transferencias}
 
         Tus datos se guardan con estos encargados: {subencargados}. No se transfieren a terceros sin tu consentimiento, salvo en los casos que permite la ley.
+
+        Tus datos se almacenan en México, en la región Mexico Central de Microsoft Azure, y no se replican fuera del país. La única excepción es el correo electrónico: el servicio de correo de Microsoft (Azure Communication Services) conserva en Estados Unidos la dirección del remitente, por un tiempo las direcciones de destinatarios cuyos correos rebotan y datos de diagnóstico del servicio. Los correos, las notificaciones y los mensajes SMS no llevan detalles de tu jornada; las notificaciones y los SMS solo pasan por sus proveedores, sin guardarse fuera de México.
 
         ## Procedimiento para comunicar cambios al aviso {#cambios-al-aviso}
 

@@ -63,8 +63,9 @@ SEC-045 BLK-F1-010
 PRV-001 BLK-F1-020
 
 # BLK-F1-020 partes 20a, 20e y 20i-3 (registrados en el cierre, 20k): el aviso integral se genera de la configuración con las seis fracciones
-# del art. 15 y no se publica sin ellas (PRV-004), y ningún aviso se publica sin el contacto de datos de su razón social, que el aviso y el
-# portal muestran (PRV-036).
+# del art. 15, que no se publica sin ellas, y con la ubicación de los datos: en México, con la única excepción del correo (D12, D22, D42)
+# (PRV-004). Ningún aviso se publica sin el contacto de datos de su razón social, que el aviso y el portal muestran (PRV-036). La marca de los
+# datos sensibles espera la biometría (D11, Fase 2).
 PRV-004 BLK-F1-020
 PRV-036 BLK-F1-020
 

@@ -915,6 +915,73 @@ describe('the agreement in "Mis documentos" (UX-042 [WT], BLK-F1-020 part 20j-2)
     ]);
   });
 
+  it.each(['InvalidStateTransition', 'AgreementContentMismatch'])(
+    'RN_189_says_in_Mis_documentos_that_another_version_is_in_force_when_the_API_answers_%s_and_the_read_again_brings_it',
+    async (code) => {
+      const { sent } = renderPortal('/mi/documentos', {
+        agreements: [
+          { status: 200, body: agreement() },
+          { status: 200, body: agreement({ pending: version(2) }) },
+        ],
+        acceptances: [problem(409, code)],
+      });
+      const section = await screen.findByRole('region', { name: 'Convenio de registro' });
+      await userEvent.click(
+        await within(section).findByRole('button', { name: 'Revisar y aceptar' }),
+      );
+      readToEnd(frameOf(1));
+
+      await userEvent.click(acceptButton());
+
+      expect(
+        await within(section).findByText(
+          'Tu empresa publicó otra versión del convenio mientras lo leías, y no se registró nada. Esta es la versión vigente: léela hasta el final para aceptarla.',
+        ),
+      ).toHaveAttribute('role', 'alert');
+      expect(
+        within(section).getByRole('heading', { level: 3, name: 'Versión 2 por aceptar' }),
+      ).toBeInTheDocument();
+      expect(acceptButton()).toBeDisabled();
+      expect(reads(sent, '/api/v1/me/agreement')).toHaveLength(2);
+      expect(acceptancesSent(sent)).toHaveLength(1);
+    },
+  );
+
+  it.each(['InvalidStateTransition', 'AgreementContentMismatch'])(
+    'never says in Mis documentos that another version is in force when the API answers %s and the read again brings the same one',
+    async (code) => {
+      const { sent } = renderPortal('/mi/documentos', {
+        agreements: [
+          { status: 200, body: agreement() },
+          { status: 200, body: agreement() },
+        ],
+        acceptances: [problem(409, code)],
+      });
+      const section = await screen.findByRole('region', { name: 'Convenio de registro' });
+      await userEvent.click(
+        await within(section).findByRole('button', { name: 'Revisar y aceptar' }),
+      );
+      readToEnd(frameOf(1));
+
+      await userEvent.click(acceptButton());
+
+      await waitFor(() => {
+        expect(reads(sent, '/api/v1/me/agreement')).toHaveLength(2);
+      });
+      await settle();
+      // The version on the page is still the one in force (MINOR 4844118633 of #293, the same rule as in "Mi jornada").
+      expect(
+        within(section).queryByText(
+          'Tu empresa publicó otra versión del convenio mientras lo leías, y no se registró nada. Esta es la versión vigente: léela hasta el final para aceptarla.',
+        ),
+      ).not.toBeInTheDocument();
+      expect(
+        within(section).getByRole('heading', { level: 3, name: 'Versión 1 por aceptar' }),
+      ).toBeInTheDocument();
+      expect(acceptancesSent(sent)).toHaveLength(1);
+    },
+  );
+
   it('says that the employer has not published its agreement', async () => {
     renderPortal('/mi/documentos', { agreements: [{ status: 200, body: noAgreement }] });
 
