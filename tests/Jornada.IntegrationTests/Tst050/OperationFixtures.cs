@@ -513,6 +513,31 @@ internal static class OperationFixtures
             Headers = static ids => IfMatchSameKey("Agreements_Retire", ids),
         },
 
+        // API-Admin-Policies (BLK-F1-020 part 20e): the privacy notices of an employer, with the same rules. A notice has a data contact and a full draft that
+        // can be published as it is; to read a version, one in force. The PUT repeats the seeded data, so it writes nothing and every caller finds the same
+        // version.
+        ["PrivacyNotices_List"] = new() { Seed = static (database, tenant) => PrivacyNoticeAsync(database, tenant, published: false) },
+        ["PrivacyNotices_Create"] = new()
+        {
+            Seed = static (database, tenant) => EmployerAsync(database, tenant),
+            Body = static (_, ids) => new { employerId = ids["employerId"], dataContact = PrivacyNoticeContact },
+            Headers = static ids => SameKey("PrivacyNotices_Create", ids),
+        },
+        ["PrivacyNotices_Get"] = new() { Seed = static (database, tenant) => PrivacyNoticeAsync(database, tenant, published: false) },
+        ["PrivacyNoticeVersions_Get"] = new() { Seed = static (database, tenant) => PrivacyNoticeAsync(database, tenant, published: true) },
+        ["PrivacyNotices_Save"] = new()
+        {
+            Seed = static (database, tenant) => PrivacyNoticeAsync(database, tenant, published: false),
+            Body = static (_, _) => new { dataContact = PrivacyNoticeContact, fullDraftMarkdown = PrivacyNoticeDrafts.Full() },
+            Headers = static ids => IfMatch(ids),
+        },
+        ["PrivacyNotices_Publish"] = new()
+        {
+            Seed = static (database, tenant) => PrivacyNoticeAsync(database, tenant, published: false),
+            Body = static (_, _) => new { kind = "Full", isSubstantial = true },
+            Headers = static ids => IfMatchSameKey("PrivacyNotices_Publish", ids),
+        },
+
         // API-Admin-Policies (BLK-F1-004 part 4b): the schedule templates. A version starts after the last one, so each call takes a later day.
         ["WorkSchedules_List"] = new(),
         ["WorkSchedules_Create"] = new()
@@ -1280,6 +1305,56 @@ internal static class OperationFixtures
         var ids = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["agreementId"] = id.ToString(),
+            ["employerId"] = employer,
+            [Etag] = EntityTags.Format(version),
+        };
+        if (published)
+        {
+            ids["versionId"] = versionId.ToString();
+        }
+
+        return ids;
+    }
+
+    /// <summary>The data contact of the seeded privacy notices (PRV-036): an office, not a person.</summary>
+    private const string PrivacyNoticeContact = "Oficina de datos personales, datos@empresa.example";
+
+    /// <summary>
+    /// The privacy notices of a new employer of the tenant (as the owner, through RLS), with their version: a data contact and a full draft that can be published
+    /// as it is or, when <paramref name="published"/>, its full version 1 in force instead of the draft.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> PrivacyNoticeAsync(TestDatabase database, TenantId tenant, bool published)
+    {
+        var employer = (await EmployerAsync(database, tenant))["employerId"];
+        var id = Guid.CreateVersion7();
+        var versionId = Guid.CreateVersion7();
+        var content = DocumentTemplate.Canonical(PrivacyNoticeDrafts.Full());
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = published
+            ? """
+                INSERT INTO compl.PrivacyNotice (Id, TenantId, EmployerId, DataContact) VALUES (@id, @tenant, @employer, @contact);
+                INSERT INTO compl.PrivacyNoticeVersion (Id, TenantId, PrivacyNoticeId, Kind, VersionNumber, Status, ContentMarkdown, ContentSha256, SectionsChecklistJson,
+                    IsSubstantial, PublishedAtUtc, PublishedByUserId)
+                VALUES (@version, @tenant, @id, 'Full', 1, 'Published', @content, @hash, @sections, 1, SYSUTCDATETIME(), NEWID());
+                SELECT RowVersion FROM compl.PrivacyNotice WHERE Id = @id;
+                """
+            : """
+                INSERT INTO compl.PrivacyNotice (Id, TenantId, EmployerId, DataContact, FullDraftMarkdown) OUTPUT inserted.RowVersion
+                VALUES (@id, @tenant, @employer, @contact, @content);
+                """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@version", versionId);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employer", Guid.Parse(employer));
+        command.Parameters.AddWithValue("@contact", PrivacyNoticeContact);
+        command.Parameters.AddWithValue("@content", content);
+        command.Parameters.AddWithValue("@hash", SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+        command.Parameters.AddWithValue("@sections", JsonSerializer.Serialize(DocumentSections.FullPrivacyNotice.Select(static section => section.Key)));
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        var ids = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["privacyNoticeId"] = id.ToString(),
             ["employerId"] = employer,
             [Etag] = EntityTags.Format(version),
         };
