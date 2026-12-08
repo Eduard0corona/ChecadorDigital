@@ -347,6 +347,127 @@
         ]
       }
     },
+    "/api/v1/agreements/{agreementId}/acceptance-progress": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "El avance de la aceptación del convenio entre los trabajadores de su razón social",
+        "description": "Los trabajadores con relación laboral vigente hoy en la razón social del convenio y a tu alcance (RH en su alcance, la administración y el auditor), por número de empleado, cada uno con su estado: WithoutAgreement (nunca aceptó), Accepted, PendingReacceptance (aceptó una versión anterior y tiene una sustancial pendiente) o Declined, con la versión que aceptó y la que tiene pendiente. totals cuenta a todos los que alcanzas, sin el filtro status. El estado sigue a una publicación o a un retiro un momento después. Un convenio que no existe da 404; un cursor de otro convenio o con otro filtro, 400.",
+        "operationId": "Agreements_AcceptanceProgress",
+        "parameters": [
+          {
+            "name": "agreementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-ADM-013"
+        ],
+        "x-sec": [
+          "SEC-003",
+          "SEC-029"
+        ],
+        "x-permission": "Agreement.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/agreements/{agreementId}/publish": {
       "post": {
         "tags": [
@@ -18338,6 +18459,151 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "AgreementProgress": {
+        "required": [
+          "agreementId",
+          "employerId",
+          "versionInForce",
+          "totals",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "agreementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionInForce": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AgreementVersionSummary"
+              }
+            ]
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AgreementProgressTotals"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgreementProgressItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AgreementProgressItem": {
+        "required": [
+          "employeeId",
+          "employeeNumber",
+          "displayName",
+          "status",
+          "acceptedVersionNumber",
+          "pendingVersionNumber"
+        ],
+        "type": "object",
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employeeNumber": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "acceptedVersionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pendingVersionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "AgreementProgressTotals": {
+        "required": [
+          "workers",
+          "withoutAgreement",
+          "accepted",
+          "pendingReacceptance",
+          "declined"
+        ],
+        "type": "object",
+        "properties": {
+          "workers": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withoutAgreement": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "accepted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pendingReacceptance": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "declined": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

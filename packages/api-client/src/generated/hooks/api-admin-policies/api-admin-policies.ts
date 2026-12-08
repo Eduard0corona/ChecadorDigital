@@ -28,8 +28,10 @@ import type {
   AcceptDpaDraft,
   AgreementDraftEdit,
   AgreementPage,
+  AgreementProgress,
   AgreementVersionView,
   AgreementView,
+  AgreementsAcceptanceProgressParams,
   AgreementsListParams,
   AuditEntriesListParams,
   AuditEntryPage,
@@ -426,6 +428,134 @@ export function useAgreementsGet<TData = Awaited<ReturnType<typeof agreementsGet
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getAgreementsGetQueryOptions(agreementId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAgreementsAcceptanceProgressUrl = (agreementId: string,
+    params?: AgreementsAcceptanceProgressParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/agreements/${agreementId}/acceptance-progress?${stringifiedParams}` : `/api/v1/agreements/${agreementId}/acceptance-progress`
+}
+
+/**
+ * Los trabajadores con relación laboral vigente hoy en la razón social del convenio y a tu alcance (RH en su alcance, la administración y el auditor), por número de empleado, cada uno con su estado: WithoutAgreement (nunca aceptó), Accepted, PendingReacceptance (aceptó una versión anterior y tiene una sustancial pendiente) o Declined, con la versión que aceptó y la que tiene pendiente. totals cuenta a todos los que alcanzas, sin el filtro status. El estado sigue a una publicación o a un retiro un momento después. Un convenio que no existe da 404; un cursor de otro convenio o con otro filtro, 400.
+ * @summary El avance de la aceptación del convenio entre los trabajadores de su razón social
+ */
+export const agreementsAcceptanceProgress = async (agreementId: string,
+    params?: AgreementsAcceptanceProgressParams, options?: Parameters<typeof apiFetch>[1]): Promise<AgreementProgress> => {
+
+  return apiFetch<AgreementProgress>(getAgreementsAcceptanceProgressUrl(agreementId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAgreementsAcceptanceProgressQueryKey = (agreementId: string,
+    params?: AgreementsAcceptanceProgressParams,) => {
+    return [
+    `/api/v1/agreements/${agreementId}/acceptance-progress`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAgreementsAcceptanceProgressQueryOptions = <TData = Awaited<ReturnType<typeof agreementsAcceptanceProgress>>, TError = ErrorType<ProblemDetails>>(agreementId: string,
+    params?: AgreementsAcceptanceProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsAcceptanceProgress>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAgreementsAcceptanceProgressQueryKey(agreementId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof agreementsAcceptanceProgress>>> = ({ signal }) => agreementsAcceptanceProgress(agreementId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: agreementId !== null && agreementId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof agreementsAcceptanceProgress>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AgreementsAcceptanceProgressQueryResult = NonNullable<Awaited<ReturnType<typeof agreementsAcceptanceProgress>>>
+export type AgreementsAcceptanceProgressQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Los trabajadores con relación laboral vigente hoy en la razón social del convenio y a tu alcance (RH en su alcance, la administración y el auditor), por número de empleado, cada uno con su estado: WithoutAgreement (nunca aceptó), Accepted, PendingReacceptance (aceptó una versión anterior y tiene una sustancial pendiente) o Declined, con la versión que aceptó y la que tiene pendiente. totals cuenta a todos los que alcanzas, sin el filtro status. El estado sigue a una publicación o a un retiro un momento después. Un convenio que no existe da 404; un cursor de otro convenio o con otro filtro, 400.
+ * @summary El avance de la aceptación del convenio entre los trabajadores de su razón social
+ */
+export function useAgreementsAcceptanceProgress<TData = Awaited<ReturnType<typeof agreementsAcceptanceProgress>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string,
+    params: undefined |  AgreementsAcceptanceProgressParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsAcceptanceProgress>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof agreementsAcceptanceProgress>>,
+          TError,
+          Awaited<ReturnType<typeof agreementsAcceptanceProgress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los trabajadores con relación laboral vigente hoy en la razón social del convenio y a tu alcance (RH en su alcance, la administración y el auditor), por número de empleado, cada uno con su estado: WithoutAgreement (nunca aceptó), Accepted, PendingReacceptance (aceptó una versión anterior y tiene una sustancial pendiente) o Declined, con la versión que aceptó y la que tiene pendiente. totals cuenta a todos los que alcanzas, sin el filtro status. El estado sigue a una publicación o a un retiro un momento después. Un convenio que no existe da 404; un cursor de otro convenio o con otro filtro, 400.
+ * @summary El avance de la aceptación del convenio entre los trabajadores de su razón social
+ */
+export function useAgreementsAcceptanceProgress<TData = Awaited<ReturnType<typeof agreementsAcceptanceProgress>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string,
+    params?: AgreementsAcceptanceProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsAcceptanceProgress>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof agreementsAcceptanceProgress>>,
+          TError,
+          Awaited<ReturnType<typeof agreementsAcceptanceProgress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los trabajadores con relación laboral vigente hoy en la razón social del convenio y a tu alcance (RH en su alcance, la administración y el auditor), por número de empleado, cada uno con su estado: WithoutAgreement (nunca aceptó), Accepted, PendingReacceptance (aceptó una versión anterior y tiene una sustancial pendiente) o Declined, con la versión que aceptó y la que tiene pendiente. totals cuenta a todos los que alcanzas, sin el filtro status. El estado sigue a una publicación o a un retiro un momento después. Un convenio que no existe da 404; un cursor de otro convenio o con otro filtro, 400.
+ * @summary El avance de la aceptación del convenio entre los trabajadores de su razón social
+ */
+export function useAgreementsAcceptanceProgress<TData = Awaited<ReturnType<typeof agreementsAcceptanceProgress>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string,
+    params?: AgreementsAcceptanceProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsAcceptanceProgress>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Los trabajadores con relación laboral vigente hoy en la razón social del convenio y a tu alcance (RH en su alcance, la administración y el auditor), por número de empleado, cada uno con su estado: WithoutAgreement (nunca aceptó), Accepted, PendingReacceptance (aceptó una versión anterior y tiene una sustancial pendiente) o Declined, con la versión que aceptó y la que tiene pendiente. totals cuenta a todos los que alcanzas, sin el filtro status. El estado sigue a una publicación o a un retiro un momento después. Un convenio que no existe da 404; un cursor de otro convenio o con otro filtro, 400.
+ * @summary El avance de la aceptación del convenio entre los trabajadores de su razón social
+ */
+export function useAgreementsAcceptanceProgress<TData = Awaited<ReturnType<typeof agreementsAcceptanceProgress>>, TError = ErrorType<ProblemDetails>>(
+ agreementId: string,
+    params?: AgreementsAcceptanceProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof agreementsAcceptanceProgress>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAgreementsAcceptanceProgressQueryOptions(agreementId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

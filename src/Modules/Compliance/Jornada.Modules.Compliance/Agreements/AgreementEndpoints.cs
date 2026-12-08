@@ -29,6 +29,8 @@ internal static class AgreementEndpoints
 
     private static readonly ContractExtensions AgreementContract = new(["RF-ADM-013"], ["SEC-029", "SEC-045"], ["ADM"]);
 
+    private static readonly ContractExtensions ProgressContract = new(["RF-ADM-013"], ["SEC-003", "SEC-029"], ["HR", "ADM", "AUD"]);
+
     public static IEndpointRouteBuilder MapAgreementEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup(Prefix).WithTags("API-Admin-Policies");
@@ -106,7 +108,26 @@ internal static class AgreementEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed);
+        group.MapGet("/agreements/{agreementId:guid}/acceptance-progress", ProgressAsync).WithName("Agreements_AcceptanceProgress")
+            .WithSummary("El avance de la aceptación del convenio entre los trabajadores de su razón social")
+            .WithDescription(
+                "Los trabajadores con relación laboral vigente hoy en la razón social del convenio y a tu alcance (RH en su alcance, la administración y "
+                + "el auditor), por número de empleado, cada uno con su estado: WithoutAgreement (nunca aceptó), Accepted, PendingReacceptance (aceptó una "
+                + "versión anterior y tiene una sustancial pendiente) o Declined, con la versión que aceptó y la que tiene pendiente. totals cuenta a todos "
+                + "los que alcanzas, sin el filtro status. El estado sigue a una publicación o a un retiro un momento después. Un convenio que no existe da "
+                + "404; un cursor de otro convenio o con otro filtro, 400.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.AgreementView), ProgressContract)
+            .Produces<AgreementProgress>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         return endpoints;
+    }
+
+    private static async Task<IResult> ProgressAsync(
+        Guid agreementId, string? status, int? limit, string? cursor, ClaimsPrincipal user, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(user, Permissions.AgreementView, cancellationToken).ConfigureAwait(false);
+        return (await dispatcher.Query(new GetAgreementProgressQuery(agreementId, scope, status, limit, cursor), cancellationToken).ConfigureAwait(false)).ToHttpResult();
     }
 
     private static async Task<IResult> ListAsync(Guid? employerId, int? limit, string? cursor, IDispatcher dispatcher, CancellationToken cancellationToken) =>

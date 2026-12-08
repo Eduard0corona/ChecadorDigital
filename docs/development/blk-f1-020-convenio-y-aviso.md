@@ -1,6 +1,6 @@
 # BLK-F1-020 — Convenio, aviso de privacidad, DPA y consentimientos (Compliance)
 
-> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2) y 20c (DPA, §3) fusionadas; parte 20d-1 (administración del convenio, §4) en este PR.
+> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2) y 20c (DPA, §3) fusionadas; partes 20d-1 (administración del convenio, §4) y 20d-2 (avance de la aceptación, §5) en revisión; 20d-2 en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (8-dic-2026, "Adelantar sin la app"):** 10 hace depender este bloque de BLK-F1-012 (app móvil), que sigue detrás de BLK-F1-011 (credenciales de Play Integrity y atestación nativa). Como en los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026), se hace todo lo que no necesita la app: el backend del módulo `Compliance`, la web de administración (UX-097) y UX-002 y UX-003 en el portal web del trabajador (`[WT]`). La variante móvil de UX-002 y UX-003 llega con BLK-F1-012. Lo que dependa del dispositivo (`DeviceId` de la aceptación, reautenticación local) lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -9,7 +9,7 @@
 > 1. **20a — núcleo puro** (§1): secciones obligatorias del convenio (NRM-015) y del aviso integral (PRV-004); variables de las plantillas, texto canónico y hash del documento exacto; máquina de las versiones (RN-189) y versión pendiente (PRV-007); estado del trabajador ante el convenio (RN-168), máquina de la aceptación y versión vigente en un instante; consentimientos separados y revocables y aviso pendiente (RF-ADM-014, PRV-005); condiciones para publicar (NRM-015, PRV-004, PRV-036). Sin esquema ni endpoints.
 > 2. **20b — esquema `compl`:** `TimeRecordingAgreement`/`Version` (contenido inmutable al publicar), `AgreementAcceptance` (append-only), `EmployeeAgreementStatus` (proyección), `PrivacyNotice`/`Version`, `ConsentEvent` (append-only) y `DpaAcceptance` (append-only), con RLS, clases de tabla y restricciones escritas desde el dominio.
 > 3. **20c — DPA:** `GET /dpa` y `POST /dpa/accept` con evidencia en la bitácora (PRV-001), y la guardia `DpaNotAccepted` (409) en los comandos de alta e invitación de Organization (05 §3.5, TST-093 `PRV_001_…`).
-> 4. **20d — convenio, administración**, en dos PR. **20d-1** (§4): `/agreements` (crear, borrador, publicar con la lista de NRM-015 y la pregunta de cambio sustancial, retirar) y `AgreementVersionPublishedV1`. **20d-2:** la proyección de los trabajadores de la razón social en `compl.EmployeeAgreementStatus` y `GET /agreements/{id}/acceptance-progress`.
+> 4. **20d — convenio, administración**, en dos PR. **20d-1** (§4): `/agreements` (crear, borrador, publicar con la lista de NRM-015 y la pregunta de cambio sustancial, retirar) y `AgreementVersionPublishedV1`. **20d-2** (§5): la proyección `compl.EmployeeAgreementStatus`, que sigue cada publicación y retiro, y `GET /agreements/{id}/acceptance-progress` con los trabajadores de la razón social.
 > 5. **20e — aviso de privacidad, administración:** `/privacy-notices` (integral y simplificado, generados de la configuración, PRV-004) con el contacto de datos obligatorio para publicar (PRV-036).
 > 6. **20f — trabajador**, en dos PR. **20f-1:** `GET /me/agreement`, `accept` (evidencia RN-161: usuario, hora confiable, IP comprometida con HMAC por ADR-004, hash del documento; entrada `AgreementAccepted`; `AgreementAcceptedV1`), `decline` y la descarga de lo aceptado. **20f-2:** `GET /me/privacy-notice`, `acknowledge` (`ConsentRecorded` con `PrivacyNoticeShown`) y `/me/consents` (otorgar y revocar).
 > 7. **20g — aceptación en papel, CCT o reglamento** registrada por RH (`POST /employees/{employeeId}/agreement-acceptances`).
@@ -203,3 +203,35 @@ RF-ADM-013, RN-189 y NRM-015: el administrador redacta el convenio de cada razó
 - 07 §1.5: los códigos `DuplicateAgreement` (409), `AgreementSectionsMissing` (422) y `TemplateVariableUnavailable` (422).
 - 07 §3 API-Admin-Policies: `GET /agreements/{id}`, `GET /agreements/{id}/versions/{versionId}` y `POST /agreements/{id}/retire`, `If-Match` en los cambios, y qué guarda `POST /{id}/versions`.
 - 09 UX-097: las variables sin fuente se muestran "no disponible" y bloquean la publicación.
+
+## 5. Avance de la aceptación del convenio (parte 20d-2)
+
+RF-ADM-013 CA1 y RN-168: RH, el administrador y el auditor ven, por convenio, quién lo aceptó, quién tiene pendiente una versión sustancial, quién la rechazó y quién nunca aceptó. La parte agrega:
+
+- **`GET /api/v1/agreements/{agreementId}/acceptance-progress`** (`Agreements_AcceptanceProgress`, `Agreement.View`: HR y AUD en su alcance, ADM en todo el tenant; API-Admin-Policies). Responde la versión vigente, los totales (`workers`, `withoutAgreement`, `accepted`, `pendingReacceptance`, `declined`) y una página de trabajadores con su número, nombre, estado, versión aceptada y versión pendiente. Filtro `status` (uno de los cuatro estados), `limit` y `cursor`. Un estado desconocido o un cursor de otro filtro responden 400; un convenio que no existe o de otro tenant, 404.
+- **Proyección `compl.EmployeeAgreementStatus`** (`AgreementStandingProjector`): por cada trabajador con actos sobre el convenio, el estado que da `AgreementStandings.Of` (20a) con sus actos y las versiones publicadas. Se recalcula al entregar `AgreementVersionPublishedV1` o el nuevo `AgreementVersionRetiredV1`, dentro de la transacción del inbox, con el convenio bloqueado (`UPDLOCK, HOLDLOCK`) para que dos entregas del mismo convenio no se crucen. Solo escribe las filas que cambian.
+- **`AgreementVersionRetiredV1`** (`Compliance.Contracts`): el retiro de 20d-1 ahora también escribe en el outbox, en la misma transacción, solo con ids.
+- **`IOrganizationQueries.ListEmployerWorkersAsync`:** los trabajadores con relación laboral vigente en la razón social en la fecha de Ciudad de México, con su número, ordenados por número.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La proyección es dispersa: solo tiene fila quien aceptó o rechazó alguna versión.** Quien no tiene fila está `WithoutAgreement` con la versión vigente pendiente, que es lo que da `AgreementStandings.Of` sin actos. 06 llama a la tabla "reconstruible desde AgreementAcceptance", y Organization no publica eventos de alta ni de traslado con los que Compliance pudiera escribir una fila por trabajador. El avance lee de Organization a los trabajadores de la razón social y de aquí las filas.
+- `SUPUESTO:` **El avance cuenta a los trabajadores vigentes hoy en la razón social y dentro del alcance de quien consulta.** Un trabajador dado de baja ya no aparece, aunque sus aceptaciones siguen en `AgreementAcceptance` como evidencia.
+- `SUPUESTO:` **La lista va por número de empleado y luego por id**, con un cursor ligado al convenio y al filtro. Los totales cuentan a todos los trabajadores al alcance, sin importar el filtro, para que UX-097 muestre el avance y la página a la vez.
+- `SUPUESTO:` **La proyección sigue a una publicación o un retiro a través del outbox, un momento después.** Mientras tanto, quien ya había aceptado muestra el estado de antes del cambio; la versión vigente de la respuesta siempre es la actual.
+- `SUPUESTO:` **`AgreementVersionRetiredV1` no está en 07 §5.2.** El estado de los trabajadores cambia cuando la versión vigente se retira (quien la tenía pendiente ya no tiene nada pendiente), así que la proyección lo sigue igual que a `AgreementVersionPublishedV1`.
+- La aceptación del trabajador y el registro de RH (20f) escribirán la fila de la persona en su misma transacción con el mismo cálculo.
+- `x-sec` lleva SEC-003 (alcance y aislamiento) y SEC-029 (matriz); RN-168 va en la descripción.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RF-ADM-013 CA1, RN-168 (estado de cada trabajador de la razón social y solo de ella, totales, filtro, páginas, alcance por centro, la proyección sigue la publicación de una versión sustancial y el retiro, filas solo de quien actuó, 404 de otro tenant) | `StructureEndpointsTests.RF_ADM_013_CA1_the_progress_shows_the_standing_of_each_worker_of_the_employer_and_follows_each_change_of_the_version_in_force` |
+| SEC-003, SEC-029 (TST-050) | `Tst050Tests` con el fixture `Agreements_AcceptanceProgress` |
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 07 §3 API-Admin-Policies: la forma de la respuesta de `GET /agreements/{id}/acceptance-progress` (totales, página, filtro `status`).
+- 07 §5.2: el evento `AgreementVersionRetiredV1`.
+- 06 ENT-EmployeeAgreementStatus: la proyección es dispersa (solo quien actuó).
