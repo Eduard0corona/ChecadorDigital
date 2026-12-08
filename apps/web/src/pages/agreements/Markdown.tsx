@@ -35,8 +35,9 @@ const HEADING_CLASSES: Record<number, string> = {
 };
 
 /**
- * A document of Compliance as a person reads it (the preview of UX-097, the data processing agreement): its headings, paragraphs, lists and bold, from
- * the Markdown with the parser of this folder, with no library and no HTML of the document (React escapes every character).
+ * A document of Compliance as a person reads it (the previews of the agreement and of the privacy notice of UX-097, the data processing agreement): its
+ * headings, paragraphs, lists and bold, from the Markdown with the parser of this folder, with no library and no HTML of the document (React escapes
+ * every character).
  */
 export function MarkdownView({ markdown, headingOffset, variable, className }: MarkdownViewProps) {
   const inline = (pieces: Inline[]): ReactNode[] =>

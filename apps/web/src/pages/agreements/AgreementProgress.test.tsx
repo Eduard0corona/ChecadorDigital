@@ -8,7 +8,7 @@ import type {
   EmployerView,
 } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -132,6 +132,7 @@ const WORKERS = [
 ];
 
 const ANA = 'Ana Ruiz Pérez (número 1001)';
+const MARIA = 'María López Díaz (número 1003)';
 
 interface Sent {
   method: string;
@@ -164,7 +165,8 @@ const totalsOf = (workers: AgreementProgressItem[]) => ({
 /**
  * The app at a path against a fake API of the progress: it filters the workers by `status`, gives pages of `pageSize` (the API may give fewer than the
  * `limit` asked) with a cursor that is the index of the next one, and counts every worker in the totals whatever the filter. A registration accepts the
- * version pending of the worker, so the next read shows them as accepted, unless the option `record` answers something else.
+ * version pending of the worker, so the next read shows them as accepted, unless the option `record` answers something else; `holdRecord` keeps its
+ * answer until the promise settles.
  */
 function renderProgress(
   path: string,
@@ -175,6 +177,7 @@ function renderProgress(
     pageSize?: number;
     progress?: () => Reply | undefined;
     record?: (body: AgreementAcceptanceDraft, attempt: number) => Reply | undefined;
+    holdRecord?: Promise<void>;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -187,7 +190,7 @@ function renderProgress(
     const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null;
     const headers = new Headers(init.headers);
     sent.push({ method, path: parsed.pathname, search: parsed.searchParams, body, headers });
-    const reply = (answer: Reply) =>
+    const respond = (answer: Reply) =>
       Promise.resolve(
         new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
           status: answer.status,
@@ -200,6 +203,11 @@ function renderProgress(
                 },
         }),
       );
+
+    const held = options.holdRecord;
+    const recording = method === 'POST' && parsed.pathname.endsWith('/agreement-acceptances');
+    const reply = (answer: Reply) =>
+      recording && held !== undefined ? held.then(() => respond(answer)) : respond(answer);
 
     if (parsed.pathname === '/api/v1/bff/session') {
       return reply({ status: 200, body: session });
@@ -391,7 +399,7 @@ describe('UX-097, who reaches the progress of the acceptance', () => {
 
     const screens = await screen.findByRole('navigation', { name: 'Pantallas de configuración' });
     expect(
-      within(screens).queryByRole('link', { name: /Convenio y contrato de encargo/ }),
+      within(screens).queryByRole('link', { name: /Convenio y aviso de privacidad/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -753,5 +761,42 @@ describe('UX-097, the acceptance on paper, CCT or regulation', () => {
     const [first, second] = requests(sent, 'POST', RECORD_API);
     expect(first?.headers.get('Idempotency-Key')).toMatch(UUID);
     expect(second?.headers.get('Idempotency-Key')).toBe(first?.headers.get('Idempotency-Key'));
+  });
+
+  it('keeps the registration of someone else open, with what was written, when an earlier one answers after it was left', async () => {
+    const user = userEvent.setup();
+    const gate: { open?: () => void } = {};
+    const held = new Promise<void>((resolve) => {
+      gate.open = resolve;
+    });
+    const { sent } = renderProgress(PROGRESS, hr, { holdRecord: held });
+
+    const panel = await openAna(user);
+    await fill(user, panel, 'Papel firmado', 'Expediente 1001');
+    await user.click(within(panel).getByRole('button', { name: 'Registrar la aceptación' }));
+    await waitFor(() => {
+      expect(requests(sent, 'POST', RECORD_API)).toHaveLength(1);
+    });
+    // While the registration of Ana is on its way, HR opens that of María and starts writing.
+    await user.click(
+      screen.getByRole('button', {
+        name: `Registrar la aceptación en papel, CCT o reglamento de ${MARIA}`,
+      }),
+    );
+    const other = screen.getByRole('region', { name: `Registrar la aceptación de ${MARIA}` });
+    await user.type(within(other).getByLabelText(/^Referencia/), 'Expediente 1003');
+
+    await act(async () => {
+      gate.open?.();
+      await held;
+    });
+
+    expect(
+      await screen.findByText(
+        /^Registraste la aceptación de Ana Ruiz Pérez \(número 1001\) de la versión 2/,
+      ),
+    ).toBeVisible();
+    const still = screen.getByRole('region', { name: `Registrar la aceptación de ${MARIA}` });
+    expect(within(still).getByLabelText(/^Referencia/)).toHaveValue('Expediente 1003');
   });
 });

@@ -1,8 +1,9 @@
 /**
- * The Markdown of the documents of Compliance (the agreement, the data processing agreement), read for a preview: headings, paragraphs, lists, bold
- * and the variables of the templates (UX-097: "formato limitado (títulos, listas, negritas) y variables insertables"). The web has no Markdown
- * library and none is added for this: anything else (links, images, HTML, tables) is shown as the text it is, so nothing in a document can run or
- * load anything, and React escapes every character. The text with its hash, which is the evidence, is the Markdown itself; this is only how it looks.
+ * The Markdown of the documents of Compliance (the agreement, the privacy notice, the data processing agreement), read for a preview: headings,
+ * paragraphs, lists, bold and the variables of the templates (UX-097: "formato limitado (títulos, listas, negritas) y variables insertables"). The web
+ * has no Markdown library and none is added for this: anything else (links, images, HTML, tables) is shown as the text it is, so nothing in a document
+ * can run or load anything, and React escapes every character. The text with its hash, which is the evidence, is the Markdown itself; this is only how
+ * it looks.
  */
 
 /** A piece of a line. */

@@ -250,7 +250,7 @@ export const esMX = {
     structure: 'Estructura',
     roles: 'Roles y usuarios',
     assistant: 'Asistente',
-    agreements: 'Convenio y contrato de encargo',
+    agreements: 'Convenio y aviso de privacidad',
   },
   // The states of Mexico by their INEGI code ("01" to "32"), as the SAT and the IMSS write an address (BLK-F1-008 part 8c-1).
   geo: {
@@ -2576,8 +2576,8 @@ export const esMX = {
     },
     // UX-090, minimal (BLK-F1-008 part 8h): the steps to operate and the list "Listo para operar" (RF-ADM-001 CA2).
     // UX-097, the agreement of the electronic record of each employer, its versions and the data processing agreement of the tenant (PRV-001;
-    // BLK-F1-020 part 20i-1), and the progress of its acceptance with the acceptance on paper, CCT or regulation (part 20i-2). The privacy notice
-    // arrives with the next part.
+    // BLK-F1-020 part 20i-1), and the progress of its acceptance with the acceptance on paper, CCT or regulation (part 20i-2). The privacy notice of
+    // each employer (part 20i-3) is `privacyNotices`, below.
     agreements: {
       title: 'Convenio de registro electrónico',
       intro:
@@ -2586,6 +2586,7 @@ export const esMX = {
       tabs: {
         label: 'Secciones del convenio',
         agreements: 'Convenios',
+        privacyNotices: 'Aviso de privacidad',
         dpa: 'Contrato de encargo',
       },
       list: {
@@ -2903,6 +2904,195 @@ export const esMX = {
       askAdmin:
         'Pide a una persona administradora de tu organización que lo acepte en Configuración.',
     },
+    // UX-097, the privacy notice of each employer (RF-ADM-014, PRV-004, PRV-007, PRV-036; 07: /privacy-notices; BLK-F1-020 part 20i-3): the full notice
+    // of art. 15 and the simplified one, the contact of the data without which neither is published, and their versions, numbered by kind. The editor
+    // shares the variables, the sections, the preview and the columns of the versions of `agreements`.
+    privacyNotices: {
+      title: 'Aviso de privacidad',
+      intro:
+        'Cada razón social informa a sus trabajadores cómo trata sus datos personales: el aviso integral, con las seis secciones del art. 15 de la LFPDPPP, y el simplificado, que la persona ve antes de su primer registro. Ninguno se publica sin el contacto de datos personales, y cada versión publicada queda fija con su huella.',
+      newNotice: 'Nuevo aviso',
+      kinds: {
+        Full: 'Aviso integral',
+        Simplified: 'Aviso simplificado',
+      },
+      // The name of a kind inside a sentence ("la versión 2 del aviso integral").
+      kindsInline: {
+        Full: 'aviso integral',
+        Simplified: 'aviso simplificado',
+      },
+      list: {
+        caption:
+          'El aviso de privacidad de cada razón social con su estado, sus borradores y la versión vigente de cada aviso',
+        employer: 'Razón social',
+        status: 'Estado',
+        drafts: 'Borradores',
+        full: 'Integral vigente',
+        simplified: 'Simplificado vigente',
+        actions: 'Acciones',
+        noVersion: 'Ninguna',
+        versionValue: 'Versión {{number}} · {{date}}',
+        inactive: '{{name}} (inactiva)',
+        open: 'Abrir',
+        openFor: 'Abrir el aviso de privacidad de {{name}}',
+        create: 'Crear el aviso',
+        createFor: 'Crear el aviso de privacidad de {{name}}',
+        draftValues: {
+          both: 'Integral y simplificado',
+          full: 'Integral',
+          simplified: 'Simplificado',
+          none: 'Ninguno',
+        },
+      },
+      statuses: {
+        missing: 'Sin aviso',
+        noContact: 'Falta el contacto de datos',
+        noVersion: 'Sin versión vigente',
+        onlyFull: 'Vigente solo el integral',
+        onlySimplified: 'Vigente solo el simplificado',
+        inForce: 'Vigentes los dos',
+      },
+      empty: {
+        title: 'Todavía no hay razones sociales',
+        body: 'El aviso de privacidad es de cada razón social: da de alta una primero.',
+        action: 'Agregar una razón social',
+      },
+      contact: {
+        label: 'Contacto de datos personales',
+        help: 'La persona o el departamento que atiende los datos personales y cómo contactarlo, por ejemplo un correo o un teléfono. Aparece en los dos avisos, y sin él no se publica ninguno (art. 29 LFPDPPP).',
+        error: 'Escribe el contacto de datos personales en una línea de hasta 400 caracteres.',
+      },
+      new: {
+        title: 'Nuevo aviso de privacidad',
+        intro:
+          'Elige la razón social. El producto genera los dos borradores, el integral con las seis secciones del art. 15 y el simplificado, con marcadores donde va el texto que escribe tu organización: lo que el producto todavía no puede llenar se reemplaza con su texto antes de publicar.',
+        employer: 'Razón social',
+        employerHelp: 'Solo las razones sociales activas que todavía no tienen aviso.',
+        noEmployers: 'Todas las razones sociales activas ya tienen aviso.',
+        choose: 'Elige una razón social',
+        employerError: 'Elige la razón social del aviso.',
+        contactOptional: 'Puedes capturarlo después, pero sin él no se publica ningún aviso.',
+        submit: 'Crear el aviso',
+        cancel: 'Cancelar',
+        duplicate:
+          'Esa razón social ya tiene un aviso de privacidad. Ábrelo desde la lista para editar sus borradores.',
+        notFound: 'Esa razón social ya no existe. Elige otra.',
+      },
+      editor: {
+        title: 'Aviso de privacidad de {{name}}',
+        back: 'Volver a los avisos de privacidad',
+        notFound: 'El aviso de privacidad no existe o ya no está disponible.',
+        inForce: '{{kind}}: versión {{number}} vigente, publicada el {{date}}.',
+        noVersion: '{{kind}}: todavía no hay una versión publicada.',
+        created:
+          'Creaste el aviso con los dos borradores que genera el producto. Captura el contacto de datos, escribe tu texto en lugar de las variables que todavía no se pueden llenar y guarda.',
+        form: {
+          label: 'Contacto de datos y borradores del aviso',
+          contactCleared: 'Si lo borras y guardas, el aviso se queda sin contacto.',
+          kind: 'Borrador que editas',
+          kindHelp: {
+            Full: 'El aviso completo, con las seis secciones del art. 15. La persona lo consulta desde el simplificado.',
+            Simplified:
+              'El aviso breve que la persona ve antes de su primer registro, con el enlace al integral.',
+          },
+          draft: 'Texto del {{kind}}',
+          draftHelp:
+            'Formato: ## al inicio de una línea para el título de una sección, - para un elemento de lista y **texto** para negritas. Cada sección del art. 15 termina su título con su clave, por ejemplo {#finalidades}.',
+          draftError: 'El texto del {{kind}} tiene a lo más 200,000 caracteres.',
+          empty:
+            'No hay un borrador del {{kind}} en preparación. Si guardas así, este aviso se queda sin borrador.',
+          startFromSections: 'Empezar con las secciones del art. 15',
+          startFromVersion: 'Empezar desde el texto de la versión {{number}}',
+          startFromVersionHelp:
+            'El texto publicado ya lleva escritos la razón social y el contacto: si quieres que se llenen solos al publicar, cámbialos por sus variables.',
+          unknownVariables:
+            'El texto usa variables que el aviso no tiene: {{names}}. Corrígelas o quítalas: así no se puede guardar.',
+          unavailableVariables:
+            'El texto usa variables que todavía no se pueden llenar: {{names}}. Se puede guardar, pero no publicar.',
+          save: 'Guardar',
+          discard: 'Descartar los cambios',
+          unsaved: 'Tienes cambios sin guardar.',
+          saved:
+            'Guardaste el contacto y los dos borradores. La lista de secciones ya es la del texto guardado.',
+        },
+        sections: {
+          help: 'Una sección cuenta cuando su título termina con su clave, como {#finalidades}, y tiene texto debajo.',
+          simplified:
+            'El aviso simplificado no tiene secciones obligatorias propias: remite al integral, que sí las tiene.',
+        },
+        publish: {
+          heading: 'Publicar el {{kind}}',
+          button: 'Publicar el {{kind}}',
+          ready: 'El borrador guardado del {{kind}} se puede publicar.',
+          reasons: {
+            unsaved: 'Guarda los cambios antes de publicar.',
+            noDraft: 'No hay un borrador guardado del {{kind}} que publicar.',
+            noContact:
+              'Para publicar, captura el contacto de datos personales y guarda: sin él no se publica ningún aviso.',
+            variables:
+              'Para publicar, escribe tu texto en lugar de las variables que todavía no se pueden llenar: {{names}}.',
+            sections: 'Para publicar, completa las secciones del art. 15 que faltan.',
+          },
+          first: {
+            Full: 'Es la primera versión del aviso integral: cuenta como cambio sustancial.',
+            Simplified:
+              'Es la primera versión del aviso simplificado: todas las personas de la razón social lo verán antes de su siguiente registro.',
+          },
+          question: '¿Es un cambio sustancial?',
+          questionHelp: {
+            Full: 'Queda registrado con la versión. Las personas vuelven a ver el aviso antes de registrar cuando se publica una versión sustancial del simplificado, que remite a este.',
+            Simplified:
+              'Si lo es, todas las personas de la razón social tendrán que verlo de nuevo antes de su siguiente registro.',
+          },
+          yes: 'Sí, es un cambio sustancial',
+          no: 'No, es un cambio menor',
+          answerError: 'Indica si el cambio es sustancial.',
+          confirm: 'Publicar la versión {{number}} del {{kind}}',
+          cancel: 'Cancelar',
+          published: {
+            FullSubstantial:
+              'Publicaste la versión {{number}} del aviso integral como cambio sustancial.',
+            FullMinor: 'Publicaste la versión {{number}} del aviso integral como cambio menor.',
+            SimplifiedSubstantial:
+              'Publicaste la versión {{number}} del aviso simplificado. Todas las personas de la razón social lo verán antes de su siguiente registro.',
+            SimplifiedMinor:
+              'Publicaste la versión {{number}} del aviso simplificado como cambio menor: quien vio la versión anterior no tiene que verlo de nuevo.',
+          },
+        },
+        failures: {
+          changed:
+            'Otra persona cambió el aviso mientras lo editabas, y no se guardó nada. Tus cambios siguen en el editor: carga lo guardado y vuelve a guardar sobre esa versión, o descarta tus cambios.',
+          reload: 'Cargar lo guardado',
+          reloadFailed:
+            'No se pudo cargar lo guardado. Tus cambios siguen en el editor; vuelve a intentarlo.',
+          noContact:
+            'No se publicó: falta el contacto de datos personales, y sin él no se publica ningún aviso. Captúralo y guarda.',
+          sections:
+            'El aviso integral que se publicaría no tiene todas las secciones del art. 15. Revisa la lista.',
+          variables:
+            'El borrador usa variables que todavía no se pueden llenar. Escribe ese texto directamente y guarda.',
+          noDraft:
+            'Ya no hay un borrador del {{kind}} que publicar; quizá otra persona lo publicó. Revisa las versiones.',
+        },
+        preview: {
+          frame: 'Vista previa del {{kind}} en un celular',
+        },
+      },
+      versions: {
+        caption: 'Las versiones publicadas de los dos avisos, de la más reciente a la más antigua',
+        kind: 'Aviso',
+        viewVersion: 'Ver el texto de la versión {{number}} del {{kind}}',
+      },
+      version: {
+        title: 'Versión {{number}} del {{kind}}',
+        sections: 'Secciones del art. 15',
+        sha: 'Huella SHA-256 del texto',
+        text: 'Texto publicado',
+        frame: 'Texto de la versión {{number}} del {{kind}} en un celular',
+        back: 'Volver al aviso de privacidad',
+        notFound: 'Esa versión del aviso de privacidad no existe.',
+      },
+    },
     assistant: {
       title: 'Asistente de configuración',
       intro:
@@ -2964,7 +3154,7 @@ export const esMX = {
         'Las reglas de verificación, los grupos de políticas y la política de cada persona.',
       roles: 'Las personas de tu organización con sus roles, su alcance y su segundo factor.',
       agreements:
-        'El convenio del registro electrónico de cada razón social, con sus secciones obligatorias y sus versiones, y el contrato de encargo del tratamiento de datos.',
+        'El convenio del registro electrónico y el aviso de privacidad de cada razón social, con sus secciones obligatorias y sus versiones, y el contrato de encargo del tratamiento de datos.',
     },
     section: {
       comingTitle: 'Esta sección todavía no está lista',

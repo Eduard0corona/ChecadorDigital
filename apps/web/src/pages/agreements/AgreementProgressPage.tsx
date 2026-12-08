@@ -336,9 +336,11 @@ function Progress({
     ];
   }, [t, canRecord]);
 
+  // A registration answers after its panel may have given way to another person's (its callbacks run unmounted): it closes only its own panel,
+  // so what is being written for someone else stays, and the notice names who was registered.
   const recorded = (act: AgreementActView, item: AgreementProgressItem) => {
     const channel = act.channel;
-    setRecording(null);
+    setRecording((open) => (open?.item.employeeId === item.employeeId ? null : open));
     setNotice(
       t(($) => $.page.agreements.record.done, {
         who: whoOf(t, item),
