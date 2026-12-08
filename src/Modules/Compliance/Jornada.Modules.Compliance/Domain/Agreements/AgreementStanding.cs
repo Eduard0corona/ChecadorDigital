@@ -126,7 +126,7 @@ internal static class AgreementStandings
     public static AgreementRefusal Decide(AgreementStanding standing, AgreementAction action, AgreementChannel channel, Guid versionId)
     {
         ArgumentNullException.ThrowIfNull(standing);
-        if (action == AgreementAction.Declined && channel is not (AgreementChannel.App or AgreementChannel.Web))
+        if (action == AgreementAction.Declined && !IsByThePerson(channel))
         {
             return AgreementRefusal.ChannelNotForAction;
         }
@@ -143,6 +143,13 @@ internal static class AgreementStandings
 
         return action == AgreementAction.Declined && standing.Status == EmployeeAgreementStatus.Declined ? AgreementRefusal.AlreadyDeclined : AgreementRefusal.None;
     }
+
+    /// <summary>
+    /// Whether the person acts through <paramref name="channel"/> by themselves (the app or the web portal); the other channels are registered by HR with
+    /// their evidence (RN-168).
+    /// </summary>
+    /// <param name="channel">The channel.</param>
+    public static bool IsByThePerson(AgreementChannel channel) => channel is AgreementChannel.App or AgreementChannel.Web;
 
     /// <summary>
     /// The version of the agreement in force for a person at <paramref name="instant"/>: the last one they accepted at or before it, whatever came after.

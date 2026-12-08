@@ -23,6 +23,117 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.AgreementAcceptance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AgreementVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("EvidenceAttachmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ExternalReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte[]>("IpCommitment")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<long>("LedgerSeq")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ReauthAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "AgreementVersionId");
+
+                    b.HasIndex("TenantId", "EmployeeId", "RecordedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_AgreementAcceptance");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "EmployeeId", "RecordedAtUtc", "Id"));
+
+                    b.ToTable("AgreementAcceptance", "compl", t =>
+                        {
+                            t.HasTrigger("TR_AgreementAcceptance_AppendOnly");
+
+                            t.HasCheckConstraint("CK_AgreementAcceptance_Action", "[Action] IN ('Accepted', 'Declined')");
+
+                            t.HasCheckConstraint("CK_AgreementAcceptance_Actor", "[ActorKind] = 'User' AND [ActorUserId] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_AgreementAcceptance_Channel", "[Channel] IN ('App', 'Web', 'Paper', 'Cct', 'InternalRegulation')");
+
+                            t.HasCheckConstraint("CK_AgreementAcceptance_Declined", "[Action] = 'Accepted' OR [Channel] IN ('App', 'Web')");
+
+                            t.HasCheckConstraint("CK_AgreementAcceptance_DeviceId", "[DeviceId] IS NULL OR [Channel] = 'App'");
+
+                            t.HasCheckConstraint("CK_AgreementAcceptance_Evidence", "([Channel] IN ('App', 'Web') AND [ExternalReference] IS NULL AND [EvidenceAttachmentId] IS NULL) OR ([Channel] = 'Paper' AND ([ExternalReference] IS NOT NULL OR [EvidenceAttachmentId] IS NOT NULL)) OR ([Channel] IN ('Cct', 'InternalRegulation') AND [ExternalReference] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_AgreementAcceptance_ExternalReference", "[ExternalReference] IS NULL OR LEN([ExternalReference]) > 0");
+
+                            t.HasCheckConstraint("CK_AgreementAcceptance_LedgerSeq", "[LedgerSeq] >= 1");
+
+                            t.HasCheckConstraint("CK_AgreementAcceptance_ReauthAtUtc", "[ReauthAtUtc] IS NULL OR [ReauthAtUtc] <= [RecordedAtUtc]");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.AuditEntry", b =>
                 {
                     b.Property<long>("Id")
@@ -189,6 +300,381 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.ConsentEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("LedgerSeq")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("PrivacyNoticeVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "PrivacyNoticeVersionId");
+
+                    b.HasIndex("TenantId", "EmployeeId", "RecordedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_ConsentEvent");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "EmployeeId", "RecordedAtUtc", "Id"));
+
+                    b.ToTable("ConsentEvent", "compl", t =>
+                        {
+                            t.HasTrigger("TR_ConsentEvent_AppendOnly");
+
+                            t.HasCheckConstraint("CK_ConsentEvent_Action", "[Action] IN ('Shown', 'Granted', 'Revoked')");
+
+                            t.HasCheckConstraint("CK_ConsentEvent_Actor", "([ActorKind] = 'User' AND [ActorUserId] IS NOT NULL) OR ([ActorKind] = 'Kiosk' AND [Purpose] = 'PrivacyNoticeShown' AND [DeviceId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ConsentEvent_LedgerSeq", "[LedgerSeq] >= 1");
+
+                            t.HasCheckConstraint("CK_ConsentEvent_Purpose", "[Purpose] IN ('PrivacyNoticeShown', 'Location', 'Biometric', 'Communications')");
+
+                            t.HasCheckConstraint("CK_ConsentEvent_Shape", "([Purpose] = 'PrivacyNoticeShown' AND [Action] = 'Shown' AND [PrivacyNoticeVersionId] IS NOT NULL) OR ([Purpose] <> 'PrivacyNoticeShown' AND [Action] <> 'Shown')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.DpaAcceptance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AcceptedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<string>("DpaVersion")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("SignatoryName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("SignatoryRole")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "DpaVersion")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_DpaAcceptance");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "DpaVersion"));
+
+                    b.ToTable("DpaAcceptance", "compl", t =>
+                        {
+                            t.HasTrigger("TR_DpaAcceptance_AppendOnly");
+
+                            t.HasCheckConstraint("CK_DpaAcceptance_Actor", "[ActorKind] = 'User' AND [ActorUserId] = [AcceptedByUserId]");
+
+                            t.HasCheckConstraint("CK_DpaAcceptance_DpaVersion", "LEN([DpaVersion]) > 0");
+
+                            t.HasCheckConstraint("CK_DpaAcceptance_SignatoryName", "LEN([SignatoryName]) > 0");
+
+                            t.HasCheckConstraint("CK_DpaAcceptance_SignatoryRole", "LEN([SignatoryRole]) > 0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.EmployeeAgreementProjection", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AcceptedVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("PendingVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("TenantId", "EmployeeId", "EmployerId")
+                        .HasName("PK_EmployeeAgreementStatus");
+
+                    b.HasIndex("TenantId", "AcceptedVersionId");
+
+                    b.HasIndex("TenantId", "PendingVersionId");
+
+                    b.HasIndex("TenantId", "EmployerId", "Status")
+                        .HasDatabaseName("IX_EmployeeAgreementStatus_TenantId_EmployerId_Status");
+
+                    b.ToTable("EmployeeAgreementStatus", "compl", t =>
+                        {
+                            t.HasCheckConstraint("CK_EmployeeAgreementStatus_Shape", "([Status] = 'WithoutAgreement' AND [AcceptedVersionId] IS NULL) OR ([Status] = 'Accepted' AND [AcceptedVersionId] IS NOT NULL AND [PendingVersionId] IS NULL) OR ([Status] = 'PendingReacceptance' AND [AcceptedVersionId] IS NOT NULL AND [PendingVersionId] IS NOT NULL) OR ([Status] = 'Declined' AND [PendingVersionId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_EmployeeAgreementStatus_Status", "[Status] IN ('WithoutAgreement', 'Accepted', 'PendingReacceptance', 'Declined')");
+
+                            t.HasCheckConstraint("CK_EmployeeAgreementStatus_Versions", "[AcceptedVersionId] IS NULL OR [PendingVersionId] IS NULL OR [AcceptedVersionId] <> [PendingVersionId]");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.PrivacyNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DataContact")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<Guid>("EmployerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FullDraftMarkdown")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SimplifiedDraftMarkdown")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_PrivacyNotice_TenantId_Id");
+
+                    b.HasIndex("TenantId", "EmployerId")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_PrivacyNotice");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "EmployerId"));
+
+                    b.ToTable("PrivacyNotice", "compl", t =>
+                        {
+                            t.HasCheckConstraint("CK_PrivacyNotice_DataContact", "[DataContact] IS NULL OR LEN([DataContact]) > 0");
+
+                            t.HasCheckConstraint("CK_PrivacyNotice_FullDraftMarkdown", "[FullDraftMarkdown] IS NULL OR LEN([FullDraftMarkdown]) <= 200000");
+
+                            t.HasCheckConstraint("CK_PrivacyNotice_SimplifiedDraftMarkdown", "[SimplifiedDraftMarkdown] IS NULL OR LEN([SimplifiedDraftMarkdown]) <= 200000");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.PrivacyNoticeVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentMarkdown")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<bool>("IsSubstantial")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("PrivacyNoticeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("PublishedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("PublishedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SectionsChecklistJson")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_PrivacyNoticeVersion_TenantId_Id");
+
+                    b.HasIndex("TenantId", "PrivacyNoticeId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PrivacyNoticeVersion_InForce")
+                        .HasFilter("[Status] = 'Published'");
+
+                    b.HasIndex("TenantId", "PrivacyNoticeId", "Kind", "VersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_PrivacyNoticeVersion");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "PrivacyNoticeId", "Kind", "VersionNumber"));
+
+                    b.ToTable("PrivacyNoticeVersion", "compl", t =>
+                        {
+                            t.HasTrigger("TR_PrivacyNoticeVersion_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_PrivacyNoticeVersion_ContentMarkdown", "DATALENGTH([ContentMarkdown]) > 0");
+
+                            t.HasCheckConstraint("CK_PrivacyNoticeVersion_FirstSubstantial", "[VersionNumber] > 1 OR [IsSubstantial] = 1");
+
+                            t.HasCheckConstraint("CK_PrivacyNoticeVersion_Kind", "[Kind] IN ('Full', 'Simplified')");
+
+                            t.HasCheckConstraint("CK_PrivacyNoticeVersion_SectionsChecklistJson", "ISJSON([SectionsChecklistJson], ARRAY) = 1");
+
+                            t.HasCheckConstraint("CK_PrivacyNoticeVersion_Status", "[Status] IN ('Published', 'Superseded', 'Retired')");
+
+                            t.HasCheckConstraint("CK_PrivacyNoticeVersion_VersionNumber", "[VersionNumber] >= 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.TenantDataKey", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -241,6 +727,167 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.TimeRecordingAgreement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DraftMarkdown")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("EmployerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_TimeRecordingAgreement_TenantId_Id");
+
+                    b.HasIndex("TenantId", "EmployerId")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_TimeRecordingAgreement");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "EmployerId"));
+
+                    b.ToTable("TimeRecordingAgreement", "compl", t =>
+                        {
+                            t.HasCheckConstraint("CK_TimeRecordingAgreement_DraftMarkdown", "[DraftMarkdown] IS NULL OR LEN([DraftMarkdown]) <= 200000");
+
+                            t.HasCheckConstraint("CK_TimeRecordingAgreement_Title", "LEN([Title]) > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.TimeRecordingAgreementVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AgreementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentMarkdown")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<bool>("IsSubstantial")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("PublishedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("PublishedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SectionsChecklistJson")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_TimeRecordingAgreementVersion_TenantId_Id");
+
+                    b.HasIndex("TenantId", "AgreementId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_TimeRecordingAgreementVersion_InForce")
+                        .HasFilter("[Status] = 'Published'");
+
+                    b.HasIndex("TenantId", "AgreementId", "VersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_TimeRecordingAgreementVersion");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "AgreementId", "VersionNumber"));
+
+                    b.ToTable("TimeRecordingAgreementVersion", "compl", t =>
+                        {
+                            t.HasTrigger("TR_TimeRecordingAgreementVersion_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_TimeRecordingAgreementVersion_ContentMarkdown", "DATALENGTH([ContentMarkdown]) > 0");
+
+                            t.HasCheckConstraint("CK_TimeRecordingAgreementVersion_FirstSubstantial", "[VersionNumber] > 1 OR [IsSubstantial] = 1");
+
+                            t.HasCheckConstraint("CK_TimeRecordingAgreementVersion_SectionsChecklistJson", "ISJSON([SectionsChecklistJson], ARRAY) = 1");
+
+                            t.HasCheckConstraint("CK_TimeRecordingAgreementVersion_Status", "[Status] IN ('Published', 'Superseded', 'Retired')");
+
+                            t.HasCheckConstraint("CK_TimeRecordingAgreementVersion_VersionNumber", "[VersionNumber] >= 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.AgreementAcceptance", b =>
+                {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.TimeRecordingAgreementVersion", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "AgreementVersionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_AgreementAcceptance_Version");
+                });
+
             modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.AuditEntryNetwork", b =>
                 {
                     b.HasOne("Jornada.Modules.Compliance.Persistence.AuditEntry", null)
@@ -250,6 +897,55 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_AuditEntryNetwork_AuditEntry");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.ConsentEvent", b =>
+                {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.PrivacyNoticeVersion", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PrivacyNoticeVersionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_ConsentEvent_PrivacyNoticeVersion");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.EmployeeAgreementProjection", b =>
+                {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.TimeRecordingAgreementVersion", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "AcceptedVersionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_EmployeeAgreementStatus_AcceptedVersion");
+
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.TimeRecordingAgreementVersion", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PendingVersionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_EmployeeAgreementStatus_PendingVersion");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.PrivacyNoticeVersion", b =>
+                {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.PrivacyNotice", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PrivacyNoticeId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_PrivacyNoticeVersion_PrivacyNotice");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.TimeRecordingAgreementVersion", b =>
+                {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.TimeRecordingAgreement", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "AgreementId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_TimeRecordingAgreementVersion_Agreement");
                 });
 #pragma warning restore 612, 618
         }
