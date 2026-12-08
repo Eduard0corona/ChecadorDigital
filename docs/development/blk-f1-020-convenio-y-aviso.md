@@ -1,6 +1,6 @@
 # BLK-F1-020 — Convenio, aviso de privacidad, DPA y consentimientos (Compliance)
 
-> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2), 20c (DPA, §3), 20d-1 (administración del convenio, §4), 20d-2 (avance de la aceptación, §5), 20e (administración del aviso de privacidad, §6), 20f-1 (el convenio del trabajador, §7), 20f-2 (el aviso y los consentimientos del trabajador, §8), 20g (la aceptación en papel, CCT o reglamento registrada por RH, §9), 20h (`NoAgreement` desde Compliance, §10) y 20i-1 (la web de administración del convenio y del DPA, §11) fusionadas; parte 20i-2 (el avance de la aceptación y la aceptación en papel en la web, §12), 20i-3 (el aviso de privacidad en la web, §13) y 20j-1 (el aviso de privacidad en el portal del trabajador, §14) en revisión; 20j-2 (el convenio en el portal del trabajador, §15) en este PR.
+> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2), 20c (DPA, §3), 20d-1 (administración del convenio, §4), 20d-2 (avance de la aceptación, §5), 20e (administración del aviso de privacidad, §6), 20f-1 (el convenio del trabajador, §7), 20f-2 (el aviso y los consentimientos del trabajador, §8), 20g (la aceptación en papel, CCT o reglamento registrada por RH, §9), 20h (`NoAgreement` desde Compliance, §10), 20i-1 (la web de administración del convenio y del DPA, §11) y 20i-2 (el avance de la aceptación y la aceptación en papel en la web, §12) fusionadas; parte 20i-3 (el aviso de privacidad en la web, §13) y 20j-1 (el aviso de privacidad en el portal del trabajador, §14) en revisión; 20j-2 (el convenio en el portal del trabajador, §15) en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (8-dic-2026, "Adelantar sin la app"):** 10 hace depender este bloque de BLK-F1-012 (app móvil), que sigue detrás de BLK-F1-011 (credenciales de Play Integrity y atestación nativa). Como en los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026), se hace todo lo que no necesita la app: el backend del módulo `Compliance`, la web de administración (UX-097) y UX-002 y UX-003 en el portal web del trabajador (`[WT]`). La variante móvil de UX-002 y UX-003 llega con BLK-F1-012. Lo que dependa del dispositivo (`DeviceId` de la aceptación, reautenticación local) lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -534,6 +534,8 @@ UX-097 en la web de administración, la tercera parte de 20i: el aviso de privac
 
 Las fechas siguen el `SUPUESTO` de §11 (hora de la Ciudad de México), "Publicar" exige guardar antes y la lista de secciones es la del borrador guardado, como en el convenio (§11).
 
+**Avance del convenio (MINOR 4841374852 de [#289](https://github.com/Eduard0corona/ChecadorDigital/pull/289)):** un registro en papel que responde después de que RH abrió el de otra persona (los callbacks de `useMutation` corren aunque su panel ya no esté montado) solo cierra su propio panel; el de la otra persona sigue abierto con lo escrito, y el aviso nombra a quien se registró.
+
 ### Decisiones y `SUPUESTO:`
 
 Cada `SUPUESTO` se lleva también como `PREGUNTA ABIERTA` en el PR.
@@ -559,6 +561,7 @@ Cada `SUPUESTO` se lleva también como `PREGUNTA ABIERTA` en el PR.
 | PRV-036 (el contacto obligatorio para publicar, con el porqué; `DataContactMissing` en su campo) | `PRV_036_keeps_Publicar_disabled_without_the_data_contact_and_says_why`, `PRV_036_says_at_the_field_of_the_contact_that_the_API_refused_to_publish_without_it (DataContactMissing)`; `privacyNotice.test.ts`: `PRV_036_blocks_the_publication_without_the_data_contact_after_unsaved_changes_and_a_missing_draft` |
 | PRV-007 (la numeración por tipo; la primera versión de cada tipo, sustancial, con `If-Match` e `Idempotency-Key`; desde la segunda de ese tipo, la pregunta sin respuesta preseleccionada e `isSubstantial` con la respuesta; 400 `isSubstantial` en la pregunta) | `PRV_007_publishes_the_first_version_of_each_kind_as_substantial_with_If_Match_and_its_Idempotency_Key`, `PRV_007_asks_whether_a_later_version_of_the_same_kind_is_a_substantial_change_and_sends_the_answer` (2 casos), `says at the question what the API refused in isSubstantial (400)`; `privacyNotice.test.ts`: `PRV_007_numbers_the_versions_of_each_kind_on_their_own` |
 | Invariante 9 de AI-01 (el contacto, dato personal, nunca en una URL ni en la consola) | `never puts the data contact in a URL nor in the console` |
+| RN-189 (un registro que responde tarde no cierra el panel de otra persona; MINOR 4841374852 de [#289](https://github.com/Eduard0corona/ChecadorDigital/pull/289)) | `AgreementProgress.test.tsx`: `keeps the registration of someone else open, with what was written, when an earlier one answers after it was left` |
 
 ### Cambios a docs propuestos (PR de documentación aparte)
 
