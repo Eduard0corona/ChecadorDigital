@@ -101,8 +101,56 @@ internal static class ExportTemplateParser
 
         using (document)
         {
+            if (!Readable(document.RootElement))
+            {
+                found.Add("La definición", "no es un JSON válido.");
+                return null;
+            }
+
             var definition = ParseRoot(document.RootElement, found);
             return found.List.Count == 0 ? definition : null;
+        }
+    }
+
+    // JsonDocument checks the form of a \u escape but not that the surrogates of UTF-16 come in pairs: a lone one (\ud800) throws when its text is read
+    // (InvalidOperationException), so every text and name is read once here, and such a definition is a problem like any other JSON that does not parse.
+    private static bool Readable(JsonElement element)
+    {
+        try
+        {
+            switch (element.ValueKind)
+            {
+                case JsonValueKind.String:
+                    _ = element.GetString();
+                    return true;
+                case JsonValueKind.Object:
+                    foreach (var property in element.EnumerateObject())
+                    {
+                        _ = property.Name;
+                        if (!Readable(property.Value))
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                case JsonValueKind.Array:
+                    foreach (var item in element.EnumerateArray())
+                    {
+                        if (!Readable(item))
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                default:
+                    return true;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
         }
     }
 
