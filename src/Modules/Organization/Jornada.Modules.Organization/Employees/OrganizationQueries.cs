@@ -271,6 +271,21 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
         return [.. employees.Select(EmployeeId.From)];
     }
 
+    public async ValueTask<IReadOnlyList<EmployerWorker>> ListEmployerWorkersAsync(Guid employer, Instant at, CancellationToken cancellationToken)
+    {
+        var day = at.InZone(ReferenceZone).Date.ToDateOnly();
+        var rows = await context.Employments.AsNoTracking()
+            .Where(row => row.EmployerId == employer && row.HireDate <= day && (row.TerminationDate == null || row.TerminationDate >= day))
+            .Select(static row => new { row.EmployeeId, row.EmployeeNumber })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        // One relation in force per worker and employer (a rehire starts after the termination); the first number is kept if the data ever said otherwise.
+        return [.. rows.OrderBy(static row => row.EmployeeNumber, StringComparer.Ordinal).ThenBy(static row => row.EmployeeId)
+            .DistinctBy(static row => row.EmployeeId)
+            .Select(static row => new EmployerWorker(EmployeeId.From(row.EmployeeId), row.EmployeeNumber))];
+    }
+
     /// <summary>
     /// The worker, then all their rows of <c>org.Employment</c>, <c>org.EmployeeAssignment</c> (with the zone of the work site and the department), <c>org.TeamMembership</c>
     /// and <c>org.PolicyGroupMembership</c> (with the priority of the group).

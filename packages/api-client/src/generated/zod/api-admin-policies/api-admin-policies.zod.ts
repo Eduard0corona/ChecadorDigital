@@ -129,6 +129,63 @@ export const AgreementsGetResponse = zod.object({
 })
 
 /**
+ * Los trabajadores con relación laboral vigente hoy en la razón social del convenio y a tu alcance (RH en su alcance, la administración y el auditor), por número de empleado, cada uno con su estado: WithoutAgreement (nunca aceptó), Accepted, PendingReacceptance (aceptó una versión anterior y tiene una sustancial pendiente) o Declined, con la versión que aceptó y la que tiene pendiente. totals cuenta a todos los que alcanzas, sin el filtro status. El estado sigue a una publicación o a un retiro un momento después. Un convenio que no existe da 404; un cursor de otro convenio o con otro filtro, 400.
+ * @summary El avance de la aceptación del convenio entre los trabajadores de su razón social
+ */
+export const AgreementsAcceptanceProgressParams = zod.object({
+  "agreementId": zod.uuid()
+})
+
+export const agreementsAcceptanceProgressQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementsAcceptanceProgressQueryParams = zod.object({
+  "status": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const agreementsAcceptanceProgressResponseVersionInForceTwoVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseTotalsWorkersRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseTotalsWithoutAgreementRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseTotalsAcceptedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseTotalsPendingReacceptanceRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseTotalsDeclinedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseItemsItemAcceptedVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const agreementsAcceptanceProgressResponseItemsItemPendingVersionNumberRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AgreementsAcceptanceProgressResponse = zod.object({
+  "agreementId": zod.uuid(),
+  "employerId": zod.uuid(),
+  "versionInForce": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseVersionInForceTwoVersionNumberRegExpTwo)]),
+  "status": zod.string(),
+  "isSubstantial": zod.boolean(),
+  "publishedAt": zod.string(),
+  "publishedByUserId": zod.uuid(),
+  "contentSha256": zod.string()
+})]),
+  "totals": zod.object({
+  "workers": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseTotalsWorkersRegExpTwo)]),
+  "withoutAgreement": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseTotalsWithoutAgreementRegExpTwo)]),
+  "accepted": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseTotalsAcceptedRegExpTwo)]),
+  "pendingReacceptance": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseTotalsPendingReacceptanceRegExpTwo)]),
+  "declined": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseTotalsDeclinedRegExpTwo)])
+}),
+  "items": zod.array(zod.object({
+  "employeeId": zod.uuid(),
+  "employeeNumber": zod.string(),
+  "displayName": zod.string().nullable(),
+  "status": zod.string(),
+  "acceptedVersionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseItemsItemAcceptedVersionNumberRegExpTwo)]).nullable(),
+  "pendingVersionNumber": zod.union([zod.int(),zod.stringFormat('int32', agreementsAcceptanceProgressResponseItemsItemPendingVersionNumberRegExpTwo)]).nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
  * Exige todas las secciones de NRM-015 (422 AgreementSectionsMissing) y solo variables que se pueden llenar (422 TemplateVariableUnavailable). Las variables se resuelven una vez, al publicar, y el texto queda fijo con su SHA-256. La versión vigente pasa a Superseded. isSubstantial es obligatorio desde la segunda versión: si es true, quienes aceptaron una versión anterior tendrán que aceptar esta; la primera siempre es sustancial. Sin borrador, 409 InvalidStateTransition.
  * @summary Publicar el borrador como la versión vigente del convenio
  */

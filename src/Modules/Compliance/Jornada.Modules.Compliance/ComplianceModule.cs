@@ -2,6 +2,7 @@ using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Encryption;
 using Jornada.Modules.Compliance.Agreements;
 using Jornada.Modules.Compliance.Auditing;
+using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance.Dpa;
 using Jornada.Modules.Compliance.Persistence;
 using Jornada.Modules.Organization.Contracts.Dpa;
@@ -28,7 +29,8 @@ public static class ComplianceModule
     /// <c>compl.TenantDataKey</c>, ADR-004), on a connection of its own outside the unit of work; the business audit log (<see cref="IAuditTrail"/> over
     /// <c>compl.AuditEntry</c>, BLK-F1-003 part 3c-2b), on the shared connection in the transaction of the command; whether the tenant accepted the data
     /// processing agreement (<see cref="IDpaStatus"/>, the guard of PRV-001 that Organization declares and asks, BLK-F1-020 part 20c; it replaces the
-    /// answer of Organization without Compliance, whatever the order of the modules); and the command and query handlers and
+    /// answer of Organization without Compliance, whatever the order of the modules); the projection of the standings before the agreement and its
+    /// consumer of the changes of the versions in force (<see cref="AgreementStandingProjector"/>, part 20d-2); and the command and query handlers and
     /// validators of this assembly (the query of the audit log, part 3c-3c). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock
     /// (<c>AddJornadaTime</c>), the encryption (<c>AddJornadaEncryption</c>, which uses the store), the chain of the audit log (the Integrity module), the
     /// actor of the audit log (<see cref="IAuditActorAccessor"/>: without one, recording fails instead of naming the system) and, for the query, the scope
@@ -43,6 +45,9 @@ public static class ComplianceModule
         services.AddSingleton<ITenantDataKeyStore, SqlTenantDataKeyStore>();
         services.TryAddScoped<IAuditTrail, AuditTrail>();
         services.Replace(ServiceDescriptor.Scoped<IDpaStatus, DpaStatus>());
+        services.AddScoped<AgreementStandingProjector>();
+        services.AddIntegrationEventConsumer<AgreementVersionPublishedV1, AgreementVersionsChangedConsumer>();
+        services.AddIntegrationEventConsumer<AgreementVersionRetiredV1, AgreementVersionsChangedConsumer>();
         return services.AddJornadaApplication(typeof(ComplianceModule).Assembly);
     }
 

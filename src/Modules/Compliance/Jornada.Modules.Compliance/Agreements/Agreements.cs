@@ -587,9 +587,9 @@ internal sealed class PublishAgreementHandler(
 /// <summary>
 /// Withdraws the version in force without a successor (RN-189). <c>SUPUESTO</c> (part 20d): 07 has no route for it, and the machine of 20a allows it to the
 /// administrator; nothing is left to accept, and the acceptances already given stay as the evidence of the records made under them. The agreement is
-/// stamped, so its <c>ETag</c> moves.
+/// stamped, so its <c>ETag</c> moves, and <see cref="AgreementVersionRetiredV1"/> goes to the outbox in the same transaction (part 20d-2).
 /// </summary>
-internal sealed class RetireAgreementVersionHandler(ComplianceDbContext context, IAuditTrail audit, TimeProvider timeProvider)
+internal sealed class RetireAgreementVersionHandler(ComplianceDbContext context, IOutbox outbox, IAuditTrail audit, TimeProvider timeProvider)
     : ICommandHandler<RetireAgreementVersionCommand, AgreementView>
 {
     public async Task<Result<AgreementView>> Handle(RetireAgreementVersionCommand command, CancellationToken cancellationToken)
@@ -625,6 +625,7 @@ internal sealed class RetireAgreementVersionHandler(ComplianceDbContext context,
             return AgreementRules.Stale();
         }
 
+        outbox.Add(new AgreementVersionRetiredV1(current.Id, agreement.Id, agreement.EmployerId));
         await audit.RecordAsync(
             new AuditRecord(AgreementRules.AgreementVersionRetired, AgreementRules.VersionEntity, current.Id.ToString("D"))
             {
