@@ -33,11 +33,12 @@ public sealed class MyPrivacyNoticeTests
     [Fact]
     public void RF_ADM_014_the_state_of_a_consent_is_its_last_grant_or_revocation_in_the_order_of_the_chain_even_in_the_same_millisecond()
     {
+        // In the same millisecond and out of the order of the chain: the state, and what the domain decides with, follow LedgerSeq.
         List<ConsentEvent> events =
         [
-            Event("Location", "Granted", seq: 3),
-            Event("Communications", "Granted", seq: 4),
             Event("Location", "Revoked", seq: 5),
+            Event("Communications", "Granted", seq: 4),
+            Event("Location", "Granted", seq: 3),
         ];
 
         var location = MyPrivacyNotices.Consent(events, ConsentPurpose.Location);
@@ -46,7 +47,8 @@ public sealed class MyPrivacyNoticeTests
         (location.Purpose, location.Granted, location.PrivacyNoticeVersionId).ShouldBe(("Location", false, Version));
         location.ChangedAt.ShouldBe("2026-12-08T17:30:00.125Z");
         (communications.Granted, Consents.IsGranted(MyPrivacyNotices.Facts(events), ConsentPurpose.Communications)).ShouldBe((true, true));
-        Consents.IsGranted(MyPrivacyNotices.Facts(events), ConsentPurpose.Location).ShouldBeFalse("the facts keep the order of the chain for the same instant");
+        Consents.IsGranted(MyPrivacyNotices.Facts(events), ConsentPurpose.Location).ShouldBeFalse("the facts carry the order of the chain");
+        Consents.Decide(MyPrivacyNotices.Facts(events), ConsentPurpose.Location, ConsentAction.Granted).ShouldBe(ConsentDecision.Record);
     }
 
     [Fact]

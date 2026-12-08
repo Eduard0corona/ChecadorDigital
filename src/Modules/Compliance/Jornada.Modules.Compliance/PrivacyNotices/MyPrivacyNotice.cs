@@ -152,7 +152,8 @@ internal static class MyPrivacyNotices
     /// <c>SUPUESTO</c> (part 20f-2): a consent is given to the responsible of the data, the employer whose notice it refers to (LFPDPPP art. 15 fr. III,
     /// PRV-006). A person transferred to another employer of the tenant starts with nothing granted before it, as they see its notice again; what they
     /// granted to the first one stays in their record and in its chain. 06 ENT-ConsentEvent has no <c>EmployerId</c>: the employer is the one of the notice
-    /// of the version.
+    /// of the version. So, once transferred, revoking before the new employer does not end a grant given to the first one, and back with the first one with
+    /// a new relation that grant counts again with its original date (an open question for the owner).
     /// </remarks>
     public static Task<List<ConsentEvent>> ConsentEventsAsync(ComplianceDbContext context, EmployeeId employee, Guid? notice, CancellationToken cancellationToken)
     {
@@ -169,9 +170,15 @@ internal static class MyPrivacyNotices
             .ToListAsync(cancellationToken);
     }
 
-    /// <summary>The events as the domain reads them; in the order of the chain, so two at the same millisecond keep theirs.</summary>
+    /// <summary>
+    /// The events as the domain reads them, each with its place in the chain (<c>LedgerSeq</c>), so the state is the one <see cref="Consent"/> shows: the
+    /// same millisecond, or a later event with an earlier time, keeps the order of the chain.
+    /// </summary>
     public static List<ConsentFact> Facts(IEnumerable<ConsentEvent> events) =>
-        [.. events.Select(static row => new ConsentFact(Enum.Parse<ConsentPurpose>(row.Purpose), Enum.Parse<ConsentAction>(row.Action), AgreementStandingRows.Instant(row.RecordedAtUtc)))];
+    [
+        .. events.Select(static row => new ConsentFact(
+            Enum.Parse<ConsentPurpose>(row.Purpose), Enum.Parse<ConsentAction>(row.Action), AgreementStandingRows.Instant(row.RecordedAtUtc), row.LedgerSeq)),
+    ];
 
     /// <summary>The consent of <paramref name="purpose"/> after <paramref name="events"/>: its last grant or revocation.</summary>
     public static MyConsentView Consent(IEnumerable<ConsentEvent> events, ConsentPurpose purpose)
@@ -303,7 +310,11 @@ internal sealed class GetMyPrivacyNoticeHandler(ComplianceDbContext context, ITe
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var facts = seen.Select(row => new ConsentFact(
-                ConsentPurpose.PrivacyNoticeShown, ConsentAction.Shown, AgreementStandingRows.Instant(row.RecordedAtUtc), simplified[row.PrivacyNoticeVersionId!.Value].VersionNumber))
+                ConsentPurpose.PrivacyNoticeShown,
+                ConsentAction.Shown,
+                AgreementStandingRows.Instant(row.RecordedAtUtc),
+                row.LedgerSeq,
+                simplified[row.PrivacyNoticeVersionId!.Value].VersionNumber))
             .ToList();
         var pending = Consents.NoticePending(facts, [.. simplified.Values.Select(MyPrivacyNotices.Published)]);
         var last = seen.OrderBy(row => simplified[row.PrivacyNoticeVersionId!.Value].VersionNumber).ThenBy(static row => row.LedgerSeq).LastOrDefault();
