@@ -178,7 +178,9 @@ const inForceOf = (agreement: AgreementView) =>
 /**
  * The editor of an agreement read from the API. Its form starts from the saved title and draft and is never replaced by a newer read: when someone else
  * saved in between (412), the person reads the agreement again and keeps their text in the editor until they save it over the new version or discard
- * it, so nothing they wrote is lost. Every change carries the ETag of the version read (If-Match) and its Idempotency-Key.
+ * it, so nothing they wrote is lost. Every change carries the ETag of the version its form stands on (If-Match) and its Idempotency-Key: a read in the
+ * background (the page opened again, or read after a failed publication) brings the ETag of someone else's draft without changing the form, so the form
+ * keeps the ETag it was built on until it saves, publishes, discards or the person loads what was saved, and a save over a draft they never saw gets 412.
  */
 function Editor({ agreement }: { agreement: AgreementView }) {
   const { t } = useTranslation();
@@ -190,6 +192,9 @@ function Editor({ agreement }: { agreement: AgreementView }) {
   const textarea = useRef<HTMLTextAreaElement | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [general, setGeneral] = useState<string[]>([]);
+  // The ETag of the version the form stands on: set when it is built, saved, published, discarded or loaded again after a 412; never by a read alone.
+  const [base, setBase] = useState(agreement.etag);
+  const [reloading, setReloading] = useState(false);
   const inForce = inForceOf(agreement);
 
   const schema = useMemo(
@@ -227,10 +232,25 @@ function Editor({ agreement }: { agreement: AgreementView }) {
     queryClient.setQueryData(getAgreementsGetQueryKey(view.id), view);
     void queryClient.invalidateQueries({ queryKey: getAgreementsListQueryKey() });
     form.reset({ title: view.title, draftMarkdown: view.draftMarkdown ?? '' });
+    setBase(view.etag);
   };
+  // The person was told someone else saved first: the text stays in the editor and stands on the version read now, so the next save goes over it.
+  // Saving waits for that read, or it would go with the ETag it already knows is old.
   const reload = () => {
     setOutcome(null);
-    void queryClient.invalidateQueries({ queryKey: getAgreementsGetQueryKey(agreement.id) });
+    setReloading(true);
+    const key = getAgreementsGetQueryKey(agreement.id);
+    void queryClient
+      .invalidateQueries({ queryKey: key })
+      .then(() => {
+        const view = queryClient.getQueryData<AgreementView>(key);
+        if (view !== undefined) {
+          setBase(view.etag);
+        }
+      })
+      .finally(() => {
+        setReloading(false);
+      });
   };
   /** The failures both writes share: someone else changed it, it no longer exists, or something the page cannot place. */
   const sharedFailure = (error: ApiProblem): Failure =>
@@ -264,8 +284,8 @@ function Editor({ agreement }: { agreement: AgreementView }) {
     mutationFn: (edit) =>
       agreementsSaveDraft(agreement.id, edit, {
         headers: {
-          'If-Match': agreement.etag,
-          'Idempotency-Key': saveKey({ etag: agreement.etag, ...edit }),
+          'If-Match': base,
+          'Idempotency-Key': saveKey({ etag: base, ...edit }),
         },
       }),
     onSuccess: (view) => {
@@ -497,7 +517,11 @@ function Editor({ agreement }: { agreement: AgreementView }) {
 
             <Messages messages={general} />
             <div className="flex flex-wrap items-center gap-2">
-              <Button aria-busy={save.isPending} disabled={save.isPending} type="submit">
+              <Button
+                aria-busy={save.isPending || reloading}
+                disabled={save.isPending || reloading}
+                type="submit"
+              >
                 {t(($) => $.page.agreements.editor.form.save)}
               </Button>
               <Button
@@ -506,6 +530,7 @@ function Editor({ agreement }: { agreement: AgreementView }) {
                   setOutcome(null);
                   setGeneral([]);
                   form.reset(saved);
+                  setBase(agreement.etag);
                 }}
                 type="button"
                 variant="outline"
@@ -541,6 +566,7 @@ function Editor({ agreement }: { agreement: AgreementView }) {
           <Publish
             agreement={agreement}
             blocked={blocked}
+            etag={base}
             onFailure={(failure) => {
               setOutcome({ at: 'publish', failure });
             }}
@@ -758,6 +784,7 @@ function blockedText(t: Translate, blocked: Exclude<Blocked, null>): string {
 function Publish({
   agreement,
   blocked,
+  etag,
   onStart,
   onPublished,
   onFailure,
@@ -765,6 +792,8 @@ function Publish({
 }: {
   agreement: AgreementView;
   blocked: Blocked;
+  /** The ETag of the version the form of the editor stands on, which the publication sends as If-Match. */
+  etag: string;
   onStart: () => void;
   onPublished: (view: AgreementView) => void;
   onFailure: (failure: Failure) => void;
@@ -784,7 +813,7 @@ function Publish({
   const question = useRef<HTMLElement | null>(null);
   const first = agreement.versions.length === 0;
   const next = String(Number(agreement.versions[0]?.versionNumber ?? 0) + 1);
-  const open = askedAt === agreement.etag && blocked === null;
+  const open = askedAt === etag && blocked === null;
 
   useEffect(() => {
     if (open) {
@@ -797,8 +826,8 @@ function Publish({
     mutationFn: (draft) =>
       agreementsPublish(agreement.id, draft, {
         headers: {
-          'If-Match': agreement.etag,
-          'Idempotency-Key': key({ etag: agreement.etag, ...draft }),
+          'If-Match': etag,
+          'Idempotency-Key': key({ etag, ...draft }),
         },
       }),
     onSuccess: (view) => {
@@ -858,7 +887,7 @@ function Publish({
             onClick={() => {
               onStart();
               setAnswerError(null);
-              setAskedAt(agreement.etag);
+              setAskedAt(etag);
             }}
             type="button"
           >
