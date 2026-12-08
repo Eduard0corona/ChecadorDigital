@@ -1,6 +1,7 @@
 import { useMeGetPunchContext } from '@jornada/api-client';
 import { useTranslation } from 'react-i18next';
 import { PunchPanel, type PunchEnvironment } from '../PunchPanel';
+import { AgreementBesidePanel } from './AgreementOffer';
 import { PrivacyNoticeGate } from './PrivacyNoticeGate';
 
 /**
@@ -9,7 +10,8 @@ import { PrivacyNoticeGate } from './PrivacyNoticeGate';
  * without a network the button gives way to "use the app" instead of saving the punch.
  *
  * The panel is the only capture of the web, so it waits behind the privacy notice (UX-002, PRV-005; BLK-F1-020 part 20j-1, `PrivacyNoticeGate`): while
- * the person has a simplified notice of their employer to see, the notice takes its place.
+ * the person has a simplified notice of their employer to see, the notice takes its place. The agreement is another matter (UX-003, D15; part 20j-2,
+ * `AgreementBesidePanel`): once the panel shows, a version pending goes next to it, never instead of it.
  *
  * SUPUESTO: the banner says only what `/me/punch-context` already knows (a remote day). The greeting by name, the schedule of the day, the travels and
  * the pending actions of UX-010 need `GET /me` and the blocks of those features; the quick accesses (late, absence, permission, vacations) arrive with
@@ -30,7 +32,9 @@ export function MyDayPage({ environment }: { environment?: PunchEnvironment }) {
         </p>
       )}
       <PrivacyNoticeGate>
-        <PunchPanel environment={environment} />
+        <AgreementBesidePanel>
+          <PunchPanel environment={environment} />
+        </AgreementBesidePanel>
       </PrivacyNoticeGate>
     </>
   );
