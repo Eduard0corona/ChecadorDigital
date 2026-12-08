@@ -117,11 +117,37 @@ type Outcome =
   | { at: 'publish'; published: { kind: NoticeKind; number: string; substantial: boolean } };
 
 /** The values of the form from a notice read: what the API keeps, with an empty text where it keeps nothing. */
-const valuesOf = (notice: PrivacyNoticeView) => ({
+const textsOf = (notice: PrivacyNoticeView) => ({
   dataContact: notice.dataContact ?? '',
   fullDraftMarkdown: notice.fullDraftMarkdown ?? '',
   simplifiedDraftMarkdown: notice.simplifiedDraftMarkdown ?? '',
 });
+
+/** The version the form of the editor stands on: its ETag, and the contact and drafts it saved. */
+interface Base {
+  etag: string;
+  dataContact: string;
+  fullDraftMarkdown: string;
+  simplifiedDraftMarkdown: string;
+}
+
+/** The form of a notice read: its contact and drafts, standing on that version. */
+const valuesOf = (notice: PrivacyNoticeView) => {
+  const texts = textsOf(notice);
+  const base: Base = { etag: notice.etag, ...texts };
+  return { ...texts, base };
+};
+
+/** Whether the person changed the contact or a draft from the version the form stands on. */
+const changedFrom = (values: {
+  dataContact: string;
+  fullDraftMarkdown: string;
+  simplifiedDraftMarkdown: string;
+  base: Base;
+}) =>
+  values.dataContact.trim() !== values.base.dataContact ||
+  values.fullDraftMarkdown !== values.base.fullDraftMarkdown ||
+  values.simplifiedDraftMarkdown !== values.base.simplifiedDraftMarkdown;
 
 /** A message that takes the focus when it appears (09 §8), so whoever acted hears it and lands next to what it offers. */
 function FocusedMessage({
@@ -276,13 +302,14 @@ function publishedText(
 }
 
 /**
- * The editor of a notice read from the API. Its form holds the contact and both drafts, starts from what is saved and is never replaced by a newer read:
- * when someone else saved in between (412), the person reads the notice again and keeps their text until they save it over the new version or discard
- * it. A save sends the contact and both drafts (`PUT /privacy-notices/{id}` replaces the three) with the ETag of the version its form stands on as
- * If-Match, the only header the endpoint takes: a read in the background (the page opened again, or read after a refused publication) brings the ETag of
- * someone else's save without changing the form, so the form keeps the ETag it was built on until it saves, publishes, discards or the person loads what
- * was saved, and a save over a text they never saw gets 412; a blank text is sent as null, which leaves no contact or no draft of that kind. The contact is personal data: it travels
- * only in the body and is shown only on the page.
+ * The editor of a notice read from the API. Its form holds the contact and both drafts, and the version they stand on (`base`), which change together:
+ * - A newer read (the page opened again with an older copy in memory, a read in the background, or after a refused publication) replaces the form while
+ *   the person has no changes of their own, so it never shows someone else's save as changes of theirs nor saves an old text over it.
+ * - With changes of their own the form keeps its texts and its version: a save over a text they never saw gets 412, they load what was saved, and their
+ *   texts then stand on that version until they save them over it or discard them.
+ * A save sends the contact and both drafts (`PUT /privacy-notices/{id}` replaces the three) with the ETag of that version as If-Match, the only header
+ * the endpoint takes; a blank text is sent as null, which leaves no contact or no draft of that kind. The contact is personal data: it travels only in
+ * the body and is shown only on the page.
  */
 function Editor({ notice }: { notice: PrivacyNoticeView }) {
   const { t } = useTranslation();
@@ -297,8 +324,6 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
   const [shown, setShown] = useState<{ outcome: Outcome; seq: number } | null>(null);
   const [general, setGeneral] = useState<string[]>([]);
   const focusOn = useRef<Field | null>(null);
-  // The ETag of the version the form stands on: set when it is built, saved, published, discarded or loaded again after a 412; never by a read alone.
-  const [base, setBase] = useState(notice.etag);
   const [reloading, setReloading] = useState(false);
   const seq = useRef(0);
   const outcome = shown?.outcome ?? null;
@@ -326,25 +351,40 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
             kind: t(($) => $.page.privacyNotices.kindsInline.Simplified),
           }),
         ),
+        base: z.object({
+          etag: z.string(),
+          dataContact: z.string(),
+          fullDraftMarkdown: z.string(),
+          simplifiedDraftMarkdown: z.string(),
+        }),
       }),
     [t],
   );
-  const saved = valuesOf(notice);
   const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
     mode: 'onTouched',
-    defaultValues: saved,
+    defaultValues: valuesOf(notice),
   });
   const contact = useWatch({ control: form.control, name: 'dataContact' });
   const drafts: Record<NoticeKind, string> = {
     Full: useWatch({ control: form.control, name: 'fullDraftMarkdown' }),
     Simplified: useWatch({ control: form.control, name: 'simplifiedDraftMarkdown' }),
   };
-  const fullDirty = drafts.Full !== saved.fullDraftMarkdown;
-  const dirty =
-    contact.trim() !== saved.dataContact ||
-    fullDirty ||
-    drafts.Simplified !== saved.simplifiedDraftMarkdown;
+  const base = useWatch({ control: form.control, name: 'base' });
+  const fullDirty = drafts.Full !== base.fullDraftMarkdown;
+  const dirty = changedFrom({
+    dataContact: contact,
+    fullDraftMarkdown: drafts.Full,
+    simplifiedDraftMarkdown: drafts.Simplified,
+    base,
+  });
+
+  // A newer read the person has not written over becomes what the form shows and stands on.
+  useEffect(() => {
+    if (notice.etag !== base.etag && !dirty) {
+      form.reset(valuesOf(notice));
+    }
+  }, [notice, base.etag, dirty, form]);
   const field = DRAFT_FIELDS[kind];
   const inline = t(($) => $.page.privacyNotices.kindsInline[kind]);
 
@@ -378,10 +418,10 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
     queryClient.setQueryData(getPrivacyNoticesGetQueryKey(view.id), view);
     void queryClient.invalidateQueries({ queryKey: getPrivacyNoticesListQueryKey() });
     form.reset(valuesOf(view));
-    setBase(view.etag);
   };
-  // The person was told someone else saved first: the text stays in the editor and stands on the version read now, so the next save goes over it.
-  // Saving waits for that read, or it would go with the ETag it already knows is old; a read that fails keeps the ETag and says so where it was asked.
+  // The person was told someone else saved first: their texts stay in the editor and stand on the version read now, so the next save goes over it
+  // (with no changes of their own, the editor shows that version). Saving waits for that read, or it would go with the ETag it already knows is old; a
+  // read that fails keeps the version and says so where it was asked.
   const reload = () => {
     const at = outcome?.at ?? 'save';
     setReloading(true);
@@ -390,7 +430,11 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
       .then(
         (view) => {
           show(null);
-          setBase(view.etag);
+          if (changedFrom(form.getValues())) {
+            form.setValue('base', valuesOf(view).base);
+          } else {
+            form.reset(valuesOf(view));
+          }
         },
         (error: unknown) => {
           show({ at, failure: { kind: 'changed', reload: error as ApiProblem } });
@@ -428,7 +472,8 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
   };
 
   const save = useMutation<PrivacyNoticeView, ApiProblem, PrivacyNoticeEdit>({
-    mutationFn: (body) => privacyNoticesSave(notice.id, body, { headers: { 'If-Match': base } }),
+    mutationFn: (body) =>
+      privacyNoticesSave(notice.id, body, { headers: { 'If-Match': base.etag } }),
     onSuccess: (view) => {
       refresh(view);
       show({ at: 'save', saved: true });
@@ -699,8 +744,7 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
                 onClick={() => {
                   show(null);
                   setGeneral([]);
-                  form.reset(saved);
-                  setBase(notice.etag);
+                  form.reset(valuesOf(notice));
                 }}
                 type="button"
                 variant="outline"
@@ -747,7 +791,7 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
           )}
           <Publish
             blocked={publicationBlock(notice, kind, dirty)}
-            etag={base}
+            etag={base.etag}
             key={kind}
             kind={kind}
             notice={notice}
