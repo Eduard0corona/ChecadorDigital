@@ -139,6 +139,13 @@ internal sealed class ResolveCorrectionValidator : IValidator<ResolveCorrectionC
 /// the proposal: the resolution neither overrides an agreed value nor adds a second punch for an <c>AddPunch</c> (RN-022).
 /// </para>
 /// <para>
+/// <c>SUPUESTO:</c> a line can have two corrections HR could resolve: a proposal rejected with a counterproposal of the worker, that one approved with
+/// changes (part 19h-3b), and the new proposal rejected or not answered. Only the last one of the line is resolved; while it waits, the resolution of an
+/// earlier one is 409 <see cref="CorrectionWindow.InvalidStateTransition"/> (<see cref="CounterProposalLine.Later"/>), and once it is resolved it is the
+/// value in force (<see cref="CounterProposalLine.Applied"/>). HR who wants the earlier value withdraws the later one first. So no line applies two values
+/// of the same punch, nor two punches of an <c>AddPunch</c>, without simulating the sequence again.
+/// </para>
+/// <para>
 /// <c>SUPUESTO:</c> the indicator <c>CorrectionWithoutConsent</c> of the compliance dashboard (RN-164) is computed from the status <c>EmployerResolved</c>
 /// by the dashboard that shows it; the notification to the worker, by the consumer of <see cref="CorrectionResolvedV1"/> (BLK-F1-021). The web carries no
 /// device id, so <c>DeviceId</c> is null.
@@ -202,6 +209,10 @@ internal sealed class ResolveCorrectionHandler(
                 return Error.Conflict(
                     CorrectionWindow.InvalidStateTransition,
                     "Una contrapropuesta de esta corrección ya se acordó y cambió el valor vigente: la corrección ya no se puede resolver, solo retirar.");
+            case CounterProposalLine.Later:
+                return Error.Conflict(
+                    CorrectionWindow.InvalidStateTransition,
+                    "Una contrapropuesta posterior de esta corrección también espera la resolución de RH: resuelve esa o retírala antes de resolver esta.");
         }
 
         var now = clock.GetCurrentInstant();

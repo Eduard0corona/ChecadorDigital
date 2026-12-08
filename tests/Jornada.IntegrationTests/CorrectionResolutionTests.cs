@@ -446,6 +446,79 @@ public sealed class CorrectionResolutionTests(SqlServerFixture sql)
         ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task CP_26_in_a_line_of_counterproposals_only_the_last_proposal_waiting_for_HR_is_resolved_so_an_added_punch_gets_a_single_exit()
+    {
+        var (day, nine) = DayOf(-1);
+        var clock = new FieldEncryptionTests.MutableClock(nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        await RiskSignalAdditionTests.PunchAsync(client, nine);
+        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, employee));
+        clock.Now = nine + Duration.FromHours(11);
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(hr, AddExit(employee, day, nine + Duration.FromHours(9)));
+
+        // RN-187: the worker rejects the exit at 18:00 with theirs, at 18:30; HR of the scope approves that one with changes, at 18:15 (part 19h-3b), and
+        // the worker rejects the new proposal too, without another value. The first proposal and the last one both wait for HR.
+        clock.Now = nine + Duration.FromHours(11) + Duration.FromMinutes(5);
+        var rejection = new JsonObject
+        {
+            ["comment"] = "Salí a las 18:30.",
+            ["counterProposal"] = new JsonObject { ["punchType"] = "ClockOut", ["occurredAt"] = Rfc3339.Format(nine + Duration.FromMinutes(570)) },
+        };
+        var (rejected, answerOfRejection) = await CorrectionAnswerTests.SendAsync(client, $"{Corrections}/{correction}/reject", rejection, Guid.NewGuid());
+        rejected.ShouldBe(HttpStatusCode.OK, answerOfRejection.ToJsonString());
+        var counter = Guid.Parse((string)answerOfRejection["counterProposalId"]!);
+        var (stepId, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, counter);
+        var now = Now();
+        clock.Now = now;
+        var lastAt = nine + Duration.FromMinutes(555);
+        var changes = ApprovalDecisionTests.Proposed(new JsonObject { ["punchType"] = "ClockOut", ["occurredAt"] = Rfc3339.Format(lastAt) });
+        var (decided, decision, _) = await ApprovalDecisionTests.DecideAsync(hr, stepId, "approve", new JsonObject { ["changes"] = changes }, Guid.NewGuid(), ifMatch: null);
+        decided.ShouldBe(HttpStatusCode.OK, decision.ToJsonString());
+        await ApprovalApplicationTests.AppliedAsync(identity.Database, clock);
+        var last = await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE ParentCorrectionId = @id;", counter);
+        var lastId = (Guid)last["Id"]!;
+        Pick(last, "Origin", "Status").ShouldBe(["Hr", "PendingEmployee"]);
+        var (rejectedAgain, answerAgain) = await CorrectionAnswerTests.SendAsync(
+            client, $"{Corrections}/{lastId}/reject", new JsonObject { ["comment"] = "Tampoco salí a esa hora." }, Guid.NewGuid());
+        rejectedAgain.ShouldBe(HttpStatusCode.OK, answerAgain.ToJsonString());
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction), "Status").ShouldBe(["Rejected"]);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", counter), "Status").ShouldBe(["Withdrawn"]);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", lastId), "Status").ShouldBe(["Rejected"]);
+        var punches = await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].Punch WHERE EmployeeId = @id;", employee);
+        var entries = (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count;
+
+        // RN-022, RN-160: only the last one of the line is resolved, so the first one is 409 and nothing is written.
+        var (first, problem, _) = await ResolveAsync(hr, correction, Body(), Guid.NewGuid());
+        first.ShouldBe(HttpStatusCode.Conflict, problem.ToJsonString());
+        ((string?)problem["code"]).ShouldBe("InvalidStateTransition");
+        (await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction))["Status"].ShouldBe("Rejected");
+        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].Punch WHERE EmployeeId = @id;", employee)).ShouldBe(punches);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(entries);
+
+        // RN-164: HR resolves the last one, and its exit at 18:15 is added, in dispute.
+        var (resolved, resolution, _) = await ResolveAsync(hr, lastId, Body(), Guid.NewGuid());
+        resolved.ShouldBe(HttpStatusCode.OK, resolution.ToJsonString());
+        Pick(resolution, "fromStatus", "status").ShouldBe(["Rejected", "EmployerResolved"]);
+        var created = Guid.Parse((string)resolution["createdPunchId"]!);
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", created), "EffectiveOccurredAtUtc", "EffectivePunchType", "IsDisputed")
+            .ShouldBe([lastAt.ToDateTimeUtc(), "ClockOut", true]);
+        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].Punch WHERE EmployeeId = @id;", employee)).ShouldBe(punches + 1);
+
+        // Resolved, the last one is the value in force: the first one is still not resolved on top of it, and the day keeps a single exit.
+        var (onTop, problemOnTop, _) = await ResolveAsync(hr, correction, Body(), Guid.NewGuid());
+        onTop.ShouldBe(HttpStatusCode.Conflict, problemOnTop.ToJsonString());
+        ((string?)problemOnTop["code"]).ShouldBe("InvalidStateTransition");
+        (await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction))["Status"].ShouldBe("Rejected");
+        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].Punch WHERE EmployeeId = @id;", employee)).ShouldBe(punches + 1);
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        chain.Entries.Count.ShouldBe(entries + 2);
+        chain.Columns.TakeLast(2).Select(static column => column.Type).ShouldBe(["CorrectionResolved", "PunchRecorded"]);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+    }
+
     // Now, to the second: auth_time is a number of seconds, and the columns keep milliseconds.
     private static Instant Now() => Instant.FromUnixTimeSeconds(SystemClock.Instance.GetCurrentInstant().ToUnixTimeSeconds());
 

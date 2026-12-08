@@ -123,47 +123,71 @@ internal static class CorrectionCounterProposals
     }
 
     /// <summary>
-    /// Where the counterproposals that answer <paramref name="correction"/>, directly or through another counterproposal (RN-187), stand: one still waits
-    /// (RN-160), one was agreed or resolved and changed the value in force (RN-162), or none of them did either. The proposal of the employer rejected with a
-    /// counterproposal stays <c>Rejected</c> in any case.
+    /// Where the rest of the line of <paramref name="correction"/> stands (RN-187): the corrections it descends from and the counterproposals that answer
+    /// it, directly or through another counterproposal. One still waits (RN-160); one was agreed or resolved and changed the value in force (RN-162); a
+    /// later one, of the employer or of an approver, was rejected or not answered and waits for HR in its place; or none of them is in any of those states.
+    /// The proposal of the employer rejected with a counterproposal stays <c>Rejected</c> in any case.
     /// </summary>
     public static async Task<CounterProposalLine> LineAsync(TimeTrackingDbContext context, PunchCorrection correction, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(correction);
 
-        // A counterproposal keeps the workday of the correction it answers, so its whole line is among the linked corrections of that workday.
-        var linked = await context.PunchCorrections.AsNoTracking()
-            .Where(row => row.EmployeeId == correction.EmployeeId && row.WorkdayDate == correction.WorkdayDate && row.ParentCorrectionId != null)
-            .Select(static row => new { row.Id, row.ParentCorrectionId, row.Status })
+        // A counterproposal keeps the workday of the correction it answers, so the whole line is among the corrections of that workday of the worker.
+        var day = await context.PunchCorrections.AsNoTracking()
+            .Where(row => row.EmployeeId == correction.EmployeeId && row.WorkdayDate == correction.WorkdayDate)
+            .Select(static row => new { row.Id, row.ParentCorrectionId, row.Status, row.Origin })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        var parents = linked.ToDictionary(static row => row.Id, static row => row.ParentCorrectionId);
+        var parents = day.ToDictionary(static row => row.Id, static row => row.ParentCorrectionId);
+        var earlier = Ancestors(correction.ParentCorrectionId, parents);
         var line = CounterProposalLine.None;
-        foreach (var row in linked)
+        foreach (var row in day)
         {
-            var status = Enum.Parse<CorrectionStatus>(row.Status);
-            var state = CorrectionStatuses.IsOpen(status) ? CounterProposalLine.Open
-                : CorrectionStatuses.IsApplied(status) ? CounterProposalLine.Applied
-                : CounterProposalLine.None;
-            if (state == CounterProposalLine.None || !Answers(row.ParentCorrectionId, correction.Id, parents))
+            var later = Answers(row.ParentCorrectionId, correction.Id, parents);
+            if (!later && !earlier.Contains(row.Id))
             {
                 continue;
             }
 
-            if (state == CounterProposalLine.Open)
+            var status = Enum.Parse<CorrectionStatus>(row.Status);
+            if (CorrectionStatuses.IsOpen(status))
             {
                 return CounterProposalLine.Open;
             }
 
-            line = CounterProposalLine.Applied;
+            if (CorrectionStatuses.IsApplied(status))
+            {
+                line = CounterProposalLine.Applied;
+            }
+            else if (later && line == CounterProposalLine.None && AwaitsResolution(status, Enum.Parse<CorrectionOrigin>(row.Origin)))
+            {
+                line = CounterProposalLine.Later;
+            }
         }
 
         return line;
     }
 
+    // Whether HR could resolve the correction (RN-164): of the employer or of an approver, rejected or not answered.
+    private static bool AwaitsResolution(CorrectionStatus status, CorrectionOrigin origin) =>
+        CorrectionMachine.Decide(status, origin, CorrectionAction.Resolve, CorrectionActors.Hr).Verdict == CorrectionVerdict.Allowed;
+
+    // The corrections the line of parents that starts at parent goes through. A parent is always older than its child, so the line ends; the count of
+    // corrections of the workday bounds it all the same.
+    private static HashSet<Guid> Ancestors(Guid? parent, Dictionary<Guid, Guid?> parents)
+    {
+        var found = new HashSet<Guid>();
+        for (var step = 0; parent is { } id && step <= parents.Count && found.Add(id); step++)
+        {
+            parent = parents.GetValueOrDefault(id);
+        }
+
+        return found;
+    }
+
     // Whether the line of parents that starts at parent reaches the correction. A parent is always older than its child, so the line ends; the count of
-    // linked corrections bounds it all the same.
+    // corrections of the workday bounds it all the same.
     private static bool Answers(Guid? parent, Guid correction, Dictionary<Guid, Guid?> parents)
     {
         for (var step = 0; parent is { } id && step <= parents.Count; step++)
@@ -180,10 +204,13 @@ internal static class CorrectionCounterProposals
     }
 }
 
-/// <summary>Where the counterproposals that answer a correction stand (RN-187, see <see cref="CorrectionCounterProposals.LineAsync"/>).</summary>
+/// <summary>Where the rest of the line of a correction stands (RN-187, see <see cref="CorrectionCounterProposals.LineAsync"/>).</summary>
 internal enum CounterProposalLine
 {
-    /// <summary>None waits nor changed the value in force: rejected, withdrawn, without an answer, or there is none.</summary>
+    /// <summary>
+    /// None waits, changed the value in force or waits for HR in its place: withdrawn, a request rejected by its approver, an earlier proposal rejected or
+    /// without an answer, or there is none.
+    /// </summary>
     None,
 
     /// <summary>One still waits for its answer (RN-160).</summary>
@@ -191,4 +218,7 @@ internal enum CounterProposalLine
 
     /// <summary>One was agreed or resolved: it changed the value in force (RN-162).</summary>
     Applied,
+
+    /// <summary>A later counterproposal, of the employer or of an approver, was rejected or not answered: HR resolves that one or withdraws it (RN-164).</summary>
+    Later,
 }
