@@ -207,7 +207,7 @@ public sealed class RegulatoryCatalogTests(SqlServerFixture sql)
             .MigrateAsync(database.ConnectionString, Token);
 
         report.Seeds.ShouldBe(SeedScriptsReader.ScriptNames.Count);
-        SeedScriptsReader.ScriptNames.ShouldBe(["db/seed/plat/010_lft_2026_05.sql"]);
+        SeedScriptsReader.ScriptNames.ShouldBe(["db/seed/plat/010_lft_2026_05.sql", "db/seed/plat/020_authority_export_templates.sql"]);
         (await SnapshotAsync(connection)).ShouldBe(before, "a second run inserts nothing and keeps the ids of the rows (a result keeps the id of its version)");
     }
 
