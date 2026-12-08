@@ -39,6 +39,12 @@ public static class LegalParameterKeys
     /// <summary>The days of grace after the enforceable date (RN-243); null without grace. Level S.</summary>
     public const string RegistrationGracePeriodDays = "registration_grace_period_days";
 
+    /// <summary>
+    /// The official template of the export for the authority (RN-242, RF-AUT-006): <c>null</c> for the own format, or the code of a template as a string
+    /// (<c>"STPS-2027"</c>). Level S.
+    /// </summary>
+    public const string AuthorityExportFormat = "authority_export_format";
+
     /// <summary>The night window of art. 60 (<c>{"from":"20:00","to":"06:00"}</c>; RN-045). Level F.</summary>
     public const string ShiftWindowNight = "shift_window.night";
 

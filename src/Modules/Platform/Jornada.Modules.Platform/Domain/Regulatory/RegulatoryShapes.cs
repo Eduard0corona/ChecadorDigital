@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Jornada.Modules.Platform.Contracts.Regulatory;
+using Jornada.Modules.Platform.Domain.Exports;
 using static Jornada.Modules.Platform.Contracts.Regulatory.LegalParameterKeys;
 
 namespace Jornada.Modules.Platform.Domain.Regulatory;
@@ -42,6 +43,8 @@ internal static class RegulatoryShapes
                 return value.ValueKind == JsonValueKind.Null || (TryInt(value, out var days) && days is >= 0 and <= MaxGraceDays)
                     ? null
                     : $"El periodo de gracia es null o un número entero de días de 0 a {MaxGraceDays}.";
+            case AuthorityExportFormat:
+                return AuthorityExportTemplateCatalog.FormatProblem(value);
             case VacationDaysBySeniority:
                 _ = VacationTable.TryParse(value, out problem);
                 return problem;
