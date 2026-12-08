@@ -7684,6 +7684,161 @@
         ]
       }
     },
+    "/api/v1/exports/authority": {
+      "post": {
+        "tags": [
+          "API-Exports"
+        ],
+        "summary": "Pedir el paquete probatorio del registro electrónico para una inspección o un juicio",
+        "description": "Pone la exportación en cola y responde 202 con su id; GET /exports/{id} la sigue. employerId, from, to, reasonCode (Inspection, Lawsuit, InternalAudit, EmployeeRequest u Other) y reference son obligatorios: sin motivo o referencia, 422 ExportReasonRequired. El periodo termina hoy a más tardar, en la zona de referencia. Sin workSiteIds, todos los centros de la razón social; sin employeeIds, todos los trabajadores adscritos en el periodo, también los dados de baja. Tu alcance debe cubrir todo lo que pides (403): la razón social, cada centro nombrado o cada trabajador nombrado. Sin template, la plantilla vigente hoy; con ella, esa versión o una anterior. Las coordenadas exactas o las fotos solo con sensitiveJustification (422 SensitiveExportJustificationRequired), que queda en la bitácora. Pide una autenticación reciente e Idempotency-Key.",
+        "operationId": "Exports_RequestAuthority",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorityExportDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-AUT-001",
+          "RF-AUT-002",
+          "RF-AUT-005",
+          "RF-AUT-006"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-045",
+          "SEC-054"
+        ],
+        "x-permission": "Export.Authority",
+        "x-roles": [
+          "EMP",
+          "HR",
+          "ADM",
+          "AUD"
+        ],
+        "x-reauth": true
+      }
+    },
     "/api/v1/geofences/evaluate": {
       "post": {
         "tags": [
@@ -22116,6 +22271,100 @@
           }
         }
       },
+      "AuthorityExportDraft": {
+        "required": [
+          "employerId",
+          "workSiteIds",
+          "employeeIds",
+          "from",
+          "to",
+          "template",
+          "reasonCode",
+          "reference",
+          "includeSensitive",
+          "sensitiveJustification"
+        ],
+        "type": "object",
+        "properties": {
+          "employerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "workSiteIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "employeeIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "template": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExportTemplateReference"
+              }
+            ]
+          },
+          "reasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "includeSensitive": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExportSensitiveChoice"
+              }
+            ]
+          },
+          "sensitiveJustification": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "AuthorityExportTemplateDetail": {
         "required": [
           "template",
@@ -24250,6 +24499,61 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ExportAccepted": {
+        "required": [
+          "exportId",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "exportId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ExportSensitiveChoice": {
+        "required": [
+          "coordinates",
+          "selfies"
+        ],
+        "type": "object",
+        "properties": {
+          "coordinates": {
+            "type": "boolean"
+          },
+          "selfies": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExportTemplateReference": {
+        "required": [
+          "code",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -29862,6 +30166,9 @@
     },
     {
       "name": "API-Corrections"
+    },
+    {
+      "name": "API-Exports"
     },
     {
       "name": "API-Geofences"

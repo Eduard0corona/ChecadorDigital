@@ -1,6 +1,7 @@
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.DailyFacts;
+using Jornada.Modules.Reporting.Exports;
 using Jornada.Modules.Reporting.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,7 +23,7 @@ public static class ReportingModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>rep</c> schema (BLK-F1-017 part 17f-1) and the command and query handlers and
-    /// validators of this assembly (none yet).
+    /// validators of this assembly (the request of an authority export, part 29e).
     /// </summary>
     public static IServiceCollection AddReportingModule(this IServiceCollection services)
     {
@@ -60,13 +61,12 @@ public static class ReportingModule
     }
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// Maps the module endpoints: the exports of API-Exports (BLK-F1-029 part 29e). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapReportingEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapExportEndpoints();
     }
 }

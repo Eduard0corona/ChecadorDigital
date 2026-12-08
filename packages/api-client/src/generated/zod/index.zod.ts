@@ -4,6 +4,7 @@ export * from './api-agreement/api-agreement.zod';
 export * from './api-approvals/api-approvals.zod';
 export * from './api-bff/api-bff.zod';
 export * from './api-corrections/api-corrections.zod';
+export * from './api-exports/api-exports.zod';
 export * from './api-geofences/api-geofences.zod';
 export * from './api-integrity/api-integrity.zod';
 export * from './api-me/api-me.zod';

@@ -4,6 +4,7 @@ export * from './api-agreement/api-agreement';
 export * from './api-approvals/api-approvals';
 export * from './api-bff/api-bff';
 export * from './api-corrections/api-corrections';
+export * from './api-exports/api-exports';
 export * from './api-geofences/api-geofences';
 export * from './api-integrity/api-integrity';
 export * from './api-me/api-me';
