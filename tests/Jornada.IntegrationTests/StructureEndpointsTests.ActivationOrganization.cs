@@ -72,7 +72,7 @@ public sealed partial class StructureEndpointsTests
         activated.ActorKind.ShouldBe("System");
         var granted = audit.Single(row => row.Action == "RoleGranted" && row.EntityId == assignment.Id.ToString());
         granted.ActorKind.ShouldBe("System");
-        (activated.ChangesJson + granted.ChangesJson).ShouldNotContain("Ana");
+        ShouldNotName(activated.ChangesJson + granted.ChangesJson, "Ana");
 
         // A second delivery of the same message (at least once) changes nothing: the inbox skips it.
         await ExecuteAsync(identity.Database, "UPDATE outbox.OutboxMessage SET ProcessedAtUtc = NULL WHERE Type = 'MembershipActivatedV1';");

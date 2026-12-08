@@ -120,7 +120,7 @@ public sealed partial class StructureEndpointsTests
         again.Headers.Location.ShouldNotBeNull().OriginalString.ShouldContain(SessionPaths.Login + "?", Case.Sensitive);
         var page2 = WebUtility.HtmlDecode((await IdentityServer.GetPageAsync(other, SessionPaths.Activate)).Body);
         page2.ShouldContain(ActivateModel.InvalidMessage, Case.Sensitive);
-        page2.ShouldNotContain("Ana");
+        ShouldNotName(page2, "Ana");
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed partial class StructureEndpointsTests
             refused.StatusCode.ShouldBe(HttpStatusCode.OK);
             var body = await DecodedAsync(refused);
             body.ShouldContain(ActivateModel.InvalidMessage, Case.Sensitive);
-            body.ShouldNotContain("Bruno");
+            ShouldNotName(body, "Bruno");
         }
 
         (await AccountAsync(identity.Database, "bruno@example.com")).ShouldBeNull();
