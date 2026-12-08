@@ -735,8 +735,39 @@ describe('the agreement in "Mi jornada" (UX-003 [WT], BLK-F1-020 part 20j-2)', (
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('Versión 1, publicada el 02/11/2026.')).toBeInTheDocument();
+    // The version on the page is still the one read: nothing says that another one is in force (MINOR 4843613753 of #292).
+    expect(
+      screen.queryByText(
+        'Tu empresa publicó otra versión del convenio mientras lo leías, y no se registró nada. Esta es la versión vigente: léela hasta el final para aceptarla.',
+      ),
+    ).not.toBeInTheDocument();
     expect(acceptButton()).toBeInTheDocument();
     expect(panel()).toBeInTheDocument();
+  });
+
+  it('removes the card, without saying that another version is in force, when Acepto answers 404 and the read again says that the labour relation ended', async () => {
+    const { sent } = renderPortal('/mi', {
+      agreements: [{ status: 200, body: agreement() }, problem(404, 'NotFound')],
+      acceptances: [problem(404, 'NotFound')],
+    });
+    await card();
+    readToEnd(frameOf(1));
+
+    await userEvent.click(acceptButton());
+
+    await waitFor(() => {
+      expect(reads(sent, '/api/v1/me/agreement')).toHaveLength(2);
+    });
+    await waitFor(() => {
+      expect(noCard()).not.toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText(
+        'Tu empresa publicó otra versión del convenio mientras lo leías, y no se registró nada. Esta es la versión vigente: léela hasta el final para aceptarla.',
+      ),
+    ).not.toBeInTheDocument();
+    expect(panel()).toBeInTheDocument();
+    expect(acceptancesSent(sent)).toHaveLength(1);
   });
 
   it('says in a line that the agreement could not be read, and the punch panel stays', async () => {
