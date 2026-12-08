@@ -157,6 +157,18 @@ public sealed partial class StructureEndpointsTests
         (await DownloadAsync(worker, v1)).Status.ShouldBe(HttpStatusCode.OK);
         (await DownloadAsync(worker, v2)).Status.ShouldBe(HttpStatusCode.OK);
 
+        // The agreement of another employer of the same tenant is not theirs (SEC-003): its version, with its exact hash, is not found to answer or to
+        // download, and nothing enters the chain of the worker.
+        var otherEmployer = await EmployerAsync(admin, "XYZ010101AAA");
+        var (_, foreign, foreignEtag) = await SendAsync(admin, HttpMethod.Post, Agreements, AgreementDraft(otherEmployer, AgreementDrafts.Complete()));
+        var (_, foreignPublished, _) = await SendAsync(admin, HttpMethod.Post, $"{Agreements}/{(string)foreign["id"]!}/publish", Substantial(true), ifMatch: foreignEtag);
+        var foreignVersion = (string)foreignPublished["versions"]![0]!["id"]!;
+        var foreignHash = (string)foreignPublished["versions"]![0]!["contentSha256"]!;
+        (await SendAsync(worker, HttpMethod.Post, AcceptMyAgreement, Answer(foreignVersion, foreignHash))).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await SendAsync(worker, HttpMethod.Post, DeclineMyAgreement, Answer(foreignVersion, foreignHash))).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await DownloadAsync(worker, foreignVersion)).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await LedgerEntriesAsync(identity.Database, employee)).Count.ShouldBe(2, "no act on the agreement of another employer enters their chain");
+
         // The agreement is of its tenant: a worker of tenant B has none, and the versions of tenant A are not found for them.
         var (_, _, otherClient) = await WorkerInAsync(identity, api, TestDatabase.TenantB.Value);
         using var otherWorker = otherClient;
