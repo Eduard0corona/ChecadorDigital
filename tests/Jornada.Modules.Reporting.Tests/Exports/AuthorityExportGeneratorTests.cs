@@ -1,0 +1,407 @@
+using System.Security.Cryptography;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Integrity.Contracts.Ledger;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Exports;
+using Jornada.Modules.Reporting.Exports;
+using Jornada.Modules.TimeTracking.Contracts;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.SharedKernel;
+using NodaTime;
+
+namespace Jornada.Modules.Reporting.Tests.Exports;
+
+/// <summary>
+/// The files of an authority export from the contracts of the modules (04 REP-028, RF-AUT-001, RF-AUT-002; BLK-F1-029 part 29g-1): the population of the
+/// period, those who left or moved included and only their days under the employer and on the work sites asked; each workday with its start and end in
+/// the zone of reference and in the zone of the capture; the exact coordinates only when asked; the hash of what was written and the cut by seq.
+/// </summary>
+public sealed class AuthorityExportGeneratorTests
+{
+    private const string Mty = "America/Monterrey";
+
+    private const string Tij = "America/Tijuana";
+
+    private static readonly Guid Employer = Guid.Parse("0199d000-0000-7000-8000-0000000000e1");
+
+    private static readonly Guid OtherEmployer = Guid.Parse("0199d000-0000-7000-8000-0000000000e2");
+
+    private static readonly Guid Monterrey = Guid.Parse("0199d000-0000-7000-8000-0000000005a1");
+
+    private static readonly Guid Tijuana = Guid.Parse("0199d000-0000-7000-8000-0000000005a2");
+
+    private static readonly EmployeeId Ana = EmployeeId.From(Guid.Parse("0199d000-0000-7000-8000-00000000a001"));
+
+    private static readonly EmployeeId Beto = EmployeeId.From(Guid.Parse("0199d000-0000-7000-8000-00000000a002"));
+
+    private static readonly EmployeeId Carla = EmployeeId.From(Guid.Parse("0199d000-0000-7000-8000-00000000a003"));
+
+    private static readonly EmployeeId Diego = EmployeeId.From(Guid.Parse("0199d000-0000-7000-8000-00000000a004"));
+
+    private static readonly DateInterval March = new(new LocalDate(2027, 3, 1), new LocalDate(2027, 3, 31));
+
+    private static readonly EmployerProfile Profile = new(
+        Employer,
+        "Comercial del Norte, S.A. de C.V.",
+        "CNO010101AB1",
+        [new(Guid.CreateVersion7(), "Y1234567890", null, true), new(Guid.CreateVersion7(), "Y9876543210", Monterrey, true)]);
+
+    private readonly ExportSources sources;
+
+    private readonly WorldPunches punch;
+
+    public AuthorityExportGeneratorTests()
+    {
+        sources = World(out var punches);
+        punch = punches;
+    }
+
+    [Fact]
+    [Trait("RF", "RF-AUT-001")]
+    public async Task RF_AUT_001_CA1_the_export_of_a_work_site_holds_every_worker_adscribed_in_the_period_those_who_left_included_and_only_their_days_there()
+    {
+        var (export, files) = await GenerateAsync(Plan(workSites: [Monterrey]));
+
+        // Beto left on 15 March and Carla moved from Tijuana on the 10th: both are in it; Diego, only ever in Tijuana, is not.
+        files.Rows("trabajadores.csv").Select(static row => (row["employee.number"], row["employee.name"], row["workSite.code"], row["employment.start"],
+                row["employment.end"], row["assignment.start"], row["assignment.end"]))
+            .ShouldBe(
+            [
+                ("001", "Ana Torres", "MTY", "2020-01-01", "", "2020-01-01", ""),
+                ("002", "Beto Ruiz", "MTY", "2021-05-01", "2027-03-15", "2021-05-01", "2027-03-15"),
+                ("003", "Carla Díaz", "MTY", "2019-01-01", "", "2027-03-10", ""),
+            ]);
+
+        // Only their days there: Carla's day in Tijuana is not in it, and every row names the employer with the registration of its work site.
+        var workdays = files.Rows("jornadas.csv");
+        workdays.Select(static row => (row["employee.number"], row["workday.date"], row["workSite.code"], row["workSite.name"]))
+            .ShouldBe(
+            [
+                ("001", "2027-03-03", "MTY", "Planta Monterrey"),
+                ("002", "2027-03-10", "MTY", "Planta Monterrey"),
+                ("003", "2027-03-12", "MTY", "Planta Monterrey"),
+            ]);
+        workdays.ShouldAllBe(row => row["employer.legalName"] == "Comercial del Norte, S.A. de C.V." && row["employer.rfc"] == "CNO010101AB1"
+            && row["employer.registrationNumber"] == "Y9876543210");
+        files.Rows("marcajes.csv").Select(static row => row["employee.number"]).Distinct().ShouldBe(["001", "003"]);
+
+        // The cut is of the workers of the export, those who left included, and of no one else (04 REP-028: "el manifiesto declara los cortes").
+        export.Cut.Keys.ShouldBe([Ana, Beto, Carla], ignoreOrder: true);
+        export.Cut[Beto].LastSeq.ShouldBe(3);
+    }
+
+    [Fact]
+    [Trait("RF", "RF-AUT-001")]
+    public async Task Without_work_sites_the_export_holds_every_worker_of_the_employer_with_each_adscription_and_each_day_wherever_it_was()
+    {
+        var (export, files) = await GenerateAsync(Plan());
+
+        files.Rows("trabajadores.csv").Select(static row => (row["employee.number"], row["workSite.code"], row["assignment.start"], row["assignment.end"]))
+            .ShouldBe(
+            [
+                ("001", "MTY", "2020-01-01", ""),
+                ("002", "MTY", "2021-05-01", "2027-03-15"),
+                ("003", "TIJ", "2019-01-01", "2027-03-09"),
+                ("003", "MTY", "2027-03-10", ""),
+                ("004", "TIJ", "2022-01-01", ""),
+            ]);
+        files.Rows("jornadas.csv").Select(static row => (row["employee.number"], row["workday.date"], row["workSite.code"], row["employer.registrationNumber"]))
+            .ShouldBe(
+            [
+                ("001", "2027-03-03", "MTY", "Y9876543210"),
+                ("002", "2027-03-10", "MTY", "Y9876543210"),
+                ("003", "2027-03-05", "TIJ", "Y1234567890"),
+                ("003", "2027-03-12", "MTY", "Y9876543210"),
+                ("004", "2027-03-05", "TIJ", "Y1234567890"),
+            ]);
+        export.Cut.Keys.ShouldBe([Ana, Beto, Carla, Diego], ignoreOrder: true);
+    }
+
+    [Fact]
+    [Trait("RF", "RF-AUT-001")]
+    public async Task An_export_of_some_workers_holds_only_them_and_reads_the_cut_of_only_them()
+    {
+        var (export, files) = await GenerateAsync(Plan(employees: [Beto]));
+
+        foreach (var file in new[] { "jornadas.csv", "marcajes.csv", "trabajadores.csv" })
+        {
+            files.Rows(file).ShouldAllBe(row => row["employee.number"] == "002", file);
+        }
+
+        files.Rows("trabajadores.csv").Count.ShouldBe(1);
+        export.Cut.Keys.ShouldBe([Beto]);
+        sources.Attendance.Asked.ShouldAllBe(asked => asked.Employee == Beto, "the facts of the others are not even read");
+    }
+
+    [Fact]
+    [Trait("RF", "RF-AUT-002")]
+    public async Task RF_AUT_002_CA1_each_workday_has_its_start_and_end_in_iso_8601_with_offset_in_the_zone_of_reference_and_in_that_of_each_capture()
+    {
+        var (_, files) = await GenerateAsync(Plan(workSites: [Monterrey]));
+
+        var ana = files.Rows("jornadas.csv")[0];
+        ana["workday.referenceTimeZone"].ShouldBe(Mty);
+        ana["workday.start"].ShouldBe("2027-03-03T09:00:00-06:00");
+        ana["workday.end"].ShouldBe("2027-03-03T18:00:00-06:00");
+
+        // Ana clocked in from a browser in Tijuana and out in Monterrey: each local time is of the zone where its punch was captured (Z6).
+        ana["workday.startLocal"].ShouldBe("2027-03-03T07:00:00-08:00");
+        ana["workday.endLocal"].ShouldBe("2027-03-03T18:00:00-06:00");
+        ana["workday.workMode"].ShouldBe("OnSite");
+        ana["workday.dayKind"].ShouldBe("Workday");
+        (ana["workday.scheduledMinutes"], ana["workday.effectiveMinutes"], ana["workday.ordinaryMinutes"], ana["workday.excessOverAgreedMinutes"])
+            .ShouldBe(("480", "480", "450", "30"));
+        (ana["workday.computableBreakMinutes"], ana["workday.nonComputableBreakMinutes"]).ShouldBe(("30", "60"));
+        ana["workday.flags"].ShouldBe("Corrected|NoAgreement");
+        (ana["workday.noAgreement"], ana["workday.exempt"]).ShouldBe(("true", "false"));
+
+        // A workday still open has its start and an empty end; its local start, without a punch at that instant, is in the zone of reference.
+        var beto = files.Rows("jornadas.csv")[1];
+        (beto["workday.start"], beto["workday.end"], beto["workday.startLocal"], beto["workday.endLocal"])
+            .ShouldBe(("2027-03-10T08:00:00-06:00", "", "2027-03-10T08:00:00-06:00", ""));
+        beto["workday.flags"].ShouldBe("Open");
+    }
+
+    [Fact]
+    [Trait("RF", "RF-AUT-002")]
+    public async Task A_punch_is_of_the_workday_the_reassignment_or_the_calculation_gave_it_or_of_its_local_date_and_only_the_period_and_the_employer_count()
+    {
+        var (_, files) = await GenerateAsync(Plan(workSites: [Monterrey]));
+
+        var ana = files.Rows("marcajes.csv").Where(static row => row["employee.number"] == "001").ToList();
+
+        // The night punch of 28 February (the calculation put it there), the punch under another employer and Carla's punch in Tijuana are not in it.
+        ana.Select(static row => (row["punch.folio"], row["punch.workdayDate"], row["punch.type"]))
+            .ShouldBe(
+            [
+                (punch.ClockIn.Folio, "2027-03-03", "ClockIn"),
+                (punch.ClockOut.Folio, "2027-03-03", "ClockOut"),
+                (punch.Uncalculated.Folio, "2027-03-31", "ClockIn"),
+                (punch.Reassigned.Folio, "2027-03-31", "ClockOut"),
+            ]);
+        var first = ana[0];
+        first["punch.at"].ShouldBe("2027-03-03T09:00:00-06:00");
+        first["punch.atLocal"].ShouldBe("2027-03-03T07:00:00-08:00");
+        first["punch.captureTimeZone"].ShouldBe(Tij);
+        first["punch.receivedAt"].ShouldBe("2027-03-03T09:00:02-06:00");
+        (first["punch.timeSource"], first["punch.timeEvidenceStatus"], first["punch.channel"], first["punch.verificationOutcome"])
+            .ShouldBe(("ServerReceipt", "Certified", "Web", "Passed"));
+        (first["punch.status"], first["punch.corrected"], first["punch.disputed"], first["punch.capturedOffline"]).ShouldBe(("Valid", "false", "false", "false"));
+        (first["punch.municipalityCode"], first["punch.deviceClock"], first["punch.breakType"]).ShouldBe(("19039", "", ""));
+
+        // The punches are read around the period, and the workdays around it say which of them are of another date.
+        var asked = sources.TimeTracking.Asked.First(asked => asked.Employee == Ana).Interval;
+        asked.ShouldBe(new Interval(Instant.FromUtc(2027, 2, 27, 0, 0), Instant.FromUtc(2027, 4, 3, 0, 0)));
+        sources.Attendance.Asked.ShouldContain((Ana, new DateInterval(new LocalDate(2027, 2, 27), new LocalDate(2027, 4, 2))));
+    }
+
+    [Fact]
+    [Trait("RF", "RF-AUT-002")]
+    [Trait("PRV", "PRV-035")]
+    public async Task RF_AUT_002_CA2_by_default_the_exact_coordinates_are_neither_read_nor_written()
+    {
+        var (_, files) = await GenerateAsync(Plan(workSites: [Monterrey]));
+
+        sources.TimeTracking.Asked.ShouldAllBe(static asked => !asked.WithCoordinates, "the source does not even decrypt them");
+        files.Rows("marcajes.csv").ShouldAllBe(static row => row["punch.latitude"] == string.Empty && row["punch.longitude"] == string.Empty);
+    }
+
+    [Fact]
+    [Trait("RF", "RF-AUT-002")]
+    [Trait("PRV", "PRV-035")]
+    public async Task RF_AUT_002_CA2_the_exact_coordinates_are_read_and_written_only_into_the_punches_when_the_request_included_them()
+    {
+        var (_, files) = await GenerateAsync(Plan(workSites: [Monterrey], coordinates: true));
+
+        var first = files.Rows("marcajes.csv")[0];
+        (first["punch.latitude"], first["punch.longitude"]).ShouldBe(("25.6866", "-100.3161"), "a negative number is written as it is, not as a formula");
+
+        // The workdays read the punches only for the zone of their capture, never their coordinates.
+        sources.TimeTracking.Asked.Count(static asked => asked.WithCoordinates).ShouldBe(3, "Ana, Beto and Carla in the file of punches");
+        sources.TimeTracking.Asked.Count(static asked => !asked.WithCoordinates).ShouldBe(3, "Ana, Beto and Carla in the file of workdays");
+    }
+
+    [Fact]
+    public async Task Each_file_is_written_in_the_order_of_the_template_closed_and_described_by_the_hash_and_size_of_its_bytes_and_its_rows()
+    {
+        var (export, files) = await GenerateAsync(Plan(workSites: [Monterrey]));
+
+        files.Opened.ShouldBe(
+        [
+            ("jornadas.csv", AuthorityExportGenerator.CsvContentType),
+            ("marcajes.csv", AuthorityExportGenerator.CsvContentType),
+            ("trabajadores.csv", AuthorityExportGenerator.CsvContentType),
+        ]);
+        export.Files.Select(static file => (file.FileName, file.RowCount)).ShouldBe([("jornadas.csv", 3), ("marcajes.csv", 5), ("trabajadores.csv", 3)]);
+        foreach (var file in export.Files)
+        {
+            var written = files.Written[file.FileName];
+            written.Closed.ShouldBeTrue(file.FileName);
+            file.Sha256.ShouldBe(SHA256.HashData(written.Bytes), file.FileName);
+            file.SizeBytes.ShouldBe(written.Bytes.LongLength, file.FileName);
+            file.ContentType.ShouldBe("text/csv; charset=utf-8");
+            files.Rows(file.FileName).Count.ShouldBe(file.RowCount);
+        }
+
+        export.RowCount.ShouldBe(11);
+    }
+
+    [Fact]
+    public async Task The_relations_are_read_in_pages_of_200_workers_and_the_cut_and_the_names_of_each_page_at_once()
+    {
+        var many = new ExportSources(Profile);
+        for (var index = 1; index <= 450; index++)
+        {
+            var employee = EmployeeId.From(Guid.Parse($"0199d000-0000-7000-8000-{index:000000000000}"));
+            many.Add(new EmployerEmployment(employee, Guid.CreateVersion7(), $"{index:0000}", new LocalDate(2020, 1, 1), null, [Adscription(Monterrey, 2020, null)]));
+            many.Ledger.Heads[employee] = new ChainCut(index, new byte[32]);
+        }
+
+        many.Organization.Labels[Monterrey] = new WorkSiteLabel(Monterrey, "MTY", "Planta Monterrey");
+        var files = new ExportFiles();
+        var plan = new AuthorityExportPlan(
+            Employer,
+            new HashSet<Guid>(),
+            new HashSet<EmployeeId>(),
+            March,
+            false,
+            new ExportTemplateDefinition([ExportSources.File("trabajadores", ExportVocabulary.Employees)]));
+
+        var export = await Generator(many).GenerateAsync(plan, files.OpenAsync, TestContext.Current.CancellationToken);
+
+        files.Rows("trabajadores.csv").Select(static row => row["employee.number"]).ShouldBe(Enumerable.Range(1, 450).Select(static index => $"{index:0000}"));
+        many.Organization.Pages.Select(static page => page.After?.Value.ToString()[^4..]).ShouldBe([null, "0200", "0400", "0450"], "an empty page is the end");
+        many.Organization.Pages.ShouldAllBe(static page => page.Limit == 200 && page.Dates == March);
+        many.Ledger.Asked.ShouldBe([200, 200, 50]);
+        many.Organization.NamesAsked.ShouldBe([200, 200, 50]);
+        many.Organization.LabelsAsked.ShouldBe([Monterrey], "each work site is read once per export");
+        export.Cut.Count.ShouldBe(450);
+    }
+
+    [Fact]
+    public async Task A_file_in_a_format_this_deployment_does_not_write_fails_with_its_code_before_anything_is_written()
+    {
+        var plan = Plan() with
+        {
+            Template = new ExportTemplateDefinition(
+                [ExportSources.File("jornadas", ExportVocabulary.Workdays), ExportSources.File("pdf", ExportVocabulary.Workdays, ExportFileFormat.Pdf)]),
+        };
+        var files = new ExportFiles();
+
+        var failure = await Should.ThrowAsync<ExportGenerationException>(
+            () => Generator(sources).GenerateAsync(plan, files.OpenAsync, TestContext.Current.CancellationToken));
+
+        failure.Code.ShouldBe(ExportGenerationErrors.FormatNotSupported);
+        files.Opened.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_employer_that_is_no_longer_of_the_tenant_fails_with_its_code_before_anything_is_written()
+    {
+        var files = new ExportFiles();
+
+        var failure = await Should.ThrowAsync<ExportGenerationException>(
+            () => Generator(sources).GenerateAsync(Plan() with { EmployerId = OtherEmployer }, files.OpenAsync, TestContext.Current.CancellationToken));
+
+        failure.Code.ShouldBe(ExportGenerationErrors.EmployerNotFound);
+        files.Opened.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_number_of_a_worker_is_that_of_the_relation_in_force_on_the_day_or_of_the_latest_one()
+    {
+        var worker = new AuthorityExportGenerator.ExportWorker(
+            Ana,
+            [
+                new EmployerEmployment(Ana, Guid.CreateVersion7(), "A-1", new LocalDate(2020, 1, 1), new LocalDate(2027, 3, 9), []),
+                new EmployerEmployment(Ana, Guid.CreateVersion7(), "A-2", new LocalDate(2027, 3, 20), null, []),
+            ]);
+
+        worker.NumberOn(new LocalDate(2027, 3, 9)).ShouldBe("A-1");
+        worker.NumberOn(new LocalDate(2027, 3, 20)).ShouldBe("A-2");
+        worker.NumberOn(new LocalDate(2027, 3, 15)).ShouldBe("A-2", "between relations, the latest one");
+    }
+
+    private static AuthorityExportGenerator Generator(ExportSources sources) =>
+        new(sources.Organization, sources.Attendance, sources.TimeTracking, sources.Ledger);
+
+    private static AuthorityExportPlan Plan(Guid[]? workSites = null, EmployeeId[]? employees = null, bool coordinates = false) =>
+        new(Employer, (workSites ?? []).ToHashSet(), (employees ?? []).ToHashSet(), March, coordinates, ExportSources.EveryField);
+
+    private static AdscriptionPeriod Adscription(Guid workSite, int fromYear, LocalDate? to, LocalDate? from = null) =>
+        new(workSite, workSite == Tijuana ? Tij : Mty, from ?? new LocalDate(fromYear, 1, 1), to);
+
+    private static ExportSources World(out WorldPunches punches)
+    {
+        var world = new ExportSources(Profile);
+        world.Organization.Labels[Monterrey] = new WorkSiteLabel(Monterrey, "MTY", "Planta Monterrey");
+        world.Organization.Labels[Tijuana] = new WorkSiteLabel(Tijuana, "TIJ", "Planta Tijuana");
+
+        world.Add(new EmployerEmployment(Ana, Guid.CreateVersion7(), "001", new LocalDate(2020, 1, 1), null, [Adscription(Monterrey, 2020, null)]), "Ana Torres");
+        world.Add(
+            new EmployerEmployment(Beto, Guid.CreateVersion7(), "002", new LocalDate(2021, 5, 1), new LocalDate(2027, 3, 15),
+                [Adscription(Monterrey, 2021, new LocalDate(2027, 3, 16), new LocalDate(2021, 5, 1))]),
+            "Beto Ruiz");
+        world.Add(
+            new EmployerEmployment(Carla, Guid.CreateVersion7(), "003", new LocalDate(2019, 1, 1), null,
+                [Adscription(Tijuana, 2019, new LocalDate(2027, 3, 10)), Adscription(Monterrey, 2027, null, new LocalDate(2027, 3, 10))]),
+            "Carla Díaz");
+        world.Add(new EmployerEmployment(Diego, Guid.CreateVersion7(), "004", new LocalDate(2022, 1, 1), null, [Adscription(Tijuana, 2022, null)]), "Diego Luna");
+
+        // Ana: in on 3 March from a browser in Tijuana, out in Monterrey; a night punch that the calculation put on 28 February; a punch of 31 March
+        // that the calculation has not seen yet; a punch of 1 April that a correction reassigned to 31 March; a punch under another employer.
+        punches = new WorldPunches(
+            ExportFacts.Punch(
+                Employer, Monterrey, Instant.FromUtc(2027, 3, 3, 15, 0), Tij, Mty, coordinates: new PunchCoordinates(25.6866m, -100.3161m, 12, false, false), seq: 1),
+            ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 3, 4, 0, 0), Mty, Mty, PunchTypeCode.ClockOut, seq: 2),
+            ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 3, 1, 5, 30), Mty, Mty, PunchTypeCode.ClockOut, seq: 3),
+            ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 4, 1, 3, 0), Mty, Mty, seq: 4),
+            ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 4, 1, 7, 0), Mty, Mty, PunchTypeCode.ClockOut, new LocalDate(2027, 3, 31), seq: 5),
+            ExportFacts.Punch(OtherEmployer, Monterrey, Instant.FromUtc(2027, 3, 20, 15, 0), Mty, Mty, seq: 6));
+        foreach (var each in new[] { punches.ClockIn, punches.ClockOut, punches.Night, punches.Uncalculated, punches.Reassigned, punches.OtherEmployer })
+        {
+            world.TimeTracking.Add(Ana, each);
+        }
+
+        world.Attendance.Add(Ana, ExportFacts.Workday(
+            new LocalDate(2027, 3, 3), Employer, Monterrey, Mty, Instant.FromUtc(2027, 3, 3, 15, 0), Instant.FromUtc(2027, 3, 4, 0, 0),
+            [punches.ClockIn.Punch.PunchId, punches.ClockOut.Punch.PunchId], WorkdayStates.Corrected | WorkdayStates.NoAgreement));
+        world.Attendance.Add(Ana, ExportFacts.Workday(
+            new LocalDate(2027, 2, 28), Employer, Monterrey, Mty, Instant.FromUtc(2027, 2, 28, 20, 0), Instant.FromUtc(2027, 3, 1, 5, 30),
+            [punches.Night.Punch.PunchId]));
+
+        // Beto: a workday still open on the 10th. Carla: a day in Tijuana before her transfer and one in Monterrey after it. Diego: Tijuana.
+        world.Attendance.Add(Beto, ExportFacts.Workday(
+            new LocalDate(2027, 3, 10), Employer, Monterrey, Mty, Instant.FromUtc(2027, 3, 10, 14, 0), null, flags: WorkdayStates.Open));
+        world.Attendance.Add(Carla, ExportFacts.Workday(
+            new LocalDate(2027, 3, 5), Employer, Tijuana, Tij, Instant.FromUtc(2027, 3, 5, 16, 0), Instant.FromUtc(2027, 3, 6, 0, 0)));
+        world.Attendance.Add(Carla, ExportFacts.Workday(
+            new LocalDate(2027, 3, 12), Employer, Monterrey, Mty, Instant.FromUtc(2027, 3, 12, 14, 0), Instant.FromUtc(2027, 3, 12, 22, 0)));
+        world.Attendance.Add(Diego, ExportFacts.Workday(
+            new LocalDate(2027, 3, 5), Employer, Tijuana, Tij, Instant.FromUtc(2027, 3, 5, 16, 0), Instant.FromUtc(2027, 3, 6, 0, 0)));
+        world.TimeTracking.Add(Carla, ExportFacts.Punch(Employer, Tijuana, Instant.FromUtc(2027, 3, 5, 16, 0), Tij, Tij, seq: 1));
+        world.TimeTracking.Add(Carla, ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 3, 12, 14, 0), Mty, Mty, seq: 2));
+
+        world.Ledger.Heads[Ana] = new ChainCut(7, new byte[32]);
+        world.Ledger.Heads[Beto] = new ChainCut(3, new byte[32]);
+        world.Ledger.Heads[Carla] = new ChainCut(5, new byte[32]);
+        world.Ledger.Heads[Diego] = new ChainCut(2, new byte[32]);
+        return world;
+    }
+
+    private async Task<(GeneratedAuthorityExport Export, ExportFiles Files)> GenerateAsync(AuthorityExportPlan plan)
+    {
+        var files = new ExportFiles();
+        var export = await Generator(sources).GenerateAsync(plan, files.OpenAsync, TestContext.Current.CancellationToken);
+        return (export, files);
+    }
+
+    /// <summary>Ana's punches.</summary>
+    private sealed record WorldPunches(
+        PunchForExport ClockIn,
+        PunchForExport ClockOut,
+        PunchForExport Night,
+        PunchForExport Uncalculated,
+        PunchForExport Reassigned,
+        PunchForExport OtherEmployer);
+}
