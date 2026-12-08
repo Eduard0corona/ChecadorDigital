@@ -1,9 +1,13 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance.Dpa;
+using Jornada.ServiceDefaults;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -19,11 +23,14 @@ public sealed partial class StructureEndpointsTests
 
     private const string AcceptDpa = "/api/v1/dpa/accept";
 
+    // The gateway in front of the API, so the address of the person who accepts reaches the audit log (06 ENT-AuditEntryNetwork).
+    private static readonly ClientAddressPolicy DpaGateway = new(RequestFrontEnd.AppService, [IPNetwork.Parse("10.40.0.0/24")]);
+
     [Fact]
     public async Task PRV_001_no_worker_is_created_rehired_nor_invited_until_an_administrator_accepts_the_dpa_in_force_once_per_tenant()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity, dpaAccepted: false);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton(DpaGateway)), dpaAccepted: false);
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
         using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
         var (employer, site) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
@@ -67,7 +74,7 @@ public sealed partial class StructureEndpointsTests
         problem["errors"]!.AsObject().Select(static error => error.Key).Order(StringComparer.Ordinal).ShouldBe(["contentSha256", "signatoryName", "signatoryRole"]);
 
         // The acceptance (201), and the same version again answers the same acceptance (200) without a second row nor a second entry.
-        var (accepted, acceptance, _) = await SendAsync(admin, HttpMethod.Post, AcceptDpa, Acceptance(DpaDocument.Version, hash.ToUpperInvariant()));
+        var (accepted, acceptance) = await AcceptThroughGatewayAsync(admin, Acceptance(DpaDocument.Version, hash.ToUpperInvariant()));
         accepted.ShouldBe(HttpStatusCode.Created, acceptance.ToJsonString());
         ((string?)acceptance["version"], (string?)acceptance["contentSha256"]).ShouldBe((DpaDocument.Version, hash));
         ((string?)acceptance["signatoryName"], (string?)acceptance["signatoryRole"]).ShouldBe(("Laura Méndez Ruiz", "Dirección general"), "trimmed");
@@ -90,7 +97,7 @@ public sealed partial class StructureEndpointsTests
         ((bool?)changes["signatoryName"]["changed"]).ShouldBe(true);
         changes["signatoryName"].ContainsKey("after").ShouldBeFalse("a personal field never goes in clear");
         audited.ChangesJson!.ShouldNotContain("Laura");
-        (await DpaNetworkRowsAsync(identity.Database, audited.Id)).ShouldBe(1);
+        (await DpaNetworkRowsAsync(identity.Database, audited.Id)).ShouldHaveSingleItem().ShouldBe(IPAddress.Parse("189.203.4.12").GetAddressBytes());
 
         // Now the same requests go through.
         var (created, worker, _) = await SendAsync(hr, HttpMethod.Post, Employees, Worker("E-001", employer, site, email: "gloria@example.com"));
@@ -140,13 +147,31 @@ public sealed partial class StructureEndpointsTests
         return api.CreateClient(tokens.AccessToken!);
     }
 
-    /// <summary>The rows of the network of an entry of the audit log, read as the owner of the database in tenant A.</summary>
-    private static async Task<int> DpaNetworkRowsAsync(TestDatabase database, long auditEntryId)
+    /// <summary>The acceptance of the dpa as it comes through the gateway, with the address of the person who accepts.</summary>
+    private static async Task<(HttpStatusCode Status, JsonObject Body)> AcceptThroughGatewayAsync(HttpClient client, JsonObject body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, AcceptDpa) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        request.Headers.TryAddWithoutValidation("X-Forwarded-For", "189.203.4.12, 10.40.0.5");
+        using var response = await client.SendAsync(request, Token);
+        var text = await response.Content.ReadAsStringAsync(Token);
+        return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject());
+    }
+
+    /// <summary>The addresses kept beside an entry of the audit log, read as the owner of the database in tenant A.</summary>
+    private static async Task<List<byte[]>> DpaNetworkRowsAsync(TestDatabase database, long auditEntryId)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT COUNT(*) FROM compl.AuditEntryNetwork WHERE AuditEntryId = @id;";
+        command.CommandText = "SELECT IpAddress FROM compl.AuditEntryNetwork WHERE AuditEntryId = @id;";
         command.Parameters.Add(new SqlParameter("@id", auditEntryId));
-        return (int)(await command.ExecuteScalarAsync(Token))!;
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        List<byte[]> addresses = [];
+        while (await reader.ReadAsync(Token))
+        {
+            addresses.Add((byte[])reader[0]);
+        }
+
+        return addresses;
     }
 }
