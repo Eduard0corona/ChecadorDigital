@@ -1,5 +1,7 @@
+using Jornada.Infrastructure.Exports;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.DailyFacts;
 using Jornada.Modules.Reporting.Exports;
 using Jornada.Modules.Reporting.Persistence;
@@ -40,8 +42,11 @@ public static class ReportingModule
 
     /// <summary>
     /// Registers what only the worker runs of the module: the consumer that rebuilds the daily fact of each date whose workdays were recalculated
-    /// (<see cref="WorkdayRecalculatedV1"/>, BLK-F1-017 part 17f-2) and the nightly reconciliation of the daily fact of each tenant (part 17f-3). It needs
-    /// <see cref="AddReportingModule"/>, the queries of Attendance and Organization, the tenants of Platform and Hangfire.
+    /// (<see cref="WorkdayRecalculatedV1"/>, BLK-F1-017 part 17f-2), the nightly reconciliation of the daily fact of each tenant (part 17f-3) and, with the
+    /// store of the files of the exports (<c>AddJornadaExportFiles</c> with <c>Exports:ContainerUri</c>, before this), the generation of the exports in the
+    /// queue <c>exports</c> (<see cref="ExportRequestedV1"/>, BLK-F1-029 part 29g-3): without a store there is nowhere to write their files, nothing is
+    /// registered and the exports wait in the queue. It needs <see cref="AddReportingModule"/>, the queries of Attendance, Organization, TimeTracking and
+    /// Integrity, the templates and the tenants of Platform, and Hangfire.
     /// </summary>
     public static IServiceCollection AddReportingWorker(this IServiceCollection services)
     {
@@ -51,6 +56,14 @@ public static class ReportingModule
         services.TryAddScoped<DailyFactReconciliationJob>();
         services.TryAddScoped<DailyFactReconciliationFanOut>();
         services.AddHostedService<DailyFactReconciliationSchedule>();
+        if (services.Any(static descriptor => descriptor.ServiceType == typeof(IExportBlobStore)))
+        {
+            services.AddIntegrationEventConsumer<ExportRequestedV1, ExportRequestedConsumer>();
+            services.TryAddScoped<IExportGenerationJobs, HangfireExportGenerationJobs>();
+            services.TryAddScoped<AuthorityExportGenerator>();
+            services.TryAddScoped<GenerateExportJob>();
+        }
+
         return services;
     }
 

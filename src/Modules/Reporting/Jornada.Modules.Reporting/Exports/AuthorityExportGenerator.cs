@@ -50,6 +50,12 @@ internal static class ExportGenerationErrors
 
     /// <summary>The employer of the request is no longer an employer of the tenant.</summary>
     public const string EmployerNotFound = "ExportEmployerNotFound";
+
+    /// <summary>An export of a kind this deployment does not generate yet (only the authority export, part 29g-3).</summary>
+    public const string KindNotSupported = "ExportKindNotSupported";
+
+    /// <summary>The generation failed for something other than the export (SQL, the storage) on its last attempt (part 29g-3).</summary>
+    public const string GenerationFailed = "ExportGenerationFailed";
 }
 
 /// <summary>An export that cannot be generated, with the code the job records (06 ENT-ExportJob <c>ErrorCode</c>); generating it again fails again.</summary>
@@ -57,14 +63,14 @@ internal sealed class ExportGenerationException : Exception
 {
     /// <summary>Creates the exception.</summary>
     public ExportGenerationException()
-        : this("ExportGenerationFailed", "The export cannot be generated.")
+        : this(ExportGenerationErrors.GenerationFailed, "The export cannot be generated.")
     {
     }
 
     /// <summary>Creates the exception with a message.</summary>
     /// <param name="message">The message, in English and without personal data.</param>
     public ExportGenerationException(string message)
-        : this("ExportGenerationFailed", message)
+        : this(ExportGenerationErrors.GenerationFailed, message)
     {
     }
 
@@ -74,7 +80,7 @@ internal sealed class ExportGenerationException : Exception
     public ExportGenerationException(string message, Exception innerException)
         : base(message, innerException)
     {
-        Code = "ExportGenerationFailed";
+        Code = ExportGenerationErrors.GenerationFailed;
     }
 
     /// <summary>Creates the exception with the code the job records.</summary>

@@ -2,8 +2,8 @@ namespace Jornada.Infrastructure.Jobs;
 
 /// <summary>
 /// The queues of Hangfire (05 §9.2, ADR-012). They give no priority with <c>Hangfire.SqlServer</c>: it takes them in alphanumeric order and ignores the
-/// order of the array (only Hangfire.Pro.Redis honors it). Isolation between queues comes from servers or a <c>WorkerCount</c> per queue (ADR-012 §2),
-/// configured when the business jobs arrive.
+/// order of the array (only Hangfire.Pro.Redis honors it). Isolation between queues comes from servers or a <c>WorkerCount</c> per queue (ADR-012 §2):
+/// <see cref="Exports"/> has a server of its own with at most two workers (ADR-019, BLK-F1-029 part 29g-3); the others share one.
 /// </summary>
 public static class JornadaQueues
 {

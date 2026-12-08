@@ -50,12 +50,16 @@ public static class JobsServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>How many exports one instance of the worker generates at the same time (ADR-019: "≤ 2 trabajos por instancia de Worker").</summary>
+    public const int ExportWorkerCount = 2;
+
     /// <summary>
-    /// Registers the Hangfire server of the worker (≥ 2 instances, ADR-012) on the queues of 05 §9.2 in priority order, plus the client and storage of
-    /// <see cref="AddJornadaJobs"/>.
+    /// Registers the Hangfire servers of the worker (≥ 2 instances, ADR-012), plus the client and storage of <see cref="AddJornadaJobs"/>: one on every queue
+    /// of 05 §9.2 but <c>exports</c>, and one of its own on <c>exports</c> with at most <see cref="ExportWorkerCount"/> workers (ADR-019, BLK-F1-029 part
+    /// 29g-3), so the exports never take the workers of the other queues and never read more than that at once.
     /// </summary>
     /// <param name="services">The service collection.</param>
-    /// <param name="configure">Further options of the server (worker count per queue, polling).</param>
+    /// <param name="configure">Further options of both servers (worker count, polling); the server of the exports keeps its queue and its limit.</param>
     /// <returns>The same collection.</returns>
     public static IServiceCollection AddJornadaJobServer(this IServiceCollection services, Action<BackgroundJobServerOptions>? configure = null)
     {
@@ -63,8 +67,14 @@ public static class JobsServiceCollectionExtensions
         services.AddJornadaJobs();
         services.AddHangfireServer(options =>
         {
-            options.Queues = [.. JornadaQueues.All];
+            options.Queues = [.. JornadaQueues.All.Where(static queue => queue != JornadaQueues.Exports)];
             configure?.Invoke(options);
+        });
+        services.AddHangfireServer(options =>
+        {
+            configure?.Invoke(options);
+            options.Queues = [JornadaQueues.Exports];
+            options.WorkerCount = Math.Min(options.WorkerCount, ExportWorkerCount);
         });
         return services;
     }
