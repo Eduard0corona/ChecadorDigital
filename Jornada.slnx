@@ -71,6 +71,7 @@
     <Project Path="tests/Jornada.Modules.Platform.Tests/Jornada.Modules.Platform.Tests.csproj" />
     <Project Path="tests/Jornada.Modules.Attendance.Tests/Jornada.Modules.Attendance.Tests.csproj" />
     <Project Path="tests/Jornada.Modules.Compliance.Tests/Jornada.Modules.Compliance.Tests.csproj" />
+    <Project Path="tests/Jornada.Modules.Reporting.Tests/Jornada.Modules.Reporting.Tests.csproj" />
     <Project Path="tests/Jornada.Modules.Scheduling.Tests/Jornada.Modules.Scheduling.Tests.csproj" />
     <Project Path="tests/Jornada.Modules.TimeTracking.Tests/Jornada.Modules.TimeTracking.Tests.csproj" />
     <Project Path="tests/Jornada.Application.Tests/Jornada.Application.Tests.csproj" />
