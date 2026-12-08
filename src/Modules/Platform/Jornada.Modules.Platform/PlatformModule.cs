@@ -112,14 +112,14 @@ public static class PlatformModule
     }
 
     /// <summary>
-    /// Maps the endpoints of the module: the regulatory catalogue of API-Platform and <c>GET /legal-parameters</c> (BLK-F1-001), the tenants of
-    /// API-Platform (BLK-F1-002 part 2f) and the base map of the web (<c>/map</c>, ADR-022, BLK-F1-010 part 10f-1). Returns the same builder to allow
-    /// chaining.
+    /// Maps the endpoints of the module: the regulatory catalogue of API-Platform and <c>GET /legal-parameters</c> (BLK-F1-001), the authority export
+    /// templates of API-Platform (BLK-F1-029 part 29c-2), the tenants of API-Platform (BLK-F1-002 part 2f) and the base map of the web (<c>/map</c>,
+    /// ADR-022, BLK-F1-010 part 10f-1). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapPlatformEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapRegulatoryEndpoints().MapTenantEndpoints().MapBasemapEndpoints();
+        return endpoints.MapRegulatoryEndpoints().MapAuthorityExportTemplateEndpoints().MapTenantEndpoints().MapBasemapEndpoints();
     }
 }

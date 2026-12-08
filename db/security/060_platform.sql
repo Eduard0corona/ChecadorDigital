@@ -102,7 +102,8 @@ END;');
 END;
 
 -- plat.AuthorityExportTemplate (06 ENT-AuthorityExportTemplate; BLK-F1-029 parte 29c): las plantillas de la exportación para la autoridad (RN-242,
---   RF-AUT-006). jornada_app_role la lee (el catálogo que ve Reporting); el alta de borradores y su publicación llegan con los endpoints de plataforma.
+--   RF-AUT-006). jornada_app_role la lee (el catálogo que ve Reporting) y escribe lo que necesitan los endpoints de plataforma (BLK-F1-029 parte 29c-2):
+--   el alta de un borrador y el UPDATE solo de su estado (publicarlo). Nunca DELETE.
 --   El trigger protege cada versión aun frente al dueño de la base, porque una exportación guarda la versión con la que se generó (RN-242: se puede
 --   regenerar con una anterior):
 --     * una versión nunca se borra: se retira (51004);
@@ -111,7 +112,8 @@ END;
 --   La semilla de JORNADA-PROPIA (db/seed/plat/020_authority_export_templates.sql) también la crea como borrador y la publica.
 IF OBJECT_ID(N'plat.AuthorityExportTemplate', N'U') IS NOT NULL
 BEGIN
-    GRANT SELECT ON plat.AuthorityExportTemplate TO jornada_app_role;
+    GRANT SELECT, INSERT ON plat.AuthorityExportTemplate TO jornada_app_role;
+    GRANT UPDATE (Status) ON plat.AuthorityExportTemplate TO jornada_app_role;
     EXEC (N'CREATE OR ALTER TRIGGER plat.TR_AuthorityExportTemplate_Lifecycle ON plat.AuthorityExportTemplate AFTER INSERT, UPDATE, DELETE AS
 BEGIN
     SET NOCOUNT ON;

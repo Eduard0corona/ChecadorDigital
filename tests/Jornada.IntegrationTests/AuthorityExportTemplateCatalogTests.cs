@@ -108,6 +108,12 @@ public sealed class AuthorityExportTemplateCatalogTests(SqlServerFixture sql)
     // 060_platform.sql: a version is born a draft, only its status moves forward, and it is never deleted, even by the owner of the database.
     [InlineData("UPDATE plat.AuthorityExportTemplate SET DefinitionJson = N'{}' WHERE " + OwnFormat + ";", 51005)]
     [InlineData("UPDATE plat.AuthorityExportTemplate SET ValidTo = '2030-01-01' WHERE " + OwnFormat + ";", 51005)]
+    [InlineData("UPDATE plat.AuthorityExportTemplate SET ValidFrom = '1971-01-01' WHERE " + OwnFormat + ";", 51005)]
+    [InlineData(
+        "INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES ('99999999-9999-9999-9999-999999999999', "
+        + "'LFT-OTRO', N'Prueba', N'Prueba', 'Draft', NEWID()); UPDATE plat.AuthorityExportTemplate SET ParameterSetId = '99999999-9999-9999-9999-999999999999' "
+        + "WHERE " + OwnFormat + ";",
+        51005)]
     [InlineData("UPDATE plat.AuthorityExportTemplate SET Code = 'OTRA' WHERE " + OwnFormat + ";", 51005)]
     [InlineData("UPDATE plat.AuthorityExportTemplate SET Version = 9 WHERE " + OwnFormat + ";", 51005)]
     [InlineData("UPDATE plat.AuthorityExportTemplate SET Status = 'Draft' WHERE " + OwnFormat + ";", 51005)]
@@ -144,15 +150,40 @@ public sealed class AuthorityExportTemplateCatalogTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task SEC_004_the_application_reads_the_templates_but_does_not_write_them_yet()
+    public async Task SEC_004_the_application_creates_drafts_and_moves_their_status_but_never_edits_or_deletes_a_template()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
         await using var connection = new SqlConnection(await AppLoginAsync(database));
         await connection.OpenAsync(Token);
 
+        // What the endpoints of the platform need (BLK-F1-029 part 29c-2): read, insert a draft and publish it.
         await AppendOnlyTests.ExecuteAsync(connection, "SELECT COUNT(*) FROM plat.AuthorityExportTemplate;");
-        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
-            connection, "UPDATE plat.AuthorityExportTemplate SET Status = 'Retired' WHERE " + OwnFormat + ";"))).Number.ShouldBe(229);
+        await AppendOnlyTests.ExecuteAsync(connection, """
+            INSERT INTO plat.AuthorityExportTemplate (Id, Code, Version, DefinitionJson, ValidFrom, Status, ParameterSetId)
+            SELECT '88888888-8888-8888-8888-888888888888', 'APP', 1, N'{}', '2027-01-01', 'Draft', Id FROM plat.RegulatoryParameterSet WHERE Code = 'LFT-2026-05';
+            UPDATE plat.AuthorityExportTemplate SET Status = 'Published' WHERE Id = '88888888-8888-8888-8888-888888888888';
+            """);
+
+        // 229: no permission on the object; 230: no permission on the column (only the status is granted); 51005: the trigger, because the INSERT the
+        // application holds only lets a draft in (MINOR of #296: the grant alone would let a version be born published).
+        foreach (var (statement, error) in new[]
+        {
+            ("UPDATE plat.AuthorityExportTemplate SET DefinitionJson = N'{ }' WHERE Code = 'APP';", 230),
+            ("UPDATE plat.AuthorityExportTemplate SET ValidTo = '2030-01-01' WHERE Code = 'APP';", 230),
+            ("UPDATE plat.AuthorityExportTemplate SET ValidFrom = '2027-02-01' WHERE Code = 'APP';", 230),
+            ("DELETE FROM plat.AuthorityExportTemplate WHERE Code = 'APP';", 229),
+            ("""
+             INSERT INTO plat.AuthorityExportTemplate (Id, Code, Version, DefinitionJson, ValidFrom, Status, ParameterSetId)
+             SELECT NEWID(), 'APP', 2, N'{}', '2028-01-01', 'Published', Id FROM plat.RegulatoryParameterSet WHERE Code = 'LFT-2026-05';
+             """, 51005),
+            ("""
+             INSERT INTO plat.AuthorityExportTemplate (Id, Code, Version, DefinitionJson, ValidFrom, Status, ParameterSetId)
+             SELECT NEWID(), 'APP', 3, N'{}', '2029-01-01', 'Retired', Id FROM plat.RegulatoryParameterSet WHERE Code = 'LFT-2026-05';
+             """, 51005),
+        })
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number.ShouldBe(error, statement);
+        }
     }
 
     private static async Task<Guid> OwnFormatIdAsync(SqlConnection connection)

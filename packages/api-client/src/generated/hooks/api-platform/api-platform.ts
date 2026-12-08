@@ -25,6 +25,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AuthorityExportTemplateDetail,
+  AuthorityExportTemplateDraft,
+  AuthorityExportTemplatePage,
+  AuthorityExportTemplateSummary,
   ProblemDetails,
   RegulatoryParameterSetDetail,
   RegulatoryParameterSetDraft,
@@ -81,7 +85,357 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export const getRegulatoryParameterSetsListUrl = () => {
+export const getAuthorityExportTemplatesListUrl = () => {
+
+
+
+
+  return `/api/v1/platform/authority-export-templates`
+}
+
+/**
+ * @summary Versiones de las plantillas de exportación para la autoridad, en todos sus estados
+ */
+export const authorityExportTemplatesList = async ( options?: Parameters<typeof apiFetch>[1]): Promise<AuthorityExportTemplatePage> => {
+
+  return apiFetch<AuthorityExportTemplatePage>(getAuthorityExportTemplatesListUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAuthorityExportTemplatesListQueryKey = () => {
+    return [
+    `/api/v1/platform/authority-export-templates`
+    ] as const;
+    }
+
+
+export const getAuthorityExportTemplatesListQueryOptions = <TData = Awaited<ReturnType<typeof authorityExportTemplatesList>>, TError = ErrorType<ProblemDetails>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAuthorityExportTemplatesListQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof authorityExportTemplatesList>>> = ({ signal }) => authorityExportTemplatesList({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AuthorityExportTemplatesListQueryResult = NonNullable<Awaited<ReturnType<typeof authorityExportTemplatesList>>>
+export type AuthorityExportTemplatesListQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Versiones de las plantillas de exportación para la autoridad, en todos sus estados */
+export function useAuthorityExportTemplatesList<TData = Awaited<ReturnType<typeof authorityExportTemplatesList>>, TError = ErrorType<ProblemDetails>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authorityExportTemplatesList>>,
+          TError,
+          Awaited<ReturnType<typeof authorityExportTemplatesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Versiones de las plantillas de exportación para la autoridad, en todos sus estados */
+export function useAuthorityExportTemplatesList<TData = Awaited<ReturnType<typeof authorityExportTemplatesList>>, TError = ErrorType<ProblemDetails>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authorityExportTemplatesList>>,
+          TError,
+          Awaited<ReturnType<typeof authorityExportTemplatesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Versiones de las plantillas de exportación para la autoridad, en todos sus estados */
+export function useAuthorityExportTemplatesList<TData = Awaited<ReturnType<typeof authorityExportTemplatesList>>, TError = ErrorType<ProblemDetails>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Versiones de las plantillas de exportación para la autoridad, en todos sus estados */
+export function useAuthorityExportTemplatesList<TData = Awaited<ReturnType<typeof authorityExportTemplatesList>>, TError = ErrorType<ProblemDetails>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAuthorityExportTemplatesListQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAuthorityExportTemplatesCreateUrl = () => {
+
+
+
+
+  return `/api/v1/platform/authority-export-templates`
+}
+
+/**
+ * La definición se valida al guardar: cada problema con su ruta. La versión es la siguiente de su código; una versión no cambia, y una corrección es otra versión (RN-242).
+ * @summary Crear una versión de una plantilla como borrador
+ */
+export const authorityExportTemplatesCreate = async (authorityExportTemplateDraft: AuthorityExportTemplateDraft, options?: Parameters<typeof apiFetch>[1]): Promise<AuthorityExportTemplateDetail> => {
+
+  return apiFetch<AuthorityExportTemplateDetail>(getAuthorityExportTemplatesCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(authorityExportTemplateDraft)
+  }
+);}
+
+
+
+
+
+export const getAuthorityExportTemplatesCreateMutationKey = () => ['authorityExportTemplatesCreate'] as const;
+
+export const getAuthorityExportTemplatesCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof authorityExportTemplatesCreate>>, TError,AuthorityExportTemplatesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof authorityExportTemplatesCreate>>, TError,AuthorityExportTemplatesCreateMutationVariables, TContext> => {
+
+const mutationKey = getAuthorityExportTemplatesCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof authorityExportTemplatesCreate>>, AuthorityExportTemplatesCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  authorityExportTemplatesCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AuthorityExportTemplatesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof authorityExportTemplatesCreate>>>
+    export type AuthorityExportTemplatesCreateMutationBody = BodyType<AuthorityExportTemplateDraft>
+    export type AuthorityExportTemplatesCreateMutationError = ErrorType<ProblemDetails>
+    export type AuthorityExportTemplatesCreateMutationVariables = {data: BodyType<AuthorityExportTemplateDraft>}
+
+    /**
+ * La definición se valida al guardar: cada problema con su ruta. La versión es la siguiente de su código; una versión no cambia, y una corrección es otra versión (RN-242).
+ * @summary Crear una versión de una plantilla como borrador
+ */
+export const useAuthorityExportTemplatesCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof authorityExportTemplatesCreate>>, TError,AuthorityExportTemplatesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof authorityExportTemplatesCreate>>,
+        TError,
+        AuthorityExportTemplatesCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAuthorityExportTemplatesCreateMutationOptions(options), queryClient);
+    }
+    export const getAuthorityExportTemplatesGetUrl = (templateId: string,) => {
+
+
+
+
+  return `/api/v1/platform/authority-export-templates/${templateId}`
+}
+
+/**
+ * @summary Una versión de una plantilla con su definición
+ */
+export const authorityExportTemplatesGet = async (templateId: string, options?: Parameters<typeof apiFetch>[1]): Promise<AuthorityExportTemplateDetail> => {
+
+  return apiFetch<AuthorityExportTemplateDetail>(getAuthorityExportTemplatesGetUrl(templateId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAuthorityExportTemplatesGetQueryKey = (templateId: string,) => {
+    return [
+    `/api/v1/platform/authority-export-templates/${templateId}`
+    ] as const;
+    }
+
+
+export const getAuthorityExportTemplatesGetQueryOptions = <TData = Awaited<ReturnType<typeof authorityExportTemplatesGet>>, TError = ErrorType<ProblemDetails>>(templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAuthorityExportTemplatesGetQueryKey(templateId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof authorityExportTemplatesGet>>> = ({ signal }) => authorityExportTemplatesGet(templateId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: templateId !== null && templateId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AuthorityExportTemplatesGetQueryResult = NonNullable<Awaited<ReturnType<typeof authorityExportTemplatesGet>>>
+export type AuthorityExportTemplatesGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Una versión de una plantilla con su definición */
+export function useAuthorityExportTemplatesGet<TData = Awaited<ReturnType<typeof authorityExportTemplatesGet>>, TError = ErrorType<ProblemDetails>>(
+ templateId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authorityExportTemplatesGet>>,
+          TError,
+          Awaited<ReturnType<typeof authorityExportTemplatesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una versión de una plantilla con su definición */
+export function useAuthorityExportTemplatesGet<TData = Awaited<ReturnType<typeof authorityExportTemplatesGet>>, TError = ErrorType<ProblemDetails>>(
+ templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authorityExportTemplatesGet>>,
+          TError,
+          Awaited<ReturnType<typeof authorityExportTemplatesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una versión de una plantilla con su definición */
+export function useAuthorityExportTemplatesGet<TData = Awaited<ReturnType<typeof authorityExportTemplatesGet>>, TError = ErrorType<ProblemDetails>>(
+ templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una versión de una plantilla con su definición */
+export function useAuthorityExportTemplatesGet<TData = Awaited<ReturnType<typeof authorityExportTemplatesGet>>, TError = ErrorType<ProblemDetails>>(
+ templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof authorityExportTemplatesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAuthorityExportTemplatesGetQueryOptions(templateId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getAuthorityExportTemplatesPublishUrl = (templateId: string,) => {
+
+
+
+
+  return `/api/v1/platform/authority-export-templates/${templateId}/publish`
+}
+
+/**
+ * Se ofrece a los tenants en los días de su vigencia sin desplegar código (RF-AUT-006 CA1). Su versión del catálogo ya debe estar publicada (RN-243), y su vigencia no comparte días con otra versión publicada de su código.
+ * @summary Publicar un borrador de una plantilla
+ */
+export const authorityExportTemplatesPublish = async (templateId: string, options?: Parameters<typeof apiFetch>[1]): Promise<AuthorityExportTemplateSummary> => {
+
+  return apiFetch<AuthorityExportTemplateSummary>(getAuthorityExportTemplatesPublishUrl(templateId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getAuthorityExportTemplatesPublishMutationKey = () => ['authorityExportTemplatesPublish'] as const;
+
+export const getAuthorityExportTemplatesPublishMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof authorityExportTemplatesPublish>>, TError,AuthorityExportTemplatesPublishMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof authorityExportTemplatesPublish>>, TError,AuthorityExportTemplatesPublishMutationVariables, TContext> => {
+
+const mutationKey = getAuthorityExportTemplatesPublishMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof authorityExportTemplatesPublish>>, AuthorityExportTemplatesPublishMutationVariables> = (props) => {
+          const {templateId} = props ?? {};
+
+          return  authorityExportTemplatesPublish(templateId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AuthorityExportTemplatesPublishMutationResult = NonNullable<Awaited<ReturnType<typeof authorityExportTemplatesPublish>>>
+
+    export type AuthorityExportTemplatesPublishMutationError = ErrorType<ProblemDetails>
+    export type AuthorityExportTemplatesPublishMutationVariables = {templateId: string}
+
+    /**
+ * Se ofrece a los tenants en los días de su vigencia sin desplegar código (RF-AUT-006 CA1). Su versión del catálogo ya debe estar publicada (RN-243), y su vigencia no comparte días con otra versión publicada de su código.
+ * @summary Publicar un borrador de una plantilla
+ */
+export const useAuthorityExportTemplatesPublish = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof authorityExportTemplatesPublish>>, TError,AuthorityExportTemplatesPublishMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof authorityExportTemplatesPublish>>,
+        TError,
+        AuthorityExportTemplatesPublishMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAuthorityExportTemplatesPublishMutationOptions(options), queryClient);
+    }
+    export const getRegulatoryParameterSetsListUrl = () => {
 
 
 

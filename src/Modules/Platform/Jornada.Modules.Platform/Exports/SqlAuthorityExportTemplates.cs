@@ -32,7 +32,7 @@ internal sealed class SqlAuthorityExportTemplates(PlatformDbContext context, ILe
                 row.Version,
                 LocalDate.FromDateOnly(row.ValidFrom),
                 row.ValidTo is { } validTo ? LocalDate.FromDateOnly(validTo) : null,
-                Status(row.Status))),
+                AuthorityExportTemplateViews.Status(row.Status))),
             format is null ? null : AuthorityExportTemplateCatalog.FormatCode(format.Value),
             day);
         return [.. choices.Select(static (version, index) => new AuthorityExportTemplateChoice(
@@ -58,13 +58,4 @@ internal sealed class SqlAuthorityExportTemplates(PlatformDbContext context, ILe
             ?? throw new InvalidOperationException($"The authority export template {row.Code} v{row.Version} no longer fits the vocabulary: {problems.Count} problems.");
         return new AuthorityExportTemplate(row.Id, row.Code, row.Version, definition);
     }
-
-    // CK_AuthorityExportTemplate_Status keeps the column to these three names.
-    private static AuthorityExportTemplateStatus Status(string status) => status switch
-    {
-        nameof(AuthorityExportTemplateStatus.Draft) => AuthorityExportTemplateStatus.Draft,
-        nameof(AuthorityExportTemplateStatus.Published) => AuthorityExportTemplateStatus.Published,
-        nameof(AuthorityExportTemplateStatus.Retired) => AuthorityExportTemplateStatus.Retired,
-        _ => throw new InvalidOperationException($"An authority export template with the status {status}."),
-    };
 }

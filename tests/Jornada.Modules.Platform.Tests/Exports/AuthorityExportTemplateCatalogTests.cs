@@ -128,11 +128,20 @@ public sealed class AuthorityExportTemplateCatalogTests
     [InlineData("\"STPS 2027\"")]
     [InlineData("\"-STPS\"")]
     [InlineData("\"Ñ-2027\"")]
+    [InlineData("\"STPS-2027\\n\"")] // A final line feed: "$" would accept it and the template would fall silently to the own format (MINOR of #296).
+    [InlineData("\"STPS-2027\\r\\n\"")]
+    [InlineData("\"\\nSTPS-2027\"")]
     [InlineData("{\"code\":\"STPS-2027\"}")]
     [InlineData("1")]
     [InlineData("true")]
     public void Any_other_official_format_is_rejected_before_its_approvals(string value) =>
         RegulatoryShapes.Problem(LegalParameterKeys.AuthorityExportFormat, Json(value)).ShouldNotBeNull();
+
+    [Theory]
+    [InlineData("STPS-2027\n")]
+    [InlineData("STPS-2027\r\n")]
+    [InlineData("STPS-2027 ")]
+    public void The_code_of_a_new_template_has_nothing_after_it(string code) => AuthorityExportTemplateCatalog.IsCode(code).ShouldBeFalse();
 
     [Fact]
     public void A_code_has_at_most_64_characters() =>

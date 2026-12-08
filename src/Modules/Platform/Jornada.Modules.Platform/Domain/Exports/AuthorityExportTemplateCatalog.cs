@@ -159,6 +159,6 @@ internal static partial class AuthorityExportTemplateCatalog
     private static bool Overlap(AuthorityExportTemplateVersion left, AuthorityExportTemplateVersion right) =>
         (right.ValidTo is not { } rightEnd || left.ValidFrom < rightEnd) && (left.ValidTo is not { } leftEnd || right.ValidFrom < leftEnd);
 
-    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9-]{0,63}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9-]{0,63}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex CodePattern();
 }
