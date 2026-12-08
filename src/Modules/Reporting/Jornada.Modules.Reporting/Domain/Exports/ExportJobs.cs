@@ -2,6 +2,28 @@ using NodaTime;
 
 namespace Jornada.Modules.Reporting.Domain.Exports;
 
+/// <summary>What an export is (06 ENT-ExportJob <c>Kind</c>); this block generates <see cref="Authority"/>, the others arrive with their blocks.</summary>
+internal enum ExportKind
+{
+    /// <summary>For the labour authority, with a template of the catalogue (RF-AUT-001, RN-242).</summary>
+    Authority,
+
+    /// <summary>For the payroll, with a layout (RF-INT-002, BLK-F3-002).</summary>
+    Payroll,
+
+    /// <summary>A report <c>REP-###</c> of 04 (RF-REP-012).</summary>
+    Report,
+
+    /// <summary>The certificate of their record a worker asks for (RF-MAR-014, BLK-F1-027).</summary>
+    EmployeeCertificate,
+
+    /// <summary>The data of a person who exercised their right of access (LFPDPPP art. 22).</summary>
+    ArcoAccess,
+
+    /// <summary>The full export a tenant takes with it when it cancels, available 30 days (RF-PLT-005, PRV-027).</summary>
+    TenantOffboarding,
+}
+
 /// <summary>The status of an export (06 ENT-ExportJob <c>Status</c>).</summary>
 internal enum ExportJobStatus
 {

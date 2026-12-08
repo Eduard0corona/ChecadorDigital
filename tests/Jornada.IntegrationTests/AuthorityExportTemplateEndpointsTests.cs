@@ -162,6 +162,41 @@ public sealed class AuthorityExportTemplateEndpointsTests(SqlServerFixture sql)
         }
     }
 
+    [Fact]
+    public async Task Two_drafts_of_a_code_saved_at_once_take_consecutive_versions_and_of_two_overlapping_ones_published_at_once_only_one_passes()
+    {
+        var platform = new PlatformPeople();
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await platform.StartApiAsync(identity);
+        var (_, first) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
+        var (_, second) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
+        using (first)
+        using (second)
+        {
+            var seed = await SeedSetIdAsync(first);
+
+            // RN-242: the numbering runs under the lock of the code, so two saves at once never share a version (nor end in a 500 from the unique index).
+            var created = await Task.WhenAll(
+                CreateAsync(first, Templates, Template("STPS-RACE", "2027-01-01", null, seed)),
+                CreateAsync(second, Templates, Template("STPS-RACE", "2027-06-01", null, seed)));
+            created.Select(static reply => reply.Status)
+                .ShouldBe([HttpStatusCode.Created, HttpStatusCode.Created], string.Join(" ", created.Select(static reply => reply.Body.ToJsonString())));
+            created.Select(static reply => (int)reply.Body["template"]!["version"]!).Order().ShouldBe([1, 2]);
+
+            // Both drafts share every day from 2027-06-01; the database has no constraint for it, so only the lock keeps one of the two out.
+            var published = await Task.WhenAll(
+                PostAsync(first, $"{Templates}/{Id(created[0].Body)}/publish"),
+                PostAsync(second, $"{Templates}/{Id(created[1].Body)}/publish"));
+            published.Select(static reply => reply.Status).Order().ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+            ((string?)published.Single(static reply => reply.Status == HttpStatusCode.Conflict).Body["code"]).ShouldBe("InvalidStateTransition");
+
+            using var list = await second.GetAsync(Templates, Token);
+            list.StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await JsonAsync(list))["items"]!.AsArray().Where(static item => (string?)item!["code"] == "STPS-RACE")
+                .Select(static item => (string?)item!["status"]).Order(StringComparer.Ordinal).ShouldBe(["Draft", "Published"]);
+        }
+    }
+
     private static string Id(JsonObject created) => (string)created["template"]!["id"]!;
 
     private static async Task<IReadOnlyList<string>> ChoicesAsync(ApiServer api, LocalDate day)

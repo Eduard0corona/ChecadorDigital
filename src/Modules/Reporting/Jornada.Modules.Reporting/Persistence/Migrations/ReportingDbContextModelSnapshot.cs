@@ -181,6 +181,246 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
                             t.HasCheckConstraint("CK_DailyEmployeeFact_Workdays", "([WorkdayCount] >= 1 AND [CalculationVersion] IS NOT NULL AND [RuleSetVersion] IS NOT NULL AND [WorkdayType] IS NOT NULL AND [ActualWorkdayType] IS NOT NULL) OR ([WorkdayCount] = 0 AND [CalculationVersion] IS NULL AND [RuleSetVersion] IS NULL AND [WorkdayType] IS NULL AND [ActualWorkdayType] IS NULL AND [GrossMinutes] = 0 AND [IsOpen] = 0 AND [IsIncomplete] = 0 AND [IsProvisional] = 0 AND [MissingPunchOpenCount] = 0)");
                         });
                 });
+
+            modelBuilder.Entity("Jornada.Modules.Reporting.Persistence.ExportFile", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ExportJobId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("BlobPath")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(200)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("TenantId", "ExportJobId", "FileName");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId", "ExportJobId", "FileName"));
+
+                    b.ToTable("ExportFile", "rep", t =>
+                        {
+                            t.HasTrigger("TR_ExportFile_AppendOnly");
+
+                            t.HasCheckConstraint("CK_ExportFile_BlobPath", "DATALENGTH([BlobPath]) = 110 AND [BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + LOWER(CONVERT(char(36), [ExportJobId])) + '/' + REPLICATE('[0-9a-f]', 8) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 12)");
+
+                            t.HasCheckConstraint("CK_ExportFile_ContentType", "LEN([ContentType]) > 0");
+
+                            t.HasCheckConstraint("CK_ExportFile_FileName", "LEN([FileName]) > 0 AND [FileName] NOT LIKE '%[^a-z0-9._-]%' AND [FileName] NOT LIKE '.%'");
+
+                            t.HasCheckConstraint("CK_ExportFile_SizeBytes", "[SizeBytes] >= 0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Reporting.Persistence.ExportJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CutoffJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("FiltersJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IncludeSensitive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("LayoutId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ManifestKid")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("ManifestSha256")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("ReportCode")
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("RequestedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("RowCount")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SensitiveJustification")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<DateTime?>("StartedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("TemplateId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("VerificationCode")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_ExportJob_TenantId_Id");
+
+                    b.HasIndex("TenantId", "RequestedAtUtc", "Id")
+                        .IsUnique()
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("CIX_ExportJob");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "RequestedAtUtc", "Id"));
+
+                    b.ToTable("ExportJob", "rep", t =>
+                        {
+                            t.HasTrigger("TR_ExportJob_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_ExportJob_Authority", "[Kind] <> 'Authority' OR ([TemplateId] IS NOT NULL AND [ReasonCode] IS NOT NULL AND [Reference] IS NOT NULL AND LEN([Reference]) > 0)");
+
+                            t.HasCheckConstraint("CK_ExportJob_Completed", "([Status] IN ('Completed', 'Expired') AND [CompletedAtUtc] IS NOT NULL AND [CompletedAtUtc] >= [StartedAtUtc] AND [RowCount] IS NOT NULL AND [RowCount] >= 0) OR ([Status] NOT IN ('Completed', 'Expired') AND [CompletedAtUtc] IS NULL AND [RowCount] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ExportJob_CutoffJson", "ISJSON([CutoffJson], OBJECT) = 1");
+
+                            t.HasCheckConstraint("CK_ExportJob_ErrorCode", "([Status] = 'Failed' AND [ErrorCode] IS NOT NULL AND LEN([ErrorCode]) > 0) OR ([Status] <> 'Failed' AND [ErrorCode] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ExportJob_ExpiresAtUtc", "[ExpiresAtUtc] > [RequestedAtUtc]");
+
+                            t.HasCheckConstraint("CK_ExportJob_FiltersJson", "ISJSON([FiltersJson], OBJECT) = 1");
+
+                            t.HasCheckConstraint("CK_ExportJob_Kind", "[Kind] IN ('Authority', 'Payroll', 'Report', 'EmployeeCertificate', 'ArcoAccess', 'TenantOffboarding')");
+
+                            t.HasCheckConstraint("CK_ExportJob_ReasonCode", "[ReasonCode] IS NULL OR [ReasonCode] IN ('Inspection', 'Lawsuit', 'InternalAudit', 'EmployeeRequest', 'Other')");
+
+                            t.HasCheckConstraint("CK_ExportJob_ReportCode", "([Kind] = 'Report' AND [ReportCode] IS NOT NULL AND [ReportCode] LIKE 'REP-[0-9][0-9][0-9]') OR ([Kind] <> 'Report' AND [ReportCode] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ExportJob_Sensitive", "([IncludeSensitive] = 1 AND [SensitiveJustification] IS NOT NULL AND LEN([SensitiveJustification]) > 0) OR ([IncludeSensitive] = 0 AND [SensitiveJustification] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ExportJob_Started", "([Status] IN ('Queued', 'Cancelled') AND [StartedAtUtc] IS NULL) OR ([Status] NOT IN ('Queued', 'Cancelled') AND [StartedAtUtc] IS NOT NULL AND [StartedAtUtc] >= [RequestedAtUtc])");
+
+                            t.HasCheckConstraint("CK_ExportJob_Status", "[Status] IN ('Queued', 'Running', 'Completed', 'Failed', 'Cancelled', 'Expired')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Reporting.Persistence.ExportFile", b =>
+                {
+                    b.HasOne("Jornada.Modules.Reporting.Persistence.ExportJob", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ExportJobId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ExportFile_ExportJob");
+                });
 #pragma warning restore 612, 618
         }
     }

@@ -104,6 +104,15 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("att.RecalcQueue", TableClass.Projection),
         new TableRule("att.MissingPunch", TableClass.Projection),
         new TableRule("rep.DailyEmployeeFact", TableClass.Projection),
+        new TableRule(
+            "rep.ExportJob",
+            TableClass.ContentImmutable,
+            MutableColumns:
+            [
+                "Status", "StartedAtUtc", "CompletedAtUtc", "ExpiresAtUtc", "CutoffJson", "ManifestSha256", "ManifestKid", "VerificationCode", "RowCount",
+                "ErrorCode", "UpdatedAtUtc", "UpdatedByUserId",
+            ]),
+        new TableRule("rep.ExportFile", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule("req.ApprovalStep", TableClass.Mutable),
         new TableRule("req.RequestNote", TableClass.Suppressible),
         new TableRule(

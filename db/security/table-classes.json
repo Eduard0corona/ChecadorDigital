@@ -149,6 +149,27 @@
     "rep.DailyEmployeeFact": {
       "class": "Projection"
     },
+    "rep.ExportFile": {
+      "class": "AppendOnly",
+      "retentionDelete": true
+    },
+    "rep.ExportJob": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "StartedAtUtc",
+        "CompletedAtUtc",
+        "ExpiresAtUtc",
+        "CutoffJson",
+        "ManifestSha256",
+        "ManifestKid",
+        "VerificationCode",
+        "RowCount",
+        "ErrorCode",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
     "req.ApprovalStep": {
       "class": "Mutable"
     },
