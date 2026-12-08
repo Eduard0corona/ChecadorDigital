@@ -26,6 +26,24 @@ public static class OutboxServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Declares an integration event that the module publishes and that no module of this version consumes yet (ADR-IMP-008): the worker marks its
+    /// messages processed at the first dispatch, without a transaction or a record in the inbox, instead of retrying them until they are poison. A type
+    /// that no module declares or consumes is still retried: it may be the event of a newer version. The producer declares it next to the code that adds
+    /// it to the outbox, and the block that adds its first consumer removes the declaration (a test of the composition of the worker fails while both
+    /// exist, and fails too for an event that is published and neither consumed nor declared).
+    /// </summary>
+    /// <typeparam name="TEvent">The integration event.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddIntegrationEventWithoutConsumer<TEvent>(this IServiceCollection services)
+        where TEvent : class
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Registry(services).DeclareWithoutConsumer(typeof(TEvent));
+        return services;
+    }
+
+    /// <summary>
     /// Registers the <see cref="OutboxDispatcher"/> as a hosted service of the worker, with the in-process transport (after
     /// <c>AddJornadaPersistence</c>). The options can be bound from configuration with <c>Configure&lt;OutboxDispatcherOptions&gt;</c>.
     /// </summary>

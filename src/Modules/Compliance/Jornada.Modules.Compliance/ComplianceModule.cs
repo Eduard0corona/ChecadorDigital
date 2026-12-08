@@ -2,6 +2,7 @@ using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Encryption;
 using Jornada.Modules.Compliance.Agreements;
 using Jornada.Modules.Compliance.Auditing;
+using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance.Dpa;
 using Jornada.Modules.Compliance.Persistence;
 using Jornada.Modules.Organization.Contracts.Dpa;
@@ -43,6 +44,10 @@ public static class ComplianceModule
         services.AddSingleton<ITenantDataKeyStore, SqlTenantDataKeyStore>();
         services.TryAddScoped<IAuditTrail, AuditTrail>();
         services.Replace(ServiceDescriptor.Scoped<IDpaStatus, DpaStatus>());
+
+        // Published with no consumer yet (ADR-IMP-008): the worker marks its messages processed. 07 §5.2 gives it to Notifications and Attendance; the
+        // block of the first consumer removes this line.
+        services.AddIntegrationEventWithoutConsumer<AgreementVersionPublishedV1>();
         return services.AddJornadaApplication(typeof(ComplianceModule).Assembly);
     }
 

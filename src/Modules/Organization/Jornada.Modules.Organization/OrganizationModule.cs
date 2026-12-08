@@ -58,6 +58,10 @@ public static class OrganizationModule
         // An activation (BLK-F1-009 part 9d-4): the worker delivers it; the API only registers it, like every host that adds the module.
         services.AddIntegrationEventConsumer<MembershipActivatedV1, MembershipActivatedConsumer>();
 
+        // Published with no consumer yet (ADR-IMP-008): the worker marks its messages processed. 07 §5.2 gives it to Attendance, whose block removes this
+        // line.
+        services.AddIntegrationEventWithoutConsumer<PolicyChangedV1>();
+
         // The activation codes go to identity.ActivationCode with the pepper of the platform, which only the host that issues them has (Jornada.Api,
         // AddActivationCodeIssuing). Elsewhere issuing one fails closed, and the container still resolves the handlers of the module.
         services.TryAddScoped<IActivationCodeIssuer, NoActivationCodeIssuer>();

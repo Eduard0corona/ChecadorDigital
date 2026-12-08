@@ -17,7 +17,8 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The transactional outbox and its dispatcher (05 §9.1, ADR-011; BLK-F0-005) against SQL Server: a message exists if and only if its command commits, a
 /// consumer runs inside the tenant of its message and sees only its rows (TST-051), a message delivered twice has its effect once, two dispatchers never
-/// process the same message, and a message that keeps failing becomes poison.
+/// process the same message, a message that keeps failing becomes poison, and an event published without consumer is marked processed while one the worker
+/// does not know is retried (ADR-IMP-008).
 /// </summary>
 public sealed class OutboxTests(SqlServerFixture sql)
 {
@@ -210,17 +211,32 @@ public sealed class OutboxTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task An_event_a_module_publishes_and_no_module_consumes_becomes_poison_after_the_maximum_attempts()
+    public async Task An_event_a_module_publishes_without_consumer_is_marked_processed_at_the_first_dispatch_with_no_transaction_and_no_inbox_record()
     {
-        // CorrectionResolvedV1 is written by TimeTracking (19h) and 07 §5.2 gives it to Notifications and Attendance, which do not consume it yet: the
-        // worker does not know its type, so it treats it as an event of a newer version.
+        // CorrectionResolvedV1 is written by TimeTracking (19h) and 07 §5.2 gives it to Notifications and Attendance, which do not consume it yet: the module
+        // declares it without consumer (ADR-IMP-008), as the worker does here.
+        await using var database = await CreateAsync(configure: services => services.AddIntegrationEventWithoutConsumer<CorrectionResolvedV1>(), countDeliveries: true);
+        await AddCorrectionResolvedAsync(database);
+
+        (await DispatchAsync(database)).ShouldBe(1);
+        (await DispatchAsync(database)).ShouldBe(0, "nothing is left to claim");
+
+        var message = (await MessagesAsync(database)).ShouldHaveSingleItem();
+        message.ShouldSatisfyAllConditions(
+            () => message.Type.ShouldBe(nameof(CorrectionResolvedV1)),
+            () => message.ProcessedAtUtc.ShouldNotBeNull("no consumer is waiting for it, so it is not retried"),
+            () => message.Attempts.ShouldBe((short)0, "no failed attempt, so no poison and no alert"),
+            () => message.LastError.ShouldBeNull());
+        database.Services.GetRequiredService<CountingTransport>().Deliveries.Count.ShouldBe(1, "control: the transport received it");
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.InboxMessage;")).ShouldBe(0, "no handler ran, so no delivery is recorded");
+    }
+
+    [Fact]
+    public async Task An_event_the_worker_does_not_know_is_still_retried_until_it_is_poison_after_the_maximum_attempts()
+    {
+        // The same event in a worker without its declaration: to that worker it is the event of a newer version (SUPUESTO of the transport).
         await using var database = await CreateAsync(options => options.FirstRetryDelay = TimeSpan.Zero);
-        await RunAsync(database, TestDatabase.TenantA, outbox =>
-        {
-            outbox.Add(new CorrectionResolvedV1(
-                Guid.CreateVersion7(), EmployeeId.From(Guid.CreateVersion7()), new LocalDate(2027, 1, 15), CorrectionStatusCode.EmployerResolved));
-            return Result.Success(0);
-        });
+        await AddCorrectionResolvedAsync(database);
 
         for (var attempt = 1; attempt <= 10; attempt++)
         {
@@ -230,10 +246,50 @@ public sealed class OutboxTests(SqlServerFixture sql)
         (await DispatchAsync(database)).ShouldBe(0, "after 10 attempts the message is poison and no longer claimed");
         var message = (await MessagesAsync(database)).ShouldHaveSingleItem();
         message.ShouldSatisfyAllConditions(
-            () => message.Type.ShouldBe(nameof(CorrectionResolvedV1)),
             () => message.Attempts.ShouldBe((short)10),
-            () => message.ProcessedAtUtc.ShouldBeNull("it is never marked processed"),
+            () => message.ProcessedAtUtc.ShouldBeNull("an event the worker does not know is never marked processed"),
             () => message.LastError.ShouldBe(typeof(UnknownIntegrationEventException).FullName));
+    }
+
+    [Fact]
+    public async Task In_a_rolling_deployment_an_older_worker_retries_a_new_event_and_the_newer_worker_that_declares_it_marks_it_processed()
+    {
+        await using var database = await CreateAsync(options => options.FirstRetryDelay = TimeSpan.Zero);
+        await AddCorrectionResolvedAsync(database);
+
+        // The older worker (N-1) does not know the event yet: one failed attempt, not a drop.
+        (await DispatchAsync(database)).ShouldBe(1);
+        (await MessagesAsync(database)).Single().ShouldSatisfyAllConditions(
+            message => message.ProcessedAtUtc.ShouldBeNull(),
+            message => message.LastError.ShouldBe(typeof(UnknownIntegrationEventException).FullName));
+
+        // The newer worker (N), on the same database, publishes it and declares it without consumer.
+        await using var newer = TestDatabase.BuildServices(database.ConnectionString, services =>
+        {
+            Configure(services, options => options.FirstRetryDelay = TimeSpan.Zero, countDeliveries: false);
+            services.AddIntegrationEventWithoutConsumer<CorrectionResolvedV1>();
+        });
+        (await newer.GetRequiredService<OutboxDispatcher>().DispatchBatchAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+
+        (await MessagesAsync(database)).Single().ShouldSatisfyAllConditions(
+            message => message.ProcessedAtUtc.ShouldNotBeNull(),
+            message => message.Attempts.ShouldBe((short)1, "the attempt of the older worker stays counted"),
+            message => message.LastError.ShouldBeNull());
+    }
+
+    [Fact]
+    public async Task A_declaration_without_consumer_does_not_hide_a_consumer_of_the_same_event()
+    {
+        // A stale declaration (its first consumer arrived and the line stayed) must not drop the deliveries: the consumer still runs. The composition test
+        // of the worker reports the stale line.
+        await using var database = await CreateAsync(configure: services => services.AddIntegrationEventWithoutConsumer<SampleHappenedV1>());
+        await AddEventAsync(database, TestDatabase.TenantA);
+
+        (await DispatchAsync(database)).ShouldBe(1);
+
+        database.Services.GetRequiredService<ConsumerLog>().Deliveries.Count.ShouldBe(1);
+        (await ScalarAsync(database, "SELECT COUNT(*) FROM outbox.InboxMessage;")).ShouldBe(1);
+        (await MessagesAsync(database)).Single().ProcessedAtUtc.ShouldNotBeNull();
     }
 
     [Fact]
@@ -395,8 +451,13 @@ public sealed class OutboxTests(SqlServerFixture sql)
             .ShouldBe(4, "control: OccurredAtUtc, AvailableAtUtc and ProcessedAtUtc of the messages, ProcessedAtUtc of the inbox");
     }
 
-    private Task<TestDatabase> CreateAsync(Action<OutboxDispatcherOptions>? options = null, bool countDeliveries = false) =>
-        TestDatabase.CreateAsync(sql, withOutbox: true, configure: services => Configure(services, options, countDeliveries));
+    private Task<TestDatabase> CreateAsync(
+        Action<OutboxDispatcherOptions>? options = null, bool countDeliveries = false, Action<IServiceCollection>? configure = null) =>
+        TestDatabase.CreateAsync(sql, withOutbox: true, configure: services =>
+        {
+            Configure(services, options, countDeliveries);
+            configure?.Invoke(services);
+        });
 
     private static void Configure(IServiceCollection services, Action<OutboxDispatcherOptions>? options, bool countDeliveries)
     {
@@ -433,6 +494,13 @@ public sealed class OutboxTests(SqlServerFixture sql)
     private static Task<Result<int>> AddEventAsync(TestDatabase database, TenantId tenant) => RunAsync(database, tenant, outbox =>
     {
         outbox.Add(new SampleHappenedV1(Guid.CreateVersion7()));
+        return Result.Success(0);
+    });
+
+    private static Task<Result<int>> AddCorrectionResolvedAsync(TestDatabase database) => RunAsync(database, TestDatabase.TenantA, outbox =>
+    {
+        outbox.Add(new CorrectionResolvedV1(
+            Guid.CreateVersion7(), EmployeeId.From(Guid.CreateVersion7()), new LocalDate(2027, 1, 15), CorrectionStatusCode.EmployerResolved));
         return Result.Success(0);
     });
 
