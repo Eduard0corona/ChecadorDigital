@@ -6,6 +6,8 @@ using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -23,7 +25,9 @@ public sealed partial class StructureEndpointsTests
     public async Task RN_189_HR_registers_the_acceptance_of_the_pending_version_with_the_evidence_of_an_act_of_the_person_and_its_reference_in_the_chain()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity);
+
+        // Behind the gateway, as in production: the address of the person of HR who registers comes in X-Forwarded-For and reaches the act and its audit entry.
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton(Gateway)));
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
         using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
         using var auditor = await PersonAsync(identity, api, Roles.Auditor);
