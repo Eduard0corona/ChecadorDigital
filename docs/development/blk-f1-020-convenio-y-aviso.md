@@ -1,6 +1,6 @@
 # BLK-F1-020 — Convenio, aviso de privacidad, DPA y consentimientos (Compliance)
 
-> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1) y 20b (esquema `compl`, §2) fusionadas; parte 20c (DPA, §3) en este PR.
+> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2) y 20c (DPA, §3) fusionadas; parte 20d-1 (administración del convenio, §4) en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (8-dic-2026, "Adelantar sin la app"):** 10 hace depender este bloque de BLK-F1-012 (app móvil), que sigue detrás de BLK-F1-011 (credenciales de Play Integrity y atestación nativa). Como en los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026), se hace todo lo que no necesita la app: el backend del módulo `Compliance`, la web de administración (UX-097) y UX-002 y UX-003 en el portal web del trabajador (`[WT]`). La variante móvil de UX-002 y UX-003 llega con BLK-F1-012. Lo que dependa del dispositivo (`DeviceId` de la aceptación, reautenticación local) lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -9,7 +9,7 @@
 > 1. **20a — núcleo puro** (§1): secciones obligatorias del convenio (NRM-015) y del aviso integral (PRV-004); variables de las plantillas, texto canónico y hash del documento exacto; máquina de las versiones (RN-189) y versión pendiente (PRV-007); estado del trabajador ante el convenio (RN-168), máquina de la aceptación y versión vigente en un instante; consentimientos separados y revocables y aviso pendiente (RF-ADM-014, PRV-005); condiciones para publicar (NRM-015, PRV-004, PRV-036). Sin esquema ni endpoints.
 > 2. **20b — esquema `compl`:** `TimeRecordingAgreement`/`Version` (contenido inmutable al publicar), `AgreementAcceptance` (append-only), `EmployeeAgreementStatus` (proyección), `PrivacyNotice`/`Version`, `ConsentEvent` (append-only) y `DpaAcceptance` (append-only), con RLS, clases de tabla y restricciones escritas desde el dominio.
 > 3. **20c — DPA:** `GET /dpa` y `POST /dpa/accept` con evidencia en la bitácora (PRV-001), y la guardia `DpaNotAccepted` (409) en los comandos de alta e invitación de Organization (05 §3.5, TST-093 `PRV_001_…`).
-> 4. **20d — convenio, administración:** `/agreements` (crear, borrador, publicar con la lista de NRM-015 y la pregunta de cambio sustancial, retirar), `GET /agreements/{id}/acceptance-progress` y `AgreementVersionPublishedV1`, con la proyección de los trabajadores de la razón social.
+> 4. **20d — convenio, administración**, en dos PR. **20d-1** (§4): `/agreements` (crear, borrador, publicar con la lista de NRM-015 y la pregunta de cambio sustancial, retirar) y `AgreementVersionPublishedV1`. **20d-2:** la proyección de los trabajadores de la razón social en `compl.EmployeeAgreementStatus` y `GET /agreements/{id}/acceptance-progress`.
 > 5. **20e — aviso de privacidad, administración:** `/privacy-notices` (integral y simplificado, generados de la configuración, PRV-004) con el contacto de datos obligatorio para publicar (PRV-036).
 > 6. **20f — trabajador**, en dos PR. **20f-1:** `GET /me/agreement`, `accept` (evidencia RN-161: usuario, hora confiable, IP comprometida con HMAC por ADR-004, hash del documento; entrada `AgreementAccepted`; `AgreementAcceptedV1`), `decline` y la descarga de lo aceptado. **20f-2:** `GET /me/privacy-notice`, `acknowledge` (`ConsentRecorded` con `PrivacyNoticeShown`) y `/me/consents` (otorgar y revocar).
 > 7. **20g — aceptación en papel, CCT o reglamento** registrada por RH (`POST /employees/{employeeId}/agreement-acceptances`).
@@ -164,3 +164,42 @@ PRV-001 queda registrado en `tools/gates/implemented-sec.txt` (TST-093).
 - 07 §1.5: el código `DpaContentMismatch` (409).
 - 07 §2.3: una fila para el DPA (`Agreement.Manage`, ADM).
 - 05 §3.5: la guardia también cubre el reingreso, y el puerto `IDpaStatus` vive en `Organization.Contracts`.
+
+## 4. Administración del convenio (parte 20d-1)
+
+RF-ADM-013, RN-189 y NRM-015: el administrador redacta el convenio de cada razón social, lo publica solo con las nueve secciones obligatorias, y cada publicación fija el texto exacto con su hash. La parte agrega, todo con `Agreement.Manage` (solo ADM) en API-Admin-Policies:
+
+- **`GET /api/v1/agreements`** (`Agreements_List`): los convenios del tenant por título, con cursor y filtro `employerId`. Cada uno trae si tiene borrador y su versión vigente. Una razón social que no existe responde 404.
+- **`POST /api/v1/agreements`** (`Agreements_Create`, `Idempotency-Key`): crea el convenio de una razón social con su título y, opcionalmente, el primer borrador. Responde 201 con el convenio y su `ETag`. La razón social debe existir (404) y no tener ya convenio (409 `DuplicateAgreement`).
+- **`GET /api/v1/agreements/{agreementId}`** (`Agreements_Get`): el convenio con su borrador (texto y SHA-256), la lista de secciones del borrador (presente o no, como la lista de UX-097), el catálogo de variables con cuáles puede llenar el servidor, y todas sus versiones de la más nueva a la más vieja.
+- **`GET /api/v1/agreements/{agreementId}/versions/{versionId}`** (`AgreementVersions_Get`): una versión publicada con su texto exacto, su hash y sus secciones. Una versión sustituida o retirada conserva su texto.
+- **`POST /api/v1/agreements/{agreementId}/versions`** (`Agreements_SaveDraft`, `Idempotency-Key` e `If-Match`): guarda el título y el borrador de la siguiente versión. El texto se guarda canónico (LF, NFC) y se valida contra el catálogo de variables del convenio.
+- **`POST /api/v1/agreements/{agreementId}/publish`** (`Agreements_Publish`, `Idempotency-Key` e `If-Match`): convierte el borrador en la versión vigente. Sin borrador responde 409 `InvalidStateTransition`. Una variable sin fuente responde 422 `TemplateVariableUnavailable`. El texto resuelto sin todas las secciones responde 422 `AgreementSectionsMissing` con sus nombres. La primera versión siempre es sustancial; a partir de la segunda, el administrador debe decir si el cambio lo es (400 `isSubstantial`). La versión vigente anterior pasa a `Superseded`, el borrador se vacía y se escribe `AgreementVersionPublishedV1` en el outbox, en la misma transacción, solo con ids, número y si es sustancial.
+- **`POST /api/v1/agreements/{agreementId}/retire`** (`Agreements_Retire`, `Idempotency-Key` e `If-Match`): retira la versión vigente sin sucesora. Sin versión vigente responde 409 `InvalidStateTransition`.
+- **Bitácora:** `AgreementCreated`, `AgreementDraftSaved`, `AgreementVersionPublished` y `AgreementVersionRetired`, con el título, el número, el estado y los hashes; el texto del borrador nunca, solo su SHA-256.
+- **`IOrganizationQueries.GetEmployerLegalNameAsync`:** la razón social de un empleador, para resolver `{razon_social}` al publicar.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El borrador vive en el convenio (20b), así que `POST /{id}/versions` guarda el borrador de la siguiente versión** y `POST /{id}/publish` lo convierte en la vigente. 07 nombra las dos rutas sin decir qué guarda cada una.
+- `SUPUESTO:` **Los cambios llevan `If-Match` además del `Idempotency-Key` de 07.** Dos administradores que editan el mismo borrador no se pisan, y lo que se publica es el borrador que se revisó (412 `ConcurrencyConflict`, 428 sin el encabezado).
+- `SUPUESTO:` **`GET /{id}`, `GET /{id}/versions/{versionId}` y `POST /{id}/retire` no están en 07.** El editor de UX-097 lee el convenio y sus versiones, y la máquina de RN-189 (20a) permite retirar la versión vigente.
+- `SUPUESTO:` **Solo `{razon_social}` se resuelve al publicar.** Las políticas detrás de las demás variables (`{plazo_respuesta_correcciones}`, `{metodos_por_modalidad}`…) se fijan por grupo de políticas, centro o trabajador, no por razón social, o todavía no existen (resumen semanal, tiempo de traslado, conservación por categoría). Un convenio por razón social no puede imprimir un solo valor sin inventarlo. Siguen en el catálogo del editor marcadas "no disponible", y un borrador que las usa se guarda pero no se publica (422 `TemplateVariableUnavailable`) hasta que su fuente exista.
+- `SUPUESTO:` **Los códigos nuevos son 409 `DuplicateAgreement` (sigue a `DuplicateEmployerRfc`), 422 `AgreementSectionsMissing` y 422 `TemplateVariableUnavailable`.** 07 dice "publicar exige secciones NRM-015" sin código.
+- `SUPUESTO:` **Las secciones se revisan sobre el texto ya resuelto**, que es el que se publica y cuyo hash es la evidencia.
+- `SUPUESTO:` **Retirar no deshace aceptaciones:** las ya dadas siguen siendo la evidencia de los registros hechos bajo esa versión, y no queda nada que aceptar.
+- `SUPUESTO:` **La lista con un `employerId` que no existe responde 404** y no una lista vacía, como las demás rutas que nombran un id.
+- `x-sec` lleva SEC-029 (matriz) y SEC-045 (la bitácora del cambio); NRM-015 y RN-189 van en las descripciones.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RF-ADM-013, NRM-015, RN-189 (crear, borrador, publicar solo con las nueve secciones y variables con fuente, hash del texto exacto, cambio sustancial, sustituir, retirar, bitácora sin texto, outbox con ids, aislamiento) | `StructureEndpointsTests.RF_ADM_013_an_administrator_publishes_the_agreement_of_an_employer_only_with_the_sections_of_nrm_015_and_each_version_fixes_its_text` |
+| SEC-029, SEC-003 (TST-050) | `Tst050Tests` con los fixtures `Agreements_List`, `Agreements_Create`, `Agreements_Get`, `AgreementVersions_Get`, `Agreements_SaveDraft`, `Agreements_Publish` y `Agreements_Retire` |
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 07 §1.5: los códigos `DuplicateAgreement` (409), `AgreementSectionsMissing` (422) y `TemplateVariableUnavailable` (422).
+- 07 §3 API-Admin-Policies: `GET /agreements/{id}`, `GET /agreements/{id}/versions/{versionId}` y `POST /agreements/{id}/retire`, `If-Match` en los cambios, y qué guarda `POST /{id}/versions`.
+- 09 UX-097: las variables sin fuente se muestran "no disponible" y bloquean la publicación.
