@@ -247,8 +247,14 @@ public sealed class CorrectionAnswerTests(SqlServerFixture sql)
         late.ShouldBe(HttpStatusCode.Conflict, problemOfLate.ToJsonString());
         ((string?)problemOfLate["code"]).ShouldBe("InvalidStateTransition");
 
-        // Nothing was kept: the proposal still waits, with its one event, and the chain has the punch and the proposal only.
+        // A valid counterproposal does not save a late rejection: the state and the time come before it (part 19h-4), so no request opens (RN-163).
+        var (lateCounter, problemOfLateCounter) = await SendAsync(client, path, CounterProposal("2027-01-15T14:55:00.000Z"), Guid.NewGuid());
+        lateCounter.ShouldBe(HttpStatusCode.Conflict, problemOfLateCounter.ToJsonString());
+        ((string?)problemOfLateCounter["code"]).ShouldBe("InvalidStateTransition");
+
+        // Nothing was kept: the proposal still waits, with its one event, nothing else was proposed, and the chain has the punch and the proposal only.
         Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction), "Status").ShouldBe(["PendingEmployee"]);
+        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchCorrection WHERE EmployeeId = @id;", employee)).ShouldBe(1);
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchCorrectionEvent WHERE CorrectionId = @id;", correction)).ShouldBe(1);
         (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchNote WHERE Kind = 'CorrectionResponse' AND EmployeeId = @id;", employee)).ShouldBe(0);
         (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(2);
@@ -259,7 +265,20 @@ public sealed class CorrectionAnswerTests(SqlServerFixture sql)
         var (onTime, answerOnTime) = await SendAsync(client, path, new JsonObject { ["comment"] = Comment }, Guid.NewGuid());
         onTime.ShouldBe(HttpStatusCode.OK, answerOnTime.ToJsonString());
         ((string?)answerOnTime["status"]).ShouldBe("Rejected");
+
+        // RN-187: rejected, the proposal takes no counterproposal either; a second rejection with a valid one is 409 and opens nothing.
+        var entries = (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count;
+        var (again, problemOfAgain) = await SendAsync(client, path, CounterProposal("2027-01-15T14:50:00.000Z"), Guid.NewGuid());
+        again.ShouldBe(HttpStatusCode.Conflict, problemOfAgain.ToJsonString());
+        ((string?)problemOfAgain["code"]).ShouldBe("InvalidStateTransition");
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction), "Status").ShouldBe(["Rejected"]);
+        (await CountAsync(identity.Database, "SELECT COUNT(*) FROM [time].PunchCorrection WHERE EmployeeId = @id;", employee)).ShouldBe(1);
+        (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(entries);
     }
+
+    // A rejection with a counterproposal that POST /corrections would admit for the punch at 15:00 proposed at 14:45 (part 19h-4).
+    private static JsonObject CounterProposal(string at) =>
+        new() { ["comment"] = Comment, ["counterProposal"] = new JsonObject { ["occurredAt"] = at } };
 
     [Fact]
     public async Task RN_187_an_added_punch_keeps_the_employer_of_its_proposal_so_its_worker_rejects_it_after_a_termination_dated_back()
