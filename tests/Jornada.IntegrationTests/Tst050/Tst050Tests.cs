@@ -151,6 +151,8 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "Policies_List", "Policies_Set", "Policies_Impact", "EffectivePolicy_Get",
                 "AllowedIpRanges_List", "AllowedIpRanges_Create", "AllowedIpRanges_Deactivate", "Users_Get", "Invitations_Print",
                 "Geofences_List", "Geofences_Create", "Geofences_Update", "Geofences_Deactivate", "Geofences_Versions", "Geofences_Evaluate",
+                "Agreements_List", "Agreements_Create", "Agreements_Get", "AgreementVersions_Get", "Agreements_SaveDraft", "Agreements_Publish",
+                "Agreements_Retire",
             ],
             ignoreOrder: true);
 
