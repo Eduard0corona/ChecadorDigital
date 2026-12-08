@@ -396,7 +396,7 @@ function renderNotices(
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router };
+  return { sent, router, stored };
 }
 
 const requests = (sent: Sent[], method: string, path: string) =>
@@ -852,6 +852,50 @@ describe('UX-097, the editor of the privacy notice', () => {
       expect(requests(sent, 'GET', NOTICE).length).toBeGreaterThan(reads);
     });
     expect(await draftBox('integral')).toHaveValue(`${FULL}\n\nFin.`);
+  });
+
+  it('saves over nothing it never read: a newer read in the background keeps the ETag of the form, and the save gets 412', async () => {
+    const user = userEvent.setup();
+    const theirs = `${FULL}\n\nCambios de otra persona.`;
+    const { sent, stored } = renderNotices(EDITOR, admin, {
+      notices: [notice()],
+      // Someone else saved between the read and the publication, which the API refuses: the page reads the notice again.
+      publish: () => {
+        stored[0] = notice({ fullDraftMarkdown: theirs, etag: '"etag-theirs"' });
+        return problem(422, 'PrivacyNoticeSectionsMissing');
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Publicar el aviso integral' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Publicar la versión 1 del aviso integral' }),
+    );
+    await screen.findByRole('alert');
+    // The read brought the other draft, but the form still holds the text this person read.
+    await waitFor(() => {
+      expect(screen.getByText('Tienes cambios sin guardar.')).toBeVisible();
+    });
+    expect(await draftBox('integral')).toHaveValue(FULL);
+
+    await user.type(await draftBox('integral'), ' Fin.');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Otra persona cambió el aviso/);
+    const [save] = requests(sent, 'PUT', NOTICE);
+    expect(save?.headers.get('If-Match')).toBe('"etag-1"');
+    expect(stored[0]?.fullDraftMarkdown).toBe(theirs);
+
+    // Once the person loads what was saved, their text goes over that version; saving waits for that read.
+    await user.click(screen.getByRole('button', { name: 'Cargar lo guardado' }));
+    const saveButton = screen.getByRole('button', { name: 'Guardar' });
+    await waitFor(() => {
+      expect(saveButton).toBeEnabled();
+    });
+    expect(await draftBox('integral')).toHaveValue(`${FULL} Fin.`);
+    await user.click(saveButton);
+    expect(await screen.findByText(/Guardaste el contacto y los dos borradores/)).toBeVisible();
+    expect(requests(sent, 'PUT', NOTICE)[1]?.headers.get('If-Match')).toBe('"etag-theirs"');
+    expect(stored[0]?.fullDraftMarkdown).toBe(`${FULL} Fin.`);
   });
 });
 

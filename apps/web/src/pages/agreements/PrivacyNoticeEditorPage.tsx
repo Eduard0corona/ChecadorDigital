@@ -256,8 +256,10 @@ function publishedText(
 /**
  * The editor of a notice read from the API. Its form holds the contact and both drafts, starts from what is saved and is never replaced by a newer read:
  * when someone else saved in between (412), the person reads the notice again and keeps their text until they save it over the new version or discard
- * it. A save sends the contact and both drafts (`PUT /privacy-notices/{id}` replaces the three) with the ETag of the version read as If-Match, the only
- * header the endpoint takes; a blank text is sent as null, which leaves no contact or no draft of that kind. The contact is personal data: it travels
+ * it. A save sends the contact and both drafts (`PUT /privacy-notices/{id}` replaces the three) with the ETag of the version its form stands on as
+ * If-Match, the only header the endpoint takes: a read in the background (the page opened again, or read after a refused publication) brings the ETag of
+ * someone else's save without changing the form, so the form keeps the ETag it was built on until it saves, publishes, discards or the person loads what
+ * was saved, and a save over a text they never saw gets 412; a blank text is sent as null, which leaves no contact or no draft of that kind. The contact is personal data: it travels
  * only in the body and is shown only on the page.
  */
 function Editor({ notice }: { notice: PrivacyNoticeView }) {
@@ -273,6 +275,9 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
   const [shown, setShown] = useState<{ outcome: Outcome; seq: number } | null>(null);
   const [general, setGeneral] = useState<string[]>([]);
   const focusOn = useRef<Field | null>(null);
+  // The ETag of the version the form stands on: set when it is built, saved, published, discarded or loaded again after a 412; never by a read alone.
+  const [base, setBase] = useState(notice.etag);
+  const [reloading, setReloading] = useState(false);
   const seq = useRef(0);
   const outcome = shown?.outcome ?? null;
   const show = (next: Outcome | null) => {
@@ -351,10 +356,25 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
     queryClient.setQueryData(getPrivacyNoticesGetQueryKey(view.id), view);
     void queryClient.invalidateQueries({ queryKey: getPrivacyNoticesListQueryKey() });
     form.reset(valuesOf(view));
+    setBase(view.etag);
   };
+  // The person was told someone else saved first: the text stays in the editor and stands on the version read now, so the next save goes over it.
+  // Saving waits for that read, or it would go with the ETag it already knows is old.
   const reload = () => {
     show(null);
-    void queryClient.invalidateQueries({ queryKey: getPrivacyNoticesGetQueryKey(notice.id) });
+    setReloading(true);
+    const key = getPrivacyNoticesGetQueryKey(notice.id);
+    void queryClient
+      .invalidateQueries({ queryKey: key })
+      .then(() => {
+        const view = queryClient.getQueryData<PrivacyNoticeView>(key);
+        if (view !== undefined) {
+          setBase(view.etag);
+        }
+      })
+      .finally(() => {
+        setReloading(false);
+      });
   };
   /** The failures both writes share: someone else changed it, it no longer exists, or something the page cannot place. */
   const sharedFailure = (error: ApiProblem): Failure =>
@@ -384,8 +404,7 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
   };
 
   const save = useMutation<PrivacyNoticeView, ApiProblem, PrivacyNoticeEdit>({
-    mutationFn: (body) =>
-      privacyNoticesSave(notice.id, body, { headers: { 'If-Match': notice.etag } }),
+    mutationFn: (body) => privacyNoticesSave(notice.id, body, { headers: { 'If-Match': base } }),
     onSuccess: (view) => {
       refresh(view);
       show({ at: 'save', saved: true });
@@ -644,7 +663,11 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
 
             <Messages messages={general} />
             <div className="flex flex-wrap items-center gap-2">
-              <Button aria-busy={save.isPending} disabled={save.isPending} type="submit">
+              <Button
+                aria-busy={save.isPending || reloading}
+                disabled={save.isPending || reloading}
+                type="submit"
+              >
                 {t(($) => $.page.privacyNotices.editor.form.save)}
               </Button>
               <Button
@@ -653,6 +676,7 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
                   show(null);
                   setGeneral([]);
                   form.reset(saved);
+                  setBase(notice.etag);
                 }}
                 type="button"
                 variant="outline"
@@ -694,6 +718,7 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
           )}
           <Publish
             blocked={publicationBlock(notice, kind, dirty)}
+            etag={base}
             key={kind}
             kind={kind}
             notice={notice}
@@ -791,10 +816,13 @@ function Publish({
   onFailure,
   onContactMissing,
   sharedFailure,
+  etag,
 }: {
   notice: PrivacyNoticeView;
   kind: NoticeKind;
   blocked: NoticeBlocked;
+  /** The ETag of the version the form of the editor stands on, which the publication sends as If-Match. */
+  etag: string;
   onStart: () => void;
   onPublished: (view: PrivacyNoticeView) => void;
   onFailure: (failure: Failure) => void;
@@ -816,7 +844,7 @@ function Publish({
   const inline = t(($) => $.page.privacyNotices.kindsInline[kind]);
   const next = nextNumberOf(notice.versions, kind);
   const first = next === 1;
-  const open = askedAt === notice.etag && blocked === null;
+  const open = askedAt === etag && blocked === null;
 
   useEffect(() => {
     if (open) {
@@ -834,8 +862,8 @@ function Publish({
     mutationFn: (draft) =>
       privacyNoticesPublish(notice.id, draft, {
         headers: {
-          'If-Match': notice.etag,
-          'Idempotency-Key': key({ etag: notice.etag, ...draft }),
+          'If-Match': etag,
+          'Idempotency-Key': key({ etag, ...draft }),
         },
       }),
     onSuccess: (view) => {
@@ -909,7 +937,7 @@ function Publish({
             onClick={() => {
               onStart();
               setAnswerError(null);
-              setAskedAt(notice.etag);
+              setAskedAt(etag);
             }}
             type="button"
           >
