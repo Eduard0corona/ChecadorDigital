@@ -2792,6 +2792,8 @@ export const esMX = {
       concurrent:
         'Otra persona administradora lo aceptó al mismo tiempo. Vuelve a cargarlo para ver su aceptación.',
       reload: 'Volver a cargar el contrato',
+      reloadFailed:
+        'No se pudo cargar el contrato. Lo que escribiste sigue en el formulario; vuelve a intentarlo.',
     },
     dpaNotice: {
       title: 'Falta aceptar el contrato de encargo',

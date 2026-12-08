@@ -200,12 +200,36 @@ function FailureMessage({
 const inForceOf = (agreement: AgreementView) =>
   agreement.versions.find((version) => version.status === 'Published');
 
+/** The version the form of the editor stands on: its ETag, and the title and draft it saved. */
+interface Base {
+  etag: string;
+  title: string;
+  draftMarkdown: string;
+}
+
+const baseOf = (view: AgreementView): Base => ({
+  etag: view.etag,
+  title: view.title,
+  draftMarkdown: view.draftMarkdown ?? '',
+});
+
+/** The form of an agreement read: its title and draft, standing on that version. */
+const valuesOf = (view: AgreementView) => {
+  const base = baseOf(view);
+  return { title: base.title, draftMarkdown: base.draftMarkdown, base };
+};
+
+/** Whether the person changed the title or the draft from the version the form stands on. */
+const changedFrom = (values: { title: string; draftMarkdown: string; base: Base }) =>
+  values.title.trim() !== values.base.title || values.draftMarkdown !== values.base.draftMarkdown;
+
 /**
- * The editor of an agreement read from the API. Its form starts from the saved title and draft and is never replaced by a newer read: when someone else
- * saved in between (412), the person reads the agreement again and keeps their text in the editor until they save it over the new version or discard
- * it, so nothing they wrote is lost. Every change carries the ETag of the version its form stands on (If-Match) and its Idempotency-Key: a read in the
- * background (the page opened again, or read after a failed publication) brings the ETag of someone else's draft without changing the form, so the form
- * keeps the ETag it was built on until it saves, publishes, discards or the person loads what was saved, and a save over a draft they never saw gets 412.
+ * The editor of an agreement read from the API. Its form holds the title and the draft, and the version they stand on (`base`), which change together:
+ * - A newer read (the page opened again with an older copy in memory, a read in the background, or after a failed publication) replaces the form while
+ *   the person has no changes of their own, so it never shows someone else's draft as changes of theirs nor saves an old text over it.
+ * - With changes of their own the form keeps its text and its version: a save over a draft they never saw gets 412, they load what was saved, and their
+ *   text then stands on that version until they save it over it or discard it, so nothing they wrote is lost.
+ * Every change carries the ETag of that version (If-Match) and its Idempotency-Key.
  */
 function Editor({ agreement }: { agreement: AgreementView }) {
   const { t } = useTranslation();
@@ -217,8 +241,6 @@ function Editor({ agreement }: { agreement: AgreementView }) {
   const textarea = useRef<HTMLTextAreaElement | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [general, setGeneral] = useState<string[]>([]);
-  // The ETag of the version the form stands on: set when it is built, saved, published, discarded or loaded again after a 412; never by a read alone.
-  const [base, setBase] = useState(agreement.etag);
   const [reloading, setReloading] = useState(false);
   const inForce = inForceOf(agreement);
 
@@ -240,27 +262,35 @@ function Editor({ agreement }: { agreement: AgreementView }) {
           (text) => text.trim().length > 0 && text.length <= DRAFT_MAX,
           t(($) => $.page.agreements.editor.form.draftError),
         ),
+        base: z.object({ etag: z.string(), title: z.string(), draftMarkdown: z.string() }),
       }),
     [t],
   );
   const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
     mode: 'onTouched',
-    defaultValues: { title: agreement.title, draftMarkdown: agreement.draftMarkdown ?? '' },
+    defaultValues: valuesOf(agreement),
   });
   const title = useWatch({ control: form.control, name: 'title' });
   const draft = useWatch({ control: form.control, name: 'draftMarkdown' });
-  const saved = { title: agreement.title, draftMarkdown: agreement.draftMarkdown ?? '' };
-  const dirty = title.trim() !== saved.title || draft !== saved.draftMarkdown;
+  const base = useWatch({ control: form.control, name: 'base' });
+  const dirty = changedFrom({ title, draftMarkdown: draft, base });
+
+  // A newer read the person has not written over becomes what the form shows and stands on.
+  useEffect(() => {
+    if (agreement.etag !== base.etag && !dirty) {
+      form.reset(valuesOf(agreement));
+    }
+  }, [agreement, base.etag, dirty, form]);
 
   const refresh = (view: AgreementView) => {
     queryClient.setQueryData(getAgreementsGetQueryKey(view.id), view);
     void queryClient.invalidateQueries({ queryKey: getAgreementsListQueryKey() });
-    form.reset({ title: view.title, draftMarkdown: view.draftMarkdown ?? '' });
-    setBase(view.etag);
+    form.reset(valuesOf(view));
   };
-  // The person was told someone else saved first: the text stays in the editor and stands on the version read now, so the next save goes over it.
-  // Saving waits for that read, or it would go with the ETag it already knows is old; a read that fails keeps the ETag and says so where it was asked.
+  // The person was told someone else saved first: their text stays in the editor and stands on the version read now, so the next save goes over it
+  // (with no changes of their own, the editor shows that version). Saving waits for that read, or it would go with the ETag it already knows is old; a
+  // read that fails keeps the version and says so where it was asked.
   const reload = () => {
     const at = outcome?.at ?? 'save';
     setReloading(true);
@@ -269,7 +299,11 @@ function Editor({ agreement }: { agreement: AgreementView }) {
       .then(
         (view) => {
           setOutcome(null);
-          setBase(view.etag);
+          if (changedFrom(form.getValues())) {
+            form.setValue('base', baseOf(view));
+          } else {
+            form.reset(valuesOf(view));
+          }
         },
         (error: unknown) => {
           setOutcome({ at, failure: { kind: 'changed', reload: error as ApiProblem } });
@@ -311,8 +345,8 @@ function Editor({ agreement }: { agreement: AgreementView }) {
     mutationFn: (edit) =>
       agreementsSaveDraft(agreement.id, edit, {
         headers: {
-          'If-Match': base,
-          'Idempotency-Key': saveKey({ etag: base, ...edit }),
+          'If-Match': base.etag,
+          'Idempotency-Key': saveKey({ etag: base.etag, ...edit }),
         },
       }),
     onSuccess: (view) => {
@@ -354,7 +388,7 @@ function Editor({ agreement }: { agreement: AgreementView }) {
 
   const draftField = form.register('draftMarkdown');
   const current = variableProblems(draft, agreement.variables);
-  const savedProblems = variableProblems(saved.draftMarkdown, agreement.variables);
+  const savedProblems = variableProblems(agreement.draftMarkdown ?? '', agreement.variables);
   const missing = agreement.draftSections.filter((section) => !section.present);
   const blocked: Blocked = dirty
     ? 'unsaved'
@@ -556,8 +590,7 @@ function Editor({ agreement }: { agreement: AgreementView }) {
                 onClick={() => {
                   setOutcome(null);
                   setGeneral([]);
-                  form.reset(saved);
-                  setBase(agreement.etag);
+                  form.reset(valuesOf(agreement));
                 }}
                 type="button"
                 variant="outline"
@@ -593,7 +626,7 @@ function Editor({ agreement }: { agreement: AgreementView }) {
           <Publish
             agreement={agreement}
             blocked={blocked}
-            etag={base}
+            etag={base.etag}
             onFailure={(failure) => {
               setOutcome({ at: 'publish', failure });
             }}

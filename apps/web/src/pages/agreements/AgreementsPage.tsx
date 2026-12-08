@@ -11,7 +11,7 @@ import {
 } from '@jornada/api-client';
 import { formatDate } from '@jornada/i18n';
 import { Button, DataTable, EmptyState, ErrorState, StatusBadge } from '@jornada/ui-web';
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { StatusName } from '@jornada/tokens';
 import { keyFromSelector, type SelectorKey } from 'i18next';
@@ -59,12 +59,15 @@ const STATE_BADGES: Record<AgreementState, { status: StatusName; label: Selector
   },
 };
 
+/** The read of the data processing agreement of the tenant (07: GET /dpa). */
+export const dpaQuery = queryOptions<DpaView, ApiProblem>({
+  queryKey: getDpaGetQueryKey(),
+  queryFn: ({ signal }) => dpaGet({ signal }),
+});
+
 /** The data processing agreement of the tenant (07: GET /dpa): whether someone accepted the version in force. */
 export function useDpa() {
-  return useQuery<DpaView, ApiProblem>({
-    queryKey: getDpaGetQueryKey(),
-    queryFn: ({ signal }) => dpaGet({ signal }),
-  });
+  return useQuery(dpaQuery);
 }
 
 /**

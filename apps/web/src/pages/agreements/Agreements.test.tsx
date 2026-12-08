@@ -10,7 +10,7 @@ import type {
   PublishAgreementDraft,
 } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -187,6 +187,7 @@ function renderAgreements(
     publish?: (body: PublishAgreementDraft) => Reply | undefined;
     accept?: (body: unknown) => Reply | undefined;
     read?: () => Reply | undefined;
+    readContract?: () => Reply | undefined;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -229,7 +230,7 @@ function renderAgreements(
     }
 
     if (parsed.pathname === '/api/v1/dpa' && method === 'GET') {
-      return reply({ status: 200, body: contract });
+      return reply(options.readContract?.() ?? { status: 200, body: contract });
     }
 
     if (parsed.pathname === '/api/v1/dpa/accept' && method === 'POST') {
@@ -351,12 +352,13 @@ function renderAgreements(
     return reply(problem(404, 'NotFound'));
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
   /** Publishes another version of the data processing agreement, as the platform would. */
   const publishContract = (next: DpaView) => {
     contract = next;
   };
-  return { sent, router, stored, publishContract };
+  return { sent, router, stored, publishContract, queryClient };
 }
 
 const requests = (sent: Sent[], method: string, path: string) =>
@@ -609,34 +611,53 @@ describe('UX-097, the editor of the agreement', () => {
     expect(await draftBox()).toHaveValue(COMPLETE);
   });
 
-  it('saves over nothing it never read: a newer read in the background keeps the ETag of the form, and the save gets 412', async () => {
+  it('shows what was saved when it opens again with an older copy in memory: a newer read the person has not written over replaces the form', async () => {
     const user = userEvent.setup();
     const theirs = `${COMPLETE}\n\nCambios de otra persona.`;
-    const { sent, stored } = renderAgreements(EDITOR, admin, {
+    const { sent, stored, router } = renderAgreements(EDITOR, admin, {
       agreements: [agreement({ draftMarkdown: COMPLETE })],
-      // Someone else saved between the read and the publication, which the API refuses: the page reads the agreement again.
-      publish: () => {
-        stored[0] = agreement({ draftMarkdown: theirs, etag: '"etag-theirs"' });
-        return problem(422, 'AgreementSectionsMissing');
-      },
     });
 
-    await user.click(await screen.findByRole('button', { name: 'Publicar' }));
-    await user.click(screen.getByRole('button', { name: 'Publicar la versión 1' }));
-    await screen.findByRole('alert');
-    // The read brought the other draft, but the form still holds the text this person read.
-    await waitFor(() => {
-      expect(screen.getByText('Tienes cambios sin guardar.')).toBeVisible();
-    });
     expect(await draftBox()).toHaveValue(COMPLETE);
+    await act(() => router.navigate(LIST));
+    // Someone else saved while the person was on the list; the editor opens with the copy in memory and reads the agreement again.
+    stored[0] = agreement({ draftMarkdown: theirs, etag: '"etag-theirs"' });
+    await act(() => router.navigate(EDITOR));
+
+    await waitFor(async () => {
+      expect(await draftBox()).toHaveValue(theirs);
+    });
+    expect(screen.queryByText('Tienes cambios sin guardar.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Publicar' }));
+    await user.click(screen.getByRole('button', { name: 'Publicar la versión 1' }));
+    expect(await screen.findByText(/Publicaste la versión 1/)).toBeVisible();
+    const [publish] = requests(sent, 'POST', PUBLISH);
+    expect(publish?.headers.get('If-Match')).toBe('"etag-theirs"');
+  });
+
+  it('saves over nothing it never read: with changes of their own a newer read keeps the text and the ETag of the form, and the save gets 412', async () => {
+    const user = userEvent.setup();
+    const theirs = `${COMPLETE}\n\nCambios de otra persona.`;
+    const { sent, stored, queryClient } = renderAgreements(EDITOR, admin, {
+      agreements: [agreement({ draftMarkdown: COMPLETE })],
+    });
 
     await user.type(await draftBox(), ' Fin.');
-    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    // Someone else saved, and the page read the agreement again in the background.
+    stored[0] = agreement({ draftMarkdown: theirs, etag: '"etag-theirs"' });
+    const reads = requests(sent, 'GET', '/api/v1/agreements/a1').length;
+    await act(() => queryClient.invalidateQueries({ queryKey: ['/api/v1/agreements/a1'] }));
+    await waitFor(() => {
+      expect(requests(sent, 'GET', '/api/v1/agreements/a1').length).toBeGreaterThan(reads);
+    });
+    expect(await draftBox()).toHaveValue(`${COMPLETE} Fin.`);
+    expect(screen.getByText('Tienes cambios sin guardar.')).toBeVisible();
 
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Otra persona cambió el convenio/);
     const [save] = requests(sent, 'POST', SAVE);
     expect(save?.headers.get('If-Match')).toBe('"etag-1"');
-    expect(stored[0]?.draftMarkdown).toBe(theirs);
+    expect(stored[0].draftMarkdown).toBe(theirs);
 
     // Once the person loads what was saved, their text goes over that version; saving waits for that read.
     await user.click(screen.getByRole('button', { name: 'Cargar lo guardado' }));
@@ -645,11 +666,45 @@ describe('UX-097, the editor of the agreement', () => {
       expect(saveButton).toBeEnabled();
     });
     expect(await draftBox()).toHaveValue(`${COMPLETE} Fin.`);
+    expect(screen.getByText('Tienes cambios sin guardar.')).toBeVisible();
     await user.click(saveButton);
     expect(await screen.findByText(/Guardaste el borrador/)).toBeVisible();
     const second = requests(sent, 'POST', SAVE)[1];
     expect(second?.headers.get('If-Match')).toBe('"etag-theirs"');
-    expect(stored[0]?.draftMarkdown).toBe(`${COMPLETE} Fin.`);
+    expect(stored[0].draftMarkdown).toBe(`${COMPLETE} Fin.`);
+  });
+
+  it('shows the draft of someone else after a refused publication when the person has no changes of their own, and publishes it only once seen', async () => {
+    const user = userEvent.setup();
+    const theirs = `${COMPLETE}\n\nCambios de otra persona.`;
+    const { sent, stored } = renderAgreements(EDITOR, admin, {
+      agreements: [agreement({ draftMarkdown: COMPLETE })],
+      // Someone else saved between the read and the publication, which the API refuses: the page reads the agreement again.
+      publish: () => {
+        if (stored[0]?.etag === '"etag-theirs"') {
+          return undefined;
+        }
+
+        stored[0] = agreement({ draftMarkdown: theirs, etag: '"etag-theirs"' });
+        return problem(412, 'ConcurrencyConflict');
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Publicar' }));
+    await user.click(screen.getByRole('button', { name: 'Publicar la versión 1' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Otra persona cambió el convenio/);
+    await user.click(screen.getByRole('button', { name: 'Cargar lo guardado' }));
+
+    await waitFor(async () => {
+      expect(await draftBox()).toHaveValue(theirs);
+    });
+    expect(screen.queryByText('Tienes cambios sin guardar.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Publicar' }));
+    await user.click(screen.getByRole('button', { name: 'Publicar la versión 1' }));
+    expect(await screen.findByText(/Publicaste la versión 1/)).toBeVisible();
+    const [first, second] = requests(sent, 'POST', PUBLISH);
+    expect(first?.headers.get('If-Match')).toBe('"etag-1"');
+    expect(second?.headers.get('If-Match')).toBe('"etag-theirs"');
   });
 
   it('keeps the editor and the text of the person when reading what was saved fails, and reads it again on request', async () => {
@@ -1011,5 +1066,46 @@ describe('PRV-001, the data processing agreement', () => {
     expect(await screen.findByText(/Aceptaste el contrato/)).toBeVisible();
     const [, second] = requests(sent, 'POST', '/api/v1/dpa/accept');
     expect(second?.body).toMatchObject({ version: '2026-02', contentSha256: sha('c0ffee22') });
+  });
+
+  it('keeps the contract, and the name and role of whoever signs, when reading it again fails, and reads it again on request', async () => {
+    const user = userEvent.setup();
+    const next: DpaView = { ...dpa(), version: '2026-02', contentSha256: sha('c0ffee22') };
+    let failing = false;
+    const { publishContract } = renderAgreements(DPA, admin, {
+      accept: (body) => {
+        if ((body as { version: string }).version !== '2026-01') {
+          return undefined;
+        }
+
+        publishContract(next);
+        return problem(409, 'DpaContentMismatch');
+      },
+      readContract: () => (failing ? problem(403, 'Forbidden') : undefined),
+    });
+
+    await user.type(await screen.findByLabelText(/^Nombre de quien firma/), 'Laura Méndez');
+    await user.type(screen.getByLabelText(/^Cargo/), 'Representante legal');
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Aceptar el contrato' }));
+    failing = true;
+    await user.click(
+      within(await screen.findByRole('alert')).getByRole('button', {
+        name: 'Volver a cargar el contrato',
+      }),
+    );
+
+    const alert = await screen.findByText(/No se pudo cargar el contrato/);
+    expect(alert).toHaveTextContent('Código: 7F3K-2QXA');
+    expect(screen.getByText('2026-01')).toBeVisible();
+    expect(screen.getByLabelText(/^Nombre de quien firma/)).toHaveValue('Laura Méndez');
+    expect(screen.getByLabelText(/^Cargo/)).toHaveValue('Representante legal');
+
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Volver a cargar el contrato' }));
+    expect(await screen.findByText('2026-02')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^Nombre de quien firma/)).toHaveValue('Laura Méndez');
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
   });
 });
