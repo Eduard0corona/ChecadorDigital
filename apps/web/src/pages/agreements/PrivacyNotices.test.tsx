@@ -8,7 +8,7 @@ import type {
   PublishPrivacyNoticeDraft,
 } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -218,6 +218,9 @@ function renderNotices(
     create?: (body: CreatePrivacyNoticeDraft) => Reply | undefined;
     save?: (body: PrivacyNoticeEdit) => Reply | undefined;
     publish?: (body: PublishPrivacyNoticeDraft) => Reply | undefined;
+    read?: () => Reply | undefined;
+    /** Holds the answer of a save that the API accepted until the promise settles (a slow network). */
+    holdSave?: () => Promise<void>;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -289,7 +292,7 @@ function renderNotices(
     }
 
     if (rest === undefined && method === 'GET') {
-      return reply({ status: 200, body: current });
+      return reply(options.read?.() ?? { status: 200, body: current });
     }
 
     if (rest === undefined && method === 'PUT') {
@@ -314,7 +317,8 @@ function renderNotices(
         etag,
       };
       stored[index] = saved;
-      return reply({ status: 200, body: saved });
+      const accepted = reply({ status: 200, body: saved });
+      return options.holdSave === undefined ? accepted : options.holdSave().then(() => accepted);
     }
 
     if (rest === '/publish' && method === 'POST') {
@@ -395,8 +399,9 @@ function renderNotices(
     return reply(problem(404, 'NotFound'));
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router };
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
+  return { sent, router, stored, queryClient };
 }
 
 const requests = (sent: Sent[], method: string, path: string) =>
@@ -852,6 +857,165 @@ describe('UX-097, the editor of the privacy notice', () => {
       expect(requests(sent, 'GET', NOTICE).length).toBeGreaterThan(reads);
     });
     expect(await draftBox('integral')).toHaveValue(`${FULL}\n\nFin.`);
+  });
+
+  it('keeps what the person writes while the save is on its way, over the version saved, as changes not saved', async () => {
+    const user = userEvent.setup();
+    const gate: { open?: () => void } = {};
+    const held = new Promise<void>((resolve) => {
+      gate.open = resolve;
+    });
+    const { sent, stored } = renderNotices(EDITOR, admin, {
+      notices: [notice()],
+      holdSave: () => held,
+    });
+
+    await user.type(await draftBox('integral'), ' Uno.');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    // The person keeps writing while the answer is on its way.
+    await user.type(await draftBox('integral'), ' Dos.');
+    gate.open?.();
+
+    expect(await screen.findByText(/Guardaste el contacto y los dos borradores/)).toBeVisible();
+    expect(await draftBox('integral')).toHaveValue(`${FULL} Uno. Dos.`);
+    expect(screen.getByText('Tienes cambios sin guardar.')).toBeVisible();
+    expect(stored[0]?.fullDraftMarkdown).toBe(`${FULL} Uno.`);
+
+    // Saving again goes over the version saved, with its ETag.
+    const saved = stored[0]?.etag;
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => {
+      expect(stored[0]?.fullDraftMarkdown).toBe(`${FULL} Uno. Dos.`);
+    });
+    expect(requests(sent, 'PUT', NOTICE)[1]?.headers.get('If-Match')).toBe(saved);
+  });
+
+  it('keeps the editor and the text of the person when reading what was saved fails, and reads it again on request', async () => {
+    const user = userEvent.setup();
+    let failing = false;
+    renderNotices(EDITOR, admin, {
+      notices: [notice()],
+      save: () => problem(412, 'ConcurrencyConflict'),
+      read: () => (failing ? problem(403, 'Forbidden') : undefined),
+    });
+
+    await replace(user, await draftBox('integral'), `${FULL}\n\nFin.`);
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    failing = true;
+    await user.click(
+      within(await screen.findByRole('alert')).getByRole('button', { name: 'Cargar lo guardado' }),
+    );
+
+    expect(await screen.findByText(/No se pudo cargar lo guardado/)).toHaveTextContent(
+      'Código: 7F3K-2QXA',
+    );
+    expect(await draftBox('integral')).toHaveValue(`${FULL}\n\nFin.`);
+
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Cargar lo guardado' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+    expect(await draftBox('integral')).toHaveValue(`${FULL}\n\nFin.`);
+  });
+
+  it('shows what was saved when it opens again with an older copy in memory: a newer read the person has not written over replaces the form', async () => {
+    const user = userEvent.setup();
+    const theirs = `${FULL}\n\nCambios de otra persona.`;
+    const { sent, stored, router } = renderNotices(EDITOR, admin, { notices: [notice()] });
+
+    expect(await draftBox('integral')).toHaveValue(FULL);
+    await act(() => router.navigate(LIST));
+    // Someone else saved while the person was on the list; the editor opens with the copy in memory and reads the notice again.
+    stored[0] = notice({ fullDraftMarkdown: theirs, etag: '"etag-theirs"' });
+    await act(() => router.navigate(EDITOR));
+
+    await waitFor(async () => {
+      expect(await draftBox('integral')).toHaveValue(theirs);
+    });
+    expect(screen.queryByText('Tienes cambios sin guardar.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Publicar el aviso integral' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Publicar la versión 1 del aviso integral' }),
+    );
+    expect(
+      await screen.findByText('Publicaste la versión 1 del aviso integral como cambio sustancial.'),
+    ).toBeVisible();
+    expect(requests(sent, 'POST', PUBLISH)[0]?.headers.get('If-Match')).toBe('"etag-theirs"');
+  });
+
+  it('saves over nothing it never read: with changes of their own a newer read keeps the texts and the ETag of the form, and the save gets 412', async () => {
+    const user = userEvent.setup();
+    const theirs = `${FULL}\n\nCambios de otra persona.`;
+    const { sent, stored, queryClient } = renderNotices(EDITOR, admin, { notices: [notice()] });
+
+    await user.type(await draftBox('integral'), ' Fin.');
+    // Someone else saved, and the page read the notice again in the background.
+    stored[0] = notice({ fullDraftMarkdown: theirs, etag: '"etag-theirs"' });
+    const reads = requests(sent, 'GET', NOTICE).length;
+    await act(() => queryClient.invalidateQueries({ queryKey: [NOTICE] }));
+    await waitFor(() => {
+      expect(requests(sent, 'GET', NOTICE).length).toBeGreaterThan(reads);
+    });
+    expect(await draftBox('integral')).toHaveValue(`${FULL} Fin.`);
+    expect(screen.getByText('Tienes cambios sin guardar.')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Otra persona cambió el aviso/);
+    const [save] = requests(sent, 'PUT', NOTICE);
+    expect(save?.headers.get('If-Match')).toBe('"etag-1"');
+    expect(stored[0].fullDraftMarkdown).toBe(theirs);
+
+    // Once the person loads what was saved, their text goes over that version; saving waits for that read.
+    await user.click(screen.getByRole('button', { name: 'Cargar lo guardado' }));
+    const saveButton = screen.getByRole('button', { name: 'Guardar' });
+    await waitFor(() => {
+      expect(saveButton).toBeEnabled();
+    });
+    expect(await draftBox('integral')).toHaveValue(`${FULL} Fin.`);
+    expect(screen.getByText('Tienes cambios sin guardar.')).toBeVisible();
+    await user.click(saveButton);
+    expect(await screen.findByText(/Guardaste el contacto y los dos borradores/)).toBeVisible();
+    expect(requests(sent, 'PUT', NOTICE)[1]?.headers.get('If-Match')).toBe('"etag-theirs"');
+    expect(stored[0].fullDraftMarkdown).toBe(`${FULL} Fin.`);
+  });
+
+  it('shows the save of someone else after a refused publication when the person has no changes of their own, and publishes it only once seen', async () => {
+    const user = userEvent.setup();
+    const theirs = `${FULL}\n\nCambios de otra persona.`;
+    const { sent, stored } = renderNotices(EDITOR, admin, {
+      notices: [notice()],
+      // Someone else saved between the read and the publication, which the API refuses: the page reads the notice again.
+      publish: () => {
+        if (stored[0]?.etag === '"etag-theirs"') {
+          return undefined;
+        }
+
+        stored[0] = notice({ fullDraftMarkdown: theirs, etag: '"etag-theirs"' });
+        return problem(422, 'PrivacyNoticeSectionsMissing');
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Publicar el aviso integral' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Publicar la versión 1 del aviso integral' }),
+    );
+    await screen.findByRole('alert');
+    await waitFor(async () => {
+      expect(await draftBox('integral')).toHaveValue(theirs);
+    });
+    expect(screen.queryByText('Tienes cambios sin guardar.')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Publicar el aviso integral' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Publicar la versión 1 del aviso integral' }),
+    );
+    expect(
+      await screen.findByText('Publicaste la versión 1 del aviso integral como cambio sustancial.'),
+    ).toBeVisible();
+    const [first, second] = requests(sent, 'POST', PUBLISH);
+    expect(first?.headers.get('If-Match')).toBe('"etag-1"');
+    expect(second?.headers.get('If-Match')).toBe('"etag-theirs"');
   });
 });
 

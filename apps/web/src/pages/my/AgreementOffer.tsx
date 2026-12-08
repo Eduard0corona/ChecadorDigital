@@ -45,14 +45,14 @@ function Beside({ children }: { children: ReactNode }) {
   // Null until the person answers the card: a version they declined by another channel starts folded, any other unfolded.
   const [later, setLater] = useState<boolean | null>(null);
 
+  // A read that fails says so in a line; when a version was already on the page (the read again after a 409), the card stays with it.
+  const failed =
+    agreement.isError && agreement.error.status !== 404 ? (
+      <p className="text-note text-muted-foreground">{t(($) => $.page.myAgreement.loadFailed)}</p>
+    ) : null;
   let slot: ReactNode = null;
   if (act !== null) {
     slot = <AcceptedNote act={act} toDocuments />;
-  } else if (agreement.isError) {
-    slot =
-      agreement.error.status === 404 ? null : (
-        <p className="text-note text-muted-foreground">{t(($) => $.page.myAgreement.loadFailed)}</p>
-      );
   } else if (agreement.data?.pending) {
     const view = agreement.data;
     const pending = agreement.data.pending;
@@ -91,6 +91,16 @@ function Beside({ children }: { children: ReactNode }) {
           view={view}
         />
       );
+    if (failed !== null) {
+      slot = (
+        <div className="flex flex-col gap-3">
+          {failed}
+          {slot}
+        </div>
+      );
+    }
+  } else if (agreement.isError) {
+    slot = failed;
   }
 
   return (
