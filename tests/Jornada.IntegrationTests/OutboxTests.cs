@@ -4,10 +4,12 @@ using Jornada.Infrastructure.Outbox;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NodaTime;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -205,6 +207,33 @@ public sealed class OutboxTests(SqlServerFixture sql)
         message.Attempts.ShouldBe((short)1);
         message.ProcessedAtUtc.ShouldBeNull("an event the worker does not know may belong to a newer version: it is retried, not marked processed");
         message.LastError.ShouldBe(typeof(UnknownIntegrationEventException).FullName);
+    }
+
+    [Fact]
+    public async Task An_event_a_module_publishes_and_no_module_consumes_becomes_poison_after_the_maximum_attempts()
+    {
+        // CorrectionResolvedV1 is written by TimeTracking (19h) and 07 §5.2 gives it to Notifications and Attendance, which do not consume it yet: the
+        // worker does not know its type, so it treats it as an event of a newer version.
+        await using var database = await CreateAsync(options => options.FirstRetryDelay = TimeSpan.Zero);
+        await RunAsync(database, TestDatabase.TenantA, outbox =>
+        {
+            outbox.Add(new CorrectionResolvedV1(
+                Guid.CreateVersion7(), EmployeeId.From(Guid.CreateVersion7()), new LocalDate(2027, 1, 15), CorrectionStatusCode.EmployerResolved));
+            return Result.Success(0);
+        });
+
+        for (var attempt = 1; attempt <= 10; attempt++)
+        {
+            (await DispatchAsync(database)).ShouldBe(1, $"attempt {attempt} claims the message");
+        }
+
+        (await DispatchAsync(database)).ShouldBe(0, "after 10 attempts the message is poison and no longer claimed");
+        var message = (await MessagesAsync(database)).ShouldHaveSingleItem();
+        message.ShouldSatisfyAllConditions(
+            () => message.Type.ShouldBe(nameof(CorrectionResolvedV1)),
+            () => message.Attempts.ShouldBe((short)10),
+            () => message.ProcessedAtUtc.ShouldBeNull("it is never marked processed"),
+            () => message.LastError.ShouldBe(typeof(UnknownIntegrationEventException).FullName));
     }
 
     [Fact]
