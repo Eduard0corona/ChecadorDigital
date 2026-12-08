@@ -250,6 +250,7 @@ export const esMX = {
     structure: 'Estructura',
     roles: 'Roles y usuarios',
     assistant: 'Asistente',
+    agreements: 'Convenio y contrato de encargo',
   },
   // The states of Mexico by their INEGI code ("01" to "32"), as the SAT and the IMSS write an address (BLK-F1-008 part 8c-1).
   geo: {
@@ -2574,6 +2575,232 @@ export const esMX = {
       },
     },
     // UX-090, minimal (BLK-F1-008 part 8h): the steps to operate and the list "Listo para operar" (RF-ADM-001 CA2).
+    // UX-097, the agreement of the electronic record of each employer, its versions and the data processing agreement of the tenant (PRV-001;
+    // BLK-F1-020 part 20i-1). The progress of the acceptance and the privacy notice arrive with the next parts.
+    agreements: {
+      title: 'Convenio de registro electrónico',
+      intro:
+        'Cada razón social acuerda con sus trabajadores cómo se registra la jornada (art. 132 fr. XXXIV LFT). El convenio solo se publica con todas sus secciones obligatorias, y cada versión publicada queda fija con su huella.',
+      newAgreement: 'Nuevo convenio',
+      tabs: {
+        label: 'Secciones del convenio',
+        agreements: 'Convenios',
+        dpa: 'Contrato de encargo',
+      },
+      list: {
+        caption: 'El convenio de cada razón social con su estado y su versión vigente',
+        employer: 'Razón social',
+        agreement: 'Convenio',
+        status: 'Estado',
+        version: 'Versión vigente',
+        actions: 'Acciones',
+        none: 'Sin convenio',
+        noVersion: 'Ninguna',
+        versionValue: 'Versión {{number}} · {{date}}',
+        inactive: '{{name}} (inactiva)',
+        open: 'Abrir',
+        openFor: 'Abrir el convenio de {{name}}',
+        create: 'Crear el convenio',
+        createFor: 'Crear el convenio de {{name}}',
+      },
+      statuses: {
+        missing: 'Sin convenio',
+        noVersion: 'Sin versión vigente',
+        draft: 'Borrador sin publicar',
+        inForce: 'Vigente',
+        inForceWithDraft: 'Vigente, con cambios sin publicar',
+      },
+      empty: {
+        title: 'Todavía no hay razones sociales',
+        body: 'El convenio es de cada razón social: da de alta una primero.',
+        action: 'Agregar una razón social',
+      },
+      new: {
+        title: 'Nuevo convenio',
+        intro:
+          'Elige la razón social y el título. Después redactas el borrador con sus secciones obligatorias.',
+        employer: 'Razón social',
+        employerHelp: 'Solo las razones sociales activas que todavía no tienen convenio.',
+        noEmployers: 'Todas las razones sociales activas ya tienen convenio.',
+        choose: 'Elige una razón social',
+        employerError: 'Elige la razón social del convenio.',
+        name: 'Título',
+        nameDefault: 'Convenio de registro electrónico de jornada',
+        nameError: 'Escribe un título de hasta 200 caracteres.',
+        submit: 'Crear convenio',
+        cancel: 'Cancelar',
+        duplicate:
+          'Esa razón social ya tiene un convenio. Ábrelo desde la lista para editar su borrador.',
+        notFound: 'Esa razón social ya no existe. Elige otra.',
+      },
+      editor: {
+        back: 'Volver a los convenios',
+        notFound: 'El convenio no existe o ya no está disponible.',
+        employer: 'Razón social: {{name}}',
+        employerUnknown: 'no se pudo leer',
+        inForce: 'Versión vigente: {{number}}, publicada el {{date}}.',
+        noVersion: 'Todavía no hay una versión publicada.',
+        created:
+          'Creaste el convenio. Escribe el borrador con sus secciones obligatorias y guárdalo.',
+        form: {
+          label: 'Borrador del convenio',
+          name: 'Título',
+          nameError: 'Escribe un título de hasta 200 caracteres.',
+          format: {
+            label: 'Formato del texto',
+            heading: 'Título de sección',
+            list: 'Elemento de lista',
+            bold: 'Negritas',
+          },
+          draft: 'Texto del convenio',
+          draftHelp:
+            'Formato: ## al inicio de una línea para el título de una sección, - para un elemento de lista y **texto** para negritas. Cada sección obligatoria termina su título con su clave, por ejemplo {#medio-electronico}.',
+          draftError: 'Escribe el texto del convenio, de hasta 200,000 caracteres.',
+          empty: 'No hay un borrador en preparación.',
+          startFromSections: 'Empezar con las secciones obligatorias',
+          startFromVersion: 'Empezar desde el texto de la versión {{number}}',
+          unknownVariables:
+            'El texto usa variables que el convenio no tiene: {{names}}. Corrígelas o quítalas: así no se puede guardar.',
+          unavailableVariables:
+            'El texto usa variables que todavía no se pueden llenar: {{names}}. Se puede guardar, pero no publicar.',
+          save: 'Guardar borrador',
+          discard: 'Descartar los cambios',
+          unsaved: 'Tienes cambios sin guardar.',
+          saved: 'Guardaste el borrador. La lista de secciones ya es la del texto guardado.',
+        },
+        variables: {
+          heading: 'Variables',
+          help: 'Se insertan donde está el cursor y se reemplazan por su valor al publicar.',
+          insert: 'Insertar {{key}}: {{description}}',
+          unavailableHeading: 'Todavía no disponibles',
+          unavailableHelp:
+            'Su valor todavía no se puede llenar por razón social: escribe ese texto directamente. Un borrador que las usa se guarda, pero no se publica.',
+        },
+        sections: {
+          heading: 'Secciones obligatorias',
+          progress: '{{done}} de {{total}} completas',
+          stale: 'La lista es del borrador guardado: guarda para revisar tus cambios.',
+          done: 'Completa',
+          missing: 'Falta',
+          add: 'Agregar',
+          addSection: 'Agregar la sección {{name}} al final del texto',
+          help: 'Una sección cuenta cuando su título termina con su clave, como {#medio-electronico}, y tiene texto debajo.',
+        },
+        publish: {
+          heading: 'Publicar',
+          button: 'Publicar',
+          ready: 'El borrador guardado tiene todas las secciones obligatorias.',
+          reasons: {
+            unsaved: 'Guarda los cambios antes de publicar.',
+            noDraft: 'No hay un borrador guardado que publicar.',
+            sections: 'Para publicar, completa las secciones obligatorias que faltan.',
+            variables: 'Para publicar, quita las variables que todavía no se pueden llenar.',
+          },
+          first:
+            'Es la primera versión: todas las personas de la razón social tendrán que aceptarla.',
+          question: '¿Es un cambio sustancial?',
+          questionHelp: 'Todas las personas tendrán que aceptarlo de nuevo.',
+          yes: 'Sí, es sustancial: todas las personas tendrán que aceptarlo de nuevo',
+          no: 'No, es un cambio menor: las aceptaciones de la versión anterior siguen valiendo',
+          answerError: 'Indica si el cambio es sustancial.',
+          confirm: 'Publicar la versión {{number}}',
+          cancel: 'Cancelar',
+          publishedSubstantial:
+            'Publicaste la versión {{number}}. Todas las personas de la razón social tendrán que aceptarla.',
+          publishedMinor:
+            'Publicaste la versión {{number}} como cambio menor: las aceptaciones anteriores siguen valiendo.',
+        },
+        failures: {
+          changed:
+            'Otra persona cambió el convenio mientras lo editabas, y no se guardó nada. Tu texto sigue en el editor: carga lo guardado y vuelve a guardar sobre esa versión, o descarta tus cambios.',
+          reload: 'Cargar lo guardado',
+          sections:
+            'El texto que se publicaría no tiene todas las secciones obligatorias. Revisa la lista.',
+          variables:
+            'El borrador usa variables que todavía no se pueden llenar. Escribe ese texto directamente y guarda.',
+          noDraft:
+            'Ya no hay un borrador que publicar; quizá otra persona lo publicó. Revisa las versiones.',
+        },
+        preview: {
+          heading: 'Vista previa en celular',
+          help: 'Así se lee en un celular mientras escribes. Las variables muestran su valor o, entre corchetes, lo que contendrán.',
+          frame: 'Vista previa del convenio en un celular',
+          empty: 'El borrador está vacío.',
+        },
+      },
+      versions: {
+        heading: 'Versiones publicadas',
+        caption: 'Las versiones publicadas del convenio, de la más reciente a la más antigua',
+        none: 'Todavía no hay versiones publicadas.',
+        number: 'Versión',
+        publishedAt: 'Publicada (hora de la Ciudad de México)',
+        substantial: 'Cambio sustancial',
+        status: 'Estado',
+        sha: 'Huella SHA-256',
+        actions: 'Acciones',
+        yes: 'Sí',
+        no: 'No',
+        view: 'Ver el texto',
+        viewVersion: 'Ver el texto de la versión {{number}}',
+        statuses: {
+          Published: 'Vigente',
+          Superseded: 'Sustituida',
+          Retired: 'Retirada',
+        },
+      },
+      version: {
+        title: 'Versión {{number}} del convenio',
+        sha: 'Huella SHA-256 del texto',
+        text: 'Texto publicado',
+        frame: 'Texto de la versión {{number}} en un celular',
+        back: 'Volver al convenio',
+        notFound: 'Esa versión del convenio no existe.',
+      },
+    },
+    // The data processing agreement of the tenant (PRV-001; 07: GET /dpa and POST /dpa/accept), and why a capture of workers waits for it.
+    dpa: {
+      title: 'Contrato de encargo del tratamiento de datos',
+      intro:
+        'Tu organización es la responsable de los datos personales de sus trabajadores, y Jornada los trata por su encargo. Mientras nadie acepte la versión vigente de este contrato, no se pueden dar de alta trabajadores ni enviarles invitaciones.',
+      pending: 'Sin aceptar',
+      acceptedBadge: 'Aceptado',
+      version: 'Versión',
+      sha: 'Huella SHA-256 del texto',
+      text: 'Texto del contrato',
+      accepted: {
+        title: 'Contrato aceptado',
+        body: 'Lo aceptó {{name}} ({{role}}) el {{date}} a las {{time}}, hora de la Ciudad de México.',
+      },
+      form: {
+        heading: 'Aceptar en nombre de la organización',
+        name: 'Nombre de quien firma',
+        nameError: 'Escribe el nombre de quien firma, de hasta 200 caracteres.',
+        role: 'Cargo',
+        roleHelp: 'Por ejemplo, representante legal.',
+        roleError: 'Escribe el cargo de quien firma, de hasta 100 caracteres.',
+        read: 'Leí el contrato completo y lo acepto en nombre de mi organización.',
+        readError: 'Confirma que leíste el contrato y lo aceptas.',
+        evidence:
+          'Queda registrado quién lo aceptó, cuándo, la versión, la huella del texto y la dirección IP.',
+        submit: 'Aceptar el contrato',
+      },
+      done: 'Aceptaste el contrato de encargo. Ya se pueden dar de alta trabajadores y enviarles invitaciones.',
+      mismatch:
+        'El contrato cambió mientras lo leías y no se aceptó. Vuelve a cargarlo, léelo y acéptalo.',
+      concurrent:
+        'Otra persona administradora lo aceptó al mismo tiempo. Vuelve a cargarlo para ver su aceptación.',
+      reload: 'Volver a cargar el contrato',
+    },
+    dpaNotice: {
+      title: 'Falta aceptar el contrato de encargo',
+      refused:
+        'Mientras tu organización no acepte el contrato de encargo del tratamiento de datos, no se pueden dar de alta trabajadores ni enviarles invitaciones. No se guardó nada.',
+      pending:
+        'Tu organización todavía no acepta el contrato de encargo del tratamiento de datos. Hasta entonces no se pueden dar de alta trabajadores ni enviarles invitaciones.',
+      action: 'Revisar y aceptar el contrato de encargo',
+      askAdmin:
+        'Pide a una persona administradora de tu organización que lo acepte en Configuración.',
+    },
     assistant: {
       title: 'Asistente de configuración',
       intro:
@@ -2634,6 +2861,8 @@ export const esMX = {
       policies:
         'Las reglas de verificación, los grupos de políticas y la política de cada persona.',
       roles: 'Las personas de tu organización con sus roles, su alcance y su segundo factor.',
+      agreements:
+        'El convenio del registro electrónico de cada razón social, con sus secciones obligatorias y sus versiones, y el contrato de encargo del tratamiento de datos.',
     },
     section: {
       comingTitle: 'Esta sección todavía no está lista',

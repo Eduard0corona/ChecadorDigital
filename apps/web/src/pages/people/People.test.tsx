@@ -790,6 +790,27 @@ describe('UX-077, a new worker', () => {
     expect(await screen.findByRole('heading', { name: 'Fuera de tu alcance' })).toBeVisible();
   });
 
+  it('PRV_001_says_that_no_worker_is_registered_until_the_data_processing_agreement_is_accepted_and_who_accepts_it', async () => {
+    const user = userEvent.setup();
+    const { router } = renderPeople(NEW, hr, {
+      create: () => problem(409, 'DpaNotAccepted'),
+    });
+
+    await fillRequired(user);
+    await user.type(screen.getByLabelText(/^Correo/), 'diana@andina.mx');
+    await user.click(screen.getByRole('button', { name: 'Registrar trabajador' }));
+
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('Falta aceptar el contrato de encargo');
+    expect(notice).toHaveTextContent(/No se guardó nada\./);
+    // Whoever cannot accept it is told who can, not sent to a screen they cannot open.
+    expect(notice).toHaveTextContent(
+      'Pide a una persona administradora de tu organización que lo acepte en Configuración.',
+    );
+    expect(within(notice).queryByRole('link')).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(NEW);
+  });
+
   it('leaves the work site that became inactive while the form was open, says so in its field, and sends the one chosen next', async () => {
     const user = userEvent.setup();
     let inactive = false;
@@ -1171,6 +1192,24 @@ describe('RF-ADM-008, the printed invitations', () => {
 
     expect(await screen.findByRole('article')).toHaveTextContent('K7Q2-M9XA-P0');
     expect(requests(sent, 'POST', '/api/v1/invitations/print')).toHaveLength(2);
+  });
+
+  it('PRV_001_issues_no_invitation_until_the_data_processing_agreement_is_accepted_and_leads_whoever_accepts_it_there', async () => {
+    const user = userEvent.setup();
+    renderPeople(
+      chosenState(['emp-ana', 'Ana López']),
+      tenantSession(['Organization.View', 'Organization.Manage', 'Agreement.Manage']),
+      { print: () => problem(409, 'DpaNotAccepted') },
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Generar las hojas' }));
+
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('Falta aceptar el contrato de encargo');
+    expect(
+      within(notice).getByRole('link', { name: 'Revisar y aceptar el contrato de encargo' }),
+    ).toHaveAttribute('href', '/configuracion/convenio/contrato-de-encargo');
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
   });
 
   it('opened by its address, with no one chosen, sends back to the list and issues nothing', async () => {

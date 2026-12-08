@@ -4,6 +4,11 @@ import type { i18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
 import { lazy, Suspense, type ReactNode } from 'react';
+import { AgreementEditorPage } from '../pages/agreements/AgreementEditorPage';
+import { AgreementsPage } from '../pages/agreements/AgreementsPage';
+import { AgreementVersionPage } from '../pages/agreements/AgreementVersionPage';
+import { DpaPage } from '../pages/agreements/DpaPage';
+import { NewAgreementPage } from '../pages/agreements/NewAgreementPage';
 import { AssistantPage } from '../pages/assistant/AssistantPage';
 import { EmployerFormPage } from '../pages/employers/EmployerFormPage';
 import { EmployerRegistrationsPage } from '../pages/employers/EmployerRegistrationsPage';
@@ -415,6 +420,52 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.View">
             <VerificationRulesPage />
+          </RequirePermission>
+        ),
+      },
+      // UX-097, the agreement of each employer and the data processing agreement (BLK-F1-020 part 20i-1): every route asks for Agreement.Manage
+      // (07: /agreements and /dpa, "ADM"). The list and the new agreement also read the employers (Organization.View, which the administrator holds).
+      {
+        path: 'configuracion/convenio',
+        element: (
+          <RequirePermission permission="Agreement.Manage">
+            <RequirePermission permission="Organization.View">
+              <AgreementsPage />
+            </RequirePermission>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/convenio/nuevo',
+        element: (
+          <RequirePermission permission="Agreement.Manage">
+            <RequirePermission permission="Organization.View">
+              <NewAgreementPage />
+            </RequirePermission>
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/convenio/contrato-de-encargo',
+        element: (
+          <RequirePermission permission="Agreement.Manage">
+            <DpaPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/convenio/:agreementId',
+        element: (
+          <RequirePermission permission="Agreement.Manage">
+            <AgreementEditorPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/convenio/:agreementId/versiones/:versionId',
+        element: (
+          <RequirePermission permission="Agreement.Manage">
+            <AgreementVersionPage />
           </RequirePermission>
         ),
       },

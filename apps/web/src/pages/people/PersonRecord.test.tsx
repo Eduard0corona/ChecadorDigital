@@ -1713,6 +1713,22 @@ describe('UX-078, the rehire of a worker (RF-ADM-015)', () => {
     expect(movesSent(sent, 'rehire')).toHaveLength(4);
   });
 
+  it('PRV_001_says_that_no_rehire_is_registered_until_the_data_processing_agreement_is_accepted', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRecord(REHIRE, hr, {
+      ...endedOn('2026-11-15'),
+      rehire: () => problem(409, 'DpaNotAccepted'),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Registrar reingreso' }));
+
+    const notice = await screen.findByRole('alert', {
+      name: 'Falta aceptar el contrato de encargo',
+    });
+    expect(notice).toHaveTextContent(/No se guardó nada\./);
+    expect(movesSent(sent, 'rehire')).toHaveLength(1);
+  });
+
   it('refuses a worker whose relation is in force, and offers the rehire after a programmed termination', async () => {
     const { router } = renderRecord(REHIRE, hr);
     expect(
