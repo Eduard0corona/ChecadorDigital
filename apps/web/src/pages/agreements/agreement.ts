@@ -6,7 +6,7 @@ import {
   type AgreementView,
   type DocumentSectionState,
 } from '@jornada/api-client';
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 
 /** Where the agreements of the employers are listed (UX-097, "Convenio"). */
 export const AGREEMENTS = '/configuracion/convenio';
@@ -156,12 +156,16 @@ export function applyFormat(text: string, start: number, end: number, format: Fo
   return insertAt(text, start, end, atLineStart ? mark : `\n${mark}`);
 }
 
-/** An agreement read from the API (07: GET /agreements/{agreementId}), with its draft, its sections, its variables and its versions. */
-export function useAgreement(agreementId: string) {
-  return useQuery<AgreementView, ApiProblem>({
+/** The read of an agreement (07: GET /agreements/{agreementId}), with its draft, its sections, its variables and its versions. */
+export const agreementQuery = (agreementId: string) =>
+  queryOptions<AgreementView, ApiProblem>({
     queryKey: getAgreementsGetQueryKey(agreementId),
     queryFn: ({ signal }) => agreementsGet(agreementId, { signal }),
   });
+
+/** An agreement read from the API (07: GET /agreements/{agreementId}), with its draft, its sections, its variables and its versions. */
+export function useAgreement(agreementId: string) {
+  return useQuery(agreementQuery(agreementId));
 }
 
 /** What the form of a new agreement leaves to its editor: that it was just created, for the message of the editor. */

@@ -152,8 +152,43 @@ describe('the Markdown of the preview', () => {
           [{ kind: 'text', text: 'Salida con su hora' }],
         ],
       },
-      { kind: 'list', ordered: true, items: [[{ kind: 'text', text: 'Primero' }]] },
+      { kind: 'list', ordered: true, start: 1, items: [[{ kind: 'text', text: 'Primero' }]] },
       { kind: 'code', text: '**sin formato**' },
+    ]);
+  });
+
+  it('keeps the numbers of the clauses: items apart are one list, and a list after a paragraph starts at its own number', () => {
+    const text = (value: string) => [{ kind: 'text', text: value }];
+    expect(
+      parseMarkdown(
+        [
+          '1. Objeto del contrato.',
+          '',
+          '2. Obligaciones del encargado.',
+          '   y de sus empleados.',
+          '',
+          '3) Confidencialidad.',
+          '',
+          'Conforme a la cláusula 3:',
+          '',
+          '5. Vigencia.',
+          '- Una viñeta',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      {
+        kind: 'list',
+        ordered: true,
+        start: 1,
+        items: [
+          text('Objeto del contrato.'),
+          text('Obligaciones del encargado. y de sus empleados.'),
+          text('Confidencialidad.'),
+        ],
+      },
+      { kind: 'paragraph', content: text('Conforme a la cláusula 3:') },
+      { kind: 'list', ordered: true, start: 5, items: [text('Vigencia.')] },
+      { kind: 'list', ordered: false, items: [text('Una viñeta')] },
     ]);
   });
 

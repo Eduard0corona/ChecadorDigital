@@ -71,16 +71,17 @@ export function MarkdownView({ markdown, headingOffset, variable, className }: M
       case 'paragraph':
         return <p key={index}>{inline(item.content)}</p>;
       case 'list': {
-        const List = item.ordered ? 'ol' : 'ul';
-        return (
-          <List
-            className={cn('flex flex-col gap-1 pl-6', item.ordered ? 'list-decimal' : 'list-disc')}
-            key={index}
-          >
-            {item.items.map((content, itemIndex) => (
-              <li key={itemIndex}>{inline(content)}</li>
-            ))}
-          </List>
+        const items = item.items.map((content, itemIndex) => (
+          <li key={itemIndex}>{inline(content)}</li>
+        ));
+        return item.ordered ? (
+          <ol className="flex list-decimal flex-col gap-1 pl-6" key={index} start={item.start}>
+            {items}
+          </ol>
+        ) : (
+          <ul className="flex list-disc flex-col gap-1 pl-6" key={index}>
+            {items}
+          </ul>
         );
       }
 

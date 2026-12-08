@@ -112,11 +112,13 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
         (await QueueAsync(database, TestDatabase.TenantA)).ShouldBeEmpty("a decline never undoes an acceptance, so no workday changes with it");
         jobs.Enqueued.ShouldBeEmpty();
 
-        await AnswerAgreementAsync(database, TestDatabase.TenantA, AgreementActionCode.Accepted);
+        // Delivered a day after it was published (a retry of the outbox): the dates come from the instant of the event, not from the hour of the delivery.
+        var delivered = At(20, 0) + Duration.FromDays(1);
+        await AnswerAgreementAsync(database, TestDatabase.TenantA, AgreementActionCode.Accepted, () => world.Now = delivered);
 
         (await QueueAsync(database, TestDatabase.TenantA)).ShouldBe([
-            .. new[] { Tuesday, Wednesday, Thursday, Friday }.Select(static date =>
-                (date.ToDateOnly(), AgreementAcceptedConsumer.Reason, At(20, 0).ToDateTimeUtc(), (DateTime?)null, (short)0)),
+            .. new[] { Tuesday, Wednesday, Thursday, Friday }.Select(date =>
+                (date.ToDateOnly(), AgreementAcceptedConsumer.Reason, delivered.ToDateTimeUtc(), (DateTime?)null, (short)0)),
         ]);
         jobs.Enqueued.ShouldBe([TestDatabase.TenantA]);
     }
@@ -375,8 +377,11 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
             .Select(static m => m.LastError).ToListAsync(Token)).ShouldBeEmpty("every change was delivered");
     }
 
-    /// <summary>Publishes an answer of Ana to a version of the agreement of her employer in a transaction of the tenant, and delivers it to its consumer.</summary>
-    private static async Task AnswerAgreementAsync(TestDatabase database, TenantId tenant, AgreementActionCode action)
+    /// <summary>
+    /// Publishes an answer of Ana to a version of the agreement of her employer in a transaction of the tenant, and delivers it to its consumer;
+    /// <paramref name="beforeDelivery"/> runs between the two (a later hour).
+    /// </summary>
+    private static async Task AnswerAgreementAsync(TestDatabase database, TenantId tenant, AgreementActionCode action, Action? beforeDelivery = null)
     {
         using (TenantScope.Begin(tenant))
         {
@@ -389,6 +394,7 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
             }, Token)).IsSuccess.ShouldBeTrue();
         }
 
+        beforeDelivery?.Invoke();
         await database.Services.GetRequiredService<OutboxDispatcher>().DispatchBatchAsync(Token);
         var options = new DbContextOptionsBuilder<OutboxDbContext>().UseSqlServer(database.ConnectionString).Options;
         await using var context = new OutboxDbContext(options);

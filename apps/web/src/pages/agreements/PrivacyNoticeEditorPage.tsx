@@ -61,6 +61,7 @@ import {
   inForceOf,
   isNoticeKind,
   nextNumberOf,
+  privacyNoticeQuery,
   privacyNoticeVersionPath,
   publicationBlock,
   usePrivacyNotice,
@@ -101,7 +102,8 @@ const named = (names: string[]) => both.format(names.map((name) => `{${name}}`))
 
 /** What the API answered to a save or a publication that the page shows in its place (a missing contact goes to its field). */
 type Failure =
-  | { kind: 'changed' }
+  /** Someone else saved first (412); `reload` is the failure of the read of what they saved, when the person asked for it and it failed. */
+  | { kind: 'changed'; reload?: ApiProblem }
   | { kind: 'notFound' }
   | { kind: 'sections' }
   | { kind: 'variables' }
@@ -115,11 +117,37 @@ type Outcome =
   | { at: 'publish'; published: { kind: NoticeKind; number: string; substantial: boolean } };
 
 /** The values of the form from a notice read: what the API keeps, with an empty text where it keeps nothing. */
-const valuesOf = (notice: PrivacyNoticeView) => ({
+const textsOf = (notice: PrivacyNoticeView) => ({
   dataContact: notice.dataContact ?? '',
   fullDraftMarkdown: notice.fullDraftMarkdown ?? '',
   simplifiedDraftMarkdown: notice.simplifiedDraftMarkdown ?? '',
 });
+
+/** The version the form of the editor stands on: its ETag, and the contact and drafts it saved. */
+interface Base {
+  etag: string;
+  dataContact: string;
+  fullDraftMarkdown: string;
+  simplifiedDraftMarkdown: string;
+}
+
+/** The form of a notice read: its contact and drafts, standing on that version. */
+const valuesOf = (notice: PrivacyNoticeView) => {
+  const texts = textsOf(notice);
+  const base: Base = { etag: notice.etag, ...texts };
+  return { ...texts, base };
+};
+
+/** Whether the person changed the contact or a draft from the version the form stands on. */
+const changedFrom = (values: {
+  dataContact: string;
+  fullDraftMarkdown: string;
+  simplifiedDraftMarkdown: string;
+  base: Base;
+}) =>
+  values.dataContact.trim() !== values.base.dataContact ||
+  values.fullDraftMarkdown !== values.base.fullDraftMarkdown ||
+  values.simplifiedDraftMarkdown !== values.base.simplifiedDraftMarkdown;
 
 /** A message that takes the focus when it appears (09 §8), so whoever acted hears it and lands next to what it offers. */
 function FocusedMessage({
@@ -168,6 +196,12 @@ export function PrivacyNoticeEditorPage() {
   const { privacyNoticeId = '' } = useParams();
   const notice = usePrivacyNotice(privacyNoticeId);
 
+  // A read that fails once there is a notice on the page (after a 412 or a refused publication) keeps the editor, and the text the person has not saved
+  // with it: only a page that has read nothing shows the error.
+  if (notice.data !== undefined) {
+    return <Editor notice={notice.data} />;
+  }
+
   if (notice.isPending) {
     return (
       <Frame>
@@ -176,28 +210,29 @@ export function PrivacyNoticeEditorPage() {
     );
   }
 
-  if (notice.isError) {
-    return (
-      <Frame>
-        {notice.error.status === 404 ? (
-          <p className="rounded-card border border-border p-4" role="alert">
-            {t(($) => $.page.privacyNotices.editor.notFound)}
-          </p>
-        ) : (
-          <ErrorState
-            onRetry={() => void notice.refetch()}
-            supportCode={notice.error.supportCode}
-          />
-        )}
-      </Frame>
-    );
-  }
-
-  return <Editor notice={notice.data} />;
+  return (
+    <Frame>
+      {notice.error.status === 404 ? (
+        <p className="rounded-card border border-border p-4" role="alert">
+          {t(($) => $.page.privacyNotices.editor.notFound)}
+        </p>
+      ) : (
+        <ErrorState onRetry={() => void notice.refetch()} supportCode={notice.error.supportCode} />
+      )}
+    </Frame>
+  );
 }
 
 /** The message of a failure that has no field. */
-function FailureMessage({ failure, onReload }: { failure: Failure; onReload: () => void }) {
+function FailureMessage({
+  failure,
+  onReload,
+  reloading,
+}: {
+  failure: Failure;
+  onReload: () => void;
+  reloading: boolean;
+}) {
   const { t } = useTranslation();
   if (failure.kind === 'other') {
     return (
@@ -225,9 +260,22 @@ function FailureMessage({ failure, onReload }: { failure: Failure; onReload: () 
       role="alert"
     >
       <p className="max-w-prose">{message}</p>
+      {failure.kind === 'changed' && failure.reload !== undefined && (
+        <p className="max-w-prose">
+          {t(($) => $.page.privacyNotices.editor.failures.reloadFailed)}
+          {failure.reload.supportCode &&
+            ` ${t(($) => $.state.error.supportCode, { code: failure.reload.supportCode })}`}
+        </p>
+      )}
       {failure.kind === 'changed' && (
         <div>
-          <Button onClick={onReload} type="button" variant="outline">
+          <Button
+            aria-busy={reloading}
+            disabled={reloading}
+            onClick={onReload}
+            type="button"
+            variant="outline"
+          >
             {t(($) => $.page.privacyNotices.editor.failures.reload)}
           </Button>
         </div>
@@ -254,11 +302,14 @@ function publishedText(
 }
 
 /**
- * The editor of a notice read from the API. Its form holds the contact and both drafts, starts from what is saved and is never replaced by a newer read:
- * when someone else saved in between (412), the person reads the notice again and keeps their text until they save it over the new version or discard
- * it. A save sends the contact and both drafts (`PUT /privacy-notices/{id}` replaces the three) with the ETag of the version read as If-Match, the only
- * header the endpoint takes; a blank text is sent as null, which leaves no contact or no draft of that kind. The contact is personal data: it travels
- * only in the body and is shown only on the page.
+ * The editor of a notice read from the API. Its form holds the contact and both drafts, and the version they stand on (`base`), which change together:
+ * - A newer read (the page opened again with an older copy in memory, a read in the background, or after a refused publication) replaces the form while
+ *   the person has no changes of their own, so it never shows someone else's save as changes of theirs nor saves an old text over it.
+ * - With changes of their own the form keeps its texts and its version: a save over a text they never saw gets 412, they load what was saved, and their
+ *   texts then stand on that version until they save them over it or discard them.
+ * A save sends the contact and both drafts (`PUT /privacy-notices/{id}` replaces the three) with the ETag of that version as If-Match, the only header
+ * the endpoint takes; a blank text is sent as null, which leaves no contact or no draft of that kind. The contact is personal data: it travels only in
+ * the body and is shown only on the page.
  */
 function Editor({ notice }: { notice: PrivacyNoticeView }) {
   const { t } = useTranslation();
@@ -273,6 +324,7 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
   const [shown, setShown] = useState<{ outcome: Outcome; seq: number } | null>(null);
   const [general, setGeneral] = useState<string[]>([]);
   const focusOn = useRef<Field | null>(null);
+  const [reloading, setReloading] = useState(false);
   const seq = useRef(0);
   const outcome = shown?.outcome ?? null;
   const show = (next: Outcome | null) => {
@@ -299,25 +351,40 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
             kind: t(($) => $.page.privacyNotices.kindsInline.Simplified),
           }),
         ),
+        base: z.object({
+          etag: z.string(),
+          dataContact: z.string(),
+          fullDraftMarkdown: z.string(),
+          simplifiedDraftMarkdown: z.string(),
+        }),
       }),
     [t],
   );
-  const saved = valuesOf(notice);
   const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
     mode: 'onTouched',
-    defaultValues: saved,
+    defaultValues: valuesOf(notice),
   });
   const contact = useWatch({ control: form.control, name: 'dataContact' });
   const drafts: Record<NoticeKind, string> = {
     Full: useWatch({ control: form.control, name: 'fullDraftMarkdown' }),
     Simplified: useWatch({ control: form.control, name: 'simplifiedDraftMarkdown' }),
   };
-  const fullDirty = drafts.Full !== saved.fullDraftMarkdown;
-  const dirty =
-    contact.trim() !== saved.dataContact ||
-    fullDirty ||
-    drafts.Simplified !== saved.simplifiedDraftMarkdown;
+  const base = useWatch({ control: form.control, name: 'base' });
+  const fullDirty = drafts.Full !== base.fullDraftMarkdown;
+  const dirty = changedFrom({
+    dataContact: contact,
+    fullDraftMarkdown: drafts.Full,
+    simplifiedDraftMarkdown: drafts.Simplified,
+    base,
+  });
+
+  // A newer read the person has not written over becomes what the form shows and stands on.
+  useEffect(() => {
+    if (notice.etag !== base.etag && !dirty) {
+      form.reset(valuesOf(notice));
+    }
+  }, [notice, base.etag, dirty, form]);
   const field = DRAFT_FIELDS[kind];
   const inline = t(($) => $.page.privacyNotices.kindsInline[kind]);
 
@@ -347,14 +414,49 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
     focusOn.current = first;
   };
 
-  const refresh = (view: PrivacyNoticeView) => {
+  // What the API answered to a save or a publication becomes the version the form stands on. What the person wrote while it was on its way (the texts
+  // differ from what was sent, or from the version published) stays in the editor over that version, as changes not saved; otherwise the editor shows
+  // what was saved.
+  const refresh = (view: PrivacyNoticeView, sent?: PrivacyNoticeEdit) => {
     queryClient.setQueryData(getPrivacyNoticesGetQueryKey(view.id), view);
     void queryClient.invalidateQueries({ queryKey: getPrivacyNoticesListQueryKey() });
-    form.reset(valuesOf(view));
+    const now = form.getValues();
+    const wroteSince =
+      sent === undefined
+        ? changedFrom(now)
+        : contactValue(now.dataContact) !== sent.dataContact ||
+          draftValue(now.fullDraftMarkdown) !== sent.fullDraftMarkdown ||
+          draftValue(now.simplifiedDraftMarkdown) !== sent.simplifiedDraftMarkdown;
+    if (wroteSince) {
+      form.setValue('base', valuesOf(view).base);
+    } else {
+      form.reset(valuesOf(view));
+    }
   };
+  // The person was told someone else saved first: their texts stay in the editor and stand on the version read now, so the next save goes over it
+  // (with no changes of their own, the editor shows that version). Saving waits for that read, or it would go with the ETag it already knows is old; a
+  // read that fails keeps the version and says so where it was asked.
   const reload = () => {
-    show(null);
-    void queryClient.invalidateQueries({ queryKey: getPrivacyNoticesGetQueryKey(notice.id) });
+    const at = outcome?.at ?? 'save';
+    setReloading(true);
+    void queryClient
+      .query({ ...privacyNoticeQuery(notice.id), staleTime: 0 })
+      .then(
+        (view) => {
+          show(null);
+          if (changedFrom(form.getValues())) {
+            form.setValue('base', valuesOf(view).base);
+          } else {
+            form.reset(valuesOf(view));
+          }
+        },
+        (error: unknown) => {
+          show({ at, failure: { kind: 'changed', reload: error as ApiProblem } });
+        },
+      )
+      .finally(() => {
+        setReloading(false);
+      });
   };
   /** The failures both writes share: someone else changed it, it no longer exists, or something the page cannot place. */
   const sharedFailure = (error: ApiProblem): Failure =>
@@ -385,9 +487,9 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
 
   const save = useMutation<PrivacyNoticeView, ApiProblem, PrivacyNoticeEdit>({
     mutationFn: (body) =>
-      privacyNoticesSave(notice.id, body, { headers: { 'If-Match': notice.etag } }),
-    onSuccess: (view) => {
-      refresh(view);
+      privacyNoticesSave(notice.id, body, { headers: { 'If-Match': base.etag } }),
+    onSuccess: (view, sent) => {
+      refresh(view, sent);
       show({ at: 'save', saved: true });
     },
     onError: (error) => {
@@ -644,7 +746,11 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
 
             <Messages messages={general} />
             <div className="flex flex-wrap items-center gap-2">
-              <Button aria-busy={save.isPending} disabled={save.isPending} type="submit">
+              <Button
+                aria-busy={save.isPending || reloading}
+                disabled={save.isPending || reloading}
+                type="submit"
+              >
                 {t(($) => $.page.privacyNotices.editor.form.save)}
               </Button>
               <Button
@@ -652,7 +758,7 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
                 onClick={() => {
                   show(null);
                   setGeneral([]);
-                  form.reset(saved);
+                  form.reset(valuesOf(notice));
                 }}
                 type="button"
                 variant="outline"
@@ -671,7 +777,12 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
               </p>
             )}
             {outcome?.at === 'save' && 'failure' in outcome && (
-              <FailureMessage failure={outcome.failure} key={shown?.seq} onReload={reload} />
+              <FailureMessage
+                failure={outcome.failure}
+                key={shown?.seq}
+                onReload={reload}
+                reloading={reloading}
+              />
             )}
           </form>
         </div>
@@ -694,6 +805,7 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
           )}
           <Publish
             blocked={publicationBlock(notice, kind, dirty)}
+            etag={base.etag}
             key={kind}
             kind={kind}
             notice={notice}
@@ -734,7 +846,12 @@ function Editor({ notice }: { notice: PrivacyNoticeView }) {
             </FocusedMessage>
           )}
           {outcome?.at === 'publish' && 'failure' in outcome && (
-            <FailureMessage failure={outcome.failure} key={shown?.seq} onReload={reload} />
+            <FailureMessage
+              failure={outcome.failure}
+              key={shown?.seq}
+              onReload={reload}
+              reloading={reloading}
+            />
           )}
           <Preview
             draft={drafts[kind]}
@@ -791,10 +908,13 @@ function Publish({
   onFailure,
   onContactMissing,
   sharedFailure,
+  etag,
 }: {
   notice: PrivacyNoticeView;
   kind: NoticeKind;
   blocked: NoticeBlocked;
+  /** The ETag of the version the form of the editor stands on, which the publication sends as If-Match. */
+  etag: string;
   onStart: () => void;
   onPublished: (view: PrivacyNoticeView) => void;
   onFailure: (failure: Failure) => void;
@@ -816,7 +936,7 @@ function Publish({
   const inline = t(($) => $.page.privacyNotices.kindsInline[kind]);
   const next = nextNumberOf(notice.versions, kind);
   const first = next === 1;
-  const open = askedAt === notice.etag && blocked === null;
+  const open = askedAt === etag && blocked === null;
 
   useEffect(() => {
     if (open) {
@@ -834,8 +954,8 @@ function Publish({
     mutationFn: (draft) =>
       privacyNoticesPublish(notice.id, draft, {
         headers: {
-          'If-Match': notice.etag,
-          'Idempotency-Key': key({ etag: notice.etag, ...draft }),
+          'If-Match': etag,
+          'Idempotency-Key': key({ etag, ...draft }),
         },
       }),
     onSuccess: (view) => {
@@ -909,7 +1029,7 @@ function Publish({
             onClick={() => {
               onStart();
               setAnswerError(null);
-              setAskedAt(notice.etag);
+              setAskedAt(etag);
             }}
             type="button"
           >
