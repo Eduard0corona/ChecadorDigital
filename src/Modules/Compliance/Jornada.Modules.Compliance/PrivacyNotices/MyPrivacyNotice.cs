@@ -58,8 +58,8 @@ internal sealed record ChangedConsent(MyConsentView View, bool Created);
 /// <remarks>
 /// <para>
 /// <c>SUPUESTO</c> (part 20f-2): the notice of the person is the one of the employer of their labour relation in force today, as their agreement
-/// (<see cref="MyAgreements.PlaceAsync"/>). Without a relation in force there is no notice to see and nothing to grant or revoke (404); their consents
-/// can still be read.
+/// (<see cref="MyAgreements.PlaceAsync"/>). Without a relation in force there is no notice to see, no consent to read and nothing to grant or revoke
+/// (404).
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c> (part 20f-2): the versions seen count only within the notice of that employer: a person transferred to another employer sees the notice of the

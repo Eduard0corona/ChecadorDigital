@@ -33,22 +33,22 @@ public sealed class MyPrivacyNoticeTests
     [Fact]
     public void RF_ADM_014_the_state_of_a_consent_is_its_last_grant_or_revocation_in_the_order_of_the_chain_even_in_the_same_millisecond()
     {
-        // In the same millisecond and out of the order of the chain: the state, and what the domain decides with, follow LedgerSeq.
-        List<ConsentEvent> events =
-        [
-            Event("Location", "Revoked", seq: 5),
-            Event("Communications", "Granted", seq: 4),
-            Event("Location", "Granted", seq: 3),
-        ];
+        // In the same millisecond, with the last event of the chain (seq 5) in the middle and in two orders, so neither the first nor the last row decides
+        // by chance (nor the first of a tie): the state, and what the domain decides with, follow LedgerSeq.
+        List<ConsentEvent> arrived = [Event("Location", "Granted", seq: 3), Event("Location", "Revoked", seq: 5), Event("Communications", "Granted", seq: 4)];
+        foreach (var events in new[] { arrived, [arrived[2], arrived[1], arrived[0]] })
+        {
+            var location = MyPrivacyNotices.Consent(events, ConsentPurpose.Location);
+            var communications = MyPrivacyNotices.Consent(events, ConsentPurpose.Communications);
+            var facts = MyPrivacyNotices.Facts(events);
 
-        var location = MyPrivacyNotices.Consent(events, ConsentPurpose.Location);
-        var communications = MyPrivacyNotices.Consent(events, ConsentPurpose.Communications);
-
-        (location.Purpose, location.Granted, location.PrivacyNoticeVersionId).ShouldBe(("Location", false, Version));
-        location.ChangedAt.ShouldBe("2026-12-08T17:30:00.125Z");
-        (communications.Granted, Consents.IsGranted(MyPrivacyNotices.Facts(events), ConsentPurpose.Communications)).ShouldBe((true, true));
-        Consents.IsGranted(MyPrivacyNotices.Facts(events), ConsentPurpose.Location).ShouldBeFalse("the facts carry the order of the chain");
-        Consents.Decide(MyPrivacyNotices.Facts(events), ConsentPurpose.Location, ConsentAction.Granted).ShouldBe(ConsentDecision.Record);
+            (location.Purpose, location.Granted, location.PrivacyNoticeVersionId).ShouldBe(("Location", false, Version));
+            location.ChangedAt.ShouldBe("2026-12-08T17:30:00.125Z");
+            facts.Select(static fact => fact.Sequence).ShouldBe(events.Select(static row => row.LedgerSeq), "each fact carries its place in the chain");
+            (communications.Granted, Consents.IsGranted(facts, ConsentPurpose.Communications)).ShouldBe((true, true));
+            Consents.IsGranted(facts, ConsentPurpose.Location).ShouldBeFalse("the revocation is the last event of the chain");
+            Consents.Decide(facts, ConsentPurpose.Location, ConsentAction.Granted).ShouldBe(ConsentDecision.Record);
+        }
     }
 
     [Fact]
