@@ -21,7 +21,8 @@ internal static class WorkdayRecords
     /// <summary>
     /// The version of the calculation (06 <c>CalculationVersion</c>): it grows when the engine changes what it calculates from the same inputs, so a row of
     /// an older version can be told apart and recalculated. 2 since BLK-F1-020 part 20h: a row of version 1 carries <c>NoAgreement</c> whatever the worker
-    /// accepted, and no <c>AgreementVersionId</c>.
+    /// accepted, and no <c>AgreementVersionId</c>. <c>SUPUESTO:</c> no sweep recalculates the rows of version 1 (there are no productive data yet): each
+    /// one is fixed by the next recalculation of its date.
     /// </summary>
     public const int CalculationVersion = 2;
 

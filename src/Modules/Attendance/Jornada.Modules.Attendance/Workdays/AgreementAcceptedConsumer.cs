@@ -10,7 +10,7 @@ namespace Jornada.Modules.Attendance.Workdays;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A workday is tied to the version in force for the worker at its first punch (<see cref="Domain.Workdays.WorkdayResult.AgreementVersionId"/>), and an
+/// <c>SUPUESTO:</c> the recalculation is a safety net. A workday is tied to the version in force for the worker at its first punch (<see cref="Domain.Workdays.WorkdayResult.AgreementVersionId"/>), and an
 /// acceptance is recorded when it happens, so it changes only the workdays whose first punch is at or after it: those whose recalculation read Compliance
 /// while the acceptance was being recorded, before its commit. A workday falls on the local date of its first punch or the one before (RN-004), and the
 /// local date of an instant is its UTC date or the day before or after, so the UTC date of the acceptance and the one before, with the one more on each

@@ -273,6 +273,8 @@ internal static class WorkdayCalculator
         // RN-162: a correction marks the workday also when it invalidated the punch (the table of states of 03).
         flags |= group.Punches.Concat(invalidated).Any(static punch => punch.Corrected) ? WorkdayFlags.Corrected : WorkdayFlags.None;
         flags |= group.Punches.Concat(invalidated).Any(static punch => punch.Disputed) ? WorkdayFlags.Disputed : WorkdayFlags.None;
+        // RN-168, SUPUESTO: (BLK-F1-020 part 20h) the version in force at the first punch of the workday (RN-021 order) ties it: whoever accepts before
+        // punching has it, and an acceptance in the middle of a workday ties only the ones that start after it.
         var agreement = day.Agreement.InForceAt(group.Punches[0].At);
         flags |= agreement is null ? WorkdayFlags.NoAgreement : WorkdayFlags.None;
         flags |= day.Exempt ? WorkdayFlags.Exempt : WorkdayFlags.None;
