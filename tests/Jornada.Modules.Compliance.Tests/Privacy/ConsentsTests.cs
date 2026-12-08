@@ -16,14 +16,14 @@ public sealed class ConsentsTests
         Consents.IsGranted(facts, ConsentPurpose.Location).ShouldBeFalse("never granted counts as not granted");
         Consents.Decide(facts, ConsentPurpose.Location, ConsentAction.Granted).ShouldBe(ConsentDecision.Record);
 
-        facts.Add(new(ConsentPurpose.Location, ConsentAction.Granted, Start));
+        facts.Add(new(ConsentPurpose.Location, ConsentAction.Granted, Start, Sequence: 1));
         Consents.IsGranted(facts, ConsentPurpose.Location).ShouldBeTrue();
         Consents.IsGranted(facts, ConsentPurpose.Communications).ShouldBeFalse();
         Consents.Decide(facts, ConsentPurpose.Location, ConsentAction.Granted).ShouldBe(ConsentDecision.Unchanged);
         Consents.Decide(facts, ConsentPurpose.Location, ConsentAction.Revoked).ShouldBe(ConsentDecision.Record);
         Consents.Decide(facts, ConsentPurpose.Communications, ConsentAction.Revoked).ShouldBe(ConsentDecision.Unchanged);
 
-        facts.Add(new(ConsentPurpose.Location, ConsentAction.Revoked, Start.Plus(Duration.FromDays(1))));
+        facts.Add(new(ConsentPurpose.Location, ConsentAction.Revoked, Start.Plus(Duration.FromDays(1)), Sequence: 2));
         Consents.IsGranted(facts, ConsentPurpose.Location).ShouldBeFalse();
     }
 
@@ -32,12 +32,27 @@ public sealed class ConsentsTests
     {
         var facts = new[]
         {
-            new ConsentFact(ConsentPurpose.Communications, ConsentAction.Granted, Start.Plus(Duration.FromDays(2))),
-            new ConsentFact(ConsentPurpose.Communications, ConsentAction.Revoked, Start.Plus(Duration.FromDays(1))),
-            new ConsentFact(ConsentPurpose.Communications, ConsentAction.Granted, Start),
+            new ConsentFact(ConsentPurpose.Communications, ConsentAction.Granted, Start.Plus(Duration.FromDays(2)), Sequence: 3),
+            new ConsentFact(ConsentPurpose.Communications, ConsentAction.Revoked, Start.Plus(Duration.FromDays(1)), Sequence: 2),
+            new ConsentFact(ConsentPurpose.Communications, ConsentAction.Granted, Start, Sequence: 1),
         };
 
         Consents.IsGranted(facts, ConsentPurpose.Communications).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void RF_ADM_014_the_order_of_the_chain_decides_even_when_the_clock_of_the_server_went_back()
+    {
+        // Revoked by one instance at .050, then granted by another whose clock is 60 ms behind: the grant is later in the chain with an earlier time.
+        var revoked = new ConsentFact(ConsentPurpose.Location, ConsentAction.Revoked, Start.Plus(Duration.FromMilliseconds(50)), Sequence: 10);
+        var granted = new ConsentFact(ConsentPurpose.Location, ConsentAction.Granted, Start.Plus(Duration.FromMilliseconds(10)), Sequence: 11);
+
+        foreach (var facts in new[] { new[] { revoked, granted }, [granted, revoked] })
+        {
+            Consents.IsGranted(facts, ConsentPurpose.Location).ShouldBeTrue("the grant is the last event of the chain");
+            Consents.Decide(facts, ConsentPurpose.Location, ConsentAction.Revoked).ShouldBe(ConsentDecision.Record, "a revocation is never lost");
+            Consents.Decide(facts, ConsentPurpose.Location, ConsentAction.Granted).ShouldBe(ConsentDecision.Unchanged);
+        }
     }
 
     [Fact]
@@ -54,12 +69,12 @@ public sealed class ConsentsTests
     {
         var v1 = new PublishedVersion(Guid.NewGuid(), 1, DocumentVersionStatus.Superseded, true, Start);
         var v2 = new PublishedVersion(Guid.NewGuid(), 2, DocumentVersionStatus.Published, false, Start.Plus(Duration.FromDays(30)));
-        var shownV1 = new ConsentFact(ConsentPurpose.PrivacyNoticeShown, ConsentAction.Shown, Start.Plus(Duration.FromDays(1)), NoticeVersionNumber: 1);
+        var shownV1 = new ConsentFact(ConsentPurpose.PrivacyNoticeShown, ConsentAction.Shown, Start.Plus(Duration.FromDays(1)), Sequence: 1, NoticeVersionNumber: 1);
 
         Consents.NoticePending([], [v1, v2]).ShouldBe(v2, "before any capture");
         Consents.NoticePending([shownV1], [v1, v2]).ShouldBeNull("a minor change is notified");
         Consents.NoticePending([shownV1], [v1, v2 with { IsSubstantial = true }]).ShouldBe(v2 with { IsSubstantial = true });
         Consents.NoticePending([shownV1 with { NoticeVersionNumber = 2 }], [v1, v2 with { IsSubstantial = true }]).ShouldBeNull();
-        Consents.NoticePending([new ConsentFact(ConsentPurpose.Location, ConsentAction.Granted, Start)], [v1, v2]).ShouldBe(v2);
+        Consents.NoticePending([new ConsentFact(ConsentPurpose.Location, ConsentAction.Granted, Start, Sequence: 1)], [v1, v2]).ShouldBe(v2);
     }
 }

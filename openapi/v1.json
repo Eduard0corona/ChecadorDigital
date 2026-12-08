@@ -5150,7 +5150,7 @@
           "API-Admin-Policies"
         ],
         "summary": "Registrar que un trabajador aceptó el convenio en papel, por el contrato colectivo o por el reglamento interior",
-        "description": "RN-189: RH registra la versión que el trabajador tiene pendiente, con el canal (Paper, Cct o InternalRegulation) y la referencia de la evidencia: la cláusula del contrato o del reglamento, o el papel firmado y dónde se archiva (el documento escaneado llegará con los adjuntos). contentSha256 es el hash del texto de la versión que lleva el papel. Queda la misma evidencia que cuando el trabajador acepta: quién registró, la hora confiable del servidor, el compromiso de la IP y el hash, encadenada en el registro del trabajador (AgreementAccepted) con el SHA-256 de la referencia. Un trabajador que no existe o fuera de tu alcance, o una versión que no existe, da 404; sin relación laboral vigente con la razón social del convenio, una versión que no es la pendiente o nada pendiente, 409 InvalidStateTransition; un hash que no es el de la versión, 409 AgreementContentMismatch. Pide Idempotency-Key.",
+        "description": "RN-189: RH registra la versión que el trabajador tiene pendiente, con el canal (Paper, Cct o InternalRegulation) y la referencia de la evidencia: la cláusula del contrato o del reglamento, o el papel firmado y dónde se archiva (el documento escaneado llegará con los adjuntos). contentSha256 es el hash del texto de la versión que lleva el papel. Queda la misma evidencia que cuando el trabajador acepta: quién registró, la hora confiable del servidor, el compromiso de la IP y el hash, encadenada en el registro del trabajador (AgreementAccepted). La referencia se guarda con el acto y nunca entra a la cadena, ni como hash: es texto libre que puede nombrar a alguien. Un trabajador que no existe o fuera de tu alcance, o una versión que no existe, da 404; sin relación laboral vigente con la razón social del convenio, una versión que no es la pendiente o nada pendiente, 409 InvalidStateTransition; un hash que no es el de la versión, 409 AgreementContentMismatch. Pide Idempotency-Key.",
         "operationId": "AgreementAcceptances_Record",
         "parameters": [
           {
@@ -10579,7 +10579,7 @@
           "API-Privacy"
         ],
         "summary": "Tus consentimientos y cuándo cambió cada uno",
-        "description": "Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio. Uno que nunca otorgaste no está otorgado. La biometría llega en la Fase 2.",
+        "description": "Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio, ante la razón social de tu relación vigente: lo que otorgaste a otra razón social no cuenta para esta. Uno que nunca otorgaste no está otorgado. Sin relación laboral vigente, 404. La biometría llega en la Fase 2.",
         "operationId": "MyConsents_Get",
         "responses": {
           "200": {
