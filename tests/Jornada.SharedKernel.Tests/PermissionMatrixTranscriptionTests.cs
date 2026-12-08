@@ -52,6 +52,10 @@ public sealed class PermissionMatrixTranscriptionTests
         // Not a row of 07 §2.3: the table of API-Admin-Policies gives GET /legal-parameters to "HR, ADM, PAY, AUD" (read only for the tenant).
         { "API-Admin-Policies (parámetros legales vigentes)", [LegalParameterView], "— — O A O O — — — — —" },
         { "API-Admin-Policies (convenio y aviso) · API-Agreement, API-Privacy", [AgreementAcceptOwn, AgreementView, AgreementManage], "S S O·R A — O·R — — — — R" },
+
+        // Not a row of 07 §2.3: the table of API-Admin-Policies gives POST /employees/{employeeId}/agreement-acceptances to "HR" (RN-189: "RH"); the
+        // administrator holds the whole group (BLK-F1-020 part 20g).
+        { "API-Admin-Policies (aceptación en papel, CCT o RIT)", [AgreementRecordAcceptance], "— — O A — — — — — — —" },
         { "API-Admin-Policies (retención) · API-Privacy-Admin (legal hold)", [RetentionView, RetentionManage], "— — O·R A — O·R — — — — —" },
 
         // 07: — · — · O R · A R · — · O R · O R (dispositivos) (a row that only reads).

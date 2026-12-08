@@ -26,7 +26,7 @@ public sealed class MyAgreementTests
         ((string?)body["agreementVersionId"], (string?)body["action"], (string?)body["channel"]).ShouldBe((Version.ToString("D"), "Declined", "Web"));
         ((string?)body["contentSha256"]).ShouldBe(Base64Url.EncodeToString(hash));
         ((string?)body["ipCommitment"]).ShouldBe(Base64Url.EncodeToString(commitment));
-        body["evidenceSha256"].ShouldBeNull("only the paper registered by HR carries a scan");
+        body["evidenceSha256"].ShouldBeNull("only what HR registers carries evidence");
         body["deviceId"].ShouldBeNull("the web has no device");
     }
 
