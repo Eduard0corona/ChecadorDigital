@@ -71,12 +71,6 @@ internal static class AgreementAcceptances
         var canonical = reference.Trim().Normalize(NormalizationForm.FormC);
         return canonical.Length <= ReferenceLength && !canonical.Any(char.IsControl) ? canonical : null;
     }
-
-    /// <summary>
-    /// The SHA-256 of the reference of the evidence, the <c>evidenceSha256</c> of <c>AgreementAccepted</c> (06 §5.3) while the scanned paper cannot be
-    /// attached: the chain proves the reference kept in the row.
-    /// </summary>
-    public static byte[] EvidenceHash(string reference) => SHA256.HashData(Encoding.UTF8.GetBytes(reference));
 }
 
 internal sealed class RecordAgreementAcceptanceValidator : IValidator<RecordAgreementAcceptanceCommand>
@@ -135,8 +129,12 @@ internal sealed class RecordAgreementAcceptanceValidator : IValidator<RecordAgre
 /// <para>
 /// <c>SUPUESTO</c> (part 20g): the scanned paper (<c>EvidenceAttachmentId</c>) waits for the attachments of BLK-F2-010 and the upload of files (9f-2), as
 /// the evidence of a resolution (decision <c>PA-019-2</c> of the owner): until then every channel carries its reference in text
-/// (<c>ExternalReference</c>, the clause of the CCT or the regulation, or the paper signed and where it is kept), and <c>evidenceSha256</c> of the chain is
-/// its SHA-256, so the chain proves the reference kept in the row. When the attachments exist, the paper will carry its scan and its hash.
+/// (<c>ExternalReference</c>, the clause of the CCT or the regulation, or the paper signed and where it is kept), kept in the append-only row as 06
+/// ENT-AgreementAcceptance has it. Nothing of the reference enters the chain: <c>evidenceSha256</c> is the hash of the scan (06 §5.3) and stays null, since
+/// the hash of a short free text that may name someone could be guessed from the chain and its WORM sheets (06 §5.3: free text only as commitments;
+/// ADR-004), and a salted commitment needs its salt where the retention can suppress it, which <c>compl</c> does not have for this text (the notes of
+/// TimeTracking do). The reference rests on the append-only row (<c>DENY UPDATE, DELETE</c> and its trigger) and on the audit entry, as a personal value.
+/// When the attachments exist, the paper will carry its scan and its hash.
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c> (part 20g): HR registers only the version pending for the worker (the rule of <see cref="AgreementStandings.Decide"/>) and sends the

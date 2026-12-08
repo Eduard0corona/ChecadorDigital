@@ -15,14 +15,14 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The acceptance that HR registers on paper, by the CCT or by the RIT (RN-189, RN-161, BLK-F1-020 part 20g): only for a worker within its reach with a
 /// relation in force at the employer of the agreement, only the version pending for them and with the hash of its exact text; with the same evidence as an
-/// act of the person (who registered, the trusted time, the IP committed with the salt of the audit entry) and the SHA-256 of the reference in the chain.
+/// act of the person (who registered, the trusted time, the IP committed with the salt of the audit entry), and nothing of its reference in the chain.
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
     private const string PaperReference = "Papel firmado, expediente E-001 del archivo de RH";
 
     [Fact]
-    public async Task RN_189_HR_registers_the_acceptance_of_the_pending_version_with_the_evidence_of_an_act_of_the_person_and_its_reference_in_the_chain()
+    public async Task RN_189_HR_registers_the_acceptance_of_the_pending_version_with_the_evidence_of_an_act_of_the_person_and_its_reference_out_of_the_chain()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
 
@@ -98,7 +98,7 @@ public sealed partial class StructureEndpointsTests
         ((string?)clauseAct["channel"], (string?)clauseAct["status"]).ShouldBe(("Cct", "Accepted"));
 
         // The evidence (RN-161): who registered it and when, the hash of the text, the channel and the reference trimmed as it was kept, the IP committed
-        // with the salt that the audit entry keeps beside it; chained in the record of the worker with the SHA-256 of the reference as its evidence.
+        // with the salt that the audit entry keeps beside it; chained in the record of the worker without anything of the reference, not even its hash.
         var row = await AcceptanceRowAsync(identity.Database, Guid.Parse(acceptanceId));
         (row.Action, row.Channel, row.ActorKind).ShouldBe(("Accepted", "Paper", "User"));
         row.ContentSha256.ShouldBe(Convert.FromHexString(hash));
@@ -121,8 +121,11 @@ public sealed partial class StructureEndpointsTests
         ledger.Select(static fact => fact.EntryType).ShouldBe(["AgreementAccepted"]);
         (ledger[0].SourceId, ledger[0].Seq).ShouldBe((Guid.Parse(acceptanceId), row.LedgerSeq));
         ledger[0].Canonical.ShouldContain("\"channel\":\"Paper\"");
-        ledger[0].Canonical.ShouldContain($"\"evidenceSha256\":\"{Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(PaperReference)))}\"");
-        ledger[0].Canonical.ShouldNotContain(PaperReference, Case.Sensitive, "the chain proves the reference by its hash");
+        ledger[0].Canonical.ShouldContain("\"evidenceSha256\":null", Case.Sensitive, "the hash of the scanned paper, which waits for the attachments");
+        ledger[0].Canonical.ShouldNotContain(PaperReference, Case.Sensitive, "the reference is free text and stays out of the chain");
+        var referenceHash = SHA256.HashData(Encoding.UTF8.GetBytes(PaperReference));
+        ledger[0].Canonical.ShouldNotContain(Base64Url.EncodeToString(referenceHash), Case.Sensitive, "its hash could be guessed from the chain");
+        ledger[0].Canonical.ShouldNotContain(Convert.ToHexString(referenceHash), Case.Insensitive);
 
         // The standing of both follows in the same transaction, and so does the progress; one message per act for whoever consumes them.
         (await StandingRowsAsync(identity.Database)).Select(static row => (row.Employee, row.Status)).Order()
@@ -138,7 +141,60 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(otherHr, HttpMethod.Post, path, Registration(v1, "Paper", PaperReference, hash))).Status.ShouldBe(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task RN_189_two_registrations_of_the_same_pending_version_at_once_record_one_act_and_one_entry_in_the_chain()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        var (employer, site) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var worker = await HiredAsync(hr, Worker("E-001", employer, site, email: "uno@example.com"));
+        var (_, agreement, etag) = await SendAsync(admin, HttpMethod.Post, Agreements, AgreementDraft(employer, AgreementDrafts.Complete()));
+        var id = (string)agreement["id"]!;
+        var (_, published, _) = await SendAsync(admin, HttpMethod.Post, $"{Agreements}/{id}/publish", Substantial(true), ifMatch: etag);
+        var v1 = (string)published["versions"]![0]!["id"]!;
+        var hash = (string)published["versions"]![0]!["contentSha256"]!;
+        var path = AcceptancesOf(worker);
+
+        // HR registers the signed paper while the administrator registers the clause of the CCT, with two keys. A publication holds the row of the
+        // agreement meanwhile, so both wait for the same lock; once it ends, the first registers the act and the second finds nothing pending.
+        await using var holder = await identity.Database.OpenAsync(TestDatabase.TenantA);
+        await using var transaction = await holder.BeginTransactionAsync(Token);
+        await using (var hold = holder.CreateCommand())
+        {
+            hold.Transaction = (SqlTransaction)transaction;
+            hold.CommandText = "SELECT [Id] FROM [compl].[TimeRecordingAgreement] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = @id;";
+            hold.Parameters.Add(new SqlParameter("@id", Guid.Parse(id)));
+            (await hold.ExecuteScalarAsync(Token)).ShouldBe(Guid.Parse(id));
+        }
+
+        var both = Task.WhenAll(
+            SendAsync(hr, HttpMethod.Post, path, Registration(v1, "Paper", PaperReference, hash)),
+            SendAsync(admin, HttpMethod.Post, path, Registration(v1, "Cct", "Cláusula 12 del contrato colectivo", hash)));
+        await Task.Delay(TimeSpan.FromMilliseconds(500), Token);
+        both.IsCompleted.ShouldBeFalse("both wait for the row of the agreement");
+        await transaction.RollbackAsync(Token);
+        var answers = await both;
+
+        answers.Select(static answer => answer.Status).Order().ShouldBe([HttpStatusCode.Created, HttpStatusCode.Conflict]);
+        ((string?)answers.Single(static answer => answer.Status == HttpStatusCode.Conflict).Body["code"]).ShouldBe("InvalidStateTransition");
+        (await AcceptanceCountAsync(identity.Database, Guid.Parse(worker))).ShouldBe(1, "one act of the version, never two");
+        (await LedgerEntriesAsync(identity.Database, Guid.Parse(worker))).Select(static fact => fact.EntryType).ShouldBe(["AgreementAccepted"]);
+        (await StandingRowsAsync(identity.Database)).Select(static row => (row.Employee, row.Status)).ShouldBe([(worker, "Accepted")]);
+    }
+
     private static string AcceptancesOf(string employee) => $"{Employees}/{employee}/agreement-acceptances";
+
+    /// <summary>The acts of a worker in <c>compl.AgreementAcceptance</c>, read as the owner of the database in tenant A.</summary>
+    private static async Task<int> AcceptanceCountAsync(TestDatabase database, Guid employee)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM compl.AgreementAcceptance WHERE EmployeeId = @employee;";
+        command.Parameters.Add(new SqlParameter("@employee", employee));
+        return (int)(await command.ExecuteScalarAsync(Token))!;
+    }
 
     private static JsonObject Registration(string versionId, string channel, string reference, string contentSha256) => new()
     {
