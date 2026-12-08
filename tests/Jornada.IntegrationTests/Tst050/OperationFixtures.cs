@@ -1261,11 +1261,6 @@ internal static class OperationFixtures
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["teamId"] = team["teamId"], ["employeeId"] = employee["employeeId"] };
     }
 
-    /// <summary>
-    /// The same <c>Idempotency-Key</c> for the same ids: an action that only applies once (a termination, a rehire) answers its own tenant with 2xx for
-    /// every credential of the isolation suite because the second one repeats the request and the record of the key answers it again (07 §1.4); the ids of
-    /// another tenant, or mixed ones, make another key.
-    /// </summary>
     /// <summary>The <c>If-Match</c> of the seed with the same key for the same ids (<see cref="SameKey"/>): a transition of a resource of configuration that applies once.</summary>
     private static Dictionary<string, string> IfMatchSameKey(string operation, IReadOnlyDictionary<string, string> ids) =>
         new(SameKey(operation, ids), StringComparer.Ordinal) { [EntityTags.IfMatchHeader] = ids[Etag] };
@@ -1366,6 +1361,11 @@ internal static class OperationFixtures
         return ids;
     }
 
+    /// <summary>
+    /// The same <c>Idempotency-Key</c> for the same ids: an action that only applies once (a termination, a rehire) answers its own tenant with 2xx for
+    /// every credential of the isolation suite because the second one repeats the request and the record of the key answers it again (07 §1.4); the ids of
+    /// another tenant, or mixed ones, make another key.
+    /// </summary>
     private static Dictionary<string, string> SameKey(string operation, IReadOnlyDictionary<string, string> ids)
     {
         var text = operation + "|" + string.Join("|", ids.OrderBy(static pair => pair.Key, StringComparer.Ordinal).Select(static pair => $"{pair.Key}={pair.Value}"));
