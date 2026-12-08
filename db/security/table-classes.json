@@ -150,7 +150,8 @@
       "class": "Projection"
     },
     "rep.ExportFile": {
-      "class": "AppendOnly"
+      "class": "AppendOnly",
+      "retentionDelete": true
     },
     "rep.ExportJob": {
       "class": "ContentImmutable",

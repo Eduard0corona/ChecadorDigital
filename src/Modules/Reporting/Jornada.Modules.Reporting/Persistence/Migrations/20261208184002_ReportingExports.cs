@@ -84,7 +84,7 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
                 {
                     table.PrimaryKey("PK_ExportFile", x => new { x.TenantId, x.ExportJobId, x.FileName })
                         .Annotation("SqlServer:Clustered", true);
-                    table.CheckConstraint("CK_ExportFile_BlobPath", "[BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + LOWER(CONVERT(char(36), [ExportJobId])) + '/_%'");
+                    table.CheckConstraint("CK_ExportFile_BlobPath", "DATALENGTH([BlobPath]) = 110 AND [BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + LOWER(CONVERT(char(36), [ExportJobId])) + '/' + REPLICATE('[0-9a-f]', 8) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 12)");
                     table.CheckConstraint("CK_ExportFile_ContentType", "LEN([ContentType]) > 0");
                     table.CheckConstraint("CK_ExportFile_FileName", "LEN([FileName]) > 0 AND [FileName] NOT LIKE '%[^a-z0-9._-]%' AND [FileName] NOT LIKE '.%'");
                     table.CheckConstraint("CK_ExportFile_SizeBytes", "[SizeBytes] >= 0");

@@ -227,7 +227,7 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
                         {
                             t.HasTrigger("TR_ExportFile_AppendOnly");
 
-                            t.HasCheckConstraint("CK_ExportFile_BlobPath", "[BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + LOWER(CONVERT(char(36), [ExportJobId])) + '/_%'");
+                            t.HasCheckConstraint("CK_ExportFile_BlobPath", "DATALENGTH([BlobPath]) = 110 AND [BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + LOWER(CONVERT(char(36), [ExportJobId])) + '/' + REPLICATE('[0-9a-f]', 8) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 12)");
 
                             t.HasCheckConstraint("CK_ExportFile_ContentType", "LEN([ContentType]) > 0");
 

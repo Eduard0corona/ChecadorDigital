@@ -120,6 +120,13 @@ public sealed class ExportSchemaTests(SqlServerFixture sql)
             (FileOf(job, "c.csv", ("BlobPath", $"LOWER(CONVERT(char(36), @tenant)) + '/{Guid.CreateVersion7()}/x'")), "CK_ExportFile_BlobPath", "under another export"),
             (FileOf(job, "d.csv", ("BlobPath", prefix + "'")), "CK_ExportFile_BlobPath", "the prefix and nothing else"),
             (FileOf(job, "e.csv", ("BlobPath", "'exports/x'")), "CK_ExportFile_BlobPath", "without the prefix"),
+            (FileOf(job, "f1.csv", ("BlobPath", prefix + "x'")), "CK_ExportFile_BlobPath", "not a UUID"),
+            (FileOf(job, "f2.csv", ("BlobPath", prefix + "0199C000-0000-7000-8000-0000000000FF'")), "CK_ExportFile_BlobPath", "a UUID in upper case"),
+            (FileOf(job, "f3.csv", ("BlobPath", prefix + "0199c000-0000-7000-8000-0000000000ff '")), "CK_ExportFile_BlobPath", "a trailing blank"),
+            (FileOf(job, "f4.csv", ("BlobPath", prefix + "0199c000-0000-7000-8000-0000000000ff/x'")), "CK_ExportFile_BlobPath", "a further segment"),
+            (FileOf(job, "f5.csv", ("BlobPath", prefix + $"../../{TestDatabase.TenantB.Value}/{job}/0199c000-0000-7000-8000-0000000000ff'")), "CK_ExportFile_BlobPath",
+                "a climb to the prefix of another tenant, which System.Uri would collapse"),
+            (FileOf(job, "f6.csv", ("BlobPath", prefix + "0199c000-0000-7000-8000-0000000000f.'")), "CK_ExportFile_BlobPath", "a dot in the UUID"),
             (FileOf(job, "ledger/x.csv"), "CK_ExportFile_FileName", "a path"),
             (FileOf(job, @"..\x.csv"), "CK_ExportFile_FileName", "a path"),
             (FileOf(job, ".csv"), "CK_ExportFile_FileName", "a hidden name"),
@@ -235,6 +242,23 @@ public sealed class ExportSchemaTests(SqlServerFixture sql)
 
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM rep.ExportJob WHERE Status = 'Expired' AND Reference = N'STPS/IFT/123/2027';")).ShouldBe(2, "nothing changed");
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM rep.ExportFile;")).ShouldBe(2);
+
+        // 06 ENT-ExportJob: the row stays as the log for R-AUD; then the retention deletes the files (retentionDelete) and the exports, only through their
+        // signed procedures in the Retention mode, never directly. The files go first (FK_ExportFile_ExportJob).
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+        await AppendOnlyTests.CreateSignedPurgeProceduresAsync(connection, "rep.ExportFile", "rep.ExportJob");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM rep.ExportFile;"))).Number
+                .ShouldBe(229, "the retention role has no DELETE of its own");
+        }
+
+        await AppendOnlyTests.ExecuteAsync(connection, "EXEC sys.sp_set_session_context @key = N'Jornada.PurgeMode', @value = 'Retention';");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, "EXEC retention.usp_PurgeExportFile;")).ShouldBe(2, "rep.ExportFile takes the Retention mode");
+            (await AppendOnlyTests.ExecuteAsync(connection, "EXEC retention.usp_PurgeExportJob;")).ShouldBe(2, "and then its exports go");
+        }
     }
 
     /// <summary>The columns of a running export, started 5 s after its request.</summary>

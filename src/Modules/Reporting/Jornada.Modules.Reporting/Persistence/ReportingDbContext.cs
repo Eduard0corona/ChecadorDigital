@@ -172,9 +172,13 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
             entity.ToTable("ExportFile", static table =>
             {
                 table.HasCheckConstraint("CK_ExportFile_FileName", "LEN([FileName]) > 0 AND [FileName] NOT LIKE '%[^a-z0-9._-]%' AND [FileName] NOT LIKE '.%'");
+                // The prefix of its tenant and export and then exactly one UUID in lower case: no further segment, no "..", no trailing blank (DATALENGTH,
+                // since LIKE on varchar ignores trailing blanks), so a check of the prefix as a string is enough when reading (05 §4.5 (6), TST-052).
                 table.HasCheckConstraint(
                     "CK_ExportFile_BlobPath",
-                    "[BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + LOWER(CONVERT(char(36), [ExportJobId])) + '/_%'");
+                    "DATALENGTH([BlobPath]) = 110 AND [BlobPath] LIKE LOWER(CONVERT(char(36), [TenantId])) + '/' + LOWER(CONVERT(char(36), [ExportJobId])) + '/' + "
+                    + "REPLICATE('[0-9a-f]', 8) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + REPLICATE('[0-9a-f]', 4) + '-' + "
+                    + "REPLICATE('[0-9a-f]', 12)");
                 table.HasCheckConstraint("CK_ExportFile_SizeBytes", "[SizeBytes] >= 0");
                 table.HasCheckConstraint("CK_ExportFile_ContentType", "LEN([ContentType]) > 0");
 
