@@ -283,10 +283,22 @@ function Editor({ agreement }: { agreement: AgreementView }) {
     }
   }, [agreement, base.etag, dirty, form]);
 
-  const refresh = (view: AgreementView) => {
+  // What the API answered to a save or a publication becomes the version the form stands on. What the person wrote while it was on its way (the text
+  // differs from what was sent, or from the version published) stays in the editor over that version, as changes not saved; otherwise the editor shows
+  // what was saved.
+  const refresh = (view: AgreementView, sent?: AgreementDraftEdit) => {
     queryClient.setQueryData(getAgreementsGetQueryKey(view.id), view);
     void queryClient.invalidateQueries({ queryKey: getAgreementsListQueryKey() });
-    form.reset(valuesOf(view));
+    const now = form.getValues();
+    const wroteSince =
+      sent === undefined
+        ? changedFrom(now)
+        : now.title.trim() !== (sent.title ?? '') || now.draftMarkdown !== sent.draftMarkdown;
+    if (wroteSince) {
+      form.setValue('base', baseOf(view));
+    } else {
+      form.reset(valuesOf(view));
+    }
   };
   // The person was told someone else saved first: their text stays in the editor and stands on the version read now, so the next save goes over it
   // (with no changes of their own, the editor shows that version). Saving waits for that read, or it would go with the ETag it already knows is old; a
@@ -349,9 +361,9 @@ function Editor({ agreement }: { agreement: AgreementView }) {
           'Idempotency-Key': saveKey({ etag: base.etag, ...edit }),
         },
       }),
-    onSuccess: (view) => {
+    onSuccess: (view, sent) => {
       saveKey.reset();
-      refresh(view);
+      refresh(view, sent);
       setOutcome({ at: 'save', saved: true });
     },
     onError: (error) => {
