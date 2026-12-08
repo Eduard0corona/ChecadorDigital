@@ -222,7 +222,7 @@ public sealed class AuthorityExportGeneratorTests
     }
 
     [Fact]
-    public async Task Each_file_is_written_in_the_order_of_the_template_closed_and_described_by_the_hash_and_size_of_its_bytes_and_its_rows()
+    public async Task Each_file_is_written_in_the_order_of_the_template_committed_closed_and_described_by_the_hash_and_size_of_its_bytes_and_its_rows()
     {
         var (export, files) = await GenerateAsync(Plan(workSites: [Monterrey]));
 
@@ -243,7 +243,30 @@ public sealed class AuthorityExportGeneratorTests
             files.Rows(file.FileName).Count.ShouldBe(file.RowCount);
         }
 
+        files.Committed.ShouldBe(["jornadas.csv", "marcajes.csv", "trabajadores.csv"], "each one once complete, before it is closed");
         export.RowCount.ShouldBe(11);
+    }
+
+    [Fact]
+    public async Task A_read_that_fails_half_way_leaves_its_file_closed_and_not_committed_and_the_failure_as_it_was()
+    {
+        var plan = Plan(workSites: [Monterrey]) with
+        {
+            Template = new ExportTemplateDefinition(
+                [ExportSources.File("trabajadores", ExportVocabulary.Employees), ExportSources.File("marcajes", ExportVocabulary.Punches)]),
+        };
+        var broken = new InvalidOperationException("The punches cannot be read.");
+        sources.TimeTracking.Failure = broken;
+        var files = new ExportFiles();
+
+        var thrown = await Should.ThrowAsync<InvalidOperationException>(
+            () => Generator(sources).GenerateAsync(plan, files.Open, TestContext.Current.CancellationToken));
+
+        thrown.ShouldBeSameAs(broken);
+        files.Opened.Select(static opened => opened.Name).ShouldBe(["trabajadores.csv", "marcajes.csv"]);
+        files.Committed.ShouldBe(["trabajadores.csv"], "the file of the workers was complete; the job deletes it (part 29g-3)");
+        files.Written["marcajes.csv"].Closed.ShouldBeTrue();
+        files.Written["marcajes.csv"].Bytes.ShouldNotBeEmpty("control: its header was flushed to the upload, which is why only a commit makes a file");
     }
 
     [Fact]
@@ -267,7 +290,7 @@ public sealed class AuthorityExportGeneratorTests
             false,
             new ExportTemplateDefinition([ExportSources.File("trabajadores", ExportVocabulary.Employees)]));
 
-        var export = await Generator(many).GenerateAsync(plan, files.OpenAsync, TestContext.Current.CancellationToken);
+        var export = await Generator(many).GenerateAsync(plan, files.Open, TestContext.Current.CancellationToken);
 
         files.Rows("trabajadores.csv").Select(static row => row["employee.number"]).ShouldBe(Enumerable.Range(1, 450).Select(static index => $"{index:0000}"));
         many.Organization.Pages.Select(static page => page.After?.Value.ToString()[^4..]).ShouldBe([null, "0200", "0400", "0450"], "an empty page is the end");
@@ -289,7 +312,7 @@ public sealed class AuthorityExportGeneratorTests
         var files = new ExportFiles();
 
         var failure = await Should.ThrowAsync<ExportGenerationException>(
-            () => Generator(sources).GenerateAsync(plan, files.OpenAsync, TestContext.Current.CancellationToken));
+            () => Generator(sources).GenerateAsync(plan, files.Open, TestContext.Current.CancellationToken));
 
         failure.Code.ShouldBe(ExportGenerationErrors.FormatNotSupported);
         files.Opened.ShouldBeEmpty();
@@ -301,7 +324,7 @@ public sealed class AuthorityExportGeneratorTests
         var files = new ExportFiles();
 
         var failure = await Should.ThrowAsync<ExportGenerationException>(
-            () => Generator(sources).GenerateAsync(Plan() with { EmployerId = OtherEmployer }, files.OpenAsync, TestContext.Current.CancellationToken));
+            () => Generator(sources).GenerateAsync(Plan() with { EmployerId = OtherEmployer }, files.Open, TestContext.Current.CancellationToken));
 
         failure.Code.ShouldBe(ExportGenerationErrors.EmployerNotFound);
         files.Opened.ShouldBeEmpty();
@@ -392,7 +415,7 @@ public sealed class AuthorityExportGeneratorTests
     private async Task<(GeneratedAuthorityExport Export, ExportFiles Files)> GenerateAsync(AuthorityExportPlan plan)
     {
         var files = new ExportFiles();
-        var export = await Generator(sources).GenerateAsync(plan, files.OpenAsync, TestContext.Current.CancellationToken);
+        var export = await Generator(sources).GenerateAsync(plan, files.Open, TestContext.Current.CancellationToken);
         return (export, files);
     }
 

@@ -16,7 +16,8 @@ public static class PersistenceServiceCollectionExtensions
 
     /// <summary>
     /// Registers the tenant context (the current <see cref="TenantScope"/>), the two interceptors, one <see cref="UnitOfWorkConnection"/> per scope, the
-    /// transactional <see cref="IUnitOfWork"/> (replacing any registered before) and the <see cref="IOutbox"/> it writes before each commit, plus a check that
+    /// transactional <see cref="IUnitOfWork"/> (replacing any registered before), the <see cref="IOutbox"/> it writes before each commit and the
+    /// <see cref="ISnapshotReader"/> over the same connection, plus a check that
     /// refuses to start a Production host with a pass-through unit of work. The connection string (<c>ConnectionStrings:Sql</c>) is read on first use, not here: a host that never touches the database starts
     /// without one. In Azure it names the managed identity of the host, never a password (secrets only in Key Vault).
     /// </summary>
@@ -36,6 +37,9 @@ public static class PersistenceServiceCollectionExtensions
         services.TryAddScoped(provider => new UnitOfWorkConnection(provider.GetRequiredService<SqlConnectionStringSource>().Get));
         services.TryAddScoped<SqlUnitOfWork>();
         services.Replace(ServiceDescriptor.Scoped<IUnitOfWork>(static provider => provider.GetRequiredService<SqlUnitOfWork>()));
+
+        // The reads of one point in time over the same connection (05 §11.4: the authority export, BLK-F1-029 part 29g-2).
+        services.TryAddScoped<ISnapshotReader, SqlSnapshotReader>();
 
         // The transactional outbox (05 §9.1): the events of a command wait in the scope and are written in its transaction right before the commit.
         services.TryAddScoped<OutboxBuffer>();
