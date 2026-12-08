@@ -7,6 +7,8 @@ using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -27,7 +29,9 @@ public sealed partial class StructureEndpointsTests
     public async Task RF_ADM_013_the_worker_answers_the_exact_version_pending_and_the_act_keeps_its_evidence_chained_in_their_record()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
-        await using var api = await ApiServer.StartAsync(identity);
+
+        // Behind the gateway, as in production: the address of the worker who answers comes in X-Forwarded-For and reaches the act and its audit entry.
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton(Gateway)));
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
         using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
         using var unrelated = await PersonAsync(identity, api, Roles.Employee, "Self");
