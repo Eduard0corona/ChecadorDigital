@@ -72,8 +72,9 @@ internal static class MyPrivacyNoticeEndpoints
             .WithSummary("Tus consentimientos y cuándo cambió cada uno")
             .WithDescription(
                 "Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o "
-                + "revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio. Uno que nunca otorgaste no está otorgado. La "
-                + "biometría llega en la Fase 2.")
+                + "revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio, ante la razón social de tu relación vigente: lo que "
+                + "otorgaste a otra razón social no cuenta para esta. Uno que nunca otorgaste no está otorgado. Sin relación laboral vigente, 404. La biometría "
+                + "llega en la Fase 2.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.AgreementAcceptOwn), ReadContract)
             .Produces<MyConsentsView>()
             .ProducesProblem(StatusCodes.Status404NotFound);
