@@ -26,8 +26,8 @@ import { DOCUMENTS_PATH } from './privacyNotice';
  * UX-003 in "Mi jornada" (`[WT]`; RF-ADM-013, PRV-034, D15, RN-189; BLK-F1-020 part 20j-2): the punch panel it wraps stays first and usable, and the
  * agreement pending of the person goes next to it (beside it on a wide screen, under it on a narrow one), never instead of it nor before it: not
  * accepting never blocks the punch (D15). It reads `GET /me/agreement` each time "Mi jornada" opens, once the privacy notice let the panel show
- * (`PrivacyNoticeGate`). While it loads, or without a labour relation in force (404), or with nothing pending, the panel is alone; when the read fails,
- * a line says so and the panel stays.
+ * (`PrivacyNoticeGate`). While it loads, or without a labour relation in force (404, also when it ends while the page is open), or with nothing
+ * pending, the panel is alone; when the read fails, a line says so and the panel stays.
  *
  * "Ahora no" records nothing (block note §15, `SUPUESTO`): the agreement stays as it was ("sin convenio aceptado", 09 F-01) and the card gives way, for
  * this visit, to a line that keeps "Revisar y aceptar"; the next time "Mi jornada" opens it shows again. Nothing is stored in the browser.
@@ -40,7 +40,9 @@ export function AgreementBesidePanel({ children }: { children: ReactNode }) {
 function Beside({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const agreement = useMyAgreementGet();
-  const [changed, setChanged] = useState(false);
+  // The version the API refused as no longer the one to answer (a 409 or a 404 of "Acepto"): the card says that another version is in force only once
+  // the read again brings another one, never over the same version (the read again failed, or the relation ended).
+  const [refused, setRefused] = useState<string | null>(null);
   const [act, setAct] = useState<AgreementActView | null>(null);
   // Null until the person answers the card: a version they declined by another channel starts folded, any other unfolded.
   const [later, setLater] = useState<boolean | null>(null);
@@ -50,12 +52,15 @@ function Beside({ children }: { children: ReactNode }) {
     agreement.isError && agreement.error.status !== 404 ? (
       <p className="text-note text-muted-foreground">{t(($) => $.page.myAgreement.loadFailed)}</p>
     ) : null;
+  // Without a labour relation in force (404) there is no agreement to answer, even when a version was on the page (the relation ended while it was open).
+  const noRelation = agreement.isError && agreement.error.status === 404;
   let slot: ReactNode = null;
   if (act !== null) {
     slot = <AcceptedNote act={act} toDocuments />;
-  } else if (agreement.data?.pending) {
+  } else if (agreement.data?.pending && !noRelation) {
     const view = agreement.data;
     const pending = agreement.data.pending;
+    const changed = refused !== null && refused !== pending.versionId;
     // The person folded it with "Ahora no", or unfolded it with "Revisar y aceptar": the focus follows what they did.
     const answered = later !== null;
     slot =
@@ -73,17 +78,17 @@ function Beside({ children }: { children: ReactNode }) {
           key={pending.versionId}
           level={2}
           onAccepted={(accepted) => {
-            setChanged(false);
+            setRefused(null);
             setAct(accepted);
           }}
           onAttempt={() => {
-            setChanged(false);
+            setRefused(null);
           }}
           onChanged={() => {
-            setChanged(true);
+            setRefused(pending.versionId);
           }}
           onLater={() => {
-            setChanged(false);
+            setRefused(null);
             setLater(true);
           }}
           pending={pending}

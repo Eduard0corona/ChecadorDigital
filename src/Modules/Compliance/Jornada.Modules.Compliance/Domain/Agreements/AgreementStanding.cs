@@ -10,7 +10,10 @@ internal enum AgreementAction
     /// <summary>Accepted it, by themselves or on paper, CCT or internal regulation registered by HR.</summary>
     Accepted,
 
-    /// <summary>Declined it ("Ahora no"); it never blocks the punch (D15).</summary>
+    /// <summary>
+    /// Declined it: an explicit act of the person, recorded with <c>/me/agreement/decline</c> and chained as any other. Postponing the answer ("Ahora no"
+    /// in the portal) is not a decline and records nothing (D14). Declining never blocks the punch (D15).
+    /// </summary>
     Declined,
 }
 
@@ -45,7 +48,10 @@ internal enum EmployeeAgreementStatus
     /// <summary>Accepted an earlier version and a substantial one is pending; their records stay tied to the accepted one (<c>NewerVersionPending</c>).</summary>
     PendingReacceptance,
 
-    /// <summary>Declined the version in force.</summary>
+    /// <summary>
+    /// Declined the version pending with an explicit act (<c>/me/agreement/decline</c>); an earlier acceptance stays, and their records stay tied to it
+    /// (RN-168). Postponing the answer records nothing and leaves the standing as it was.
+    /// </summary>
     Declined,
 }
 

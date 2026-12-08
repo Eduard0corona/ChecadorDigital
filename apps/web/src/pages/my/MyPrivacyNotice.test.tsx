@@ -9,7 +9,7 @@ import type {
 import { getMyPrivacyNoticeGetQueryKey } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { QueryClient, onlineManager } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -345,6 +345,37 @@ describe('the privacy notice before any capture in the portal of the worker (UX-
       versionId: 's2',
       contentSha256: sha('5a2'),
     });
+  });
+
+  it('RF_ADM_014_CA1_presents_a_new_notice_at_the_next_sign_in_and_records_its_acknowledgement', async () => {
+    // A visit with the version in force already seen: the punch panel at once.
+    renderPortal('/mi', {
+      notices: [
+        { status: 200, body: notice({ mustAcknowledge: false, lastAcknowledged: seen(1) }) },
+      ],
+    });
+    expect(await screen.findByRole('region', { name: 'Registrar mi jornada' })).toBeInTheDocument();
+    cleanup();
+    vi.unstubAllGlobals();
+
+    // The employer publishes a substantial v2; at the next sign-in the portal presents it before the panel, and "Entendido" records it.
+    const { sent } = renderPortal('/mi', {
+      notices: [
+        { status: 200, body: notice({ simplified: simplified(2), lastAcknowledged: seen(1) }) },
+      ],
+    });
+    await noticeTitle();
+    const gate = screen.getByRole('region', { name: 'Cómo usamos tus datos' });
+    expect(within(gate).getByText('Versión 2, publicada el 02/11/2026.')).toBeInTheDocument();
+    expect(panel()).not.toBeInTheDocument();
+
+    await userEvent.click(within(gate).getByRole('button', { name: 'Entendido' }));
+
+    expect(await screen.findByRole('region', { name: 'Registrar mi jornada' })).toBeInTheDocument();
+    const [acknowledgement, ...others] = acknowledgementsSent(sent);
+    expect(others).toHaveLength(0);
+    expect(acknowledgement?.body).toEqual({ versionId: 's2', contentSha256: sha('5a2') });
+    expect(acknowledgement?.headers.get('Idempotency-Key')).toMatch(UUID);
   });
 
   it('PRV_036_shows_the_contact_of_the_data_of_the_employer_with_the_notice', async () => {

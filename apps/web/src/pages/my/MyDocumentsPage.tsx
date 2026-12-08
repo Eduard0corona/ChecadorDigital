@@ -106,7 +106,8 @@ function Agreement() {
 function AgreementStanding({ view, refreshing }: { view: MyAgreementView; refreshing: boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [changed, setChanged] = useState(false);
+  // The version the API refused as no longer the one to answer: "another version is in force" only once the read again brings another one.
+  const [refused, setRefused] = useState<string | null>(null);
   const [act, setAct] = useState<AgreementActView | null>(null);
   const [closings, setClosings] = useState(0);
   const review = useRef<HTMLButtonElement>(null);
@@ -158,23 +159,23 @@ function AgreementStanding({ view, refreshing }: { view: MyAgreementView; refres
       {pending !== null &&
         (open ? (
           <AgreementOffer
-            changed={changed}
+            changed={refused !== null && refused !== pending.versionId}
             focusTitle
             key={pending.versionId}
             level={3}
             onAccepted={(answer) => {
-              setChanged(false);
+              setRefused(null);
               setOpen(false);
               setAct(answer);
             }}
             onAttempt={() => {
-              setChanged(false);
+              setRefused(null);
             }}
             onChanged={() => {
-              setChanged(true);
+              setRefused(pending.versionId);
             }}
             onLater={() => {
-              setChanged(false);
+              setRefused(null);
               setOpen(false);
               setClosings((count) => count + 1);
             }}

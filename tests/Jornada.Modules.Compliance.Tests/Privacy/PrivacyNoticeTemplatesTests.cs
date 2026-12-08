@@ -19,6 +19,25 @@ public sealed class PrivacyNoticeTemplatesTests
     }
 
     [Fact]
+    public void PRV_004_the_generated_full_notice_lists_the_location_of_the_data_in_Mexico_with_the_exception_of_the_mail_in_its_transfers_section()
+    {
+        var full = PrivacyNoticeTemplates.For(PrivacyNoticeKind.Full);
+        var transfers = full.IndexOf("## Transferencias de datos {#transferencias}", StringComparison.Ordinal);
+        var changes = full.IndexOf("## Procedimiento para comunicar cambios al aviso {#cambios-al-aviso}", StringComparison.Ordinal);
+        transfers.ShouldBeGreaterThan(0);
+        changes.ShouldBeGreaterThan(transfers);
+
+        var section = full[transfers..changes];
+        // 08 PRV-004, E: "lista la ubicación de los datos"; D12 and D22: at rest only in Mexico; D42: the mail, the only exception, declared in the notice.
+        section.ShouldContain("Tus datos se almacenan en México, en la región Mexico Central de Microsoft Azure, y no se replican fuera del país.");
+        section.ShouldContain("La única excepción es el correo electrónico");
+        section.ShouldContain("conserva en Estados Unidos la dirección del remitente");
+        // D22: push and SMS are transit with minimal content, also declared in the notice.
+        section.ShouldContain("las notificaciones y los SMS solo pasan por sus proveedores, sin guardarse fuera de México");
+        DocumentTemplate.Names(section).ShouldBe(["subencargados"], "the location is a fact of the product, not a part the administrator must write");
+    }
+
+    [Fact]
     public void PRV_036_both_generated_notices_name_the_data_contact_and_the_parts_without_a_source_keep_them_from_being_published_as_they_are()
     {
         foreach (var kind in Enum.GetValues<PrivacyNoticeKind>())
