@@ -1,0 +1,82 @@
+# BLK-F1-020 — Convenio, aviso de privacidad, DPA y consentimientos (Compliance)
+
+> **Estado (8-dic-2026):** en curso. Parte 20a (núcleo puro, §1) en este PR.
+>
+> **Desviación del plan, aprobada por el dueño (8-dic-2026, "Adelantar sin la app"):** 10 hace depender este bloque de BLK-F1-012 (app móvil), que sigue detrás de BLK-F1-011 (credenciales de Play Integrity y atestación nativa). Como en los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026), se hace todo lo que no necesita la app: el backend del módulo `Compliance`, la web de administración (UX-097) y UX-002 y UX-003 en el portal web del trabajador (`[WT]`). La variante móvil de UX-002 y UX-003 llega con BLK-F1-012. Lo que dependa del dispositivo (`DeviceId` de la aceptación, reautenticación local) lleva su `SUPUESTO:` visible en el PR de su parte.
+>
+> El bloque (10 BLK-F1-020) da la evidencia del "registro acordado" (art. 132 fr. XXXIV LFT, NRM-014, NRM-015, RN-168, RN-189, D15) y el cumplimiento de la LFPDPPP desde el primer uso (PRV-001, PRV-004…007, PRV-034, PRV-036). Ya existen: el esquema `compl` con la bitácora encadenada (`compl.AuditEntry`, `compl.AuditEntryNetwork`), los tipos `AgreementAccepted` y `ConsentRecorded` de la cadena (`LedgerEntryTypes`, `jornada-ledger/v1`), los permisos `Agreement.AcceptOwn`, `Agreement.View` y `Agreement.Manage` (`PermissionMatrix`), y la bandera `NoAgreement` del motor de jornada, que hoy se pone en todas las jornadas porque nadie tiene convenio (`WorkdayInputsReader`, BLK-F1-017). Plan de partes:
+>
+> 1. **20a — núcleo puro** (§1): secciones obligatorias del convenio (NRM-015) y del aviso integral (PRV-004); variables de las plantillas, texto canónico y hash del documento exacto; máquina de las versiones (RN-189) y versión pendiente (PRV-007); estado del trabajador ante el convenio (RN-168), máquina de la aceptación y versión vigente en un instante; consentimientos separados y revocables y aviso pendiente (RF-ADM-014, PRV-005); condiciones para publicar (NRM-015, PRV-004, PRV-036). Sin esquema ni endpoints.
+> 2. **20b — esquema `compl`:** `TimeRecordingAgreement`/`Version` (contenido inmutable al publicar), `AgreementAcceptance` (append-only), `EmployeeAgreementStatus` (proyección), `PrivacyNotice`/`Version`, `ConsentEvent` (append-only) y `DpaAcceptance` (append-only), con RLS, clases de tabla y restricciones escritas desde el dominio.
+> 3. **20c — DPA:** `GET /dpa` y `POST /dpa/accept` con evidencia en la bitácora (PRV-001), y la guardia `DpaNotAccepted` (409) en los comandos de alta e invitación de Organization (05 §3.5, TST-093 `PRV_001_…`).
+> 4. **20d — convenio, administración:** `/agreements` (crear, borrador, publicar con la lista de NRM-015 y la pregunta de cambio sustancial, retirar), `GET /agreements/{id}/acceptance-progress` y `AgreementVersionPublishedV1`, con la proyección de los trabajadores de la razón social.
+> 5. **20e — aviso de privacidad, administración:** `/privacy-notices` (integral y simplificado, generados de la configuración, PRV-004) con el contacto de datos obligatorio para publicar (PRV-036).
+> 6. **20f — trabajador**, en dos PR. **20f-1:** `GET /me/agreement`, `accept` (evidencia RN-161: usuario, hora confiable, IP comprometida con HMAC por ADR-004, hash del documento; entrada `AgreementAccepted`; `AgreementAcceptedV1`), `decline` y la descarga de lo aceptado. **20f-2:** `GET /me/privacy-notice`, `acknowledge` (`ConsentRecorded` con `PrivacyNoticeShown`) y `/me/consents` (otorgar y revocar).
+> 7. **20g — aceptación en papel, CCT o reglamento** registrada por RH (`POST /employees/{employeeId}/agreement-acceptances`).
+> 8. **20h — `NoAgreement` desde Compliance:** la consulta de la versión vigente de un trabajador en un instante (contrato de Compliance), que reemplaza el `SUPUESTO` de `WorkdayInputsReader`, y el recálculo de la jornada al aceptar. CP-40 de integración.
+> 9. **20i — web de administración (UX-097):** editor del convenio con la lista de secciones y las variables, publicar con la pregunta de cambio sustancial, avance con la aceptación en papel, aviso de privacidad con el contacto de datos, y la aceptación del DPA.
+> 10. **20j — portal del trabajador (UX-002 y UX-003 en `[WT]`):** el aviso antes de cualquier captura, el convenio con `requireScrollToEnd`, "Ahora no" y la descarga de lo aceptado.
+> 11. **20k — cierre:** TST-069, TST-040 (sin la exportación, que es de BLK-F1-030) de punta a punta, los `PRV_###` de TST-093 y la revisión de la trazabilidad.
+>
+> Fuera del bloque (10): el texto legal (lo valida un abogado, PA-02; aquí solo plantillas con marcadores), la exportación con el convenio (BLK-F1-029 y BLK-F1-030), los recordatorios y alertas a RH (BLK-F1-021), el consentimiento biométrico y la EIPD (F2, D11).
+>
+> **Decisiones tomadas con `SUPUESTO:` que se llevan como `PREGUNTA ABIERTA` en los PR de sus partes:**
+>
+> - **Descarga de lo aceptado.** 07 y UX-003 hablan del PDF (`/me/agreement/versions/{versionId}/document`, `RenderedPdfBlobPath`); TST-069 y RF-ADM-013 piden que el trabajador "descargue lo que aceptó". Se propone servir primero el texto exacto cuyo hash es la evidencia (su descarga reproduce el hash) y dejar el PDF, con QuestPDF (licencia "con condición", 05 A-07), para una parte posterior o para BLK-F1-027, que ya trae QuestPDF.
+> - **Aviso antes de cualquier captura (PRV-005).** "No puede checar hasta ver el aviso" se cumple en el cliente (el portal muestra UX-002 antes de la pantalla de marcaje); el servidor no rechaza un marcaje por no haber visto el aviso, porque nunca se descarta un marcaje real (D18, invariante 3 de AI-01) y el registro de jornada no se basa en consentimiento (08 S-04).
+> - **Documento escaneado de la aceptación en papel.** `EvidenceAttachmentId` apunta a `compl.Attachment`, que llega con BLK-F2-010, y la carga de archivos espera la decisión del dueño de 9f-2. Como en `PA-019-2` (evidencia en texto de la resolución por el empleador), se registra con la referencia en texto (`ExternalReference`) y el escaneo se adjunta cuando exista la carga.
+> - **Quién registra la aceptación en papel.** 07 da `POST /employees/{employeeId}/agreement-acceptances` a RH, y `Agreement.Manage` es solo de `TenantAdmin`. Se propone un permiso `Agreement.RecordAcceptance` para RH (en su alcance) y `TenantAdmin`.
+> - **Dónde vive el contacto de datos (PRV-036).** 06 no lo modela; se propone guardarlo con el aviso de privacidad de cada razón social.
+> - **Texto del DPA.** Es un documento de la plataforma, no del tenant: se versiona en el código con un texto marcado "pendiente de revisión legal" (PA-02) y su hash.
+> - **Cambio sustancial.** `IsSubstantial` en la versión publicada (§1), que 06 no tiene.
+
+## 1. Núcleo puro (parte 20a)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Secciones obligatorias | `Compliance/Domain/Documents/DocumentSections.cs` | Las nueve del convenio (las ocho de NRM-015 más la confirmación periódica de UX-097) y las seis fracciones del art. 15 del aviso integral (PRV-004). Una sección es un encabezado de nivel 2 con el ancla de su clave (`## Medio electrónico de registro {#medio-electronico}`) y algo de texto antes del siguiente encabezado de nivel 1 o 2. `Check` da las presentes y las faltantes, en el orden del catálogo, como `SectionsChecklistJson`. Un `#` dentro de un bloque de código es texto. |
+| Plantillas y hash | `Domain/Documents/DocumentTemplate.cs` | Las variables de cada documento (`{razon_social}`, `{metodos_por_modalidad}`, `{plazo_respuesta_correcciones}`…, `{contacto_de_datos}` en el aviso). `Check` rechaza el borrador vacío, el de más de 200,000 caracteres y el que usa una variable que su documento no tiene. `Render` resuelve las variables al publicar y devuelve el texto canónico (LF, NFC, sin BOM) con su SHA-256 (06 `ContentSha256`, la evidencia del documento exacto de RN-161). |
+| Versiones | `Domain/Documents/DocumentVersions.cs` | La máquina de RN-189: solo un borrador se edita o se publica; solo la versión vigente se sustituye o se retira. `InForce` da la publicada. `Pending` da la versión que una persona todavía debe aceptar o ver: la vigente, salvo que la última que aceptó o vio sea esa o que no haya una sustancial después (PRV-007). |
+| Condiciones para publicar | `Domain/Documents/DocumentPublication.cs` | El convenio, con sus nueve secciones (NRM-015). El aviso integral, con las seis fracciones (PRV-004). Los dos avisos, con el contacto de datos de su razón social (PRV-036). |
+| Estado ante el convenio | `Domain/Agreements/AgreementStanding.cs` | `AgreementStandings.Of(actos, versiones)` da el estado de 06 ENT-EmployeeAgreementStatus (`WithoutAgreement`, `Accepted`, `PendingReacceptance`, `Declined`), la última versión aceptada y la pendiente. `Decide` acepta o rechaza un acto: solo sobre la versión pendiente exacta (UX-003), declinar solo por la propia persona (app o web), RH solo registra aceptaciones (papel, CCT o reglamento). `InForceAt` da la versión vigente para la persona en un instante: la última aceptada hasta ese momento (la bandera `NoAgreement`, RN-168). |
+| Consentimientos y aviso pendiente | `Domain/Privacy/Consents.cs`, `PrivacyNoticeKind.cs` | Ubicación informativa y comunicaciones, separados y revocables (RF-ADM-014); la biometría es de F2 (D11). `Decide` da `Record`, `Unchanged` o `NotAConsent`. `NoticePending` da la versión del aviso que la persona debe ver antes de cualquier captura (PRV-005), con la misma regla de cambio sustancial (PRV-007). |
+
+Las pruebas viven en el proyecto nuevo `tests/Jornada.Modules.Compliance.Tests` (44).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Las secciones se detectan por un ancla explícita, no por las palabras del título.** NRM-015 y UX-097 dicen qué debe cubrir el documento, no cómo reconocerlo, y el título es texto libre que el abogado puede reescribir (PA-02). El editor de UX-097 inserta cada sección con su ancla, que queda en el Markdown y por tanto en el documento cuyo hash es la evidencia. Una sección con solo su encabezado no cuenta: NRM-015 pide su contenido.
+- `SUPUESTO:` **El convenio tiene nueve secciones obligatorias:** las ocho de NRM-015 y la confirmación periódica que lista UX-097, porque el resumen semanal está activo por defecto (D21) y RF-ADM-013 lo nombra entre lo que el convenio debe decir.
+- `SUPUESTO:` **Una variable es un nombre en minúsculas `snake_case` entre llaves y no hay escape.** El ancla de una sección (`{#clave}`) no es variable. Un nombre que el documento no tiene se rechaza al guardar el borrador, así que una versión publicada nunca lleva una variable sin resolver.
+- `SUPUESTO:` **Las variables se resuelven una vez, al publicar, con la configuración de la razón social en ese momento.** El texto publicado no cambia después (06: "inmutable al publicar"); un cambio de configuración pide una versión nueva, como PRV-007 pide de cualquier cambio.
+- `SUPUESTO:` **El texto canónico tiene fin de línea LF, está en Unicode NFC y no tiene BOM**, para que dos textos que una persona no distingue tengan el mismo hash. Nada más se toca, ni los espacios al final de una línea.
+- `SUPUESTO:` **Al publicar, el administrador dice si el cambio es sustancial** (UX-097: "¿Es un cambio sustancial? Todas las personas tendrán que aceptarlo de nuevo."; PRV-007: un cambio sustancial pide aceptar de nuevo, uno menor se notifica). RN-189 pasa toda aceptación a `PendingReacceptance` con cualquier versión nueva; aquí solo con una sustancial. Quien aceptó una anterior la conserva después de una menor, y sus registros siguen ligados a la última que aceptó (03 S-22). Quien nunca aceptó recibe la vigente. La primera versión siempre es sustancial. 06 no tiene la columna (cambio a docs propuesto).
+- `SUPUESTO:` **Retirar la versión vigente deja nada por aceptar, y las aceptaciones dadas siguen siendo la evidencia de los registros hechos con ellas:** un convenio retirado no vuelve "no acordados" esos registros.
+- `SUPUESTO:` **Declinar no deshace una aceptación anterior ni es definitivo.** Quien aceptó v1 y declina v2 queda `Declined` con v1 aceptada, y sus registros siguen ligados a v1 (RN-168). Puede aceptar la misma versión después (UX-003: "Puedes hacerlo después desde Mis documentos"), y una versión sustancial nueva le pregunta otra vez. Declinar otra vez la versión ya declinada se rechaza (`InvalidStateTransition`).
+- `SUPUESTO:` **RH registra en papel, CCT o reglamento solo la versión pendiente**, la misma regla que la persona: el papel debe llevar el documento exacto cuyo hash se guarda.
+- `SUPUESTO:` **La versión vigente para una persona en un instante es la última que aceptó hasta ese instante**, sin importar lo que vino después. La parte 20h decide qué instante usa la jornada (el de su primer marcaje, para no marcar "sin convenio" la jornada de quien aceptó al activar su cuenta antes de marcar).
+- `SUPUESTO:` **Otorgar un consentimiento ya otorgado, o revocar uno no otorgado, no registra nada** y responde con el estado actual. Un consentimiento nunca otorgado cuenta como no otorgado.
+- `SUPUESTO:` **El aviso simplificado no tiene secciones obligatorias propias:** lo que debe decir viene de la configuración (UX-002) y la pantalla agrega el enlace al integral. Sí necesita el contacto de datos, que UX-002 muestra.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| NRM-015, TST-069 (la parte U: una plantilla sin una sección obligatoria no se publica) | `DocumentSectionsTests.NRM_015_TST_069_an_agreement_without_one_of_its_sections_cannot_be_published` (9 casos); `NRM_015_an_agreement_with_its_nine_sections_can_be_published` |
+| PRV-004 (las seis fracciones del art. 15) | `DocumentSectionsTests.PRV_004_a_full_notice_without_one_of_the_fractions_of_art_15_cannot_be_published` (6 casos) |
+| PRV-036 (sin contacto de datos no se publica el aviso) | `DocumentSectionsTests.PRV_036_a_notice_without_the_data_contact_of_its_employer_cannot_be_published` |
+| NRM-014, RN-161 (hash del documento exacto) | `DocumentTemplateTests.NRM_014_publishing_resolves_every_variable_and_hashes_the_exact_text_that_is_read` y dos más del texto canónico |
+| RF-ADM-013 (plantilla con variables) | `DocumentTemplateTests.RF_ADM_013_a_draft_may_insert_only_the_variables_of_its_kind_of_document` |
+| RN-189 (máquina de versiones y de aceptación) | `DocumentVersionsTests.RN_189_only_a_draft_is_edited_or_published_and_only_the_version_in_force_is_superseded_or_retired`; `AgreementStandingTests.RN_189_…` (2) |
+| RN-168, CP-40 (la parte U: v1 vigente con v2 pendiente y trabajador nuevo sin convenio) | `AgreementStandingTests.CP_40_with_v2_published_whoever_accepted_v1_stays_tied_to_it_pending_v2_and_a_new_worker_has_no_agreement`; `RN_168_the_version_in_force_at_an_instant_is_the_last_accepted_at_or_before_it` |
+| D15 (declinar no bloquea ni deshace) | `AgreementStandingTests.D15_declining_is_recorded_without_undoing_an_earlier_acceptance_and_is_not_terminal` |
+| PRV-007 (cambio sustancial y menor) | `DocumentVersionsTests.PRV_007_…`; `AgreementStandingTests.PRV_007_…`; `ConsentsTests.PRV_005_PRV_007_the_notice_is_shown_first_and_again_only_after_a_substantial_version` |
+| RF-ADM-014, D11 (consentimientos separados y revocables; sin biometría en el MVP) | `ConsentsTests.RF_ADM_014_location_and_communications_are_granted_and_revoked_separately`; `D11_biometrics_and_the_notice_shown_are_not_consents_a_person_grants_in_the_MVP` |
+
+No registra requisitos nuevos en los gates: los CA de RF-ADM-013/014 y los criterios PRV de TST-093 se prueban de punta a punta en sus partes (20c a 20k).
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 06 ENT-TimeRecordingAgreementVersion y ENT-PrivacyNotice: columna `IsSubstantial` bit (PRV-007, UX-097), y la forma del ancla de las secciones obligatorias en `SectionsChecklistJson`.
+- 03 RN-189: la fila "`Accepted` → nueva versión publicada → `PendingReacceptance`" solo para una versión sustancial; agregar "`Declined` → aceptar la misma versión → `Accepted`".
+- 09 UX-097: las anclas de las secciones y el catálogo de variables de cada documento.

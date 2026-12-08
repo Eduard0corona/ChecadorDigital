@@ -26,4 +26,9 @@
     <ProjectReference Include="..\..\Integrity\Jornada.Modules.Integrity.Contracts\Jornada.Modules.Integrity.Contracts.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Desde BLK-F1-020 (parte 20a): las pruebas unitarias del núcleo puro (Domain/) ven sus tipos internos. -->
+    <InternalsVisibleTo Include="Jornada.Modules.Compliance.Tests" />
+  </ItemGroup>
+
 </Project>
