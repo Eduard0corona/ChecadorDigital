@@ -1,6 +1,6 @@
 # BLK-F1-029 — Motor de exportación, plantillas y bitácora (Reporting y Platform)
 
-> **Estado (8-dic-2026):** en curso. Parte 29a (núcleo puro de la plantilla, §1) en este PR.
+> **Estado (8-dic-2026):** en curso. Parte 29a (núcleo puro de la plantilla, §1) fusionada; parte 29b (reglas de la solicitud y del trabajo, §2) en este PR.
 >
 > El bloque (10 BLK-F1-029) genera, de forma asíncrona, las exportaciones para la autoridad a partir de plantillas versionadas del catálogo de la plataforma, con motivo, referencia y bitácora (RF-AUT-001, 002, 005, 006; NRM-057; PRV-035; SEC-054 en parte; D39). Sus dependencias (BLK-F1-001, 017, 019 y 020) están fusionadas. Ya existen: la tabla `plat.AuthorityExportTemplate` (sin dominio, endpoints ni semilla; la semilla del catálogo tiene `authority_export_format = null`), la cola `JornadaQueues.Exports` (sin consumidor), el contenedor `exports` en Bicep (sin política de ciclo de vida), el permiso `Export.Authority` (`PermissionMatrix`: RH, `TenantAdmin` y Auditor con concesión explícita), `RequireRecentAuthentication()` y las acciones `ExportRequested` y `ExportDownloaded` del vocabulario de la bitácora (sin uso). Plan de partes:
 >
@@ -59,3 +59,36 @@ Las pruebas viven en `tests/Jornada.Modules.Platform.Tests/Exports` (el lector y
 | PRV-035, RF-AUT-002 CA2 (coordenadas excluidas por defecto) | `ExportLayout` | `ExportLayoutTests.By_default_the_exact_coordinates_…` |
 | 05 §11.4 (CSV UTF-8 con BOM) | `CsvExportWriter` | `CsvExportWriterTests` |
 | RN-034 (minutos sin redondeo) | `ExportCellFormatter` | `ExportCellFormatterTests.Minutes_are_…` |
+
+## 2. Reglas de la solicitud y del trabajo (parte 29b)
+
+Todo es puro y vive en `Reporting/Domain/Exports`: lo que necesita la base (que la razón social, los centros y los trabajadores existan y estén en el alcance de quien pide, que la plantilla esté vigente) lo revisa el comando de 29e.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Solicitud | `AuthorityExportRequests.cs` | `Check(input, today, out problems)` da la solicitud normalizada o todos sus problemas, cada uno con su campo y su mensaje en español para UX-075. Motivo con su nombre exacto (`Inspection`, `Lawsuit`, `InternalAudit`, `EmployeeRequest`, `Other`) y referencia de hasta 120 caracteres, ambos obligatorios (RF-AUT-005 CA1). Coordenadas o fotos solo con justificación de hasta 400 caracteres (RF-AUT-002 CA2, PRV-035). Periodo con las fechas en orden, que termina hoy a más tardar y dura a lo más 5 años. De 1 a 500 centros y de 1 a 1000 trabajadores, sin repetidos, o ninguno para todo el alcance. `CodeOf(problems)` da el código de 07: `ExportReasonRequired` antes que `SensitiveExportJustificationRequired`, y `ValidationFailed` para lo demás. |
+| Trabajo | `ExportJobs.cs` | Los estados de 06 y sus cambios: en cola → generando → completada o fallida; en cola → cancelada; completada → caducada. Nada sale de un estado final. Los archivos viven 7 días y caducan en ese instante; un enlace se emite solo de una exportación completada antes de su caducidad, y después responde `ExportFileExpired` (409, TST-086). La ve quien la pidió o un `TenantAdmin`; la cancela solo quien la pidió y solo en cola (07). |
+| Enlace de descarga | `DownloadLinkTokens.cs` | Un token que abre un archivo de una exportación para un usuario de un tenant, por a lo más 24 h y nunca después de que caduque el archivo (D39, SEC-054). No se guarda: lleva su caducidad y un HMAC-SHA256 sobre el tenant, el usuario, la exportación, el nombre del archivo y esa caducidad, con una cadena de dominio propia. Se compara en tiempo constante y antes que la caducidad, así que uno falsificado es inválido, nunca caducado. No lleva identificadores (van en la ruta) y es seguro en una URL (base64url). La llave, de al menos 32 bytes, llega de Key Vault en 29i. |
+
+Las pruebas están en `tests/Jornada.Modules.Reporting.Tests/Exports` (`AuthorityExportRequestsTests`, `ExportJobsTests`, `DownloadLinkTokensTests`). Nueve mutantes (comparaciones de caducidad, el mínimo de las dos caducidades del enlace, la revisión del HMAC, la referencia vacía, el límite de la referencia, las fotos sin justificación y la justificación sin nada sensible) hacen fallar al menos una prueba cada uno.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El periodo dura a lo más 5 años y termina hoy a más tardar, en la zona de referencia del tenant.** Cinco años es lo más que se conserva un registro después de la baja (R-LAB, D17). Lo que la retención de cada trabajador ya quitó simplemente no está en el archivo, y lo bloqueado sí se exporta, porque entregarlo a la autoridad es la obligación legal para la que se conserva. El "periodo fuera de retención → error con el límite" de UX-075 es el mensaje de este límite.
+- `SUPUESTO:` **Una justificación sin nada sensible se descarta, no se rechaza**: los interruptores de UX-075 pueden apagarse después de escribirla.
+- `SUPUESTO:` **Se nombran a lo más 500 centros y 1000 trabajadores uno por uno**; un alcance mayor es la razón social o el centro completos.
+- `SUPUESTO:` **El motivo se escribe con su nombre exacto en inglés** (`Inspection`, …), como los demás valores de la API; un número o una lista de nombres es inválido.
+- `SUPUESTO:` **Los 7 días de los archivos cuentan desde que se escriben, no desde la solicitud.** `ExpiresAtUtc` (no nulo en 06) es la solicitud más 7 días mientras espera y se vuelve a fijar al completar. Una exportación que espera en la cola no caduca: aún no tiene archivos.
+- `SUPUESTO:` **Un proceso que muere al generar deja la exportación en "generando", y el job de 29g la retoma** en lugar de dejarla atorada, porque generar es idempotente: los archivos se escriben otra vez desde el mismo corte.
+- `SUPUESTO:` **El token liga el enlace al usuario y al tenant, no al identificador de la sesión**; la descarga de 29i exige además una sesión del mismo usuario (TST-086: "el token no sirve sin sesión ni para otro usuario"). Así un enlace sigue sirviendo si la persona vuelve a iniciar sesión dentro de sus 24 h.
+- `SUPUESTO:` **Una llave nueva invalida los enlaces ya emitidos**, y se emiten otra vez mientras el archivo exista (D39).
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-AUT-005 CA1 (motivo y referencia obligatorios) | `AuthorityExportRequests` | `AuthorityExportRequestsTests.Without_reason_or_reference_it_is_not_generated`, `Each_reason_of_RF_AUT_005_passes` |
+| RF-AUT-002 CA2, PRV-035 (lo sensible pide justificación) | `AuthorityExportRequests` | `AuthorityExportRequestsTests.Including_coordinates_or_photos_needs_a_justification` |
+| RF-AUT-001 (periodo y alcance), R-LAB, D17 | `AuthorityExportRequests` | `AuthorityExportRequestsTests.The_period_…`, `No_work_sites_and_no_workers_mean_the_whole_employer` |
+| 06 ENT-ExportJob, 07 API-Exports (estados, quién ve y cancela) | `ExportJobs` | `ExportJobsTests` |
+| D39, SEC-054, TST-086 (enlace ≤ 24 h, archivo 7 días, otro usuario) | `ExportJobs`, `DownloadLinkTokens` | `DownloadLinkTokensTests`, `ExportJobsTests.A_link_is_issued_while_the_files_exist_…` (TST-086 de punta a punta en 29i) |
