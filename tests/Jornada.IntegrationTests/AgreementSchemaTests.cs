@@ -120,6 +120,10 @@ public sealed class AgreementSchemaTests(SqlServerFixture sql)
         (await AppendOnlyTests.ExecuteAsync(connection, $"""
             INSERT INTO compl.TimeRecordingAgreement (Id, TenantId, EmployerId, Title) VALUES ('{fresh}', {TenantA}, NEWID(), N'Otro convenio');
             """)).ShouldBe(1, "control: an agreement of another employer");
+        var freshNotice = Guid.CreateVersion7();
+        (await AppendOnlyTests.ExecuteAsync(connection, $"""
+            INSERT INTO compl.PrivacyNotice (Id, TenantId, EmployerId) VALUES ('{freshNotice}', {TenantA}, NEWID());
+            """)).ShouldBe(1, "control: a notice of another employer, still without versions");
         foreach (var (statement, constraint) in new[]
         {
             (VersionOf(fresh, ("VersionNumber", "1"), ("IsSubstantial", "0")), "CK_TimeRecordingAgreementVersion_FirstSubstantial"),
@@ -130,6 +134,11 @@ public sealed class AgreementSchemaTests(SqlServerFixture sql)
             (VersionOf(fresh, ("SectionsChecklistJson", "N'{}'")), "CK_TimeRecordingAgreementVersion_SectionsChecklistJson: an array of keys"),
             (VersionOf(fresh, ("SectionsChecklistJson", "N'medio-electronico'")), "CK_TimeRecordingAgreementVersion_SectionsChecklistJson: JSON"),
             (VersionOf(other.Agreement), "FK_TimeRecordingAgreementVersion_Agreement: the agreement of another tenant (MINOR of #120)"),
+            (NoticeVersionOf(freshNotice, ("VersionNumber", "1"), ("IsSubstantial", "0")), "CK_PrivacyNoticeVersion_FirstSubstantial (MINOR of #278)"),
+            (NoticeVersionOf(freshNotice, ("VersionNumber", "0"), ("IsSubstantial", "1")), "CK_PrivacyNoticeVersion_VersionNumber (MINOR of #278)"),
+            (NoticeVersionOf(freshNotice, ("Status", "'Draft'")), "CK_PrivacyNoticeVersion_Status: a version is born published (MINOR of #278)"),
+            (NoticeVersionOf(freshNotice, ("Status", "'published'")), "CK_PrivacyNoticeVersion_Status, case-sensitive (MINOR of #278)"),
+            (NoticeVersionOf(freshNotice, ("ContentMarkdown", "N''")), "CK_PrivacyNoticeVersion_ContentMarkdown (MINOR of #278)"),
             (NoticeVersionOf(rows.Notice, ("Kind", "'Short'")), "CK_PrivacyNoticeVersion_Kind"),
             (NoticeVersionOf(rows.Notice, ("Kind", "'Full'"), ("VersionNumber", "2"), ("IsSubstantial", "1"), ("SectionsChecklistJson", "N'{\"responsable\":1}'")),
                 "CK_PrivacyNoticeVersion_SectionsChecklistJson"),
@@ -141,6 +150,10 @@ public sealed class AgreementSchemaTests(SqlServerFixture sql)
             ($"INSERT INTO compl.TimeRecordingAgreement (Id, TenantId, EmployerId, Title, DraftMarkdown) VALUES (NEWID(), {TenantA}, NEWID(), N'Largo', REPLICATE(CONVERT(nvarchar(max), N'a'), 200001));",
                 "CK_TimeRecordingAgreement_DraftMarkdown: longer than DocumentTemplate.MaxLength"),
             ($"INSERT INTO compl.PrivacyNotice (Id, TenantId, EmployerId, DataContact) VALUES (NEWID(), {TenantA}, NEWID(), N'');", "CK_PrivacyNotice_DataContact"),
+            ($"INSERT INTO compl.PrivacyNotice (Id, TenantId, EmployerId, FullDraftMarkdown) VALUES (NEWID(), {TenantA}, NEWID(), REPLICATE(CONVERT(nvarchar(max), N'a'), 200001));",
+                "CK_PrivacyNotice_FullDraftMarkdown: longer than DocumentTemplate.MaxLength (MINOR of #278)"),
+            ($"INSERT INTO compl.PrivacyNotice (Id, TenantId, EmployerId, SimplifiedDraftMarkdown) VALUES (NEWID(), {TenantA}, NEWID(), REPLICATE(CONVERT(nvarchar(max), N'a'), 200001));",
+                "CK_PrivacyNotice_SimplifiedDraftMarkdown: longer than DocumentTemplate.MaxLength (MINOR of #278)"),
         })
         {
             var number = (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number;

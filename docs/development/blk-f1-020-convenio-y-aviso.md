@@ -155,6 +155,7 @@ PRV-001: ningún tenant captura datos de trabajadores sin haber aceptado la vers
 | PRV-001 (versión fijada por hash; texto canónico; aceptación válida) | `DpaDocumentTests.PRV_001_the_text_of_a_version_is_pinned_by_its_hash…`, `PRV_001_the_text_is_canonical…`, `PRV_001_an_acceptance_names_the_version_and_the_hash_read_and_who_signs` |
 | PRV-001 (409 `DpaNotAccepted` en alta, reingreso e invitación; aceptación con evidencia en la bitácora; una por versión; por tenant) | `StructureEndpointsTests.PRV_001_no_worker_is_created_rehired_nor_invited_until_an_administrator_accepts_the_dpa_in_force_once_per_tenant` |
 | SEC-029, SEC-003 (TST-050) | `Tst050Tests` con los fixtures `Dpa_Get` y `Dpa_Accept` |
+| RN-189 (checks del aviso que faltaban: primera versión sustantiva, número, estado, contenido y borradores largos; MINOR 4835643343 de #278) | `AgreementSchemaTests.RN_189_…` |
 
 PRV-001 queda registrado en `tools/gates/implemented-sec.txt` (TST-093).
 
