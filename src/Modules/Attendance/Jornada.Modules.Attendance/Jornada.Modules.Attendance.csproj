@@ -8,7 +8,8 @@
     de las jornadas de una fecha (Workdays/RecalculateWorkday.cs).
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 17b) y proyectos .Contracts (el propio y, desde BLK-F1-016, el de TimeTracking, por el
     tipo y el estado de un marcaje, y el de Scheduling, por las horas programadas de un día y la clasificación del art. 60; desde BLK-F1-017, el de
-    Organization, por las políticas Attendance del trabajador, y el de Platform, por el catálogo normativo vigente).
+    Organization, por las políticas Attendance del trabajador, y el de Platform, por el catálogo normativo vigente; desde BLK-F1-020 parte 20h, el de
+    Compliance, por las versiones del convenio de registro que aceptó el trabajador, con las que cada jornada se liga a la vigente o lleva NoAgreement).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (AttendanceModule.MapAttendanceEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -30,6 +31,7 @@
     <ProjectReference Include="..\..\Scheduling\Jornada.Modules.Scheduling.Contracts\Jornada.Modules.Scheduling.Contracts.csproj" />
     <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
     <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
+    <ProjectReference Include="..\..\Compliance\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

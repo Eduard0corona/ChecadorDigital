@@ -25,7 +25,7 @@ namespace Jornada.Modules.Attendance.Workdays;
 /// <para>
 /// A date that fails waits <see cref="RecalcQueuePolicy.Backoff"/> before it can be taken again, and the job schedules another one of the tenant for the
 /// earliest of those waits. A date that failed <see cref="RecalcQueuePolicy.MaxAttempts"/> times is freed and waits for a new change of its inputs, which
-/// gives it its attempts back and enqueues a job (<see cref="WorkdayInputsChangedConsumer"/>).
+/// gives it its attempts back and enqueues a job (<see cref="WorkdayRecalcRequests"/>).
 /// </para>
 /// <para>
 /// A run cut off (the worker stops, SQL fails) frees the dates of its batch it did not finish and still schedules its waits, so the next run takes them at

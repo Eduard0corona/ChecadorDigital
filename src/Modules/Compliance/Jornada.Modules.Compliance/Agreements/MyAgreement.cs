@@ -317,8 +317,12 @@ internal sealed class AnswerAgreementHandler(
 
     /// <summary>
     /// The body of <c>AgreementAccepted</c> (06 §5.3): <c>agreementVersionId</c>, <c>action</c>, <c>channel</c>, <c>contentSha256</c>, <c>evidenceSha256</c>
-    /// (the scanned paper registered by HR; null for an act of the person), <c>deviceId</c> and <c>ipCommitment</c>; bytes in Base64Url.
+    /// (the hash of the scanned paper, null until the attachments of BLK-F2-010 exist), <c>deviceId</c> and <c>ipCommitment</c>; bytes in Base64Url.
     /// </summary>
+    /// <remarks>
+    /// The reference that HR writes (<c>ExternalReference</c>) is free text and never enters the chain, not even as its hash, which could be guessed: see
+    /// the <c>SUPUESTO</c> of <see cref="RecordAgreementAcceptanceHandler"/>.
+    /// </remarks>
     internal static JsonObject Body(AgreementAcceptance act) => new()
     {
         ["agreementVersionId"] = act.AgreementVersionId.ToString("D"),

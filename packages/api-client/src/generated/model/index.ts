@@ -7,6 +7,7 @@
  */
 
 export * from './acceptDpaDraft';
+export * from './agreementAcceptanceDraft';
 export * from './agreementActView';
 export * from './agreementAnswerDraft';
 export * from './agreementDocument';
@@ -146,8 +147,13 @@ export * from './managerHistory';
 export * from './methodResult';
 export * from './myAcceptedVersion';
 export * from './myAgreementView';
+export * from './myConsentsView';
+export * from './myConsentView';
+export * from './myPrivacyNoticeView';
 export * from './myPunchContext';
 export * from './newEmployeeDraft';
+export * from './noticeAcknowledgementView';
+export * from './noticeReadingDraft';
 export * from './personDraft';
 export * from './policiesListParams';
 export * from './policyGroupDraft';
@@ -170,6 +176,7 @@ export * from './postalAddress';
 export * from './printedInvitation';
 export * from './printedInvitations';
 export * from './printInvitationsDraft';
+export * from './privacyNoticeDocument';
 export * from './privacyNoticeEdit';
 export * from './privacyNoticePage';
 export * from './privacyNoticesListParams';
