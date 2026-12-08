@@ -1,6 +1,6 @@
 # BLK-F1-020 — Convenio, aviso de privacidad, DPA y consentimientos (Compliance)
 
-> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2), 20c (DPA, §3), 20d-1 (administración del convenio, §4), 20d-2 (avance de la aceptación, §5) y 20e (administración del aviso de privacidad, §6) fusionadas; partes 20f-1 (el convenio del trabajador, §7), 20f-2 (el aviso y los consentimientos del trabajador, §8) y 20g (la aceptación en papel, CCT o reglamento registrada por RH, §9) en revisión; 20g en este PR.
+> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1), 20b (esquema `compl`, §2), 20c (DPA, §3), 20d-1 (administración del convenio, §4), 20d-2 (avance de la aceptación, §5) y 20e (administración del aviso de privacidad, §6) fusionadas; partes 20f-1 (el convenio del trabajador, §7), 20f-2 (el aviso y los consentimientos del trabajador, §8), 20g (la aceptación en papel, CCT o reglamento registrada por RH, §9) y 20h (`NoAgreement` desde Compliance, §10) en revisión; 20h en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (8-dic-2026, "Adelantar sin la app"):** 10 hace depender este bloque de BLK-F1-012 (app móvil), que sigue detrás de BLK-F1-011 (credenciales de Play Integrity y atestación nativa). Como en los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026), se hace todo lo que no necesita la app: el backend del módulo `Compliance`, la web de administración (UX-097) y UX-002 y UX-003 en el portal web del trabajador (`[WT]`). La variante móvil de UX-002 y UX-003 llega con BLK-F1-012. Lo que dependa del dispositivo (`DeviceId` de la aceptación, reautenticación local) lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -54,7 +54,7 @@ Las pruebas viven en el proyecto nuevo `tests/Jornada.Modules.Compliance.Tests` 
 - `SUPUESTO:` **Retirar la versión vigente deja nada por aceptar, y las aceptaciones dadas siguen siendo la evidencia de los registros hechos con ellas:** un convenio retirado no vuelve "no acordados" esos registros.
 - `SUPUESTO:` **Declinar no deshace una aceptación anterior ni es definitivo.** Quien aceptó v1 y declina v2 queda `Declined` con v1 aceptada, y sus registros siguen ligados a v1 (RN-168). Puede aceptar la misma versión después (UX-003: "Puedes hacerlo después desde Mis documentos"), y una versión sustancial nueva le pregunta otra vez. Declinar otra vez la versión ya declinada se rechaza (`InvalidStateTransition`).
 - `SUPUESTO:` **RH registra en papel, CCT o reglamento solo la versión pendiente**, la misma regla que la persona: el papel debe llevar el documento exacto cuyo hash se guarda.
-- `SUPUESTO:` **La versión vigente para una persona en un instante es la última que aceptó hasta ese instante**, sin importar lo que vino después. La parte 20h decide qué instante usa la jornada (el de su primer marcaje, para no marcar "sin convenio" la jornada de quien aceptó al activar su cuenta antes de marcar).
+- `SUPUESTO:` **La versión vigente para una persona en un instante es la última que aceptó hasta ese instante**, sin importar lo que vino después. La jornada usa el instante de su primer marcaje (parte 20h, §10).
 - `SUPUESTO:` **Otorgar un consentimiento ya otorgado, o revocar uno no otorgado, no registra nada** y responde con el estado actual. Un consentimiento nunca otorgado cuenta como no otorgado.
 - `SUPUESTO:` **El aviso simplificado no tiene secciones obligatorias propias:** lo que debe decir viene de la configuración (UX-002) y la pantalla agrega el enlace al integral. Sí necesita el contacto de datos, que UX-002 muestra.
 
@@ -391,3 +391,37 @@ RN-189 ("Registrar aceptación en papel, CCT o RIT · RH · documento escaneado 
 - 07 §2.3: la fila del permiso de registrar la aceptación en papel, CCT o reglamento (RH `O`, ADM `A`), o el permiso de la ruta `POST /employees/{employeeId}/agreement-acceptances`.
 - 07 §3: el cuerpo de esa ruta (`versionId`, `channel`, `externalReference`, `contentSha256`) y su 201 sin `Location`.
 - 06 §5.3 (`AgreementAccepted`): `evidenceSha256` es el SHA-256 de `ExternalReference` mientras no haya documento escaneado.
+
+## 10. `NoAgreement` desde Compliance (parte 20h)
+
+RN-168 ("los registros hechos sin convenio aceptado llevan la bandera `NoAgreement`, que no bloquea nada") y CP-40 (con v2 publicada, quien aceptó v1 y no v2 sigue ligado a v1; un trabajador nuevo sin aceptación tiene `NoAgreement`): la jornada deja de llevar la bandera siempre (`SUPUESTO` de BLK-F1-017 en `WorkdayInputsReader`) y la toma de las aceptaciones del trabajador. La parte agrega:
+
+- **Contrato `IComplianceQueries.GetAgreementAcceptancesAsync(employee, employerId)`** en `Compliance.Contracts` (Attendance puede consumir Compliance, 05 §3.4 y `ContractWhitelist`): devuelve `AgreementAcceptanceHistory`, las aceptaciones del trabajador al convenio de la razón social, ordenadas por instante y número de versión, sin los rechazos (no deshacen una aceptación, D15) y sin importar si la versión ya se retiró (la aceptación sigue siendo la evidencia de lo registrado con ella). `InForceAt(instante)` da la última aceptada hasta ese instante. `AgreementStanding.InForceAt` del núcleo (20a) usa la misma regla, así que el estado de la persona y la jornada no pueden discrepar.
+- **La jornada guarda la versión:** `WorkdayDay.Agreement` lleva la historia de la razón social de la relación vigente ese día (`WorkdayInputsReader`, una lectura por razón social); `WorkdayCalculator` toma la versión vigente en el **primer marcaje** de la jornada (orden de RN-021), pone `NoAgreement` solo sin ella y la devuelve en `WorkdayResult.AgreementVersionId`, que `WorkdayRecords` escribe en `att.WorkdayRecord.AgreementVersionId` (columna que ya existía, sin migración). `CalculationVersion` sube a 2.
+- **Recálculo al aceptar:** el consumidor `AgreementAcceptedConsumer` de `AgreementAcceptedV1` (el worker de Attendance; declinar no hace nada) encola las fechas del trabajador alrededor del instante del evento con el motivo `AgreementAccepted`: la fecha UTC del evento y la anterior, más un día de cada lado (`RecalcQueuePolicy`), que cubren la fecha local de cualquier zona. La lógica de encolar y pedir el trabajo del tenant, antes en `WorkdayInputsChangedConsumer`, vive ahora en `WorkdayRecalcRequests` y la usan los dos consumidores.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El instante de la jornada es su primer marcaje.** Quien acepta al activar su cuenta y después marca tiene su jornada ligada a lo que aceptó; una aceptación a media jornada liga solo las jornadas que empiezan después (la ya empezada conserva su estado, CP-40 en la parte U). Otras opciones eran el inicio del día local o el último marcaje; la primera marcaría "sin convenio" la jornada de quien aceptó antes de su primer marcaje del día, y la segunda cambiaría la versión de una jornada ya cerrada al aceptar tarde.
+- `SUPUESTO:` **El recálculo al aceptar es una red de seguridad.** Como solo cambian las jornadas cuyo primer marcaje es posterior a la aceptación, en la práctica cubre la carrera de un cálculo que leyó Compliance antes de que la aceptación se confirmara, y la jornada de una zona adelantada respecto de UTC.
+- `SUPUESTO:` **Las filas de `CalculationVersion` 1 no se recalculan solas.** Llevan `NoAgreement` aunque el trabajador hubiera aceptado; se corrigen con el siguiente recálculo de su fecha (un marcaje, una corrección, la detección de faltantes o una aceptación del convenio); el barrido nocturno de Reporting reconcilia el hecho diario y no recalcula la jornada. No hay un barrido por versión de cálculo, porque todavía no hay datos productivos.
+- `SUPUESTO:` **La aceptación en papel cuenta desde que RH la registra** (§9): la jornada anterior a ese registro conserva `NoAgreement`, aunque el papel se haya firmado antes, porque 06 no tiene fecha de firma.
+- `SUPUESTO:` **El hecho diario de Reporting no lleva todavía `NoAgreement`.** `rep.DailyEmployeeFact` no tiene la columna (BLK-F1-017 §10 no la incluyó entre las medidas del núcleo); el panel y la exportación con la bandera son de BLK-F1-030 (TST-040 en su parte de exportación). La jornada (`att.WorkdayRecord.HasNoAgreement`) y `WorkdayRecalculatedV1.Flags` sí la llevan.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-168 (la versión vigente en el primer marcaje; sin aceptación, `NoAgreement` sin versión; una aceptación posterior al primer marcaje liga solo la jornada siguiente) | `WorkdayCalculatorTests.RN_168_without_an_agreement_of_register_…`, `RN_168_a_workday_is_tied_to_the_version_accepted_before_its_first_punch_and_carries_no_flag`, `RN_168_the_workday_takes_the_version_in_force_at_its_first_punch_so_an_acceptance_after_it_ties_only_the_next_workday` (4 casos); la propiedad RN-031 de `WorkdayCalculatorPropertyTests` con historias al azar |
+| CP-40 (parte U de la jornada) | `WorkdayCalculatorTests.CP_40_with_v2_accepted_on_the_Tuesday_the_Monday_stays_tied_to_v1_and_the_Tuesday_takes_v2` |
+| RN-168 (historia de aceptaciones: orden, desempate por número, rechazo de nulos, igualdad, sin rechazos) | `AgreementAcceptanceHistoryTests` (5) |
+| RN-168 (cada día lee la historia de la razón social de su relación, una vez por razón social) | `WorkdayInputsReaderTests.RN_168_each_day_carries_the_acceptances_of_the_agreement_of_the_employer_in_force_on_it_read_once_per_employer` |
+| RN-168 (la fila guarda la versión y la bandera; `CalculationVersion` 2) | `WorkdayRecordsTests.RN_168_a_workday_without_an_accepted_agreement_keeps_NoAgreement_and_no_version_and_the_event_carries_the_flag`; `RecalculateWorkdayTests.RN_168_the_workday_keeps_the_version_accepted_before_its_first_punch_and_an_acceptance_after_it_is_a_change_only_when_recalculated` |
+| RN-168 (`AgreementAcceptedV1` encola las fechas alrededor de la aceptación; declinar no encola nada) | `RecalcQueueTests.RN_168_an_acceptance_of_the_agreement_queues_the_dates_around_it_and_a_decline_queues_nothing` |
+| CP-40, TST-040 (la parte de jornadas, con los módulos reales: el convenio y su v2 por la API, las respuestas en `/me/agreement`, `IComplianceQueries` sobre SQL Server, el recálculo al aceptar) | `WorkdayEndToEndTests.CP_40_the_worker_who_accepted_v1_keeps_it_while_v2_is_pending_and_a_worker_without_an_acceptance_has_NoAgreement_until_they_accept` |
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 03 RN-168: qué instante de la jornada decide la versión vigente (el primer marcaje) y que una aceptación posterior no cambia la jornada ya empezada.
+- 06 ENT-WorkdayRecord: `AgreementVersionId` es la versión vigente en el primer marcaje; `CalculationVersion` 2.
+- 07 §5.2: `AgreementAcceptedV1` lo consume Attendance (recálculo de la jornada).

@@ -13,16 +13,17 @@ namespace Jornada.Modules.Attendance.Workdays;
 
 /// <summary>
 /// The row of <c>att.WorkdayRecord</c> of a workday the engine calculated (06 ENT-WorkdayRecord, BLK-F1-017 part 17c-1): pure, without I/O or clock. The
-/// columns of the blocks to come (lateness, permissions, absences, overtime, premiums, agreement, period and its close) are not written: they keep their
-/// value, zero, false or null until those blocks write them.
+/// columns of the blocks to come (lateness, permissions, absences, overtime, premiums, period and its close) are not written: they keep their value, zero,
+/// false or null until those blocks write them. The version of the agreement it is tied to is written since BLK-F1-020 part 20h.
 /// </summary>
 internal static class WorkdayRecords
 {
     /// <summary>
     /// The version of the calculation (06 <c>CalculationVersion</c>): it grows when the engine changes what it calculates from the same inputs, so a row of
-    /// an older version can be told apart and recalculated.
+    /// an older version can be told apart and recalculated. 2 since BLK-F1-020 part 20h: a row of version 1 carries <c>NoAgreement</c> whatever the worker
+    /// accepted, and no <c>AgreementVersionId</c>.
     /// </summary>
-    public const int CalculationVersion = 1;
+    public const int CalculationVersion = 2;
 
     /// <summary>The length of <c>RuleSetVersion</c> (06: <c>vc(32)</c>): the first 128 bits of the SHA-256 of <c>PolicyVersionsJson</c>, in hexadecimal.</summary>
     public const int RuleSetVersionLength = 32;
@@ -84,6 +85,7 @@ internal static class WorkdayRecords
         record.IsCorrected = workday.Flags.HasFlag(WorkdayFlags.Corrected);
         record.IsDisputed = workday.Flags.HasFlag(WorkdayFlags.Disputed);
         record.HasNoAgreement = workday.Flags.HasFlag(WorkdayFlags.NoAgreement);
+        record.AgreementVersionId = workday.AgreementVersionId;
         record.IsExempt = workday.Flags.HasFlag(WorkdayFlags.Exempt);
         record.SegmentsJson = SegmentsJson(workday);
         record.CalendarSplitJson = CalendarSplitJson(workday);

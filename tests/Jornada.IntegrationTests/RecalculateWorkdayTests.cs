@@ -7,10 +7,12 @@ using Jornada.Modules.Attendance;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NodaTime;
 using Shouldly;
 using static Jornada.IntegrationTests.Support.WorkdayWorld;
 
@@ -20,7 +22,8 @@ namespace Jornada.IntegrationTests;
 /// The recalculation of the workdays of a date (05 §11.2, RN-223; BLK-F1-017 part 17c-1) over SQL Server, with the inputs of the other modules given
 /// through their contracts: the first one keeps the workday and publishes <see cref="WorkdayRecalculatedV1"/> with the commit, one with the same inputs
 /// writes and publishes nothing, a change takes the next revision and a date whose worker is no longer placed on it is left without workdays; each tenant
-/// recalculates only its own rows (SEC-002).
+/// recalculates only its own rows (SEC-002). Since BLK-F1-020 part 20h, the workday keeps the version of the agreement of register in force at its first
+/// punch (RN-168), and carries <c>NoAgreement</c> only without one.
 /// </summary>
 public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
 {
@@ -48,7 +51,7 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
             () => (row.GrossMinutes, row.NonComputableBreakMinutes, row.EffectiveMinutes).ShouldBe((540, 60, 480)),
             () => (row.IsOpen, row.IsIncomplete, row.HasNoAgreement).ShouldBe((false, false, true)),
             () => row.CalendarSplitJson.ShouldBe("""[{"date":"2027-03-10","minutes":480}]"""),
-            () => row.CalculationVersion.ShouldBe(1),
+            () => row.CalculationVersion.ShouldBe(WorkdayRecords.CalculationVersion),
             () => row.RuleSetVersion.Length.ShouldBe(32));
         (await EventsAsync(database)).ShouldBe([(TestDatabase.TenantA.Value, 1, (int)WorkdayStates.NoAgreement)]);
 
@@ -80,6 +83,42 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
         // Placed again: the date has workdays again, from revision 1 (no row keeps the last one).
         world.Placed = true;
         (await RecalculateAsync(database, TestDatabase.TenantA, "EmployeeChanged")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+    }
+
+    [Fact]
+    public async Task RN_168_the_workday_keeps_the_version_accepted_before_its_first_punch_and_an_acceptance_after_it_is_a_change_only_when_recalculated()
+    {
+        var v1 = Guid.Parse("0199c000-0000-7000-8000-0000000001a1");
+        var v2 = Guid.Parse("0199c000-0000-7000-8000-0000000001a2");
+        var world = new WorkdayWorld
+        {
+            Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)],
+            Now = At(20, 0),
+
+            // v1 accepted the day before; v2 accepted at 09:30, after the first punch of the workday: the workday stays tied to v1.
+            Agreement = new AgreementAcceptanceHistory([new(v1, 1, At(9, 0) - Duration.FromDays(1)), new(v2, 2, At(9, 30))]),
+        };
+        await using var database = await CreateAsync(world);
+
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+        var row = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (row.AgreementVersionId, row.HasNoAgreement).ShouldBe(((Guid?)v1, false));
+        (await EventsAsync(database)).ShouldBe([(TestDatabase.TenantA.Value, 1, (int)WorkdayStates.None)]);
+
+        // Without any acceptance (the history read before it committed, say), the workday has no agreement; once it is there, the recalculation that the
+        // acceptance queues ties it and takes the next revision.
+        world.Agreement = AgreementAcceptanceHistory.None;
+        world.Now = At(21, 0);
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(2, 1, Changed: true));
+        var without = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (without.AgreementVersionId, without.HasNoAgreement).ShouldBe(((Guid?)null, true));
+
+        world.Agreement = new AgreementAcceptanceHistory([new(v1, 1, At(8, 59))]);
+        world.Now = At(22, 0);
+        (await RecalculateAsync(database, TestDatabase.TenantA, AgreementAcceptedConsumer.Reason)).ShouldBe(new RecalculatedWorkday(3, 1, Changed: true));
+        var tied = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (tied.AgreementVersionId, tied.HasNoAgreement, tied.LastRecalcReason).ShouldBe(((Guid?)v1, false, AgreementAcceptedConsumer.Reason));
+        (await EventsAsync(database)).Select(static e => e.Flags).ShouldBe([(int)WorkdayStates.None, (int)WorkdayStates.NoAgreement, (int)WorkdayStates.None]);
     }
 
     [Fact]

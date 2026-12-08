@@ -1,4 +1,5 @@
 using Jornada.Modules.Attendance.Domain.Workdays;
+using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
@@ -386,11 +387,63 @@ public sealed class WorkdayCalculatorTests
     [Fact]
     public void RN_168_without_an_agreement_of_register_the_workday_is_flagged()
     {
-        var days = Week(Monday, Monday).Select(day => day with { HasAgreement = false }).ToList();
+        var days = Week(Monday, Monday).Select(day => day with { Agreement = AgreementAcceptanceHistory.None }).ToList();
 
         var result = Calculate(days, Later, In($"{Monday}T09:00"), Out($"{Monday}T17:00")).ShouldHaveSingleItem();
 
         result.Flags.ShouldBe(WorkdayFlags.NoAgreement);
+        result.AgreementVersionId.ShouldBeNull();
+    }
+
+    [Fact]
+    public void RN_168_a_workday_is_tied_to_the_version_accepted_before_its_first_punch_and_carries_no_flag()
+    {
+        var result = Calculate(Week(Monday, Monday), Later, In($"{Monday}T09:00"), Out($"{Monday}T17:00")).ShouldHaveSingleItem();
+
+        result.Flags.ShouldBe(WorkdayFlags.None);
+        result.AgreementVersionId.ShouldBe(AgreementVersionId);
+    }
+
+    [Theory]
+    [InlineData("T08:59", false)]
+    [InlineData("T09:00", false)]
+    [InlineData("T09:01", true)]
+    [InlineData("T16:59", true)]
+    public void RN_168_the_workday_takes_the_version_in_force_at_its_first_punch_so_an_acceptance_after_it_ties_only_the_next_workday(
+        string acceptedAt, bool firstWithoutAgreement)
+    {
+        // Monday from 09:00 to 17:00 and Tuesday from 09:00 to 17:00; the worker accepts v1 on the Monday at the time given.
+        var v1 = new Guid("3b4c5d6e-7f80-4912-8a3b-4c5d6e7f8091");
+        var accepted = new AgreementAcceptanceHistory([new AcceptedAgreementVersion(v1, 1, Punches.At(Monday + acceptedAt))]);
+        var days = Week(Monday, Tuesday).Select(day => day with { Agreement = accepted }).ToList();
+
+        var results = Calculate(
+            days, Later, In($"{Monday}T09:00"), Out($"{Monday}T17:00"), In($"{Tuesday}T09:00"), Out($"{Tuesday}T17:00"));
+
+        results.Count.ShouldBe(2);
+        results[0].Flags.HasFlag(WorkdayFlags.NoAgreement).ShouldBe(firstWithoutAgreement);
+        results[0].AgreementVersionId.ShouldBe(firstWithoutAgreement ? null : v1);
+        (results[1].Flags, results[1].AgreementVersionId).ShouldBe((WorkdayFlags.None, (Guid?)v1), "the next workday starts after the acceptance");
+    }
+
+    [Fact]
+    public void CP_40_with_v2_accepted_on_the_Tuesday_the_Monday_stays_tied_to_v1_and_the_Tuesday_takes_v2()
+    {
+        // RN-168: the records stay tied to the last version accepted at their moment, whatever came after; v2 was accepted on the Tuesday at 08:00.
+        var v1 = new Guid("4c5d6e7f-8091-4a23-9b4c-5d6e7f8091a2");
+        var v2 = new Guid("5d6e7f80-91a2-4b34-8c5d-6e7f8091a2b3");
+        var accepted = new AgreementAcceptanceHistory(
+        [
+            new AcceptedAgreementVersion(v2, 2, Punches.At($"{Tuesday}T08:00")),
+            new AcceptedAgreementVersion(v1, 1, Punches.At("2027-01-04T10:00")),
+        ]);
+        var days = Week(Monday, Tuesday).Select(day => day with { Agreement = accepted }).ToList();
+
+        var results = Calculate(
+            days, Later, In($"{Monday}T09:00"), Out($"{Monday}T17:00"), In($"{Tuesday}T09:00"), Out($"{Tuesday}T17:00"));
+
+        results.Select(static result => result.AgreementVersionId).ShouldBe([v1, v2]);
+        results.ShouldAllBe(static result => !result.Flags.HasFlag(WorkdayFlags.NoAgreement));
     }
 
     [Fact]
@@ -408,7 +461,7 @@ public sealed class WorkdayCalculatorTests
                     DesignatedToWork = true,
                     WorkMode = DayMode.Field,
                     UnderSixteen = true,
-                    HasAgreement = false,
+                    Agreement = AgreementAcceptanceHistory.None,
                     ScheduleVersionId = version,
                 }
                 : day with { Exempt = true })

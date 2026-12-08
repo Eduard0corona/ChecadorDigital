@@ -10,6 +10,7 @@ using Jornada.Modules.Attendance;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
@@ -28,7 +29,8 @@ namespace Jornada.IntegrationTests;
 /// <see cref="WorkdayInputsChangedV1"/> queues its dates once per worker and date and enqueues a job of its tenant after its commit only when a date enters;
 /// the job recalculates every date of its tenant and empties its queue, keeps a date queued again meanwhile, makes a date that fails wait longer each
 /// time until it waits for a new change, frees what it did not finish when it is cut off, and never sees the queue of another tenant (SEC-002); in the
-/// worker it runs on Hangfire in the queue <c>recalc</c>.
+/// worker it runs on Hangfire in the queue <c>recalc</c>. Since BLK-F1-020 part 20h, an acceptance of the agreement of register
+/// (<see cref="AgreementAcceptedV1"/>) queues the dates around it too.
 /// </summary>
 public sealed class RecalcQueueTests(SqlServerFixture sql)
 {
@@ -94,6 +96,29 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
             Row(Saturday, At(20, 5) + Duration.FromMilliseconds(1)),
         ]);
         jobs.Enqueued.Count.ShouldBe(2, "a job already enqueued takes them");
+    }
+
+    [Fact]
+    public async Task RN_168_an_acceptance_of_the_agreement_queues_the_dates_around_it_and_a_decline_queues_nothing()
+    {
+        // Wednesday at 20:00 in Mexico City is Thursday at 02:00Z: the UTC date of the acceptance and the one before (Wednesday and Thursday), with one more on
+        // each side, cover the workdays whose first punch can be at or after it, whatever their zone.
+        var world = new WorkdayWorld { Now = At(20, 0) };
+        var jobs = new RecordingJobs();
+        await using var database = await CreateAsync(world, jobs);
+
+        await AnswerAgreementAsync(database, TestDatabase.TenantA, AgreementActionCode.Declined);
+
+        (await QueueAsync(database, TestDatabase.TenantA)).ShouldBeEmpty("a decline never undoes an acceptance, so no workday changes with it");
+        jobs.Enqueued.ShouldBeEmpty();
+
+        await AnswerAgreementAsync(database, TestDatabase.TenantA, AgreementActionCode.Accepted);
+
+        (await QueueAsync(database, TestDatabase.TenantA)).ShouldBe([
+            .. new[] { Tuesday, Wednesday, Thursday, Friday }.Select(static date =>
+                (date.ToDateOnly(), AgreementAcceptedConsumer.Reason, At(20, 0).ToDateTimeUtc(), (DateTime?)null, (short)0)),
+        ]);
+        jobs.Enqueued.ShouldBe([TestDatabase.TenantA]);
     }
 
     [Fact]
@@ -348,6 +373,27 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
         await using var context = new OutboxDbContext(options);
         (await context.Messages.AsNoTracking().Where(static m => m.Type == nameof(WorkdayInputsChangedV1) && m.ProcessedAtUtc == null)
             .Select(static m => m.LastError).ToListAsync(Token)).ShouldBeEmpty("every change was delivered");
+    }
+
+    /// <summary>Publishes an answer of Ana to a version of the agreement of her employer in a transaction of the tenant, and delivers it to its consumer.</summary>
+    private static async Task AnswerAgreementAsync(TestDatabase database, TenantId tenant, AgreementActionCode action)
+    {
+        using (TenantScope.Begin(tenant))
+        {
+            await using var scope = database.Services.CreateAsyncScope();
+            var outbox = scope.ServiceProvider.GetRequiredService<IOutbox>();
+            (await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(_ =>
+            {
+                outbox.Add(new AgreementAcceptedV1(Guid.CreateVersion7(), Guid.CreateVersion7(), Employer, Ana.Value, action));
+                return Task.FromResult(Result.Success(0));
+            }, Token)).IsSuccess.ShouldBeTrue();
+        }
+
+        await database.Services.GetRequiredService<OutboxDispatcher>().DispatchBatchAsync(Token);
+        var options = new DbContextOptionsBuilder<OutboxDbContext>().UseSqlServer(database.ConnectionString).Options;
+        await using var context = new OutboxDbContext(options);
+        (await context.Messages.AsNoTracking().Where(static m => m.Type == nameof(AgreementAcceptedV1) && m.ProcessedAtUtc == null)
+            .Select(static m => m.LastError).ToListAsync(Token)).ShouldBeEmpty("every answer was delivered");
     }
 
     private static async Task RunJobAsync(TestDatabase database, TenantId tenant, CancellationToken? cancellationToken = null)

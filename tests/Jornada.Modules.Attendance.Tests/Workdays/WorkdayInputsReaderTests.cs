@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Jornada.Modules.Attendance.Domain.Workdays;
 using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Scheduling.Contracts;
@@ -18,7 +19,8 @@ namespace Jornada.Modules.Attendance.Tests.Workdays;
 /// The inputs of the engine read through the contracts of the other modules (BLK-F1-017 part 17a-3, <see cref="WorkdayInputsReader"/>): the days of
 /// <c>d−3..d+3</c> from Scheduling, the punches of <c>d−2..d+2</c> from TimeTracking (RN-024; one more day on each side since BLK-F1-019 part 19e-3), the
 /// policies and the structure of the worker from
-/// Organization and the legal values of the date from the catalogue (RN-222); since part 17c-1, with the structure and the values it used.
+/// Organization and the legal values of the date from the catalogue (RN-222); since part 17c-1, with the structure and the values it used; since
+/// BLK-F1-020 part 20h, with the acceptances of the agreement of register of each day from Compliance (RN-168).
 /// </summary>
 public sealed class WorkdayInputsReaderTests
 {
@@ -27,6 +29,7 @@ public sealed class WorkdayInputsReaderTests
     private static readonly EmployeeId Ana = EmployeeId.From(Guid.CreateVersion7());
     private static readonly Guid Version = Guid.CreateVersion7();
     private static readonly Guid Employer = Guid.CreateVersion7();
+    private static readonly Guid FormerEmployer = Guid.CreateVersion7();
     private static readonly Guid Site = Guid.CreateVersion7();
     private static readonly Guid Department = Guid.CreateVersion7();
     private static readonly WorkdayPolicies Policies = new(
@@ -96,7 +99,7 @@ public sealed class WorkdayInputsReaderTests
             WorkMode = DayMode.Remote,
             UnderSixteen = false,
             Exempt = false,
-            HasAgreement = false,
+            Agreement = AgreementAcceptanceHistory.None,
         });
         wednesday.Scheduled.ShouldNotBeNull().Segments.ShouldBe([new Interval(Instant.FromUtc(2027, 3, 10, 15, 0), Instant.FromUtc(2027, 3, 11, 0, 0))]);
         wednesday.PlannedBreaks.ShouldBe([new PlannedBreak(BreakKind.Meal, Window(Wednesday), Duration.FromHours(1), false, false)]);
@@ -118,10 +121,28 @@ public sealed class WorkdayInputsReaderTests
         var monterrey = DateTimeZoneProviders.Tzdb["America/Monterrey"];
         foreach (var day in new[] { days[0], days[1], days[2], days[5], days[6] })
         {
-            day.ShouldBe(new WorkdayDay(day.Date, monterrey, null, [], DayKind.NonWorkingDay, false, false, null, DayMode.OnSite, false, false, false, []), day.Date.ToString());
+            day.ShouldBe(
+                new WorkdayDay(day.Date, monterrey, null, [], DayKind.NonWorkingDay, false, false, null, DayMode.OnSite, false, false, AgreementAcceptanceHistory.None, []),
+                day.Date.ToString());
         }
 
         days[4].Scheduled.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task RN_168_each_day_carries_the_acceptances_of_the_agreement_of_the_employer_in_force_on_it_read_once_per_employer()
+    {
+        // The worker changed employer on the Wednesday: the days before it are of the former one, whose agreement they accepted in 2026, and the Wednesday
+        // and after of the new one, whose agreement they accepted on the Wednesday at 08:00. Saturday has no context: it reads nothing.
+        var former = new AgreementAcceptanceHistory([new AcceptedAgreementVersion(Guid.CreateVersion7(), 1, Instant.FromUtc(2026, 6, 1, 15, 0))]);
+        var current = new AgreementAcceptanceHistory([new AcceptedAgreementVersion(Guid.CreateVersion7(), 3, At(8, 0))]);
+        var compliance = new Compliance { Histories = { [FormerEmployer] = former, [Employer] = current } };
+
+        var days = (await Reader(Scheduling.Placed(Wednesday.PlusDays(-3), Wednesday.PlusDays(2)), new TimeTracking([]), new Catalogue(), compliance)
+            .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldNotBeNull().Inputs.Days;
+
+        days.Select(static day => day.Agreement).ShouldBe([former, former, former, current, current, current, AgreementAcceptanceHistory.None]);
+        compliance.Asked.ShouldBe([(Ana, FormerEmployer), (Ana, Employer)], "once per employer, never for a day without a context");
     }
 
     [Fact]
@@ -145,7 +166,8 @@ public sealed class WorkdayInputsReaderTests
     {
         var scheduling = Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2));
         var timeTracking = new TimeTracking([]);
-        (await new WorkdayInputsReader(scheduling, timeTracking, new Organization(null), new Catalogue()).ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldBeNull();
+        (await new WorkdayInputsReader(scheduling, timeTracking, new Organization(null), new Catalogue(), new Compliance()).ReadAsync(Ana, Wednesday, At(10, 0), Token))
+            .ShouldBeNull();
         scheduling.Asked.ShouldBeEmpty("without policies nothing else is read");
 
         // Organization places the worker and Scheduling does not (they read at different moments): nothing to calculate either.
@@ -155,10 +177,10 @@ public sealed class WorkdayInputsReaderTests
 
         // Organization has policies for the date but no labour relation or no adscription in force on it: nothing to calculate either.
         var noEmployment = new Organization(Policies) { Employments = [] };
-        (await new WorkdayInputsReader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, noEmployment, new Catalogue())
+        (await new WorkdayInputsReader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, noEmployment, new Catalogue(), new Compliance())
             .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldBeNull();
         var noAdscription = new Organization(Policies) { Adscriptions = [] };
-        (await new WorkdayInputsReader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, noAdscription, new Catalogue())
+        (await new WorkdayInputsReader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, noAdscription, new Catalogue(), new Compliance())
             .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldBeNull();
         timeTracking.Asked.ShouldBeEmpty();
     }
@@ -231,8 +253,22 @@ public sealed class WorkdayInputsReaderTests
             Breaks = [new ScheduledBreakOfDay(type, Window(date), Duration.FromHours(1), false, false)],
         };
 
-    private static WorkdayInputsReader Reader(Scheduling scheduling, TimeTracking timeTracking, Catalogue legal) =>
-        new(scheduling, timeTracking, new Organization(Policies), legal);
+    private static WorkdayInputsReader Reader(Scheduling scheduling, TimeTracking timeTracking, Catalogue legal, Compliance? compliance = null) =>
+        new(scheduling, timeTracking, new Organization(Policies), legal, compliance ?? new Compliance());
+
+    /// <summary>The acceptances of the agreement of each employer given, and none for any other; it records what it was asked.</summary>
+    private sealed class Compliance : IComplianceQueries
+    {
+        public Dictionary<Guid, AgreementAcceptanceHistory> Histories { get; } = [];
+
+        public List<(EmployeeId Employee, Guid Employer)> Asked { get; } = [];
+
+        public ValueTask<AgreementAcceptanceHistory> GetAgreementAcceptancesAsync(EmployeeId employee, Guid employerId, CancellationToken cancellationToken)
+        {
+            Asked.Add((employee, employerId));
+            return ValueTask.FromResult(Histories.GetValueOrDefault(employerId, AgreementAcceptanceHistory.None));
+        }
+    }
 
     /// <summary>The days of a worker placed from <c>First</c> to <c>Last</c>, remote, each with the schedule of 09:00 to 18:00 in its zone.</summary>
     private sealed class Scheduling(LocalDate first, LocalDate last, string zone) : ISchedulingQueries
@@ -321,7 +357,7 @@ public sealed class WorkdayInputsReaderTests
     {
         public IReadOnlyList<EmploymentPeriod> Employments { get; init; } =
         [
-            new(Guid.CreateVersion7(), Guid.CreateVersion7(), new LocalDate(2020, 1, 1), Wednesday.PlusDays(-1)),
+            new(Guid.CreateVersion7(), FormerEmployer, new LocalDate(2020, 1, 1), Wednesday.PlusDays(-1)),
             new(Guid.CreateVersion7(), Employer, Wednesday, null),
         ];
 

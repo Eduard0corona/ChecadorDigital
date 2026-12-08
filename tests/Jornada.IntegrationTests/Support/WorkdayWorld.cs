@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Scheduling.Contracts;
@@ -17,9 +18,10 @@ namespace Jornada.IntegrationTests.Support;
 /// <summary>
 /// What the other modules tell Attendance about the workdays of Ana (BLK-F1-017), as a test sets it: the instant, her punches in force and whether she is
 /// placed. Placed, every day has the schedule of 09:00 to 18:00 with a meal of 14:00 to 15:00 that does not count, in Mexico City, with one relation with
-/// the employer and one adscription from 2020. Every identifier is fixed, so the same inputs calculate the same row.
+/// the employer and one adscription from 2020; she accepted no version of its agreement of register unless the test says so (BLK-F1-020 part 20h). Every
+/// identifier is fixed, so the same inputs calculate the same row.
 /// </summary>
-internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQueries
+internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQueries, IComplianceQueries
 {
     /// <summary>Wednesday 10 March 2027 in Mexico City (UTC−6 all year): the schedule of 09:00 to 18:00 is 15:00Z to 00:00Z.</summary>
     public static readonly LocalDate Wednesday = new(2027, 3, 10);
@@ -47,6 +49,9 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
 
     public bool Placed { get; set; } = true;
 
+    /// <summary>Her acceptances of the agreement of register of the employer (none, by default: her workdays carry <c>NoAgreement</c>).</summary>
+    public AgreementAcceptanceHistory Agreement { get; set; } = AgreementAcceptanceHistory.None;
+
     /// <summary>The kind of every day and whether it is a holiday and designated to work (a workday, by default).</summary>
     public (DayKind Kind, bool IsHoliday, bool DesignatedToWork) Calendar { get; set; } = (DayKind.Workday, false, false);
 
@@ -61,7 +66,7 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
 
     /// <summary>
     /// Gives the services the world as both clocks (<see cref="IClock"/> and the <see cref="TimeProvider"/> the outbox claims its messages with) and the
-    /// four contracts the recalculation reads.
+    /// five contracts the recalculation reads.
     /// </summary>
     public void Register(IServiceCollection services)
     {
@@ -71,9 +76,13 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         services.AddSingleton<ITimeTrackingQueries>(this);
         services.AddSingleton<IOrganizationQueries>(new Organization(this));
         services.AddSingleton<ILegalParameters>(new Catalogue());
+        services.AddSingleton<IComplianceQueries>(this);
     }
 
     public Instant GetCurrentInstant() => Now;
+
+    public ValueTask<AgreementAcceptanceHistory> GetAgreementAcceptancesAsync(EmployeeId employee, Guid employerId, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(employee == Ana && employerId == Employer ? Agreement : AgreementAcceptanceHistory.None);
 
     public ValueTask<DayContext?> GetDayContextAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken)
     {

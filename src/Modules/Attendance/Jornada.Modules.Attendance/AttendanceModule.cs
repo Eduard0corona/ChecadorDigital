@@ -2,6 +2,7 @@ using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,7 +39,8 @@ public static class AttendanceModule
 
     /// <summary>
     /// Registers what only the worker runs of the module (after <see cref="AddAttendanceModule"/>, <c>AddOutboxDispatcher</c> and the Hangfire client): the
-    /// consumer of <c>WorkdayInputsChangedV1</c> that queues the dates to recalculate in <c>att.RecalcQueue</c>, the job of the tenant that recalculates
+    /// consumer of <c>WorkdayInputsChangedV1</c> that queues the dates to recalculate in <c>att.RecalcQueue</c>, the one of <c>AgreementAcceptedV1</c> that
+    /// queues those an acceptance of the agreement of register can tie (BLK-F1-020 part 20h), the job of the tenant that recalculates
     /// them, in the queue <c>recalc</c> (05 §9.2, §11.2; BLK-F1-017 part 17c-2), and the recurring <c>MissingPunchDetectionJob</c> that queues the open
     /// workdays whose deadline passed, every 5 minutes and per tenant, in the queue <c>default</c> (05 §9.2, RN-025 a; part 17d-2). It needs the
     /// <c>ITenantDirectory</c> of the Platform module.
@@ -49,7 +51,9 @@ public static class AttendanceModule
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.TryAddScoped<WorkdayRecalcRequests>();
         services.AddIntegrationEventConsumer<WorkdayInputsChangedV1, WorkdayInputsChangedConsumer>();
+        services.AddIntegrationEventConsumer<AgreementAcceptedV1, AgreementAcceptedConsumer>();
         services.TryAddScoped<IWorkdayRecalculationJobs, HangfireWorkdayRecalculationJobs>();
         services.TryAddScoped<RecalculateWorkdaysJob>();
         services.TryAddScoped<MissingPunchDetectionFanOut>();

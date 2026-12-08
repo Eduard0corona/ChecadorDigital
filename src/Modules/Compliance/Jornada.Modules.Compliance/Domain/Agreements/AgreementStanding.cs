@@ -1,3 +1,4 @@
+using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Compliance.Domain.Documents;
 using NodaTime;
 
@@ -153,16 +154,19 @@ internal static class AgreementStandings
 
     /// <summary>
     /// The version of the agreement in force for a person at <paramref name="instant"/>: the last one they accepted at or before it, whatever came after.
-    /// Null when they had accepted none: their records of that moment are "no acordados" (RN-168, <c>NoAgreement</c>).
+    /// Null when they had accepted none: their records of that moment are "no acordados" (RN-168, <c>NoAgreement</c>). The rule is the one of the
+    /// contract that Attendance ties each workday with (<see cref="AgreementAcceptanceHistory.InForceAt"/>, part 20h), so both read it the same way.
     /// </summary>
     /// <param name="acts">Their acts, in any order.</param>
     /// <param name="instant">The moment of the record.</param>
-    public static Guid? InForceAt(IReadOnlyCollection<AgreementAct> acts, Instant instant)
+    public static Guid? InForceAt(IReadOnlyCollection<AgreementAct> acts, Instant instant) => History(acts).InForceAt(instant)?.AgreementVersionId;
+
+    /// <summary>The acceptances among the <paramref name="acts"/> of a person, as the contract of Compliance gives them (<see cref="IComplianceQueries"/>).</summary>
+    /// <param name="acts">Their acts, in any order; the declines are left out.</param>
+    public static AgreementAcceptanceHistory History(IEnumerable<AgreementAct> acts)
     {
         ArgumentNullException.ThrowIfNull(acts);
-        return acts.Where(act => act.Action == AgreementAction.Accepted && act.At <= instant)
-            .OrderBy(static act => act.At)
-            .ThenBy(static act => act.VersionNumber)
-            .LastOrDefault()?.VersionId;
+        return new(acts.Where(static act => act.Action == AgreementAction.Accepted)
+            .Select(static act => new AcceptedAgreementVersion(act.VersionId, act.VersionNumber, act.At)));
     }
 }
