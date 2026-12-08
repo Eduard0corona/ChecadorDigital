@@ -18,6 +18,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
+    <!-- Desde BLK-F1-020 (parte 20c): la versión y el hash del DPA vigente (DpaDocument, interno), que el tenant de las pruebas acepta en la siembra. -->
+    <ProjectReference Include="..\..\src\Modules\Compliance\Jornada.Modules.Compliance\Jornada.Modules.Compliance.csproj" />
   </ItemGroup>
 
 </Project>
