@@ -3,6 +3,7 @@ using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Domain.Workdays;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Scheduling.Contracts;
@@ -45,6 +46,19 @@ public sealed class WorkdayRecordsTests
         ]);
 
     [Fact]
+    public void RN_168_a_workday_without_an_accepted_agreement_keeps_NoAgreement_and_no_version_and_the_event_carries_the_flag()
+    {
+        var days = Week(Monday, Monday).Select(static day => day with { Agreement = AgreementAcceptanceHistory.None }).ToList();
+        var workday = Calculate(days, Later, In($"{Monday}T09:00"), Out($"{Monday}T17:00")).ShouldHaveSingleItem();
+
+        var record = WorkdayRecords.New(Ana, workday, Placement, Sources);
+
+        (record.HasNoAgreement, record.AgreementVersionId).ShouldBe((true, (Guid?)null));
+        WorkdayRecords.StatusOf(record).ShouldBe(WorkdayStates.NoAgreement);
+        record.CalculationVersion.ShouldBe(2, "version 1 wrote NoAgreement whatever the worker accepted");
+    }
+
+    [Fact]
     public void RN_031_a_row_keeps_the_values_the_engine_calculated_and_the_structure_of_the_worker()
     {
         // The entry carries a fraction of a millisecond, which datetime2(3) does not keep.
@@ -73,6 +87,7 @@ public sealed class WorkdayRecordsTests
         (record.EffectiveMinutes, record.ProvisionalMinutes, record.DisputedMinutes).ShouldBe((time.EffectiveMinutes, time.ProvisionalMinutes, time.DisputedMinutes));
         record.GrossMinutes.ShouldBe(549, "08:55:00.123 to 18:05 is 549 whole minutes");
         WorkdayRecords.StatusOf(record).ShouldBe(WorkdayStates.None);
+        (record.HasNoAgreement, record.AgreementVersionId).ShouldBe((false, (Guid?)AgreementVersionId), "tied to the version accepted before its entry (RN-168)");
         record.OpenUntilUtc.ShouldBeNull("a closed workday has no deadline");
         record.CalculationVersion.ShouldBe(WorkdayRecords.CalculationVersion);
 
@@ -218,9 +233,10 @@ public sealed class WorkdayRecordsTests
 
         (record.Revision, record.LastRecalcReason, record.CalculatedAtUtc).ShouldBe((7, "PunchRecorded", calculatedAt));
         record.RowVersion.ShouldBe([1, 2, 3]);
-        (record.PayPeriodId, record.AgreementVersionId, record.LateMinutes, record.OrdinaryMinutes).ShouldBe((period, period, 5, 480));
+        (record.PayPeriodId, record.LateMinutes, record.OrdinaryMinutes).ShouldBe((period, 5, 480));
         (record.IsSundayWork, record.IsPostClose).ShouldBe((true, true));
         record.EffectiveMinutes.ShouldBe(480);
+        record.AgreementVersionId.ShouldBe(AgreementVersionId, "the version of the agreement is calculated since BLK-F1-020 part 20h, not left");
     }
 
     [Fact]

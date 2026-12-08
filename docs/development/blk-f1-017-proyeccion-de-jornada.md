@@ -119,7 +119,7 @@ Revertir el PR. Nadie consume la consulta todavía (Attendance la leerá en 17a-
 - `SUPUESTO:` **Hasta que existan sus bloques:**
   - nadie es menor de 16 (BLK-F2-003);
   - nadie está exento (RN-241: sujeto por omisión; las exenciones del tenant aún no se guardan);
-  - nadie tiene convenio aceptado (BLK-F1-020), así que toda jornada lleva `NoAgreement` (RN-168);
+  - nadie tiene convenio aceptado (BLK-F1-020), así que toda jornada lleva `NoAgreement` (RN-168). Desde BLK-F1-020 parte 20h, la jornada lee las aceptaciones de Compliance (`blk-f1-020-convenio-y-aviso.md` §10);
   - no hay tiempo extra preautorizado (BLK-F2-011).
 - `SUPUESTO:` **Sin tope diario de la empresa (`CompanyDailyMax` nulo).** 03 §12.3 no tiene una clave para el valor menor de nivel M de RN-046.
 - **Cinco consultas de contexto por fecha.** Cada `GetDayContext` vuelve a leer la colocación del trabajador. Basta para un trabajador y un día; si la cola de 17c lo necesita, un contrato por rango de fechas lo agrupará.

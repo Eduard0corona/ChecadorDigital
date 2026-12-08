@@ -1,5 +1,6 @@
 using System.Text;
 using Jornada.Modules.Attendance.Domain.Workdays;
+using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
@@ -59,7 +60,7 @@ public sealed class WorkdayCalculatorPropertyTests
             {
                 UnderSixteen = random.Next(8) == 0,
                 Exempt = random.Next(10) == 0,
-                HasAgreement = random.Next(10) != 0,
+                Agreement = random.Next(10) != 0 ? Agreed : AgreementAcceptanceHistory.None,
             };
             var inZones = zones.Select(zone => Enumerable.Range(0, 9).Select(day => facts with { Date = First.PlusDays(day), Zone = zone }).ToList()).ToArray();
             var low = Instant.Max(Start(inZones[0][2]), Start(inZones[1][2]));
@@ -99,7 +100,10 @@ public sealed class WorkdayCalculatorPropertyTests
 
                 flags.HasFlag(WorkdayFlags.Incomplete).ShouldBe(missing.Count > 0, $"case {i}");
                 flags.HasFlag(WorkdayFlags.Exempt).ShouldBe(day.Exempt, $"case {i}");
-                flags.HasFlag(WorkdayFlags.NoAgreement).ShouldBe(!day.HasAgreement, $"case {i}");
+                // RN-168: the version in force at the first punch of the workday, whatever was accepted after it.
+                var agreement = day.Agreement.InForceAt(result.Punches[0].At);
+                flags.HasFlag(WorkdayFlags.NoAgreement).ShouldBe(agreement is null, $"case {i}");
+                result.AgreementVersionId.ShouldBe(agreement?.AgreementVersionId, $"case {i}");
                 flags.HasFlag(WorkdayFlags.PostClose).ShouldBeFalse($"case {i}");
                 flags.HasFlag(WorkdayFlags.Corrected).ShouldBe(result.Punches.Concat(result.Invalidated).Any(static punch => punch.Corrected), $"case {i}");
                 flags.HasFlag(WorkdayFlags.Disputed).ShouldBe(result.Punches.Concat(result.Invalidated).Any(static punch => punch.Disputed), $"case {i}");
@@ -207,7 +211,7 @@ public sealed class WorkdayCalculatorPropertyTests
                 PlannedBreaks = breaks,
                 UnderSixteen = random.Next(8) == 0,
                 Exempt = random.Next(10) == 0,
-                HasAgreement = random.Next(10) != 0,
+                Agreement = DrawAgreement(random, zone),
                 PreauthorizedOvertime = shift is not null && random.Next(4) == 0
                     ? [new Interval(shift.ExpectedStart - Duration.FromMinutes(30 * random.Next(1, 4)), shift.ExpectedStart)]
                     : [],
@@ -232,6 +236,18 @@ public sealed class WorkdayCalculatorPropertyTests
     }
 
     /// <summary>Sometimes long after every deadline, otherwise an instant among the punches.</summary>
+    /// <summary>
+    /// The acceptances of the agreement of a day: none one time in ten, one at a random minute of the days drawn one time in five (so that it falls before,
+    /// within or after the workdays), and one long before them otherwise.
+    /// </summary>
+    private static AgreementAcceptanceHistory DrawAgreement(Random random, DateTimeZone zone) => random.Next(10) switch
+    {
+        0 => AgreementAcceptanceHistory.None,
+        1 or 2 => new([new AcceptedAgreementVersion(
+            AgreementVersionId, 1, First.PlusDays(random.Next(9)).AtStartOfDayInZone(zone).ToInstant() + Duration.FromMinutes(random.Next(24 * 60)))]),
+        _ => Agreed,
+    };
+
     internal static Instant DrawAsOf(Random random, Instant low, Instant high) =>
         random.Next(3) == 0 ? high + Duration.FromDays(30) : low + (Step * random.Next((int)((high - low) / Step)));
 

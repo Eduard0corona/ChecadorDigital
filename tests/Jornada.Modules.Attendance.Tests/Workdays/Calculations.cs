@@ -1,4 +1,5 @@
 using Jornada.Modules.Attendance.Domain.Workdays;
+using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
 using NodaTime;
@@ -11,6 +12,12 @@ internal static class Calculations
 {
     /// <summary>The version of the template the days with a shift carry.</summary>
     public static readonly Guid VersionId = new("6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b");
+
+    /// <summary>The version of the agreement of register the worker of the tests accepted long before their punches.</summary>
+    public static readonly Guid AgreementVersionId = new("2a3b4c5d-6e7f-4801-9a2b-3c4d5e6f7a8b");
+
+    /// <summary>The acceptance of <see cref="AgreementVersionId"/> on 1 January 2020, before every punch of the tests.</summary>
+    public static readonly AgreementAcceptanceHistory Agreed = new([new AcceptedAgreementVersion(AgreementVersionId, 1, Instant.FromUtc(2020, 1, 1, 0, 0))]);
 
     /// <summary>
     /// The values of the catalogue in 2027 (02 §4, 03 §12.3): night from 20:00 to 06:00, 3.5 h for a mixed workday, 8, 7 and 7.5 h a day, 6 h under 16, and
@@ -40,7 +47,7 @@ internal static class Calculations
         DayMode.OnSite,
         UnderSixteen: false,
         Exempt: false,
-        HasAgreement: true,
+        Agreed,
         PreauthorizedOvertime: []);
 
     /// <summary>The days of Mexico City from the day before <paramref name="first"/> to the day after <paramref name="last"/>, with the shifts given.</summary>

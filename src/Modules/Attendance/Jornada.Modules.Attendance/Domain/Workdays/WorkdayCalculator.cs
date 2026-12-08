@@ -1,3 +1,4 @@
+using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
@@ -17,7 +18,10 @@ namespace Jornada.Modules.Attendance.Domain.Workdays;
 /// <param name="WorkMode">Its work mode (RN-140).</param>
 /// <param name="UnderSixteen">Whether the worker is under 16 on that date (RN-046).</param>
 /// <param name="Exempt">Whether a total exemption from the register applies to the worker on that date (RN-241).</param>
-/// <param name="HasAgreement">Whether the worker has an accepted agreement of register in force on that date (RN-168); without it, <c>NoAgreement</c>.</param>
+/// <param name="Agreement">
+/// The acceptances by the worker of the agreement of register of the employer of their labour relation in force on that date (RN-168): a workday of the
+/// date is tied to the version in force at its first punch, and without one it carries <c>NoAgreement</c>.
+/// </param>
 /// <param name="PreauthorizedOvertime">The overtime authorized beforehand that day, in instants (RN-027 <c>EarlyExcl_d</c>; empty until BLK-F2-011).</param>
 internal sealed record WorkdayDay(
     LocalDate Date,
@@ -31,7 +35,7 @@ internal sealed record WorkdayDay(
     DayMode WorkMode,
     bool UnderSixteen,
     bool Exempt,
-    bool HasAgreement,
+    AgreementAcceptanceHistory Agreement,
     IReadOnlyList<Interval> PreauthorizedOvertime);
 
 /// <summary>What the engine calculates from: the punches of a worker, the days around them and the instant of the calculation.</summary>
@@ -111,6 +115,10 @@ internal enum WorkdayFlags
 /// <param name="Time">Its hours worked (RN-026, RN-027).</param>
 /// <param name="DailyLimit"><c>L_d</c> (RN-046).</param>
 /// <param name="Flags">Its flags (RN-031).</param>
+/// <param name="AgreementVersionId">
+/// The version of the agreement of register the workday is tied to (<c>AgreementVersionId</c>, RN-168): the one in force for the worker at its first
+/// punch; null without one, and then the workday carries <c>NoAgreement</c>.
+/// </param>
 /// <param name="Punches">Every punch of the workday in the order of RN-021, the ones out of sequence included (P-4): whoever stores the workday links them.</param>
 /// <param name="Invalidated">The invalidated punches that fall in the workday, in the order of RN-021: they do not count (RN-020), but their correction
 /// marks it (<c>Corrected</c>, <c>Disputed</c>).</param>
@@ -131,6 +139,7 @@ internal sealed record WorkdayResult(
     WorkedTime Time,
     Duration DailyLimit,
     WorkdayFlags Flags,
+    Guid? AgreementVersionId,
     IReadOnlyList<WorkdayPunch> Punches,
     IReadOnlyList<WorkdayPunch> Invalidated,
     IReadOnlyList<WorkSegment> Segments,
@@ -264,7 +273,10 @@ internal static class WorkdayCalculator
         // RN-162: a correction marks the workday also when it invalidated the punch (the table of states of 03).
         flags |= group.Punches.Concat(invalidated).Any(static punch => punch.Corrected) ? WorkdayFlags.Corrected : WorkdayFlags.None;
         flags |= group.Punches.Concat(invalidated).Any(static punch => punch.Disputed) ? WorkdayFlags.Disputed : WorkdayFlags.None;
-        flags |= day.HasAgreement ? WorkdayFlags.None : WorkdayFlags.NoAgreement;
+        // RN-168, SUPUESTO: (BLK-F1-020 part 20h) the version in force at the first punch of the workday (RN-021 order) ties it: whoever accepts before
+        // punching has it, and an acceptance in the middle of a workday ties only the ones that start after it.
+        var agreement = day.Agreement.InForceAt(group.Punches[0].At);
+        flags |= agreement is null ? WorkdayFlags.NoAgreement : WorkdayFlags.None;
         flags |= day.Exempt ? WorkdayFlags.Exempt : WorkdayFlags.None;
 
         return new WorkdayResult(
@@ -282,6 +294,7 @@ internal static class WorkdayCalculator
             time,
             DailyLimit(type, day.UnderSixteen, ruleSet),
             flags,
+            agreement?.AgreementVersionId,
             group.Punches,
             invalidated,
             group.Pairing.Segments,

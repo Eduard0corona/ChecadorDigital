@@ -3,11 +3,16 @@
   <!--
     Contratos del módulo Compliance (05 §3.2, §3.3, BLK-F0-003): lo único que los demás módulos pueden referenciar de Compliance (consultas
     síncronas, comandos publicados y eventos de integración versionados; solo IDs y enumeraciones, nunca datos personales).
-    Vacío a propósito: sin referencias hasta que un bloque funcional publique el primer contrato.
+    Desde BLK-F1-020: los eventos del convenio y, desde la parte 20h, la consulta de las versiones aceptadas por un trabajador (IComplianceQueries),
+    con la que Attendance liga cada jornada a la versión vigente o la marca NoAgreement (RN-168, RN-031). Referencia SharedKernel por EmployeeId.
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.Compliance.Contracts</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+  </ItemGroup>
 
 </Project>

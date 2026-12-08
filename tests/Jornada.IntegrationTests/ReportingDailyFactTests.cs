@@ -178,7 +178,7 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
         wednesday.OpenMissingPunches.ShouldBe(1);
         var workday = wednesday.Workdays.ShouldHaveSingleItem();
         workday.ShouldSatisfyAllConditions(
-            () => (workday.Ordinal, workday.CalculationVersion, workday.WorkdayType).ShouldBe((1, 1, "Day")),
+            () => (workday.Ordinal, workday.CalculationVersion, workday.WorkdayType).ShouldBe((1, WorkdayRecords.CalculationVersion, "Day")),
             () => workday.RuleSetVersion.Length.ShouldBe(32),
             () => workday.Flags.ShouldBe(WorkdayStates.Incomplete | WorkdayStates.NoAgreement));
 
