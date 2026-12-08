@@ -188,6 +188,8 @@ function renderAgreements(
     accept?: (body: unknown) => Reply | undefined;
     read?: () => Reply | undefined;
     readContract?: () => Reply | undefined;
+    /** Holds the answer of a save that the API accepted until the promise settles (a slow network). */
+    holdSave?: () => Promise<void>;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -304,7 +306,8 @@ function renderAgreements(
         etag,
       };
       stored[index] = saved;
-      return reply({ status: 200, body: saved });
+      const accepted = reply({ status: 200, body: saved });
+      return options.holdSave === undefined ? accepted : options.holdSave().then(() => accepted);
     }
 
     if (rest === '/publish' && method === 'POST') {
@@ -705,6 +708,40 @@ describe('UX-097, the editor of the agreement', () => {
     const [first, second] = requests(sent, 'POST', PUBLISH);
     expect(first?.headers.get('If-Match')).toBe('"etag-1"');
     expect(second?.headers.get('If-Match')).toBe('"etag-theirs"');
+  });
+
+  it('keeps what the person writes while the save is on its way, over the version saved, as changes not saved', async () => {
+    const user = userEvent.setup();
+    const gate: { open?: () => void } = {};
+    const held = new Promise<void>((resolve) => {
+      gate.open = resolve;
+    });
+    const { sent, stored } = renderAgreements(EDITOR, admin, {
+      agreements: [agreement({ draftMarkdown: COMPLETE })],
+      holdSave: () => held,
+    });
+
+    await user.type(await draftBox(), ' Uno.');
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    // The person keeps writing while the answer is on its way.
+    await user.type(await draftBox(), ' Dos.');
+    gate.open?.();
+
+    expect(await screen.findByText(/Guardaste el borrador/)).toBeVisible();
+    expect(await draftBox()).toHaveValue(`${COMPLETE} Uno. Dos.`);
+    expect(screen.getByText('Tienes cambios sin guardar.')).toBeVisible();
+    expect(stored[0]?.draftMarkdown).toBe(`${COMPLETE} Uno.`);
+
+    // Saving again goes over the version saved, with its ETag.
+    const saved = stored[0]?.etag;
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await waitFor(() => {
+      expect(stored[0]?.draftMarkdown).toBe(`${COMPLETE} Uno. Dos.`);
+    });
+    expect(requests(sent, 'POST', SAVE)[1]?.headers.get('If-Match')).toBe(saved);
+    await waitFor(() => {
+      expect(screen.queryByText('Tienes cambios sin guardar.')).not.toBeInTheDocument();
+    });
   });
 
   it('keeps the editor and the text of the person when reading what was saved fails, and reads it again on request', async () => {
