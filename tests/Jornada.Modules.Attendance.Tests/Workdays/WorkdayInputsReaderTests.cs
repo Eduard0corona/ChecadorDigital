@@ -311,6 +311,12 @@ public sealed class WorkdayInputsReaderTests
             Asked.Add(interval);
             return ValueTask.FromResult(punches);
         }
+
+        public ValueTask<IReadOnlyList<PunchForExport>> GetPunchesForExportAsync(
+            EmployeeId employee,
+            Interval interval,
+            bool withCoordinates,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     /// <summary>The legal values of <c>LFT-2026-05</c> the calculation reads, on any day; the keys and days it was asked.</summary>

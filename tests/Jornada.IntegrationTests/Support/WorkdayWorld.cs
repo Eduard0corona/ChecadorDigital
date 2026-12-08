@@ -120,6 +120,12 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         return employee == Ana && Placed ? [.. Punches.Where(punch => interval.Contains(punch.At))] : [];
     }
 
+    public ValueTask<IReadOnlyList<PunchForExport>> GetPunchesForExportAsync(
+        EmployeeId employee,
+        Interval interval,
+        bool withCoordinates,
+        CancellationToken cancellationToken) => throw new NotSupportedException();
+
     private static Instant Local(LocalDate date, int hour) => date.At(new LocalTime(hour, 0)).InZoneStrictly(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).ToInstant();
 
     /// <summary>The instant of the world as a <see cref="TimeProvider"/>; its timers are the ones of the system.</summary>
