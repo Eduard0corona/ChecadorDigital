@@ -6,6 +6,7 @@ using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Identity;
 using Jornada.Infrastructure.Identity.Activation;
 using Jornada.Modules.Organization.Auditing;
+using Jornada.Modules.Organization.Contracts.Dpa;
 using Jornada.Modules.Organization.Domain.Invitations;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Persistence;
@@ -128,7 +129,13 @@ internal sealed class PrintInvitationsValidator : IValidator<PrintInvitationsCom
 /// first one stop working; the worker still has one open invitation (its filtered unique key).
 /// </remarks>
 internal sealed class PrintInvitationsHandler(
-    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IActivationCodeIssuer issuer, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
+    OrganizationDbContext context,
+    IEmployeeScopeFilter scopeFilter,
+    IActivationCodeIssuer issuer,
+    IAuditTrail audit,
+    TimeProvider timeProvider,
+    IClock clock,
+    IDpaStatus dpa)
     : ICommandHandler<PrintInvitationsCommand, PrintedInvitations>
 {
     private const string Channel = nameof(ActivationChannel.Printed);
@@ -137,6 +144,11 @@ internal sealed class PrintInvitationsHandler(
     public async Task<Result<PrintedInvitations>> Handle(PrintInvitationsCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (await DpaGuard.RefusalAsync(dpa, cancellationToken).ConfigureAwait(false) is { } noDpa)
+        {
+            return noDpa;
+        }
+
         var ids = command.Draft.EmployeeIds!;
 
         // The locks in one order, so two prints of the same workers never wait on each other in a cycle.

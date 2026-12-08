@@ -54,6 +54,51 @@ export const AuditEntriesListResponse = zod.object({
 })
 
 /**
+ * El texto exacto de la versión vigente del contrato de encargo del tratamiento de datos (PRV-001) y su SHA-256, que es lo que se acepta. acceptance es la aceptación de esa versión por la organización, o null si nadie la ha aceptado. Mientras no se acepte, no se pueden dar de alta trabajadores ni enviarles invitaciones (409 DpaNotAccepted).
+ * @summary El contrato de encargo vigente y si la organización ya lo aceptó
+ */
+export const DpaGetResponse = zod.object({
+  "version": zod.string(),
+  "contentMarkdown": zod.string(),
+  "contentSha256": zod.string(),
+  "acceptance": zod.union([zod.null(),zod.object({
+  "id": zod.uuid(),
+  "version": zod.string(),
+  "contentSha256": zod.string(),
+  "acceptedAt": zod.string(),
+  "acceptedByUserId": zod.uuid(),
+  "signatoryName": zod.string(),
+  "signatoryRole": zod.string()
+})])
+})
+
+/**
+ * version y contentSha256 son los de la versión que se leyó con GET /dpa; si el contrato cambió desde entonces, 409 DpaContentMismatch. signatoryName y signatoryRole son el nombre y el cargo de quien firma. Queda la evidencia: quién, cuándo, qué versión, el hash del texto y la IP, en la bitácora de auditoría. La organización acepta cada versión una vez: si ya estaba aceptada, responde 200 con esa aceptación y no registra nada.
+ * @summary Aceptar la versión vigente del contrato de encargo en nombre de la organización
+ */
+export const DpaAcceptHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const DpaAcceptBody = zod.object({
+  "version": zod.string().nullable(),
+  "contentSha256": zod.string().nullable(),
+  "signatoryName": zod.string().nullable(),
+  "signatoryRole": zod.string().nullable()
+})
+
+export const DpaAcceptResponse = zod.object({
+  "id": zod.uuid(),
+  "version": zod.string(),
+  "contentSha256": zod.string(),
+  "acceptedAt": zod.string(),
+  "acceptedByUserId": zod.uuid(),
+  "signatoryName": zod.string(),
+  "signatoryRole": zod.string()
+})
+
+/**
  * Con activeOn, solo la que rige ese día. Un trabajador sin modalidades trabaja de forma presencial.
  * @summary Modalidades base de un trabajador, por fecha de inicio
  */

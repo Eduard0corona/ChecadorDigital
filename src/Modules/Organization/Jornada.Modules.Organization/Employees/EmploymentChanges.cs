@@ -2,6 +2,7 @@ using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Organization.Auditing;
+using Jornada.Modules.Organization.Contracts.Dpa;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Structure;
 using Jornada.SharedKernel;
@@ -224,12 +225,17 @@ internal sealed class TerminateEmployeeHandler(
 /// decision of human resources (RN-100): the new hire date unless they recognize an earlier day.
 /// </summary>
 internal sealed class RehireEmployeeHandler(
-    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
+    OrganizationDbContext context, IEmployeeScopeFilter scopeFilter, IAuditTrail audit, TimeProvider timeProvider, IClock clock, IDpaStatus dpa)
     : ICommandHandler<RehireEmployeeCommand, EmploymentChangeView>
 {
     public async Task<Result<EmploymentChangeView>> Handle(RehireEmployeeCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (await DpaGuard.RefusalAsync(dpa, cancellationToken).ConfigureAwait(false) is { } noDpa)
+        {
+            return noDpa;
+        }
+
         var job = command.Draft.Employment!;
         var place = command.Draft.Assignment!;
         var employeeId = command.EmployeeId;

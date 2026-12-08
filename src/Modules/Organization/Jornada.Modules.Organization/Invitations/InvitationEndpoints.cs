@@ -35,7 +35,8 @@ internal static class InvitationEndpoints
             .WithDescription(
                 "Cada trabajador recibe un código nuevo de 7 días con su QR y el anterior deja de servir; su invitación abierta lo sigue y cuenta un "
                 + "recordatorio, o se abre una. Todos o ninguno. Sin Idempotency-Key: la respuesta lleva los códigos en claro y no se guarda; repetirla "
-                + "imprime códigos nuevos. Un trabajador solo de kiosco no tiene cuenta que activar (422 EmployeeKioskOnly).")
+                + "imprime códigos nuevos. Un trabajador solo de kiosco no tiene cuenta que activar (422 EmployeeKioskOnly). Mientras la organización no "
+                + "acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.OrganizationManage), Contract)
             .Produces<PrintedInvitations>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

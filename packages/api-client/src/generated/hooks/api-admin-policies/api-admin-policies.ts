@@ -25,8 +25,11 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AcceptDpaDraft,
   AuditEntriesListParams,
   AuditEntryPage,
+  DpaAcceptanceView,
+  DpaView,
   EffectiveHolidayPage,
   HolidayCalendarDraft,
   HolidayCalendarEdit,
@@ -239,7 +242,195 @@ export function useAuditEntriesList<TData = Awaited<ReturnType<typeof auditEntri
 
 
 
-export const getWorkModesListUrl = (employeeId: string,
+export const getDpaGetUrl = () => {
+
+
+
+
+  return `/api/v1/dpa`
+}
+
+/**
+ * El texto exacto de la versión vigente del contrato de encargo del tratamiento de datos (PRV-001) y su SHA-256, que es lo que se acepta. acceptance es la aceptación de esa versión por la organización, o null si nadie la ha aceptado. Mientras no se acepte, no se pueden dar de alta trabajadores ni enviarles invitaciones (409 DpaNotAccepted).
+ * @summary El contrato de encargo vigente y si la organización ya lo aceptó
+ */
+export const dpaGet = async ( options?: Parameters<typeof apiFetch>[1]): Promise<DpaView> => {
+
+  return apiFetch<DpaView>(getDpaGetUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getDpaGetQueryKey = () => {
+    return [
+    `/api/v1/dpa`
+    ] as const;
+    }
+
+
+export const getDpaGetQueryOptions = <TData = Awaited<ReturnType<typeof dpaGet>>, TError = ErrorType<ProblemDetails>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof dpaGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDpaGetQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof dpaGet>>> = ({ signal }) => dpaGet({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof dpaGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type DpaGetQueryResult = NonNullable<Awaited<ReturnType<typeof dpaGet>>>
+export type DpaGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * El texto exacto de la versión vigente del contrato de encargo del tratamiento de datos (PRV-001) y su SHA-256, que es lo que se acepta. acceptance es la aceptación de esa versión por la organización, o null si nadie la ha aceptado. Mientras no se acepte, no se pueden dar de alta trabajadores ni enviarles invitaciones (409 DpaNotAccepted).
+ * @summary El contrato de encargo vigente y si la organización ya lo aceptó
+ */
+export function useDpaGet<TData = Awaited<ReturnType<typeof dpaGet>>, TError = ErrorType<ProblemDetails>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof dpaGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof dpaGet>>,
+          TError,
+          Awaited<ReturnType<typeof dpaGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El texto exacto de la versión vigente del contrato de encargo del tratamiento de datos (PRV-001) y su SHA-256, que es lo que se acepta. acceptance es la aceptación de esa versión por la organización, o null si nadie la ha aceptado. Mientras no se acepte, no se pueden dar de alta trabajadores ni enviarles invitaciones (409 DpaNotAccepted).
+ * @summary El contrato de encargo vigente y si la organización ya lo aceptó
+ */
+export function useDpaGet<TData = Awaited<ReturnType<typeof dpaGet>>, TError = ErrorType<ProblemDetails>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof dpaGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof dpaGet>>,
+          TError,
+          Awaited<ReturnType<typeof dpaGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El texto exacto de la versión vigente del contrato de encargo del tratamiento de datos (PRV-001) y su SHA-256, que es lo que se acepta. acceptance es la aceptación de esa versión por la organización, o null si nadie la ha aceptado. Mientras no se acepte, no se pueden dar de alta trabajadores ni enviarles invitaciones (409 DpaNotAccepted).
+ * @summary El contrato de encargo vigente y si la organización ya lo aceptó
+ */
+export function useDpaGet<TData = Awaited<ReturnType<typeof dpaGet>>, TError = ErrorType<ProblemDetails>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof dpaGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El texto exacto de la versión vigente del contrato de encargo del tratamiento de datos (PRV-001) y su SHA-256, que es lo que se acepta. acceptance es la aceptación de esa versión por la organización, o null si nadie la ha aceptado. Mientras no se acepte, no se pueden dar de alta trabajadores ni enviarles invitaciones (409 DpaNotAccepted).
+ * @summary El contrato de encargo vigente y si la organización ya lo aceptó
+ */
+export function useDpaGet<TData = Awaited<ReturnType<typeof dpaGet>>, TError = ErrorType<ProblemDetails>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof dpaGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getDpaGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getDpaAcceptUrl = () => {
+
+
+
+
+  return `/api/v1/dpa/accept`
+}
+
+/**
+ * version y contentSha256 son los de la versión que se leyó con GET /dpa; si el contrato cambió desde entonces, 409 DpaContentMismatch. signatoryName y signatoryRole son el nombre y el cargo de quien firma. Queda la evidencia: quién, cuándo, qué versión, el hash del texto y la IP, en la bitácora de auditoría. La organización acepta cada versión una vez: si ya estaba aceptada, responde 200 con esa aceptación y no registra nada.
+ * @summary Aceptar la versión vigente del contrato de encargo en nombre de la organización
+ */
+export const dpaAccept = async (acceptDpaDraft: AcceptDpaDraft, options?: Parameters<typeof apiFetch>[1]): Promise<DpaAcceptanceView> => {
+
+  return apiFetch<DpaAcceptanceView>(getDpaAcceptUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(acceptDpaDraft)
+  }
+);}
+
+
+
+
+
+export const getDpaAcceptMutationKey = () => ['dpaAccept'] as const;
+
+export const getDpaAcceptMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dpaAccept>>, TError,DpaAcceptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof dpaAccept>>, TError,DpaAcceptMutationVariables, TContext> => {
+
+const mutationKey = getDpaAcceptMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof dpaAccept>>, DpaAcceptMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  dpaAccept(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DpaAcceptMutationResult = NonNullable<Awaited<ReturnType<typeof dpaAccept>>>
+    export type DpaAcceptMutationBody = BodyType<AcceptDpaDraft>
+    export type DpaAcceptMutationError = ErrorType<ProblemDetails>
+    export type DpaAcceptMutationVariables = {data: BodyType<AcceptDpaDraft>}
+
+    /**
+ * version y contentSha256 son los de la versión que se leyó con GET /dpa; si el contrato cambió desde entonces, 409 DpaContentMismatch. signatoryName y signatoryRole son el nombre y el cargo de quien firma. Queda la evidencia: quién, cuándo, qué versión, el hash del texto y la IP, en la bitácora de auditoría. La organización acepta cada versión una vez: si ya estaba aceptada, responde 200 con esa aceptación y no registra nada.
+ * @summary Aceptar la versión vigente del contrato de encargo en nombre de la organización
+ */
+export const useDpaAccept = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dpaAccept>>, TError,DpaAcceptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof dpaAccept>>,
+        TError,
+        DpaAcceptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDpaAcceptMutationOptions(options), queryClient);
+    }
+    export const getWorkModesListUrl = (employeeId: string,
     params?: WorkModesListParams,) => {
   const normalizedParams = new URLSearchParams();
 
