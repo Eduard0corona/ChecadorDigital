@@ -1,9 +1,11 @@
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Requests.Contracts.Approvals;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Domain.Corrections;
 using Jornada.Modules.TimeTracking.Persistence;
@@ -14,10 +16,26 @@ using NodaTime;
 
 namespace Jornada.Modules.TimeTracking.Corrections;
 
-/// <summary>The body of <c>POST /corrections/{correctionId}/reject</c> (07 API-Corrections): the comment of the worker, required (RN-187), at most 1,000 characters.</summary>
+/// <summary>
+/// The body of <c>POST /corrections/{correctionId}/reject</c> (07 API-Corrections): the comment of the worker, required (RN-187), at most 1,000 characters,
+/// and the counterproposal, optional.
+/// </summary>
 /// <param name="Comment">Why the worker does not accept the proposal, in their words.</param>
+/// <param name="CounterProposal">
+/// The values the worker proposes instead (RN-187: "contrapropuesta opcional"), with the shape of the <c>proposed</c> of <c>POST /corrections</c> for the
+/// kind of the proposal; null or absent for a rejection alone.
+/// </param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record CorrectionRejectionRequest(string? Comment);
+internal sealed record CorrectionRejectionRequest(string? Comment, ProposedValues? CounterProposal = null);
+
+/// <summary>The answer of <c>reject</c>: the step of the rejection and the counterproposal it opened, if any.</summary>
+/// <param name="CorrectionId">The correction rejected.</param>
+/// <param name="EventId">The <c>PunchCorrectionEvent</c> <c>Rejected</c>; also the source of its entry <c>CorrectionResponded</c> in the chain of the worker.</param>
+/// <param name="FromStatus">The status it had (<c>PendingEmployee</c>).</param>
+/// <param name="Status">The status it has now (<c>Rejected</c>).</param>
+/// <param name="RecordedAt">When it changed, by the trusted clock of the server (RFC 3339 UTC with milliseconds).</param>
+/// <param name="CounterProposalId">The counterproposal of the worker, a correction of its own that waits for approval (<c>PendingApproval</c>); null without one.</param>
+internal sealed record CorrectionRejection(Guid CorrectionId, Guid EventId, string FromStatus, string Status, string RecordedAt, Guid? CounterProposalId);
 
 /// <summary>A step of a correction that a person took (RN-187), as the answer of <c>reject</c> and <c>withdraw</c>.</summary>
 /// <param name="CorrectionId">The correction.</param>
@@ -31,7 +49,8 @@ internal sealed record CorrectionAnswer(Guid CorrectionId, Guid EventId, string 
 /// <param name="Person">The authenticated person who rejects it: the worker whose record it corrects.</param>
 /// <param name="CorrectionId">The correction.</param>
 /// <param name="Comment">Why, required.</param>
-internal sealed record RejectCorrectionCommand(UserId Person, Guid CorrectionId, string? Comment) : ICommand<CorrectionAnswer>;
+/// <param name="CounterProposal">The values the worker proposes instead, if any.</param>
+internal sealed record RejectCorrectionCommand(UserId Person, Guid CorrectionId, string? Comment, ProposedValues? CounterProposal = null) : ICommand<CorrectionRejection>;
 
 /// <summary>The proposer or HR withdraws a correction (07 <c>POST /corrections/{correctionId}/withdraw</c>; RN-187, RN-164).</summary>
 /// <param name="Person">The authenticated person who withdraws it.</param>
@@ -44,6 +63,9 @@ internal sealed class RejectCorrectionValidator : IValidator<RejectCorrectionCom
 {
     /// <summary>The name of the comment in the body.</summary>
     public const string CommentField = "comment";
+
+    /// <summary>The name of the counterproposal in the body.</summary>
+    public const string CounterProposalField = "counterProposal";
 
     public IReadOnlyList<Error> Validate(RejectCorrectionCommand instance)
     {
@@ -69,7 +91,10 @@ internal sealed class RejectCorrectionValidator : IValidator<RejectCorrectionCom
 /// replaces this one and the answer take turns: the comment (<c>time.PunchNote</c>, kind <c>CorrectionResponse</c>) with its salt and its commitment, the
 /// entry <c>CorrectionResponded</c> in the chain of the worker with the commitment of the comment and never its text, the event <c>Rejected</c> and the
 /// status of the correction, the punch freed for another correction (<c>PunchView.OpenCorrectionId</c>), <see cref="CorrectionRespondedV1"/>, and the
-/// entry of the audit log, last. Nothing changes the punch nor the value in force (RN-165): the proposal now waits for HR (RN-164).
+/// entry of the audit log, last. Nothing changes the punch nor the value in force (RN-165): the proposal now waits for HR (RN-164). With a counterproposal
+/// (part 19h-4), the same transaction adds it as a request of the worker linked to the rejection (RN-187: "Rejected (+ PendingApproval ligada)",
+/// <see cref="CorrectionCounterProposals"/>), with <see cref="CorrectionProposedV1"/> and <see cref="OpenApprovalV1"/>, so its approver finds it in the
+/// inbox as any request (ADR-020).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -82,9 +107,20 @@ internal sealed class RejectCorrectionValidator : IValidator<RejectCorrectionCom
 /// <see cref="CorrectionWindow.InvalidStateTransition"/>, as for any status from which RN-187 has no answer of the worker.
 /// </para>
 /// <para>
-/// <c>SUPUESTO:</c> the body takes the comment only. The counterproposal of RN-187 (a request <c>PendingApproval</c> linked to the rejection) waits for
-/// its approver (<c>PA-019-1</c>, part 19h): until then the body refuses it as any member it does not know, and the worker requests another value as a
-/// request of their own once that part exists.
+/// <c>SUPUESTO:</c> the counterproposal (<c>counterProposal</c>, the shape of <c>proposed</c>) keeps the kind, the punch and the workday of the proposal
+/// and changes only its values, as the counterproposal of an approver (part 19h-3a): one for an <c>InvalidatePunch</c>, which has no value to propose,
+/// or equal to the proposal (it is an acceptance) is 400; one that <c>POST /corrections</c> would refuse is refused the same way, with its fields under
+/// <c>counterProposal</c>, before anything is written. Its sequence is replayed with the punches in force now, as for a request.
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> the counterproposal answers within the time of RN-163, so it takes no window of RN-166 (<c>employee_request_window_days</c>): the
+/// worker could not have requested that value before the employer proposed its own. Its reason is the code of the proposal and the comment of the
+/// rejection, in a note of its own (<c>CorrectionReason</c>); its approver is the one of any request of the worker (RN-200, part 19h-2).
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> the proposal rejected still waits for HR (RN-164) while the counterproposal waits for approval: an approval of the counterproposal
+/// applies it, and then HR can only withdraw the proposal; a rejection of the counterproposal leaves HR to withdraw or resolve the proposal (CP-26: HR
+/// rejects the counterproposal and resolves the original).
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the event of a rejection carries no device nor address (<c>DeviceId</c>, <c>IpCommitment</c> null), as the events of 19c-2: RN-161 asks
@@ -95,17 +131,20 @@ internal sealed class RejectCorrectionHandler(
     TimeTrackingDbContext context,
     ITenantContext tenantContext,
     ITenantMembers members,
+    IOrganizationQueries organization,
+    IEmployeeScopeFilter scopeFilter,
     IIntegrityLedger ledger,
+    ICanonicalJson canonical,
     IOutbox outbox,
     IAuditTrail audit,
     IClock clock,
     TimeProvider timeProvider)
-    : ICommandHandler<RejectCorrectionCommand, CorrectionAnswer>
+    : ICommandHandler<RejectCorrectionCommand, CorrectionRejection>
 {
     /// <summary>The action of 06 ENT-AuditEntry for a rejection of the worker.</summary>
     public const string RejectedAction = "CorrectionRejected";
 
-    public async Task<Result<CorrectionAnswer>> Handle(RejectCorrectionCommand command, CancellationToken cancellationToken)
+    public async Task<Result<CorrectionRejection>> Handle(RejectCorrectionCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("A correction is of one tenant: the command runs with its tenant in scope.");
@@ -139,6 +178,19 @@ internal sealed class RejectCorrectionHandler(
             return CorrectionAnswers.Refused(decision.Verdict);
         }
 
+        // Everything the counterproposal needs, before anything is written.
+        CheckedCounterProposal? counter = null;
+        if (command.CounterProposal is { } proposed)
+        {
+            var read = await CounterProposalAsync(correction, proposed, now, cancellationToken).ConfigureAwait(false);
+            if (read.IsFailure)
+            {
+                return read.Error!;
+            }
+
+            counter = read.Value;
+        }
+
         var recordedAt = CorrectionAnswers.Milliseconds(now);
         var note = PunchNotes.New(PunchNoteKinds.CorrectionResponse, employee, correction.Id, comment, command.Person, recordedAt, timeProvider);
         var answer = CorrectionAnswers.Event(correction, row, command.Person, recordedAt, timeProvider);
@@ -154,17 +206,103 @@ internal sealed class RejectCorrectionHandler(
         await CorrectionAnswers.ApplyAsync(context, correction, answer, row, recordedAt, cancellationToken).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
+        // The rejection freed the punch (saved above); the counterproposal takes it (UQ_PunchCorrection_OpenPerPunch).
+        var added = counter is null
+            ? null
+            : await CorrectionCounterProposals.AddAsync(
+                context,
+                ledger,
+                canonical,
+                timeProvider,
+                new CounterProposal(correction, counter.Change, CorrectionOrigin.Employee, command.Person, comment, command.Person, counter.EmployerId, recordedAt, ResponseDue: null),
+                cancellationToken).ConfigureAwait(false);
+
         outbox.Add(new CorrectionRespondedV1(correction.Id, employee, LocalDate.FromDateOnly(correction.WorkdayDate), CorrectionLedger.CodeOf(row.To)));
+        if (added is not null && counter is not null)
+        {
+            var workday = counter.Change.WorkdayDate;
+            outbox.Add(new CorrectionProposedV1(added.Id, employee, workday, CorrectionLedger.CodeOf(Enum.Parse<CorrectionStatus>(added.Status))));
+            outbox.Add(new OpenApprovalV1(
+                ApprovalSubjectModule.TimeTracking,
+                ApprovalSubjectType.PunchCorrection,
+                added.Id,
+                employee,
+                ApprovalSubjectKind.PunchCorrection,
+                command.Person,
+                workday,
+                EffectiveTo: null));
+        }
 
         // IAuditTrail: last, after the facts chained for the worker. The comment stays in its note, never in the audit log (free text).
         await audit.RecordAsync(
             new AuditRecord(RejectedAction, nameof(PunchCorrection), correction.Id.ToString("D"))
             {
+                Scope = added is null ? null : new JsonObject { ["counterProposalId"] = added.Id.ToString("D") },
                 Changes = [AuditChange.Plain("Status", row.From.ToString(), row.To.ToString())],
             },
             cancellationToken).ConfigureAwait(false);
-        return CorrectionAnswers.Answer(correction, answer, row, recordedAt);
+        if (added is not null)
+        {
+            await audit.RecordAsync(
+                new AuditRecord(ProposeCorrectionHandler.RequestedAction, nameof(PunchCorrection), added.Id.ToString("D"))
+                {
+                    Scope = new JsonObject
+                    {
+                        ["employeeId"] = employee.Value.ToString("D"),
+                        ["targetPunchId"] = added.TargetPunchId?.ToString("D"),
+                        ["kind"] = added.Kind,
+                        ["parentCorrectionId"] = correction.Id.ToString("D"),
+                    },
+                    Changes = [AuditChange.Plain("Status", null, added.Status)],
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var step = CorrectionAnswers.Answer(correction, answer, row, recordedAt);
+        return new CorrectionRejection(step.CorrectionId, step.EventId, step.FromStatus, step.Status, step.RecordedAt, added?.Id);
     }
+
+    /// <summary>
+    /// The counterproposal as a request of <c>POST /corrections</c> for the punch and the workday of <paramref name="correction"/>: the shape of its kind, a
+    /// change of the value in force and a valid sequence (RN-160, RN-022), with its errors under <c>counterProposal</c>.
+    /// </summary>
+    private async Task<Result<CheckedCounterProposal>> CounterProposalAsync(
+        PunchCorrection correction, ProposedValues proposed, Instant now, CancellationToken cancellationToken)
+    {
+        const string field = RejectCorrectionValidator.CounterProposalField;
+        if (correction.Kind == nameof(CorrectionKind.InvalidatePunch))
+        {
+            return Error.InvalidField(field, ErrorCodes.ValidationFailed, "Una invalidación no lleva valores: recházala sin contrapropuesta.");
+        }
+
+        var (target, errors) = CorrectionProposals.Read(CorrectionApprovalValidator.SimulationOf(correction, proposed), now);
+        if (target is null)
+        {
+            return CorrectionApprovalValidator.Relabel(errors, field);
+        }
+
+        if (CorrectionApprovalValidator.SameAsRequested(target.Change, correction))
+        {
+            return Error.InvalidField(field, ErrorCodes.ValidationFailed, "La contrapropuesta es igual a la corrección que te propusieron: acéptala.");
+        }
+
+        var read = await CorrectionWindow.ReadAsync(context, organization, scopeFilter, CorrectionApprovalValidator.Approver, target, cancellationToken)
+            .ConfigureAwait(false);
+        if (read.IsFailure)
+        {
+            return read.Error!.Type == ErrorType.Validation ? CorrectionApprovalValidator.Relabel([read.Error], field) : read.Error;
+        }
+
+        var window = read.Value;
+        return CorrectionSequence.Simulate(window.InForce, target.Change, now, window.OpenWorkdayMax).IsValid
+            ? new CheckedCounterProposal(target.Change, window.EmployerId)
+            : Error.BusinessRule(
+                ProposeCorrectionHandler.CorrectionInvalidSequence,
+                "La contrapropuesta deja fuera de secuencia un marcaje de la jornada (RN-022). Simúlala para ver cuál.");
+    }
+
+    /// <summary>A counterproposal checked: its change and the employer of the records of its workday (05 §5.4).</summary>
+    private sealed record CheckedCounterProposal(ProposedChange Change, Guid EmployerId);
 }
 
 /// <summary>

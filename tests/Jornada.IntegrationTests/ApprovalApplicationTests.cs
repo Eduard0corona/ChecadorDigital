@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Net;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
@@ -250,16 +251,7 @@ public sealed class ApprovalApplicationTests(SqlServerFixture sql)
         await RiskSignalAdditionTests.PunchAsync(client, Nine);
         var (_, _, manager) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
         clock.Now = Evening;
-        var exit = new JsonObject
-        {
-            ["employeeId"] = employee.ToString(),
-            ["workdayDate"] = "2027-01-15",
-            ["kind"] = "AddPunch",
-            ["proposed"] = new JsonObject { ["punchType"] = "ClockOut", ["occurredAt"] = "2027-01-16T00:00:00.000Z" },
-            ["reasonCode"] = "ForgotToPunch",
-            ["reasonText"] = "Salí a las 18:00 y olvidé marcar.",
-        };
-        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, exit);
+        var (correction, _) = await CorrectionAcceptanceTests.ProposedAsync(client, AddedExit(employee));
         var (stepId, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, correction);
         clock.Now = Decided;
 
@@ -287,8 +279,82 @@ public sealed class ApprovalApplicationTests(SqlServerFixture sql)
         (await LedgerTests.ReadChainAsync(identity.Database, employee)).Entries.Count.ShouldBe(entries);
     }
 
+    [Fact]
+    public async Task RN_161_an_added_punch_approved_as_it_was_records_its_punch_by_the_approver_after_the_step_with_its_entry_in_the_chain()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (employee, client) = await WorkerAsync(identity, api);
+        var punch = await RiskSignalAdditionTests.PunchAsync(client, Nine);
+        var entry = await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", punch);
+        var (bossUser, _, manager) = await ApprovalDecisionTests.ManagerAsync(identity, api, employee);
+        clock.Now = Evening;
+        var (correction, content) = await CorrectionAcceptanceTests.ProposedAsync(client, AddedExit(employee));
+        var (stepId, _) = await ApprovalDecisionTests.OpenedAsync(identity.Database, clock, correction);
+        clock.Now = Decided;
+        var (decided, decision, _) = await ApprovalDecisionTests.DecideAsync(manager, stepId, "approve", new JsonObject(), Guid.NewGuid(), ifMatch: null);
+        decided.ShouldBe(HttpStatusCode.OK, decision.ToJsonString());
+        var events = (await EventsAsync(identity.Database)).Count;
+
+        clock.Now = Applied;
+        await AppliedAsync(identity.Database, clock);
+
+        // RN-162: with a labour relation at its time, approved as it was is accepted with the punch it created, at the time TimeTracking applies it.
+        var recordedAt = Applied.ToDateTimeUtc();
+        var exit = new DateTime(2027, 1, 16, 0, 0, 0, DateTimeKind.Utc);
+        var row = await RowAsync(identity.Database, "SELECT * FROM [time].PunchCorrection WHERE Id = @id;", correction);
+        Pick(row, "Status", "StatusChangedAtUtc", "AppliedAtUtc").ShouldBe(["Accepted", recordedAt, recordedAt]);
+        var created = row["CreatedPunchId"].ShouldBeOfType<Guid>();
+        created.ShouldNotBe(punch);
+        Pick((await StepsAsync(identity.Database, correction))[^1], "EventType", "FromStatus", "ToStatus", "ActorRole", "ActorUserId", "NoteId", "RecordedAtUtc")
+            .ShouldBe(["ApprovedAsIs", "PendingApproval", "Accepted", "Approver", bossUser, null, recordedAt]);
+
+        // RF-COR-001: a punch of its own, channel Correction, recorded by the approver who decided it, where the worker was placed at its time.
+        var added = await RowAsync(identity.Database, "SELECT * FROM [time].Punch WHERE Id = @id;", created);
+        Pick(added, "EmployeeId", "EmployerId", "WorkSiteId", "ClientPunchId", "PunchType", "Channel", "CorrectionId", "CapturedOffline", "RecordedByUserId")
+            .ShouldBe([employee, entry["EmployerId"], entry["WorkSiteId"], created, "ClockOut", "Correction", correction, false, bossUser]);
+        Pick(added, "TrustedOccurredAtUtc", "TrustedTimeSource", "TimeEvidenceStatus", "ReceivedAtUtc", "RecordedAtUtc", "InitialStatus")
+            .ShouldBe([exit, "Unverifiable", "UnanchoredEstimate", recordedAt, recordedAt, "Valid"]);
+        ((byte[])added["EnvelopeSha256"]!).ShouldBe(Base64Url.DecodeFromChars(content), "the content the worker asked for and the approver agreed");
+        Pick(await RowAsync(identity.Database, "SELECT * FROM [time].PunchView WHERE PunchId = @id;", created),
+                "EmployeeId", "OriginalOccurredAtUtc", "EffectiveOccurredAtUtc", "EffectivePunchType", "CurrentStatus", "IsCorrected", "OpenCorrectionId")
+            .ShouldBe([employee, exit, exit, "ClockOut", "Valid", true, null]);
+
+        // 05 §5.5: the step of the approver, then the punch it created, under the employer of the request; jornada-verify passes.
+        var chain = await LedgerTests.ReadChainAsync(identity.Database, employee);
+        chain.Columns.Select(static column => column.Type).ShouldBe(["PunchRecorded", "CorrectionProposed", "CorrectionResponded", "PunchRecorded"]);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, employee, chain.Entries, chain.Head).IsValid.ShouldBeTrue();
+        var envelopes = chain.Entries.Select(static stored => LedgerEntryV1.Parse(stored.CanonicalBytes)).ToList();
+        envelopes[3].Source.ShouldBe(created);
+        envelopes[3].Employer.ShouldBe(envelopes[1].Employer);
+        Pick(BodyOf(chain.Entries[2]), "event", "actorRole", "actor").ShouldBe(["ApprovedAsIs", "Approver", bossUser.ToString()]);
+        Pick(BodyOf(chain.Entries[3]), "punchType", "channel", "clientPunchId", "occurredAt", "receivedAt", "status", "correctionId")
+            .ShouldBe(["ClockOut", "Correction", created.ToString(), "2027-01-16T00:00:00.000Z", "2027-01-16T03:31:00.000Z", "Valid", correction.ToString()]);
+
+        // The answer, the punch (channel Correction) and the days around its time (RN-004).
+        var published = (await EventsAsync(identity.Database)).Skip(events).ToList();
+        published.Select(static message => message.Type).ShouldBe([nameof(CorrectionRespondedV1), nameof(PunchRecordedV1), nameof(WorkdayInputsChangedV1)]);
+        Read<CorrectionRespondedV1>(published[0]).ShouldBe(new CorrectionRespondedV1(correction, EmployeeId.From(employee), new LocalDate(2027, 1, 15), CorrectionStatusCode.Accepted));
+        Read<PunchRecordedV1>(published[1]).ShouldBe(new PunchRecordedV1(
+            created, EmployeeId.From(employee), PunchTypeCode.ClockOut, Instant.FromDateTimeUtc(exit), PunchStatusCode.Valid, PunchChannelCode.Correction, Offline: false));
+        Read<WorkdayInputsChangedV1>(published[2]).ShouldBe(
+            new WorkdayInputsChangedV1(EmployeeId.From(employee), new LocalDate(2027, 1, 14), new LocalDate(2027, 1, 16), WorkdayInputsChange.CorrectionApplied));
+    }
+
+    // 18:00 in Mexico City of the 15th, the exit the worker forgot to record.
+    private static JsonObject AddedExit(Guid employee) => new()
+    {
+        ["employeeId"] = employee.ToString(),
+        ["workdayDate"] = "2027-01-15",
+        ["kind"] = "AddPunch",
+        ["proposed"] = new JsonObject { ["punchType"] = "ClockOut", ["occurredAt"] = "2027-01-16T00:00:00.000Z" },
+        ["reasonCode"] = "ForgotToPunch",
+        ["reasonText"] = "Salí a las 18:00 y olvidé marcar.",
+    };
+
     // The worker delivers every message of the outbox, the decisions to TimeTracking among them: each one without an error, so none is retried.
-    private static async Task AppliedAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock)
+    internal static async Task AppliedAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock)
     {
         await using (var worker = ApprovalInboxTests.Worker(database, clock))
         {
@@ -300,7 +366,7 @@ public sealed class ApprovalApplicationTests(SqlServerFixture sql)
     }
 
     /// <summary>Each event of the correction, oldest first, with all its columns.</summary>
-    private static async Task<List<Dictionary<string, object?>>> StepsAsync(TestDatabase database, Guid correction)
+    internal static async Task<List<Dictionary<string, object?>>> StepsAsync(TestDatabase database, Guid correction)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -330,4 +396,15 @@ public sealed class ApprovalApplicationTests(SqlServerFixture sql)
     private static void Same(JsonNode actual, JsonNode expected) => JsonNode.DeepEquals(actual, expected).ShouldBeTrue(actual.ToJsonString());
 
     private static object?[] Pick(Dictionary<string, object?> row, params string[] columns) => [.. columns.Select(column => row[column])];
+
+    private static object?[] Pick(JsonObject node, params string[] fields) =>
+    [
+        .. fields.Select(field => node[field] switch
+        {
+            null => (object?)null,
+            JsonValue value when value.TryGetValue<string>(out var text) => text,
+            JsonValue value when value.TryGetValue<bool>(out var flag) => flag,
+            var other => other.ToJsonString(),
+        }),
+    ];
 }

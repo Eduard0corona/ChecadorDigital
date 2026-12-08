@@ -40,6 +40,7 @@ export * from './correctionPage';
 export * from './correctionProposalRequest';
 export * from './correctionProposalResult';
 export * from './correctionReasonView';
+export * from './correctionRejection';
 export * from './correctionRejectionRequest';
 export * from './correctionResolution';
 export * from './correctionResolutionRequest';

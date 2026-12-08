@@ -328,71 +328,18 @@ internal sealed class ApplyCorrectionApprovalHandler(
         await CorrectionAnswers.ApplyAsync(context, correction, withdrawn, row, recordedAt, cancellationToken).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        var start = CorrectionMachine.Start(origin, counterProposal: true);
-        var counterId = Guid.CreateVersion7(timeProvider.GetUtcNow());
-        var note = PunchNotes.New(PunchNoteKinds.CorrectionReason, employee, counterId, reasonText, reason.AuthorUserId, recordedAt, timeProvider);
         var due = CorrectionDeadline.ResponseDue(Instant.FromDateTimeUtc(recordedAt), window.Zone, policies.EmployeeResponseDays);
-        var counter = new PunchCorrection
-        {
-            Id = counterId,
-            EmployeeId = employee,
-            WorkdayDate = change.WorkdayDate.ToDateOnly(),
-            Kind = change.Kind.ToString(),
-            TargetPunchId = change.TargetPunchId,
-            ProposedPunchType = change.Type?.ToString(),
-            ProposedOccurredAtUtc = change.OccurredAt?.ToDateTimeUtc(),
-            ProposedWorkdayDate = change.ProposedWorkdayDate?.ToDateOnly(),
-            ReasonCode = correction.ReasonCode,
-            ReasonNoteId = note.Id,
-            Origin = origin.ToString(),
-            ProposedByUserId = command.DecidedBy,
-            ProposedAtUtc = recordedAt,
-            ParentCorrectionId = correction.Id,
-            BatchId = null,
-            ObjectionCaseId = null,
-            IsExtemporaneous = correction.IsExtemporaneous,
-            Status = start.Status.ToString(),
-            StatusChangedAtUtc = recordedAt,
-            ResponseDueAtUtc = due.ToDateTimeUtc(),
-            AppliedAtUtc = null,
-            CreatedPunchId = null,
-        };
-        counter.ContentSha256 = canonical.Sha256(CorrectionLedger.Content(counter, note.Commitment));
-        var first = new PunchCorrectionEvent
-        {
-            Id = Guid.CreateVersion7(timeProvider.GetUtcNow()),
-            CorrectionId = counterId,
-            EmployeeId = employee,
-            EventType = start.Event.ToString(),
-            FromStatus = null,
-            ToStatus = start.Status.ToString(),
-            ActorRole = CorrectionVocabulary.ProposerRole,
-            ContentSha256 = counter.ContentSha256,
-            RecordedAtUtc = recordedAt,
-            ActorUserId = command.DecidedBy,
-            ActorKind = PunchVocabulary.UserActor,
-            OnBehalfOfUserId = null,
-        };
-
-        // 05 §5.5: after the response that causes it; the note, the entry, the correction, its event and the view commit together or not at all.
-        var entry = await ledger.AppendAsync(
-            new LedgerFact(employee, window.EmployerId, LedgerEntryTypes.CorrectionProposed, first.Id, CorrectionLedger.ProposedBody(counter, note.Commitment)),
+        var counter = await CorrectionCounterProposals.AddAsync(
+            context,
+            ledger,
+            canonical,
+            timeProvider,
+            new CounterProposal(correction, change, origin, command.DecidedBy, reasonText, reason.AuthorUserId, window.EmployerId, recordedAt, due),
             cancellationToken).ConfigureAwait(false);
-        first.LedgerSeq = entry.Seq;
-        context.PunchNotes.Add(note);
-        context.PunchCorrections.Add(counter);
-        context.PunchCorrectionEvents.Add(first);
-        if (change.TargetPunchId is { } punch)
-        {
-            var view = await context.PunchViews.SingleAsync(view => view.PunchId == punch, cancellationToken).ConfigureAwait(false);
-            view.OpenCorrectionId = counterId;
-            view.UpdatedAtUtc = recordedAt;
-        }
-
-        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var counterId = counter.Id;
 
         outbox.Add(Responded(correction, row));
-        outbox.Add(new CorrectionProposedV1(counterId, employee, change.WorkdayDate, CorrectionLedger.CodeOf(start.Status)));
+        outbox.Add(new CorrectionProposedV1(counterId, employee, change.WorkdayDate, CorrectionLedger.CodeOf(Enum.Parse<CorrectionStatus>(counter.Status))));
         await AuditAsync(ApprovedWithChangesAction, command, correction, row, counterId, cancellationToken).ConfigureAwait(false);
         await audit.RecordAsync(
             new AuditRecord(ProposeCorrectionHandler.ProposedAction, nameof(PunchCorrection), counterId.ToString("D"))

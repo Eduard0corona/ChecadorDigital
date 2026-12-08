@@ -131,9 +131,19 @@ internal sealed class ResolveCorrectionValidator : IValidator<ResolveCorrectionC
 /// body does not have <c>evidenceAttachmentId</c> until then (<see cref="CorrectionResolutionRequest"/>).
 /// </para>
 /// <para>
-/// <c>SUPUESTO:</c> no new proposal, request or acceptance of the same punch can have come in between: a new proposal replaces a correction
-/// <c>Rejected</c> or <c>NoResponse</c> (RN-160), so while this one keeps that status it is the last correction of its punch, and its resolution applies on
-/// top of every other applied one, in the order of RN-162.
+/// <c>SUPUESTO:</c> no new proposal nor request of the same punch can have come in between: a new proposal replaces a correction <c>Rejected</c> or
+/// <c>NoResponse</c> (RN-160). Only a counterproposal of the worker (part 19h-4) is linked to it and keeps it <c>Rejected</c> (RN-187): while that one,
+/// or a counterproposal of its own, waits, the resolution is 409 <see cref="CorrectionWindow.InvalidStateTransition"/>, so it is decided first (CP-26).
+/// Rejected, withdrawn or without an answer, the counterproposal leaves the proposal as it was, and its resolution applies on top of every other applied
+/// one in the order of RN-162. Agreed or resolved, the counterproposal is the value in force, so the resolution is 409 as well and HR can only withdraw
+/// the proposal: the resolution neither overrides an agreed value nor adds a second punch for an <c>AddPunch</c> (RN-022).
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> a line can have two corrections HR could resolve: a proposal rejected with a counterproposal of the worker, that one approved with
+/// changes (part 19h-3b), and the new proposal rejected or not answered. Only the last one of the line is resolved; while it waits, the resolution of an
+/// earlier one is 409 <see cref="CorrectionWindow.InvalidStateTransition"/> (<see cref="CounterProposalLine.Later"/>), and once it is resolved it is the
+/// value in force (<see cref="CounterProposalLine.Applied"/>). HR who wants the earlier value withdraws the later one first. So no line applies two values
+/// of the same punch, nor two punches of an <c>AddPunch</c>, without simulating the sequence again.
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the indicator <c>CorrectionWithoutConsent</c> of the compliance dashboard (RN-164) is computed from the status <c>EmployerResolved</c>
@@ -188,6 +198,21 @@ internal sealed class ResolveCorrectionHandler(
         if (decision.Transition is not { } row)
         {
             return CorrectionAnswers.Refused(decision.Verdict);
+        }
+
+        switch (await CorrectionCounterProposals.LineAsync(context, correction, cancellationToken).ConfigureAwait(false))
+        {
+            case CounterProposalLine.Open:
+                return Error.Conflict(
+                    CorrectionWindow.InvalidStateTransition, "La corrección tiene una contrapropuesta en espera de respuesta: decídela antes de resolverla.");
+            case CounterProposalLine.Applied:
+                return Error.Conflict(
+                    CorrectionWindow.InvalidStateTransition,
+                    "Una contrapropuesta de esta corrección ya se acordó y cambió el valor vigente: la corrección ya no se puede resolver, solo retirar.");
+            case CounterProposalLine.Later:
+                return Error.Conflict(
+                    CorrectionWindow.InvalidStateTransition,
+                    "Una contrapropuesta posterior de esta corrección también espera la resolución de RH: resuelve esa o retírala antes de resolver esta.");
         }
 
         var now = clock.GetCurrentInstant();
