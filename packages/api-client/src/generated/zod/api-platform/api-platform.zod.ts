@@ -9,6 +9,110 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Versiones de las plantillas de exportación para la autoridad, en todos sus estados
+ */
+export const authorityExportTemplatesListResponseItemsItemVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AuthorityExportTemplatesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', authorityExportTemplatesListResponseItemsItemVersionRegExpTwo)]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "parameterSetId": zod.uuid(),
+  "parameterSetCode": zod.string()
+}))
+})
+
+/**
+ * La definición se valida al guardar: cada problema con su ruta. La versión es la siguiente de su código; una versión no cambia, y una corrección es otra versión (RN-242).
+ * @summary Crear una versión de una plantilla como borrador
+ */
+export const AuthorityExportTemplatesCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const AuthorityExportTemplatesCreateBody = zod.object({
+  "code": zod.string().nullable(),
+  "validFrom": zod.string().nullable(),
+  "validTo": zod.string().nullable(),
+  "parameterSetId": zod.uuid().nullable(),
+  "definition": zod.unknown()
+})
+
+export const authorityExportTemplatesCreateResponseTemplateVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AuthorityExportTemplatesCreateResponse = zod.object({
+  "template": zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', authorityExportTemplatesCreateResponseTemplateVersionRegExpTwo)]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "parameterSetId": zod.uuid(),
+  "parameterSetCode": zod.string()
+}),
+  "definition": zod.unknown()
+})
+
+/**
+ * @summary Una versión de una plantilla con su definición
+ */
+export const AuthorityExportTemplatesGetParams = zod.object({
+  "templateId": zod.uuid()
+})
+
+export const authorityExportTemplatesGetResponseTemplateVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AuthorityExportTemplatesGetResponse = zod.object({
+  "template": zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', authorityExportTemplatesGetResponseTemplateVersionRegExpTwo)]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "parameterSetId": zod.uuid(),
+  "parameterSetCode": zod.string()
+}),
+  "definition": zod.unknown()
+})
+
+/**
+ * Se ofrece a los tenants en los días de su vigencia sin desplegar código (RF-AUT-006 CA1). Su versión del catálogo ya debe estar publicada (RN-243), y su vigencia no comparte días con otra versión publicada de su código.
+ * @summary Publicar un borrador de una plantilla
+ */
+export const AuthorityExportTemplatesPublishParams = zod.object({
+  "templateId": zod.uuid()
+})
+
+export const AuthorityExportTemplatesPublishHeader = zod.object({
+  "Idempotency-Key": zod.uuid().optional().describe('Recomendada: UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const authorityExportTemplatesPublishResponseVersionRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const AuthorityExportTemplatesPublishResponse = zod.object({
+  "id": zod.uuid(),
+  "code": zod.string(),
+  "version": zod.union([zod.int(),zod.stringFormat('int32', authorityExportTemplatesPublishResponseVersionRegExpTwo)]),
+  "validFrom": zod.string(),
+  "validTo": zod.string().nullable(),
+  "status": zod.string(),
+  "parameterSetId": zod.uuid(),
+  "parameterSetCode": zod.string()
+})
+
+/**
  * @summary Versiones del catálogo normativo, en todos sus estados
  */
 export const regulatoryParameterSetsListResponseItemsItemParameterCountRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');

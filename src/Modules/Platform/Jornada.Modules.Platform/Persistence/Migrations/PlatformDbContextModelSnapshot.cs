@@ -99,12 +99,16 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
 
                     b.ToTable("AuthorityExportTemplate", "plat", t =>
                         {
+                            t.HasTrigger("TR_AuthorityExportTemplate_Lifecycle");
+
                             t.HasCheckConstraint("CK_AuthorityExportTemplate_DefinitionJson", "ISJSON([DefinitionJson]) = 1");
 
                             t.HasCheckConstraint("CK_AuthorityExportTemplate_Status", "[Status] IN ('Draft', 'Published', 'Retired')");
 
                             t.HasCheckConstraint("CK_AuthorityExportTemplate_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.Platform.Persistence.MunicipalityRecord", b =>

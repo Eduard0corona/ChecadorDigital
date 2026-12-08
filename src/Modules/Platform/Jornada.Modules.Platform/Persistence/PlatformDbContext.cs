@@ -250,6 +250,8 @@ internal sealed class PlatformDbContext : DbContext
                 table.HasCheckConstraint("CK_AuthorityExportTemplate_DefinitionJson", "ISJSON([DefinitionJson]) = 1");
                 table.HasCheckConstraint("CK_AuthorityExportTemplate_Status", "[Status] IN ('Draft', 'Published', 'Retired')");
                 table.HasCheckConstraint("CK_AuthorityExportTemplate_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                // Declared so that EF saves without OUTPUT, which SQL Server refuses on a table with triggers (db/security/060_platform.sql).
+                table.HasTrigger("TR_AuthorityExportTemplate_Lifecycle");
             });
             entity.HasKey(static template => template.Id);
             entity.Property(static template => template.Id).ValueGeneratedNever();
