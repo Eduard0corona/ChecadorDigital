@@ -8201,6 +8201,116 @@
         ]
       }
     },
+    "/api/v1/exports/{exportId}/files/{fileId}/download-links": {
+      "post": {
+        "tags": [
+          "API-Exports"
+        ],
+        "summary": "Emitir (o volver a emitir) el enlace de descarga de un archivo de una exportación",
+        "description": "Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. fileId es el de GET /exports/{exportId}. El enlace (downloadUrl, relativo al origen) abre el archivo hasta expiresAt: 24 h a lo más y nunca después de que venza el archivo (D39); la descarga pide además la sesión de la misma persona. Mientras el archivo exista se puede pedir otro. Si los archivos ya vencieron (7 días), 409 ExportFileExpired: hay que pedir la exportación otra vez; si aún no se completa, 409 InvalidStateTransition. Para una exportación a la autoridad pide una autenticación de los últimos 10 minutos (401 ReauthenticationRequired con WWW-Authenticate). Cada emisión queda en la bitácora. La respuesta no se guarda en caché (Cache-Control: no-store).",
+        "operationId": "Exports_IssueDownloadLink",
+        "parameters": [
+          {
+            "name": "exportId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDownloadLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-AUT-005"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-054"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/geofences/evaluate": {
       "post": {
         "tags": [
@@ -24938,6 +25048,21 @@
             "type": "string"
           },
           "takenAt": {
+            "type": "string"
+          }
+        }
+      },
+      "ExportDownloadLink": {
+        "required": [
+          "downloadUrl",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "downloadUrl": {
+            "type": "string"
+          },
+          "expiresAt": {
             "type": "string"
           }
         }

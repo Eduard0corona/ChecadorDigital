@@ -16,7 +16,8 @@ namespace Jornada.Modules.Reporting.Exports;
 /// API-Exports, the asynchronous exports (07: <c>POST /exports/authority</c>, "HR, ADM, AUD (si se otorga) — reauth", K; RF-AUT-001..006, SEC-054;
 /// BLK-F1-029 part 29e). The request queues the export and answers at once; the job of 29g generates it. Its requester and a <c>TenantAdmin</c> follow
 /// it (<c>GET /exports</c>, <c>GET /exports/{exportId}</c>: "Solicitante, ADM"), and its requester cancels it while it waits (<c>/cancel</c>, K). A
-/// request counts against the quota <c>exports</c> of its tenant (07 §1.7, part 29e-3): the host counts 20 an hour, the handler 3 in progress.
+/// request counts against the quota <c>exports</c> of its tenant (07 §1.7, part 29e-3): the host counts 20 an hour, the handler 3 in progress. Whoever
+/// sees an export asks for the download link of each of its files (<c>/files/{fileId}/download-links</c>, part 29i-1).
 /// </summary>
 internal static class ExportEndpoints
 {
@@ -32,6 +33,9 @@ internal static class ExportEndpoints
     private static readonly ContractExtensions ReadContract = new(["RF-AUT-005", "RF-REP-012"], ["SEC-029", "SEC-054"], ContractExtensions.SessionRoles);
 
     private static readonly ContractExtensions CancelContract = new(["RF-AUT-005"], ["SEC-029", "SEC-045"], ContractExtensions.SessionRoles);
+
+    // 07: "Solicitante, ADM (reauth para autoridad)"; RF-AUT-005 and SEC-054: a link of 24 h at most, issued again while the file exists, in the log.
+    private static readonly ContractExtensions DownloadLinkContract = new(["RF-AUT-005"], ["SEC-029", "SEC-054"], ContractExtensions.SessionRoles);
 
     public static IEndpointRouteBuilder MapExportEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -91,6 +95,23 @@ internal static class ExportEndpoints
             .Produces<ExportView>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/exports/{exportId:guid}/files/{fileId}/download-links", IssueDownloadLinkAsync).WithName("Exports_IssueDownloadLink")
+            .WithSummary("Emitir (o volver a emitir) el enlace de descarga de un archivo de una exportación")
+            .WithDescription(
+                "Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. fileId es el de GET /exports/{exportId}. El enlace "
+                + "(downloadUrl, relativo al origen) abre el archivo hasta expiresAt: 24 h a lo más y nunca después de que venza el archivo (D39); la "
+                + "descarga pide además la sesión de la misma persona. Mientras el archivo exista se puede pedir otro. Si los archivos ya vencieron (7 "
+                + "días), 409 ExportFileExpired: hay que pedir la exportación otra vez; si aún no se completa, 409 InvalidStateTransition. Para una "
+                + "exportación a la autoridad pide una autenticación de los últimos 10 minutos (401 ReauthenticationRequired con WWW-Authenticate). Cada "
+                + "emisión queda en la bitácora. La respuesta no se guarda en caché (Cache-Control: no-store).")
+            .RequireAuthorization(AuthorizationPolicies.TenantMember)
+            .WithMetadata(DownloadLinkContract)
+            .NoStore()
+            .Produces<ExportDownloadLink>()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         return endpoints;
     }
 
@@ -103,6 +124,20 @@ internal static class ExportEndpoints
 
     private static async Task<IResult> CancelAsync(Guid exportId, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken) =>
         (await dispatcher.Send(new CancelExportCommand(Person(user), exportId), cancellationToken).ConfigureAwait(false)).ToHttpResult();
+
+    private static async Task<IResult> IssueDownloadLinkAsync(Guid exportId, string fileId, HttpContext http, IDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var user = http.User;
+        var command = new IssueDownloadLinkCommand(Person(user), exportId, fileId, RecentAuthenticationWindow.AuthenticatedAt(user));
+        var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
+        if (result.Error?.Code == IssueDownloadLinkHandler.ReauthenticationRequired)
+        {
+            // 07 §1.3 (RFC 9470): the client learns how recent the authentication must be, and the web asks for it again.
+            http.Response.Headers.WWWAuthenticate = RecentAuthenticationWindow.Challenge;
+        }
+
+        return result.ToHttpResult();
+    }
 
     private static async Task<IResult> RequestAuthorityAsync(
         AuthorityExportDraft draft,

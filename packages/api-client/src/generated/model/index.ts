@@ -112,6 +112,7 @@ export * from './envelopeTime';
 export * from './evidenceUpload';
 export * from './exportAccepted';
 export * from './exportCutoff';
+export * from './exportDownloadLink';
 export * from './exportFileView';
 export * from './exportPage';
 export * from './exportRequester';

@@ -8,6 +8,7 @@ using Jornada.Modules.Reporting.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Jornada.Modules.Reporting;
 
@@ -42,6 +43,20 @@ public static class ReportingModule
         // 07 §5.2 gives it to Notifications, whose block removes this line.
         services.AddIntegrationEventWithoutConsumer<ExportCompletedV1>();
         return services.AddJornadaApplication(typeof(ReportingModule).Assembly);
+    }
+
+    /// <summary>
+    /// Registers what only the API needs to issue the download links of the exports (D39, SEC-054; BLK-F1-029 part 29i-1): the key of
+    /// <c>Exports:DownloadLinkKey</c>, validated at the start of the host (it fails closed outside Development and the tests, where it is ephemeral). The
+    /// worker issues no links, so it does not need the key.
+    /// </summary>
+    public static IServiceCollection AddReportingDownloads(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddOptions<ExportDownloadOptions>().BindConfiguration(ExportDownloadOptions.SectionName).ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<ExportDownloadOptions>, ExportDownloadOptionsSetup>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ExportDownloadOptions>, ExportDownloadOptionsValidator>());
+        return services;
     }
 
     /// <summary>

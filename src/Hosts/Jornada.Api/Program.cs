@@ -9,6 +9,7 @@ using Jornada.Api.Session;
 using Jornada.Api.Web;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.TimeZones;
+using Jornada.Modules.Reporting;
 using Jornada.ServiceDefaults;
 
 // The OpenAPI tool of the build (GetDocument.Insider) builds this host without running it and no environment is configured there,
@@ -50,6 +51,9 @@ builder.Services.AddJornadaEncryption(builder.Configuration, builder.Environment
 
 // The activation codes of the workers (05 §8.4, BLK-F1-009): the pepper of Activation:CodePepper, validated at start (fails closed outside Development).
 builder.Services.AddActivationCodeIssuing();
+
+// The download links of the exports (D39, BLK-F1-029 part 29i-1): the key of Exports:DownloadLinkKey, validated at start (fails closed outside Development).
+builder.Services.AddReportingDownloads();
 
 // The access tokens of Jornada.Identity and the BFF of the web (05 §8.1–§8.2), and the session endpoints of the person (07 §3).
 builder.Services.AddJornadaApiAuthentication(builder.Configuration, builder.Environment);
