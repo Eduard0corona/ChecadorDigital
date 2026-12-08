@@ -53,9 +53,9 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
 
                     b.Property<string>("Channel")
                         .IsRequired()
-                        .HasMaxLength(16)
+                        .HasMaxLength(24)
                         .IsUnicode(false)
-                        .HasColumnType("varchar(16)")
+                        .HasColumnType("varchar(24)")
                         .UseCollation("Latin1_General_100_BIN2");
 
                     b.Property<byte[]>("ContentSha256")
