@@ -85,7 +85,7 @@ export const getMyConsentsGetUrl = () => {
 }
 
 /**
- * Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio. Uno que nunca otorgaste no está otorgado. La biometría llega en la Fase 2.
+ * Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio, ante la razón social de tu relación vigente: lo que otorgaste a otra razón social no cuenta para esta. Uno que nunca otorgaste no está otorgado. Sin relación laboral vigente, 404. La biometría llega en la Fase 2.
  * @summary Tus consentimientos y cuándo cambió cada uno
  */
 export const myConsentsGet = async ( options?: Parameters<typeof apiFetch>[1]): Promise<MyConsentsView> => {
@@ -133,7 +133,7 @@ export type MyConsentsGetQueryError = ErrorType<ProblemDetails>
 
 
 /**
- * Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio. Uno que nunca otorgaste no está otorgado. La biometría llega en la Fase 2.
+ * Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio, ante la razón social de tu relación vigente: lo que otorgaste a otra razón social no cuenta para esta. Uno que nunca otorgaste no está otorgado. Sin relación laboral vigente, 404. La biometría llega en la Fase 2.
  * @summary Tus consentimientos y cuándo cambió cada uno
  */
 export function useMyConsentsGet<TData = Awaited<ReturnType<typeof myConsentsGet>>, TError = ErrorType<ProblemDetails>>(
@@ -147,7 +147,7 @@ export function useMyConsentsGet<TData = Awaited<ReturnType<typeof myConsentsGet
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio. Uno que nunca otorgaste no está otorgado. La biometría llega en la Fase 2.
+ * Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio, ante la razón social de tu relación vigente: lo que otorgaste a otra razón social no cuenta para esta. Uno que nunca otorgaste no está otorgado. Sin relación laboral vigente, 404. La biometría llega en la Fase 2.
  * @summary Tus consentimientos y cuándo cambió cada uno
  */
 export function useMyConsentsGet<TData = Awaited<ReturnType<typeof myConsentsGet>>, TError = ErrorType<ProblemDetails>>(
@@ -161,7 +161,7 @@ export function useMyConsentsGet<TData = Awaited<ReturnType<typeof myConsentsGet
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio. Uno que nunca otorgaste no está otorgado. La biometría llega en la Fase 2.
+ * Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio, ante la razón social de tu relación vigente: lo que otorgaste a otra razón social no cuenta para esta. Uno que nunca otorgaste no está otorgado. Sin relación laboral vigente, 404. La biometría llega en la Fase 2.
  * @summary Tus consentimientos y cuándo cambió cada uno
  */
 export function useMyConsentsGet<TData = Awaited<ReturnType<typeof myConsentsGet>>, TError = ErrorType<ProblemDetails>>(
@@ -169,7 +169,7 @@ export function useMyConsentsGet<TData = Awaited<ReturnType<typeof myConsentsGet
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio. Uno que nunca otorgaste no está otorgado. La biometría llega en la Fase 2.
+ * Location (ubicación informativa) y Communications (comunicaciones), separados y revocables: si están otorgados, cuándo los otorgaste o revocaste por última vez y la versión del aviso integral a la que se refiere ese cambio, ante la razón social de tu relación vigente: lo que otorgaste a otra razón social no cuenta para esta. Uno que nunca otorgaste no está otorgado. Sin relación laboral vigente, 404. La biometría llega en la Fase 2.
  * @summary Tus consentimientos y cuándo cambió cada uno
  */
 export function useMyConsentsGet<TData = Awaited<ReturnType<typeof myConsentsGet>>, TError = ErrorType<ProblemDetails>>(
