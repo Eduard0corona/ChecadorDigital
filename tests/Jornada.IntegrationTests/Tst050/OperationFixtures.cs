@@ -262,6 +262,18 @@ internal static class OperationFixtures
         ["StatutoryHolidays_List"] = new(),
         ["StatutoryHolidays_Create"] = new() { Body = static (_, _) => CatalogDraft() },
 
+        // API-Platform, the templates of the authority export (BLK-F1-029 part 29c-2): global rows of plat, without a tenant (PlatformData). No tenant role
+        // reaches them; the new version names its set of the regulatory catalogue, an id of the body.
+        ["AuthorityExportTemplates_List"] = new(),
+        ["AuthorityExportTemplates_Get"] = new() { Seed = static (database, _) => DraftTemplateAsync(database), PlatformData = true },
+        ["AuthorityExportTemplates_Create"] = new()
+        {
+            Seed = static (database, _) => DraftTemplateAsync(database),
+            Body = static (_, ids) => TemplateDraft(ids["parameterSetId"]),
+            PlatformData = true,
+        },
+        ["AuthorityExportTemplates_Publish"] = new() { Seed = static (database, _) => DraftTemplateAsync(database), PlatformData = true },
+
         // API-Platform, the tenants (BLK-F1-002 part 2f): rows of plat.Tenant, data of the platform without a tenant of their own (PlatformData).
         ["Tenants_List"] = new(),
         ["Tenants_Get"] = new() { Seed = static (database, _) => TenantAsync(database), PlatformData = true },
@@ -1837,6 +1849,40 @@ internal static class OperationFixtures
             connection, $"INSERT INTO plat.RegulatoryParameterSet (Id, Code, Description, SourceRef, Status, CreatedByUserId) VALUES ('{id}', '{code}', N'TST-050', N'TST-050', 'Draft', NEWID());");
         return new Dictionary<string, string>(StringComparer.Ordinal) { ["setId"] = id.ToString() };
     }
+
+    /// <summary>
+    /// A draft of a template of the authority export (a global row of plat) with the definition and the set of the seeded own format, named by its id and
+    /// by the id of its set.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> DraftTemplateAsync(TestDatabase database)
+    {
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync();
+        await RlsCoverageTests.ExecuteAsync(connection, $"""
+            INSERT INTO plat.AuthorityExportTemplate (Id, Code, Version, DefinitionJson, ValidFrom, Status, ParameterSetId)
+            SELECT '{id}', 'TST-050-{id:N}', 1, DefinitionJson, '2031-01-01', 'Draft', ParameterSetId
+            FROM plat.AuthorityExportTemplate WHERE Code = 'JORNADA-PROPIA' AND Version = 1;
+            """);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT ParameterSetId FROM plat.AuthorityExportTemplate WHERE Id = @id;";
+        command.Parameters.AddWithValue("@id", id);
+        var set = (Guid)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["templateId"] = id.ToString(), ["parameterSetId"] = set.ToString() };
+    }
+
+    /// <summary>A valid body of a new version of a template of the authority export over a set of the catalogue.</summary>
+    private static object TemplateDraft(string parameterSetId) => new
+    {
+        code = "TST-050",
+        validFrom = "2031-01-01",
+        validTo = (string?)null,
+        parameterSetId,
+        definition = new
+        {
+            schema = "jornada-export-template/v1",
+            files = new[] { new { name = "jornadas", dataset = "workdays", format = "csv", columns = new[] { new { field = "employee.number", header = "Número de empleado" } } } },
+        },
+    };
 
     /// <summary>A row of plat.Tenant, the tenant that the operation names.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> TenantAsync(TestDatabase database)
