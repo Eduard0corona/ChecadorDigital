@@ -413,7 +413,7 @@ Revertir el squash. La migración solo agrega una columna nula y un índice: el 
 ### Decisiones
 
 - **Sin `SUPUESTO:` nuevos.** La parte solo prueba lo que ya está en `main` y en 17d-1 y 17d-2.
-- **Q12 de BLK-F1-006 sigue abierta, y la prueba lo deja a la vista.** `PunchRecordedV1` y `ScheduleAssignmentChangedV1` no tienen consumidor: el worker no conoce su tipo, los deja en el outbox y los reintenta hasta volverlos *poison* con su alerta. `MissingPunchDetectedV1` (17d-1) queda igual hasta que Notifications lo consuma. La prueba solo exige que se entregue cada `WorkdayInputsChangedV1`.
+- **Q12 de BLK-F1-006 sigue abierta, y la prueba lo deja a la vista.** `PunchRecordedV1` y `ScheduleAssignmentChangedV1` no tienen consumidor: el worker no conoce su tipo, los deja en el outbox y los reintenta hasta volverlos *poison* con su alerta. `MissingPunchDetectedV1` (17d-1) queda igual hasta que Notifications lo consuma. La prueba solo exige que se entregue cada `WorkdayInputsChangedV1`. (Respondida el 8-dic-2026 con ADR-IMP-008: los eventos publicados sin consumidor se declaran y el *worker* los marca como procesados.)
 - **La parte offline de RF-MAR-008 CA1** sigue fuera: es de BLK-F1-013, saltado con BLK-F1-011 (encabezado de esta nota).
 
 ### Trazabilidad
