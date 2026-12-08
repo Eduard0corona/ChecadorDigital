@@ -118,9 +118,6 @@ internal static class MyPrivacyNotices
     public static Error NoRelation() =>
         Error.NotFound(ErrorCodes.NotFound, "No tienes una relación laboral vigente en esta organización, así que no hay aviso de privacidad que consultar.");
 
-    public static Error NotAWorker() =>
-        Error.NotFound(ErrorCodes.NotFound, "No eres trabajador de esta organización, así que no tienes consentimientos que consultar.");
-
     public static Error Busy() =>
         Error.Conflict(ConsentsBusy, "Otro cambio de tus consentimientos está en curso: vuelve a consultarlos e intenta de nuevo.");
 
@@ -147,12 +144,30 @@ internal static class MyPrivacyNotices
         return result.Value is int granted && granted >= 0 ? null : Busy();
     }
 
-    /// <summary>The grants and revocations of the person, in the order of their chain.</summary>
-    public static Task<List<ConsentEvent>> ConsentEventsAsync(ComplianceDbContext context, EmployeeId employee, CancellationToken cancellationToken) =>
-        context.ConsentEvents.AsNoTracking()
-            .Where(row => row.EmployeeId == employee && RevocablePurposes.Contains(row.Purpose))
+    /// <summary>
+    /// The grants and revocations of the person on the versions of <paramref name="notice"/>, the notice of the employer of their relation in force, in the
+    /// order of their chain; none without a notice.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (part 20f-2): a consent is given to the responsible of the data, the employer whose notice it refers to (LFPDPPP art. 15 fr. III,
+    /// PRV-006). A person transferred to another employer of the tenant starts with nothing granted before it, as they see its notice again; what they
+    /// granted to the first one stays in their record and in its chain. 06 ENT-ConsentEvent has no <c>EmployerId</c>: the employer is the one of the notice
+    /// of the version.
+    /// </remarks>
+    public static Task<List<ConsentEvent>> ConsentEventsAsync(ComplianceDbContext context, EmployeeId employee, Guid? notice, CancellationToken cancellationToken)
+    {
+        if (notice is not { } id)
+        {
+            return Task.FromResult(new List<ConsentEvent>());
+        }
+
+        return context.ConsentEvents.AsNoTracking()
+            .Where(row => row.EmployeeId == employee
+                && RevocablePurposes.Contains(row.Purpose)
+                && context.PrivacyNoticeVersions.Any(version => version.Id == row.PrivacyNoticeVersionId && version.PrivacyNoticeId == id))
             .OrderBy(static row => row.LedgerSeq)
             .ToListAsync(cancellationToken);
+    }
 
     /// <summary>The events as the domain reads them; in the order of the chain, so two at the same millisecond keep theirs.</summary>
     public static List<ConsentFact> Facts(IEnumerable<ConsentEvent> events) =>
@@ -447,18 +462,24 @@ internal sealed class AcknowledgePrivacyNoticeHandler(
     }
 }
 
-/// <summary>The consents of the person, granted or not, with the last time each one changed (RF-ADM-014). Only a person who is not a worker of the tenant gets 404.</summary>
-internal sealed class GetMyConsentsHandler(ComplianceDbContext context, ITenantMembers members) : IQueryHandler<GetMyConsentsQuery, MyConsentsView>
+/// <summary>
+/// The consents of the person before the employer of their relation in force, granted or not, with the last time each one changed (RF-ADM-014). A person who
+/// is not a worker of the tenant, or has no labour relation in force today, gets 404, as for the notice; an employer without a notice has nothing granted.
+/// </summary>
+internal sealed class GetMyConsentsHandler(ComplianceDbContext context, ITenantMembers members, IOrganizationQueries organization, TimeProvider timeProvider)
+    : IQueryHandler<GetMyConsentsQuery, MyConsentsView>
 {
     public async Task<Result<MyConsentsView>> Handle(GetMyConsentsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (await members.GetEmployeeAsync(query.Person, cancellationToken).ConfigureAwait(false) is not { } employee)
+        var now = Instant.FromDateTimeOffset(timeProvider.GetUtcNow());
+        if (await MyAgreements.PlaceAsync(members, organization, query.Person, now, cancellationToken).ConfigureAwait(false) is not var (employee, employer))
         {
-            return MyPrivacyNotices.NotAWorker();
+            return MyPrivacyNotices.NoRelation();
         }
 
-        var events = await MyPrivacyNotices.ConsentEventsAsync(context, employee, cancellationToken).ConfigureAwait(false);
+        var notice = await MyPrivacyNotices.NoticeAsync(context, employer, cancellationToken).ConfigureAwait(false);
+        var events = await MyPrivacyNotices.ConsentEventsAsync(context, employee, notice?.Id, cancellationToken).ConfigureAwait(false);
         return new MyConsentsView([.. Consents.Revocable.Select(purpose => MyPrivacyNotices.Consent(events, purpose))]);
     }
 }
@@ -523,10 +544,11 @@ internal sealed class ChangeConsentHandler(
             return MyPrivacyNotices.NoRelation();
         }
 
+        var notice = await MyPrivacyNotices.NoticeAsync(context, employer, cancellationToken).ConfigureAwait(false);
         NoticeVersionRow? read = null;
         if (command.Action == ConsentAction.Granted)
         {
-            var reading = await ReadAsync(employer, command.Reading, cancellationToken).ConfigureAwait(false);
+            var reading = await ReadAsync(notice, command.Reading, cancellationToken).ConfigureAwait(false);
             if (reading.Error is { } refused)
             {
                 return refused;
@@ -540,7 +562,7 @@ internal sealed class ChangeConsentHandler(
             return busy;
         }
 
-        var events = await MyPrivacyNotices.ConsentEventsAsync(context, employee, cancellationToken).ConfigureAwait(false);
+        var events = await MyPrivacyNotices.ConsentEventsAsync(context, employee, notice?.Id, cancellationToken).ConfigureAwait(false);
         var before = MyPrivacyNotices.Consent(events, purpose);
         switch (Consents.Decide(MyPrivacyNotices.Facts(events), purpose, command.Action))
         {
@@ -579,13 +601,12 @@ internal sealed class ChangeConsentHandler(
         return new ChangedConsent(after, Created: true);
     }
 
-    /// <summary>The version of the full notice in force the person read, checked against what they sent.</summary>
-    private async Task<Result<NoticeVersionRow>> ReadAsync(Guid employer, NoticeReadingDraft? reading, CancellationToken cancellationToken)
+    /// <summary>The version of the full notice in force of the employer the person read, checked against what they sent.</summary>
+    private async Task<Result<NoticeVersionRow>> ReadAsync(PrivacyNotice? notice, NoticeReadingDraft? reading, CancellationToken cancellationToken)
     {
         var draft = reading ?? throw new InvalidOperationException("The validator admitted a grant without a body.");
         var seen = DpaRules.Hash(draft.ContentSha256) ?? throw new InvalidOperationException("The validator admitted a grant without a valid contentSha256.");
         var versionId = draft.VersionId ?? throw new InvalidOperationException("The validator admitted a grant without a version.");
-        var notice = await MyPrivacyNotices.NoticeAsync(context, employer, cancellationToken).ConfigureAwait(false);
         var versions = notice is null ? [] : await MyPrivacyNotices.VersionsAsync(context, notice.Id, cancellationToken).ConfigureAwait(false);
         if (!versions.Any(static row => row.Kind == MyPrivacyNotices.FullKind && row.Status == MyPrivacyNotices.InForce))
         {
