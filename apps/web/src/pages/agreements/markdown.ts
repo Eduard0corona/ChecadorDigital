@@ -16,7 +16,9 @@ export type Inline =
 export type Block =
   | { kind: 'heading'; level: number; content: Inline[] }
   | { kind: 'paragraph'; content: Inline[] }
-  | { kind: 'list'; ordered: boolean; items: Inline[][] }
+  | { kind: 'list'; ordered: false; items: Inline[][] }
+  /** A numbered list keeps the number of its first item: clauses are cited by their number, so "5." after a paragraph still reads 5. */
+  | { kind: 'list'; ordered: true; start: number; items: Inline[][] }
   | { kind: 'code'; text: string };
 
 /** The fence of a block of code (`DocumentSections.Fence`), inside which nothing is formatted. */
@@ -29,7 +31,7 @@ const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 const ANCHOR = /[ \t]*\{#[a-z0-9]+(?:-[a-z0-9]+)*\}[ \t]*$/;
 
 const BULLET = /^ {0,3}[-*+][ \t]+(.*)$/;
-const NUMBERED = /^ {0,3}\d{1,9}[.)][ \t]+(.*)$/;
+const NUMBERED = /^ {0,3}(\d{1,9})[.)][ \t]+(.*)$/;
 
 /** Bold (`**text**`) or a variable (`{razon_social}`, `DocumentTemplate.Variable`). */
 const INLINE = /\*\*(?=\S)([\s\S]*?\S)\*\*|\{([a-z][a-z0-9]*(?:_[a-z0-9]+)*)\}/g;
@@ -65,7 +67,7 @@ export function parseMarkdown(markdown: string): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];
   // Typed through `as`: the closures below reassign it, which control flow analysis does not follow.
-  let list = null as { ordered: boolean; items: string[] } | null;
+  let list = null as { ordered: boolean; start: number; items: string[] } | null;
   let code: string[] | null = null;
 
   const closeParagraph = () => {
@@ -76,7 +78,12 @@ export function parseMarkdown(markdown: string): Block[] {
   };
   const closeList = () => {
     if (list !== null) {
-      blocks.push({ kind: 'list', ordered: list.ordered, items: list.items.map(parseInline) });
+      const items = list.items.map(parseInline);
+      blocks.push(
+        list.ordered
+          ? { kind: 'list', ordered: true, start: list.start, items }
+          : { kind: 'list', ordered: false, items },
+      );
       list = null;
     }
   };
@@ -101,8 +108,9 @@ export function parseMarkdown(markdown: string): Block[] {
     }
 
     if (line.trim().length === 0) {
+      // A blank line ends a paragraph, not a list: items apart from each other (a loose list, as in CommonMark) are still one list, which a line
+      // that is neither an item nor indented under one ends.
       closeParagraph();
-      closeList();
       continue;
     }
 
@@ -120,16 +128,15 @@ export function parseMarkdown(markdown: string): Block[] {
 
     const bullet = BULLET.exec(line);
     const numbered = bullet === null ? NUMBERED.exec(line) : null;
-    const item = bullet ?? numbered;
-    if (item !== null) {
+    if (bullet !== null || numbered !== null) {
       closeParagraph();
       const ordered = numbered !== null;
       if (list?.ordered !== ordered) {
         closeList();
-        list = { ordered, items: [] };
+        list = { ordered, start: Number.parseInt(numbered?.[1] ?? '1', 10), items: [] };
       }
 
-      list.items.push(item[1] ?? '');
+      list.items.push(bullet?.[1] ?? numbered?.[2] ?? '');
       continue;
     }
 
