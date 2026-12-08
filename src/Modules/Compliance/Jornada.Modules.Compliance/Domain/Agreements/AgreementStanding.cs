@@ -1,0 +1,161 @@
+using Jornada.Modules.Compliance.Domain.Documents;
+using NodaTime;
+
+namespace Jornada.Modules.Compliance.Domain.Agreements;
+
+/// <summary>What a person did with a version of the agreement (06 ENT-AgreementAcceptance <c>Action</c>).</summary>
+internal enum AgreementAction
+{
+    /// <summary>Accepted it, by themselves or on paper, CCT or internal regulation registered by HR.</summary>
+    Accepted,
+
+    /// <summary>Declined it ("Ahora no"); it never blocks the punch (D15).</summary>
+    Declined,
+}
+
+/// <summary>How an acceptance was given (06 ENT-AgreementAcceptance <c>Channel</c>, RN-168).</summary>
+internal enum AgreementChannel
+{
+    /// <summary>In the mobile app, by the person.</summary>
+    App,
+
+    /// <summary>In the web portal, by the person.</summary>
+    Web,
+
+    /// <summary>On paper, with the scanned document, registered by HR.</summary>
+    Paper,
+
+    /// <summary>By a clause of the collective labor contract, registered by HR with its reference.</summary>
+    Cct,
+
+    /// <summary>By the internal work regulation, registered by HR with its reference.</summary>
+    InternalRegulation,
+}
+
+/// <summary>The standing of a person before the agreement of their employer (06 ENT-EmployeeAgreementStatus <c>Status</c>, RN-168).</summary>
+internal enum EmployeeAgreementStatus
+{
+    /// <summary>Never accepted a version.</summary>
+    WithoutAgreement,
+
+    /// <summary>Accepted a version and has nothing pending.</summary>
+    Accepted,
+
+    /// <summary>Accepted an earlier version and a substantial one is pending; their records stay tied to the accepted one (<c>NewerVersionPending</c>).</summary>
+    PendingReacceptance,
+
+    /// <summary>Declined the version in force.</summary>
+    Declined,
+}
+
+/// <summary>An act of a person on a version of the agreement.</summary>
+/// <param name="VersionId">The version.</param>
+/// <param name="VersionNumber">Its number.</param>
+/// <param name="Action">What they did.</param>
+/// <param name="At">When, by the trusted time (06 <c>RecordedAtUtc</c>).</param>
+internal sealed record AgreementAct(Guid VersionId, int VersionNumber, AgreementAction Action, Instant At);
+
+/// <summary>The standing of a person, as the projection of 06 ENT-EmployeeAgreementStatus keeps it.</summary>
+/// <param name="Status">Their state.</param>
+/// <param name="AcceptedVersion">The last version they accepted; their records are tied to it (03 S-22).</param>
+/// <param name="PendingVersion">The version they are asked to accept, if any.</param>
+internal sealed record AgreementStanding(EmployeeAgreementStatus Status, Guid? AcceptedVersion, PublishedVersion? PendingVersion);
+
+/// <summary>Why an act on the agreement is refused.</summary>
+internal enum AgreementRefusal
+{
+    /// <summary>The act may be done.</summary>
+    None,
+
+    /// <summary>There is nothing to accept or decline: no version is pending (409 <c>InvalidStateTransition</c>).</summary>
+    NothingPending,
+
+    /// <summary>The version is not the one pending: only the exact version shown is accepted (UX-003; 409 <c>InvalidStateTransition</c>).</summary>
+    NotThePendingVersion,
+
+    /// <summary>The version pending was already declined (409 <c>InvalidStateTransition</c>).</summary>
+    AlreadyDeclined,
+
+    /// <summary>The channel cannot carry that act: the person declines only by themselves, and HR registers only paper, CCT or regulation.</summary>
+    ChannelNotForAction,
+}
+
+/// <summary>
+/// RN-168 and the machine of RN-189 for the acceptance of the agreement: the standing of a person from their acts and the published versions, whether an act
+/// may be done, and which version was in force for them at an instant (the <c>NoAgreement</c> of RN-004).
+/// </summary>
+/// <remarks>
+/// <para>
+/// <c>SUPUESTO:</c> declining a version does not undo an earlier acceptance: whoever accepted v1 and declines v2 stays <c>Declined</c> with v1 accepted, and
+/// their records stay tied to v1 (RN-168: "siguen ligados a la última versión aceptada"). Declining is not terminal: the person may accept the same version
+/// later (UX-003: "Puedes hacerlo después desde Mis documentos"), and a new substantial version asks again.
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> HR registers on paper, CCT or regulation only the version pending, the same rule as the person: the paper must carry the exact document
+/// whose hash is kept.
+/// </para>
+/// </remarks>
+internal static class AgreementStandings
+{
+    /// <summary>The standing of a person from their <paramref name="acts"/> and the published <paramref name="versions"/> of the agreement of their employer.</summary>
+    /// <param name="acts">Their acts, in any order.</param>
+    /// <param name="versions">The published versions of the agreement, in any order.</param>
+    public static AgreementStanding Of(IReadOnlyCollection<AgreementAct> acts, IReadOnlyCollection<PublishedVersion> versions)
+    {
+        ArgumentNullException.ThrowIfNull(acts);
+        ArgumentNullException.ThrowIfNull(versions);
+        var ordered = acts.OrderBy(static act => act.At).ThenBy(static act => act.VersionNumber).ToList();
+        var accepted = ordered.LastOrDefault(static act => act.Action == AgreementAction.Accepted);
+        var pending = DocumentVersions.Pending(versions, accepted?.VersionNumber);
+        if (pending is null)
+        {
+            return new(accepted is null ? EmployeeAgreementStatus.WithoutAgreement : EmployeeAgreementStatus.Accepted, accepted?.VersionId, null);
+        }
+
+        var status = ordered.LastOrDefault() is { Action: AgreementAction.Declined } last && last.VersionId == pending.Id
+            ? EmployeeAgreementStatus.Declined
+            : accepted is null ? EmployeeAgreementStatus.WithoutAgreement : EmployeeAgreementStatus.PendingReacceptance;
+        return new(status, accepted?.VersionId, pending);
+    }
+
+    /// <summary>Whether <paramref name="action"/> on <paramref name="versionId"/> by <paramref name="channel"/> may be done in <paramref name="standing"/>.</summary>
+    /// <param name="standing">The standing of the person now.</param>
+    /// <param name="action">What is done.</param>
+    /// <param name="channel">How.</param>
+    /// <param name="versionId">The version it is done on.</param>
+    public static AgreementRefusal Decide(AgreementStanding standing, AgreementAction action, AgreementChannel channel, Guid versionId)
+    {
+        ArgumentNullException.ThrowIfNull(standing);
+        if (action == AgreementAction.Declined && channel is not (AgreementChannel.App or AgreementChannel.Web))
+        {
+            return AgreementRefusal.ChannelNotForAction;
+        }
+
+        if (standing.PendingVersion is not { } pending)
+        {
+            return AgreementRefusal.NothingPending;
+        }
+
+        if (pending.Id != versionId)
+        {
+            return AgreementRefusal.NotThePendingVersion;
+        }
+
+        return action == AgreementAction.Declined && standing.Status == EmployeeAgreementStatus.Declined ? AgreementRefusal.AlreadyDeclined : AgreementRefusal.None;
+    }
+
+    /// <summary>
+    /// The version of the agreement in force for a person at <paramref name="instant"/>: the last one they accepted at or before it, whatever came after.
+    /// Null when they had accepted none: their records of that moment are "no acordados" (RN-168, <c>NoAgreement</c>).
+    /// </summary>
+    /// <param name="acts">Their acts, in any order.</param>
+    /// <param name="instant">The moment of the record.</param>
+    public static Guid? InForceAt(IReadOnlyCollection<AgreementAct> acts, Instant instant)
+    {
+        ArgumentNullException.ThrowIfNull(acts);
+        return acts.Where(act => act.Action == AgreementAction.Accepted && act.At <= instant)
+            .OrderBy(static act => act.At)
+            .ThenBy(static act => act.VersionNumber)
+            .LastOrDefault()?.VersionId;
+    }
+}
