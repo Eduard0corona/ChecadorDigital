@@ -235,6 +235,8 @@ export const esMX = {
     home: 'Inicio',
     // The portal of the worker in the web (`/mi`, 09 §3.4 `[WT]`, UX-010): its entry of the menu and its title.
     myDay: 'Mi jornada',
+    // UX-042 in the portal of the worker (`/mi/documentos`, 09 §3.2): its entry of the menu and its title.
+    myDocuments: 'Mis documentos',
     attendance: 'Asistencia',
     people: 'Personas',
     payPeriods: 'Periodos y nómina',
@@ -3092,6 +3094,65 @@ export const esMX = {
         back: 'Volver al aviso de privacidad',
         notFound: 'Esa versión del aviso de privacidad no existe.',
       },
+    },
+    // UX-002 in the portal of the worker (`[WT]`; RF-ADM-014, PRV-005, PRV-007, PRV-036; BLK-F1-020 part 20j-1): the simplified privacy notice of the
+    // employer, which the worker sees before any capture in the web and records as seen with "Entendido". Not an acceptance (08 S-04): no checkbox.
+    myPrivacyNotice: {
+      title: 'Cómo usamos tus datos',
+      newVersion: 'Versión nueva',
+      newVersionBody:
+        'Tu empresa actualizó su aviso de privacidad desde la última vez que lo viste.',
+      intro: 'Antes de registrar tu jornada, lee cómo usa tus datos tu empresa.',
+      // The microcopy of 09 UX-002.
+      responsible:
+        'Tu empresa es responsable de tus datos. Jornada solo los guarda por encargo de tu empresa. Nunca rastreamos tu ubicación durante el día.',
+      notice: 'Aviso de privacidad simplificado',
+      contact: 'Para ejercer tus derechos sobre tus datos: {{contact}}',
+      readFull: 'Leer aviso de privacidad completo',
+      noFull: 'Tu empresa todavía no publica su aviso de privacidad integral.',
+      version: 'Versión {{number}}, publicada el {{date}}.',
+      notConsent:
+        'Con «Entendido» solo queda constancia de que viste esta versión: tu registro de jornada no depende de tu consentimiento.',
+      submit: 'Entendido',
+      done: 'Listo. Ya puedes registrar tu jornada.',
+      changed:
+        'Tu empresa publicó otra versión del aviso mientras lo leías, y no se registró nada. Esta es la versión vigente: léela y selecciona «Entendido».',
+      failedTitle: 'No se registró',
+      failed:
+        'No pudimos registrar que viste el aviso. Revisa tu conexión e inténtalo de nuevo con «Entendido».',
+      // 09 UX-002, "Estados": the web keeps no copy of the notice, so without the API there is no notice to show and no punch.
+      loadFailedTitle: 'Necesitas conexión para continuar',
+      loadFailed:
+        'Antes de registrar tu jornada debes ver el aviso de privacidad de tu empresa, y no pudimos cargarlo. Revisa tu conexión e inténtalo de nuevo.',
+    },
+    // UX-042 in the portal of the worker (`/mi/documentos`, 09 §3.2; BLK-F1-020 part 20j-1): for now only the privacy notice, with the version in force,
+    // the one the person saw and the way to read it again. The agreement arrives with part 20j-2.
+    myDocuments: {
+      title: 'Mis documentos',
+      noRelation:
+        'No tienes una relación laboral vigente, así que no hay documentos de tu empresa que consultar.',
+      privacy: {
+        title: 'Aviso de privacidad',
+        none: 'Tu empresa todavía no publica su aviso de privacidad.',
+        inForce: 'Versión vigente',
+        inForceValue: 'Versión {{number}}, publicada el {{date}}',
+        seen: 'Lo viste',
+        seenValue: 'Versión {{number}}, el {{date}}',
+        notSeen: 'Todavía no lo has visto',
+        pending: 'Verás la versión vigente antes de tu siguiente registro.',
+        contact: 'Contacto para tus datos personales',
+        noSimplified: 'Tu empresa todavía no publica su aviso de privacidad simplificado.',
+      },
+    },
+    // The full privacy notice in force of the employer of the worker (art. 15 LFPDPPP; "Leer aviso completo" of 09 UX-002), as text: the PDF arrives later.
+    myFullPrivacyNotice: {
+      title: 'Aviso de privacidad integral',
+      version: 'Versión {{number}}, publicada el {{date}}.',
+      none: 'Tu empresa todavía no publica su aviso de privacidad integral.',
+      text: 'Texto del aviso de privacidad integral',
+      download: 'Descargar el aviso de privacidad integral (archivo de texto)',
+      backToDay: 'Volver a Mi jornada',
+      backToDocuments: 'Volver a Mis documentos',
     },
     assistant: {
       title: 'Asistente de configuración',

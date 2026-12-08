@@ -20,6 +20,8 @@ import { EmployerRegistrationsPage } from '../pages/employers/EmployerRegistrati
 import { EmployersPage } from '../pages/employers/EmployersPage';
 import { NewEmployerRegistrationPage } from '../pages/employers/NewEmployerRegistrationPage';
 import { MyDayPage } from '../pages/my/MyDayPage';
+import { MyDocumentsPage } from '../pages/my/MyDocumentsPage';
+import { MyFullPrivacyNoticePage } from '../pages/my/MyFullPrivacyNoticePage';
 import {
   NotFoundPage,
   HomePage,
@@ -103,6 +105,7 @@ export const referenceEnabled =
 /** The sections of the menu whose screens exist; the others show that they arrive with later blocks. */
 const sectionPages: Partial<Record<string, ReactNode>> = {
   '/mi': <MyDayPage />,
+  '/mi/documentos': <MyDocumentsPage />,
   '/personas': <PeoplePage />,
   '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
   '/configuracion': <SettingsPage />,
@@ -129,6 +132,16 @@ export const routes: RouteObject[] = [
               </RequirePermission>
             ),
         })),
+      // The full privacy notice of the employer of the worker ("Leer aviso de privacidad completo", 09 UX-002; BLK-F1-020 part 20j-1), from the notice
+      // before a punch and from their documents: the permission the API reads it with, over themselves (07 §2.3, API-Privacy). A fixed path, no id.
+      {
+        path: 'mi/documentos/aviso-de-privacidad',
+        element: (
+          <RequireOwnPermission permission="Agreement.AcceptOwn">
+            <MyFullPrivacyNoticePage />
+          </RequireOwnPermission>
+        ),
+      },
       // A new worker (UX-077): registering asks for the permission of the list of workers (07: POST /employees, "HR, ADM").
       {
         path: 'personas/nuevo',

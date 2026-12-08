@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { browser, signInUrl } from './browser';
-import { menuFor } from './menu';
+import { hasEntryBelow, menuFor } from './menu';
 import { SessionContext } from './session';
 import { applyTheme, readTheme, type Theme } from './theme';
 
@@ -72,7 +72,7 @@ export function Shell() {
                       isActive && 'bg-background font-semibold text-primary',
                     )
                   }
-                  end={item.path === '/'}
+                  end={item.path === '/' || hasEntryBelow(item.path)}
                   to={item.path}
                 >
                   <item.icon aria-hidden="true" className="size-5" />

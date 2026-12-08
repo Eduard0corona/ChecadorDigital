@@ -1,14 +1,35 @@
-import type { MethodResult, MyPunchContext, PunchSummary } from '@jornada/api-client';
+import type {
+  MethodResult,
+  MyPunchContext,
+  PunchSummary,
+  SessionResponse,
+} from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { SessionContext } from '../../app/session';
 import type { PunchEnvironment } from '../PunchPanel';
 import { MyDayPage } from './MyDayPage';
 
 const zone = 'America/Mexico_City';
+
+/**
+ * A worker who records their own punches. Without Agreement.AcceptOwn the portal reads no privacy notice, so these tests see the panel at once; the
+ * notice before a punch is in MyPrivacyNotice.test.tsx.
+ */
+const worker: SessionResponse = {
+  userId: 'u',
+  tenantId: 't',
+  authenticatedAt: null,
+  methods: ['pwd'],
+  reauthValidUntil: null,
+  roles: ['Employee'],
+  permissions: ['Punch.Record'],
+  permissionsOverOthers: [],
+};
 let seed = 0;
 // 09:02:30 in Mexico City.
 const environment: PunchEnvironment = {
@@ -117,7 +138,9 @@ function renderDay(
   render(
     <I18nextProvider i18n={createI18n()}>
       <QueryClientProvider client={queryClient}>
-        <MyDayPage environment={environment} />
+        <SessionContext value={worker}>
+          <MyDayPage environment={environment} />
+        </SessionContext>
       </QueryClientProvider>
     </I18nextProvider>,
   );
