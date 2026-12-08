@@ -110,7 +110,7 @@ Las pruebas están en `tests/Jornada.Modules.Platform.Tests/Exports` (`Authority
 - `SUPUESTO:` **`authority_export_format` es `null` o el código de una plantilla como texto.** Nombrar la plantilla en el catálogo le da al formato oficial las dos aprobaciones de un set (RF-PLT-008 CA2, RN-243), mientras que la plantilla misma la publica un administrador de plataforma (07: `/publish`, PLA).
 - `SUPUESTO:` **Si el código que nombra el catálogo no tiene versión publicada ese día, rige el formato propio**: una exportación para la autoridad nunca se niega por falta de plantilla, y el formato propio siempre tiene versión.
 - `SUPUESTO:` **Las anteriores que se pueden elegir son todas las versiones publicadas, de cualquier código, cuya vigencia empezó ese día o antes**; una retirada ya no se ofrece, pero una exportación hecha con ella la conserva.
-- `SUPUESTO:` **Una versión, aun en borrador, no cambia**: 07 no tiene `PUT`, así que corregir un borrador es retirarlo y crear otro con la versión siguiente.
+- `SUPUESTO:` **Una versión, aun en borrador, no cambia**: 07 no tiene `PUT`, así que corregir un borrador es crear otro con la versión siguiente; el abandonado no se ofrece ni bloquea nada.
 - `SUPUESTO:` **`JORNADA-PROPIA` v1 rige desde 1970-01-01 y se une al set `LFT-2026-05`**, el que declara `authority_export_format = null`; sus coordenadas son columnas que quedan vacías salvo que la solicitud las incluya con justificación.
 
 ### Trazabilidad de la parte
