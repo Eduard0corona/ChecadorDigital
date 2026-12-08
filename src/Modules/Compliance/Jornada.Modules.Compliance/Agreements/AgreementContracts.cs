@@ -182,8 +182,8 @@ internal sealed record AgreementActView(Guid AcceptanceId, Guid VersionId, int V
 /// <param name="VersionId">The version accepted; only the one pending for the worker is registered.</param>
 /// <param name="Channel"><c>Paper</c> (signed paper), <c>Cct</c> (a clause of the collective labour contract) or <c>InternalRegulation</c> (the internal work regulation).</param>
 /// <param name="ExternalReference">
-/// The evidence in text, up to 200 characters in one line: the clause of the contract or the regulation, or the paper signed and where it is kept. Its
-/// SHA-256 enters the chain of the worker.
+/// The evidence in text, up to 200 characters in one line: the clause of the contract or the regulation, or the paper signed and where it is kept. It is
+/// kept with the act and never enters the chain of the worker, not even as its hash: it is free text that may name someone.
 /// </param>
 /// <param name="ContentSha256">The SHA-256 of the text of the version the paper carries, in hexadecimal: if it is not that of the version, nothing is recorded.</param>
 internal sealed record AgreementAcceptanceDraft(Guid? VersionId, string? Channel, string? ExternalReference, string? ContentSha256);

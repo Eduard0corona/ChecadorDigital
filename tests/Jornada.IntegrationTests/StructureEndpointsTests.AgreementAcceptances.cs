@@ -163,10 +163,12 @@ public sealed partial class StructureEndpointsTests
         await using var transaction = await holder.BeginTransactionAsync(Token);
         await using (var hold = holder.CreateCommand())
         {
+            // The statement of the handler, whole: the key of the id is a nonclustered index, so only reading the row locks what the handler waits for.
             hold.Transaction = (SqlTransaction)transaction;
-            hold.CommandText = "SELECT [Id] FROM [compl].[TimeRecordingAgreement] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = @id;";
+            hold.CommandText = "SELECT * FROM [compl].[TimeRecordingAgreement] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = @id;";
             hold.Parameters.Add(new SqlParameter("@id", Guid.Parse(id)));
-            (await hold.ExecuteScalarAsync(Token)).ShouldBe(Guid.Parse(id));
+            await using var held = await hold.ExecuteReaderAsync(Token);
+            (await held.ReadAsync(Token)).ShouldBeTrue();
         }
 
         var both = Task.WhenAll(
