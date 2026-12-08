@@ -1,6 +1,6 @@
 # BLK-F1-020 — Convenio, aviso de privacidad, DPA y consentimientos (Compliance)
 
-> **Estado (8-dic-2026):** en curso. Parte 20a (núcleo puro, §1) fusionada; parte 20b (esquema `compl`, §2) en este PR.
+> **Estado (8-dic-2026):** en curso. Partes 20a (núcleo puro, §1) y 20b (esquema `compl`, §2) fusionadas; parte 20c (DPA, §3) en este PR.
 >
 > **Desviación del plan, aprobada por el dueño (8-dic-2026, "Adelantar sin la app"):** 10 hace depender este bloque de BLK-F1-012 (app móvil), que sigue detrás de BLK-F1-011 (credenciales de Play Integrity y atestación nativa). Como en los bloques anteriores de F1 ("Adelantar F1", 3-dic-2026), se hace todo lo que no necesita la app: el backend del módulo `Compliance`, la web de administración (UX-097) y UX-002 y UX-003 en el portal web del trabajador (`[WT]`). La variante móvil de UX-002 y UX-003 llega con BLK-F1-012. Lo que dependa del dispositivo (`DeviceId` de la aceptación, reautenticación local) lleva su `SUPUESTO:` visible en el PR de su parte.
 >
@@ -125,3 +125,41 @@ Las referencias entre tablas del tenant son llaves foráneas compuestas sobre `(
 - 06 ENT-PrivacyNotice: `DataContact` nvc(400) **DP** (PRV-036) y el número de versión por tipo.
 - 06 ENT-TimeRecordingAgreementVersion y ENT-PrivacyNoticeVersion: `IsSubstantial` bit (ya propuesto en §1).
 - 06 §5.1: las clases de las ocho tablas.
+
+## 3. Contrato de encargo (DPA) y guardia `DpaNotAccepted` (parte 20c)
+
+PRV-001: ningún tenant captura datos de trabajadores sin haber aceptado la versión vigente del contrato de encargo, con evidencia (usuario, versión, hash, fecha e IP). La parte agrega:
+
+- **El texto vigente en código** (`Compliance/Dpa/DpaDocument.cs`): versión `2026-12`, texto canónico (`DocumentTemplate.Canonical`) con las cláusulas de 08 §2 y su SHA-256. Una prueba fija el par versión-hash: cambiar el texto sin cambiar la versión rompe la prueba.
+- **`GET /api/v1/dpa`** (`Dpa_Get`): la versión, el texto, su hash y la aceptación del tenant si existe.
+- **`POST /api/v1/dpa/accept`** (`Dpa_Accept`, `Idempotency-Key`): recibe la versión y el hash de lo que se leyó, y el nombre y cargo de quien firma. Si no son los vigentes, responde 409 `DpaContentMismatch`. La primera aceptación responde 201 y escribe `compl.DpaAcceptance` y su entrada `DpaAccepted` en la bitácora. Esa entrada lleva la versión, el hash y el cargo en claro, el nombre solo como digest porque es dato personal, y la red de la petición en `AuditEntryNetwork`. Repetirla responde 200 con la misma aceptación y no escribe nada.
+- **La guardia** (05 §3.5): `IDpaStatus` vive en `Organization.Contracts` y Compliance la implementa (`DpaStatus`). Las altas (`POST /employees`), los reingresos (`POST /employees/{id}/rehire`) y la impresión de invitaciones (`POST /invitations/print`) la consultan antes que nada y responden 409 `DpaNotAccepted` mientras no haya aceptación de la versión vigente. Sin Compliance registrado, Organization usa `NoDpaStatus`, que siempre rechaza (falla cerrado).
+- **Pruebas de integración:** `ApiServer.StartAsync` siembra con SQL la aceptación de los tenants A y B (sin entrada en la bitácora, para no mover sus secuencias). La prueba de PRV-001 la desactiva (`dpaAccepted: false`). La siembra E2E acepta el DPA en el tenant de Playwright.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El texto del DPA vive en código, versionado, mientras PA-02 (revisión legal) no lo apruebe.** Lleva el aviso "Pendiente de revisión legal (PA-02)". Una versión nueva es un cambio de código con versión y hash nuevos, y obliga a aceptar otra vez.
+- `SUPUESTO:` **Las dos rutas usan `Agreement.Manage` (solo ADM).** 07 da las dos rutas al administrador, pero §2.3 no tiene una fila propia para ellas.
+- `SUPUESTO:` **El código nuevo es 409 `DpaContentMismatch`,** para cuando la versión o el hash leídos no son los vigentes. No está en el catálogo de 07 §1.5.
+- `SUPUESTO:` **Volver a aceptar la misma versión responde 200 con la aceptación existente,** sin escribir una fila nueva ni otra entrada en la bitácora. Dos aceptaciones simultáneas: la segunda responde 409 `InvalidStateTransition` (índice único).
+- `SUPUESTO:` **El reingreso también pasa por la guardia.** 05 §3.5 nombra "alta e invitación". Un reingreso vuelve a capturar datos de una persona, así que se trata como alta.
+- `SUPUESTO:` **La guardia corre antes de validar contra la base.** Un tenant sin DPA recibe 409 aunque la petición nombre trabajadores o razones sociales inexistentes, así la respuesta no revela qué existe.
+- `SUPUESTO:` **`IDpaStatus` vive en `Organization.Contracts` y Compliance lo implementa.** Organization solo puede consumir el puerto `Retention` de Compliance (`ContractWhitelist`), así que el puerto se declara del lado que lo necesita. El precedente es `IApprovalSubjectProvider`.
+- `SUPUESTO:` **La importación CSV y el envío de invitaciones por correo o SMS pasarán por la guardia cuando existan** (9f-2 y 9g). Hoy la impresión es la única forma de invitar, y no hay endpoint de importación.
+- `x-sec` solo admite `SEC-*` (`OpenApiDocumentTests`), así que PRV-001 va en las descripciones. El `x-rf` de las rutas del DPA es RF-PLT-001, cuya traza es PRV-001 (02 §8.15).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| PRV-001 (versión fijada por hash; texto canónico; aceptación válida) | `DpaDocumentTests.PRV_001_the_text_of_a_version_is_pinned_by_its_hash…`, `PRV_001_the_text_is_canonical…`, `PRV_001_an_acceptance_names_the_version_and_the_hash_read_and_who_signs` |
+| PRV-001 (409 `DpaNotAccepted` en alta, reingreso e invitación; aceptación con evidencia en la bitácora; una por versión; por tenant) | `StructureEndpointsTests.PRV_001_no_worker_is_created_rehired_nor_invited_until_an_administrator_accepts_the_dpa_in_force_once_per_tenant` |
+| SEC-029, SEC-003 (TST-050) | `Tst050Tests` con los fixtures `Dpa_Get` y `Dpa_Accept` |
+
+PRV-001 queda registrado en `tools/gates/implemented-sec.txt` (TST-093).
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 07 §1.5: el código `DpaContentMismatch` (409).
+- 07 §2.3: una fila para el DPA (`Agreement.Manage`, ADM).
+- 05 §3.5: la guardia también cubre el reingreso, y el puerto `IDpaStatus` vive en `Organization.Contracts`.
