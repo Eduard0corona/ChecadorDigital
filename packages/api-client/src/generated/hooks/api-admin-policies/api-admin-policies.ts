@@ -36,6 +36,7 @@ import type {
   AuditEntriesListParams,
   AuditEntryPage,
   CreateAgreementDraft,
+  CreatePrivacyNoticeDraft,
   DpaAcceptanceView,
   DpaView,
   EffectiveHolidayPage,
@@ -59,8 +60,14 @@ import type {
   PolicyValueDraft,
   PolicyValuePage,
   PolicyValueView,
+  PrivacyNoticeEdit,
+  PrivacyNoticePage,
+  PrivacyNoticeVersionView,
+  PrivacyNoticeView,
+  PrivacyNoticesListParams,
   ProblemDetails,
   PublishAgreementDraft,
+  PublishPrivacyNoticeDraft,
   RoleAssignmentDraft,
   RoleAssignmentPage,
   RoleAssignmentView,
@@ -2741,7 +2748,588 @@ export const usePoliciesSet = <TError = ErrorType<ProblemDetails>,
       > => {
       return useMutation(getPoliciesSetMutationOptions(options), queryClient);
     }
-    export const getRoleAssignmentsListUrl = (params?: RoleAssignmentsListParams,) => {
+    export const getPrivacyNoticesListUrl = (params?: PrivacyNoticesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/privacy-notices?${stringifiedParams}` : `/api/v1/privacy-notices`
+}
+
+/**
+ * En un orden estable (por id, el del cursor), con la versión vigente del aviso integral y del simplificado. Con employerId, solo el de esa razón social.
+ * @summary Los avisos de privacidad de las razones sociales
+ */
+export const privacyNoticesList = async (params?: PrivacyNoticesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<PrivacyNoticePage> => {
+
+  return apiFetch<PrivacyNoticePage>(getPrivacyNoticesListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPrivacyNoticesListQueryKey = (params?: PrivacyNoticesListParams,) => {
+    return [
+    `/api/v1/privacy-notices`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getPrivacyNoticesListQueryOptions = <TData = Awaited<ReturnType<typeof privacyNoticesList>>, TError = ErrorType<ProblemDetails>>(params?: PrivacyNoticesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPrivacyNoticesListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof privacyNoticesList>>> = ({ signal }) => privacyNoticesList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PrivacyNoticesListQueryResult = NonNullable<Awaited<ReturnType<typeof privacyNoticesList>>>
+export type PrivacyNoticesListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * En un orden estable (por id, el del cursor), con la versión vigente del aviso integral y del simplificado. Con employerId, solo el de esa razón social.
+ * @summary Los avisos de privacidad de las razones sociales
+ */
+export function usePrivacyNoticesList<TData = Awaited<ReturnType<typeof privacyNoticesList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  PrivacyNoticesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof privacyNoticesList>>,
+          TError,
+          Awaited<ReturnType<typeof privacyNoticesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * En un orden estable (por id, el del cursor), con la versión vigente del aviso integral y del simplificado. Con employerId, solo el de esa razón social.
+ * @summary Los avisos de privacidad de las razones sociales
+ */
+export function usePrivacyNoticesList<TData = Awaited<ReturnType<typeof privacyNoticesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PrivacyNoticesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof privacyNoticesList>>,
+          TError,
+          Awaited<ReturnType<typeof privacyNoticesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * En un orden estable (por id, el del cursor), con la versión vigente del aviso integral y del simplificado. Con employerId, solo el de esa razón social.
+ * @summary Los avisos de privacidad de las razones sociales
+ */
+export function usePrivacyNoticesList<TData = Awaited<ReturnType<typeof privacyNoticesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PrivacyNoticesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * En un orden estable (por id, el del cursor), con la versión vigente del aviso integral y del simplificado. Con employerId, solo el de esa razón social.
+ * @summary Los avisos de privacidad de las razones sociales
+ */
+export function usePrivacyNoticesList<TData = Awaited<ReturnType<typeof privacyNoticesList>>, TError = ErrorType<ProblemDetails>>(
+ params?: PrivacyNoticesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPrivacyNoticesListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPrivacyNoticesCreateUrl = () => {
+
+
+
+
+  return `/api/v1/privacy-notices`
+}
+
+/**
+ * Una razón social tiene un solo aviso (409 DuplicatePrivacyNotice). Un borrador que no se envía es el que genera el producto: el integral con las seis secciones del art. 15 (## Título {#clave}) y el simplificado, con las variables del aviso donde va la configuración. dataContact es la persona o el departamento de datos personales; sin él no se publica nada (PRV-036).
+ * @summary Crear el aviso de privacidad de una razón social
+ */
+export const privacyNoticesCreate = async (createPrivacyNoticeDraft: CreatePrivacyNoticeDraft, options?: Parameters<typeof apiFetch>[1]): Promise<PrivacyNoticeView> => {
+
+  return apiFetch<PrivacyNoticeView>(getPrivacyNoticesCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createPrivacyNoticeDraft)
+  }
+);}
+
+
+
+
+
+export const getPrivacyNoticesCreateMutationKey = () => ['privacyNoticesCreate'] as const;
+
+export const getPrivacyNoticesCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof privacyNoticesCreate>>, TError,PrivacyNoticesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof privacyNoticesCreate>>, TError,PrivacyNoticesCreateMutationVariables, TContext> => {
+
+const mutationKey = getPrivacyNoticesCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof privacyNoticesCreate>>, PrivacyNoticesCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  privacyNoticesCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PrivacyNoticesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof privacyNoticesCreate>>>
+    export type PrivacyNoticesCreateMutationBody = BodyType<CreatePrivacyNoticeDraft>
+    export type PrivacyNoticesCreateMutationError = ErrorType<ProblemDetails>
+    export type PrivacyNoticesCreateMutationVariables = {data: BodyType<CreatePrivacyNoticeDraft>}
+
+    /**
+ * Una razón social tiene un solo aviso (409 DuplicatePrivacyNotice). Un borrador que no se envía es el que genera el producto: el integral con las seis secciones del art. 15 (## Título {#clave}) y el simplificado, con las variables del aviso donde va la configuración. dataContact es la persona o el departamento de datos personales; sin él no se publica nada (PRV-036).
+ * @summary Crear el aviso de privacidad de una razón social
+ */
+export const usePrivacyNoticesCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof privacyNoticesCreate>>, TError,PrivacyNoticesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof privacyNoticesCreate>>,
+        TError,
+        PrivacyNoticesCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPrivacyNoticesCreateMutationOptions(options), queryClient);
+    }
+    export const getPrivacyNoticesGetUrl = (privacyNoticeId: string,) => {
+
+
+
+
+  return `/api/v1/privacy-notices/${privacyNoticeId}`
+}
+
+/**
+ * fullDraftSections dice qué secciones del art. 15 tiene ya el borrador integral; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions trae las de los dos tipos, de la más reciente a la más antigua, sin su texto.
+ * @summary Un aviso de privacidad con su contacto de datos, sus borradores y sus versiones
+ */
+export const privacyNoticesGet = async (privacyNoticeId: string, options?: Parameters<typeof apiFetch>[1]): Promise<PrivacyNoticeView> => {
+
+  return apiFetch<PrivacyNoticeView>(getPrivacyNoticesGetUrl(privacyNoticeId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPrivacyNoticesGetQueryKey = (privacyNoticeId: string,) => {
+    return [
+    `/api/v1/privacy-notices/${privacyNoticeId}`
+    ] as const;
+    }
+
+
+export const getPrivacyNoticesGetQueryOptions = <TData = Awaited<ReturnType<typeof privacyNoticesGet>>, TError = ErrorType<ProblemDetails>>(privacyNoticeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPrivacyNoticesGetQueryKey(privacyNoticeId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof privacyNoticesGet>>> = ({ signal }) => privacyNoticesGet(privacyNoticeId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: privacyNoticeId !== null && privacyNoticeId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PrivacyNoticesGetQueryResult = NonNullable<Awaited<ReturnType<typeof privacyNoticesGet>>>
+export type PrivacyNoticesGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * fullDraftSections dice qué secciones del art. 15 tiene ya el borrador integral; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions trae las de los dos tipos, de la más reciente a la más antigua, sin su texto.
+ * @summary Un aviso de privacidad con su contacto de datos, sus borradores y sus versiones
+ */
+export function usePrivacyNoticesGet<TData = Awaited<ReturnType<typeof privacyNoticesGet>>, TError = ErrorType<ProblemDetails>>(
+ privacyNoticeId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof privacyNoticesGet>>,
+          TError,
+          Awaited<ReturnType<typeof privacyNoticesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * fullDraftSections dice qué secciones del art. 15 tiene ya el borrador integral; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions trae las de los dos tipos, de la más reciente a la más antigua, sin su texto.
+ * @summary Un aviso de privacidad con su contacto de datos, sus borradores y sus versiones
+ */
+export function usePrivacyNoticesGet<TData = Awaited<ReturnType<typeof privacyNoticesGet>>, TError = ErrorType<ProblemDetails>>(
+ privacyNoticeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof privacyNoticesGet>>,
+          TError,
+          Awaited<ReturnType<typeof privacyNoticesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * fullDraftSections dice qué secciones del art. 15 tiene ya el borrador integral; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions trae las de los dos tipos, de la más reciente a la más antigua, sin su texto.
+ * @summary Un aviso de privacidad con su contacto de datos, sus borradores y sus versiones
+ */
+export function usePrivacyNoticesGet<TData = Awaited<ReturnType<typeof privacyNoticesGet>>, TError = ErrorType<ProblemDetails>>(
+ privacyNoticeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * fullDraftSections dice qué secciones del art. 15 tiene ya el borrador integral; variables, qué variables se pueden insertar y cuáles se pueden llenar hoy al publicar. versions trae las de los dos tipos, de la más reciente a la más antigua, sin su texto.
+ * @summary Un aviso de privacidad con su contacto de datos, sus borradores y sus versiones
+ */
+export function usePrivacyNoticesGet<TData = Awaited<ReturnType<typeof privacyNoticesGet>>, TError = ErrorType<ProblemDetails>>(
+ privacyNoticeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticesGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPrivacyNoticesGetQueryOptions(privacyNoticeId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPrivacyNoticesSaveUrl = (privacyNoticeId: string,) => {
+
+
+
+
+  return `/api/v1/privacy-notices/${privacyNoticeId}`
+}
+
+/**
+ * Reemplaza el contacto de datos y los dos borradores guardados; null en un borrador lo quita. Una variable que el aviso no tiene se rechaza al guardar; una que todavía no se puede llenar se acepta, pero impide publicar.
+ * @summary Guardar el contacto de datos y los borradores del aviso de privacidad
+ */
+export const privacyNoticesSave = async (privacyNoticeId: string,
+    privacyNoticeEdit: PrivacyNoticeEdit, options?: Parameters<typeof apiFetch>[1]): Promise<PrivacyNoticeView> => {
+
+  return apiFetch<PrivacyNoticeView>(getPrivacyNoticesSaveUrl(privacyNoticeId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(privacyNoticeEdit)
+  }
+);}
+
+
+
+
+
+export const getPrivacyNoticesSaveMutationKey = () => ['privacyNoticesSave'] as const;
+
+export const getPrivacyNoticesSaveMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof privacyNoticesSave>>, TError,PrivacyNoticesSaveMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof privacyNoticesSave>>, TError,PrivacyNoticesSaveMutationVariables, TContext> => {
+
+const mutationKey = getPrivacyNoticesSaveMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof privacyNoticesSave>>, PrivacyNoticesSaveMutationVariables> = (props) => {
+          const {privacyNoticeId,data} = props ?? {};
+
+          return  privacyNoticesSave(privacyNoticeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PrivacyNoticesSaveMutationResult = NonNullable<Awaited<ReturnType<typeof privacyNoticesSave>>>
+    export type PrivacyNoticesSaveMutationBody = BodyType<PrivacyNoticeEdit>
+    export type PrivacyNoticesSaveMutationError = ErrorType<ProblemDetails>
+    export type PrivacyNoticesSaveMutationVariables = {privacyNoticeId: string;data: BodyType<PrivacyNoticeEdit>}
+
+    /**
+ * Reemplaza el contacto de datos y los dos borradores guardados; null en un borrador lo quita. Una variable que el aviso no tiene se rechaza al guardar; una que todavía no se puede llenar se acepta, pero impide publicar.
+ * @summary Guardar el contacto de datos y los borradores del aviso de privacidad
+ */
+export const usePrivacyNoticesSave = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof privacyNoticesSave>>, TError,PrivacyNoticesSaveMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof privacyNoticesSave>>,
+        TError,
+        PrivacyNoticesSaveMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPrivacyNoticesSaveMutationOptions(options), queryClient);
+    }
+    export const getPrivacyNoticesPublishUrl = (privacyNoticeId: string,) => {
+
+
+
+
+  return `/api/v1/privacy-notices/${privacyNoticeId}/publish`
+}
+
+/**
+ * kind es Full o Simplified. Sin contacto de datos, 422 DataContactMissing (PRV-036). Solo con variables que se pueden llenar (422 TemplateVariableUnavailable). El integral exige las seis secciones del art. 15 (422 PrivacyNoticeSectionsMissing). Las variables se resuelven una vez, al publicar, y el texto queda fijo con su SHA-256. La versión vigente de ese tipo pasa a Superseded. isSubstantial es obligatorio desde la segunda versión de cada tipo: si es true, quienes vieron una versión anterior la verán de nuevo antes de registrar; la primera siempre es sustancial. Sin borrador de ese tipo, 409 InvalidStateTransition.
+ * @summary Publicar el borrador integral o el simplificado como su versión vigente
+ */
+export const privacyNoticesPublish = async (privacyNoticeId: string,
+    publishPrivacyNoticeDraft: PublishPrivacyNoticeDraft, options?: Parameters<typeof apiFetch>[1]): Promise<PrivacyNoticeView> => {
+
+  return apiFetch<PrivacyNoticeView>(getPrivacyNoticesPublishUrl(privacyNoticeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(publishPrivacyNoticeDraft)
+  }
+);}
+
+
+
+
+
+export const getPrivacyNoticesPublishMutationKey = () => ['privacyNoticesPublish'] as const;
+
+export const getPrivacyNoticesPublishMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof privacyNoticesPublish>>, TError,PrivacyNoticesPublishMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof privacyNoticesPublish>>, TError,PrivacyNoticesPublishMutationVariables, TContext> => {
+
+const mutationKey = getPrivacyNoticesPublishMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof privacyNoticesPublish>>, PrivacyNoticesPublishMutationVariables> = (props) => {
+          const {privacyNoticeId,data} = props ?? {};
+
+          return  privacyNoticesPublish(privacyNoticeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PrivacyNoticesPublishMutationResult = NonNullable<Awaited<ReturnType<typeof privacyNoticesPublish>>>
+    export type PrivacyNoticesPublishMutationBody = BodyType<PublishPrivacyNoticeDraft>
+    export type PrivacyNoticesPublishMutationError = ErrorType<ProblemDetails>
+    export type PrivacyNoticesPublishMutationVariables = {privacyNoticeId: string;data: BodyType<PublishPrivacyNoticeDraft>}
+
+    /**
+ * kind es Full o Simplified. Sin contacto de datos, 422 DataContactMissing (PRV-036). Solo con variables que se pueden llenar (422 TemplateVariableUnavailable). El integral exige las seis secciones del art. 15 (422 PrivacyNoticeSectionsMissing). Las variables se resuelven una vez, al publicar, y el texto queda fijo con su SHA-256. La versión vigente de ese tipo pasa a Superseded. isSubstantial es obligatorio desde la segunda versión de cada tipo: si es true, quienes vieron una versión anterior la verán de nuevo antes de registrar; la primera siempre es sustancial. Sin borrador de ese tipo, 409 InvalidStateTransition.
+ * @summary Publicar el borrador integral o el simplificado como su versión vigente
+ */
+export const usePrivacyNoticesPublish = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof privacyNoticesPublish>>, TError,PrivacyNoticesPublishMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof privacyNoticesPublish>>,
+        TError,
+        PrivacyNoticesPublishMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPrivacyNoticesPublishMutationOptions(options), queryClient);
+    }
+    export const getPrivacyNoticeVersionsGetUrl = (privacyNoticeId: string,
+    versionId: string,) => {
+
+
+
+
+  return `/api/v1/privacy-notices/${privacyNoticeId}/versions/${versionId}`
+}
+
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se mostró.
+ * @summary Una versión publicada del aviso de privacidad con su texto exacto
+ */
+export const privacyNoticeVersionsGet = async (privacyNoticeId: string,
+    versionId: string, options?: Parameters<typeof apiFetch>[1]): Promise<PrivacyNoticeVersionView> => {
+
+  return apiFetch<PrivacyNoticeVersionView>(getPrivacyNoticeVersionsGetUrl(privacyNoticeId,versionId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPrivacyNoticeVersionsGetQueryKey = (privacyNoticeId: string,
+    versionId: string,) => {
+    return [
+    `/api/v1/privacy-notices/${privacyNoticeId}/versions/${versionId}`
+    ] as const;
+    }
+
+
+export const getPrivacyNoticeVersionsGetQueryOptions = <TData = Awaited<ReturnType<typeof privacyNoticeVersionsGet>>, TError = ErrorType<ProblemDetails>>(privacyNoticeId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticeVersionsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPrivacyNoticeVersionsGetQueryKey(privacyNoticeId,versionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof privacyNoticeVersionsGet>>> = ({ signal }) => privacyNoticeVersionsGet(privacyNoticeId,versionId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: privacyNoticeId !== null && privacyNoticeId !== undefined && versionId !== null && versionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof privacyNoticeVersionsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PrivacyNoticeVersionsGetQueryResult = NonNullable<Awaited<ReturnType<typeof privacyNoticeVersionsGet>>>
+export type PrivacyNoticeVersionsGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se mostró.
+ * @summary Una versión publicada del aviso de privacidad con su texto exacto
+ */
+export function usePrivacyNoticeVersionsGet<TData = Awaited<ReturnType<typeof privacyNoticeVersionsGet>>, TError = ErrorType<ProblemDetails>>(
+ privacyNoticeId: string,
+    versionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticeVersionsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof privacyNoticeVersionsGet>>,
+          TError,
+          Awaited<ReturnType<typeof privacyNoticeVersionsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se mostró.
+ * @summary Una versión publicada del aviso de privacidad con su texto exacto
+ */
+export function usePrivacyNoticeVersionsGet<TData = Awaited<ReturnType<typeof privacyNoticeVersionsGet>>, TError = ErrorType<ProblemDetails>>(
+ privacyNoticeId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticeVersionsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof privacyNoticeVersionsGet>>,
+          TError,
+          Awaited<ReturnType<typeof privacyNoticeVersionsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se mostró.
+ * @summary Una versión publicada del aviso de privacidad con su texto exacto
+ */
+export function usePrivacyNoticeVersionsGet<TData = Awaited<ReturnType<typeof privacyNoticeVersionsGet>>, TError = ErrorType<ProblemDetails>>(
+ privacyNoticeId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticeVersionsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * contentMarkdown es el texto con sus variables resueltas; contentSha256, su SHA-256, es la evidencia de lo que se mostró.
+ * @summary Una versión publicada del aviso de privacidad con su texto exacto
+ */
+export function usePrivacyNoticeVersionsGet<TData = Awaited<ReturnType<typeof privacyNoticeVersionsGet>>, TError = ErrorType<ProblemDetails>>(
+ privacyNoticeId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof privacyNoticeVersionsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPrivacyNoticeVersionsGetQueryOptions(privacyNoticeId,versionId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getRoleAssignmentsListUrl = (params?: RoleAssignmentsListParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
