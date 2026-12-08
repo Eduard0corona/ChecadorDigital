@@ -33,6 +33,8 @@
   <ItemGroup>
     <!-- The integration tests write and read the fact over SQL Server, in a tenant scope, as Attendance's (BLK-F1-017 part 17f). -->
     <InternalsVisibleTo Include="Jornada.IntegrationTests" />
+    <!-- The pure core of the authority export (Domain/Exports, BLK-F1-029 part 29a) is tested without SQL. -->
+    <InternalsVisibleTo Include="Jornada.Modules.Reporting.Tests" />
   </ItemGroup>
 
 </Project>
