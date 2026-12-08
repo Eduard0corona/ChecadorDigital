@@ -200,7 +200,7 @@ public sealed class ExportSchemaTests(SqlServerFixture sql)
                     .ShouldBe(1, $"control: {role} starts it");
                 (await AppendOnlyTests.ExecuteAsync(connection, $"""
                     UPDATE rep.ExportJob
-                    SET Status = 'Completed', CompletedAtUtc = '2027-07-1{round}T18:01:00', RowCount = 120, ExpiresAtUtc = '2027-07-2{round}T18:01:00',
+                    SET Status = 'Completed', CompletedAtUtc = '2027-07-1{round}T18:01:00', [RowCount] = 120, ExpiresAtUtc = '2027-07-2{round}T18:01:00',
                         CutoffJson = {Cutoff}, ManifestSha256 = {Hash}, ManifestKid = 'export-2027', VerificationCode = 'ABCD-1234',
                         UpdatedAtUtc = '2027-07-1{round}T18:01:00', UpdatedByUserId = NULL
                     WHERE Id = '{job}';
@@ -286,7 +286,7 @@ public sealed class ExportSchemaTests(SqlServerFixture sql)
             values[column] = value;
         }
 
-        return $"INSERT INTO rep.ExportJob ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)});";
+        return $"INSERT INTO rep.ExportJob ({string.Join(", ", values.Keys.Select(static column => $"[{column}]"))}) VALUES ({string.Join(", ", values.Values)});";
     }
 
     // A CSV of 1 KiB of the export, under the prefix of tenant A and the export.
@@ -307,7 +307,7 @@ public sealed class ExportSchemaTests(SqlServerFixture sql)
             values[column] = value;
         }
 
-        return $"INSERT INTO rep.ExportFile ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)});";
+        return $"INSERT INTO rep.ExportFile ({string.Join(", ", values.Keys.Select(static column => $"[{column}]"))}) VALUES ({string.Join(", ", values.Values)});";
     }
 
     // The type of the index, whether it is unique (1) or not (0) and its key columns in order, with DESC on the descending ones.
