@@ -24,6 +24,9 @@ internal sealed class RacingAttendanceQueries(IAttendanceQueries inner, RacingAt
         return days;
     }
 
+    public ValueTask<IReadOnlyList<WorkdayForExport>> GetWorkdaysForExportAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken) =>
+        inner.GetWorkdaysForExportAsync(employee, dates, cancellationToken);
+
     /// <summary>Replaces the attendance of the module (after <c>AddAttendanceModule</c>) with this one over it, and registers the race.</summary>
     /// <param name="services">The services of the test.</param>
     /// <returns>The race, to arm.</returns>

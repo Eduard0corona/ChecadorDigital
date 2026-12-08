@@ -4,6 +4,7 @@ using Jornada.Infrastructure.Outbox;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Attendance;
+using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
@@ -149,6 +150,69 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
         ]);
     }
 
+    [Fact]
+    public async Task RF_AUT_002_a_workday_for_the_export_is_what_the_calculation_recorded_by_date_and_place_with_its_punches_and_only_in_its_tenant()
+    {
+        var world = new WorkdayWorld
+        {
+            Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)],
+            Now = At(20, 0),
+        };
+        await using var database = await CreateAsync(world);
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+        var row = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+
+        // A second workday of the date, still open and with minutes already classified, and workdays the day before and two days after: rows as the
+        // schema admits them, beside the one the calculation wrote.
+        var entry = Guid.CreateVersion7();
+        var invalidated = Guid.CreateVersion7();
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            var ana = ("EmployeeId", $"'{Ana.Value}'");
+            foreach (var statement in new[]
+            {
+                AttendanceSchemaTests.Workday(
+                    2, ana, ("IsOpen", "1"), ("FirstClockInUtc", "'2027-03-11T04:00:00'"), ("LastClockOutUtc", "NULL"), ("OrdinaryMinutes", "420"),
+                    ("ExcessOverAgreedMinutes", "45"), ("ExcessOverLegalMinutes", "15"), ("HasNoAgreement", "0"), ("IsExempt", "1"),
+                    ("SegmentsJson", $$"""N'{"punches":["{{entry}}"],"invalidated":["{{invalidated}}"]}'""")),
+                AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-09'")),
+                AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-12'")),
+            })
+            {
+                (await AppendOnlyTests.ExecuteAsync(connection, statement)).ShouldBe(1);
+            }
+        }
+
+        var workdays = await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday, Wednesday.PlusDays(1)));
+
+        workdays.Select(static workday => (workday.Date, workday.Ordinal)).ShouldBe([(Wednesday, 1), (Wednesday, 2)], "the dates asked, by date and place");
+        var calculated = workdays[0];
+        calculated.ShouldSatisfyAllConditions(
+            () => (calculated.EmployerId, calculated.WorkSiteId, calculated.ReferenceTimeZone).ShouldBe((Employer, Site, row.ReferenceTimeZone)),
+            () => (calculated.WorkMode, calculated.DayKind, calculated.WorkdayType).ShouldBe((row.WorkMode, row.DayKind, row.WorkdayType)),
+            () => (calculated.IsHoliday, calculated.DesignatedToWork).ShouldBe((false, false)),
+            () => calculated.Start.ShouldBe(At(9, 0)),
+            () => calculated.End.ShouldBe(At(18, 0)),
+            () => (calculated.ScheduledMinutes, calculated.GrossMinutes, calculated.EffectiveMinutes).ShouldBe((row.ScheduledMinutes, 540, 480)),
+            () => (calculated.ComputableBreakMinutes, calculated.NonComputableBreakMinutes).ShouldBe((0, 60)),
+            () => (calculated.ProvisionalMinutes, calculated.DisputedMinutes).ShouldBe((0, 0)),
+            () => calculated.Flags.ShouldBe(WorkdayStates.NoAgreement),
+            () => (calculated.CalculationVersion, calculated.RuleSetVersion).ShouldBe((WorkdayRecords.CalculationVersion, row.RuleSetVersion)),
+            () => calculated.PunchIds.ShouldBe([ClockIn, ClockOut], "the punches the calculation put in the workday, for punch.workdayDate"));
+
+        var open = workdays[1];
+        open.ShouldSatisfyAllConditions(
+            () => open.Start.ShouldBe(Instant.FromUtc(2027, 3, 11, 4, 0)),
+            () => open.End.ShouldBeNull("an open workday has no end: an exit is never estimated"),
+            () => (open.OrdinaryMinutes, open.ExcessOverAgreedMinutes, open.ExcessOverLegalMinutes).ShouldBe((420, 45, 15)),
+            () => (open.RestDayWorkMinutes, open.HolidayWorkMinutes).ShouldBe((0, 0)),
+            () => open.Flags.ShouldBe(WorkdayStates.Open | WorkdayStates.Exempt),
+            () => open.PunchIds.ShouldBe([entry, invalidated], "the invalidated punches keep their workday too"));
+
+        (await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday.PlusDays(3), Wednesday.PlusDays(9)))).ShouldBeEmpty();
+        (await WorkdaysForExportAsync(database, TestDatabase.TenantB, new DateInterval(Wednesday, Wednesday.PlusDays(2)))).ShouldBeEmpty("another tenant");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("Corrección")]
@@ -191,6 +255,13 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = database.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(new RecalculateWorkdayCommand(Ana, Wednesday, reason), Token);
+    }
+
+    private static async Task<IReadOnlyList<WorkdayForExport>> WorkdaysForExportAsync(TestDatabase database, TenantId tenant, DateInterval dates)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = database.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IAttendanceQueries>().GetWorkdaysForExportAsync(Ana, dates, Token);
     }
 
     private static async Task<List<WorkdayRecord>> RowsAsync(TestDatabase database, TenantId tenant)

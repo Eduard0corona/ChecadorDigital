@@ -105,6 +105,34 @@ public sealed class LedgerTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RF_AUT_001_the_heads_of_the_chains_are_the_cut_of_an_export_per_worker_without_the_workers_without_a_chain_or_of_another_tenant()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
+        await using var services = Services(database);
+        var twice = EmployeeId.From(Guid.CreateVersion7());
+        var once = EmployeeId.From(Guid.CreateVersion7());
+        var none = EmployeeId.From(Guid.CreateVersion7());
+        await AppendAsync(services, Fact(twice, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["punchType"] = "ClockIn" }));
+        var last = await AppendAsync(services, Fact(twice, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["punchType"] = "ClockOut" }));
+        var only = await AppendAsync(services, Fact(once, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["punchType"] = "ClockIn" }));
+
+        var heads = await HeadsAsync(services, TestDatabase.TenantA, [twice, once, none, twice]);
+
+        heads.Keys.ShouldBe([twice, once], ignoreOrder: true, "a worker without a chain is not in the cut, and a repeated one is read once");
+        heads[twice].LastSeq.ShouldBe(2);
+        heads[twice].LastEntryHash.ToArray().ShouldBe(last.EntryHash.ToArray(), "the cut names the hash of the last entry, the one the chain verifies up to");
+        heads[once].LastSeq.ShouldBe(1);
+        heads[once].LastEntryHash.ToArray().ShouldBe(only.EntryHash.ToArray());
+        var chain = await ReadChainAsync(database, twice.Value);
+        ChainVerifier.Verify(TestDatabase.TenantA.Value, twice.Value, chain.Entries, new ChainHeadDeclaration(heads[twice].LastSeq, heads[twice].LastEntryHash))
+            .IsValid.ShouldBeTrue("the chain verifies up to the cut the export declares");
+        (await HeadsAsync(services, TestDatabase.TenantA, [])).ShouldBeEmpty();
+        (await HeadsAsync(services, TestDatabase.TenantB, [twice, once])).ShouldBeEmpty("another tenant does not see the chains (RLS)");
+        await Should.ThrowAsync<ArgumentException>(() => HeadsAsync(
+            services, TestDatabase.TenantA, [.. Enumerable.Range(0, IIntegrityLedger.MaxChainHeads + 1).Select(static _ => EmployeeId.From(Guid.CreateVersion7()))]));
+    }
+
+    [Fact]
     public async Task An_entry_rolls_back_with_its_command_and_the_chain_goes_on_from_where_it_was()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
@@ -433,6 +461,13 @@ public sealed class LedgerTests(SqlServerFixture sql)
         });
         result.IsSuccess.ShouldBeTrue();
         return receipt.ShouldNotBeNull();
+    }
+
+    private static async Task<IReadOnlyDictionary<EmployeeId, ChainCut>> HeadsAsync(ServiceProvider services, TenantId tenant, IReadOnlyCollection<EmployeeId> employees)
+    {
+        using var scope = TenantScope.Begin(tenant);
+        await using var request = services.CreateAsyncScope();
+        return await request.ServiceProvider.GetRequiredService<IIntegrityLedger>().GetChainHeadsAsync(employees, Cancellation);
     }
 
     private static async Task<Result<int>> RunAsync(ServiceProvider services, Func<IIntegrityLedger, CancellationToken, Task<Result<int>>> command)

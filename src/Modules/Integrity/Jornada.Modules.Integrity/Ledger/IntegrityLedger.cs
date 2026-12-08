@@ -65,6 +65,29 @@ internal sealed class IntegrityLedger(IntegrityDbContext context, ITenantContext
         return new ChainedFact(parsed.Type, parsed.Source, parsed.Employer, body.DeepClone().AsObject(), LedgerV1.Fingerprint(entry.EntryHash));
     }
 
+    public async Task<IReadOnlyDictionary<EmployeeId, ChainCut>> GetChainHeadsAsync(
+        IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(employees);
+        if (employees.Count > IIntegrityLedger.MaxChainHeads)
+        {
+            throw new ArgumentException($"At most {IIntegrityLedger.MaxChainHeads} chain heads are read at once.", nameof(employees));
+        }
+
+        if (employees.Count == 0)
+        {
+            return new Dictionary<EmployeeId, ChainCut>();
+        }
+
+        EmployeeId[] wanted = [.. employees.Distinct()];
+        var heads = await context.ChainHeads.AsNoTracking()
+            .Where(head => wanted.Contains(head.EmployeeId))
+            .Select(static head => new { head.EmployeeId, head.LastSeq, head.LastEntryHash })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return heads.ToDictionary(static head => head.EmployeeId, static head => new ChainCut(head.LastSeq, head.LastEntryHash));
+    }
+
     public async Task<LedgerReceipt> AppendAsync(LedgerFact fact, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fact);
