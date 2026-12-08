@@ -4,6 +4,7 @@ using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
@@ -178,6 +179,9 @@ public sealed class TenantDataKeyStoreTests(SqlServerFixture sql)
         services.AddMetrics();
         services.AddSingleton<IClock>(new FieldEncryptionTests.MutableClock(Instant.FromUtc(Year, 6, 15, 12, 0)));
         services.AddComplianceModule();
+        // The handlers of the agreement read the employers of Organization (BLK-F1-020, part 20d): this host has no
+        // Organization module and no test here calls them, so the factory is never invoked (nor validated at build).
+        services.AddScoped<IOrganizationQueries>(static _ => throw new InvalidOperationException("This host has no Organization module."));
         services.AddAuditLogOfTheHost();
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { [EncryptionServiceCollectionExtensions.LocalRootKeyKey] = rootKey })
