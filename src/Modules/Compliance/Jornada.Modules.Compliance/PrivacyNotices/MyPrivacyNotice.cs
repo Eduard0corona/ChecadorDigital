@@ -168,8 +168,22 @@ internal static class MyPrivacyNotices
             : new MyConsentView(name, last.Action == nameof(ConsentAction.Granted), AgreementRules.Instant(last.RecordedAtUtc), last.PrivacyNoticeVersionId);
     }
 
-    public static PublishedVersion Published(PrivacyNoticeVersion version) =>
+    /// <summary>
+    /// The versions of <paramref name="notice"/> with only the columns the reads and the checks use: the text of a version (up to 200 000 characters) is read
+    /// only to show it or download it.
+    /// </summary>
+    public static Task<List<NoticeVersionRow>> VersionsAsync(ComplianceDbContext context, Guid notice, CancellationToken cancellationToken) =>
+        context.PrivacyNoticeVersions.AsNoTracking()
+            .Where(version => version.PrivacyNoticeId == notice)
+            .Select(static version => new NoticeVersionRow(
+                version.Id, version.Kind, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc, version.PublishedByUserId, version.ContentSha256))
+            .ToListAsync(cancellationToken);
+
+    public static PublishedVersion Published(NoticeVersionRow version) =>
         new(version.Id, version.VersionNumber, Enum.Parse<DocumentVersionStatus>(version.Status), version.IsSubstantial, AgreementStandingRows.Instant(version.PublishedAtUtc));
+
+    public static PrivacyNoticeVersionSummary Summary(NoticeVersionRow version) => PrivacyNoticeRules.Summary(
+        version.Id, version.Kind, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc, version.PublishedByUserId, version.ContentSha256);
 
     public static PrivacyNoticeDocument Document(PrivacyNoticeVersion version) => new(
         version.Id,
@@ -264,8 +278,7 @@ internal sealed class GetMyPrivacyNoticeHandler(ComplianceDbContext context, ITe
             return new MyPrivacyNoticeView(employer, null, null, null, null, MustAcknowledge: false, LastAcknowledged: null);
         }
 
-        var versions = await context.PrivacyNoticeVersions.AsNoTracking().Where(version => version.PrivacyNoticeId == notice.Id).ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+        var versions = await MyPrivacyNotices.VersionsAsync(context, notice.Id, cancellationToken).ConfigureAwait(false);
         var simplified = versions.Where(static version => version.Kind == MyPrivacyNotices.SimplifiedKind).ToDictionary(static version => version.Id);
         var full = versions.SingleOrDefault(static version => version.Kind == MyPrivacyNotices.FullKind && version.Status == MyPrivacyNotices.InForce);
 
@@ -280,13 +293,16 @@ internal sealed class GetMyPrivacyNoticeHandler(ComplianceDbContext context, ITe
         var pending = Consents.NoticePending(facts, [.. simplified.Values.Select(MyPrivacyNotices.Published)]);
         var last = seen.OrderBy(row => simplified[row.PrivacyNoticeVersionId!.Value].VersionNumber).ThenBy(static row => row.LedgerSeq).LastOrDefault();
 
-        var inForce = simplified.Values.SingleOrDefault(static version => version.Status == MyPrivacyNotices.InForce);
+        // Only the simplified notice in force is shown with its text.
+        var inForce = simplified.Values.SingleOrDefault(static version => version.Status == MyPrivacyNotices.InForce) is { } shown
+            ? await context.PrivacyNoticeVersions.AsNoTracking().SingleAsync(version => version.Id == shown.Id, cancellationToken).ConfigureAwait(false)
+            : null;
         return new MyPrivacyNoticeView(
             employer,
             notice.Id,
             notice.DataContact,
             inForce is null ? null : MyPrivacyNotices.Document(inForce),
-            full is null ? null : PrivacyNoticeRules.Summary(full),
+            full is null ? null : MyPrivacyNotices.Summary(full),
             pending is not null,
             last is null ? null : MyPrivacyNotices.Acknowledgement(last, simplified[last.PrivacyNoticeVersionId!.Value].VersionNumber));
     }
@@ -507,7 +523,7 @@ internal sealed class ChangeConsentHandler(
             return MyPrivacyNotices.NoRelation();
         }
 
-        PrivacyNoticeVersion? read = null;
+        NoticeVersionRow? read = null;
         if (command.Action == ConsentAction.Granted)
         {
             var reading = await ReadAsync(employer, command.Reading, cancellationToken).ConfigureAwait(false);
@@ -564,15 +580,13 @@ internal sealed class ChangeConsentHandler(
     }
 
     /// <summary>The version of the full notice in force the person read, checked against what they sent.</summary>
-    private async Task<Result<PrivacyNoticeVersion>> ReadAsync(Guid employer, NoticeReadingDraft? reading, CancellationToken cancellationToken)
+    private async Task<Result<NoticeVersionRow>> ReadAsync(Guid employer, NoticeReadingDraft? reading, CancellationToken cancellationToken)
     {
         var draft = reading ?? throw new InvalidOperationException("The validator admitted a grant without a body.");
         var seen = DpaRules.Hash(draft.ContentSha256) ?? throw new InvalidOperationException("The validator admitted a grant without a valid contentSha256.");
         var versionId = draft.VersionId ?? throw new InvalidOperationException("The validator admitted a grant without a version.");
         var notice = await MyPrivacyNotices.NoticeAsync(context, employer, cancellationToken).ConfigureAwait(false);
-        var versions = notice is null
-            ? []
-            : await context.PrivacyNoticeVersions.AsNoTracking().Where(row => row.PrivacyNoticeId == notice.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var versions = notice is null ? [] : await MyPrivacyNotices.VersionsAsync(context, notice.Id, cancellationToken).ConfigureAwait(false);
         if (!versions.Any(static row => row.Kind == MyPrivacyNotices.FullKind && row.Status == MyPrivacyNotices.InForce))
         {
             return Error.Conflict(
@@ -593,3 +607,7 @@ internal sealed class ChangeConsentHandler(
         return CryptographicOperations.FixedTimeEquals(seen, version.ContentSha256) ? version : MyPrivacyNotices.ContentMismatch();
     }
 }
+
+/// <summary>The columns of a version of a privacy notice that the reads and the checks of the person use: never its text, which only its document reads.</summary>
+internal sealed record NoticeVersionRow(
+    Guid Id, string Kind, int VersionNumber, string Status, bool IsSubstantial, DateTime PublishedAtUtc, UserId PublishedByUserId, byte[] ContentSha256);
