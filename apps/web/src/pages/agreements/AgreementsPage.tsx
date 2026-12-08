@@ -32,6 +32,7 @@ import {
 } from './agreement';
 import { AgreementsTabs } from './AgreementsTabs';
 import { DpaNotAcceptedNotice } from './DpaNotice';
+import { VIEW_PERMISSION, progressPath } from './progress';
 
 /** A row of the list: an employer and its agreement, if it has one. */
 interface Row {
@@ -110,13 +111,14 @@ function useRows() {
 
 /**
  * UX-097, "Convenio" (RF-ADM-013, NRM-014; BLK-F1-020 part 20i-1): the agreement of each employer with its state and its version in force, the way to
- * create the one an employer lacks and to edit and publish each. Above them, while the tenant has not accepted the data processing agreement, why no
- * worker can be registered yet (PRV-001).
+ * create the one an employer lacks and to edit and publish each, and the way to the progress of its acceptance (part 20i-2). Above them, while the
+ * tenant has not accepted the data processing agreement, why no worker can be registered yet (PRV-001).
  */
 export function AgreementsPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const canAddEmployer = useHoldsOverOthers(EMPLOYER_MANAGE);
+  const canSeeProgress = useHoldsOverOthers(VIEW_PERMISSION);
   const dpa = useDpa();
   const list = useRows();
   const columns = useMemo<ColumnDef<Row>[]>(
@@ -171,13 +173,24 @@ export function AgreementsPage() {
           const { agreement, name, employerId, active } = row.original;
           if (agreement !== undefined) {
             return (
-              <Link
-                aria-label={t(($) => $.page.agreements.list.openFor, { name })}
-                className="text-primary underline underline-offset-4"
-                to={agreementPath(agreement.id)}
-              >
-                {t(($) => $.page.agreements.list.open)}
-              </Link>
+              <span className="flex flex-wrap gap-x-4 gap-y-1">
+                <Link
+                  aria-label={t(($) => $.page.agreements.list.openFor, { name })}
+                  className="text-primary underline underline-offset-4"
+                  to={agreementPath(agreement.id)}
+                >
+                  {t(($) => $.page.agreements.list.open)}
+                </Link>
+                {canSeeProgress && (
+                  <Link
+                    aria-label={t(($) => $.page.agreements.progress.openFor, { name })}
+                    className="text-primary underline underline-offset-4"
+                    to={progressPath(agreement.id)}
+                  >
+                    {t(($) => $.page.agreements.progress.listLink)}
+                  </Link>
+                )}
+              </span>
             );
           }
 
@@ -193,7 +206,7 @@ export function AgreementsPage() {
         },
       },
     ],
-    [t],
+    [t, canSeeProgress],
   );
 
   return (
