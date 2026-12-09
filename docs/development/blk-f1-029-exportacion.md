@@ -1,6 +1,6 @@
 # BLK-F1-029 — Motor de exportación, plantillas y bitácora (Reporting y Platform)
 
-> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12) y 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13) fusionadas; parte 29g-3 (job de la cola `exports`, §14) en este PR.
+> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12), 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13) y 29g-3 (job de la cola `exports`, §14) fusionadas; parte 29i-1 (enlaces de descarga, §15) en este PR.
 >
 > El bloque (10 BLK-F1-029) genera, de forma asíncrona, las exportaciones para la autoridad a partir de plantillas versionadas del catálogo de la plataforma, con motivo, referencia y bitácora (RF-AUT-001, 002, 005, 006; NRM-057; PRV-035; SEC-054 en parte; D39). Sus dependencias (BLK-F1-001, 017, 019 y 020) están fusionadas. Ya existen: la tabla `plat.AuthorityExportTemplate` (sin dominio, endpoints ni semilla; la semilla del catálogo tiene `authority_export_format = null`), la cola `JornadaQueues.Exports` (sin consumidor), el contenedor `exports` en Bicep (sin política de ciclo de vida), el permiso `Export.Authority` (`PermissionMatrix`: RH, `TenantAdmin` y Auditor con concesión explícita), `RequireRecentAuthentication()` y las acciones `ExportRequested` y `ExportDownloaded` del vocabulario de la bitácora (sin uso). Plan de partes:
 >
@@ -12,7 +12,7 @@
 > 6. **29f — contratos de datos**, en tres partes: **29f-1** (§9) lo que Reporting lee de Organization (RFC y registros patronales de la razón social, código y nombre de los centros, y por páginas las relaciones laborales del periodo con su número y adscripciones, incluidas las que terminaron en él); **29f-2** (§10) los marcajes vigentes de TimeTracking con lo que registró cada uno y, solo si se piden y siguen guardadas, sus coordenadas; **29f-3** lo de Attendance e Integrity (inicio, fin y minutos de la jornada, cabezas de las cadenas para el corte por `seq`).
 > 7. **29g — generación**, en tres partes: **29g-1** (§12) el generador, que arma las filas y los archivos de la plantilla desde los contratos de 29f, con el SHA-256 de cada archivo y el corte por `seq`, probado con dobles; **29g-2** (§13) la infraestructura: el almacén Blob (prefijo `{tenantId}/` y nombre UUID sin datos personales, 05 §13.5) probado con Azurite, y la lectura con aislamiento `SNAPSHOT` sobre la conexión compartida; **29g-3** (§14) el job de la cola `exports` (`ExportFile` con SHA-256, `CutoffJson`, `ExportCompletedV1`), con RF-AUT-001 CA1 y RF-AUT-002 CA1/CA2 de punta a punta.
 > 8. **29h — XLSX y PDF:** MiniExcel en *streaming* y QuestPDF (licencia "con condición", 05 §3.4.1 A-07), con su vigilancia de licencias.
-> 9. **29i — descarga:** `POST /exports/{id}/files/{fileId}/download-links` y `GET …/content?token=` (sesión **y** token, `Cache-Control: no-store`, `ExportDownloaded` en la bitácora), TST-086, TST-052 y la limpieza a los 7 días con la política de ciclo de vida del contenedor.
+> 9. **29i — descarga**, en tres partes: **29i-1** (§15) la llave de Key Vault y `POST /exports/{id}/files/{fileId}/download-links` con la entrada de la bitácora; **29i-2** `GET …/content?token=` (sesión **y** token, `Cache-Control: no-store`, `ExportDownloaded` en la bitácora), TST-086 y TST-052; **29i-3** la limpieza a los 7 días con la política de ciclo de vida del contenedor.
 > 10. **29j — web de exportación:** UX-075 (asistente de 4 pasos) y UX-113 (lista de descargas).
 > 11. **29k — web de bitácora:** UX-076 (pestañas "Acciones" y "Exportaciones", con su CSV).
 > 12. **29l — cierre:** RF en el registro de pruebas, trazabilidad y el informativo de 1 trabajador × 1 año ≤ 30 s.
@@ -490,3 +490,46 @@ Las pruebas unitarias son `ExportGenerationsTests`: la forma del corte y su lect
 | 07 §5.2 `ExportCompletedV1`, 05 §9.1 (outbox) | `ExportGenerations.Ended`, `CompleteExportGenerationHandler`, `FailExportGenerationHandler` | `ExportGenerationTests.RF_AUT_001_CA1_…`, `An_export_that_cannot_be_generated_fails_at_once_…`, `A_failure_of_a_source_…` |
 | 05 §9.2 (cola `exports`), ADR-019 (≤ 2 trabajos por instancia de Worker), TST-051 (el job corre dentro de su tenant) | `AddJornadaJobServer`, `HangfireExportGenerationJobs`, `ExportRequestedConsumer` | `ExportGenerationTests.A_request_reaches_the_queue_exports_whose_own_server_of_at_most_two_workers_…` |
 | 06 ENT-ExportJob (estados y `ErrorCode`), 29b `ExportJobs` | `StartExportGenerationHandler`, `FailExportGenerationHandler` | `ExportGenerationTests.A_cancelled_export_is_not_generated`, `A_generation_whose_export_another_took_back_…`, `A_failure_of_a_source_…` |
+
+## 15. Enlaces de descarga (parte 29i-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoint | `ExportEndpoints`, `IssueDownloadLinkHandler` | `POST /exports/{exportId}/files/{fileId}/download-links` (07: "Solicitante, ADM (reauth para autoridad)"), con la política `TenantMember` y `Cache-Control: no-store`. `fileId` es el nombre del archivo dentro de la exportación (§7). Sin `Idempotency-Key` (07: "—"): pedirlo otra vez emite otro enlace. |
+| Llave | `ExportDownloadOptions`, `ExportDownloadOptionsValidator`, `ExportDownloadOptionsSetup`, `ReportingModule.AddReportingDownloads` | `Exports:DownloadLinkKey`, base64 de 32 bytes o más, desde Key Vault (SEC-054). Se valida al arrancar: fuera de Development y de las pruebas, sin ella o corta el host no arranca, y el mensaje nombra la clave pero nunca su valor. En Development y en las pruebas cada arranque toma una llave efímera al azar. Solo la registra `Jornada.Api`, el único que emite y abre enlaces. Se decodifica en cada uso y se borra de la memoria al terminar. |
+| Orden de las respuestas | `IssueDownloadLinkHandler` | 1) Una exportación que quien pide no ve (`ExportJobs.CanSee`: su solicitante o un `TenantAdmin`) es el 404 de una que no existe. 2) Su estado (`ExportJobs.LinkRefusal`, 29b): 409 `ExportFileExpired` si sus archivos ya vencieron, 409 `InvalidStateTransition` mientras no tiene archivos. 3) El archivo: 404 si no es de esa exportación. 4) Para una exportación a la autoridad, la autenticación reciente: 401 `ReauthenticationRequired` con el desafío `WWW-Authenticate` de `RecentAuthenticationWindow` (10 minutos). Nadie vuelve a autenticarse por un enlace que no se puede emitir. |
+| Enlace | `DownloadLinkTokens.Issue` (29b), `IssueDownloadLinkHandler.Url` | 200 `{downloadUrl, expiresAt}`. El enlace dura 24 h a lo más y nunca más que el archivo, al milisegundo. `downloadUrl` es relativo al origen de la API (`/api/v1/exports/{exportId}/files/{fileId}/content?token=…`), con el nombre y el token escapados; el token (base64url, 55 caracteres) está ligado al tenant, a la persona, a la exportación y al archivo. No se guarda. |
+| Bitácora | `IAuditTrail`, acción `ExportDownloadLinkIssued` | Cada emisión, en la misma transacción, con quién (sin rol, como `ExportCancelled`), la exportación y en `scope` el archivo y hasta cuándo abre el enlace. El token nunca: es una credencial. |
+| Contrato | `DownloadLinkContract` | RF-AUT-005; SEC-029 (ningún archivo se sirve por URL pública: el enlace pide además la sesión, 29i-2) y SEC-054 (enlace ≤ 24 h, llave en Key Vault). |
+
+Las pruebas de integración son `StructureEndpointsTests.RF_AUT_005_whoever_sees_a_completed_export_gets_a_link_of_24_hours_at_most_…`, con la API y un reloj que se mueve. Cubren:
+
+- Una exportación en cola responde 409 `InvalidStateTransition`.
+- Otra persona de RH, un archivo que no existe y una exportación que no existe responden 404.
+- Quien la pidió obtiene un enlace con `no-store`, relativo al origen, con un token de 55 caracteres base64url y que vence a las 24 h; un `TenantAdmin` también obtiene el suyo.
+- Con un archivo que vence en una hora, el enlace vence con él.
+- Una sesión autenticada hace más de 10 minutos responde 401 `ReauthenticationRequired` con el desafío.
+- Un archivo vencido, o una exportación `Expired`, responden 409 `ExportFileExpired`.
+- La bitácora tiene una entrada por emisión, con quién la pidió (sin rol: el solicitante o el administrador), el archivo y su vencimiento, y nunca el token.
+- RH de otro tenant responde 404.
+
+Las pruebas unitarias son `ExportDownloadOptionsTests`: la llave efímera en Development y en las pruebas, el arranque que falla fuera de ellos sin la llave o con una inválida o corta (sin repetirla), la llave configurada que se borra después de cada uso y el enlace relativo y escapado. `ProductionHostTests.SEC_054_without_a_key_of_the_download_links_the_Production_host_refuses_to_start` prueba el host real.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La reautenticación se pide solo para los enlaces de una exportación a la autoridad, y la decide el handler**: la ruta no dice el tipo de la exportación. Los demás tipos (29j en adelante) emiten sus enlaces solo con la sesión.
+- `SUPUESTO:` **Cada emisión va a la bitácora como `ExportDownloadLinkIssued`**, con el archivo y el vencimiento del enlace, nunca el token (TST-086: "cada emisión y descarga quedan en bitácora"). La descarga es `ExportDownloaded`, en 29i-2.
+- `SUPUESTO:` **La entrada `ExportDownloadLinkIssued` no lleva rol (`ActorRole` vacío, que 06 admite)**, igual que `ExportCancelled` (§7): el rol de la bitácora es el del permiso con que se concedió la operación, y el enlace no lo concede un permiso de la matriz sino ser quien pidió la exportación o el administrador del tenant (07: "Solicitante, ADM"). La entrada dice quién lo pidió (`ActorUserId`); comparado con `RequestedByUserId` de la exportación, dice si fue el solicitante o el administrador.
+- `SUPUESTO:` **`downloadUrl` es relativo al origen de la API**: la web lo abre en su mismo origen (BFF) y la app lo antepone a su URL base; así la API no necesita saber su nombre público.
+- `SUPUESTO:` **La llave vive solo en `Jornada.Api`**, que emite y abre los enlaces; el Worker y `Jornada.Identity` no la tienen. En Development y en las pruebas es efímera: un enlace emitido antes de reiniciar la API ya no abre.
+- `SUPUESTO:` **La respuesta es 200, no 201**: el enlace no es un recurso que se pueda consultar después, y lleva `Cache-Control: no-store` porque lleva una credencial.
+- `SUPUESTO:` **Un archivo que no es de la exportación responde con el 404 propio de la exportación**, después de revisar su estado: una exportación en cola o vencida responde con su 409 aunque el archivo no exista.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-AUT-005 (descargar una exportación con su enlace; cada emisión en la bitácora), 07 `POST …/download-links` | `IssueDownloadLinkHandler`, `ExportEndpoints` | `StructureEndpointsTests.RF_AUT_005_whoever_sees_a_completed_export_gets_a_link_…` |
+| D39, SEC-054, TST-086 (parcial: el enlace ≤ 24 h y nunca más que el archivo; la descarga con sesión y token es de 29i-2) | `DownloadLinkTokens`, `IssueDownloadLinkHandler` | `StructureEndpointsTests.RF_AUT_005_…`, `ExportDownloadOptionsTests.RF_AUT_005_the_link_is_relative_to_the_origin_…` |
+| SEC-054 (la llave en Key Vault; falla cerrado sin ella) | `ExportDownloadOptionsValidator`, `ExportDownloadOptionsSetup` | `ExportDownloadOptionsTests.SEC_054_…`, `ProductionHostTests.SEC_054_without_a_key_of_the_download_links_…` |
+| 07 §1.3 (`ReauthenticationRequired` para la autoridad), 08 (autenticación reciente) | `IssueDownloadLinkHandler`, `RecentAuthenticationWindow` | `StructureEndpointsTests.RF_AUT_005_…` |

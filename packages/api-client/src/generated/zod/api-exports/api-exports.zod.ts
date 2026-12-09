@@ -210,3 +210,21 @@ export const ExportsCancelResponse = zod.object({
 }))
 })
 
+/**
+ * Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. fileId es el de GET /exports/{exportId}. El enlace (downloadUrl, relativo al origen) abre el archivo hasta expiresAt: 24 h a lo más y nunca después de que venza el archivo (D39); la descarga pide además la sesión de la misma persona. Mientras el archivo exista se puede pedir otro. Si los archivos ya vencieron (7 días), 409 ExportFileExpired: hay que pedir la exportación otra vez; si aún no se completa, 409 InvalidStateTransition. Para una exportación a la autoridad pide una autenticación de los últimos 10 minutos (401 ReauthenticationRequired con WWW-Authenticate). Cada emisión queda en la bitácora. La respuesta no se guarda en caché (Cache-Control: no-store).
+ * @summary Emitir (o volver a emitir) el enlace de descarga de un archivo de una exportación
+ */
+export const ExportsIssueDownloadLinkParams = zod.object({
+  "exportId": zod.uuid(),
+  "fileId": zod.string()
+})
+
+export const ExportsIssueDownloadLinkHeader = zod.object({
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ExportsIssueDownloadLinkResponse = zod.object({
+  "downloadUrl": zod.string(),
+  "expiresAt": zod.string()
+})
+

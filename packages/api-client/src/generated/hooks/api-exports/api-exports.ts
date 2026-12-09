@@ -27,6 +27,7 @@ import type {
 import type {
   AuthorityExportDraft,
   ExportAccepted,
+  ExportDownloadLink,
   ExportPage,
   ExportView,
   ExportsListParams,
@@ -458,4 +459,81 @@ export const useExportsCancel = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getExportsCancelMutationOptions(options), queryClient);
+    }
+    export const getExportsIssueDownloadLinkUrl = (exportId: string,
+    fileId: string,) => {
+
+
+
+
+  return `/api/v1/exports/${exportId}/files/${fileId}/download-links`
+}
+
+/**
+ * Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. fileId es el de GET /exports/{exportId}. El enlace (downloadUrl, relativo al origen) abre el archivo hasta expiresAt: 24 h a lo más y nunca después de que venza el archivo (D39); la descarga pide además la sesión de la misma persona. Mientras el archivo exista se puede pedir otro. Si los archivos ya vencieron (7 días), 409 ExportFileExpired: hay que pedir la exportación otra vez; si aún no se completa, 409 InvalidStateTransition. Para una exportación a la autoridad pide una autenticación de los últimos 10 minutos (401 ReauthenticationRequired con WWW-Authenticate). Cada emisión queda en la bitácora. La respuesta no se guarda en caché (Cache-Control: no-store).
+ * @summary Emitir (o volver a emitir) el enlace de descarga de un archivo de una exportación
+ */
+export const exportsIssueDownloadLink = async (exportId: string,
+    fileId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ExportDownloadLink> => {
+
+  return apiFetch<ExportDownloadLink>(getExportsIssueDownloadLinkUrl(exportId,fileId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportsIssueDownloadLinkMutationKey = () => ['exportsIssueDownloadLink'] as const;
+
+export const getExportsIssueDownloadLinkMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportsIssueDownloadLink>>, TError,ExportsIssueDownloadLinkMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof exportsIssueDownloadLink>>, TError,ExportsIssueDownloadLinkMutationVariables, TContext> => {
+
+const mutationKey = getExportsIssueDownloadLinkMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof exportsIssueDownloadLink>>, ExportsIssueDownloadLinkMutationVariables> = (props) => {
+          const {exportId,fileId} = props ?? {};
+
+          return  exportsIssueDownloadLink(exportId,fileId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ExportsIssueDownloadLinkMutationResult = NonNullable<Awaited<ReturnType<typeof exportsIssueDownloadLink>>>
+
+    export type ExportsIssueDownloadLinkMutationError = ErrorType<ProblemDetails>
+    export type ExportsIssueDownloadLinkMutationVariables = {exportId: string;fileId: string}
+
+    /**
+ * Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. fileId es el de GET /exports/{exportId}. El enlace (downloadUrl, relativo al origen) abre el archivo hasta expiresAt: 24 h a lo más y nunca después de que venza el archivo (D39); la descarga pide además la sesión de la misma persona. Mientras el archivo exista se puede pedir otro. Si los archivos ya vencieron (7 días), 409 ExportFileExpired: hay que pedir la exportación otra vez; si aún no se completa, 409 InvalidStateTransition. Para una exportación a la autoridad pide una autenticación de los últimos 10 minutos (401 ReauthenticationRequired con WWW-Authenticate). Cada emisión queda en la bitácora. La respuesta no se guarda en caché (Cache-Control: no-store).
+ * @summary Emitir (o volver a emitir) el enlace de descarga de un archivo de una exportación
+ */
+export const useExportsIssueDownloadLink = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportsIssueDownloadLink>>, TError,ExportsIssueDownloadLinkMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof exportsIssueDownloadLink>>,
+        TError,
+        ExportsIssueDownloadLinkMutationVariables,
+        TContext
+      > => {
+      return useMutation(getExportsIssueDownloadLinkMutationOptions(options), queryClient);
     }

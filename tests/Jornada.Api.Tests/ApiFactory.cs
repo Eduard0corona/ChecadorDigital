@@ -41,6 +41,12 @@ public class ApiFactory : WebApplicationFactory<Program>
     /// </summary>
     protected virtual bool WithActivationPepper => true;
 
+    /// <summary>
+    /// Whether a host outside Development gets a key of the download links of the exports (<c>Exports:DownloadLinkKey</c>, BLK-F1-029 part 29i-1), a
+    /// random value of this run; Development makes its own in memory.
+    /// </summary>
+    protected virtual bool WithDownloadLinkKey => true;
+
     /// <summary>Puts files in the web root of the host before it starts (none by default).</summary>
     protected virtual void PrepareWebRoot(string webRoot)
     {
@@ -83,6 +89,11 @@ public class ApiFactory : WebApplicationFactory<Program>
             if (WithActivationPepper)
             {
                 builder.UseSetting("Activation:CodePepper", Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+            }
+
+            if (WithDownloadLinkKey)
+            {
+                builder.UseSetting("Exports:DownloadLinkKey", Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
             }
         }
 
@@ -148,6 +159,17 @@ public sealed class ProductionWithoutActivationPepperApiFactory : ApiFactory
     }
 
     protected override bool WithActivationPepper => false;
+}
+
+/// <summary>The real host as in Production with its pseudonymization key and its pepper but NO key of the download links: it must refuse to start.</summary>
+public sealed class ProductionWithoutDownloadLinkKeyApiFactory : ApiFactory
+{
+    public ProductionWithoutDownloadLinkKeyApiFactory()
+        : base("Production", withTestEndpoints: false, pseudonymizationKey: Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)))
+    {
+    }
+
+    protected override bool WithDownloadLinkKey => false;
 }
 
 /// <summary>
