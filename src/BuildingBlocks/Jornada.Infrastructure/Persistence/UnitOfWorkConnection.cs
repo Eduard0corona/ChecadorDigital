@@ -32,6 +32,9 @@ public sealed class UnitOfWorkConnection : IDisposable, IAsyncDisposable
     /// <summary>The transaction of the command in progress, or <c>null</c> between commands.</summary>
     public DbTransaction? CurrentTransaction { get; private set; }
 
+    /// <summary>Whether the transaction in progress is that of a read of one point in time (<see cref="SqlSnapshotReader"/>), which keeps nothing.</summary>
+    internal bool InSnapshotRead => CurrentTransaction is { IsolationLevel: IsolationLevel.Snapshot };
+
     /// <summary>Registers a context of this scope so that it joins the transaction of the current and of every later command.</summary>
     /// <remarks>
     /// A context first resolved inside a command (the <c>Integrity</c> context for the ledger and the outbox, resolved by a handler) joins the transaction
@@ -82,6 +85,17 @@ public sealed class UnitOfWorkConnection : IDisposable, IAsyncDisposable
     /// <summary>Rolls the current transaction back.</summary>
     internal Task RollbackAsync() =>
         (CurrentTransaction ?? throw new InvalidOperationException("No transaction is in progress.")).RollbackAsync(CancellationToken.None);
+
+    /// <summary>
+    /// Forgets what the enlisted contexts track, so that nothing a read added, changed or wrote (and rolled back) is saved by a later command of the scope.
+    /// </summary>
+    internal void ForgetTracked()
+    {
+        foreach (var context in _contexts)
+        {
+            context.ChangeTracker.Clear();
+        }
+    }
 
     /// <summary>Detaches the contexts from the ended transaction, disposes it and closes the connection (back to the pool).</summary>
     internal async Task EndAsync()

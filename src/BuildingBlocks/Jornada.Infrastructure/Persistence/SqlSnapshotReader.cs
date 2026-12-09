@@ -12,7 +12,9 @@ namespace Jornada.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// It always rolls back: a read keeps nothing. A command sent from inside the read finds the transaction of the read and is refused as a nested one
-/// (<see cref="SqlUnitOfWork"/>), so no write of a command ever runs under <c>SNAPSHOT</c>, where an update conflict would fail it.
+/// (<see cref="SqlUnitOfWork"/>), so no write of a command ever runs under <c>SNAPSHOT</c>, where an update conflict would fail it. An integration event
+/// added inside it is refused by the outbox, and what the contexts of the scope track is forgotten at its end, so a later command of the scope neither
+/// publishes nor saves anything of the read.
 /// </remarks>
 internal sealed class SqlSnapshotReader(UnitOfWorkConnection connection, ITenantContext tenantContext) : ISnapshotReader
 {
@@ -38,6 +40,7 @@ internal sealed class SqlSnapshotReader(UnitOfWorkConnection connection, ITenant
         finally
         {
             // A read that failed is rolled back here: disposing a transaction that did not commit rolls it back.
+            connection.ForgetTracked();
             await connection.EndAsync().ConfigureAwait(false);
         }
     }

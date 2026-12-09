@@ -1,5 +1,7 @@
+using Jornada.Infrastructure.Exports;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.DailyFacts;
 using Jornada.Modules.Reporting.Exports;
 using Jornada.Modules.Reporting.Persistence;
@@ -35,13 +37,20 @@ public static class ReportingModule
             .Validate(static limits => limits.IsValid, "RateLimiting:Exports: InProgress va de 1 a 10000 y RetryAfterSeconds de 1 a 3600.")
             .ValidateOnStart();
         services.AddTenantDbContext<ReportingDbContext>(Schema);
+
+        // The end of the generation of an export (part 29g-3), published with no consumer yet (ADR-IMP-008): the worker marks its messages processed.
+        // 07 §5.2 gives it to Notifications, whose block removes this line.
+        services.AddIntegrationEventWithoutConsumer<ExportCompletedV1>();
         return services.AddJornadaApplication(typeof(ReportingModule).Assembly);
     }
 
     /// <summary>
     /// Registers what only the worker runs of the module: the consumer that rebuilds the daily fact of each date whose workdays were recalculated
-    /// (<see cref="WorkdayRecalculatedV1"/>, BLK-F1-017 part 17f-2) and the nightly reconciliation of the daily fact of each tenant (part 17f-3). It needs
-    /// <see cref="AddReportingModule"/>, the queries of Attendance and Organization, the tenants of Platform and Hangfire.
+    /// (<see cref="WorkdayRecalculatedV1"/>, BLK-F1-017 part 17f-2), the nightly reconciliation of the daily fact of each tenant (part 17f-3) and, with the
+    /// store of the files of the exports (<c>AddJornadaExportFiles</c> with <c>Exports:ContainerUri</c>, before this), the generation of the exports in the
+    /// queue <c>exports</c> (<see cref="ExportRequestedV1"/>, BLK-F1-029 part 29g-3): without a store there is nowhere to write their files, nothing is
+    /// registered, the worker marks the requests processed (ADR-IMP-008) and the exports wait in the queue. It needs <see cref="AddReportingModule"/>,
+    /// the queries of Attendance, Organization, TimeTracking and Integrity, the templates and the tenants of Platform, and Hangfire.
     /// </summary>
     public static IServiceCollection AddReportingWorker(this IServiceCollection services)
     {
@@ -51,6 +60,20 @@ public static class ReportingModule
         services.TryAddScoped<DailyFactReconciliationJob>();
         services.TryAddScoped<DailyFactReconciliationFanOut>();
         services.AddHostedService<DailyFactReconciliationSchedule>();
+        if (services.Any(static descriptor => descriptor.ServiceType == typeof(IExportBlobStore)))
+        {
+            services.AddIntegrationEventConsumer<ExportRequestedV1, ExportRequestedConsumer>();
+            services.TryAddScoped<IExportGenerationJobs, HangfireExportGenerationJobs>();
+            services.TryAddScoped<AuthorityExportGenerator>();
+            services.TryAddScoped<GenerateExportJob>();
+        }
+        else
+        {
+            // Without a store (Development, the tests) nothing can generate an export, and a request the worker does not know would be retried until it
+            // is poison (ADR-IMP-008): it is declared without consumer, its message is marked processed and the export stays queued.
+            services.AddIntegrationEventWithoutConsumer<ExportRequestedV1>();
+        }
+
         return services;
     }
 

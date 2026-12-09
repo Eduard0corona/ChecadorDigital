@@ -5,6 +5,7 @@ using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Exports;
+using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.Domain.Exports;
 using Jornada.Modules.Reporting.Persistence;
 using Jornada.SharedKernel;
@@ -100,8 +101,9 @@ internal sealed class RequestAuthorityExportValidator : IValidator<RequestAuthor
 
 /// <summary>
 /// Queues an authority export (07 <c>POST /exports/authority</c>): the rules of the request (29b), the employer, the work sites and the workers it names,
-/// the scope of the caller over them, the template it is generated with, the row of <c>rep.ExportJob</c> in <c>Queued</c> and the audit entry
-/// <see cref="AuthorityExports.ExportRequested"/>, in one transaction. The job of 29g generates it.
+/// the scope of the caller over them, the template it is generated with, the row of <c>rep.ExportJob</c> in <c>Queued</c>, the audit entry
+/// <see cref="AuthorityExports.ExportRequested"/> and <see cref="ExportRequestedV1"/> in the outbox, in one transaction. The worker gives it to the
+/// queue <c>exports</c>, where <see cref="GenerateExportJob"/> generates it (part 29g-3).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -143,6 +145,7 @@ internal sealed class RequestAuthorityExportHandler(
     IEmployeeScopeFilter scopeFilter,
     IAuthorityExportTemplates templates,
     IAuditTrail audit,
+    IOutbox outbox,
     ITenantContext tenantContext,
     IOptions<ExportQueueLimits> queueLimits,
     TimeProvider timeProvider)
@@ -234,6 +237,9 @@ internal sealed class RequestAuthorityExportHandler(
         };
         context.ExportJobs.Add(job);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // To the queue exports if and only if the request commits (part 29g-3).
+        outbox.Add(new ExportRequestedV1(job.Id));
 
         // IAuditTrail: last. Who, what it reaches, why and with what (PRV-035): the free texts only as their digest.
         List<AuditChange> changes =

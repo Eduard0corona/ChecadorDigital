@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.Exports;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Data.SqlClient;
@@ -62,11 +63,19 @@ public sealed partial class StructureEndpointsTests
 
         (await ExportCountAsync(identity.Database)).ShouldBe(2);
 
+        // Each accepted request queued its export through the outbox, in its own transaction (05 §9.1): one ExportRequestedV1 with its id and its tenant.
+        // The 429 queued nothing.
+        var tenantA = TestDatabase.TenantA.Value;
+        (await ExportRequestsAsync(identity.Database)).ShouldBe([(tenantA, Guid.Parse(first)), (tenantA, Guid.Parse(second))], ignoreOrder: true);
+
         // The requester cancels the one still waiting: the same key now queues (its 429 was not kept as its answer).
         (await SendAsync(hr, HttpMethod.Post, $"/api/v1/exports/{first}/cancel")).Status.ShouldBe(HttpStatusCode.OK);
         var retried = await RequestExportAsync(hr, draft, key);
         retried.Status.ShouldBe(HttpStatusCode.Accepted, retried.Body.ToJsonString());
         (await ExportCountAsync(identity.Database)).ShouldBe(3);
+        var third = Guid.Parse((string)retried.Body["exportId"]!);
+        (await ExportRequestsAsync(identity.Database))
+            .ShouldBe([(tenantA, Guid.Parse(first)), (tenantA, Guid.Parse(second)), (tenantA, third)], ignoreOrder: true);
 
         // Request 5: the running one and the retried one fill the room again (the queue answers, not the hour).
         using (var again = await PostExportAsync(hr, ExportDraft(employer, from, to), Guid.NewGuid().ToString()))
@@ -86,12 +95,21 @@ public sealed partial class StructureEndpointsTests
         }
 
         (await ExportCountAsync(identity.Database)).ShouldBe(3);
+        (await ExportRequestsAsync(identity.Database)).Count.ShouldBe(3, "neither 429 queued anything");
 
         // Another tenant has its own requests and its own exports in progress.
         using var tenantBAdmin = await PersonInAsync(identity, api, Roles.TenantAdmin, TestDatabase.TenantB.Value);
         var (tenantBEmployer, _) = await StructureAsync(tenantBAdmin, "BBB990101AB1", "GDL-01");
-        (await RequestExportAsync(tenantBAdmin, ExportDraft(tenantBEmployer, from, to), Guid.NewGuid().ToString())).Status.ShouldBe(HttpStatusCode.Accepted);
+        var tenantBExport = await RequestExportAsync(tenantBAdmin, ExportDraft(tenantBEmployer, from, to), Guid.NewGuid().ToString());
+        tenantBExport.Status.ShouldBe(HttpStatusCode.Accepted);
+        (await ExportRequestsAsync(identity.Database)).ShouldContain((TestDatabase.TenantB.Value, Guid.Parse((string)tenantBExport.Body["exportId"]!)));
     }
+
+    // The ExportRequestedV1 of the outbox, with the tenant of each message and the export it names (owner connection: every tenant).
+    private static async Task<List<(Guid Tenant, Guid Export)>> ExportRequestsAsync(TestDatabase database) =>
+        [.. (await PunchPipelineTests.EventsAsync(database))
+            .Where(static message => message.Type == nameof(ExportRequestedV1))
+            .Select(static message => (message.TenantId, PunchPipelineTests.Read<ExportRequestedV1>(message).ExportId))];
 
     [Fact]
     public async Task Simultaneous_requests_of_a_tenant_with_room_for_one_take_turns_under_its_lock_and_only_one_is_queued()

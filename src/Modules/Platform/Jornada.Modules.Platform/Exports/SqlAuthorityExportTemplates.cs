@@ -55,7 +55,8 @@ internal sealed class SqlAuthorityExportTemplates(PlatformDbContext context, ILe
         // A published version was valid when it was published, and the vocabulary only grows; one that no longer fits is a defect, never a silent
         // export with fewer columns.
         var definition = ExportTemplateParser.Parse(row.DefinitionJson, out var problems)
-            ?? throw new InvalidOperationException($"The authority export template {row.Code} v{row.Version} no longer fits the vocabulary: {problems.Count} problems.");
+            ?? throw new AuthorityExportTemplateUnfitException(
+                $"The authority export template {row.Code} v{row.Version} no longer fits the vocabulary: {problems.Count} problems.");
         return new AuthorityExportTemplate(row.Id, row.Code, row.Version, definition);
     }
 }

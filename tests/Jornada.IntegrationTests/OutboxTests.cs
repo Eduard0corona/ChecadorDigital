@@ -104,6 +104,53 @@ public sealed class OutboxTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task An_event_added_inside_a_snapshot_read_is_refused_and_the_next_command_of_the_scope_publishes_only_its_own()
+    {
+        await using var database = await CreateAsync();
+        var recordId = Guid.CreateVersion7();
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = database.Services.CreateAsyncScope();
+            var outbox = scope.ServiceProvider.GetRequiredService<IOutbox>();
+            var reader = scope.ServiceProvider.GetRequiredService<ISnapshotReader>();
+
+            var refused = await Should.ThrowAsync<InvalidOperationException>(() => reader.ReadAsync(
+                _ =>
+                {
+                    outbox.Add(new SampleHappenedV1(Guid.CreateVersion7()));
+                    return Task.FromResult(0);
+                },
+                TestContext.Current.CancellationToken));
+            refused.Message.ShouldContain("snapshot read");
+
+            // A read that swallows the refusal ends normally, and nothing of it waits for the next command (05 §9.1).
+            (await reader.ReadAsync(
+                _ =>
+                {
+                    try
+                    {
+                        outbox.Add(new SampleHappenedV1(Guid.CreateVersion7()));
+                        return Task.FromResult(true);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        return Task.FromResult(false);
+                    }
+                },
+                TestContext.Current.CancellationToken)).ShouldBeFalse();
+            (await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+                _ =>
+                {
+                    outbox.Add(new SampleHappenedV1(recordId));
+                    return Task.FromResult(Result.Success(1));
+                },
+                TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        }
+
+        (await MessagesAsync(database)).ShouldHaveSingleItem().PayloadJson.ShouldContain(recordId.ToString());
+    }
+
+    [Fact]
     [Trait("TST", "TST-051")]
     public async Task SEC_002_a_message_runs_its_consumer_inside_its_tenant_and_the_consumer_sees_only_the_rows_of_that_tenant()
     {

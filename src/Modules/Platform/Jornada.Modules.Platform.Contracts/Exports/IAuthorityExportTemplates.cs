@@ -34,6 +34,6 @@ public interface IAuthorityExportTemplates
     /// A version with its definition by its id, published or retired (an export keeps the version it was generated with); null when there is no such
     /// version or it is a draft.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The stored definition no longer fits the vocabulary of this deployment.</exception>
+    /// <exception cref="AuthorityExportTemplateUnfitException">The stored definition no longer fits the vocabulary of this deployment.</exception>
     Task<AuthorityExportTemplate?> FindAsync(Guid id, CancellationToken cancellationToken);
 }

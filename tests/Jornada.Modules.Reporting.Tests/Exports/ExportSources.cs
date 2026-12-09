@@ -10,6 +10,7 @@ using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using NodaTime;
+using Shouldly;
 
 namespace Jornada.Modules.Reporting.Tests.Exports;
 
@@ -85,6 +86,9 @@ internal sealed class ExportFiles
         {
             content.Closed.ShouldBeFalse($"{fileName} is committed before it is disposed");
             files.Committed.Add(fileName);
+
+            // As the upload to the container, a committed file takes no more bytes: one written after the commit fails the generation.
+            content.Seal();
             return Task.CompletedTask;
         }
 
@@ -92,17 +96,59 @@ internal sealed class ExportFiles
     }
 }
 
-/// <summary>A memory stream that keeps its bytes after it is closed and says whether it was.</summary>
+/// <summary>A memory stream that keeps its bytes after it is closed, says whether it was, and refuses bytes once its file is committed.</summary>
 internal sealed class KeptStream : MemoryStream
 {
+    private bool _sealed;
+
     public bool Closed { get; private set; }
 
     public byte[] Bytes => ToArray();
+
+    public void Seal() => _sealed = true;
+
+    public override void Write(byte[] buffer, int offset, int count)
+    {
+        ThrowIfSealed();
+        base.Write(buffer, offset, count);
+    }
+
+    public override void Write(ReadOnlySpan<byte> buffer)
+    {
+        ThrowIfSealed();
+        base.Write(buffer);
+    }
+
+    public override void WriteByte(byte value)
+    {
+        ThrowIfSealed();
+        base.WriteByte(value);
+    }
+
+    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        ThrowIfSealed();
+        return base.WriteAsync(buffer, offset, count, cancellationToken);
+    }
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        ThrowIfSealed();
+        return base.WriteAsync(buffer, cancellationToken);
+    }
 
     protected override void Dispose(bool disposing)
     {
         Closed = true;
         base.Dispose(disposing);
+    }
+
+    private void ThrowIfSealed()
+    {
+        if (_sealed)
+        {
+            throw new InvalidOperationException("The file was committed: nothing more is written to it.");
+        }
     }
 }
 
