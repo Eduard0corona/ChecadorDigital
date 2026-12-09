@@ -177,7 +177,7 @@ public sealed class AttendanceSchemaTests(SqlServerFixture sql)
 
     // A closed workday of 8 h on Wednesday 2027-03-10 in Mexico City (09:00–18:00 with 1 h of meal not counted); @tenant is TestDatabase.TenantA
     // (AppendOnlyTests.ExecuteAsync binds it). Each override replaces the value of a column.
-    private static string Workday(int ordinal, params (string Column, string Value)[] overrides)
+    internal static string Workday(int ordinal, params (string Column, string Value)[] overrides)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal)
         {

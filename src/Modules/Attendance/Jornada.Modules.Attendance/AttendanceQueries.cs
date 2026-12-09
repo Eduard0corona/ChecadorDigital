@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Domain.Workdays;
 using Jornada.Modules.Attendance.Persistence;
@@ -71,6 +72,74 @@ internal sealed class AttendanceQueries(AttendanceDbContext context, IOrganizati
 
         return days;
     }
+
+    public async ValueTask<IReadOnlyList<WorkdayForExport>> GetWorkdaysForExportAsync(
+        EmployeeId employee,
+        DateInterval dates,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(dates);
+        var first = dates.Start.ToDateOnly();
+        var last = dates.End.ToDateOnly();
+        var records = await context.WorkdayRecords.AsNoTracking()
+            .Where(record => record.EmployeeId == employee && record.WorkdayDate >= first && record.WorkdayDate <= last)
+            .OrderBy(static record => record.WorkdayDate).ThenBy(static record => record.Ordinal)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        // What the calculation recorded of each workday, not the placement and calendar of today: the export shows what was calculated (RN-222).
+        return [.. records.Select(static record => new WorkdayForExport(
+            LocalDate.FromDateOnly(record.WorkdayDate),
+            record.Ordinal,
+            record.EmployerId,
+            record.WorkSiteId,
+            record.ReferenceTimeZone,
+            record.WorkMode,
+            record.DayKind,
+            record.IsHoliday,
+            record.IsDesignatedToWork,
+            record.WorkdayType,
+            Utc(record.FirstClockInUtc),
+            Utc(record.LastClockOutUtc),
+            record.ScheduledMinutes,
+            record.GrossMinutes,
+            record.EffectiveMinutes,
+            record.ComputableBreakMinutes,
+            record.NonComputableBreakMinutes,
+            record.ProvisionalMinutes,
+            record.DisputedMinutes,
+            record.OrdinaryMinutes,
+            record.ExcessOverAgreedMinutes,
+            record.ExcessOverLegalMinutes,
+            record.RestDayWorkMinutes,
+            record.HolidayWorkMinutes,
+            WorkdayRecords.StatusOf(record),
+            record.CalculationVersion,
+            record.RuleSetVersion,
+            PunchIds(record.SegmentsJson)))];
+    }
+
+    /// <summary>The ids of <c>punches</c> and then of <c>invalidated</c> in the segments of a workday (<see cref="WorkdayRecords"/>).</summary>
+    private static Guid[] PunchIds(string segmentsJson)
+    {
+        using var segments = JsonDocument.Parse(segmentsJson);
+        if (segments.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidOperationException("The segments of a calculated workday are a JSON object, as the calculation writes them.");
+        }
+
+        List<Guid> ids = [];
+        foreach (var name in (ReadOnlySpan<string>)["punches", "invalidated"])
+        {
+            if (segments.RootElement.TryGetProperty(name, out var punches))
+            {
+                ids.AddRange(punches.EnumerateArray().Select(static punch => punch.GetGuid()));
+            }
+        }
+
+        return [.. ids];
+    }
+
+    private static Instant? Utc(DateTime? utc) => utc is { } value ? Instant.FromDateTimeUtc(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null;
 
     private static CalculatedWorkday Workday(WorkdayRecord record) => new(
         record.Ordinal,

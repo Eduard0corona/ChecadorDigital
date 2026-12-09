@@ -18,4 +18,14 @@ public interface IAttendanceQueries
     /// <param name="dates">The dates, both ends included.</param>
     /// <param name="cancellationToken">Cancels the queries.</param>
     ValueTask<IReadOnlyList<AttendanceDay>> GetAttendanceDaysAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The calculated workdays of <paramref name="employee"/> whose date falls in <paramref name="dates"/>, as the export for the authority writes them
+    /// (RF-AUT-002; BLK-F1-029 part 29f-3): one per workday of 06 ENT-WorkdayRecord, with what the calculation recorded of its placement, its date, its
+    /// start and end and its minutes, by date and then by its place. A date without workdays is left out: the export writes workdays, not dates.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="dates">The dates, both ends included.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<IReadOnlyList<WorkdayForExport>> GetWorkdaysForExportAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken);
 }

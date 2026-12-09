@@ -58,7 +58,26 @@ public interface IIntegrityLedger
     /// <param name="seq">The position in the chain.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     Task<ChainedFact?> GetFactAsync(EmployeeId employee, long seq, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The head of the chain of each of <paramref name="employees"/>, by worker: its last seq and the hash of its last entry, the cut by <c>seq</c> that an
+    /// export for the authority declares (05 §11.4, 07 <c>cutoff.basis = ChainHeadSeq</c>; BLK-F1-029 part 29f-3). Read inside the <c>SNAPSHOT</c>
+    /// transaction of the export, the heads and the facts it reads are of the same moment. A worker without a chain is not in the answer. It reads in the
+    /// tenant of the request (RLS) and locks nothing.
+    /// </summary>
+    /// <param name="employees">The workers, at most <see cref="MaxChainHeads"/>.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <exception cref="ArgumentException">More than <see cref="MaxChainHeads"/> workers.</exception>
+    Task<IReadOnlyDictionary<EmployeeId, ChainCut>> GetChainHeadsAsync(IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken);
+
+    /// <summary>The most workers <see cref="GetChainHeadsAsync"/> reads at once: a page of employments of the export (07 <c>Limit</c>, 200).</summary>
+    public const int MaxChainHeads = 200;
 }
+
+/// <summary>Where the chain of a worker ended when it was read: the cut of an export (05 §11.4).</summary>
+/// <param name="LastSeq">The seq of its last entry, from 1.</param>
+/// <param name="LastEntryHash">The <c>entryHash</c> of that entry (32 bytes).</param>
+public sealed record ChainCut(long LastSeq, ReadOnlyMemory<byte> LastEntryHash);
 
 /// <summary>A fact of the chain of a worker, as it was chained (06 §5.3).</summary>
 /// <param name="Type">One of <see cref="LedgerEntryTypes.V1"/>.</param>

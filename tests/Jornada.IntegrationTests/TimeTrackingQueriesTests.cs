@@ -96,10 +96,12 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
         var exit = await RecordAsync(anaClient, clock, At(8, 0), "ClockOut");
         var day = new Interval(Nine, At(9, 0));
 
-        // The readings as the punch path keeps them (06 ENT-PunchLocation): the entry for 90 days; the exit, simulated and approximate, for one day only;
-        // the meal has none.
+        // The readings as the punch path keeps them (06 ENT-PunchLocation): the entry for 90 days; the exit, simulated but not approximate, for one day only;
+        // the meal for 90 days too, but suppressed (PRV-035, D34): its cipher stays in the row, nothing in the table ties it to the suppression, and it is
+        // never exported.
         await LocationAsync(identity, api, entry, Nine, "19.4326077", "-99.1332080", 12, mocked: false, approximate: false, Duration.FromDays(90));
-        await LocationAsync(identity, api, exit, At(8, 0), "19.4400000", "-99.1500000", 850, mocked: true, approximate: true, Duration.FromDays(1));
+        await LocationAsync(identity, api, exit, At(8, 0), "19.4400000", "-99.1500000", 850, mocked: true, approximate: false, Duration.FromDays(1));
+        await LocationAsync(identity, api, meal, At(4, 0), "19.4500000", "-99.1600000", 20, mocked: false, approximate: true, Duration.FromDays(90), suppressed: true);
 
         // Without coordinates: what each punch recorded about its time, channel, verification and place, its relation and its position in the chain.
         var plain = await ExportAsync(api, TestDatabase.TenantA, ana, day, withCoordinates: false);
@@ -125,13 +127,14 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
 
         plain.Select(static punch => punch.LedgerSeq).ShouldBeInOrder(SortDirection.Ascending, "the export declares its cut by the seq (05 §11.4)");
 
-        // With coordinates: those of each reading still kept, decrypted, with what the device said of them; nothing else changes.
+        // With coordinates: those of each reading still kept and not suppressed, decrypted, with what the device said of them (simulated and approximate
+        // apart); nothing else changes.
         var located = await ExportAsync(api, TestDatabase.TenantA, ana, day, withCoordinates: true);
         located.Select(static punch => punch with { Coordinates = null }).ShouldBe(plain);
         located.Select(static punch => punch.Coordinates).ShouldBe([
             new PunchCoordinates(19.4326077m, -99.1332080m, 12, Mocked: false, Approximate: false),
             null,
-            new PunchCoordinates(19.4400000m, -99.1500000m, 850, Mocked: true, Approximate: true),
+            new PunchCoordinates(19.4400000m, -99.1500000m, 850, Mocked: true, Approximate: false),
         ]);
 
         // When the retention of the exit ends (its RetainUntilUtc, D34) its coordinates are no longer exported, even before the job deletes them.
@@ -181,10 +184,20 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
 
     /// <summary>
     /// A reading of <paramref name="punch"/> as the punch path keeps it (<see cref="PunchLocations.NewAsync"/>: encrypted for its row, with its salt and key),
-    /// kept for <paramref name="kept"/> from its capture.
+    /// kept for <paramref name="kept"/> from its capture; <paramref name="suppressed"/> marks it suppressed at its capture and keeps its cipher.
     /// </summary>
     private static async Task LocationAsync(
-        IdentityServer identity, ApiServer api, Guid punch, Instant capturedAt, string lat, string lon, int accuracyM, bool mocked, bool approximate, Duration kept)
+        IdentityServer identity,
+        ApiServer api,
+        Guid punch,
+        Instant capturedAt,
+        string lat,
+        string lon,
+        int accuracyM,
+        bool mocked,
+        bool approximate,
+        Duration kept,
+        bool suppressed = false)
     {
         var fixAt = NodaTime.Text.InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'").Format(capturedAt - Duration.FromSeconds(30));
         var reading = LocationReading.Parse(lat, lon, accuracyM, fixAt, mocked, approximate, out var invalid).ShouldNotBeNull(string.Join(", ", invalid));
@@ -200,7 +213,8 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
         await using var connection = await identity.Database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO [time].PunchLocation (TenantId, PunchId, CapturedAtUtc, CoordinatesCipher, Salt, KeyVersion, AccuracyM, IsMocked, "
-            + "IsApproximate, RetainUntilUtc) VALUES (@tenant, @punch, @captured, @cipher, @salt, @key, @accuracy, @mocked, @approximate, @retain);";
+            + "IsApproximate, RetainUntilUtc, SuppressedAtUtc) VALUES (@tenant, @punch, @captured, @cipher, @salt, @key, @accuracy, @mocked, @approximate, @retain, "
+            + "@suppressed);";
         command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
         command.Parameters.AddWithValue("@punch", punch);
         command.Parameters.AddWithValue("@captured", capturedAt.ToDateTimeUtc());
@@ -211,6 +225,7 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@mocked", mocked);
         command.Parameters.AddWithValue("@approximate", approximate);
         command.Parameters.AddWithValue("@retain", (capturedAt + kept).ToDateTimeUtc());
+        command.Parameters.AddWithValue("@suppressed", suppressed ? capturedAt.ToDateTimeUtc() : DBNull.Value);
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
 
