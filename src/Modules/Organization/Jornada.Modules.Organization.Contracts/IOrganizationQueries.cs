@@ -163,6 +163,52 @@ public interface IOrganizationQueries
     ValueTask<IReadOnlyList<Guid>> GetEmployersInForceAsync(EmployeeId employee, Instant at, CancellationToken cancellationToken);
 
     /// <summary>
+    /// An employer of the tenant as an export for the authority names it (06 ENT-Employer, ENT-EmployerRegistration): its legal name, its RFC and its
+    /// registrations with the IMSS, active or not, each with the work site it belongs to when it has one (RF-AUT-001, BLK-F1-029 part 29f-1). Data of the
+    /// company, not personal data. Null when the tenant has no employer with that id.
+    /// </summary>
+    /// <param name="employer">The employer.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<EmployerProfile?> GetEmployerProfileAsync(Guid employer, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The code and the name of each work site of the tenant among <paramref name="workSites"/> (06 ENT-WorkSite), active or not, by id: the columns
+    /// <c>workSite.code</c> and <c>workSite.name</c> of an export (BLK-F1-029 part 29f-1). Data of the company. An id that is not a work site of the tenant
+    /// is not in the answer.
+    /// </summary>
+    /// <param name="workSites">The work sites, at most <see cref="MaxWorkSiteLabels"/>.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <exception cref="ArgumentException">More than <see cref="MaxWorkSiteLabels"/> ids.</exception>
+    ValueTask<IReadOnlyDictionary<Guid, WorkSiteLabel>> GetWorkSiteLabelsAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken);
+
+    /// <summary>The most work sites <see cref="GetWorkSiteLabelsAsync"/> reads at once (as <see cref="MaxWorkSiteNames"/>).</summary>
+    public const int MaxWorkSiteLabels = 200;
+
+    /// <summary>
+    /// A page of the labour relations with <paramref name="employer"/> that touch <paramref name="dates"/> (06 ENT-Employment: from the hire date to the
+    /// termination date, both included), those that ended within the period included (RF-AUT-001 CA1), each with the number of the worker at the employer
+    /// and the adscriptions of the worker that touch it within the dates (BLK-F1-029 part 29f-1). The page holds every such relation of at most
+    /// <paramref name="limit"/> workers, those that come after <paramref name="after"/> in the order of the database, ordered by worker and then by hire
+    /// date: the next page starts after the last worker of this one, and an empty page is the end. Identifiers, numbers, zones and dates only: the names
+    /// come from <see cref="GetEmployeeDisplayNamesAsync"/>.
+    /// </summary>
+    /// <param name="employer">The employer.</param>
+    /// <param name="dates">The dates, both ends included.</param>
+    /// <param name="after">The last worker of the previous page; null for the first one.</param>
+    /// <param name="limit">The most workers of the page, from 1 to <see cref="MaxEmployerEmploymentWorkers"/>.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A limit out of range.</exception>
+    ValueTask<IReadOnlyList<EmployerEmployment>> ListEmployerEmploymentsAsync(
+        Guid employer,
+        DateInterval dates,
+        EmployeeId? after,
+        int limit,
+        CancellationToken cancellationToken);
+
+    /// <summary>The most workers of a page of <see cref="ListEmployerEmploymentsAsync"/> (07 <c>Limit</c>, 200).</summary>
+    public const int MaxEmployerEmploymentWorkers = 200;
+
+    /// <summary>
     /// The allowed range (RF-VER-009, 05 §7.6, 06 ENT-AllowedIpRange) that a web punch from <paramref name="address"/> matches: an active range of the whole
     /// organization or of <paramref name="workSite"/>, in force on <paramref name="day"/> (<c>[ValidFrom, ValidTo)</c>), whose first and last addresses
     /// hold the address. When several do, the one of the work site before the one of the organization, then the narrowest, then the smallest id, so the

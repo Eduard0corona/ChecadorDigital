@@ -21,6 +21,9 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     /// <summary>The zone of reference of the country, for a value of the tenant without a work site to give its zone (as the normative catalogue reads it).</summary>
     private static readonly DateTimeZone ReferenceZone = JornadaTzdb.Provider["America/Mexico_City"];
 
+    /// <summary>The status of a registration with the IMSS that is in use (06 ENT-EmployerRegistration <c>Status</c>).</summary>
+    private const string ActiveRegistration = "Active";
+
     /// <summary>
     /// The adscription in force at the instant, then the labour relation in force on its day (<c>HireDate ≤ day ≤ TerminationDate</c>, the last day
     /// inclusive). Each adscription is read on the date of the instant in the zone of its work site, and the one in force is the last one that has
@@ -297,6 +300,139 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         return [.. rows.OrderByDescending(static row => row.HireDate).ThenBy(static row => row.EmployerId).Select(static row => row.EmployerId).Distinct()];
+    }
+
+    /// <summary>The employer, then its rows of <c>org.EmployerRegistration</c>, by number and then by id.</summary>
+    public async ValueTask<EmployerProfile?> GetEmployerProfileAsync(Guid employer, CancellationToken cancellationToken)
+    {
+        var row = await context.Employers.AsNoTracking()
+            .Where(candidate => candidate.Id == employer)
+            .Select(static candidate => new { candidate.LegalName, candidate.Rfc })
+            .SingleOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (row is null)
+        {
+            return null;
+        }
+
+        var registrations = await context.EmployerRegistrations.AsNoTracking()
+            .Where(registration => registration.EmployerId == employer)
+            .Select(static registration => new { registration.Id, registration.RegistrationNumber, registration.WorkSiteId, registration.Status })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return new EmployerProfile(
+            employer,
+            row.LegalName,
+            row.Rfc,
+            [.. registrations.OrderBy(static registration => registration.RegistrationNumber, StringComparer.Ordinal).ThenBy(static registration => registration.Id)
+                .Select(static registration => new EmployerRegistrationNumber(
+                    registration.Id,
+                    registration.RegistrationNumber,
+                    registration.WorkSiteId,
+                    registration.Status == ActiveRegistration))]);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyDictionary<Guid, WorkSiteLabel>> GetWorkSiteLabelsAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(workSites);
+        if (workSites.Count > IOrganizationQueries.MaxWorkSiteLabels)
+        {
+            throw new ArgumentException($"At most {IOrganizationQueries.MaxWorkSiteLabels} work sites are read at once.", nameof(workSites));
+        }
+
+        if (workSites.Count == 0)
+        {
+            return new Dictionary<Guid, WorkSiteLabel>();
+        }
+
+        Guid[] wanted = [.. workSites.Distinct()];
+        return await context.WorkSites.AsNoTracking()
+            .Where(site => wanted.Contains(site.Id))
+            .Select(static site => new WorkSiteLabel(site.Id, site.Code, site.Name))
+            .ToDictionaryAsync(static site => site.WorkSiteId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The workers of the page (the distinct <c>EmployeeId</c> of the rows of <c>org.Employment</c> of the employer that touch the dates, after the cursor,
+    /// ordered and cut in the database so the cursor and the order agree), then their relations and their adscriptions with the zone of the work site.
+    /// </summary>
+    public async ValueTask<IReadOnlyList<EmployerEmployment>> ListEmployerEmploymentsAsync(
+        Guid employer,
+        DateInterval dates,
+        EmployeeId? after,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(dates);
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, IOrganizationQueries.MaxEmployerEmploymentWorkers);
+        var first = dates.Start.ToDateOnly();
+        var last = dates.End.ToDateOnly();
+        var touching = context.Employments.AsNoTracking()
+            .Where(row => row.EmployerId == employer && row.HireDate <= last && (row.TerminationDate == null || row.TerminationDate >= first));
+        if (after is { } cursor)
+        {
+            var previous = cursor.Value;
+            touching = touching.Where(row => row.EmployeeId > previous);
+        }
+
+        var workers = await touching.Select(static row => row.EmployeeId)
+            .Distinct()
+            .OrderBy(static id => id)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (workers.Count == 0)
+        {
+            return [];
+        }
+
+        var employments = await context.Employments.AsNoTracking()
+            .Where(row => row.EmployerId == employer
+                && workers.Contains(row.EmployeeId)
+                && row.HireDate <= last
+                && (row.TerminationDate == null || row.TerminationDate >= first))
+            .Select(static row => new { row.Id, row.EmployeeId, row.EmployeeNumber, row.HireDate, row.TerminationDate })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var adscriptions = await (
+                from assignment in context.EmployeeAssignments.AsNoTracking()
+                join site in context.WorkSites.AsNoTracking() on assignment.WorkSiteId equals site.Id
+                where workers.Contains(assignment.EmployeeId) && assignment.ValidFrom <= last && (assignment.ValidTo == null || assignment.ValidTo > first)
+                select new { assignment.EmployeeId, assignment.WorkSiteId, site.TimeZone, assignment.ValidFrom, assignment.ValidTo, assignment.DepartmentId })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var order = workers.Select(static (id, index) => (id, index)).ToDictionary(static pair => pair.id, static pair => pair.index);
+        return [.. employments
+            .OrderBy(row => order[row.EmployeeId])
+            .ThenBy(static row => row.HireDate)
+            .ThenBy(static row => row.Id)
+            .Select(row =>
+            {
+                // The adscriptions that touch the relation within the dates: [from, to] against the half-open period of each adscription.
+                var from = row.HireDate > first ? row.HireDate : first;
+                var to = row.TerminationDate is { } end && end < last ? end : last;
+                return new EmployerEmployment(
+                    EmployeeId.From(row.EmployeeId),
+                    row.Id,
+                    row.EmployeeNumber,
+                    LocalDate.FromDateOnly(row.HireDate),
+                    row.TerminationDate is { } termination ? LocalDate.FromDateOnly(termination) : null,
+                    [.. adscriptions
+                        .Where(adscription => adscription.EmployeeId == row.EmployeeId
+                            && adscription.ValidFrom <= to
+                            && (adscription.ValidTo is not { } validTo || validTo > from))
+                        .OrderBy(static adscription => adscription.ValidFrom)
+                        .Select(static adscription => new AdscriptionPeriod(
+                            adscription.WorkSiteId,
+                            adscription.TimeZone,
+                            LocalDate.FromDateOnly(adscription.ValidFrom),
+                            adscription.ValidTo is { } validTo ? LocalDate.FromDateOnly(validTo) : null,
+                            adscription.DepartmentId))]);
+            })];
     }
 
     /// <summary>
