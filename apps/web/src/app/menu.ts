@@ -8,6 +8,7 @@ import {
   FileText,
   House,
   Landmark,
+  ScrollText,
   Settings,
   Timer,
   Users,
@@ -103,6 +104,14 @@ export const menu: readonly MenuItem[] = [
     label: keyFromSelector(($) => $.nav.authority),
     icon: Landmark,
     permission: 'Export.Authority',
+  },
+  // UX-076, the audit log and the log of the exports (09 §3.5: "Autoridad — … Bitácora de auditoría y de exportaciones"; BLK-F1-029 part 29k): with the
+  // permission the API reads it with (07 GET /audit-entries, x-permission Audit.View: HR, the administrator, the auditor and the device administrator).
+  {
+    path: '/autoridad/bitacora',
+    label: keyFromSelector(($) => $.nav.auditLog),
+    icon: ScrollText,
+    permission: 'Audit.View',
   },
   // The settings (09 §3.5; BLK-F1-008 part 8b): one entry for whoever configures any of its screens (`settings.ts`), whose page lists them. The auditor
   // and support read some of them through the API, but 09 §3.5 gives the auditor no Configuración.

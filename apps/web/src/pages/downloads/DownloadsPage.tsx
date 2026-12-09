@@ -43,7 +43,7 @@ import {
 type Translate = ReturnType<typeof useTranslation>['t'];
 
 /** The filters of the list (07 `GET /exports?kind=&status=`): the exact names of the API, or none. */
-interface Filters {
+export interface Filters {
   kind: string;
   status: string;
 }
@@ -57,8 +57,9 @@ const CANCELLED_ID = 'exportacion-cancelada';
 /**
  * The exports the person sees, a page at a time and the newest first (07: `GET /exports` with `cursor`, which belongs to the filters that made it: other
  * filters start again from the first page). While one of them waits or is generated, the pages are read again every REFRESH_MS while the page is in view.
+ * The tab "Exportaciones" of the audit log (UX-076, part 29k) reads the same list with it.
  */
-function useExports(filters: Filters) {
+export function useExports(filters: Filters) {
   const params = {
     ...(filters.kind === '' ? {} : { kind: filters.kind }),
     ...(filters.status === '' ? {} : { status: filters.status }),
@@ -227,8 +228,11 @@ export function DownloadsPage() {
   );
 }
 
-/** The kind and the status to filter by, with the exact names of the API (07 `GET /exports?kind=&status=`). */
-function FiltersBar({
+/**
+ * The kind and the status to filter by, with the exact names of the API (07 `GET /exports?kind=&status=`); also the filters of the tab "Exportaciones"
+ * of the audit log (UX-076, part 29k), over the same list.
+ */
+export function FiltersBar({
   filters,
   onChange,
 }: {

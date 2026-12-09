@@ -1,4 +1,4 @@
-/** The navigations that leave the app (the sign-in and sign-out of the BFF, a download), in one place so the tests can watch them. */
+/** The navigations that leave the app (the sign-in and sign-out of the BFF, a download, a file of the page), in one place so the tests can watch them. */
 export const browser = {
   assign(url: string): void {
     window.location.assign(url);
@@ -17,7 +17,27 @@ export const browser = {
     link.click();
     link.remove();
   },
+  /**
+   * Saves a file the page made itself (the CSV of the audit log, BLK-F1-029 part 29k) under `name`: a link with `download` to an object URL of its
+   * content, which never leaves the browser. The URL is released a moment later, once the browser took the file.
+   */
+  saveFile(name: string, content: Blob): void {
+    const url = URL.createObjectURL(content);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.rel = 'noopener';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, RELEASE_MS);
+  },
 };
+
+/** How long the object URL of a file the page made lives after its click: long enough for any browser to take the file. */
+const RELEASE_MS = 10_000;
 
 /** The sign-in of the BFF, back to where the person was (only a local path: the BFF refuses any other, 05 §8.2). */
 export function signInUrl(location: Pick<Location, 'pathname' | 'search'>): string {
