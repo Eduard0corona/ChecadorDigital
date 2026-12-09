@@ -1,0 +1,382 @@
+using System.Runtime.CompilerServices;
+using Jornada.Modules.Attendance.Contracts;
+using Jornada.Modules.Integrity.Contracts.Ledger;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Exports;
+using Jornada.Modules.Reporting.Domain.Exports;
+using Jornada.Modules.TimeTracking.Contracts;
+using Jornada.SharedKernel;
+using NodaTime;
+
+namespace Jornada.Modules.Reporting.Exports;
+
+/// <summary>A file of an export as it was written (06 ENT-ExportFile): its name, its type, its rows, the SHA-256 of its bytes and its size.</summary>
+/// <param name="FileName">The name of the file in the export (<c>jornadas.csv</c>): the name of the template file and its extension.</param>
+/// <param name="ContentType">Its media type.</param>
+/// <param name="RowCount">Its rows, without the header.</param>
+/// <param name="Sha256">The SHA-256 of the bytes written (RF-AUT-003).</param>
+/// <param name="SizeBytes">The bytes written.</param>
+internal sealed record GeneratedExportFile(string FileName, string ContentType, int RowCount, byte[] Sha256, long SizeBytes);
+
+/// <summary>What generating an authority export produced: its files and the cut by <c>seq</c> of the chains of its workers (05 §11.4).</summary>
+/// <param name="Files">The files, in the order of the template.</param>
+/// <param name="Cut">The head of the chain of every worker of the export that has one (04 REP-028: "el manifiesto declara los cortes").</param>
+internal sealed record GeneratedAuthorityExport(IReadOnlyList<GeneratedExportFile> Files, IReadOnlyDictionary<EmployeeId, ChainCut> Cut)
+{
+    /// <summary>The rows of every file (06 ENT-ExportJob <c>RowCount</c>).</summary>
+    public int RowCount => Files.Sum(static file => file.RowCount);
+}
+
+/// <summary>Opens where a file of an export is written (the upload to Blob, 29g-2); the generator closes it once the file is complete.</summary>
+/// <param name="fileName">The name of the file in the export.</param>
+/// <param name="contentType">Its media type.</param>
+/// <param name="cancellationToken">Cancels the opening.</param>
+internal delegate ValueTask<Stream> ExportFileOpener(string fileName, string contentType, CancellationToken cancellationToken);
+
+/// <summary>The codes of <c>rep.ExportJob.ErrorCode</c> of an export that could not be generated (06 ENT-ExportJob; no personal data).</summary>
+internal static class ExportGenerationErrors
+{
+    /// <summary>The request stored in <c>FiltersJson</c> does not read as the request wrote it.</summary>
+    public const string FiltersUnreadable = "ExportFiltersUnreadable";
+
+    /// <summary>The template version the request chose is no longer in the catalogue.</summary>
+    public const string TemplateNotFound = "ExportTemplateNotFound";
+
+    /// <summary>A file of the template is in a format this deployment does not write yet (XLSX and PDF arrive with 29h).</summary>
+    public const string FormatNotSupported = "ExportFormatNotSupported";
+
+    /// <summary>The employer of the request is no longer an employer of the tenant.</summary>
+    public const string EmployerNotFound = "ExportEmployerNotFound";
+}
+
+/// <summary>An export that cannot be generated, with the code the job records (06 ENT-ExportJob <c>ErrorCode</c>); generating it again fails again.</summary>
+internal sealed class ExportGenerationException : Exception
+{
+    /// <summary>Creates the exception.</summary>
+    public ExportGenerationException()
+        : this("ExportGenerationFailed", "The export cannot be generated.")
+    {
+    }
+
+    /// <summary>Creates the exception with a message.</summary>
+    /// <param name="message">The message, in English and without personal data.</param>
+    public ExportGenerationException(string message)
+        : this("ExportGenerationFailed", message)
+    {
+    }
+
+    /// <summary>Creates the exception with a message and an inner exception.</summary>
+    /// <param name="message">The message, in English and without personal data.</param>
+    /// <param name="innerException">The cause.</param>
+    public ExportGenerationException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+        Code = "ExportGenerationFailed";
+    }
+
+    /// <summary>Creates the exception with the code the job records.</summary>
+    /// <param name="code">One of <see cref="ExportGenerationErrors"/>.</param>
+    /// <param name="message">The message, in English and without personal data.</param>
+    public ExportGenerationException(string code, string message)
+        : base(message)
+    {
+        Code = code;
+    }
+
+    /// <summary>The code the job records.</summary>
+    public string Code { get; }
+}
+
+/// <summary>
+/// Generates the files of an authority export from the contracts of the modules that own the facts (04 REP-028, RF-AUT-001, RF-AUT-002; BLK-F1-029
+/// part 29g-1). The population is every worker with a labour relation with the employer in the period, those that left or moved included (RF-AUT-001
+/// CA1), adscribed to the work sites of the request when it names any; of each one, only the days under that employer and on those work sites. Each file
+/// of the template is one pass over the relations, in pages of workers: within a <c>SNAPSHOT</c> transaction (29g-2) every pass reads the same facts, and
+/// the cut by <c>seq</c> read in the first one is of that same moment (05 §11.4). Rows go by worker, in the order of the pages, and then by date and time.
+/// Nothing personal is logged: the names and the coordinates only go into the file.
+/// </summary>
+/// <param name="organization">The employer, the work sites and the relations of the period.</param>
+/// <param name="attendance">The calculated workdays.</param>
+/// <param name="timeTracking">The punches.</param>
+/// <param name="ledger">The heads of the chains.</param>
+internal sealed class AuthorityExportGenerator(
+    IOrganizationQueries organization,
+    IAttendanceQueries attendance,
+    ITimeTrackingQueries timeTracking,
+    IIntegrityLedger ledger)
+{
+    /// <summary>The media type of a CSV file of the export (UTF-8 with BOM, 05 §11.4).</summary>
+    public const string CsvContentType = "text/csv; charset=utf-8";
+
+    /// <summary>
+    /// The days read around the period: a punch whose workday is in the period can be from the day before (a night shift, a zone behind UTC) or two days
+    /// after, and the workdays around it say which punches are of a date outside it.
+    /// </summary>
+    internal const int MarginDays = 2;
+
+    /// <summary>Generates the files of <paramref name="plan"/>, each one written to what <paramref name="open"/> gives for it.</summary>
+    /// <param name="plan">What the export generates.</param>
+    /// <param name="open">Opens where each file is written.</param>
+    /// <param name="cancellationToken">Cancels the generation.</param>
+    /// <exception cref="ExportGenerationException">The export cannot be generated (its code says why); nothing was written.</exception>
+    public async Task<GeneratedAuthorityExport> GenerateAsync(AuthorityExportPlan plan, ExportFileOpener open, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(open);
+        if (plan.Template.Files.FirstOrDefault(static file => file.Format != ExportFileFormat.Csv) is { } unsupported)
+        {
+            throw new ExportGenerationException(
+                ExportGenerationErrors.FormatNotSupported, $"The export file {unsupported.Name} is a {unsupported.Format}; this deployment writes CSV files only.");
+        }
+
+        var employer = await organization.GetEmployerProfileAsync(plan.EmployerId, cancellationToken).ConfigureAwait(false)
+            ?? throw new ExportGenerationException(ExportGenerationErrors.EmployerNotFound, "The employer of the export is not an employer of the tenant.");
+        var labels = new WorkSiteLabelCache(organization);
+        Dictionary<EmployeeId, ChainCut> cut = [];
+        List<GeneratedExportFile> files = [];
+        foreach (var file in plan.Template.Files)
+        {
+            var layout = ExportLayout.For(file, plan.IncludeCoordinates);
+            var name = $"{file.Name}.csv";
+            var destination = await open(name, CsvContentType, cancellationToken).ConfigureAwait(false);
+            await using (destination.ConfigureAwait(false))
+            {
+                using var hashed = new ExportFileStream(destination);
+                var rows = Rows(plan, employer, layout, labels, files.Count == 0 ? cut : null, cancellationToken);
+                var count = await CsvExportWriter.WriteAsync(hashed, layout, rows, cancellationToken).ConfigureAwait(false);
+                await hashed.FlushAsync(cancellationToken).ConfigureAwait(false);
+                files.Add(new GeneratedExportFile(name, CsvContentType, checked((int)count), hashed.Sha256(), hashed.Length));
+            }
+        }
+
+        return new GeneratedAuthorityExport(files, cut);
+    }
+
+    /// <summary>
+    /// The workers of a page of relations that the export reaches, with their relations in the order of the page: those it names (all when it names
+    /// none) with an adscription to one of its work sites in the period (any when it names none).
+    /// </summary>
+    /// <param name="plan">What the export generates.</param>
+    /// <param name="page">A page of relations, ordered by worker.</param>
+    internal static List<ExportWorker> Population(AuthorityExportPlan plan, IReadOnlyList<EmployerEmployment> page) =>
+    [
+        .. page.GroupBy(static employment => employment.Employee)
+            .Where(worker => plan.Reaches(worker.Key)
+                && (plan.WorkSites.Count == 0 || worker.Any(employment => employment.Adscriptions.Any(adscription => Holds(plan, adscription)))))
+            .Select(static worker => new ExportWorker(worker.Key, [.. worker])),
+    ];
+
+    /// <summary>The instants around the period: the punches whose workday may be in it.</summary>
+    /// <param name="dates">The period.</param>
+    internal static Interval Window(DateInterval dates) =>
+        new(dates.Start.PlusDays(-MarginDays).AtMidnight().InUtc().ToInstant(), dates.End.PlusDays(MarginDays + 1).AtMidnight().InUtc().ToInstant());
+
+    private static bool Holds(AuthorityExportPlan plan, AdscriptionPeriod adscription) =>
+        plan.Reaches(adscription.WorkSiteId) && adscription.ValidFrom <= plan.Dates.End && (adscription.ValidTo is not { } to || plan.Dates.Start < to);
+
+    private static bool Reads(ExportLayout layout, string first, string second) =>
+        layout.Columns.Any(column => !column.Withheld && (column.Field.Key == first || column.Field.Key == second));
+
+    private static DateTimeZone LocalZone(WorkdayForExport workday, Instant? at, IReadOnlyDictionary<Guid, PunchForExport> punches)
+    {
+        foreach (var id in workday.PunchIds)
+        {
+            if (at is { } instant && punches.TryGetValue(id, out var punch) && punch.Punch.At == instant)
+            {
+                return ExportZones.Of(punch.CaptureTimeZone);
+            }
+        }
+
+        return ExportZones.Of(workday.ReferenceTimeZone);
+    }
+
+    private async IAsyncEnumerable<IExportRow> Rows(
+        AuthorityExportPlan plan,
+        EmployerProfile employer,
+        ExportLayout layout,
+        WorkSiteLabelCache labels,
+        Dictionary<EmployeeId, ChainCut>? cut,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        EmployeeId? after = null;
+        while (true)
+        {
+            var page = await organization.ListEmployerEmploymentsAsync(
+                plan.EmployerId, plan.Dates, after, IOrganizationQueries.MaxEmployerEmploymentWorkers, cancellationToken).ConfigureAwait(false);
+            if (page.Count == 0)
+            {
+                yield break;
+            }
+
+            after = page[^1].Employee;
+            var workers = Population(plan, page);
+            if (workers.Count == 0)
+            {
+                continue;
+            }
+
+            EmployeeId[] ids = [.. workers.Select(static worker => worker.Employee)];
+            if (cut is not null)
+            {
+                foreach (var (employee, head) in await ledger.GetChainHeadsAsync(ids, cancellationToken).ConfigureAwait(false))
+                {
+                    cut[employee] = head;
+                }
+            }
+
+            var names = await organization.GetEmployeeDisplayNamesAsync(ids, cancellationToken).ConfigureAwait(false);
+            foreach (var worker in workers)
+            {
+                var context = new WorkerContext(plan, employer, layout, labels, worker, names.GetValueOrDefault(worker.Employee));
+                var rows = layout.File.Dataset switch
+                {
+                    ExportVocabulary.Workdays => await WorkdayRowsAsync(context, cancellationToken).ConfigureAwait(false),
+                    ExportVocabulary.Punches => await PunchRowsAsync(context, cancellationToken).ConfigureAwait(false),
+                    ExportVocabulary.Employees => await EmployeeRowsAsync(context, cancellationToken).ConfigureAwait(false),
+                    _ => throw new InvalidOperationException($"The export file {layout.File.Name} is of the data set {layout.File.Dataset}, which has no rows."),
+                };
+                foreach (var row in rows)
+                {
+                    yield return row;
+                }
+            }
+        }
+    }
+
+    private async ValueTask<IReadOnlyList<IExportRow>> WorkdayRowsAsync(WorkerContext context, CancellationToken cancellationToken)
+    {
+        var plan = context.Plan;
+        var workdays = await attendance.GetWorkdaysForExportAsync(context.Worker.Employee, plan.Dates, cancellationToken).ConfigureAwait(false);
+        var held = workdays.Where(workday => plan.Holds(workday.EmployerId, workday.WorkSiteId, workday.Date)).ToList();
+        if (held.Count == 0)
+        {
+            return [];
+        }
+
+        // The local start and end are of the zone where their punch was captured (RF-AUT-002); the punches are read only when the template asks for them.
+        IReadOnlyDictionary<Guid, PunchForExport> punches = Reads(context.Layout, "workday.startLocal", "workday.endLocal")
+            ? (await timeTracking.GetPunchesForExportAsync(context.Worker.Employee, Window(plan.Dates), withCoordinates: false, cancellationToken)
+                .ConfigureAwait(false)).ToDictionary(static punch => punch.Punch.PunchId)
+            : new Dictionary<Guid, PunchForExport>();
+        await context.Labels.LoadAsync(held.Select(static workday => workday.WorkSiteId), cancellationToken).ConfigureAwait(false);
+        return
+        [
+            .. held.Select(workday => new WorkdayExportRow(
+                context.Party(workday.WorkSiteId, workday.Date),
+                workday,
+                LocalZone(workday, workday.Start, punches),
+                LocalZone(workday, workday.End, punches))),
+        ];
+    }
+
+    private async ValueTask<IReadOnlyList<IExportRow>> PunchRowsAsync(WorkerContext context, CancellationToken cancellationToken)
+    {
+        var plan = context.Plan;
+        var employee = context.Worker.Employee;
+
+        // The exact coordinates are read (and decrypted) only when the request included them and the template has a column for them (PRV-035).
+        var withCoordinates = Reads(context.Layout, "punch.latitude", "punch.longitude");
+        var punches = await timeTracking.GetPunchesForExportAsync(employee, Window(plan.Dates), withCoordinates, cancellationToken).ConfigureAwait(false);
+        if (punches.Count == 0)
+        {
+            return [];
+        }
+
+        // The date of the workday of a punch: the one a ReassignWorkdayDate gave it, or the one the calculation recorded, or, while the calculation has
+        // not seen it, its local date in the zone of reference (RN-004).
+        var around = new DateInterval(plan.Dates.Start.PlusDays(-MarginDays), plan.Dates.End.PlusDays(MarginDays));
+        Dictionary<Guid, LocalDate> calculated = [];
+        foreach (var workday in await attendance.GetWorkdaysForExportAsync(employee, around, cancellationToken).ConfigureAwait(false))
+        {
+            foreach (var id in workday.PunchIds)
+            {
+                calculated.TryAdd(id, workday.Date);
+            }
+        }
+
+        var held = punches
+            .Select(punch => (Punch: punch, Date: punch.Punch.WorkdayDate
+                ?? (calculated.TryGetValue(punch.Punch.PunchId, out var date) ? date : punch.Punch.At.InZone(ExportZones.Of(punch.ReferenceTimeZone)).Date)))
+            .Where(punch => plan.Holds(punch.Punch.EmployerId, punch.Punch.WorkSiteId, punch.Date))
+            .OrderBy(static punch => punch.Date)
+            .ToList();
+        await context.Labels.LoadAsync(held.Select(static punch => punch.Punch.WorkSiteId), cancellationToken).ConfigureAwait(false);
+        return [.. held.Select(punch => new PunchExportRow(context.Party(punch.Punch.WorkSiteId, punch.Date), punch.Punch, punch.Date))];
+    }
+
+    private static async ValueTask<IReadOnlyList<IExportRow>> EmployeeRowsAsync(WorkerContext context, CancellationToken cancellationToken)
+    {
+        var plan = context.Plan;
+        List<IExportRow> rows = [];
+        foreach (var employment in context.Worker.Employments)
+        {
+            var adscriptions = employment.Adscriptions.Where(adscription => Holds(plan, adscription)).OrderBy(static adscription => adscription.ValidFrom).ToList();
+            if (adscriptions.Count == 0)
+            {
+                // A relation without an adscription in the period is written once, without a work site, unless the export is limited to work sites.
+                if (plan.WorkSites.Count == 0)
+                {
+                    rows.Add(new EmployeeExportRow(context.Party(null, employment), employment, null));
+                }
+
+                continue;
+            }
+
+            await context.Labels.LoadAsync(adscriptions.Select(static adscription => adscription.WorkSiteId), cancellationToken).ConfigureAwait(false);
+            rows.AddRange(adscriptions.Select(adscription => new EmployeeExportRow(context.Party(adscription.WorkSiteId, employment), employment, adscription)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>A worker of the export with their relations with the employer in the period, ordered by hire date.</summary>
+    /// <param name="Employee">The worker.</param>
+    /// <param name="Employments">The relations.</param>
+    internal sealed record ExportWorker(EmployeeId Employee, IReadOnlyList<EmployerEmployment> Employments)
+    {
+        /// <summary>
+        /// The number of the worker at the employer on <paramref name="date"/>: that of the relation in force that day, or of the latest one when no
+        /// relation covers it (a day the calculation recorded under the employer outside the dates of its relations).
+        /// </summary>
+        /// <param name="date">The workday date.</param>
+        public string NumberOn(LocalDate date) =>
+            (Employments.FirstOrDefault(employment => employment.HireDate <= date && (employment.TerminationDate is not { } last || date <= last))
+                ?? Employments[^1]).EmployeeNumber;
+    }
+
+    /// <summary>What the rows of one worker need.</summary>
+    private sealed record WorkerContext(
+        AuthorityExportPlan Plan,
+        EmployerProfile Employer,
+        ExportLayout Layout,
+        WorkSiteLabelCache Labels,
+        ExportWorker Worker,
+        string? Name)
+    {
+        public ExportRowParty Party(Guid workSite, LocalDate date) => new(Employer, workSite, Labels[workSite], Worker.NumberOn(date), Name);
+
+        public ExportRowParty Party(Guid? workSite, EmployerEmployment employment) =>
+            new(Employer, workSite, workSite is { } id ? Labels[id] : null, employment.EmployeeNumber, Name);
+    }
+
+    /// <summary>The code and name of the work sites already read, so that each one is read once per export, in groups of up to 200.</summary>
+    private sealed class WorkSiteLabelCache(IOrganizationQueries organization)
+    {
+        private readonly Dictionary<Guid, WorkSiteLabel?> labels = [];
+
+        public WorkSiteLabel? this[Guid workSite] => labels.GetValueOrDefault(workSite);
+
+        public async ValueTask LoadAsync(IEnumerable<Guid> workSites, CancellationToken cancellationToken)
+        {
+            var missing = workSites.Where(workSite => !labels.ContainsKey(workSite)).Distinct().ToList();
+            foreach (var chunk in missing.Chunk(IOrganizationQueries.MaxWorkSiteLabels))
+            {
+                var found = await organization.GetWorkSiteLabelsAsync(chunk, cancellationToken).ConfigureAwait(false);
+                foreach (var workSite in chunk)
+                {
+                    labels[workSite] = found.GetValueOrDefault(workSite);
+                }
+            }
+        }
+    }
+}

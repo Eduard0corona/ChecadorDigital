@@ -220,6 +220,12 @@
           "Jornada.SharedKernel": "[1.0.0, )"
         }
       },
+      "jornada.modules.integrity.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
       "jornada.modules.organization.contracts": {
         "type": "Project",
         "dependencies": {
@@ -234,6 +240,12 @@
       },
       "jornada.modules.reporting.contracts": {
         "type": "Project"
+      },
+      "jornada.modules.timetracking.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
       },
       "jornada.sharedkernel": {
         "type": "Project",

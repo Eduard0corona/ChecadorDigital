@@ -61,6 +61,13 @@ internal static class ExportCellFormatter
     }
 
     /// <summary>Whole hours and minutes, the hours without a limit (<c>25:00</c>): a total of a period passes 24 hours and is never rounded (RN-034).</summary>
+    /// <summary>
+    /// The text of a wall clock with its offset, as an instant is written (ISO 8601, the offset always signed, the milliseconds only when there are any):
+    /// the clock a device declared (<c>punch.deviceClock</c>, D50), written as it declared it and never as a certified time (RN-007).
+    /// </summary>
+    /// <param name="clock">The clock with its offset.</param>
+    public static string Text(OffsetDateTime clock) => Offset.Format(clock);
+
     private static string HoursAndMinutes(int minutes)
     {
         var total = Math.Abs((long)minutes);

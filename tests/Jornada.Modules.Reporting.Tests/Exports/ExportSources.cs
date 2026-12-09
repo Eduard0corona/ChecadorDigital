@@ -1,0 +1,431 @@
+using System.Net;
+using System.Text;
+using Jornada.Modules.Attendance.Contracts;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Integrity.Contracts.Ledger;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Exports;
+using Jornada.Modules.TimeTracking.Contracts;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.SharedKernel;
+using NodaTime;
+
+namespace Jornada.Modules.Reporting.Tests.Exports;
+
+/// <summary>
+/// The facts an authority export reads, in memory, behind the contracts of the modules that own them (BLK-F1-029 part 29f): an employer with its
+/// registrations, its work sites, the relations of its workers, their calculated workdays, their punches and the heads of their chains. Each double
+/// answers as its contract says and records what it was asked.
+/// </summary>
+internal sealed class ExportSources
+{
+    public ExportSources(EmployerProfile? employer)
+    {
+        Organization = new OrganizationDouble(employer);
+        Attendance = new AttendanceDouble();
+        TimeTracking = new TimeTrackingDouble();
+        Ledger = new LedgerDouble();
+    }
+
+    public OrganizationDouble Organization { get; }
+
+    public AttendanceDouble Attendance { get; }
+
+    public TimeTrackingDouble TimeTracking { get; }
+
+    public LedgerDouble Ledger { get; }
+
+    /// <summary>A template with every field of every data set, each column headed by its key, in the order of the vocabulary.</summary>
+    public static ExportTemplateDefinition EveryField { get; } = new(
+    [
+        File("jornadas", ExportVocabulary.Workdays),
+        File("marcajes", ExportVocabulary.Punches),
+        File("trabajadores", ExportVocabulary.Employees),
+    ]);
+
+    public static ExportFileDefinition File(string name, string dataset, ExportFileFormat format = ExportFileFormat.Csv) =>
+        new(name, dataset, format, ',', null, [.. ExportVocabulary.FieldsOf(dataset)!.Keys.Select(static key => new ExportColumnDefinition(key, key))]);
+
+    public void Add(EmployerEmployment employment, string? name = null)
+    {
+        Organization.Employments.Add(employment);
+        if (name is not null)
+        {
+            Organization.Names[employment.Employee] = name;
+        }
+    }
+}
+
+/// <summary>The files an export wrote, by name, each kept after the generator closes it and read as UTF-8 CSV.</summary>
+internal sealed class ExportFiles
+{
+    public Dictionary<string, KeptStream> Written { get; } = new(StringComparer.Ordinal);
+
+    public List<(string Name, string ContentType)> Opened { get; } = [];
+
+    public ValueTask<Stream> OpenAsync(string fileName, string contentType, CancellationToken cancellationToken)
+    {
+        Opened.Add((fileName, contentType));
+        var stream = new KeptStream();
+        Written.Add(fileName, stream);
+        return ValueTask.FromResult<Stream>(stream);
+    }
+
+    public IReadOnlyList<Dictionary<string, string>> Rows(string fileName) => Csv.Read(Written[fileName].Bytes);
+}
+
+/// <summary>A memory stream that keeps its bytes after it is closed and says whether it was.</summary>
+internal sealed class KeptStream : MemoryStream
+{
+    public bool Closed { get; private set; }
+
+    public byte[] Bytes => ToArray();
+
+    protected override void Dispose(bool disposing)
+    {
+        Closed = true;
+        base.Dispose(disposing);
+    }
+}
+
+/// <summary>A reader of the CSV the export writes (RFC 4180, CR LF, UTF-8 with BOM), into rows by header.</summary>
+internal static class Csv
+{
+    public static IReadOnlyList<Dictionary<string, string>> Read(byte[] bytes)
+    {
+        bytes.AsSpan(0, 3).ToArray().ShouldBe([0xEF, 0xBB, 0xBF], "UTF-8 with BOM (05 §11.4)");
+        var text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(bytes, 3, bytes.Length - 3);
+        var records = Records(text);
+        var headers = records[0];
+        return [.. records.Skip(1).Select(record => headers.Zip(record).ToDictionary(static pair => pair.First, static pair => pair.Second, StringComparer.Ordinal))];
+    }
+
+    private static List<List<string>> Records(string text)
+    {
+        List<List<string>> records = [];
+        List<string> record = [];
+        var cell = new StringBuilder();
+        var quoted = false;
+        for (var index = 0; index < text.Length; index++)
+        {
+            var character = text[index];
+            if (quoted)
+            {
+                if (character == '"' && index + 1 < text.Length && text[index + 1] == '"')
+                {
+                    cell.Append('"');
+                    index++;
+                }
+                else if (character == '"')
+                {
+                    quoted = false;
+                }
+                else
+                {
+                    cell.Append(character);
+                }
+            }
+            else if (character == '"')
+            {
+                quoted = true;
+            }
+            else if (character == ',')
+            {
+                record.Add(cell.ToString());
+                cell.Clear();
+            }
+            else if (character == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
+            {
+                record.Add(cell.ToString());
+                cell.Clear();
+                records.Add(record);
+                record = [];
+                index++;
+            }
+            else
+            {
+                cell.Append(character);
+            }
+        }
+
+        record.ShouldBeEmpty("every record ends with CR LF");
+        cell.Length.ShouldBe(0);
+        return records;
+    }
+}
+
+/// <summary>Organization as the export reads it (29f-1): the employer, the labels of its work sites, the relations by pages of workers and the names.</summary>
+internal sealed class OrganizationDouble(EmployerProfile? profile) : IOrganizationQueries
+{
+    public List<EmployerEmployment> Employments { get; } = [];
+
+    public Dictionary<Guid, WorkSiteLabel> Labels { get; } = [];
+
+    public Dictionary<EmployeeId, string> Names { get; } = [];
+
+    public List<(DateInterval Dates, EmployeeId? After, int Limit)> Pages { get; } = [];
+
+    public List<int> NamesAsked { get; } = [];
+
+    public List<Guid> LabelsAsked { get; } = [];
+
+    public ValueTask<EmployerProfile?> GetEmployerProfileAsync(Guid employer, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(profile is not null && profile.EmployerId == employer ? profile : null);
+
+    public ValueTask<IReadOnlyDictionary<Guid, WorkSiteLabel>> GetWorkSiteLabelsAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken)
+    {
+        workSites.Count.ShouldBeLessThanOrEqualTo(IOrganizationQueries.MaxWorkSiteLabels);
+        LabelsAsked.AddRange(workSites);
+        return ValueTask.FromResult<IReadOnlyDictionary<Guid, WorkSiteLabel>>(
+            workSites.Where(Labels.ContainsKey).Distinct().ToDictionary(static id => id, id => Labels[id]));
+    }
+
+    public ValueTask<IReadOnlyDictionary<EmployeeId, string>> GetEmployeeDisplayNamesAsync(
+        IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken)
+    {
+        employees.Count.ShouldBeLessThanOrEqualTo(IOrganizationQueries.MaxEmployeeDisplayNames);
+        NamesAsked.Add(employees.Count);
+        return ValueTask.FromResult<IReadOnlyDictionary<EmployeeId, string>>(
+            employees.Where(Names.ContainsKey).Distinct().ToDictionary(static id => id, id => Names[id]));
+    }
+
+    public ValueTask<IReadOnlyList<EmployerEmployment>> ListEmployerEmploymentsAsync(
+        Guid employer,
+        DateInterval dates,
+        EmployeeId? after,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        limit.ShouldBeInRange(1, IOrganizationQueries.MaxEmployerEmploymentWorkers);
+        Pages.Add((dates, after, limit));
+
+        // As the contract says: the relations that touch the dates, by worker in the order of the database (the Guid order of SQL Server is not that of
+        // .NET, but any fixed order is an order), at most limit workers after the given one, and then by hire date.
+        var touching = Employments
+            .Where(employment => profile is not null && profile.EmployerId == employer)
+            .Where(employment => employment.HireDate <= dates.End && (employment.TerminationDate is not { } last || dates.Start <= last))
+            .OrderBy(static employment => employment.Employee.Value)
+            .ThenBy(static employment => employment.HireDate)
+            .ToList();
+        var workers = touching.Select(static employment => employment.Employee).Distinct()
+            .Where(employee => after is not { } previous || employee.Value.CompareTo(previous.Value) > 0)
+            .Take(limit)
+            .ToHashSet();
+        return ValueTask.FromResult<IReadOnlyList<EmployerEmployment>>([.. touching.Where(employment => workers.Contains(employment.Employee))]);
+    }
+
+    public ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<PunchPolicies> GetTenantPunchPoliciesAsync(Instant instant, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<WorkSiteEmployers?> GetWorkSiteEmployersAsync(Guid workSite, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<IReadOnlyDictionary<Guid, string>> GetWorkSiteNamesAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<bool> EmployerExistsAsync(Guid employer, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<string?> GetEmployerLegalNameAsync(Guid employer, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<IReadOnlyList<EmployerWorker>> ListEmployerWorkersAsync(Guid employer, Instant at, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<IReadOnlyList<Guid>> GetEmployersInForceAsync(EmployeeId employee, Instant at, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<bool> EmployeeExistsAsync(EmployeeId employee, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<bool> TeamExistsAsync(Guid team, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<bool> PolicyGroupExistsAsync(Guid policyGroup, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<Guid?> FindAllowedIpRangeAsync(Guid workSite, LocalDate day, IPAddress address, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<GeofenceOutcome> EvaluateGeofencesAsync(
+        Guid workSite, Instant at, GeofenceReading reading, int maxAccuracyM, int marginM, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<IReadOnlyList<GeofenceInForce>> GetGeofencesInForceAsync(Guid workSite, Instant at, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+}
+
+/// <summary>Attendance as the export reads it (29f-3): the calculated workdays of a worker in some dates, by date and ordinal.</summary>
+internal sealed class AttendanceDouble : IAttendanceQueries
+{
+    public Dictionary<EmployeeId, List<WorkdayForExport>> Workdays { get; } = [];
+
+    public List<(EmployeeId Employee, DateInterval Dates)> Asked { get; } = [];
+
+    public ValueTask<IReadOnlyList<WorkdayForExport>> GetWorkdaysForExportAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken)
+    {
+        Asked.Add((employee, dates));
+        return ValueTask.FromResult<IReadOnlyList<WorkdayForExport>>(
+            [.. Workdays.GetValueOrDefault(employee, []).Where(workday => dates.Contains(workday.Date)).OrderBy(static w => w.Date).ThenBy(static w => w.Ordinal)]);
+    }
+
+    public ValueTask<IReadOnlyList<AttendanceDay>> GetAttendanceDaysAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public void Add(EmployeeId employee, WorkdayForExport workday)
+    {
+        if (!Workdays.TryGetValue(employee, out var workdays))
+        {
+            Workdays[employee] = workdays = [];
+        }
+
+        workdays.Add(workday);
+    }
+}
+
+/// <summary>
+/// TimeTracking as the export reads it (29f-2): the punches of a worker in an interval, in the order of RN-021, with their coordinates only when they
+/// were asked for.
+/// </summary>
+internal sealed class TimeTrackingDouble : ITimeTrackingQueries
+{
+    public Dictionary<EmployeeId, List<PunchForExport>> Punches { get; } = [];
+
+    public List<(EmployeeId Employee, Interval Interval, bool WithCoordinates)> Asked { get; } = [];
+
+    public ValueTask<IReadOnlyList<PunchForExport>> GetPunchesForExportAsync(
+        EmployeeId employee,
+        Interval interval,
+        bool withCoordinates,
+        CancellationToken cancellationToken)
+    {
+        Asked.Add((employee, interval, withCoordinates));
+        return ValueTask.FromResult<IReadOnlyList<PunchForExport>>(
+        [
+            .. Punches.GetValueOrDefault(employee, [])
+                .Where(punch => interval.Contains(punch.Punch.At))
+                .OrderBy(static punch => punch.Punch.At)
+                .ThenBy(static punch => punch.Punch.ReceivedAt)
+                .Select(punch => withCoordinates ? punch : punch with { Coordinates = null }),
+        ]);
+    }
+
+    public ValueTask<IReadOnlyList<PunchInForce>> GetPunchesInForceAsync(EmployeeId employee, Interval interval, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public void Add(EmployeeId employee, PunchForExport punch)
+    {
+        if (!Punches.TryGetValue(employee, out var punches))
+        {
+            Punches[employee] = punches = [];
+        }
+
+        punches.Add(punch);
+    }
+}
+
+/// <summary>Integrity as the export reads it (29f-3): the heads of the chains of up to 200 workers, without those that have none.</summary>
+internal sealed class LedgerDouble : IIntegrityLedger
+{
+    public Dictionary<EmployeeId, ChainCut> Heads { get; } = [];
+
+    public List<int> Asked { get; } = [];
+
+    public Task<IReadOnlyDictionary<EmployeeId, ChainCut>> GetChainHeadsAsync(IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken)
+    {
+        employees.Count.ShouldBeLessThanOrEqualTo(IIntegrityLedger.MaxChainHeads);
+        Asked.Add(employees.Count);
+        return Task.FromResult<IReadOnlyDictionary<EmployeeId, ChainCut>>(
+            employees.Where(Heads.ContainsKey).Distinct().ToDictionary(static id => id, id => Heads[id]));
+    }
+
+    public Task<LedgerReceipt> AppendAsync(LedgerFact fact, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<IReadOnlyDictionary<long, string>> GetFingerprintsAsync(EmployeeId employee, IReadOnlyCollection<long> seqs, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<ChainedFact?> GetFactAsync(EmployeeId employee, long seq, CancellationToken cancellationToken) => throw new NotSupportedException();
+}
+
+/// <summary>Facts of an export for the tests.</summary>
+internal static class ExportFacts
+{
+    public static WorkdayForExport Workday(
+        LocalDate date,
+        Guid employer,
+        Guid workSite,
+        string zone,
+        Instant? start,
+        Instant? end,
+        IReadOnlyList<Guid>? punches = null,
+        WorkdayStates flags = WorkdayStates.None,
+        int ordinal = 1) =>
+        new(
+            date,
+            ordinal,
+            employer,
+            workSite,
+            zone,
+            "OnSite",
+            "Workday",
+            IsHoliday: false,
+            DesignatedToWork: false,
+            "Day",
+            start,
+            end,
+            ScheduledMinutes: 480,
+            GrossMinutes: 540,
+            EffectiveMinutes: 480,
+            ComputableBreakMinutes: 30,
+            NonComputableBreakMinutes: 60,
+            ProvisionalMinutes: 0,
+            DisputedMinutes: 0,
+            OrdinaryMinutes: 450,
+            ExcessOverAgreedMinutes: 30,
+            ExcessOverLegalMinutes: 0,
+            RestDayWorkMinutes: 0,
+            HolidayWorkMinutes: 0,
+            flags,
+            CalculationVersion: 1,
+            "LFT-2026-05",
+            punches ?? []);
+
+    public static PunchForExport Punch(
+        Guid employer,
+        Guid workSite,
+        Instant at,
+        string captureZone,
+        string referenceZone,
+        PunchTypeCode type = PunchTypeCode.ClockIn,
+        LocalDate? workdayDate = null,
+        PunchCoordinates? coordinates = null,
+        long seq = 1) =>
+        new(
+            new PunchInForce(Guid.CreateVersion7(), type, at, at + Duration.FromSeconds(2), PunchStatusCode.Valid, false, false, null, workdayDate),
+            $"J-{seq:00000}-00000",
+            employer,
+            workSite,
+            captureZone,
+            referenceZone,
+            DeviceClock: null,
+            "ServerReceipt",
+            "Certified",
+            CapturedOffline: false,
+            "Web",
+            "Passed",
+            MunicipalityCode: "19039",
+            GeofenceResult: null,
+            seq,
+            coordinates);
+}

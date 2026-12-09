@@ -7,7 +7,8 @@
     nocturna (17f-3).
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 17f-1) y proyectos
     .Contracts (el propio; el de Attendance desde 17f-2: la asistencia por fecha y sus eventos; los de Organization y Platform desde 17f-3: los
-    trabajadores vigentes y los tenants en operación; 05 §3.4 regla 6).
+    trabajadores vigentes y los tenants en operación; los de TimeTracking e Integrity desde BLK-F1-029 parte 29g-1: los marcajes y las cabezas de
+    las cadenas que lee la exportación para la autoridad; 05 §3.4 regla 6).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (ReportingModule.MapReportingEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -28,6 +29,8 @@
     <ProjectReference Include="..\..\Attendance\Jornada.Modules.Attendance.Contracts\Jornada.Modules.Attendance.Contracts.csproj" />
     <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
     <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
+    <ProjectReference Include="..\..\TimeTracking\Jornada.Modules.TimeTracking.Contracts\Jornada.Modules.TimeTracking.Contracts.csproj" />
+    <ProjectReference Include="..\..\Integrity\Jornada.Modules.Integrity.Contracts\Jornada.Modules.Integrity.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
