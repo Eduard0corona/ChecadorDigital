@@ -88,12 +88,15 @@ public sealed partial class StructureEndpointsTests
         swept.Status.ShouldBe(HttpStatusCode.Conflict, swept.Body.ToJsonString());
         ((string?)swept.Body["code"]).ShouldBe("ExportFileExpired");
 
-        // Each issue is in the audit log with who, with which role, the file and until when its link opens it; the token never is.
+        // Each issue is in the audit log with who, the file and until when its link opens it; the token never is. No role, as when cancelling (part 29e-2):
+        // no permission of the matrix grants the link, being the requester or the administrator of the tenant does, and who acted says which.
         var entries = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
             .Where(entry => entry.EntityType == "ExportJob" && entry.EntityId == export && entry.Action == "ExportDownloadLinkIssued")
             .OrderBy(static entry => entry.Seq)
             .ToList();
-        entries.Select(static entry => entry.ActorRole).ShouldBe([Roles.HrGeneralist.Code, Roles.TenantAdmin.Code, Roles.HrGeneralist.Code]);
+        var requester = (Guid)(await ExportRowAsync(identity.Database, Guid.Parse(export)))["RequestedByUserId"]!;
+        entries.ShouldAllBe(static entry => entry.ActorKind == "User" && entry.ActorRole == null);
+        entries.Select(entry => entry.ActorUserId == requester).ShouldBe([true, false, true]);
         var scope = JsonNode.Parse(entries[0].ScopeJson.ShouldNotBeNull())!.AsObject();
         ((string?)scope["fileId"], (string?)scope["expiresAt"]).ShouldBe(("jornadas.csv", (string?)issued.Body["expiresAt"]));
         entries.ShouldAllBe(entry => !$"{entry.ScopeJson}{entry.ChangesJson}".Contains(token, StringComparison.Ordinal));
