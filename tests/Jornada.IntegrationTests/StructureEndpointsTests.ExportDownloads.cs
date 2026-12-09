@@ -94,11 +94,14 @@ public sealed partial class StructureEndpointsTests
         var last = await LinkAsync(hr, export);
         await ShouldNotFindFileAsync(hr, last);
 
-        // Each download is in the audit log with who, with which role and the file; the tokens never are.
+        // Each download is in the audit log with who and the file; the tokens never are. No role, as for the link (part 29i-1): no permission of the matrix
+        // grants the download, being the requester or the administrator of the tenant does.
         var entries = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
             .Where(entry => entry.EntityType == "ExportJob" && entry.EntityId == export && entry.Action == "ExportDownloaded")
             .ToList();
-        entries.Select(static entry => entry.ActorRole).ShouldBe([Roles.HrGeneralist.Code, Roles.HrGeneralist.Code]);
+        var requester = (Guid)(await ExportRowAsync(identity.Database, Guid.Parse(export)))["RequestedByUserId"]!;
+        entries.Count.ShouldBe(2);
+        entries.ShouldAllBe(entry => entry.ActorKind == "User" && entry.ActorRole == null && entry.ActorUserId == requester);
         entries.ShouldAllBe(entry => (string?)JsonNode.Parse(entry.ScopeJson!)!["fileId"] == "jornadas.csv");
         var logged = string.Concat((await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
             .Where(entry => entry.EntityId == export)
