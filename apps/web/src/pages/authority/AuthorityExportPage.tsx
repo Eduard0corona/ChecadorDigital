@@ -25,10 +25,12 @@ import { Check, CircleAlert } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { z } from 'zod';
 import { readWhole } from '../../app/choices';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { useHoldsOverOthers, useRecentAuthentication } from '../../app/session';
+import { DOWNLOADS_PATH, exportPath, statusLabel } from '../downloads/exports';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { Messages } from '../schedules/NewSchedulePage';
 import { LoadingRows } from '../schedules/SchedulesPage';
@@ -99,6 +101,12 @@ export function AuthorityExportPage() {
         {t(($) => $.page.authority.title)}
       </h1>
       <p className="max-w-prose text-muted-foreground">{t(($) => $.page.authority.intro)}</p>
+      <p className="max-w-prose">
+        {t(($) => $.page.authority.downloads)}{' '}
+        <Link className="text-primary underline underline-offset-4" to={DOWNLOADS_PATH}>
+          {t(($) => $.page.authority.downloadsLink)}
+        </Link>
+      </p>
       {recent && !expired ? (
         <ExportWizard
           onReauthenticationRequired={() => {
@@ -381,7 +389,13 @@ function ExportWizard({ onReauthenticationRequired }: { onReauthenticationRequir
           <dt className="font-medium">{t(($) => $.page.authority.done.status)}</dt>
           <dd>{statusLabel(t, accepted.status)}</dd>
         </dl>
-        <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            className="text-primary underline underline-offset-4"
+            to={exportPath(accepted.exportId)}
+          >
+            {t(($) => $.page.authority.done.downloads)}
+          </Link>
           <Button onClick={again} variant="outline">
             {t(($) => $.page.authority.done.again)}
           </Button>
@@ -1049,21 +1063,6 @@ function siteLabel(t: Translate, site: WorkSiteView): string {
   return site.status === 'Active'
     ? site.name
     : t(($) => $.page.authority.scope.workSiteInactive, { name: site.name });
-}
-
-/** The status of the export in words (UX-113); one this web does not know yet is shown as the API names it. */
-function statusLabel(t: Translate, status: string): string {
-  switch (status) {
-    case 'Queued':
-    case 'Running':
-    case 'Completed':
-    case 'Failed':
-    case 'Cancelled':
-    case 'Expired':
-      return t(($) => $.page.authority.statuses[status]);
-    default:
-      return status;
-  }
 }
 
 /** The message of each rule of the wizard, the same words the API answers with (AuthorityExportRequests, 29b). */

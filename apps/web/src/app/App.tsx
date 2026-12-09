@@ -16,6 +16,8 @@ import { PrivacyNoticesPage } from '../pages/agreements/PrivacyNoticesPage';
 import { PrivacyNoticeVersionPage } from '../pages/agreements/PrivacyNoticeVersionPage';
 import { AssistantPage } from '../pages/assistant/AssistantPage';
 import { AuthorityExportPage } from '../pages/authority/AuthorityExportPage';
+import { DownloadsPage } from '../pages/downloads/DownloadsPage';
+import { ExportDetailPage } from '../pages/downloads/ExportDetailPage';
 import { EmployerFormPage } from '../pages/employers/EmployerFormPage';
 import { EmployerRegistrationsPage } from '../pages/employers/EmployerRegistrationsPage';
 import { EmployersPage } from '../pages/employers/EmployersPage';
@@ -28,6 +30,7 @@ import {
   HomePage,
   RequireOwnPermission,
   RequirePermission,
+  RequireTenantWebPerson,
   SectionPage,
 } from '../pages/pages';
 import { NewAllowedIpRangePage } from '../pages/network/NewAllowedIpRangePage';
@@ -110,6 +113,8 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   '/personas': <PeoplePage />,
   // UX-075 (BLK-F1-029 part 29j-1): the section "Autoridad" opens on the export for the authority; the audit log (UX-076) arrives with part 29k.
   '/autoridad': <AuthorityExportPage />,
+  // UX-113 (BLK-F1-029 part 29j-2): the downloads center, where every person of the web follows the exports they asked for.
+  '/reportes/descargas': <DownloadsPage />,
   '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
   '/configuracion': <SettingsPage />,
 };
@@ -129,12 +134,26 @@ export const routes: RouteObject[] = [
               <RequireOwnPermission permission={item.ownPermission}>
                 {sectionPages[item.path] ?? <SectionPage label={item.label} />}
               </RequireOwnPermission>
+            ) : item.member === true ? (
+              <RequireTenantWebPerson>
+                {sectionPages[item.path] ?? <SectionPage label={item.label} />}
+              </RequireTenantWebPerson>
             ) : (
               <RequirePermission permission={item.permission}>
                 {sectionPages[item.path] ?? <SectionPage label={item.label} />}
               </RequirePermission>
             ),
         })),
+      // An export of the downloads center (UX-113; 07: GET /exports/{exportId}, "Solicitante, ADM"): its id only in the address; the API answers 404 to
+      // whoever does not see it.
+      {
+        path: 'reportes/descargas/:exportId',
+        element: (
+          <RequireTenantWebPerson>
+            <ExportDetailPage />
+          </RequireTenantWebPerson>
+        ),
+      },
       // The full privacy notice of the employer of the worker ("Leer aviso de privacidad completo", 09 UX-002; BLK-F1-020 part 20j-1), from the notice
       // before a punch and from their documents: the permission the API reads it with, over themselves (07 §2.3, API-Privacy). A fixed path, no id.
       {

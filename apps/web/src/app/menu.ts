@@ -4,6 +4,7 @@ import {
   CalendarClock,
   ChartColumn,
   ClipboardCheck,
+  Download,
   FileText,
   House,
   Landmark,
@@ -32,6 +33,11 @@ export interface MenuItem {
    * is about the person and never about others.
    */
   ownPermission?: string;
+  /**
+   * For every person of a tenant in the web of 09 §3.4 and §3.5 (`isTenantWebPerson`), whatever their permissions: the downloads center (UX-113,
+   * "Usuarios de la web"), where the API shows each person what is theirs (their own exports; all of the tenant to its administrator).
+   */
+  member?: true;
 }
 
 /**
@@ -84,6 +90,14 @@ export const menu: readonly MenuItem[] = [
     icon: ChartColumn,
     permission: 'Report.View',
   },
+  // UX-113, the downloads center (09 §3.5: "Reportes — … Descargas"; BLK-F1-029 part 29j-2): anybody who asked for an export follows it here, so no
+  // permission of the matrix opens it (07 API-Exports: "Solicitante, ADM"); the API answers each person with what they see.
+  {
+    path: '/reportes/descargas',
+    label: keyFromSelector(($) => $.nav.downloads),
+    icon: Download,
+    member: true,
+  },
   {
     path: '/autoridad',
     label: keyFromSelector(($) => $.nav.authority),
@@ -127,9 +141,26 @@ export function isOnlyWorker(
   return permissionsOverOthers.size === 0 && permissions.has('Punch.Record');
 }
 
+/** The permission only the roles of the platform hold (PermissionMatrix: PlatformAdmin and PlatformSupport, 07 §2.3). */
+export const PLATFORM_PERMISSION = 'Platform.View';
+
 /**
- * The sections a session sees: the start page (unless the session is only a worker), the portal of the worker when it records its own punches, and
- * the sections whose permission it holds over others.
+ * Whether the session is a person of a tenant in the web of 09 §3.4 and §3.5 (`[W]`): not only a worker, whose web is their portal (`[WT]`, 09 §3.2),
+ * and not the platform, whose session acts on no tenant (the API refuses it whatever is of a tenant: `AuthorizationPolicies.TenantMember`, 403).
+ */
+export function isTenantWebPerson(
+  permissionsOverOthers: ReadonlySet<string>,
+  permissions: ReadonlySet<string>,
+): boolean {
+  return (
+    !isOnlyWorker(permissionsOverOthers, permissions) &&
+    !permissionsOverOthers.has(PLATFORM_PERMISSION)
+  );
+}
+
+/**
+ * The sections a session sees: the start page (unless the session is only a worker), the portal of the worker when it records its own punches, the
+ * downloads center for every person of a tenant in the web, and the sections whose permission it holds over others.
  */
 export function menuFor(
   permissionsOverOthers: ReadonlySet<string>,
@@ -138,9 +169,11 @@ export function menuFor(
   return menu.filter((item) =>
     item.ownPermission !== undefined
       ? permissions.has(item.ownPermission)
-      : item.permission === undefined
-        ? !isOnlyWorker(permissionsOverOthers, permissions)
-        : holdsAny(permissionsOverOthers, item.permission),
+      : item.member === true
+        ? isTenantWebPerson(permissionsOverOthers, permissions)
+        : item.permission === undefined
+          ? !isOnlyWorker(permissionsOverOthers, permissions)
+          : holdsAny(permissionsOverOthers, item.permission),
   );
 }
 

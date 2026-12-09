@@ -1,6 +1,6 @@
 import { serverNow, type SessionResponse } from '@jornada/api-client';
 import { createContext, useContext } from 'react';
-import { holdsAny } from './menu';
+import { holdsAny, isTenantWebPerson } from './menu';
 
 /** The session of the BFF (the person, the tenant and the permissions that count for it, 07 §3), for every page under the shell. */
 export const SessionContext = createContext<SessionResponse | null>(null);
@@ -21,6 +21,12 @@ export function useSession(): SessionResponse {
 export function useHoldsOverOthers(permission: string | readonly string[] | undefined): boolean {
   const session = useSession();
   return permission === undefined || holdsAny(new Set(session.permissionsOverOthers), permission);
+}
+
+/** Whether the session is a person of a tenant in the web of 09 §3.4 and §3.5 (`isTenantWebPerson`): the downloads center (UX-113) is theirs. */
+export function useTenantWebPerson(): boolean {
+  const session = useSession();
+  return isTenantWebPerson(new Set(session.permissionsOverOthers), new Set(session.permissions));
 }
 
 /**

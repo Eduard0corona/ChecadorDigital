@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate } from 'react-router';
 import { isOnlyWorker, type NavKey } from '../app/menu';
-import { useHoldsOverOthers, useSession } from '../app/session';
+import { useHoldsOverOthers, useSession, useTenantWebPerson } from '../app/session';
 
 /**
  * The start page of the web of HR (09 §3.5, UX-070 arrives with its block): the empty state of 09 §2.5. A session that is only a worker lands on its
@@ -81,6 +81,24 @@ export function RequireOwnPermission({
 }) {
   const { t } = useTranslation();
   if (useSession().permissions.includes(permission)) {
+    return children;
+  }
+
+  return (
+    <>
+      <h1 className="mb-6 text-title font-semibold">{t(($) => $.page.forbidden.title)}</h1>
+      <EmptyState icon={Lock} title={t(($) => $.state.forbidden)} />
+    </>
+  );
+}
+
+/**
+ * A page for every person of a tenant in the web (the downloads center, UX-113) opened by a link from the portal of a worker only or from the platform:
+ * the same informative page. The menu never shows it to them, and the API refuses the platform anyway.
+ */
+export function RequireTenantWebPerson({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  if (useTenantWebPerson()) {
     return children;
   }
 
