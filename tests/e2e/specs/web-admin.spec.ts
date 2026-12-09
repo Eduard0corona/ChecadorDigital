@@ -13,7 +13,8 @@ import { apiUrl, identityUrl } from '../support/urls';
  * worker with an e-mail and prints their activation sheet (RF-ADM-008, BLK-F1-009 part 9c) and assigns a
  * role over the whole organization to the account without roles of the seed, within the window of its recent authentication (RF-ADM-011, 05 §8.3). At
  * the end it signs out and signs in again with the code of its app (SEC-024; since BLK-F1-009 part 9d-2 the worker of web-sign-in.spec.ts has no second
- * factor, so this account covers the second step). Each screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the number are new on every run: the database of a
+ * factor, so this account covers the second step), and then walks the export for the authority to its summary (UX-075, BLK-F1-029 part 29j-1). Each
+ * screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the number are new on every run: the database of a
  * local run keeps the ones before.
  */
 const email = required('E2E_ADMIN_EMAIL');
@@ -33,8 +34,8 @@ interface Session {
 test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo, hoja de activación y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-008 @RF-ADM-009 @RF-ADM-011', async ({
   page,
 }) => {
-  // Twelve screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
-  test.setTimeout(360_000);
+  // Sixteen screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
+  test.setTimeout(420_000);
   const run = word(6);
   const employer = `Comercializadora ${run}`;
   const rfc = `ETE000101${letters(3)}`;
@@ -345,6 +346,64 @@ test('el administrador configura la organización desde la web: asistente, razó
   const again = await readSession(page);
   expect(again.tenantId).toBe(tenant);
   expect(again.methods).toEqual(expect.arrayContaining(['pwd', 'otp', 'mfa']));
+
+  // 11. The export for the authority (UX-075; BLK-F1-029 part 29j-1), within the recent authentication of the second sign-in (05 §8.3): the four steps
+  // with axe and their captures, for the employer, the work site and the worker of this run, from the first of this month to today in Mexico City (the
+  // employer operates at the work site from today), with the own format of the seed (JORNADA-PROPIA v1). The request is only queued: no Worker runs
+  // here, and the tenant is new on every run of CI, so its limit of exports in progress is never reached.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(
+    new Date(),
+  );
+  await page.goto('/autoridad');
+  await expect(page.getByRole('heading', { level: 2, name: 'Paso 1 de 4: Alcance' })).toBeVisible();
+  await page.getByLabel(/^Razón social/).selectOption({ label: employer });
+  await page.getByRole('checkbox', { name: site }).check();
+  await page.getByRole('searchbox', { name: 'Buscar trabajador' }).fill(manager.family);
+  await page.getByRole('button', { name: new RegExp(`^Agregar a ${managerName}`) }).click();
+  await expect(page.getByText(/^Elegidos: 1$/)).toBeVisible();
+  await page.getByLabel(/^Fecha inicial/).fill(`${today.slice(0, 8)}01`);
+  await page.getByLabel(/^Fecha final/).fill(today);
+  await expectAccessible(page);
+  await capture(page, 'admin-autoridad-alcance');
+  await page.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Paso 2 de 4: Contenido' }),
+  ).toBeFocused();
+  await page.getByRole('switch', { name: 'Incluir coordenadas exactas' }).check();
+  await page
+    .getByLabel(/^Por qué las incluyes/)
+    .fill('Prueba E2E: el juzgado pide dónde se marcó.');
+  await expectAccessible(page);
+  await capture(page, 'admin-autoridad-contenido');
+  await page.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Paso 3 de 4: Motivo' })).toBeFocused();
+  await page.getByRole('radio', { name: 'Inspección' }).check();
+  await page.getByLabel(/^Referencia/).fill(`E2E-${run}`);
+  await expectAccessible(page);
+  await capture(page, 'admin-autoridad-motivo');
+  await page.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Paso 4 de 4: Resumen' })).toBeFocused();
+  const scope = page.getByRole('region', { name: 'Alcance' });
+  await expect(scope).toContainText(employer);
+  await expect(scope).toContainText(site);
+  await expect(scope).toContainText(managerName);
+  await expect(page.getByRole('region', { name: 'Motivo' })).toContainText(`E2E-${run}`);
+  await expectAccessible(page);
+  await capture(page, 'admin-autoridad-resumen');
+  await page.getByRole('button', { name: 'Generar exportación' }).click();
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Pedimos tu exportación' }),
+  ).toBeFocused();
+  const done = page.getByRole('status').filter({ hasText: 'Pedimos tu exportación' });
+  await expect(done).toContainText('Te avisaremos cuando esté lista; puedes cerrar esta ventana.');
+  await expect(done).toContainText('En cola');
+  await expect(done.locator('dd').first()).toHaveText(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+  );
+  // Nothing of the request in the address of the page: no name, no reference, no justification.
+  expect(new URL(page.url()).search).toBe('');
+  await expectAccessible(page);
+  await capture(page, 'admin-autoridad-pedida');
 });
 
 /** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */
