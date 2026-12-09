@@ -69,10 +69,11 @@ public static class ReportingModule
     /// Registers what only the worker runs of the module: the consumer that rebuilds the daily fact of each date whose workdays were recalculated
     /// (<see cref="WorkdayRecalculatedV1"/>, BLK-F1-017 part 17f-2), the nightly reconciliation of the daily fact of each tenant (part 17f-3) and, with the
     /// store of the files of the exports (<c>AddJornadaExportFiles</c> with <c>Exports:ContainerUri</c>, before this), the generation of the exports in the
-    /// queue <c>exports</c> (<see cref="ExportRequestedV1"/>, BLK-F1-029 part 29g-3): without a store there is nowhere to write their files, nothing is
-    /// registered, the worker marks the requests processed (ADR-IMP-008) and the exports wait in the queue. It needs <see cref="AddReportingModule"/>,
-    /// the queries of Attendance, Organization, TimeTracking and Integrity, the templates and the tenants of Platform, and Hangfire. Without a store it
-    /// registers the one that fails any use, only so that every handler of the module resolves: the worker downloads nothing.
+    /// queue <c>exports</c> (<see cref="ExportRequestedV1"/>, BLK-F1-029 part 29g-3) and the daily cleanup of the exports whose files expired (part 29i-3):
+    /// without a store there is nowhere to write their files, nothing is registered, the worker marks the requests processed (ADR-IMP-008) and the exports
+    /// wait in the queue. It needs <see cref="AddReportingModule"/>, the queries of Attendance, Organization, TimeTracking and Integrity, the templates and
+    /// the tenants of Platform, and Hangfire. Without a store it registers the one that fails any use, only so that every handler of the module resolves:
+    /// the worker downloads nothing.
     /// </summary>
     public static IServiceCollection AddReportingWorker(this IServiceCollection services)
     {
@@ -88,6 +89,9 @@ public static class ReportingModule
             services.TryAddScoped<IExportGenerationJobs, HangfireExportGenerationJobs>();
             services.TryAddScoped<AuthorityExportGenerator>();
             services.TryAddScoped<GenerateExportJob>();
+            services.TryAddScoped<ExpiredExportsJob>();
+            services.TryAddScoped<ExpiredExportsFanOut>();
+            services.AddHostedService<ExpiredExportsSchedule>();
         }
         else
         {

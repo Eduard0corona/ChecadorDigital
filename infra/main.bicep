@@ -324,6 +324,17 @@ module storage 'modules/storage.bicep' = {
         ]
       }
     ]
+    // El respaldo de la limpieza diaria del Worker (ExpiredExportsJob, BLK-F1-029 parte 29i-3): cada archivo de una exportación
+    // vale 7 días desde que se escribe (05 §11.4), y el día 8 la plataforma borra lo que quedó (un tenant fuera de operación,
+    // una corrida fallida, los archivos de una generación fallida). Nunca antes: el blob se crea antes de que la exportación
+    // se complete, así que a los 7 días de creado su enlace aún podría abrir.
+    deleteAfterRules: [
+      {
+        name: 'exports-8-days'
+        container: 'exports'
+        deleteAfterDays: 8
+      }
+    ]
     softDeleteDays: 7
     privateEndpointSubnetResourceId: network.outputs.privateEndpointSubnetResourceId
     privateDnsZoneResourceId: network.outputs.privateDnsZoneResourceIds.blob
