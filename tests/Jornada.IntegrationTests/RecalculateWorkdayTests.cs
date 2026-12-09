@@ -162,8 +162,9 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
         (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
         var row = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
 
-        // A second workday of the date, still open and with minutes already classified, and workdays the day before and two days after: rows as the
-        // schema admits them, beside the one the calculation wrote.
+        // A second workday of the date, still open, on a holiday it was not designated to work and with minutes already classified, and workdays the day
+        // before and two days after: rows as the schema admits them, beside the one the calculation wrote. Each field of the open workday has a value
+        // of its own, other than those of the calculated one, so that two fields crossed in the positional constructor of the export fail here.
         var entry = Guid.CreateVersion7();
         var invalidated = Guid.CreateVersion7();
         await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
@@ -174,6 +175,9 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
                 AttendanceSchemaTests.Workday(
                     2, ana, ("IsOpen", "1"), ("FirstClockInUtc", "'2027-03-11T04:00:00'"), ("LastClockOutUtc", "NULL"), ("OrdinaryMinutes", "420"),
                     ("ExcessOverAgreedMinutes", "45"), ("ExcessOverLegalMinutes", "15"), ("HasNoAgreement", "0"), ("IsExempt", "1"),
+                    ("IsHoliday", "1"), ("IsDesignatedToWork", "0"), ("ScheduledMinutes", "470"), ("GrossMinutes", "530"), ("EffectiveMinutes", "500"),
+                    ("ComputableBreakMinutes", "13"), ("NonComputableBreakMinutes", "17"), ("ProvisionalMinutes", "7"), ("DisputedMinutes", "11"),
+                    ("RestDayWorkMinutes", "3"), ("HolidayWorkMinutes", "5"),
                     ("SegmentsJson", $$"""N'{"punches":["{{entry}}"],"invalidated":["{{invalidated}}"]}'""")),
                 AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-09'")),
                 AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-12'")),
@@ -204,11 +208,21 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
         open.ShouldSatisfyAllConditions(
             () => open.Start.ShouldBe(Instant.FromUtc(2027, 3, 11, 4, 0)),
             () => open.End.ShouldBeNull("an open workday has no end: an exit is never estimated"),
+            () => (open.IsHoliday, open.DesignatedToWork).ShouldBe((true, false)),
+            () => (open.ScheduledMinutes, open.GrossMinutes, open.EffectiveMinutes).ShouldBe((470, 530, 500)),
+            () => (open.ComputableBreakMinutes, open.NonComputableBreakMinutes).ShouldBe((13, 17)),
+            () => (open.ProvisionalMinutes, open.DisputedMinutes).ShouldBe((7, 11)),
             () => (open.OrdinaryMinutes, open.ExcessOverAgreedMinutes, open.ExcessOverLegalMinutes).ShouldBe((420, 45, 15)),
-            () => (open.RestDayWorkMinutes, open.HolidayWorkMinutes).ShouldBe((0, 0)),
+            () => (open.RestDayWorkMinutes, open.HolidayWorkMinutes).ShouldBe((3, 5)),
             () => open.Flags.ShouldBe(WorkdayStates.Open | WorkdayStates.Exempt),
             () => open.PunchIds.ShouldBe([entry, invalidated], "the invalidated punches keep their workday too"));
 
+        // Both ends of the dates asked are included: a single day is its first and its last, and a range that starts the day after the date ends on the
+        // day of the later workday.
+        (await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday.PlusDays(-1), Wednesday.PlusDays(-1))))
+            .Select(static workday => (workday.Date, workday.Ordinal)).ShouldBe([(Wednesday.PlusDays(-1), 1)], "a single day");
+        (await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday.PlusDays(1), Wednesday.PlusDays(2))))
+            .Select(static workday => (workday.Date, workday.Ordinal)).ShouldBe([(Wednesday.PlusDays(2), 1)], "the last day of the range");
         (await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday.PlusDays(3), Wednesday.PlusDays(9)))).ShouldBeEmpty();
         (await WorkdaysForExportAsync(database, TestDatabase.TenantB, new DateInterval(Wednesday, Wednesday.PlusDays(2)))).ShouldBeEmpty("another tenant");
     }
