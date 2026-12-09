@@ -8,10 +8,9 @@ public enum ErrorType
 {
     /// <summary>
     /// A failure that no other category describes. The host maps it to HTTP 500 (internal error): it is NOT a business-rule
-    /// failure and it is never a 422 or a 409 (use <see cref="BusinessRule"/> or <see cref="Conflict"/>). 07 §1.3 also requires 429 and 503
-    /// answers from a module, which need their own categories; they do not exist yet. The first block that needs one adds the
-    /// <see cref="ErrorType"/> value and its mapping row in the host (and nowhere else), so a rule failure is never reported as a 5xx by
-    /// returning <c>Error.Failure</c>.
+    /// failure and it is never a 422 or a 409 (use <see cref="BusinessRule"/> or <see cref="Conflict"/>). 07 §1.3 also requires 503 answers from a
+    /// module, which need their own category; it does not exist yet. The first block that needs one adds the <see cref="ErrorType"/> value and its
+    /// mapping row in the host (and nowhere else), so a rule failure is never reported as a 5xx by returning <c>Error.Failure</c>.
     /// </summary>
     Failure = 0,
 
@@ -54,4 +53,11 @@ public enum ErrorType
     /// (RF-MAR-017). The endpoint that answers it also sends the <c>Allow</c> header with the methods the resource does accept (RFC 9110 §15.5.6).
     /// </summary>
     MethodNotAllowed,
+
+    /// <summary>
+    /// A quota of 07 §1.7 that only the handler can count is used up (429 <c>RateLimited</c>): the exports of a tenant in progress (<c>exports</c>, at most
+    /// 3, BLK-F1-029 part 29e-3). The quotas the host counts by itself (the token buckets) answer before the handler. The endpoint also sends
+    /// <c>Retry-After</c>, and the same request may succeed later.
+    /// </summary>
+    RateLimited,
 }

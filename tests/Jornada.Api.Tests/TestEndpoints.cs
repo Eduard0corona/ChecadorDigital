@@ -53,6 +53,9 @@ internal static class TestEndpoints
         // The quota of the online punches (07 §1.7), with the person that the header TestPersonHeader puts in the request (see StartupFilter).
         group.MapGet("/rate-limited", () => TypedResults.Ok("pong")).RequireRateLimiting(RateLimitPolicies.PunchOnline);
 
+        // The requests of exports (07 §1.7), counted by the tenant of that person.
+        group.MapGet("/rate-limited-exports", () => TypedResults.Ok("pong")).RequireRateLimiting(RateLimitPolicies.Exports);
+
         // A bare status with no body, as a rate limiter or an If-Match check would write it: status code pages and the normalizer
         // must give it the shape and the code of the catalogue.
         group.MapGet("/status/{status:int}", (int status) => Results.StatusCode(status));
@@ -130,6 +133,7 @@ internal static class TestEndpoints
         ErrorType.Conflict => Error.Conflict(code ?? "Conflict", "La operación entra en conflicto con el estado actual."),
         ErrorType.BusinessRule => Error.BusinessRule(code ?? "BusinessRuleViolated", "La solicitud no cumple una regla del negocio."),
         ErrorType.MethodNotAllowed => Error.MethodNotAllowed(code ?? "MethodNotAllowed", "Este recurso no acepta ese método."),
+        ErrorType.RateLimited => Error.RateLimited(code ?? ErrorCodes.RateLimited, "Ya hay el máximo de solicitudes en curso."),
         ErrorType.Forbidden => Error.Forbidden(code ?? ErrorCodes.Forbidden, "No tienes permiso para esta acción."),
         ErrorType.Unauthorized => Error.Unauthorized(code ?? ErrorCodes.Unauthenticated, "Inicia sesión para continuar."),
         ErrorType.PreconditionRequired => Error.PreconditionRequired(code ?? ErrorCodes.PreconditionRequired, "Manda la ETag de tu última lectura en If-Match."),

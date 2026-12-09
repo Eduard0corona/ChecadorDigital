@@ -8,4 +8,10 @@ public static class RateLimitPolicies
 {
     /// <summary>The online punches (07 §1.7): by device, user or kiosk, 12 per minute with a burst of 6; priority 1, never degraded by other queues.</summary>
     public const string PunchOnline = "punch-online";
+
+    /// <summary>
+    /// The requests of exports (07 §1.7): by tenant, 20 an hour and at most 3 in progress; priority 5. The host counts the requests (a token bucket); the
+    /// handler of each request counts the exports in progress, which only the database knows (BLK-F1-029 part 29e-3).
+    /// </summary>
+    public const string Exports = "exports";
 }

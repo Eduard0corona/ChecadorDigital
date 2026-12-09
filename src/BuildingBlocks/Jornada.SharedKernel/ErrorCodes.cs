@@ -26,4 +26,7 @@ public static class ErrorCodes
 
     /// <summary>The request needs <c>If-Match</c> and does not carry it (428, 07 §1.6).</summary>
     public const string PreconditionRequired = "PreconditionRequired";
+
+    /// <summary>A quota of 07 §1.7 is used up (429); the response says when to retry with <c>Retry-After</c>.</summary>
+    public const string RateLimited = "RateLimited";
 }

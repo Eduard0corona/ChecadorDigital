@@ -150,7 +150,10 @@ public sealed class ProductionWithoutActivationPepperApiFactory : ApiFactory
     protected override bool WithActivationPepper => false;
 }
 
-/// <summary>The real host in Development plus <see cref="TestEndpoints"/>, with a quota of the online punches of two a minute and a burst of two.</summary>
+/// <summary>
+/// The real host in Development plus <see cref="TestEndpoints"/>, with a quota of the online punches of two a minute and a burst of two, and of the requests
+/// of exports of two an hour.
+/// </summary>
 public class RateLimitedApiFactory : ApiFactory
 {
     public RateLimitedApiFactory()
@@ -163,5 +166,6 @@ public class RateLimitedApiFactory : ApiFactory
         base.ConfigureWebHost(builder);
         builder.UseSetting("RateLimiting:PunchOnline:PermitsPerMinute", "2");
         builder.UseSetting("RateLimiting:PunchOnline:Burst", "2");
+        builder.UseSetting("RateLimiting:Exports:RequestsPerHour", "2");
     }
 }

@@ -85,6 +85,11 @@ internal sealed class ApiServer : IAsyncDisposable
             // PunchEndpointsTests). PunchRateLimitTests sets its own limits to see the 429.
             host.UseSetting("RateLimiting:PunchOnline:PermitsPerMinute", "60000");
             host.UseSetting("RateLimiting:PunchOnline:Burst", "10000");
+
+            // The same for the exports (07 §1.7: 20 requests an hour and 3 in progress by tenant): TST-050 asks for several exports in one tenant.
+            // ExportQuotaTests sets its own limits to see the 429.
+            host.UseSetting("RateLimiting:Exports:RequestsPerHour", "100000");
+            host.UseSetting("RateLimiting:Exports:InProgress", "10000");
             host.ConfigureServices(services =>
             {
                 services.AddHttpClient(Api::Jornada.Api.Auth.IdentityProviderDocumentRetriever.ClientName)

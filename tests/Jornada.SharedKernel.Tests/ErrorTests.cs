@@ -55,6 +55,7 @@ public class ErrorTests
         Error.Unauthorized("U", "m").Type.ShouldBe(ErrorType.Unauthorized);
         Error.BusinessRule("B", "m").Type.ShouldBe(ErrorType.BusinessRule);
         Error.MethodNotAllowed("M", "m").Type.ShouldBe(ErrorType.MethodNotAllowed);
+        Error.RateLimited("R", "r").Type.ShouldBe(ErrorType.RateLimited);
 
         var error = Error.NotFound("EmployeeNotFound", "No se encontró al trabajador.");
         error.Code.ShouldBe("EmployeeNotFound");

@@ -145,6 +145,9 @@ public sealed record Error
     /// <summary>Creates an error of the <see cref="ErrorType.MethodNotAllowed"/> category: the method never applies to the resource (405).</summary>
     public static Error MethodNotAllowed(string code, string message) => new(code, message, ErrorType.MethodNotAllowed);
 
+    /// <summary>Creates an error of the <see cref="ErrorType.RateLimited"/> category: a quota the handler counts is used up (429, 07 §1.7).</summary>
+    public static Error RateLimited(string code, string message) => new(code, message, ErrorType.RateLimited);
+
     private static readonly string[] ReservedExtensions = ["type", "title", "status", "detail", "instance", "errors", "code", "reason", "traceId"];
 
     /// <summary>Whether <paramref name="code"/> is a stable code: ASCII letters and digits, starting with an upper-case letter.</summary>

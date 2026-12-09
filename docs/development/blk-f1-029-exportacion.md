@@ -1,6 +1,6 @@
 # BLK-F1-029 — Motor de exportación, plantillas y bitácora (Reporting y Platform)
 
-> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5) y 29e-1 (solicitud de una exportación, §6) fusionadas; parte 29e-2 (lecturas y cancelación, §7) en este PR.
+> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6) y 29e-2 (lecturas y cancelación, §7) fusionadas; parte 29e-3 (cuota `exports`, §8) en este PR.
 >
 > El bloque (10 BLK-F1-029) genera, de forma asíncrona, las exportaciones para la autoridad a partir de plantillas versionadas del catálogo de la plataforma, con motivo, referencia y bitácora (RF-AUT-001, 002, 005, 006; NRM-057; PRV-035; SEC-054 en parte; D39). Sus dependencias (BLK-F1-001, 017, 019 y 020) están fusionadas. Ya existen: la tabla `plat.AuthorityExportTemplate` (sin dominio, endpoints ni semilla; la semilla del catálogo tiene `authority_export_format = null`), la cola `JornadaQueues.Exports` (sin consumidor), el contenedor `exports` en Bicep (sin política de ciclo de vida), el permiso `Export.Authority` (`PermissionMatrix`: RH, `TenantAdmin` y Auditor con concesión explícita), `RequireRecentAuthentication()` y las acciones `ExportRequested` y `ExportDownloaded` del vocabulario de la bitácora (sin uso). Plan de partes:
 >
@@ -252,3 +252,34 @@ Las pruebas están en `tests/Jornada.Modules.Reporting.Tests/Exports/ExportReads
 | D39, SEC-054 (los archivos viven 7 días) | `ExportReads.Summary` | `ExportReadsTests` (un milisegundo antes y en la caducidad) |
 | SEC-029 (quién ve qué, IDOR con 404, la plataforma no lee el tenant), SEC-002, SEC-003 (ids de otro tenant) | `ExportReads.ViewerAsync`, `ExportEndpoints` | `StructureEndpointsTests.RF_AUT_005_the_requester_…`, `Tst050Tests` |
 | SEC-045 (la cancelación en la bitácora) | `CancelExportHandler` | `StructureEndpointsTests.RF_AUT_005_the_requester_…` |
+
+## 8. Cuota `exports` (parte 29e-3)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Solicitudes por hora | `Jornada.Api/RateLimiting/ExportsLimits.cs`, `ExportsPolicy.cs` | La política `exports` de 07 §1.7 en el host: un *token bucket* por tenant (`tenant_id` de la sesión) de `RateLimiting:Exports:RequestsPerHour` (20) que recupera una solicitud cada hora / 20 (3 minutos), sin cola. Pasado el límite, 429 `RateLimited` con `Retry-After`, `RateLimit-Policy: "exports";q=20;w=3600` y `RateLimit`, antes del manejador y antes de la idempotencia. Una sesión sin tenant no se cuenta (la autorización responde antes). |
+| Exportaciones en curso | `Reporting/Exports/ExportQueue.cs` | El manejador de la solicitud, después de todas sus demás reglas, toma el candado del tenant (`sp_getapplock` exclusivo de la transacción, `rep.ExportJob/{tenant}/in-progress`, 10 s), cuenta las exportaciones del tenant en `Queued` o `Running` y, si llegan a `RateLimiting:Exports:InProgress` (3), responde 429 `RateLimited` con `Retry-After` de `RetryAfterSeconds` (60). Dos solicitudes al mismo tiempo se turnan y la segunda cuenta la primera. |
+| El 429 de un manejador | `ErrorType.RateLimited`, `Error.RateLimited`, `ErrorCodes.RateLimited`, `ProblemMapping` | Una categoría nueva del núcleo que el host responde como 429 `RateLimited`, igual que el del limitador. La respuesta no se guarda como la de su `Idempotency-Key` (ningún comando se confirmó), así que reintentar con la misma llave vuelve a intentar. |
+| Contrato | `openapi/v1.json` | `POST /exports/authority` declara `x-rate-limit-policy: exports` y su 429 con `Retry-After`, `RateLimit-Policy` y `RateLimit`. |
+| Configuración | `RateLimiting:Exports` | El host lee `RequestsPerHour` (1 a 100,000) y Reporting `InProgress` (1 a 10,000) y `RetryAfterSeconds` (1 a 3600) de la misma sección; un valor fuera de rango detiene el arranque. Las pruebas de integración suben los límites (`ApiServer`) porque TST-050 pide varias exportaciones en un tenant. |
+
+Las pruebas están en `tests/Jornada.Api.Tests/RateLimitingTests.cs` (los límites por omisión, la partición por tenant, el 429 de la hora con su política y un tenant que no afecta a otro), `tests/Jornada.Modules.Reporting.Tests/Exports/ExportQueueTests.cs` (los límites de en curso, el nombre del candado y el `Retry-After` solo en el 429), `ProblemCatalogTests` y `ProblemDetailsContractTests` (la categoría nueva) y `tests/Jornada.IntegrationTests/StructureEndpointsTests.ExportQuota.cs` (de punta a punta con 2 en curso y 5 por hora: una en cola y otra tomada llenan el lugar, el 429 no deja fila, cancelar libera lugar y la misma llave entonces encola, el 429 de la hora con su política, y otro tenant con su propio lugar).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **"En curso" son las exportaciones del tenant en cola o generándose (`Queued`, `Running`), de cualquier tipo y de cualquier solicitante**: 07 particiona la política por tenant.
+- `SUPUESTO:` **El tope de en curso se revisa al final de las reglas de la solicitud**, para que una solicitud con un error oiga de su error y no de la cola.
+- `SUPUESTO:` **Nadie sabe cuándo termina una exportación en curso, así que el 429 de en curso pide reintentar en un minuto** (`RetryAfterSeconds`) y no manda `RateLimit-Policy` ni `RateLimit`, que describen una cuota con ventana.
+- `SUPUESTO:` **Cada solicitud que llega al endpoint cuenta para la hora**, también una que el manejador rechaza después (400, 403, 404, 422) y la repetición de una `Idempotency-Key`: 07 cuenta solicitudes y el limitador corre antes del endpoint.
+- `SUPUESTO:` **07 no da ráfaga a la política, así que la cubeta guarda la hora entera**: 20 seguidas y después una cada 3 minutos.
+- `SUPUESTO:` **Los límites mayores de un plan (07 §1.7: `plat.Plan.LimitsJson`) llegan con los planes**; hasta entonces todos los tenants tienen los del host.
+- `SUPUESTO:` **Si el candado del tenant no llega en 10 s, la solicitud recibe el mismo 429** (algo está atorado y reintentar más tarde es lo correcto).
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 07 §1.7 `exports` (20 solicitudes por hora por tenant) | `ExportsLimits`, `ExportsPolicy`, `RateLimitingSetup` | `RateLimitingTests`, `StructureEndpointsTests.Past_its_exports_in_progress_or_its_requests_of_the_hour_…` |
+| 07 §1.7 `exports` (≤ 3 en curso) | `ExportQueue`, `RequestAuthorityExportHandler` | `ExportQueueTests`, `StructureEndpointsTests.Past_its_exports_in_progress_…` |
+| 07 §1.3 (`RateLimited` con `Retry-After`), 07 §1.4 (un 429 no se guarda como respuesta de la llave) | `ErrorType.RateLimited`, `ProblemMapping`, `ExportQueue.Answer` | `ProblemCatalogTests`, `ProblemDetailsContractTests`, `StructureEndpointsTests.Past_its_exports_in_progress_…` |
+| SEC-002 (cada tenant con su cubeta y su cola) | `ExportsPolicy.PartitionOf`, `ExportQueue.Resource` | `RateLimitingTests`, `ExportQueueTests`, `StructureEndpointsTests.Past_its_exports_in_progress_…` |
