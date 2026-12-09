@@ -58,7 +58,8 @@ public sealed partial class StructureEndpointsTests
             .ShouldBe([("CDMX-01", "Centro CDMX-01"), ("MTY-01", "Centro MTY-01")]);
 
         // Ana moves to MTY-01 on 1-mar; Beto leaves on 15-feb and comes back on 10-mar with another number; Dani passes to Beta on 15-mar; Eva left
-        // before February and Fer arrives after March; Gil works for Beta only.
+        // before February and Fer arrives after March; Gil works for Beta only. At the edges of the period (the last day worked is inclusive, RF-ADM-015):
+        // Hugo's last day is 1-feb, the first of the period, and Iris's is 31-jan, the day before; Juan arrives on 31-mar, the last day.
         var ana = await WorkerIdAsync(hr, Worker("E-001", alfa, centro, kioskOnly: true));
         (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{ana}/assignments", Assignment("2026-03-01", norte))).Status.ShouldBe(HttpStatusCode.Created);
         var beto = await WorkerIdAsync(hr, Worker("E-002", alfa, centro, kioskOnly: true));
@@ -71,6 +72,11 @@ public sealed partial class StructureEndpointsTests
         (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{eva}/terminate", Termination("2026-01-20"))).Status.ShouldBe(HttpStatusCode.OK);
         await WorkerIdAsync(hr, HiredOn(Worker("E-006", alfa, centro, kioskOnly: true), "2026-04-01"));
         var gil = await WorkerIdAsync(hr, Worker("B-007", beta, gdl, kioskOnly: true));
+        var hugo = await WorkerIdAsync(hr, Worker("E-008", alfa, centro, kioskOnly: true));
+        (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{hugo}/terminate", Termination("2026-02-01"))).Status.ShouldBe(HttpStatusCode.OK);
+        var iris = await WorkerIdAsync(hr, Worker("E-009", alfa, centro, kioskOnly: true));
+        (await SendAsync(hr, HttpMethod.Post, $"{Employees}/{iris}/terminate", Termination("2026-01-31"))).Status.ShouldBe(HttpStatusCode.OK);
+        var juan = await WorkerIdAsync(hr, HiredOn(Worker("E-010", alfa, centro, kioskOnly: true), "2026-03-31"));
         var codes = new Dictionary<Guid, string> { [Guid.Parse(centro)] = "CDMX-01", [Guid.Parse(norte)] = "MTY-01", [Guid.Parse(gdl)] = "GDL-01" };
 
         // One worker per page: every relation of the worker comes in the same page, and the pages cover each worker once.
@@ -92,10 +98,13 @@ public sealed partial class StructureEndpointsTests
         var all = pages.SelectMany(static page => page).ToList();
         var whole = await RosterAsync(api, TestDatabase.TenantA, alfa, null, limit: 200);
         all.Select(static relation => relation.Employee).ShouldBe(whole.Select(static relation => relation.Employee), "one page of all says the same, in the same order");
-        all.Select(static relation => relation.Employee.Value.ToString()).Distinct().ShouldBe([ana, beto, dani], ignoreOrder: true);
+        all.Select(static relation => relation.Employee.Value.ToString()).Distinct().ShouldBe([ana, beto, dani, hugo, juan], ignoreOrder: true);
+        all.ShouldNotContain(relation => relation.Employee.Value.ToString() == iris, "her last day was the day before the period");
         Describe(all, ana).ShouldBe(["E-001 2026-01-05..open: CDMX-01 2026-01-05..2026-03-01, MTY-01 2026-03-01..open"]);
         Describe(all, beto).ShouldBe(["E-002 2026-01-05..2026-02-15: CDMX-01 2026-01-05..2026-02-16", "E-102 2026-03-10..open: CDMX-01 2026-03-10..open"]);
         Describe(all, dani).ShouldBe(["E-004 2026-01-05..2026-03-14: CDMX-01 2026-01-05..2026-03-15"]);
+        Describe(all, hugo).ShouldBe(["E-008 2026-01-05..2026-02-01: CDMX-01 2026-01-05..2026-02-02"]);
+        Describe(all, juan).ShouldBe(["E-010 2026-03-31..open: CDMX-01 2026-03-31..open"]);
 
         var atBeta = await RosterAsync(api, TestDatabase.TenantA, beta, null, limit: 200);
         atBeta.Select(static relation => relation.Employee.Value.ToString()).ShouldBe([dani, gil], ignoreOrder: true);
