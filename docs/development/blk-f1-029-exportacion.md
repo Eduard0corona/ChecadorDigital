@@ -1,6 +1,6 @@
 # BLK-F1-029 — Motor de exportación, plantillas y bitácora (Reporting y Platform)
 
-> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12), 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13), 29g-3 (job de la cola `exports`, §14) y 29i-1 (enlaces de descarga, §15) fusionadas; parte 29i-2 (descarga del archivo, §16) en este PR.
+> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12), 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13), 29g-3 (job de la cola `exports`, §14), 29i-1 (enlaces de descarga, §15) y 29i-2 (descarga del archivo, §16) fusionadas; parte 29i-3 (limpieza de las exportaciones vencidas, §17) en este PR.
 >
 > El bloque (10 BLK-F1-029) genera, de forma asíncrona, las exportaciones para la autoridad a partir de plantillas versionadas del catálogo de la plataforma, con motivo, referencia y bitácora (RF-AUT-001, 002, 005, 006; NRM-057; PRV-035; SEC-054 en parte; D39). Sus dependencias (BLK-F1-001, 017, 019 y 020) están fusionadas. Ya existen: la tabla `plat.AuthorityExportTemplate` (sin dominio, endpoints ni semilla; la semilla del catálogo tiene `authority_export_format = null`), la cola `JornadaQueues.Exports` (sin consumidor), el contenedor `exports` en Bicep (sin política de ciclo de vida), el permiso `Export.Authority` (`PermissionMatrix`: RH, `TenantAdmin` y Auditor con concesión explícita), `RequireRecentAuthentication()` y las acciones `ExportRequested` y `ExportDownloaded` del vocabulario de la bitácora (sin uso). Plan de partes:
 >
@@ -12,7 +12,7 @@
 > 6. **29f — contratos de datos**, en tres partes: **29f-1** (§9) lo que Reporting lee de Organization (RFC y registros patronales de la razón social, código y nombre de los centros, y por páginas las relaciones laborales del periodo con su número y adscripciones, incluidas las que terminaron en él); **29f-2** (§10) los marcajes vigentes de TimeTracking con lo que registró cada uno y, solo si se piden y siguen guardadas, sus coordenadas; **29f-3** lo de Attendance e Integrity (inicio, fin y minutos de la jornada, cabezas de las cadenas para el corte por `seq`).
 > 7. **29g — generación**, en tres partes: **29g-1** (§12) el generador, que arma las filas y los archivos de la plantilla desde los contratos de 29f, con el SHA-256 de cada archivo y el corte por `seq`, probado con dobles; **29g-2** (§13) la infraestructura: el almacén Blob (prefijo `{tenantId}/` y nombre UUID sin datos personales, 05 §13.5) probado con Azurite, y la lectura con aislamiento `SNAPSHOT` sobre la conexión compartida; **29g-3** (§14) el job de la cola `exports` (`ExportFile` con SHA-256, `CutoffJson`, `ExportCompletedV1`), con RF-AUT-001 CA1 y RF-AUT-002 CA1/CA2 de punta a punta.
 > 8. **29h — XLSX y PDF:** MiniExcel en *streaming* y QuestPDF (licencia "con condición", 05 §3.4.1 A-07), con su vigilancia de licencias.
-> 9. **29i — descarga**, en tres partes: **29i-1** (§15) la llave de Key Vault y `POST /exports/{id}/files/{fileId}/download-links` con la entrada de la bitácora; **29i-2** (§16) `GET …/content?token=` (sesión **y** token, `Cache-Control: no-store`, `ExportDownloaded` en la bitácora), TST-086 y TST-052; **29i-3** la limpieza a los 7 días con la política de ciclo de vida del contenedor.
+> 9. **29i — descarga**, en tres partes: **29i-1** (§15) la llave de Key Vault y `POST /exports/{id}/files/{fileId}/download-links` con la entrada de la bitácora; **29i-2** (§16) `GET …/content?token=` (sesión **y** token, `Cache-Control: no-store`, `ExportDownloaded` en la bitácora), TST-086 y TST-052; **29i-3** (§17) la limpieza diaria de las exportaciones vencidas y la política de ciclo de vida del contenedor.
 > 10. **29j — web de exportación:** UX-075 (asistente de 4 pasos) y UX-113 (lista de descargas).
 > 11. **29k — web de bitácora:** UX-076 (pestañas "Acciones" y "Exportaciones", con su CSV).
 > 12. **29l — cierre:** RF en el registro de pruebas, trazabilidad y el informativo de 1 trabajador × 1 año ≤ 30 s.
@@ -587,3 +587,47 @@ TST-050 cubre `Exports_DownloadFile`. Su fixture siembra una exportación comple
 | SEC-029, SEC-054 (sin URL pública; contenedor y llave obligatorios) | `ExportDownloadOptionsValidator`, `UnconfiguredExportBlobStore`, Bicep | `ExportDownloadOptionsTests.SEC_054_anywhere_else_a_missing_container_fails_the_start`, `ProductionHostTests.SEC_054_without_the_container_…` |
 | 07 §1.3 (`DownloadLinkExpired`, 410) | `ErrorType.Gone`, `ProblemMapping` | `ProblemCatalogTests`, `StructureEndpointsTests.TST_086_…` |
 | TST-050 (autorización de cada operación) | `OperationFixtures` (`Exports_DownloadFile`) | `Tst050Tests` |
+
+## 17. Limpieza de las exportaciones vencidas (parte 29i-3)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Job | `Reporting/Exports/ExpiredExportsJob.cs` (`ExpiredExportsJob`) | Corre dentro de su tenant (`TenantJobFilter`). Toma las exportaciones `Completed` con `ExpiresAtUtc` vencido (al milisegundo, como lo guarda `datetime2(3)`), de la más antigua a la más nueva, hasta 1,000 por corrida. De cada una borra sus archivos del contenedor `exports` (`IExportBlobStore.DeleteAsync`: un blob que ya no existe no es error) y después la vence. Cuenta en `exports.expired` y deja un log con solo conteos (EventId 2907). |
+| Transición | `Reporting/Exports/ExportExpiry.cs` (`ExpireExportCommand`, `ExpireExportHandler`) | `Completed` → `Expired` (acción `Expire` de `ExportJobs`), solo si sus archivos ya no están disponibles (`ExportJobs.FilesAvailable` es falso). Cualquier otra cosa, o una concurrencia con otra limpieza, responde 409 `InvalidStateTransition` y no cambia nada. `UpdatedByUserId` queda en `null` porque lo hace el sistema. Las filas de `rep.ExportFile` se quedan. |
+| Programación | `ExpiredExportsFanOut`, `ExpiredExportsSchedule` | 05 §9.2 ("Limpiezas", diario, cola `maintenance`, "exportaciones vencidas"). El *fan-out* (`[PlatformJob]`) encola un `ExpiredExportsJob` por cada tenant de `ITenantDirectory.ListOperatingAsync`, con su tenant como argumento. El `IHostedService` del Worker registra el job recurrente `expired-exports` todos los días a las 03:41 de `America/Mexico_City`. Si no puede registrarlo, deja el tipo de la excepción en el log (EventId 2908) y el Worker arranca igual; el siguiente arranque lo registra. |
+| Registro | `ReportingModule.AddReportingWorker` | El job, el *fan-out* y la programación se registran solo cuando el Worker tiene el contenedor de las exportaciones, igual que la generación. |
+| Ciclo de vida | `infra/modules/storage.bicep` (`deleteAfterRules`), `infra/main.bicep` | La regla `exports-8-days` (`managementPolicyRules` del módulo AVM) borra los *block blobs* bajo `exports/` 8 días después de creados. Es la red de seguridad para lo que la limpieza deja (05 §13.5, SEC-035): un tenant fuera de operación, una corrida que falló o los archivos de una generación que no terminó. |
+| Gate | `infra/tests/check_compiled.py exports-lifecycle`, `ci-infra.yml` | Sobre el ARM compilado: una sola lista `deleteAfterRules`, una sola regla para `exports`, sus días son un entero con 7 < días ≤ 8, y llegan a `managementPolicyRules` con su filtro de prefijo y `daysAfterCreationGreaterThan`. |
+
+Las pruebas:
+
+- Integración, `ExportGenerationTests.An_export_keeps_its_files_7_days_and_then_the_daily_cleanup_deletes_them_and_expires_it_keeping_its_rows`, contra SQL y Azurite con un reloj que se mueve:
+  - Las exportaciones A (completada ahora) y B (un día después) tienen sus seis blobs.
+  - Un milisegundo antes de que venza A, la limpieza no hace nada.
+  - Al vencer A, borra sus tres blobs y la vence. Sus filas de `rep.ExportFile` siguen iguales y B no cambia.
+  - Correrla otra vez no hace nada.
+  - Al día siguiente vence B, aunque uno de sus blobs ya no exista.
+- Unitarias, `ExpiredExportsTests`:
+  - El *fan-out* encola un job por tenant en operación, en `maintenance`.
+  - La programación es diaria a las 03:41 de la Ciudad de México, en `maintenance`.
+  - Solo un Worker con el contenedor limpia.
+- Infraestructura, `ExportsLifecycleTests` (`infra/tests/test_check_compiled.py`): la regla aceptada y ocho maneras de debilitarla, todas rechazadas.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La política de ciclo de vida borra a los 8 días de creado el blob, nunca antes.** El blob se escribe antes de que la exportación se complete y `ExpiresAtUtc` cuenta 7 días desde que se completa, así que una regla de 7 días desde la creación podría borrar un archivo cuyo enlace sigue vigente.
+- `SUPUESTO:` **La limpieza es diaria, no horaria** (05 §9.2). Entre el vencimiento y la corrida (hasta un día) el archivo sigue en el contenedor, pero nadie llega a él: los enlaces y las descargas se niegan por `ExpiresAtUtc` (29i-1 y 29i-2), no por el estado.
+- `SUPUESTO:` **Los tenants que `ListOperatingAsync` no lista (suspendidos o en cierre) no se recorren.** Sus archivos los borra el ciclo de vida a los 8 días, y sus exportaciones siguen `Completed` con `ExpiresAtUtc` vencido, así que las lecturas ya no ofrecen sus archivos.
+- `SUPUESTO:` **Las filas de `rep.ExportFile` se quedan** (nombre, tamaño y SHA-256) como registro de lo que se entregó. Solo se borra el blob, y su retención sigue la del tenant (BLK-F2-001).
+- `SUPUESTO:` **El legal hold (D28) no extiende la vida del archivo.** El archivo es una copia de 7 días (05 §11.4); el legal hold conserva los registros de origen, y con ellos la exportación se genera otra vez con la misma plantilla (RF-AUT-006).
+- `SUPUESTO:` **Hasta 1,000 exportaciones por tenant y corrida.** La cuota `exports` (20 por hora y tenant) permite completar a lo más 480 al día, así que nunca se acumulan.
+- `SUPUESTO:` **El borrado deja el blob en el *soft delete* de la cuenta** (`softDeleteDays`, 05 §13.5), recuperable solo por operación; el versionado de `exports` sigue deshabilitado, así que no queda otra copia.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 05 §11.4 (el archivo se conserva 7 días), 05 §9.2 ("Limpiezas": exportaciones vencidas, diario, `maintenance`) | `ExpiredExportsJob`, `ExpireExportHandler`, `ExpiredExportsFanOut`, `ExpiredExportsSchedule` | `ExportGenerationTests.An_export_keeps_its_files_7_days_…`, `ExpiredExportsTests` |
+| 03 §10 (máquina de estados de `ExportJob`: `Completed` → `Expired`) | `ExportJobs`, `ExpireExportHandler` | `ExportGenerationTests.An_export_keeps_its_files_7_days_…` |
+| 05 §13.5, SEC-035 (políticas de *lifecycle*) | `storage.bicep` (`deleteAfterRules`), `main.bicep` (`exports-8-days`) | `check_compiled.py exports-lifecycle`, `ExportsLifecycleTests` |
+| SEC-047 (sin datos personales en logs) | `ExpiredExportsJob.LogExpired`, `ExpiredExportsSchedule.LogNotRegistered` | `RealSolutionTests.SEC_047_R8_…` (`ReviewedLogParameters`) |
