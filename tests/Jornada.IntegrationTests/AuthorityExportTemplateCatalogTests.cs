@@ -69,6 +69,29 @@ public sealed class AuthorityExportTemplateCatalogTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task A_published_version_whose_definition_no_longer_fits_the_vocabulary_is_unfit_and_never_read_as_missing()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using (var owner = await database.OpenAsync())
+        {
+            await AppendOnlyTests.ExecuteAsync(owner, $$"""
+                INSERT INTO plat.AuthorityExportTemplate (Id, Code, Version, DefinitionJson, ValidFrom, Status, ParameterSetId)
+                SELECT '66666666-6666-6666-6666-666666666666', 'STPS-vieja', 1, N'{ "files": [] }', '2026-01-01', 'Draft', ParameterSetId
+                FROM plat.AuthorityExportTemplate WHERE {{OwnFormat}};
+                UPDATE plat.AuthorityExportTemplate SET Status = 'Published' WHERE Id = '66666666-6666-6666-6666-666666666666';
+                """);
+        }
+
+        await using var services = Catalog(database);
+        await using var context = new PlatformDbContext(PlatformDatabase.Options(await AppLoginAsync(database)));
+        var templates = new SqlAuthorityExportTemplates(context, services.GetRequiredService<ILegalParameters>());
+
+        // Its own type: the generation fails the export at once with it, and retries the InvalidOperationException of a transient failure of SQL.
+        var unfit = await Should.ThrowAsync<AuthorityExportTemplateUnfitException>(() => templates.FindAsync(Guid.Parse("66666666-6666-6666-6666-666666666666"), Token));
+        unfit.Message.ShouldContain("STPS-vieja v1");
+    }
+
+    [Fact]
     public async Task The_seed_is_idempotent_and_keeps_the_id_of_the_version()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);

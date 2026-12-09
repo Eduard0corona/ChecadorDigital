@@ -37,8 +37,9 @@ namespace Jornada.IntegrationTests;
 /// service (Azurite), with the facts of the modules behind their contracts (the doubles of part 29f): each file is in the container with the SHA-256 and
 /// the size its row says, the export completes with its cut, its rows, its expiry and <c>ExportCompletedV1</c>; a worker who left is in it (RF-AUT-001
 /// CA1); each workday has its start and end with their offsets and the exact coordinates only when asked (RF-AUT-002 CA1, CA2); an export that cannot be
-/// generated fails with its code; a failure of a source is retried and fails the export on the last attempt; a generation taken back by another deletes
-/// its files; a cancelled export is not generated; and a request reaches a server of its own that generates it inside its tenant.
+/// generated fails with its code; a failure of a source, the read of its template included, is retried and fails the export on the last attempt; a
+/// generation taken back by another deletes its files; a completion whose answer is lost keeps its files when it committed; a cancelled export is not
+/// generated; and a request reaches a server of its own that generates it inside its tenant.
 /// </summary>
 public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTests.Azurite azurite) : IClassFixture<TzdbBlobStoreTests.Azurite>
 {
@@ -216,6 +217,78 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(static message => message.Type == nameof(ExportCompletedV1));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_completion_whose_answer_is_lost_keeps_its_files_when_it_committed_and_otherwise_deletes_them_and_is_retried(bool committed)
+    {
+        await using var world = await WorldAsync();
+        world.Faults.LostCompletion = committed ? LostAnswer.AfterCommit : LostAnswer.BeforeCommit;
+        var job = await RequestAsync(world.Database, coordinates: false);
+
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            var generation = scope.ServiceProvider.GetRequiredService<GenerateExportJob>().GenerateAsync(job, lastAttempt: false, Token);
+            if (committed)
+            {
+                await generation;
+            }
+            else
+            {
+                await Should.ThrowAsync<IOException>(generation);
+            }
+        }
+
+        var export = await ExportAsync(world.Database, job);
+        var files = await FilesAsync(world.Database, job);
+        var blobs = await BlobsAsync(world.Container);
+        if (committed)
+        {
+            // The export is completed and announced: every row names a blob that is there, and nothing is left to retry.
+            export.Status.ShouldBe(nameof(ExportJobStatus.Completed));
+            files.Count.ShouldBe(3);
+            blobs.Keys.ShouldBe(files.Select(static file => file.BlobPath), ignoreOrder: true, "the files of a completed export are never deleted");
+            (await PunchPipelineTests.EventsAsync(world.Database)).Count(static message => message.Type == nameof(ExportCompletedV1)).ShouldBe(1);
+        }
+        else
+        {
+            export.Status.ShouldBe(nameof(ExportJobStatus.Running), "the retry takes it back");
+            files.ShouldBeEmpty();
+            blobs.ShouldBeEmpty("the files of an attempt that did not complete are nobody's");
+        }
+    }
+
+    [Fact]
+    public async Task A_transient_failure_reading_the_template_is_retried_and_only_a_definition_that_no_longer_fits_fails_the_export_at_once()
+    {
+        await using var world = await WorldAsync();
+        // Without a retrying strategy, EF Core wraps a transient failure of SQL (a failover, throttling) in an InvalidOperationException.
+        world.Templates.Failure = new InvalidOperationException("An exception has been raised that is likely due to a transient failure.", new TimeoutException());
+        var job = await RequestAsync(world.Database, coordinates: false);
+
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            await Should.ThrowAsync<InvalidOperationException>(
+                () => scope.ServiceProvider.GetRequiredService<GenerateExportJob>().GenerateAsync(job, lastAttempt: false, Token));
+        }
+
+        (await ExportAsync(world.Database, job)).Status.ShouldBe(nameof(ExportJobStatus.Running), "Hangfire retries it");
+        (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(static message => message.Type == nameof(ExportCompletedV1));
+
+        // A stored definition that no longer fits the vocabulary fails it at once, before the last attempt: generating it again fails again.
+        world.Templates.Failure = new AuthorityExportTemplateUnfitException();
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<GenerateExportJob>().GenerateAsync(job, lastAttempt: false, Token);
+        }
+
+        var export = await ExportAsync(world.Database, job);
+        (export.Status, export.ErrorCode).ShouldBe((nameof(ExportJobStatus.Failed), ExportGenerationErrors.TemplateNotFound));
+    }
+
     [Fact]
     public async Task A_cancelled_export_is_not_generated()
     {
@@ -307,6 +380,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
 
         var templates = new TemplatesDouble();
         templates.Versions[Template] = new AuthorityExportTemplate(Template, "STPS-JORNADAS", 1, ExportSources.EveryField);
+        var faults = new Faults();
         var container = await azurite.NewContainerAsync();
         var database = await TestDatabase.CreateAsync(sql, withReporting: true, withOutbox: true, withJobs: jobServer, configure: services =>
         {
@@ -338,8 +412,13 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             // The store of the worker (AddJornadaExportFiles) over the container of the test, before the worker of Reporting, which generates only with it.
             services.AddScoped<IExportBlobStore>(provider => new BlobExportStore(container, provider.GetRequiredService<ITenantContext>(), blockSize: 64));
             services.AddReportingWorker();
+
+            // The dispatcher of each scope, which loses the answer of a completion when a test says so (Faults).
+            var dispatcher = services.Single(static service => service.ServiceType == typeof(IDispatcher));
+            services.Replace(ServiceDescriptor.Scoped<IDispatcher>(provider =>
+                new FaultyDispatcher((IDispatcher)ActivatorUtilities.CreateInstance(provider, dispatcher.ImplementationType!), faults)));
         });
-        return new World(database, container, sources, templates);
+        return new World(database, container, sources, templates, faults);
     }
 
     // An export for the authority as RequestAuthorityExportHandler writes it (part 29e-1), of March and the work site of Monterrey.
@@ -431,17 +510,20 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         return "Timeout";
     }
 
-    private sealed record World(TestDatabase Database, BlobContainerClient Container, ExportSources Sources, TemplatesDouble Templates) : IAsyncDisposable
+    private sealed record World(TestDatabase Database, BlobContainerClient Container, ExportSources Sources, TemplatesDouble Templates, Faults Faults)
+        : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => Database.DisposeAsync();
     }
 
-    /// <summary>The catalogue of templates as Reporting reads it (part 29c-1), with a hook while a version is read.</summary>
+    /// <summary>The catalogue of templates as Reporting reads it (part 29c-1), with a hook while a version is read and a failure of the read.</summary>
     private sealed class TemplatesDouble : IAuthorityExportTemplates
     {
         public Dictionary<Guid, AuthorityExportTemplate> Versions { get; } = [];
 
         public Func<Task>? WhileFinding { get; set; }
+
+        public Exception? Failure { get; set; }
 
         public Task<IReadOnlyList<AuthorityExportTemplateChoice>> GetChoicesAsync(LocalDate day, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -454,8 +536,43 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
                 await hook();
             }
 
-            return Versions.GetValueOrDefault(id);
+            return Failure is { } failure ? throw failure : Versions.GetValueOrDefault(id);
         }
+    }
+
+    /// <summary>Where the answer of a completion is lost: nowhere, before its commit, or after it.</summary>
+    private enum LostAnswer
+    {
+        None,
+        BeforeCommit,
+        AfterCommit,
+    }
+
+    private sealed class Faults
+    {
+        public LostAnswer LostCompletion { get; set; }
+    }
+
+    /// <summary>The dispatcher of a scope, which cuts the connection of a completion before or after its commit when a test says so.</summary>
+    private sealed class FaultyDispatcher(IDispatcher inner, Faults faults) : IDispatcher
+    {
+        public async Task<Result<TResult>> Send<TResult>(ICommand<TResult> command, CancellationToken cancellationToken)
+        {
+            if (command is not CompleteExportGenerationCommand || faults.LostCompletion == LostAnswer.None)
+            {
+                return await inner.Send(command, cancellationToken);
+            }
+
+            if (faults.LostCompletion == LostAnswer.BeforeCommit)
+            {
+                throw new IOException("The connection was cut before the commit.");
+            }
+
+            (await inner.Send(command, cancellationToken)).IsSuccess.ShouldBeTrue("the completion committed");
+            throw new IOException("The connection was cut after the commit.");
+        }
+
+        public Task<Result<TResult>> Query<TResult>(IQuery<TResult> query, CancellationToken cancellationToken) => inner.Query(query, cancellationToken);
     }
 
     private sealed class FixedClock(Instant now) : IClock

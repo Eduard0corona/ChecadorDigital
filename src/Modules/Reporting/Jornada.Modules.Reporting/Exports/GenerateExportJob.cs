@@ -8,6 +8,7 @@ using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.Domain.Exports;
 using Jornada.Modules.Reporting.Persistence;
 using Jornada.SharedKernel;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NodaTime;
@@ -34,7 +35,8 @@ internal sealed class HangfireExportGenerationJobs(IBackgroundJobClient client) 
 
 /// <summary>
 /// Gives each export requested to the queue <c>exports</c> (<see cref="ExportRequestedV1"/>, BLK-F1-029 part 29g-3). The job decides whether there is
-/// something to generate: a delivery repeated enqueues a job that finds the export taken or finished.
+/// something to generate: a delivery repeated enqueues a job that takes the export back while it is <c>Running</c> (the earlier generation then deletes
+/// its files) and does nothing once it is finished or cancelled.
 /// </summary>
 internal sealed class ExportRequestedConsumer(IExportGenerationJobs jobs) : IIntegrationEventConsumer<ExportRequestedV1>
 {
@@ -63,8 +65,14 @@ internal sealed class ExportRequestedConsumer(IExportGenerationJobs jobs) : IInt
 /// runs the job again after the restart: the export is taken back and generated again from a new cut.
 /// </para>
 /// <para>
-/// Two jobs of the same export (a delivery repeated after its job was enqueued) never write it twice: the second takes it back, and the first finds out
-/// when it completes, because the row version it took no longer matches; it then deletes its own files.
+/// Two jobs of the same export (a delivery repeated after its job was enqueued) never write it twice: the second takes it back and generates it again
+/// from a new cut, and the first finds out when it completes, because the row version it took no longer matches; it then deletes its own files.
+/// <c>SUPUESTO:</c> a job does not tell an export left by a worker that stopped from one another job is still generating, so a delivery repeated during
+/// a generation costs a whole generation again.
+/// </para>
+/// <para>
+/// A completion whose answer is lost (the connection cut after the commit, the worker stopping during it) does not delete its files before it reads
+/// whether the export holds them: if it does, the export is completed and the job ends; if that cannot be read, the files stay for the lifecycle policy.
 /// </para>
 /// <para>
 /// Nothing personal is logged: only the code of the failure and the type of an exception.
@@ -107,7 +115,29 @@ internal sealed partial class GenerateExportJob(IServiceScopeFactory scopes, ICl
         try
         {
             var completion = await ProduceAsync(job, paths, cancellationToken).ConfigureAwait(false);
-            var completed = await SendAsync(completion, cancellationToken).ConfigureAwait(false);
+            Result<Guid> completed;
+            try
+            {
+                completed = await SendAsync(completion, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The completion may have committed and only its answer been lost (the connection cut after the commit, the worker stopping during
+                // it): its files are then the export's, and deleting them would leave rows, a SHA-256 and an ExportCompletedV1 that name nothing.
+                switch (await HoldsFilesAsync(job.Id, paths.Values).ConfigureAwait(false))
+                {
+                    case true:
+                        LogCompletedDespiteItsAnswer(logger);
+                        return;
+                    case null:
+                        // Unknown: the files stay, and the lifecycle policy of the container removes them if no row names them (part 29i).
+                        paths.Clear();
+                        break;
+                }
+
+                throw;
+            }
+
             if (completed.IsFailure)
             {
                 // Taken back by another generation meanwhile: that one writes the export, and these files are nobody's.
@@ -196,10 +226,42 @@ internal sealed partial class GenerateExportJob(IServiceScopeFactory scopes, ICl
             return await templates.FindAsync(id, cancellationToken).ConfigureAwait(false)
                 ?? throw new ExportGenerationException(ExportGenerationErrors.TemplateNotFound, Gone);
         }
-        catch (InvalidOperationException)
+        catch (AuthorityExportTemplateUnfitException)
         {
-            // The stored definition no longer fits the vocabulary of this deployment: generating it again fails again.
+            // The stored definition no longer fits the vocabulary of this deployment: generating it again fails again. Only this type: EF Core wraps
+            // a transient failure of SQL in an InvalidOperationException, and that one is retried like any other failure of a source.
             throw new ExportGenerationException(ExportGenerationErrors.TemplateNotFound, "The template version of the export no longer fits this deployment.");
+        }
+    }
+
+    // Whether the export holds the files of this generation, that is, whether its completion committed; null when it cannot be known. It has its own
+    // timeout, not the stop of the worker, which may be what cut the completion.
+    private async Task<bool?> HoldsFilesAsync(Guid exportId, IEnumerable<string> paths)
+    {
+        var mine = paths.ToHashSet(StringComparer.Ordinal);
+        if (mine.Count == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(DeletionTimeout);
+            var scope = scopes.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
+            {
+                var stored = await scope.ServiceProvider.GetRequiredService<ReportingDbContext>().ExportFiles.AsNoTracking()
+                    .Where(file => file.ExportJobId == exportId)
+                    .Select(static file => file.BlobPath)
+                    .ToListAsync(timeout.Token)
+                    .ConfigureAwait(false);
+                return stored.Exists(mine.Contains);
+            }
+        }
+        catch (Exception exception)
+        {
+            LogNotKnown(logger, exception.GetType().Name);
+            return null;
         }
     }
 
@@ -267,4 +329,10 @@ internal sealed partial class GenerateExportJob(IServiceScopeFactory scopes, ICl
 
     [LoggerMessage(EventId = 2906, Level = LogLevel.Warning, Message = "The files of a failed export generation could not be deleted ({ExceptionType}); the lifecycle policy removes them.")]
     private static partial void LogNotDeleted(ILogger logger, string exceptionType);
+
+    [LoggerMessage(EventId = 2907, Level = LogLevel.Warning, Message = "The completion of an export committed although its answer was lost; its files are kept.")]
+    private static partial void LogCompletedDespiteItsAnswer(ILogger logger);
+
+    [LoggerMessage(EventId = 2908, Level = LogLevel.Warning, Message = "Whether an export completion committed is not known ({ExceptionType}); its files are kept.")]
+    private static partial void LogNotKnown(ILogger logger, string exceptionType);
 }

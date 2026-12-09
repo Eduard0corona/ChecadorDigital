@@ -156,6 +156,11 @@ internal static class ReviewedLogParameters
             "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core, of Azure.Storage or of the code); the message, which may carry the name of the server or of a blob, is not logged."),
         new(
             "Jornada.Modules.Reporting",
+            "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogNotKnown",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of EF Core); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Reporting",
             "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogRetried",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core, of Azure.Storage or of the code); the message, which may carry the name of the server or of a blob, is not logged."),
