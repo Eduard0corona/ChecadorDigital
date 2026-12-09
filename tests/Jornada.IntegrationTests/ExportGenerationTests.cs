@@ -377,8 +377,8 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         (await ExpireAsync(world.Database)).ShouldBe(1);
         var expired = await ExportAsync(world.Database, first);
         (expired.Status, expired.UpdatedAtUtc, expired.UpdatedByUserId).ShouldBe((nameof(ExportJobStatus.Expired), NowInRow.AddDays(7), null));
-        (await FilesAsync(world.Database, first)).Select(static file => (file.BlobPath, file.Sha256))
-            .ShouldBe(firstFiles.Select(static file => (file.BlobPath, file.Sha256)));
+        (await FilesAsync(world.Database, first)).Select(static file => (file.BlobPath, Convert.ToHexString(file.Sha256)))
+            .ShouldBe(firstFiles.Select(static file => (file.BlobPath, Convert.ToHexString(file.Sha256))));
         (await BlobsAsync(world.Container)).Keys.ShouldBe(secondFiles.Select(static file => file.BlobPath), ignoreOrder: true);
         (await ExportAsync(world.Database, second)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
 
