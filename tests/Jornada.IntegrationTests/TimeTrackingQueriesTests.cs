@@ -1,9 +1,12 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.Modules.TimeTracking.Domain;
+using Jornada.Modules.TimeTracking.Punches;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,7 +20,8 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The punches in force of a worker for other modules (BLK-F1-017 part 17a-2; <see cref="ITimeTrackingQueries.GetPunchesInForceAsync"/>): the values in
 /// force of 06 ENT-PunchView with when the server received each punch and its type of break, in an interval, read through the public contract in a tenant
-/// scope, as the calculation of the workday reads them.
+/// scope, as the calculation of the workday reads them; and the same punches as the export for the authority writes them (BLK-F1-029 part 29f-2;
+/// <see cref="ITimeTrackingQueries.GetPunchesForExportAsync"/>).
 /// </summary>
 public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
 {
@@ -80,6 +84,66 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
         await Should.ThrowAsync<ArgumentException>(async () => await PunchesAsync(api, TestDatabase.TenantA, ana, new Interval(Nine, null)));
     }
 
+    [Fact]
+    public async Task RF_AUT_002_a_punch_for_the_export_carries_what_it_recorded_and_its_coordinates_only_when_asked_and_while_they_are_kept()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (ana, anaClient) = await WorkerAsync(identity, api);
+        var entry = await RecordAsync(anaClient, clock, Nine, "ClockIn");
+        var meal = await RecordAsync(anaClient, clock, At(4, 0), "BreakStart", "Meal");
+        var exit = await RecordAsync(anaClient, clock, At(8, 0), "ClockOut");
+        var day = new Interval(Nine, At(9, 0));
+
+        // The readings as the punch path keeps them (06 ENT-PunchLocation): the entry for 90 days; the exit, simulated and approximate, for one day only;
+        // the meal has none.
+        await LocationAsync(identity, api, entry, Nine, "19.4326077", "-99.1332080", 12, mocked: false, approximate: false, Duration.FromDays(90));
+        await LocationAsync(identity, api, exit, At(8, 0), "19.4400000", "-99.1500000", 850, mocked: true, approximate: true, Duration.FromDays(1));
+
+        // Without coordinates: what each punch recorded about its time, channel, verification and place, its relation and its position in the chain.
+        var plain = await ExportAsync(api, TestDatabase.TenantA, ana, day, withCoordinates: false);
+        plain.Select(static punch => punch.Punch).ShouldBe(await PunchesAsync(api, TestDatabase.TenantA, ana, day), "the same punches and order as the calculation");
+        plain.ShouldAllBe(static punch => punch.Coordinates == null, "the readings are not even read unless the export asks for them (RF-AUT-002 CA2)");
+        var first = plain[0];
+        first.Folio.ShouldBe(Folio.Of(entry));
+        (first.CaptureTimeZone, first.ReferenceTimeZone).ShouldBe(("America/Mexico_City", "America/Mexico_City"));
+        first.DeviceClock.ShouldBe(Nine.WithOffset(Offset.FromHours(-6)), "the clock the browser declared, with its offset");
+        (first.TimeSource, first.TimeEvidenceStatus, first.CapturedOffline, first.Channel).ShouldBe(("ServerReceipt", "ServerObserved", false, "Web"));
+        first.MunicipalityCode.ShouldBeNull("a web punch the rule asked no reading of has no municipality");
+        first.GeofenceResult.ShouldBeNull("nor a geofence");
+        plain[1].Punch.BreakType.ShouldBe(PunchBreakTypeCode.Meal);
+        foreach (var punch in plain)
+        {
+            var row = await RowAsync(
+                identity.Database,
+                "SELECT EmployerId, WorkSiteId, VerificationOutcome, LedgerSeq FROM [time].Punch WHERE Id = @id;",
+                punch.Punch.PunchId);
+            (punch.EmployerId, punch.WorkSiteId, punch.VerificationOutcome, punch.LedgerSeq)
+                .ShouldBe(((Guid)row["EmployerId"]!, (Guid)row["WorkSiteId"]!, (string)row["VerificationOutcome"]!, (long)row["LedgerSeq"]!));
+        }
+
+        plain.Select(static punch => punch.LedgerSeq).ShouldBeInOrder(SortDirection.Ascending, "the export declares its cut by the seq (05 §11.4)");
+
+        // With coordinates: those of each reading still kept, decrypted, with what the device said of them; nothing else changes.
+        var located = await ExportAsync(api, TestDatabase.TenantA, ana, day, withCoordinates: true);
+        located.Select(static punch => punch with { Coordinates = null }).ShouldBe(plain);
+        located.Select(static punch => punch.Coordinates).ShouldBe([
+            new PunchCoordinates(19.4326077m, -99.1332080m, 12, Mocked: false, Approximate: false),
+            null,
+            new PunchCoordinates(19.4400000m, -99.1500000m, 850, Mocked: true, Approximate: true),
+        ]);
+
+        // When the retention of the exit ends (its RetainUntilUtc, D34) its coordinates are no longer exported, even before the job deletes them.
+        clock.Now = At(8, 0) + Duration.FromDays(1);
+        (await ExportAsync(api, TestDatabase.TenantA, ana, day, withCoordinates: true)).Select(static punch => punch.Coordinates is not null)
+            .ShouldBe([true, false, false]);
+
+        // Tenant B sees none of the punches of Ana; an interval without an end is refused.
+        (await ExportAsync(api, TestDatabase.TenantB, ana, day, withCoordinates: true)).ShouldBeEmpty();
+        await Should.ThrowAsync<ArgumentException>(async () => await ExportAsync(api, TestDatabase.TenantA, ana, new Interval(Nine, null), withCoordinates: true));
+    }
+
     private static Instant At(int hours, int minutes) => Nine + Duration.FromHours(hours) + Duration.FromMinutes(minutes);
 
     /// <summary>A worker of tenant A in Mexico City, remote (the default rule lets the web through).</summary>
@@ -114,6 +178,52 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@id", punch);
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
     }
+
+    /// <summary>
+    /// A reading of <paramref name="punch"/> as the punch path keeps it (<see cref="PunchLocations.NewAsync"/>: encrypted for its row, with its salt and key),
+    /// kept for <paramref name="kept"/> from its capture.
+    /// </summary>
+    private static async Task LocationAsync(
+        IdentityServer identity, ApiServer api, Guid punch, Instant capturedAt, string lat, string lon, int accuracyM, bool mocked, bool approximate, Duration kept)
+    {
+        var fixAt = NodaTime.Text.InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'").Format(capturedAt - Duration.FromSeconds(30));
+        var reading = LocationReading.Parse(lat, lon, accuracyM, fixAt, mocked, approximate, out var invalid).ShouldNotBeNull(string.Join(", ", invalid));
+        PunchLocationRow row;
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = api.Factory.Services.CreateAsyncScope();
+            var encryptor = scope.ServiceProvider.GetRequiredService<IFieldEncryptor>();
+            var (location, _) = await PunchLocations.NewAsync(encryptor, punch, reading, capturedAt.ToDateTimeUtc(), Token);
+            row = new PunchLocationRow(location.CoordinatesCipher!, location.Salt!, location.KeyVersion!.Value);
+        }
+
+        await using var connection = await identity.Database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO [time].PunchLocation (TenantId, PunchId, CapturedAtUtc, CoordinatesCipher, Salt, KeyVersion, AccuracyM, IsMocked, "
+            + "IsApproximate, RetainUntilUtc) VALUES (@tenant, @punch, @captured, @cipher, @salt, @key, @accuracy, @mocked, @approximate, @retain);";
+        command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
+        command.Parameters.AddWithValue("@punch", punch);
+        command.Parameters.AddWithValue("@captured", capturedAt.ToDateTimeUtc());
+        command.Parameters.AddWithValue("@cipher", row.Cipher);
+        command.Parameters.AddWithValue("@salt", row.Salt);
+        command.Parameters.AddWithValue("@key", row.KeyVersion);
+        command.Parameters.AddWithValue("@accuracy", accuracyM);
+        command.Parameters.AddWithValue("@mocked", mocked);
+        command.Parameters.AddWithValue("@approximate", approximate);
+        command.Parameters.AddWithValue("@retain", (capturedAt + kept).ToDateTimeUtc());
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+    }
+
+    /// <summary>The punches for the export through the public contract, in a tenant scope as the generator reads them.</summary>
+    private static async Task<IReadOnlyList<PunchForExport>> ExportAsync(ApiServer api, TenantId tenant, Guid employee, Interval interval, bool withCoordinates)
+    {
+        await using var scope = api.Factory.Services.CreateAsyncScope();
+        using var tenantScope = TenantScope.Begin(tenant);
+        return await scope.ServiceProvider.GetRequiredService<ITimeTrackingQueries>()
+            .GetPunchesForExportAsync(EmployeeId.From(employee), interval, withCoordinates, Token);
+    }
+
+    private sealed record PunchLocationRow(byte[] Cipher, byte[] Salt, int KeyVersion);
 
     /// <summary>The punches in force through the public contract, in a tenant scope as another module or a job reads them.</summary>
     private static async Task<IReadOnlyList<PunchInForce>> PunchesAsync(ApiServer api, TenantId tenant, Guid employee, Interval interval)
