@@ -7,8 +7,8 @@ namespace Jornada.Modules.Reporting.Tests.Exports;
 
 /// <summary>
 /// The limit of the exports in progress of a tenant (07 §1.7, policy <c>exports</c>: "≤ 3 en curso"; BLK-F1-029 part 29e-3) without the database: its
-/// defaults, its bounds and the <c>Retry-After</c> of its 429. The count under the lock of the tenant is tested over SQL Server
-/// (<c>StructureEndpointsTests.Past_its_exports_in_progress_…</c>).
+/// defaults, its bounds and the <c>Retry-After</c> of its 429. The count, and simultaneous requests taking turns under the lock of the tenant, are tested
+/// over SQL Server (<c>StructureEndpointsTests.Past_its_exports_in_progress_…</c> and <c>StructureEndpointsTests.Simultaneous_requests_…</c>).
 /// </summary>
 public sealed class ExportQueueTests
 {

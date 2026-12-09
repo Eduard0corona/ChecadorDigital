@@ -16,7 +16,7 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The quota <c>exports</c> of 07 §1.7 on <c>POST /exports/authority</c> (BLK-F1-029 part 29e-3): past the exports in progress of the tenant (waiting or
 /// being generated) a 429 <c>RateLimited</c> with <c>Retry-After</c> that queues nothing and is not kept as the answer of its key; past the requests of
-/// the hour, the 429 of the host with the policy; another tenant keeps its own room.
+/// the hour, the 429 of the host with the policy; another tenant keeps its own room; simultaneous requests take turns under the lock of the tenant.
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -91,6 +91,44 @@ public sealed partial class StructureEndpointsTests
         using var tenantBAdmin = await PersonInAsync(identity, api, Roles.TenantAdmin, TestDatabase.TenantB.Value);
         var (tenantBEmployer, _) = await StructureAsync(tenantBAdmin, "BBB990101AB1", "GDL-01");
         (await RequestExportAsync(tenantBAdmin, ExportDraft(tenantBEmployer, from, to), Guid.NewGuid().ToString())).Status.ShouldBe(HttpStatusCode.Accepted);
+    }
+
+    [Fact]
+    public async Task Simultaneous_requests_of_a_tenant_with_room_for_one_take_turns_under_its_lock_and_only_one_is_queued()
+    {
+        // Room for one export in progress: without the lock of the tenant (sp_getapplock held to the end of the transaction), every request would count
+        // none in progress and all of them would be queued.
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, static services => services.Configure<ExportQueueLimits>(static limits => limits.InProgress = 1));
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+        var (employer, _) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var today = SystemClock.Instance.GetCurrentInstant().InZone(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).Date;
+        var (from, to) = (Iso(today.PlusDays(-30)), Iso(today));
+
+        const int Requests = 5;
+        var responses = await Task.WhenAll(Enumerable.Range(0, Requests)
+            .Select(_ => PostExportAsync(hr, ExportDraft(employer, from, to), Guid.NewGuid().ToString())));
+        try
+        {
+            var statuses = responses.Select(static response => response.StatusCode).ToArray();
+            statuses.Count(static status => status == HttpStatusCode.Accepted).ShouldBe(1, string.Join(", ", statuses));
+            statuses.Count(static status => status == HttpStatusCode.TooManyRequests).ShouldBe(Requests - 1, string.Join(", ", statuses));
+            foreach (var refused in responses.Where(static response => response.StatusCode == HttpStatusCode.TooManyRequests))
+            {
+                ((string?)JsonNode.Parse(await refused.Content.ReadAsStringAsync(Token))!["code"]).ShouldBe("RateLimited");
+                refused.Headers.GetValues("Retry-After").Single().ShouldBe("60");
+            }
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+
+        (await ExportCountAsync(identity.Database)).ShouldBe(1);
     }
 
     /// <summary>Requests an export with the given <c>Idempotency-Key</c> and returns the whole response, headers included.</summary>
