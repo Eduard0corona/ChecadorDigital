@@ -101,9 +101,10 @@ public sealed partial class StructureEndpointsTests
         ((string?)scope["fileId"], (string?)scope["expiresAt"]).ShouldBe(("jornadas.csv", (string?)issued.Body["expiresAt"]));
         entries.ShouldAllBe(entry => !$"{entry.ScopeJson}{entry.ChangesJson}".Contains(token, StringComparison.Ordinal));
 
-        // The export is of tenant A: HR of tenant B does not find it.
-        using var tenantBHr = await PersonInAsync(identity, api, Roles.HrGeneralist, TestDatabase.TenantB.Value);
-        await ShouldNotFindLinkAsync(tenantBHr, export, "jornadas.csv");
+        // The export is of tenant A: the administrator of tenant B, who would see every export of their own tenant, does not find it, so only the tenant
+        // answers the 404 (SEC-002, SEC-003; finding of the review of #308).
+        using var tenantBAdmin = await PersonInAsync(identity, api, Roles.TenantAdmin, TestDatabase.TenantB.Value);
+        await ShouldNotFindLinkAsync(tenantBAdmin, export, "jornadas.csv");
     }
 
     /// <summary>Asks for the link of <paramref name="file"/> of <paramref name="export"/>, with the headers that matter here.</summary>

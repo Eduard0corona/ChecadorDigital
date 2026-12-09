@@ -557,7 +557,7 @@ Las pruebas de integración son `StructureEndpointsTests.TST_086_a_link_opens_th
 - Un blob borrado responde 404.
 - La bitácora tiene una entrada `ExportDownloaded` por descarga servida, con quién descargó (sin rol), y nunca el token.
 - A los 7 días, el archivo responde 409 `ExportFileExpired`.
-- RH de otro tenant responde 404.
+- El administrador de otro tenant responde 404. Vería todas las exportaciones de su propio tenant, y la exportación se busca antes de revisar quién la ve y antes del token, así que solo el tenant da el 404. La prueba de los enlaces (§15) usa el mismo caso. Es el MINOR de la revisión de [#308](https://github.com/Eduard0corona/ChecadorDigital/pull/308).
 
 `ExportBlobStoreTests.TST_052_a_committed_file_reads_back_from_its_first_byte_…` prueba la lectura del almacén contra Azurite: el archivo se lee desde el primer byte, uno que falta es `null` y uno de otro tenant se rechaza.
 

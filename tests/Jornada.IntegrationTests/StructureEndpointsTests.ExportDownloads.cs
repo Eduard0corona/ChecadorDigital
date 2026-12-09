@@ -117,10 +117,11 @@ public sealed partial class StructureEndpointsTests
         gone.Status.ShouldBe(HttpStatusCode.Conflict);
         ((string?)gone.Problem["code"]).ShouldBe("ExportFileExpired");
 
-        // TST-052: the export and its blob are of tenant A, and HR of tenant B does not find them.
+        // TST-052: the export and its blob are of tenant A, and the administrator of tenant B, who would see every export of their own tenant, does not
+        // find them: the export is looked up before who sees it and before the token, so only the tenant answers the 404 (SEC-002, SEC-003).
         clock.Now = start;
-        using var tenantBHr = await PersonInAsync(identity, api, Roles.HrGeneralist, TestDatabase.TenantB.Value);
-        await ShouldNotFindFileAsync(tenantBHr, again);
+        using var tenantBAdmin = await PersonInAsync(identity, api, Roles.TenantAdmin, TestDatabase.TenantB.Value);
+        await ShouldNotFindFileAsync(tenantBAdmin, again);
     }
 
     /// <summary>Asks for the link of the file <c>jornadas.csv</c> of <paramref name="export"/> and answers its <c>downloadUrl</c>.</summary>
