@@ -153,6 +153,27 @@ public sealed partial class StructureEndpointsTests
         // The employer is of tenant A: HR of tenant B does not find it.
         using var otherHr = await PersonInAsync(identity, api, Roles.HrGeneralist, TestDatabase.TenantB.Value);
         await ShouldRefuseAsync(otherHr, ExportDraft(employer, from, to), HttpStatusCode.NotFound, "NotFound");
+
+        // A work site or a worker of tenant B next to an employer of tenant A is not found either (404, as one that does not exist, SEC-003): the ids
+        // of another tenant never reach the export, and nothing tells that they exist there.
+        var (tenantBEmployee, tenantBSite) = await TenantBWorkerAsync(identity);
+        var exportsBefore = await ExportCountAsync(identity.Database);
+        await ShouldRefuseAsync(admin, ExportDraft(employer, from, to, workSites: [site, tenantBSite]), HttpStatusCode.NotFound, "NotFound");
+        await ShouldRefuseAsync(admin, ExportDraft(employer, from, to, employees: [first, tenantBEmployee]), HttpStatusCode.NotFound, "NotFound");
+        (await ExportCountAsync(identity.Database)).ShouldBe(exportsBefore, "nothing is queued");
+    }
+
+    /// <summary>A worker of tenant B, with the work site of their assignment (a structure of their own in that tenant).</summary>
+    private static async Task<(string Employee, string WorkSite)> TenantBWorkerAsync(IdentityServer identity)
+    {
+        var user = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(user, TestDatabase.TenantB.Value);
+        var employee = await ApiServer.HireAsync(identity.Database, TestDatabase.TenantB.Value, user);
+        await using var connection = await identity.Database.OpenAsync(TestDatabase.TenantB);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT WorkSiteId FROM org.EmployeeAssignment WHERE EmployeeId = @employee;";
+        command.Parameters.Add(new SqlParameter("@employee", employee));
+        return (employee.ToString("D"), ((Guid)(await command.ExecuteScalarAsync(Token))!).ToString("D"));
     }
 
     private static JsonObject ExportDraft(string employer, string from, string to, string[]? workSites = null, string[]? employees = null) => new()

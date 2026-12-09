@@ -9,6 +9,47 @@ import * as zod from 'zod';
 
 
 /**
+ * Para el centro de descargas (UX-113): tipo, estado, quién la pidió y cuándo, hasta cuándo viven sus archivos (filesAvailable dice si ya se pueden descargar), folio de verificación y hash del manifiesto. kind y status filtran; limit va de 1 a 200 (50 por defecto) y cursor es el nextCursor de la página anterior con los mismos filtros.
+ * @summary Las exportaciones que pediste, o todas las del tenant si eres TenantAdmin, de la más reciente a la más antigua
+ */
+export const exportsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ExportsListQueryParams = zod.object({
+  "kind": zod.string().optional(),
+  "status": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', exportsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const exportsListResponseItemsItemRowCountRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ExportsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "exportId": zod.uuid(),
+  "kind": zod.string(),
+  "reportCode": zod.string().nullable(),
+  "status": zod.string(),
+  "reasonCode": zod.string().nullable(),
+  "from": zod.string().nullable(),
+  "to": zod.string().nullable(),
+  "requestedAt": zod.string(),
+  "requestedBy": zod.object({
+  "userId": zod.uuid(),
+  "displayName": zod.string().nullable()
+}),
+  "expiresAt": zod.string(),
+  "filesAvailable": zod.boolean(),
+  "verificationCode": zod.string().nullable(),
+  "manifestSha256": zod.string().nullable(),
+  "rowCount": zod.union([zod.int(),zod.stringFormat('int32', exportsListResponseItemsItemRowCountRegExpTwo)]).nullable(),
+  "errorCode": zod.string().nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
  * Pone la exportación en cola y responde 202 con su id; GET /exports/{id} la sigue. employerId, from, to, reasonCode (Inspection, Lawsuit, InternalAudit, EmployeeRequest u Other) y reference son obligatorios: sin motivo o referencia, 422 ExportReasonRequired. El periodo termina hoy a más tardar, en la zona de referencia. Sin workSiteIds, todos los centros de la razón social; sin employeeIds, todos los trabajadores adscritos en el periodo, también los dados de baja. Una razón social, un centro o un trabajador que no existe en el tenant es 404. Tu alcance debe cubrir todo lo que pides (403): la razón social, cada centro nombrado o cada trabajador nombrado. Sin template, la plantilla vigente hoy; con ella, esa versión o una anterior. Las coordenadas exactas o las fotos solo con sensitiveJustification (422 SensitiveExportJustificationRequired), que queda en la bitácora. Pide una autenticación reciente e Idempotency-Key.
  * @summary Pedir el paquete probatorio del registro electrónico para una inspección o un juicio
  */
@@ -42,5 +83,130 @@ export const ExportsRequestAuthorityBody = zod.object({
 export const ExportsRequestAuthorityResponse = zod.object({
   "exportId": zod.uuid(),
   "status": zod.string()
+})
+
+/**
+ * Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. Los archivos aparecen cuando se completa; cada uno se descarga con un enlace de 24 h a lo más (D39).
+ * @summary Una exportación con su estado, lo que cubre, su corte y sus archivos con su SHA-256
+ */
+export const ExportsGetParams = zod.object({
+  "exportId": zod.uuid()
+})
+
+export const exportsGetResponseSummaryRowCountRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const exportsGetResponseFilesItemSizeBytesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ExportsGetResponse = zod.object({
+  "summary": zod.object({
+  "exportId": zod.uuid(),
+  "kind": zod.string(),
+  "reportCode": zod.string().nullable(),
+  "status": zod.string(),
+  "reasonCode": zod.string().nullable(),
+  "from": zod.string().nullable(),
+  "to": zod.string().nullable(),
+  "requestedAt": zod.string(),
+  "requestedBy": zod.object({
+  "userId": zod.uuid(),
+  "displayName": zod.string().nullable()
+}),
+  "expiresAt": zod.string(),
+  "filesAvailable": zod.boolean(),
+  "verificationCode": zod.string().nullable(),
+  "manifestSha256": zod.string().nullable(),
+  "rowCount": zod.union([zod.int(),zod.stringFormat('int32', exportsGetResponseSummaryRowCountRegExpTwo)]).nullable(),
+  "errorCode": zod.string().nullable()
+}),
+  "authority": zod.union([zod.null(),zod.object({
+  "employerId": zod.uuid(),
+  "workSiteIds": zod.array(zod.uuid()),
+  "employeeIds": zod.array(zod.uuid()),
+  "includeSensitive": zod.object({
+  "coordinates": zod.boolean(),
+  "selfies": zod.boolean()
+}),
+  "templateId": zod.uuid().nullable(),
+  "reference": zod.string().nullable()
+})]),
+  "startedAt": zod.string().nullable(),
+  "completedAt": zod.string().nullable(),
+  "cutoff": zod.union([zod.null(),zod.object({
+  "basis": zod.string(),
+  "takenAt": zod.string()
+})]),
+  "manifestKid": zod.string().nullable(),
+  "files": zod.array(zod.object({
+  "fileId": zod.string(),
+  "name": zod.string(),
+  "sha256": zod.string(),
+  "sizeBytes": zod.union([zod.int(),zod.stringFormat('int64', exportsGetResponseFilesItemSizeBytesRegExpTwo)]),
+  "contentType": zod.string()
+}))
+})
+
+/**
+ * Solo quien la pidió (para cualquier otra persona, también un TenantAdmin, es 404) y solo en cola: si ya se está generando o terminó, 409 InvalidStateTransition. Queda en la bitácora. Pide Idempotency-Key.
+ * @summary Cancelar una exportación que pediste mientras espera en la cola
+ */
+export const ExportsCancelParams = zod.object({
+  "exportId": zod.uuid()
+})
+
+export const ExportsCancelHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const exportsCancelResponseSummaryRowCountRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const exportsCancelResponseFilesItemSizeBytesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ExportsCancelResponse = zod.object({
+  "summary": zod.object({
+  "exportId": zod.uuid(),
+  "kind": zod.string(),
+  "reportCode": zod.string().nullable(),
+  "status": zod.string(),
+  "reasonCode": zod.string().nullable(),
+  "from": zod.string().nullable(),
+  "to": zod.string().nullable(),
+  "requestedAt": zod.string(),
+  "requestedBy": zod.object({
+  "userId": zod.uuid(),
+  "displayName": zod.string().nullable()
+}),
+  "expiresAt": zod.string(),
+  "filesAvailable": zod.boolean(),
+  "verificationCode": zod.string().nullable(),
+  "manifestSha256": zod.string().nullable(),
+  "rowCount": zod.union([zod.int(),zod.stringFormat('int32', exportsCancelResponseSummaryRowCountRegExpTwo)]).nullable(),
+  "errorCode": zod.string().nullable()
+}),
+  "authority": zod.union([zod.null(),zod.object({
+  "employerId": zod.uuid(),
+  "workSiteIds": zod.array(zod.uuid()),
+  "employeeIds": zod.array(zod.uuid()),
+  "includeSensitive": zod.object({
+  "coordinates": zod.boolean(),
+  "selfies": zod.boolean()
+}),
+  "templateId": zod.uuid().nullable(),
+  "reference": zod.string().nullable()
+})]),
+  "startedAt": zod.string().nullable(),
+  "completedAt": zod.string().nullable(),
+  "cutoff": zod.union([zod.null(),zod.object({
+  "basis": zod.string(),
+  "takenAt": zod.string()
+})]),
+  "manifestKid": zod.string().nullable(),
+  "files": zod.array(zod.object({
+  "fileId": zod.string(),
+  "name": zod.string(),
+  "sha256": zod.string(),
+  "sizeBytes": zod.union([zod.int(),zod.stringFormat('int64', exportsCancelResponseFilesItemSizeBytesRegExpTwo)]),
+  "contentType": zod.string()
+}))
 })
 

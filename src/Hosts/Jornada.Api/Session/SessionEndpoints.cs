@@ -20,7 +20,7 @@ namespace Jornada.Api.Session;
 internal static class SessionEndpoints
 {
     /// <summary>The policy of the endpoints that act inside a tenant: an authenticated person whose token names exactly one tenant (TST-053).</summary>
-    public const string MemberPolicy = "member";
+    public const string MemberPolicy = AuthorizationPolicies.TenantMember;
 
     /// <summary>05 §8.3: an authentication counts as recent for 10 minutes (exports, sensitive data, changes of rules).</summary>
     public static readonly Duration ReauthenticationWindow = RecentAuthenticationWindow.Window;

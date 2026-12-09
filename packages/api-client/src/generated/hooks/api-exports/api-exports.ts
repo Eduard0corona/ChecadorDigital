@@ -6,18 +6,30 @@
  * OpenAPI spec version: 1.0.0
  */
 import {
-  useMutation
+  useMutation,
+  useQuery
 } from '@tanstack/react-query';
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
   QueryClient,
+  QueryFunction,
+  QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
-  UseMutationResult
+  UseMutationResult,
+  UseQueryOptions,
+  UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
   AuthorityExportDraft,
   ExportAccepted,
+  ExportPage,
+  ExportView,
+  ExportsListParams,
   ProblemDetails
 } from '../../model';
 
@@ -47,6 +59,141 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
   }
   return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
 };
+
+
+const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
+  const result = { queryKey } as T & { queryKey: K };
+  for (const key of Object.keys(query)) {
+    // The explicit queryKey always wins, matching the previous
+    // `{ ...query, queryKey }` spread where it was set last.
+    if (key === 'queryKey') continue;
+    Object.defineProperty(result, key, {
+      enumerable: true,
+      configurable: true,
+      get: () => (query as Record<string, unknown>)[key],
+    });
+  }
+  return result;
+};
+
+export const getExportsListUrl = (params?: ExportsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/exports?${stringifiedParams}` : `/api/v1/exports`
+}
+
+/**
+ * Para el centro de descargas (UX-113): tipo, estado, quién la pidió y cuándo, hasta cuándo viven sus archivos (filesAvailable dice si ya se pueden descargar), folio de verificación y hash del manifiesto. kind y status filtran; limit va de 1 a 200 (50 por defecto) y cursor es el nextCursor de la página anterior con los mismos filtros.
+ * @summary Las exportaciones que pediste, o todas las del tenant si eres TenantAdmin, de la más reciente a la más antigua
+ */
+export const exportsList = async (params?: ExportsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<ExportPage> => {
+
+  return apiFetch<ExportPage>(getExportsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportsListQueryKey = (params?: ExportsListParams,) => {
+    return [
+    `/api/v1/exports`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getExportsListQueryOptions = <TData = Awaited<ReturnType<typeof exportsList>>, TError = ErrorType<ProblemDetails>>(params?: ExportsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportsList>>> = ({ signal }) => exportsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ExportsListQueryResult = NonNullable<Awaited<ReturnType<typeof exportsList>>>
+export type ExportsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Para el centro de descargas (UX-113): tipo, estado, quién la pidió y cuándo, hasta cuándo viven sus archivos (filesAvailable dice si ya se pueden descargar), folio de verificación y hash del manifiesto. kind y status filtran; limit va de 1 a 200 (50 por defecto) y cursor es el nextCursor de la página anterior con los mismos filtros.
+ * @summary Las exportaciones que pediste, o todas las del tenant si eres TenantAdmin, de la más reciente a la más antigua
+ */
+export function useExportsList<TData = Awaited<ReturnType<typeof exportsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  ExportsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportsList>>,
+          TError,
+          Awaited<ReturnType<typeof exportsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Para el centro de descargas (UX-113): tipo, estado, quién la pidió y cuándo, hasta cuándo viven sus archivos (filesAvailable dice si ya se pueden descargar), folio de verificación y hash del manifiesto. kind y status filtran; limit va de 1 a 200 (50 por defecto) y cursor es el nextCursor de la página anterior con los mismos filtros.
+ * @summary Las exportaciones que pediste, o todas las del tenant si eres TenantAdmin, de la más reciente a la más antigua
+ */
+export function useExportsList<TData = Awaited<ReturnType<typeof exportsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ExportsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportsList>>,
+          TError,
+          Awaited<ReturnType<typeof exportsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Para el centro de descargas (UX-113): tipo, estado, quién la pidió y cuándo, hasta cuándo viven sus archivos (filesAvailable dice si ya se pueden descargar), folio de verificación y hash del manifiesto. kind y status filtran; limit va de 1 a 200 (50 por defecto) y cursor es el nextCursor de la página anterior con los mismos filtros.
+ * @summary Las exportaciones que pediste, o todas las del tenant si eres TenantAdmin, de la más reciente a la más antigua
+ */
+export function useExportsList<TData = Awaited<ReturnType<typeof exportsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ExportsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Para el centro de descargas (UX-113): tipo, estado, quién la pidió y cuándo, hasta cuándo viven sus archivos (filesAvailable dice si ya se pueden descargar), folio de verificación y hash del manifiesto. kind y status filtran; limit va de 1 a 200 (50 por defecto) y cursor es el nextCursor de la página anterior con los mismos filtros.
+ * @summary Las exportaciones que pediste, o todas las del tenant si eres TenantAdmin, de la más reciente a la más antigua
+ */
+export function useExportsList<TData = Awaited<ReturnType<typeof exportsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ExportsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getExportsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
 
 
 export const getExportsRequestAuthorityUrl = () => {
@@ -123,4 +270,192 @@ export const useExportsRequestAuthority = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getExportsRequestAuthorityMutationOptions(options), queryClient);
+    }
+    export const getExportsGetUrl = (exportId: string,) => {
+
+
+
+
+  return `/api/v1/exports/${exportId}`
+}
+
+/**
+ * Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. Los archivos aparecen cuando se completa; cada uno se descarga con un enlace de 24 h a lo más (D39).
+ * @summary Una exportación con su estado, lo que cubre, su corte y sus archivos con su SHA-256
+ */
+export const exportsGet = async (exportId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ExportView> => {
+
+  return apiFetch<ExportView>(getExportsGetUrl(exportId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportsGetQueryKey = (exportId: string,) => {
+    return [
+    `/api/v1/exports/${exportId}`
+    ] as const;
+    }
+
+
+export const getExportsGetQueryOptions = <TData = Awaited<ReturnType<typeof exportsGet>>, TError = ErrorType<ProblemDetails>>(exportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportsGetQueryKey(exportId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportsGet>>> = ({ signal }) => exportsGet(exportId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: exportId !== null && exportId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ExportsGetQueryResult = NonNullable<Awaited<ReturnType<typeof exportsGet>>>
+export type ExportsGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. Los archivos aparecen cuando se completa; cada uno se descarga con un enlace de 24 h a lo más (D39).
+ * @summary Una exportación con su estado, lo que cubre, su corte y sus archivos con su SHA-256
+ */
+export function useExportsGet<TData = Awaited<ReturnType<typeof exportsGet>>, TError = ErrorType<ProblemDetails>>(
+ exportId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportsGet>>,
+          TError,
+          Awaited<ReturnType<typeof exportsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. Los archivos aparecen cuando se completa; cada uno se descarga con un enlace de 24 h a lo más (D39).
+ * @summary Una exportación con su estado, lo que cubre, su corte y sus archivos con su SHA-256
+ */
+export function useExportsGet<TData = Awaited<ReturnType<typeof exportsGet>>, TError = ErrorType<ProblemDetails>>(
+ exportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportsGet>>,
+          TError,
+          Awaited<ReturnType<typeof exportsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. Los archivos aparecen cuando se completa; cada uno se descarga con un enlace de 24 h a lo más (D39).
+ * @summary Una exportación con su estado, lo que cubre, su corte y sus archivos con su SHA-256
+ */
+export function useExportsGet<TData = Awaited<ReturnType<typeof exportsGet>>, TError = ErrorType<ProblemDetails>>(
+ exportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. Los archivos aparecen cuando se completa; cada uno se descarga con un enlace de 24 h a lo más (D39).
+ * @summary Una exportación con su estado, lo que cubre, su corte y sus archivos con su SHA-256
+ */
+export function useExportsGet<TData = Awaited<ReturnType<typeof exportsGet>>, TError = ErrorType<ProblemDetails>>(
+ exportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getExportsGetQueryOptions(exportId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getExportsCancelUrl = (exportId: string,) => {
+
+
+
+
+  return `/api/v1/exports/${exportId}/cancel`
+}
+
+/**
+ * Solo quien la pidió (para cualquier otra persona, también un TenantAdmin, es 404) y solo en cola: si ya se está generando o terminó, 409 InvalidStateTransition. Queda en la bitácora. Pide Idempotency-Key.
+ * @summary Cancelar una exportación que pediste mientras espera en la cola
+ */
+export const exportsCancel = async (exportId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ExportView> => {
+
+  return apiFetch<ExportView>(getExportsCancelUrl(exportId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportsCancelMutationKey = () => ['exportsCancel'] as const;
+
+export const getExportsCancelMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportsCancel>>, TError,ExportsCancelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof exportsCancel>>, TError,ExportsCancelMutationVariables, TContext> => {
+
+const mutationKey = getExportsCancelMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof exportsCancel>>, ExportsCancelMutationVariables> = (props) => {
+          const {exportId} = props ?? {};
+
+          return  exportsCancel(exportId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ExportsCancelMutationResult = NonNullable<Awaited<ReturnType<typeof exportsCancel>>>
+
+    export type ExportsCancelMutationError = ErrorType<ProblemDetails>
+    export type ExportsCancelMutationVariables = {exportId: string}
+
+    /**
+ * Solo quien la pidió (para cualquier otra persona, también un TenantAdmin, es 404) y solo en cola: si ya se está generando o terminó, 409 InvalidStateTransition. Queda en la bitácora. Pide Idempotency-Key.
+ * @summary Cancelar una exportación que pediste mientras espera en la cola
+ */
+export const useExportsCancel = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportsCancel>>, TError,ExportsCancelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof exportsCancel>>,
+        TError,
+        ExportsCancelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getExportsCancelMutationOptions(options), queryClient);
     }
