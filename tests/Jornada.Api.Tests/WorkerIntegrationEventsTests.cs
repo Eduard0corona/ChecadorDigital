@@ -1,0 +1,183 @@
+extern alias Identity;
+extern alias Worker;
+
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Jornada.Application;
+using Jornada.Infrastructure.Outbox;
+using Jornada.Modules.Organization.Contracts.IntegrationEvents;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+using Worker::Jornada.Worker;
+
+namespace Jornada.Api.Tests;
+
+/// <summary>
+/// ADR-IMP-008: no event that this version publishes becomes poison only because nobody consumes it yet. Every type the code of the hosts passes to
+/// <see cref="IOutbox.Add{TEvent}"/>, and every event a script of <c>db/</c> writes to <c>outbox.OutboxMessage</c>, is consumed by a handler of the worker
+/// or declared without consumer (<c>AddIntegrationEventWithoutConsumer</c>). A type the worker knows neither way is retried until it is poison, as the event
+/// of a newer version would be, so here it fails the build instead. A declaration whose first consumer arrived, or whose event nobody publishes any more,
+/// fails too: the list says exactly what is published and not consumed.
+/// </summary>
+public sealed partial class WorkerIntegrationEventsTests
+{
+    [Fact]
+    public void Every_event_the_hosts_publish_is_consumed_by_the_worker_or_declared_without_consumer()
+    {
+        var registry = WorkerRegistry();
+        var published = PublishedIntegrationEvents.Of(HostAssemblies());
+
+        published.Problems.ShouldBeEmpty();
+        published.Types.ShouldContain(typeof(PunchRecordedV1), "control: the scan finds the events of a module (TimeTracking, inside an async handler)");
+        published.Types.ShouldContain(typeof(PolicyChangedV1), "control: and those built by a helper (Organization)");
+
+        var unknown = published.Types.Where(type => !Knows(registry, type)).Select(static type => type.FullName).Order(StringComparer.Ordinal).ToList();
+        unknown.ShouldBeEmpty(
+            "each of these is published and the worker neither consumes it nor has it declared, so it would be retried until it is poison: register its "
+            + "consumer or, until it exists, add services.AddIntegrationEventWithoutConsumer<TEvent>() next to the code that publishes it (ADR-IMP-008)");
+    }
+
+    [Fact]
+    public void Every_event_declared_without_consumer_is_published_and_still_has_no_consumer()
+    {
+        var registry = WorkerRegistry();
+        var published = PublishedIntegrationEvents.Of(HostAssemblies()).Types;
+
+        var consumed = registry.DeclaredWithoutConsumer.Where(type => registry.HandlersOf(type).Count > 0).Select(static type => type.FullName).Order(StringComparer.Ordinal);
+        consumed.ShouldBeEmpty("its consumer arrived: remove its AddIntegrationEventWithoutConsumer, which the worker now ignores");
+
+        var unpublished = registry.DeclaredWithoutConsumer.Where(type => !published.Contains(type)).Select(static type => type.FullName).Order(StringComparer.Ordinal);
+        unpublished.ShouldBeEmpty("no code of the hosts publishes it any more: remove its AddIntegrationEventWithoutConsumer");
+    }
+
+    [Fact]
+    public void Every_event_a_script_of_db_writes_to_the_outbox_is_known_to_the_worker()
+    {
+        // The identity host cannot write the outbox itself (05 §4.4): a procedure writes MembershipActivatedV1 for it (ADR-IMP-005, decision 6). The scan
+        // of the IL cannot see a type named in SQL, so the scripts are read.
+        var registry = WorkerRegistry();
+        var db = Path.Combine(RepoRoot.Find(), "db");
+        var written = Directory.EnumerateFiles(db, "*.sql", SearchOption.AllDirectories)
+            .SelectMany(static path => EventsAScriptCanWriteToTheOutbox(File.ReadAllText(path)))
+            .ToHashSet(StringComparer.Ordinal);
+
+        written.ShouldContain(nameof(MembershipActivatedV1), "control: the procedure of the redemption of an activation code (db/security/057_identity_redeem.sql)");
+        written.Where(name => !registry.TryResolve(name, out _)).Order(StringComparer.Ordinal).ShouldBeEmpty(
+            "a script writes these events and the worker neither consumes them nor has them declared without consumer (ADR-IMP-008)");
+    }
+
+    [Fact]
+    public void The_scan_of_db_sees_the_events_of_every_form_that_names_the_outbox()
+    {
+        // T-SQL takes INTO as optional, brackets around each part of the name, a database before the schema, spaces around the dots and a literal with or
+        // without N, and dynamic SQL doubles the quotes. MERGE and OUTPUT INTO write the table too, so any script that names it is read.
+        string[] forms =
+        [
+            "INSERT outbox.OutboxMessage (Type) VALUES (N'NoIntoSampleV1');",
+            "insert into [outbox].[OutboxMessage] (Type) values ('BracketsSampleV1');",
+            "INSERT INTO outbox.[OutboxMessage] (Type) VALUES (N'OneBracketSampleV1');",
+            "INSERT INTO [Jornada].[outbox] . [OutboxMessage] (Type) VALUES (N'DatabaseSampleV1');",
+            "EXEC sp_executesql N'INSERT INTO outbox.OutboxMessage (Type) VALUES (N''DynamicSampleV1'');';",
+            "MERGE outbox.OutboxMessage AS target USING (VALUES (N'MergeSampleV1')) AS source (Type) ON 1 = 0 WHEN NOT MATCHED THEN INSERT (Type) VALUES (source.Type);",
+        ];
+        forms.SelectMany(EventsAScriptCanWriteToTheOutbox).ShouldBe(
+            ["NoIntoSampleV1", "BracketsSampleV1", "OneBracketSampleV1", "DatabaseSampleV1", "DynamicSampleV1", "MergeSampleV1"]);
+
+        EventsAScriptCanWriteToTheOutbox("INSERT INTO outbox.OutboxMessageArchive (Type) VALUES (N'ArchiveSampleV1');").ShouldBeEmpty("another table");
+        EventsAScriptCanWriteToTheOutbox("INSERT INTO myoutbox.OutboxMessage (Type) VALUES (N'OtherSchemaSampleV1');").ShouldBeEmpty("another schema");
+        EventsAScriptCanWriteToTheOutbox("SELECT N'SelectSampleV1';").ShouldBeEmpty("a script that does not name the outbox");
+    }
+
+    [Fact]
+    public void The_scan_finds_the_events_of_lambdas_and_async_methods_and_reports_what_it_cannot_attribute()
+    {
+        // The samples below are in this test assembly, which the other tests do not scan.
+        var scanned = PublishedIntegrationEvents.Of([typeof(PublishingSamples).Assembly]);
+
+        scanned.Types.ShouldBe(
+            [typeof(PublishingSamples.DirectSampleV1), typeof(PublishingSamples.AsyncSampleV1), typeof(PublishingSamples.LambdaSampleV1), typeof(PublishingSamples.OpenSampleV1)],
+            ignoreOrder: true);
+        scanned.Problems.Count.ShouldBe(2);
+        scanned.Problems.ShouldContain(problem => problem.Contains("generic type argument", StringComparison.Ordinal));
+        scanned.Problems.ShouldContain(problem => problem.Contains(nameof(PublishingSamples.OpenSampleV1), StringComparison.Ordinal) && problem.Contains("not sealed", StringComparison.Ordinal));
+    }
+
+    /// <summary>The registry of the worker as its composition root fills it (every module and every <c>Add{X}Worker</c>), without building the host.</summary>
+    private static IntegrationEventRegistry WorkerRegistry()
+    {
+        var builder = WorkerHost.CreateBuilder(["--environment", "Development"]);
+        return builder.Services.Single(static d => d.ServiceType == typeof(IntegrationEventRegistry)).ImplementationInstance as IntegrationEventRegistry
+            ?? throw new InvalidOperationException("The worker registers its registry of integration events as an instance.");
+    }
+
+    private static bool Knows(IntegrationEventRegistry registry, Type eventType) =>
+        registry.TryResolve(IntegrationEventRegistry.NameOf(eventType), out var known) && known == eventType;
+
+    /// <summary>The assemblies of this solution that the three hosts load: each host and every <c>Jornada.*</c> assembly it references, transitively.</summary>
+    private static List<Assembly> HostAssemblies()
+    {
+        var seen = new Dictionary<string, Assembly>(StringComparer.Ordinal);
+        var pending = new Stack<Assembly>([typeof(WorkerHost).Assembly, typeof(ModuleRegistration).Assembly, typeof(Identity::Program).Assembly]);
+        while (pending.TryPop(out var assembly))
+        {
+            if (!seen.TryAdd(assembly.GetName().Name!, assembly))
+            {
+                continue;
+            }
+
+            foreach (var reference in assembly.GetReferencedAssemblies().Where(static r => r.Name!.StartsWith("Jornada.", StringComparison.Ordinal)))
+            {
+                pending.Push(Assembly.Load(reference));
+            }
+        }
+
+        seen.Keys.ShouldContain("Jornada.Modules.Compliance", "control: the modules are reached through the hosts");
+        return [.. seen.Values];
+    }
+
+    /// <summary>
+    /// The names of events in a script that names the table of the outbox, in any form: whatever writes it (INSERT, MERGE, OUTPUT INTO) names it. A literal
+    /// that looks like an event in such a script and is not one fails the test, which errs on the side of the alert.
+    /// </summary>
+    private static IEnumerable<string> EventsAScriptCanWriteToTheOutbox(string sql) =>
+        OutboxTable().IsMatch(sql) ? EventName().Matches(sql).Select(static match => match.Groups["name"].Value) : [];
+
+    // outbox.OutboxMessage with or without brackets on each part, spaces around the dot, and a database before it.
+    [GeneratedRegex(@"(?<![A-Za-z0-9_])\[?outbox\]?\s*\.\s*\[?OutboxMessage\]?(?![A-Za-z0-9_])", RegexOptions.IgnoreCase)]
+    private static partial Regex OutboxTable();
+
+    // The type of the message in a literal of T-SQL, with or without N, quoted once or, inside dynamic SQL, twice: 'XxxV1', N'XxxV1' or N''XxxV1''.
+    [GeneratedRegex(@"N?'{1,2}(?<name>[A-Z][A-Za-z0-9]*V[0-9]+)'{1,2}")]
+    private static partial Regex EventName();
+}
+
+/// <summary>Calls of <see cref="IOutbox.Add{TEvent}"/> for the test of the scan; nothing runs them.</summary>
+internal static class PublishingSamples
+{
+    internal static void Publish(IOutbox outbox) => outbox.Add(new DirectSampleV1(Guid.Empty));
+
+    internal static async Task PublishAfterAwaitAsync(IOutbox outbox)
+    {
+        await Task.Yield();
+        outbox.Add(new AsyncSampleV1(Guid.Empty));
+    }
+
+    internal static Action<IOutbox> PublishLater() => static outbox => outbox.Add(new LambdaSampleV1(Guid.Empty));
+
+    // The outbox would write DerivedSampleV1, the runtime type, under a call the scan sees as OpenSampleV1.
+    internal static void PublishOpen(IOutbox outbox) => outbox.Add<OpenSampleV1>(new DerivedSampleV1(Guid.Empty));
+
+    internal static void Forward<TEvent>(IOutbox outbox, TEvent integrationEvent)
+        where TEvent : class => outbox.Add(integrationEvent);
+
+    internal sealed record DirectSampleV1(Guid Id);
+
+    internal sealed record AsyncSampleV1(Guid Id);
+
+    internal sealed record LambdaSampleV1(Guid Id);
+
+    internal record OpenSampleV1(Guid Id);
+
+    internal sealed record DerivedSampleV1(Guid Id) : OpenSampleV1(Id);
+}

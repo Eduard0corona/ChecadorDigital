@@ -46,6 +46,16 @@ public static class TimeTrackingModule
         // ADR-020: the card of a correction that the module of approvals stores with its step (BLK-F1-019 part 19h-1).
         services.AddScoped<IApprovalSubjectProvider, CorrectionApprovalSubject>();
         services.AddScoped<IApprovalSubjectValidator, CorrectionApprovalValidator>();
+
+        // What the module publishes that no module consumes yet (ADR-IMP-008): the worker marks their messages processed instead of retrying them until
+        // they are poison. 07 §5.2 gives them to Attendance and Notifications (CorrectionReminderDueV1, proposed in 19f, only to Notifications); the block
+        // of the first consumer of each one removes its line.
+        services.AddIntegrationEventWithoutConsumer<PunchStatusChangedV1>();
+        services.AddIntegrationEventWithoutConsumer<PunchSignalAddedV1>();
+        services.AddIntegrationEventWithoutConsumer<PunchAttemptRecordedV1>();
+        services.AddIntegrationEventWithoutConsumer<CorrectionRespondedV1>();
+        services.AddIntegrationEventWithoutConsumer<CorrectionResolvedV1>();
+        services.AddIntegrationEventWithoutConsumer<CorrectionReminderDueV1>();
         return services.AddJornadaApplication(typeof(TimeTrackingModule).Assembly);
     }
 

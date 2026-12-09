@@ -1,5 +1,6 @@
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Attendance.Contracts;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
@@ -34,6 +35,10 @@ public static class AttendanceModule
         services.AddTenantDbContext<AttendanceDbContext>(Schema);
         services.AddScoped<WorkdayInputsReader>();
         services.AddScoped<IAttendanceQueries, AttendanceQueries>();
+
+        // Published with no consumer yet (ADR-IMP-008): the worker marks its messages processed. 07 §5.2 gives it to Notifications, whose block removes
+        // this line.
+        services.AddIntegrationEventWithoutConsumer<MissingPunchDetectedV1>();
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
     }
 

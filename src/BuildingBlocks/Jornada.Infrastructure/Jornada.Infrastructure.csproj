@@ -47,6 +47,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Jornada.IntegrationTests" />
+    <!-- El registro de eventos de integración del worker real, para la prueba de que todo evento publicado tiene consumidor o declaración (ADR-IMP-008). -->
+    <InternalsVisibleTo Include="Jornada.Api.Tests" />
   </ItemGroup>
 
 </Project>

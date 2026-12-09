@@ -20,7 +20,8 @@ namespace Jornada.Infrastructure.Outbox;
 /// consumer that a newer version adds to an event that already exists therefore misses every message that an older worker processes while both run.
 /// Such a change is deployed without overlap of workers (the older ones stop before the newer ones start; the messages wait in the outbox meanwhile), or
 /// the newer version publishes a new version of the event (<c>…V2</c>) that only it consumes. A new event type needs neither: an older worker retries
-/// a type it does not know (below).
+/// a type it does not know (below). The first consumer of an event declared without consumer (ADR-IMP-008) is a consumer added to an existing event: an
+/// older worker marks its messages processed.
 /// </remarks>
 internal sealed class InProcessIntegrationEventTransport(IServiceScopeFactory scopes, IntegrationEventRegistry registry, TimeProvider timeProvider)
     : IIntegrationEventTransport
@@ -41,13 +42,21 @@ internal sealed class InProcessIntegrationEventTransport(IServiceScopeFactory sc
             throw new UnknownIntegrationEventException();
         }
 
+        // ADR-IMP-008: a type the worker knows without a handler was declared without consumer: a module of this version publishes it and none consumes it
+        // yet. Nothing is delivered, so the dispatcher marks the message processed: no scope, no transaction, no record in the inbox, no payload to read.
+        var handlerTypes = registry.HandlersOf(eventType);
+        if (handlerTypes.Count == 0)
+        {
+            return;
+        }
+
         var integrationEvent = JsonSerializer.Deserialize(envelope.PayloadJson, eventType, IntegrationEventRegistry.JsonOptions)
             ?? throw new JsonException("The payload of the integration event is null.");
         var context = new IntegrationEventContext(envelope.MessageId, envelope.TenantId, envelope.OccurredAt);
         var invoke = Invokers.GetOrAdd(eventType, static type => InvokeMethod.MakeGenericMethod(type)
             .CreateDelegate<Func<object, object, IntegrationEventContext, CancellationToken, Task>>());
 
-        foreach (var handlerType in registry.HandlersOf(eventType))
+        foreach (var handlerType in handlerTypes)
         {
             await using var scope = scopes.CreateAsyncScope();
             using var tenantScope = TenantScope.Begin(envelope.TenantId);
@@ -81,12 +90,12 @@ internal sealed class InProcessIntegrationEventTransport(IServiceScopeFactory sc
         ((IIntegrationEventConsumer<TEvent>)handler).HandleAsync((TEvent)integrationEvent, context, cancellationToken);
 }
 
-/// <summary>The message names an integration event that no handler of this worker consumes.</summary>
+/// <summary>The message names an integration event that this worker does not know: no handler consumes it and no module declared it without consumer.</summary>
 public sealed class UnknownIntegrationEventException : Exception
 {
     /// <summary>Creates the exception (the message carries no data of the event).</summary>
     public UnknownIntegrationEventException()
-        : base("The outbox message names an integration event that no handler of this worker consumes.")
+        : base("The outbox message names an integration event that this worker does not know: no handler consumes it and no module declared it without consumer.")
     {
     }
 

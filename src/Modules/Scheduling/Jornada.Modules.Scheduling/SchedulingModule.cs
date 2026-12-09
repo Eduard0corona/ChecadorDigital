@@ -1,6 +1,7 @@
 using Jornada.Infrastructure;
 using Jornada.Modules.Scheduling.Assignments;
 using Jornada.Modules.Scheduling.Contracts;
+using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
 using Jornada.Modules.Scheduling.Holidays;
 using Jornada.Modules.Scheduling.Persistence;
 using Jornada.Modules.Scheduling.Schedules;
@@ -37,6 +38,10 @@ public static class SchedulingModule
         services.AddScoped<EffectiveSchedules>();
         services.AddScoped<EffectiveWorkModes>();
         services.AddScoped<ISchedulingQueries, SchedulingQueries>();
+
+        // Published with no consumer yet (ADR-IMP-008): the worker marks its messages processed. 07 §5.2 gives it to Attendance, whose block removes this
+        // line.
+        services.AddIntegrationEventWithoutConsumer<ScheduleAssignmentChangedV1>();
         return services.AddJornadaApplication(typeof(SchedulingModule).Assembly);
     }
 
