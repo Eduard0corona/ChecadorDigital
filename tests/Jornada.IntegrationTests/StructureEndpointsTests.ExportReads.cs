@@ -85,10 +85,11 @@ public sealed partial class StructureEndpointsTests
         var (_, cancelledList, _) = await SendAsync(hr, HttpMethod.Get, $"{Exports}?status=Cancelled");
         ExportIds(cancelledList).ShouldBe([first]);
 
-        // The audit log keeps who cancelled, with which role, and the change of status.
+        // The audit log keeps who cancelled and the change of status; no role, since no permission of the matrix grants cancelling, being the requester does.
         var entry = (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA))
             .Single(entry => entry.EntityType == "ExportJob" && entry.EntityId == first && entry.Action == "ExportCancelled");
-        entry.ActorRole.ShouldBe(Roles.HrGeneralist.Code);
+        var requester = (Guid)(await ExportRowAsync(identity.Database, Guid.Parse(first)))["RequestedByUserId"]!;
+        (entry.ActorKind, entry.ActorUserId, entry.ActorRole).ShouldBe(("User", requester, null));
         entry.ChangesJson.ShouldNotBeNull().ShouldContain("Cancelled");
 
         // The export is of tenant A: HR of tenant B does not find it.

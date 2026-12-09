@@ -32,6 +32,10 @@ internal sealed record CancelExportCommand(UserId Viewer, Guid ExportId) : IComm
 /// <c>SUPUESTO</c>: a cancellation goes to the audit log as <see cref="ExportReads.ExportCancelled"/> (06 lists the actions of
 /// <c>AuditEntry</c> with "…"): the log of exports (UX-076) shows what was requested and what became of it.
 /// </para>
+/// <para>
+/// <c>SUPUESTO</c>: the entry names who cancelled but no role. The role of the audit log is the one the permission of the endpoint was granted with,
+/// and no permission of the matrix grants cancelling: being the requester does (07: "Solicitante").
+/// </para>
 /// </remarks>
 internal sealed class CancelExportHandler(
     ReportingDbContext context,
