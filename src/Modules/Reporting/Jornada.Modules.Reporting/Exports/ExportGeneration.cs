@@ -93,6 +93,10 @@ internal sealed class StartExportGenerationHandler(ReportingDbContext context, I
         job.StartedAtUtc = now < job.RequestedAtUtc ? job.RequestedAtUtc : now;
         job.UpdatedAtUtc = job.StartedAtUtc;
         job.UpdatedByUserId = null;
+
+        // Taking it always writes the row, even in the same millisecond as the previous taking: the new row version is what tells the generation that
+        // lost it, and EF Core sends nothing for a row whose values did not change.
+        context.Entry(job).Property(static job => job.StartedAtUtc).IsModified = true;
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

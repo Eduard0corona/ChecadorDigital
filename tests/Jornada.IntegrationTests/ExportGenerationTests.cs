@@ -98,8 +98,10 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         {
             file.BlobPath.ShouldStartWith($"{TestDatabase.TenantA.Value:D}/{job:D}/");
             var (content, contentType) = blobs[file.BlobPath];
-            (SHA256.HashData(content), (long)content.Length, contentType, file.ContentType)
-                .ShouldBe((file.Sha256, file.SizeBytes, AuthorityExportGenerator.CsvContentType, AuthorityExportGenerator.CsvContentType), file.FileName);
+            // The hashes as text: a tuple compares two arrays by reference, never by their bytes.
+            (Convert.ToHexString(SHA256.HashData(content)), (long)content.Length, contentType, file.ContentType).ShouldBe(
+                (Convert.ToHexString(file.Sha256), file.SizeBytes, AuthorityExportGenerator.CsvContentType, AuthorityExportGenerator.CsvContentType),
+                file.FileName);
         }
 
         // RF-AUT-001 CA1: Beto left on 15 March and is in it; RF-AUT-002 CA1: each start and end with its offset, in the zone of reference and in that of
@@ -248,7 +250,8 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         (enqueued.Value.Job.Type, enqueued.Value.Job.Method.Name).ShouldBe((typeof(GenerateExportJob), nameof(GenerateExportJob.RunAsync)));
         var retry = JobFilterProviders.Providers.GetFilters(enqueued.Value.Job).Select(static filter => filter.Instance).OfType<AutomaticRetryAttribute>()
             .ShouldHaveSingleItem("its own retries replace the global ones");
-        (retry.Attempts, retry.DelaysInSeconds).ShouldBe((GenerateExportJob.Retries, RetryDelays));
+        retry.Attempts.ShouldBe(GenerateExportJob.Retries);
+        retry.DelaysInSeconds.ShouldBe(RetryDelays);
 
         var servers = world.Database.Services.GetServices<IHostedService>().Where(static service => service is not OutboxDispatcher).ToList();
         foreach (var server in servers)
