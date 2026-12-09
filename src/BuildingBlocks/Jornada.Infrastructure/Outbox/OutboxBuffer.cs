@@ -23,6 +23,13 @@ internal sealed class OutboxBuffer(UnitOfWorkConnection connection, ITenantConte
                 "An integration event was added outside a command: the outbox writes in the transaction of the command (05 §9.1). Add it from the handler of a command.");
         }
 
+        // A read of one point in time rolls back: an event added in it would wait here and be published by the next command of the scope (05 §9.1).
+        if (connection.InSnapshotRead)
+        {
+            throw new InvalidOperationException(
+                "An integration event was added inside a snapshot read, which keeps nothing (05 §9.1). Add it from the handler of a command.");
+        }
+
         var tenant = tenantContext.TenantId
             ?? throw new InvalidOperationException("An integration event was added without a tenant in scope: every outbox message belongs to one tenant (05 §4.3).");
         var type = integrationEvent.GetType();

@@ -66,6 +66,14 @@ public sealed class SnapshotReaderTests(SqlServerFixture sql)
                 },
                 Token);
             saved.ShouldBe(1, "control: the row was written in the transaction of the read");
+            context.ChangeTracker.Entries().ShouldBeEmpty("what the read wrote is forgotten with its transaction");
+            await reader.ReadAsync(
+                _ =>
+                {
+                    context.Records.Add(new SampleRecord { Note = "added in a read and never saved" });
+                    return Task.FromResult(0);
+                },
+                Token);
 
             var refused = await Should.ThrowAsync<InvalidOperationException>(() => reader.ReadAsync(
                 cancellationToken => unitOfWork.ExecuteInTransactionAsync(_ => Task.FromResult(Result.Success(0)), cancellationToken),
@@ -79,9 +87,18 @@ public sealed class SnapshotReaderTests(SqlServerFixture sql)
 
             // The scope is usable after all of it: the connection went back closed, and the next read sets the tenant again.
             (await reader.ReadAsync(cancellationToken => NotesAsync(context, cancellationToken), Token)).ShouldBeEmpty();
+
+            // The next command of the scope saves only what it adds itself, not what a read left in the contexts.
+            (await unitOfWork.ExecuteInTransactionAsync(
+                async cancellationToken =>
+                {
+                    context.Records.Add(new SampleRecord { Note = "a command" });
+                    return Result.Success(await context.SaveChangesAsync(cancellationToken));
+                },
+                Token)).Value.ShouldBe(1);
         }
 
-        (await NotesOfAsync(database, TestDatabase.TenantA)).ShouldBeEmpty("a read rolls back what it wrote");
+        (await NotesOfAsync(database, TestDatabase.TenantA)).ShouldBe(["a command"], "a read rolls back what it wrote and a later command saves only its own");
     }
 
     [Fact]
