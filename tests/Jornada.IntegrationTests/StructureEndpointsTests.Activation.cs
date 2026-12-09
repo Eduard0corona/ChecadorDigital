@@ -495,9 +495,11 @@ public sealed partial class StructureEndpointsTests
     }
 
     /// <summary>
-    /// The name appears nowhere as a word of its own, in its case. An opaque token may carry its letters by chance (the ticket "…Q8ANALaC…" carries
-    /// "ana" in any case), so a bare search for the letters fails at random; a name the response shows stands alone, between spaces or marks.
+    /// The name appears nowhere as a word of its own, in any case (as Shouldly's ShouldNotContain, so "ana@example.com" or "ANA" still fail). An opaque token
+    /// may carry its letters by chance (the ticket "…Q8ANALaC…" carries "ana"), so a bare search for the letters fails at random; a name the response
+    /// shows stands alone, between spaces or marks such as "@", "." or quotes, while a token, far longer than a name, always has more of its letters on one side.
     /// </summary>
     private static void ShouldNotName(string text, string name) =>
-        Regex.IsMatch(text, $"(?<!{TokenLetter}){Regex.Escape(name)}(?!{TokenLetter})").ShouldBeFalse($"\"{name}\" appears in: {text}");
+        Regex.IsMatch(text, $"(?<!{TokenLetter}){Regex.Escape(name)}(?!{TokenLetter})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .ShouldBeFalse($"\"{name}\" appears in: {text}");
 }

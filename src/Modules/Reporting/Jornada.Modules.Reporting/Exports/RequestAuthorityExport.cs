@@ -187,9 +187,12 @@ internal sealed class RequestAuthorityExportHandler(
         var choices = await templates.GetChoicesAsync(today, cancellationToken).ConfigureAwait(false);
         if (Template(choices, draft.Template) is not { } template)
         {
-            return draft.Template is null
-                ? Error.Conflict(ExportErrors.InvalidStateTransition, "No hay una plantilla de exportación vigente hoy; avisa a soporte.")
-                : AuthorityExports.Invalid("template", "Esa plantilla no existe o no se puede usar hoy: elige la vigente o una anterior.");
+            // Without one in force (the catalogue always has its own format, RN-242) there is nothing to choose: 400 in template too, as 07 lists no other code.
+            return AuthorityExports.Invalid(
+                "template",
+                draft.Template is null
+                    ? "No hay una plantilla de exportación vigente hoy: avisa a soporte."
+                    : "Esa plantilla no existe o no se puede usar hoy: elige la vigente o una anterior.");
         }
 
         var job = new ExportJob
