@@ -442,6 +442,7 @@ Las pruebas son de integración. `SnapshotReaderTests` (SQL Server): una fila qu
 | Worker que se detiene | `GenerateExportJob.GenerateAsync` | La cancelación deja la exportación en `Running`: Hangfire repite el job después del reinicio, que la retoma y la genera de nuevo desde un corte nuevo. |
 | Dos generaciones de la misma | `ExportGenerations.IsRunningIn` | La segunda la retoma con una versión de fila nueva; la primera lo sabe al completar o fallar (ya no es suya) y borra sus archivos. Nunca quedan dos juegos de filas de `ExportFile`. |
 | Bitácora técnica | `GenerateExportJob` (eventos 2901–2906), `ReviewedLogParameters` | Solo el código de la falla y el nombre del tipo de la excepción: ni la exportación, ni sus trabajadores, ni el mensaje de la excepción, que puede llevar el nombre del servidor o de un blob (regla R8). |
+| Eventos sin consumidor (ADR-IMP-008) | `ReportingModule` | `ExportCompletedV1` no tiene consumidor todavía (07 §5.2 se lo da a Notifications): `AddReportingModule` lo declara con `AddIntegrationEventWithoutConsumer` y el Worker marca sus mensajes procesados en lugar de reintentarlos hasta que sean veneno. `ExportRequestedV1` lo consume `ExportRequestedConsumer` cuando hay almacén; sin almacén (Development, las pruebas) se declara sin consumidor. `WorkerIntegrationEventsTests` falla sin las dos declaraciones. |
 
 Las pruebas de integración son `ExportGenerationTests`, con SQL Server, Azurite y los dobles de las fuentes de 29f. Cubren:
 
@@ -467,6 +468,7 @@ Las pruebas unitarias son `ExportGenerationsTests`: la forma del corte y su lect
 - `SUPUESTO:` **El vencimiento se cuenta desde que se escriben los archivos** (05 §11.4: "el archivo se conserva 7 días"), no desde la solicitud: al completar, `ExpiresAtUtc` pasa a escrito + 7 días.
 - `SUPUESTO:` **Un worker que se detiene no falla la exportación**: queda en `Running` y Hangfire la retoma con un corte nuevo. No hay barrido de exportaciones `Running` abandonadas: el almacenamiento SQL de Hangfire devuelve a la cola el job de un servidor que murió.
 - `SUPUESTO:` **No hay barrido que falle una exportación que se quedó en `Running`** porque ni su falla pudo escribirse: es el caso de una base que no responde en el último intento, y el job fallido de Hangfire lo deja a la vista. Mientras tanto cuenta en el límite de exportaciones en curso del tenant (§8).
+- `SUPUESTO:` **Sin almacén de exportaciones, el Worker marca procesadas las solicitudes** (`ExportRequestedV1` declarado sin consumidor, ADR-IMP-008) y la exportación se queda en `Queued`: nada puede generarla y, si el evento no se declara, se reintentaría hasta ser veneno. Solo pasa en Development y en las pruebas: fuera de ellas `Exports:ContainerUri` viene de Bicep. Si después se configura el almacén, esas exportaciones no se generan solas.
 - `SUPUESTO:` **El corte lleva solo a los trabajadores que tienen cadena**: un trabajador sin marcajes encadenados no aparece en `chains`, y una exportación sin ninguno tiene `chains` vacío.
 
 ### Trazabilidad de la parte
