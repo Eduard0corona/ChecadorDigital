@@ -90,13 +90,14 @@ public sealed partial class StructureEndpointsTests
             .Single(entry => entry.EntityType == "ExportJob" && entry.EntityId == first && entry.Action == "ExportCancelled");
         var requester = (Guid)(await ExportRowAsync(identity.Database, Guid.Parse(first)))["RequestedByUserId"]!;
         (entry.ActorKind, entry.ActorUserId, entry.ActorRole).ShouldBe(("User", requester, null));
-        entry.ChangesJson.ShouldNotBeNull().ShouldContain("Cancelled");
+        var change = JsonNode.Parse(entry.ChangesJson.ShouldNotBeNull())!.AsArray().ShouldHaveSingleItem()!;
+        ((string?)change["field"], (string?)change["before"], (string?)change["after"]).ShouldBe(("status", (string?)"Queued", (string?)"Cancelled"));
 
-        // The export is of tenant A: HR of tenant B does not find it.
-        using var tenantBHr = await PersonInAsync(identity, api, Roles.HrGeneralist, TestDatabase.TenantB.Value);
-        await ShouldNotFindAsync(tenantBHr, HttpMethod.Get, $"{Exports}/{second}");
-        await ShouldNotFindAsync(tenantBHr, HttpMethod.Post, $"{Exports}/{second}/cancel");
-        var (_, tenantBList, _) = await SendAsync(tenantBHr, HttpMethod.Get, Exports);
+        // The exports are of tenant A: the administrator of tenant B, who sees every export of their own tenant, finds none of them (SEC-002, SEC-003).
+        using var tenantBAdmin = await PersonInAsync(identity, api, Roles.TenantAdmin, TestDatabase.TenantB.Value);
+        await ShouldNotFindAsync(tenantBAdmin, HttpMethod.Get, $"{Exports}/{second}");
+        await ShouldNotFindAsync(tenantBAdmin, HttpMethod.Post, $"{Exports}/{second}/cancel");
+        var (_, tenantBList, _) = await SendAsync(tenantBAdmin, HttpMethod.Get, Exports);
         ExportIds(tenantBList).ShouldBeEmpty();
     }
 
