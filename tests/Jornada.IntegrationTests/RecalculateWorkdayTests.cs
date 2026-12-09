@@ -163,8 +163,9 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
         var row = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
 
         // A second workday of the date, still open, on a holiday it was not designated to work and with minutes already classified, and workdays the day
-        // before and two days after: rows as the schema admits them, beside the one the calculation wrote. Each field of the open workday has a value
-        // of its own, other than those of the calculated one, so that two fields crossed in the positional constructor of the export fail here.
+        // before and two days after, with segments as the calculation writes them (an object, here without punches): rows as the schema admits them,
+        // beside the one the calculation wrote. Each field of the open workday has a value of its own, other than those of the calculated one, so that
+        // two fields crossed in the positional constructor of the export fail here.
         var entry = Guid.CreateVersion7();
         var invalidated = Guid.CreateVersion7();
         await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
@@ -179,8 +180,8 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
                     ("ComputableBreakMinutes", "13"), ("NonComputableBreakMinutes", "17"), ("ProvisionalMinutes", "7"), ("DisputedMinutes", "11"),
                     ("RestDayWorkMinutes", "3"), ("HolidayWorkMinutes", "5"),
                     ("SegmentsJson", $$"""N'{"punches":["{{entry}}"],"invalidated":["{{invalidated}}"]}'""")),
-                AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-09'")),
-                AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-12'")),
+                AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-09'"), ("SegmentsJson", "N'{}'")),
+                AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-12'"), ("SegmentsJson", "N'{}'")),
             })
             {
                 (await AppendOnlyTests.ExecuteAsync(connection, statement)).ShouldBe(1);
