@@ -212,6 +212,11 @@ describe('the menu of the tenant (09 §3.5)', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Exportación para la autoridad' }),
     ).toBeInTheDocument();
+    // The exports already asked for are followed in the downloads center (UX-113).
+    expect(screen.getByRole('link', { name: 'Ir al centro de descargas' })).toHaveAttribute(
+      'href',
+      '/reportes/descargas',
+    );
   });
 
   it('never shows it to a role without the permission, and its page answers "Sin acceso"', async () => {
@@ -304,6 +309,10 @@ describe('UX-075, the export for the authority (RF-AUT-001, RF-AUT-002, RF-AUT-0
     );
     expect(status).toHaveTextContent(EXPORT);
     expect(status).toHaveTextContent('En cola');
+    // The export is followed in the downloads center, by its id only (UX-113).
+    expect(
+      within(status).getByRole('link', { name: 'Seguirla en el centro de descargas' }),
+    ).toHaveAttribute('href', `/reportes/descargas/${EXPORT}`);
     const [request] = requests(sent);
     expect(requests(sent)).toHaveLength(1);
     expect(request?.method).toBe('POST');

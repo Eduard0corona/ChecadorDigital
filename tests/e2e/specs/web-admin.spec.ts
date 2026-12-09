@@ -13,9 +13,9 @@ import { apiUrl, identityUrl } from '../support/urls';
  * worker with an e-mail and prints their activation sheet (RF-ADM-008, BLK-F1-009 part 9c) and assigns a
  * role over the whole organization to the account without roles of the seed, within the window of its recent authentication (RF-ADM-011, 05 §8.3). At
  * the end it signs out and signs in again with the code of its app (SEC-024; since BLK-F1-009 part 9d-2 the worker of web-sign-in.spec.ts has no second
- * factor, so this account covers the second step), and then walks the export for the authority to its summary (UX-075, BLK-F1-029 part 29j-1). Each
- * screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the number are new on every run: the database of a
- * local run keeps the ones before.
+ * factor, so this account covers the second step), walks the export for the authority to its summary (UX-075, BLK-F1-029 part 29j-1) and follows it in the
+ * downloads center (UX-113, part 29j-2). Each screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
+ * number are new on every run: the database of a local run keeps the ones before.
  */
 const email = required('E2E_ADMIN_EMAIL');
 const password = required('E2E_ADMIN_PASSWORD');
@@ -34,7 +34,7 @@ interface Session {
 test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo, hoja de activación y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-008 @RF-ADM-009 @RF-ADM-011', async ({
   page,
 }) => {
-  // Sixteen screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
+  // Eighteen screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
   test.setTimeout(420_000);
   const run = word(6);
   const employer = `Comercializadora ${run}`;
@@ -404,6 +404,35 @@ test('el administrador configura la organización desde la web: asistente, razó
   expect(new URL(page.url()).search).toBe('');
   await expectAccessible(page);
   await capture(page, 'admin-autoridad-pedida');
+  const folio = (await done.locator('dd').first().textContent()) ?? '';
+
+  // 12. The downloads center (UX-113; BLK-F1-029 part 29j-2), from the confirmation: the page of the export by its id only, still in the queue (no Worker
+  // runs here) and without files yet, and the list with the export of this run, its requester and its folio, both with axe and their captures.
+  await done.getByRole('link', { name: 'Seguirla en el centro de descargas' }).click();
+  await expect(page).toHaveURL(new RegExp(`/reportes/descargas/${escape(folio)}$`));
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Exportación para la autoridad' }),
+  ).toBeVisible();
+  await expect(page.getByText(folio, { exact: true })).toBeVisible();
+  await expect(page.getByText('En cola').first()).toBeVisible();
+  await expect(page.getByText(`E2E-${run}`)).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-descargas-detalle');
+  await page.getByRole('link', { name: 'Volver al centro de descargas' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Centro de descargas' })).toBeVisible();
+  const row = page
+    .getByRole('table', { name: 'Exportaciones, de la más reciente a la más antigua' })
+    .getByRole('row')
+    .filter({ hasText: folio });
+  await expect(row).toContainText('Exportación para la autoridad');
+  await expect(row).toContainText('Tú');
+  await expect(row).toContainText('En cola');
+  await expect(
+    row.getByRole('button', { name: /^Cancelar la exportación pedida el/ }),
+  ).toBeVisible();
+  expect(new URL(page.url()).search).toBe('');
+  await expectAccessible(page);
+  await capture(page, 'admin-descargas');
 });
 
 /** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */
