@@ -15,6 +15,7 @@ import { PrivacyNoticeEditorPage } from '../pages/agreements/PrivacyNoticeEditor
 import { PrivacyNoticesPage } from '../pages/agreements/PrivacyNoticesPage';
 import { PrivacyNoticeVersionPage } from '../pages/agreements/PrivacyNoticeVersionPage';
 import { AssistantPage } from '../pages/assistant/AssistantPage';
+import { AuthorityExportPage } from '../pages/authority/AuthorityExportPage';
 import { EmployerFormPage } from '../pages/employers/EmployerFormPage';
 import { EmployerRegistrationsPage } from '../pages/employers/EmployerRegistrationsPage';
 import { EmployersPage } from '../pages/employers/EmployersPage';
@@ -107,6 +108,8 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   '/mi': <MyDayPage />,
   '/mi/documentos': <MyDocumentsPage />,
   '/personas': <PeoplePage />,
+  // UX-075 (BLK-F1-029 part 29j-1): the section "Autoridad" opens on the export for the authority; the audit log (UX-076) arrives with part 29k.
+  '/autoridad': <AuthorityExportPage />,
   '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
   '/configuracion': <SettingsPage />,
 };
