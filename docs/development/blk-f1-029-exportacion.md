@@ -1,6 +1,6 @@
 # BLK-F1-029 — Motor de exportación, plantillas y bitácora (Reporting y Platform)
 
-> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12), 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13), 29g-3 (job de la cola `exports`, §14), 29i-1 (enlaces de descarga, §15) y 29i-2 (descarga del archivo, §16) fusionadas; parte 29i-3 (limpieza de las exportaciones vencidas, §17) en este PR.
+> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12), 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13), 29g-3 (job de la cola `exports`, §14), 29i-1 (enlaces de descarga, §15), 29i-2 (descarga del archivo, §16) y 29i-3 (limpieza de las exportaciones vencidas, §17) fusionadas; parte 29j-1 (web de la exportación para la autoridad, §18) en este PR.
 >
 > El bloque (10 BLK-F1-029) genera, de forma asíncrona, las exportaciones para la autoridad a partir de plantillas versionadas del catálogo de la plataforma, con motivo, referencia y bitácora (RF-AUT-001, 002, 005, 006; NRM-057; PRV-035; SEC-054 en parte; D39). Sus dependencias (BLK-F1-001, 017, 019 y 020) están fusionadas. Ya existen: la tabla `plat.AuthorityExportTemplate` (sin dominio, endpoints ni semilla; la semilla del catálogo tiene `authority_export_format = null`), la cola `JornadaQueues.Exports` (sin consumidor), el contenedor `exports` en Bicep (sin política de ciclo de vida), el permiso `Export.Authority` (`PermissionMatrix`: RH, `TenantAdmin` y Auditor con concesión explícita), `RequireRecentAuthentication()` y las acciones `ExportRequested` y `ExportDownloaded` del vocabulario de la bitácora (sin uso). Plan de partes:
 >
@@ -13,7 +13,7 @@
 > 7. **29g — generación**, en tres partes: **29g-1** (§12) el generador, que arma las filas y los archivos de la plantilla desde los contratos de 29f, con el SHA-256 de cada archivo y el corte por `seq`, probado con dobles; **29g-2** (§13) la infraestructura: el almacén Blob (prefijo `{tenantId}/` y nombre UUID sin datos personales, 05 §13.5) probado con Azurite, y la lectura con aislamiento `SNAPSHOT` sobre la conexión compartida; **29g-3** (§14) el job de la cola `exports` (`ExportFile` con SHA-256, `CutoffJson`, `ExportCompletedV1`), con RF-AUT-001 CA1 y RF-AUT-002 CA1/CA2 de punta a punta.
 > 8. **29h — XLSX y PDF:** MiniExcel en *streaming* y QuestPDF (licencia "con condición", 05 §3.4.1 A-07), con su vigilancia de licencias.
 > 9. **29i — descarga**, en tres partes: **29i-1** (§15) la llave de Key Vault y `POST /exports/{id}/files/{fileId}/download-links` con la entrada de la bitácora; **29i-2** (§16) `GET …/content?token=` (sesión **y** token, `Cache-Control: no-store`, `ExportDownloaded` en la bitácora), TST-086 y TST-052; **29i-3** (§17) la limpieza diaria de las exportaciones vencidas y la política de ciclo de vida del contenedor.
-> 10. **29j — web de exportación:** UX-075 (asistente de 4 pasos) y UX-113 (lista de descargas).
+> 10. **29j — web de exportación**, en dos partes: **29j-1** (§18) UX-075, el asistente de 4 pasos sobre `POST /exports/authority` en la sección "Autoridad"; **29j-2** UX-113, el centro de descargas (la lista de `GET /exports`, su estado y los enlaces de 29i).
 > 11. **29k — web de bitácora:** UX-076 (pestañas "Acciones" y "Exportaciones", con su CSV).
 > 12. **29l — cierre:** RF en el registro de pruebas, trazabilidad y el informativo de 1 trabajador × 1 año ≤ 30 s.
 >
@@ -631,3 +631,68 @@ Las pruebas:
 | 03 §10 (máquina de estados de `ExportJob`: `Completed` → `Expired`) | `ExportJobs`, `ExpireExportHandler` | `ExportGenerationTests.An_export_keeps_its_files_7_days_…` |
 | 05 §13.5, SEC-035 (políticas de *lifecycle*) | `storage.bicep` (`deleteAfterRules`), `main.bicep` (`exports-8-days`) | `check_compiled.py exports-lifecycle`, `ExportsLifecycleTests` |
 | SEC-047 (sin datos personales en logs) | `ExpiredExportsJob.LogExpired`, `ExpiredExportsSchedule.LogNotRegistered` | `RealSolutionTests.SEC_047_R8_…` (`ReviewedLogParameters`) |
+
+## 18. Web de la exportación para la autoridad (parte 29j-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Pantalla y ruta | `apps/web/src/pages/authority/AuthorityExportPage.tsx` (`AuthorityExportPage`, `ExportWizard`), `apps/web/src/app/App.tsx` | UX-075 en `/autoridad`, la entrada "Autoridad" del menú, que ya existía con `Export.Authority` sobre otros (`permissionsOverOthers` de `/me/session`) y `RequirePermission`, y que hasta ahora abría la página de "llega con". Cuatro pasos (Alcance, Contenido, Motivo, Resumen) con su indicador (`aria-current="step"` y "completado" para lectores de pantalla). En cada cambio de paso el foco va al encabezado "Paso n de 4: …". Al intentar avanzar, el resumen de errores de 09 §2.5 enlaza cada campo, y el foco va al primero con error. |
+| Alcance | `AuthorityExportPage.tsx` (`WorkSitesField`), `WorkerPicker.tsx` | La razón social es obligatoria. Se ofrecen todas, también las inactivas, marcadas "(inactiva)" (`GET /employers`). Los centros son opcionales y son los de esa razón social (`GET /work-sites?employerId=`, casillas en un `fieldset`); cambiar de razón social los vacía. Los trabajadores son opcionales y se buscan por el inicio del nombre o apellido o por el número completo (`GET /employees?search=`, también los dados de baja, con la etiqueta "Baja"). Solo busca quien tiene `Organization.Manage`; sin él, la página dice que entran todos. Las dos fechas llevan `max` = hoy en `America/Mexico_City`, por el reloj del servidor (`serverNow`), y la ayuda lo dice. |
+| Contenido | `AuthorityExportPage.tsx` | La plantilla es "La vigente hoy" y el cuerpo la omite (`template: null`), así que la API toma la vigente (RN-242). Dos interruptores (`role="switch"`), apagados por omisión: "Incluir coordenadas exactas" e "Incluir fotos". Con cualquiera encendido aparece la justificación, obligatoria y de hasta 400 caracteres. Con los dos apagados no se manda, aunque se haya escrito. |
+| Motivo | `AuthorityExportPage.tsx` (`ReasonStep`) | Los cinco motivos de RF-AUT-005 como radios en un `fieldset` (Inspección, Juicio, Auditoría interna, Solicitud del trabajador, Otro), con los nombres exactos que lee la API (`Inspection`, `Lawsuit`, `InternalAudit`, `EmployeeRequest`, `Other`). La referencia es obligatoria, de hasta 120 caracteres, y se manda sin espacios al inicio ni al final. |
+| Reglas y cuerpo | `apps/web/src/pages/authority/authorityExport.ts` (`checkValues`, `draftOf`, `placeErrors`, `exportToday`) | Las reglas de `AuthorityExportRequests` (29b), revisadas en el navegador para decirlas bajo cada campo: razón social, hasta 500 centros y 1,000 trabajadores, las dos fechas en orden y la final hoy a más tardar, la justificación de lo sensible, el motivo y la referencia. La API las revisa otra vez y su respuesta manda. `draftOf` arma el cuerpo de 07: sin centros ni trabajadores van `null` (toda la razón social), los trabajadores solo por su id e `includeSensitive` siempre. |
+| Solicitud | `ExportWizard` (`useIdempotencyKey`, `exportsRequestAuthority`) | Un `Idempotency-Key` por cuerpo: reenviar el mismo cuerpo (sin conexión, 429, 409) conserva la llave. Tras el 202 la llave se olvida, y la siguiente exportación lleva otra. La confirmación (`role="status"`, con el foco en su encabezado) muestra el folio (`exportId`), el estado ("En cola") y "Te avisaremos cuando esté lista; puedes cerrar esta ventana.". |
+| Respuestas | `ExportWizard` (`onError`, `FailureNotice`) | 400 `ValidationFailed`: cada campo vuelve a su paso (`template*` al de Contenido, `employeeIds` a los trabajadores); el primero lleva el asistente a su paso y el foco a su campo, y las claves desconocidas se listan en el resumen. 422 `ExportReasonRequired` va a Motivo y 422 `SensitiveExportJustificationRequired` a Contenido. Con un aviso `role="alert"` en el resumen: 403 "Fuera de tu alcance" y 404 "No encontramos parte del alcance", los dos con "Revisar el alcance" (el 404 vuelve a leer las listas); 409 "Esta solicitud ya está en camino"; 429 "Llegaste al límite de exportaciones"; sin conexión, "No sabemos si la solicitud llegó". Cualquier otra respuesta muestra `ErrorState` con su código de soporte. Ningún `detail` de la API llega a la persona. |
+| Reautenticación | `AuthorityExportPage`, `pages/network/ReauthNotice.tsx` | Como las demás escrituras de 07 §2.2. Sin una autenticación reciente (`reauthValidUntil` contra `serverNow`), la página pide confirmar la identidad antes del asistente, y el inicio de sesión vuelve a `/autoridad` (`reauthenticateUrl`). Un 401 `ReauthenticationRequired` lo pide de nuevo y dice que no se pidió nada. |
+| Textos | `packages/i18n/src/es-MX.ts` (`page.authority`) | Todo el texto visible, en es-MX, con los nombres de los estados de `ExportJob` que usará UX-113. |
+| E2E | `tests/e2e/specs/web-admin.spec.ts` (paso 11) | Después del segundo inicio de sesión, el administrador recorre los cuatro pasos con axe y su captura (`admin-autoridad-*`), con la razón social, el centro y el trabajador de la corrida, del primero del mes a hoy. Pide la exportación con el formato propio de la semilla (`JORNADA-PROPIA` v1) y ve la confirmación con el folio. El tiempo de la prueba sube de 360 s a 420 s. |
+
+Las pruebas:
+
+- Unitarias de las reglas, `apps/web/src/pages/authority/authorityExport.test.ts` (11):
+  - Las reglas de la solicitud, una por una: los cinco motivos por su nombre exacto, la referencia en blanco o de 121 caracteres, la justificación solo con algo sensible, el orden de las fechas, la final hoy a más tardar, y los 500 centros y 1,000 trabajadores.
+  - El cuerpo exacto, con y sin centros, trabajadores y datos sensibles.
+  - Los errores de la API puestos en su paso, el más temprano primero.
+  - Hoy es el día en la Ciudad de México: a las 05:30 UTC del 10 de diciembre todavía es 9.
+- De la página, `apps/web/src/pages/authority/AuthorityExport.test.tsx` (22), con la app completa contra un `fetch` falso:
+  - La entrada del menú, y "Sin acceso" para un rol sin el permiso (Nómina).
+  - El camino feliz: el cuerpo exacto, el `Idempotency-Key` con forma de UUID y la confirmación con el foco; ni nombres ni la referencia en la dirección de la página o de la solicitud.
+  - Toda la razón social sin centros ni trabajadores, y quien no lee trabajadores sin la búsqueda.
+  - El foco en el encabezado de cada paso, y lo elegido se conserva al volver.
+  - Los campos obligatorios del alcance, y RF-AUT-005 CA1: ni motivo ni referencia en blanco dejan avanzar.
+  - RF-AUT-002 CA2: con coordenadas, la justificación es obligatoria y se manda; con los dos interruptores apagados no se manda.
+  - El fin del periodo con un reloj falso (`vi.useFakeTimers({ toFake: ['Date'] })`).
+  - La misma llave tras un error de red y tras un 429, y otra llave para la siguiente exportación.
+  - Un 400 en `to` vuelve al paso 1 con el foco en el campo; uno en `reference`, al paso 3; uno en `template`, al paso 2.
+  - Los avisos de 403, 404, 409 y 429 (este último sin el `detail` en inglés de la API).
+  - La reautenticación antes del asistente (`/api/v1/bff/login?returnUrl=%2Fautoridad&reauthenticate=true`) y después de un 401.
+- E2E: el paso 11 de `web-admin.spec.ts` corre en el job `e2e` de CI, contra los hosts reales.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Solo se ofrece la plantilla vigente.** 07 no tiene un endpoint del tenant que liste las plantillas (`/platform/authority-export-templates` es de la plataforma), así que el asistente omite `template` y la API toma la vigente hoy (RN-242). Elegir una versión anterior para regenerar (RF-AUT-006, UX-075: "con opción de una anterior") espera ese endpoint.
+- `SUPUESTO:` **El resumen no muestra conteos.** UX-075 muestra "1,240 trabajadores · ~27,000 jornadas"; 07 no tiene un endpoint que los calcule antes de pedir la exportación, así que el resumen muestra el alcance elegido.
+- `SUPUESTO:` **La reautenticación se pide antes del asistente, y lo escrito no se guarda en el navegador.** Ni la referencia ni la justificación se guardan para sobrevivir al inicio de sesión. Si la autenticación vence mientras se llena el asistente (401), lo escrito se pierde y se vuelve a llenar.
+- `SUPUESTO:` **El Auditor ve la entrada "Autoridad".** `/me/session` lista `Export.Authority` entre sus permisos sobre otros (la concesión explícita de la matriz), y la API le responde 404 mientras esa concesión no tenga dónde guardarse (falla cerrado). La web no repite la regla de los roles.
+- `SUPUESTO:` **Solo se listan los centros donde la razón social opera hoy** (`GET /work-sites?employerId=`). Un centro donde operó solo en el pasado no se elige uno por uno; sin elegir ninguno, la exportación cubre todos los de la razón social en el periodo.
+- `SUPUESTO:` **Las razones sociales inactivas se ofrecen, marcadas "(inactiva)"**, porque su registro se sigue debiendo a la autoridad y la API las acepta.
+- `SUPUESTO:` **No hay un interruptor "incluir dados de baja".** La API siempre los incluye (RF-AUT-001 CA1), y la búsqueda los encuentra con la etiqueta "Baja".
+- `SUPUESTO:` **`/autoridad` abre directo en UX-075.** El enlace al centro de descargas (UX-113) llega con 29j-2 y la bitácora (UX-076) con 29k.
+- `SUPUESTO:` **El aviso del 429 no dice números.** Los límites (20 por hora y 3 en curso, §8) se configuran, así que el texto dice "muchas en la última hora o varias en curso".
+- `SUPUESTO:` **La búsqueda de trabajadores es la de 07** (`GET /employees?search=`: el inicio de un nombre o apellido, o el número completo; nunca CURP, RFC ni NSS), la misma que ya usa la web. Lo escrito viaja en la consulta de la API, como en el resto de la web, nunca en la dirección de la página, y el cuerpo de la exportación lleva solo ids.
+- `SUPUESTO:` **Solo busca trabajadores quien tiene `Organization.Manage`** (07: `GET /employees`). Quien exporta sin él (el Auditor con concesión) no los elige, y la exportación los toma a todos.
+- `SUPUESTO:` **El folio que muestra la confirmación es el `exportId`**: el 202 de 07 no trae otro.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| UX-075 (asistente de 4 pasos), 09 §5.4, F-19, RF-AUT-001 (razón social, centros, trabajadores con los dados de baja, periodo) | `AuthorityExportPage`, `WorkerPicker`, `draftOf` | `AuthorityExport.test.tsx` (`RF_AUT_001_asks_for_the_export_…`, `asks for the whole employer …`), `authorityExport.test.ts`, `web-admin.spec.ts` (paso 11) |
+| RF-AUT-002 CA2, PRV-035 (lo sensible apagado por omisión, con justificación) | `checkValues`, `draftOf`, paso Contenido | `AuthorityExport.test.tsx` (`RF_AUT_002_CA2_asks_why_…`, `sends no justification …`), `authorityExport.test.ts` |
+| RF-AUT-005 CA1 (sin motivo no se genera; motivo y referencia) | `checkValues`, `ReasonStep` | `AuthorityExport.test.tsx` (`RF_AUT_005_CA1_never_asks_…`), `authorityExport.test.ts` |
+| RN-242, RF-AUT-006 (la plantilla vigente) | `draftOf` (`template: null`), `placeErrors` (`template*`) | `authorityExport.test.ts`, `AuthorityExport.test.tsx` (`shows on the step of the content …`) |
+| 07 §1.4 (`Idempotency-Key`), API-Exports (202, 400, 403, 404, 409, 422, 429) | `ExportWizard` (`useIdempotencyKey`, `onError`) | `AuthorityExport.test.tsx` (`the answers of the API`) |
+| 05 §8.3, 07 "reauth" | `AuthorityExportPage`, `ReauthNotice` | `AuthorityExport.test.tsx` (`the recent authentication …`) |
+| 09 §3.5 (menú por permiso) | `menu.ts` (`/autoridad`), `App.tsx` | `AuthorityExport.test.tsx` (`the menu of the tenant`) |
+| 09 §8.2, TST-111 (foco, etiquetas, `fieldset`/`legend`, errores anunciados, axe) | `ExportWizard`, `WorkSitesField`, `ReasonStep`, `WorkerPicker` | `AuthorityExport.test.tsx` (`moves the focus …`), `web-admin.spec.ts` (paso 11, `expectAccessible`) |
+| SEC-047 (sin datos personales en logs, adonde llegan las direcciones) | `ExportWizard` (nada en la ruta), `draftOf` (solo ids) | `AuthorityExport.test.tsx` (`RF_AUT_001_asks_for_the_export_…`), `web-admin.spec.ts` (paso 11) |
