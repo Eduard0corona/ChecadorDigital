@@ -78,6 +78,7 @@ public sealed class AuthorityExportGeneratorTests
             .ShouldBe(
             [
                 ("001", "2027-03-03", "MTY", "Planta Monterrey"),
+                ("001", "2027-03-31", "MTY", "Planta Monterrey"),
                 ("002", "2027-03-10", "MTY", "Planta Monterrey"),
                 ("003", "2027-03-12", "MTY", "Planta Monterrey"),
             ]);
@@ -109,6 +110,7 @@ public sealed class AuthorityExportGeneratorTests
             .ShouldBe(
             [
                 ("001", "2027-03-03", "MTY", "Y9876543210"),
+                ("001", "2027-03-31", "MTY", "Y9876543210"),
                 ("002", "2027-03-10", "MTY", "Y9876543210"),
                 ("003", "2027-03-05", "TIJ", "Y1234567890"),
                 ("003", "2027-03-12", "MTY", "Y9876543210"),
@@ -156,7 +158,7 @@ public sealed class AuthorityExportGeneratorTests
         (ana["workday.noAgreement"], ana["workday.exempt"]).ShouldBe(("true", "false"));
 
         // A workday still open has its start and an empty end; its local start, without a punch at that instant, is in the zone of reference.
-        var beto = files.Rows("jornadas.csv")[1];
+        var beto = files.Rows("jornadas.csv")[2];
         (beto["workday.start"], beto["workday.end"], beto["workday.startLocal"], beto["workday.endLocal"])
             .ShouldBe(("2027-03-10T08:00:00-06:00", "", "2027-03-10T08:00:00-06:00", ""));
         beto["workday.flags"].ShouldBe("Open");
@@ -170,13 +172,16 @@ public sealed class AuthorityExportGeneratorTests
 
         var ana = files.Rows("marcajes.csv").Where(static row => row["employee.number"] == "001").ToList();
 
-        // The night punch of 28 February (the calculation put it there), the punch under another employer and Carla's punch in Tijuana are not in it.
+        // The night punch at 01:00 of 1 March is of the workday of 28 February (the calculation put it there, its local date alone would take it into
+        // March) and the punch at 00:30 of 1 April is of the workday of 31 March (its local date alone would leave it out). The reassignment wins over
+        // a calculation that has not seen it yet (RN-160), and the punch under another employer and Carla's punch in Tijuana are not in it.
         ana.Select(static row => (row["punch.folio"], row["punch.workdayDate"], row["punch.type"]))
             .ShouldBe(
             [
                 (punch.ClockIn.Folio, "2027-03-03", "ClockIn"),
                 (punch.ClockOut.Folio, "2027-03-03", "ClockOut"),
                 (punch.Uncalculated.Folio, "2027-03-31", "ClockIn"),
+                (punch.AfterMidnight.Folio, "2027-03-31", "ClockOut"),
                 (punch.Reassigned.Folio, "2027-03-31", "ClockOut"),
             ]);
         var first = ana[0];
@@ -222,7 +227,7 @@ public sealed class AuthorityExportGeneratorTests
     }
 
     [Fact]
-    public async Task Each_file_is_written_in_the_order_of_the_template_closed_and_described_by_the_hash_and_size_of_its_bytes_and_its_rows()
+    public async Task Each_file_is_written_in_the_order_of_the_template_committed_closed_and_described_by_the_hash_and_size_of_its_bytes_and_its_rows()
     {
         var (export, files) = await GenerateAsync(Plan(workSites: [Monterrey]));
 
@@ -232,7 +237,7 @@ public sealed class AuthorityExportGeneratorTests
             ("marcajes.csv", AuthorityExportGenerator.CsvContentType),
             ("trabajadores.csv", AuthorityExportGenerator.CsvContentType),
         ]);
-        export.Files.Select(static file => (file.FileName, file.RowCount)).ShouldBe([("jornadas.csv", 3), ("marcajes.csv", 5), ("trabajadores.csv", 3)]);
+        export.Files.Select(static file => (file.FileName, file.RowCount)).ShouldBe([("jornadas.csv", 4), ("marcajes.csv", 6), ("trabajadores.csv", 3)]);
         foreach (var file in export.Files)
         {
             var written = files.Written[file.FileName];
@@ -243,7 +248,30 @@ public sealed class AuthorityExportGeneratorTests
             files.Rows(file.FileName).Count.ShouldBe(file.RowCount);
         }
 
-        export.RowCount.ShouldBe(11);
+        files.Committed.ShouldBe(["jornadas.csv", "marcajes.csv", "trabajadores.csv"], "each one once complete, before it is closed");
+        export.RowCount.ShouldBe(13);
+    }
+
+    [Fact]
+    public async Task A_read_that_fails_half_way_leaves_its_file_closed_and_not_committed_and_the_failure_as_it_was()
+    {
+        var plan = Plan(workSites: [Monterrey]) with
+        {
+            Template = new ExportTemplateDefinition(
+                [ExportSources.File("trabajadores", ExportVocabulary.Employees), ExportSources.File("marcajes", ExportVocabulary.Punches)]),
+        };
+        var broken = new InvalidOperationException("The punches cannot be read.");
+        sources.TimeTracking.Failure = broken;
+        var files = new ExportFiles();
+
+        var thrown = await Should.ThrowAsync<InvalidOperationException>(
+            () => Generator(sources).GenerateAsync(plan, files.Open, TestContext.Current.CancellationToken));
+
+        thrown.ShouldBeSameAs(broken);
+        files.Opened.Select(static opened => opened.Name).ShouldBe(["trabajadores.csv", "marcajes.csv"]);
+        files.Committed.ShouldBe(["trabajadores.csv"], "the file of the workers was complete; the job deletes it (part 29g-3)");
+        files.Written["marcajes.csv"].Closed.ShouldBeTrue();
+        files.Written["marcajes.csv"].Bytes.ShouldNotBeEmpty("control: its header was flushed to the upload, which is why only a commit makes a file");
     }
 
     [Fact]
@@ -267,7 +295,7 @@ public sealed class AuthorityExportGeneratorTests
             false,
             new ExportTemplateDefinition([ExportSources.File("trabajadores", ExportVocabulary.Employees)]));
 
-        var export = await Generator(many).GenerateAsync(plan, files.OpenAsync, TestContext.Current.CancellationToken);
+        var export = await Generator(many).GenerateAsync(plan, files.Open, TestContext.Current.CancellationToken);
 
         files.Rows("trabajadores.csv").Select(static row => row["employee.number"]).ShouldBe(Enumerable.Range(1, 450).Select(static index => $"{index:0000}"));
         many.Organization.Pages.Select(static page => page.After?.Value.ToString()[^4..]).ShouldBe([null, "0200", "0400", "0450"], "an empty page is the end");
@@ -289,7 +317,7 @@ public sealed class AuthorityExportGeneratorTests
         var files = new ExportFiles();
 
         var failure = await Should.ThrowAsync<ExportGenerationException>(
-            () => Generator(sources).GenerateAsync(plan, files.OpenAsync, TestContext.Current.CancellationToken));
+            () => Generator(sources).GenerateAsync(plan, files.Open, TestContext.Current.CancellationToken));
 
         failure.Code.ShouldBe(ExportGenerationErrors.FormatNotSupported);
         files.Opened.ShouldBeEmpty();
@@ -301,7 +329,7 @@ public sealed class AuthorityExportGeneratorTests
         var files = new ExportFiles();
 
         var failure = await Should.ThrowAsync<ExportGenerationException>(
-            () => Generator(sources).GenerateAsync(Plan() with { EmployerId = OtherEmployer }, files.OpenAsync, TestContext.Current.CancellationToken));
+            () => Generator(sources).GenerateAsync(Plan() with { EmployerId = OtherEmployer }, files.Open, TestContext.Current.CancellationToken));
 
         failure.Code.ShouldBe(ExportGenerationErrors.EmployerNotFound);
         files.Opened.ShouldBeEmpty();
@@ -348,17 +376,22 @@ public sealed class AuthorityExportGeneratorTests
             "Carla Díaz");
         world.Add(new EmployerEmployment(Diego, Guid.CreateVersion7(), "004", new LocalDate(2022, 1, 1), null, [Adscription(Tijuana, 2022, null)]), "Diego Luna");
 
-        // Ana: in on 3 March from a browser in Tijuana, out in Monterrey; a night punch that the calculation put on 28 February; a punch of 31 March
-        // that the calculation has not seen yet; a punch of 1 April that a correction reassigned to 31 March; a punch under another employer.
+        // Ana: in on 3 March from a browser in Tijuana, out in Monterrey; a night punch at 01:00 of 1 March that the calculation put on 28 February; a
+        // punch of 31 March that the calculation has not seen yet; a punch at 00:30 of 1 April that the calculation put on 31 March; a punch of 1 April
+        // that a correction reassigned to 31 March while the calculation still has it on 1 April; a punch under another employer.
         punches = new WorldPunches(
             ExportFacts.Punch(
                 Employer, Monterrey, Instant.FromUtc(2027, 3, 3, 15, 0), Tij, Mty, coordinates: new PunchCoordinates(25.6866m, -100.3161m, 12, false, false), seq: 1),
             ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 3, 4, 0, 0), Mty, Mty, PunchTypeCode.ClockOut, seq: 2),
-            ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 3, 1, 5, 30), Mty, Mty, PunchTypeCode.ClockOut, seq: 3),
+            ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 3, 1, 7, 0), Mty, Mty, PunchTypeCode.ClockOut, seq: 3),
             ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 4, 1, 3, 0), Mty, Mty, seq: 4),
             ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 4, 1, 7, 0), Mty, Mty, PunchTypeCode.ClockOut, new LocalDate(2027, 3, 31), seq: 5),
-            ExportFacts.Punch(OtherEmployer, Monterrey, Instant.FromUtc(2027, 3, 20, 15, 0), Mty, Mty, seq: 6));
-        foreach (var each in new[] { punches.ClockIn, punches.ClockOut, punches.Night, punches.Uncalculated, punches.Reassigned, punches.OtherEmployer })
+            ExportFacts.Punch(OtherEmployer, Monterrey, Instant.FromUtc(2027, 3, 20, 15, 0), Mty, Mty, seq: 6),
+            ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 4, 1, 6, 30), Mty, Mty, PunchTypeCode.ClockOut, seq: 7));
+        foreach (var each in new[]
+            {
+                punches.ClockIn, punches.ClockOut, punches.Night, punches.Uncalculated, punches.Reassigned, punches.OtherEmployer, punches.AfterMidnight,
+            })
         {
             world.TimeTracking.Add(Ana, each);
         }
@@ -367,8 +400,13 @@ public sealed class AuthorityExportGeneratorTests
             new LocalDate(2027, 3, 3), Employer, Monterrey, Mty, Instant.FromUtc(2027, 3, 3, 15, 0), Instant.FromUtc(2027, 3, 4, 0, 0),
             [punches.ClockIn.Punch.PunchId, punches.ClockOut.Punch.PunchId], WorkdayStates.Corrected | WorkdayStates.NoAgreement));
         world.Attendance.Add(Ana, ExportFacts.Workday(
-            new LocalDate(2027, 2, 28), Employer, Monterrey, Mty, Instant.FromUtc(2027, 2, 28, 20, 0), Instant.FromUtc(2027, 3, 1, 5, 30),
+            new LocalDate(2027, 2, 28), Employer, Monterrey, Mty, Instant.FromUtc(2027, 2, 28, 20, 0), Instant.FromUtc(2027, 3, 1, 7, 0),
             [punches.Night.Punch.PunchId]));
+        world.Attendance.Add(Ana, ExportFacts.Workday(
+            new LocalDate(2027, 3, 31), Employer, Monterrey, Mty, Instant.FromUtc(2027, 4, 1, 0, 0), Instant.FromUtc(2027, 4, 1, 6, 30),
+            [punches.AfterMidnight.Punch.PunchId]));
+        world.Attendance.Add(Ana, ExportFacts.Workday(
+            new LocalDate(2027, 4, 1), Employer, Monterrey, Mty, Instant.FromUtc(2027, 4, 1, 7, 0), null, [punches.Reassigned.Punch.PunchId], WorkdayStates.Open));
 
         // Beto: a workday still open on the 10th. Carla: a day in Tijuana before her transfer and one in Monterrey after it. Diego: Tijuana.
         world.Attendance.Add(Beto, ExportFacts.Workday(
@@ -392,7 +430,7 @@ public sealed class AuthorityExportGeneratorTests
     private async Task<(GeneratedAuthorityExport Export, ExportFiles Files)> GenerateAsync(AuthorityExportPlan plan)
     {
         var files = new ExportFiles();
-        var export = await Generator(sources).GenerateAsync(plan, files.OpenAsync, TestContext.Current.CancellationToken);
+        var export = await Generator(sources).GenerateAsync(plan, files.Open, TestContext.Current.CancellationToken);
         return (export, files);
     }
 
@@ -403,5 +441,6 @@ public sealed class AuthorityExportGeneratorTests
         PunchForExport Night,
         PunchForExport Uncalculated,
         PunchForExport Reassigned,
-        PunchForExport OtherEmployer);
+        PunchForExport OtherEmployer,
+        PunchForExport AfterMidnight);
 }

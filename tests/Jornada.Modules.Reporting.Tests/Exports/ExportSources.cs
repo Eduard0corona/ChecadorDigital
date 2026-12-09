@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Jornada.Infrastructure.Exports;
 using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Integrity.Contracts.Ledger;
@@ -63,15 +64,32 @@ internal sealed class ExportFiles
 
     public List<(string Name, string ContentType)> Opened { get; } = [];
 
-    public ValueTask<Stream> OpenAsync(string fileName, string contentType, CancellationToken cancellationToken)
+    /// <summary>The files committed, in their order: those that would be in the container.</summary>
+    public List<string> Committed { get; } = [];
+
+    public IExportBlobUpload Open(string fileName, string contentType)
     {
         Opened.Add((fileName, contentType));
         var stream = new KeptStream();
         Written.Add(fileName, stream);
-        return ValueTask.FromResult<Stream>(stream);
+        return new Upload(this, fileName, stream);
     }
 
     public IReadOnlyList<Dictionary<string, string>> Rows(string fileName) => Csv.Read(Written[fileName].Bytes);
+
+    private sealed class Upload(ExportFiles files, string fileName, KeptStream content) : IExportBlobUpload
+    {
+        public Stream Content => content;
+
+        public Task CommitAsync(CancellationToken cancellationToken)
+        {
+            content.Closed.ShouldBeFalse($"{fileName} is committed before it is disposed");
+            files.Committed.Add(fileName);
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync() => content.DisposeAsync();
+    }
 }
 
 /// <summary>A memory stream that keeps its bytes after it is closed and says whether it was.</summary>
@@ -304,12 +322,20 @@ internal sealed class TimeTrackingDouble : ITimeTrackingQueries
 
     public List<(EmployeeId Employee, Interval Interval, bool WithCoordinates)> Asked { get; } = [];
 
+    /// <summary>What every read of the punches throws, when set.</summary>
+    public Exception? Failure { get; set; }
+
     public ValueTask<IReadOnlyList<PunchForExport>> GetPunchesForExportAsync(
         EmployeeId employee,
         Interval interval,
         bool withCoordinates,
         CancellationToken cancellationToken)
     {
+        if (Failure is not null)
+        {
+            throw Failure;
+        }
+
         Asked.Add((employee, interval, withCoordinates));
         return ValueTask.FromResult<IReadOnlyList<PunchForExport>>(
         [

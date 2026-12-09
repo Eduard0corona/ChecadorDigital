@@ -50,7 +50,13 @@ public sealed class UnitOfWorkConnection : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Opens the connection (setting the tenant in its session) and begins the transaction that every enlisted context joins.</summary>
-    internal async Task BeginAsync(TenantId? tenantId, CancellationToken cancellationToken)
+    /// <param name="tenantId">The tenant of the scope, set in the session when the connection opens.</param>
+    /// <param name="cancellationToken">Cancels the opening.</param>
+    /// <param name="isolation">
+    /// The isolation of the transaction: <see cref="IsolationLevel.ReadCommitted"/> for a command (row versions with <c>READ_COMMITTED_SNAPSHOT</c>, 05 §11.3),
+    /// <see cref="IsolationLevel.Snapshot"/> for a read of one point in time (<see cref="SqlSnapshotReader"/>).
+    /// </param>
+    internal async Task BeginAsync(TenantId? tenantId, CancellationToken cancellationToken, IsolationLevel isolation = IsolationLevel.ReadCommitted)
     {
         var connection = Connection;
         if (connection.State != ConnectionState.Open)
@@ -62,7 +68,7 @@ public sealed class UnitOfWorkConnection : IDisposable, IAsyncDisposable
             }
         }
 
-        CurrentTransaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
+        CurrentTransaction = await connection.BeginTransactionAsync(isolation, cancellationToken).ConfigureAwait(false);
         foreach (var context in _contexts)
         {
             context.Database.UseTransaction(CurrentTransaction);

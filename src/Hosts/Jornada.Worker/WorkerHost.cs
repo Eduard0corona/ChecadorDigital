@@ -97,6 +97,8 @@ public static class WorkerHost
         builder.Services.AddRequestsWorker();
 
         // And the daily fact of each worker (05 §11.1, BLK-F1-017 part 17f-2): the consumer that rebuilds the date whose workdays were recalculated.
+        // With the container of the exports (Exports:ContainerUri), the files the exports write (05 §11.4, BLK-F1-029 part 29g-2).
+        builder.Services.AddJornadaExportFiles(builder.Configuration);
         builder.Services.AddReportingWorker();
         return builder;
     }

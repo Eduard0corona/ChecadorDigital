@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Jornada.Infrastructure.Exports;
 using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
@@ -27,11 +28,13 @@ internal sealed record GeneratedAuthorityExport(IReadOnlyList<GeneratedExportFil
     public int RowCount => Files.Sum(static file => file.RowCount);
 }
 
-/// <summary>Opens where a file of an export is written (the upload to Blob, 29g-2); the generator closes it once the file is complete.</summary>
+/// <summary>
+/// Starts the upload of a file of an export (the container <c>exports</c>, part 29g-2). The generator commits it only once the file is complete, and
+/// disposes it either way: a file whose generation failed is never in the container.
+/// </summary>
 /// <param name="fileName">The name of the file in the export.</param>
 /// <param name="contentType">Its media type.</param>
-/// <param name="cancellationToken">Cancels the opening.</param>
-internal delegate ValueTask<Stream> ExportFileOpener(string fileName, string contentType, CancellationToken cancellationToken);
+internal delegate IExportBlobUpload ExportFileOpener(string fileName, string contentType);
 
 /// <summary>The codes of <c>rep.ExportJob.ErrorCode</c> of an export that could not be generated (06 ENT-ExportJob; no personal data).</summary>
 internal static class ExportGenerationErrors
@@ -118,7 +121,11 @@ internal sealed class AuthorityExportGenerator(
     /// <param name="plan">What the export generates.</param>
     /// <param name="open">Opens where each file is written.</param>
     /// <param name="cancellationToken">Cancels the generation.</param>
-    /// <exception cref="ExportGenerationException">The export cannot be generated (its code says why); nothing was written.</exception>
+    /// <exception cref="ExportGenerationException">The export cannot be generated (its code says why); nothing was opened.</exception>
+    /// <remarks>
+    /// A failure after the first file was committed (a read that failed, a cancellation) leaves the files already committed in the container: the job
+    /// deletes them (part 29g-3), and the lifecycle policy of the container removes whatever it could not (part 29i).
+    /// </remarks>
     public async Task<GeneratedAuthorityExport> GenerateAsync(AuthorityExportPlan plan, ExportFileOpener open, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -138,14 +145,18 @@ internal sealed class AuthorityExportGenerator(
         {
             var layout = ExportLayout.For(file, plan.IncludeCoordinates);
             var name = $"{file.Name}.csv";
-            var destination = await open(name, CsvContentType, cancellationToken).ConfigureAwait(false);
-            await using (destination.ConfigureAwait(false))
+            var upload = open(name, CsvContentType);
+            await using (upload.ConfigureAwait(false))
             {
-                using var hashed = new ExportFileStream(destination);
+                using var hashed = new ExportFileStream(upload.Content);
                 var rows = Rows(plan, employer, layout, labels, files.Count == 0 ? cut : null, cancellationToken);
                 var count = await CsvExportWriter.WriteAsync(hashed, layout, rows, cancellationToken).ConfigureAwait(false);
                 await hashed.FlushAsync(cancellationToken).ConfigureAwait(false);
-                files.Add(new GeneratedExportFile(name, CsvContentType, checked((int)count), hashed.Sha256(), hashed.Length));
+                var written = new GeneratedExportFile(name, CsvContentType, checked((int)count), hashed.Sha256(), hashed.Length);
+
+                // Only a complete file goes into the container: the writer of the CSV flushes what it has even when a read fails half-way.
+                await upload.CommitAsync(cancellationToken).ConfigureAwait(false);
+                files.Add(written);
             }
         }
 

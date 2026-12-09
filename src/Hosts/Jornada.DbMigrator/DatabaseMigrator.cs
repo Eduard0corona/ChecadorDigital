@@ -4,9 +4,10 @@ using Microsoft.Data.SqlClient;
 namespace Jornada.DbMigrator;
 
 /// <summary>
-/// The whole run of 06 §9.1 against one database: the module migrations in order; the security scripts and the permissions and triggers generated from the
-/// classification of the tables, in one transaction; the SQL audit of the append-only tables; the gates of row-level security coverage and of table
-/// classification; and, only when the gates pass, the seeds of the global catalogues (<c>db/seed</c>), in one transaction.
+/// The whole run of 06 §9.1 against one database: the module migrations in order; snapshot isolation allowed (05 §11.4, <see cref="SnapshotIsolationReader"/>);
+/// the security scripts and the permissions and triggers generated from the classification of the tables, in one transaction; the SQL audit of the
+/// append-only tables; the gates of row-level security coverage and of table classification; and, only when the gates pass, the seeds of the global
+/// catalogues (<c>db/seed</c>), in one transaction.
 /// </summary>
 /// <param name="migrations">The module migrations (none yet).</param>
 /// <param name="classification">The classification of the tables (default: <c>db/security/table-classes.json</c>; the tests pass their own).</param>
@@ -31,6 +32,7 @@ public sealed class DatabaseMigrator(IEnumerable<ISchemaMigration> migrations, T
 
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await SnapshotIsolationReader.AllowAsync(connection, cancellationToken).ConfigureAwait(false);
         var catalog = await TableCatalogReader.ReadAsync(connection, null, cancellationToken).ConfigureAwait(false);
         var generated = PermissionScriptBuilder.Build(_classification, catalog);
         var scripts = await SecurityScriptsReader.ApplyAsync(connection, generated, cancellationToken).ConfigureAwait(false);
