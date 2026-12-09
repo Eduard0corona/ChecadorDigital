@@ -274,6 +274,24 @@ internal static class OperationFixtures
         },
         ["AuthorityExportTemplates_Publish"] = new() { Seed = static (database, _) => DraftTemplateAsync(database), PlatformData = true },
 
+        // API-Exports, the authority export (BLK-F1-029 part 29e-1): its employer, a work site where it operates and one of its workers, ids of the body;
+        // a November already past, so the period ends before today. Each call takes a fresh key: each request is a new export in the queue.
+        ["Exports_RequestAuthority"] = new()
+        {
+            Seed = static (database, tenant) => ExportScopeAsync(database, tenant),
+            Body = static (_, ids) => new
+            {
+                employerId = ids["employerId"],
+                workSiteIds = new[] { ids[WorkSiteIds] },
+                employeeIds = new[] { ids[EmployeeIds] },
+                from = "2026-11-01",
+                to = "2026-11-30",
+                reasonCode = "Inspection",
+                reference = "TST-050",
+            },
+            Headers = static _ => Idempotent(),
+        },
+
         // API-Platform, the tenants (BLK-F1-002 part 2f): rows of plat.Tenant, data of the platform without a tenant of their own (PlatformData).
         ["Tenants_List"] = new(),
         ["Tenants_Get"] = new() { Seed = static (database, _) => TenantAsync(database), PlatformData = true },
@@ -1165,6 +1183,8 @@ internal static class OperationFixtures
 
     private const string EmployeeIds = "employeeIds[]";
 
+    private const string WorkSiteIds = "workSiteIds[]";
+
     private const string PunchIds = "punchIds[]";
 
     // Values of a seed that are not ids: the version of the row for If-Match, and the unique keys a PUT repeats.
@@ -1883,6 +1903,18 @@ internal static class OperationFixtures
             files = new[] { new { name = "jornadas", dataset = "workdays", format = "csv", columns = new[] { new { field = "employee.number", header = "Número de empleado" } } } },
         },
     };
+
+    /// <summary>What an authority export names: the employer of a new worker, the work site of the worker (where the employer operates) and the worker.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ExportScopeAsync(TestDatabase database, TenantId tenant)
+    {
+        var employee = await EmployeeAsync(database, tenant);
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["employerId"] = employee["employment.employerId"],
+            [WorkSiteIds] = employee["workSiteId"],
+            [EmployeeIds] = employee["employeeId"],
+        };
+    }
 
     /// <summary>A row of plat.Tenant, the tenant that the operation names.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> TenantAsync(TestDatabase database)

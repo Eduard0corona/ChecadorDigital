@@ -28,6 +28,9 @@ public sealed partial class StructureEndpointsTests
 
     private const string VerifyActivationOtp = "/api/activation/verify-otp";
 
+    /// <summary>The letters of an opaque token (a ticket, an antiforgery token): base64url, with no room for a word of its own.</summary>
+    private const string TokenLetter = @"[\p{L}\p{N}_\-]";
+
     [Fact]
     public async Task RF_ADM_008_a_printed_code_with_its_number_starts_the_activation_and_without_a_channel_that_delivers_the_code_is_the_proof()
     {
@@ -51,7 +54,7 @@ public sealed partial class StructureEndpointsTests
 
         // Nothing of the worker travels back, and no attempt was spent.
         started.ToJsonString().ShouldNotContain("example.com");
-        started.ToJsonString().ShouldNotContain("Ana");
+        ShouldNotName(started.ToJsonString(), "Ana");
         (await ActivationAttemptsAsync(identity.Database, ana)).ShouldBe(0);
 
         // The ticket is a verified one: verify-otp, which takes only a pending ticket, refuses it.
@@ -490,4 +493,13 @@ public sealed partial class StructureEndpointsTests
 
         return (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetBoolean(3));
     }
+
+    /// <summary>
+    /// The name appears nowhere as a word of its own, in any case (as Shouldly's ShouldNotContain, so "ana@example.com" or "ANA" still fail). An opaque token
+    /// may carry its letters by chance (the ticket "…Q8ANALaC…" carries "ana"), so a bare search for the letters fails at random; a name the response
+    /// shows stands alone, between spaces or marks such as "@", "." or quotes, while a token, far longer than a name, always has more of its letters on one side.
+    /// </summary>
+    private static void ShouldNotName(string text, string name) =>
+        Regex.IsMatch(text, $"(?<!{TokenLetter}){Regex.Escape(name)}(?!{TokenLetter})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .ShouldBeFalse($"\"{name}\" appears in: {text}");
 }
