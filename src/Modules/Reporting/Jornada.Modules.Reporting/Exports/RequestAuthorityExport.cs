@@ -34,7 +34,11 @@ internal static class AuthorityExports
     /// <summary>The longest code of a template (<c>plat.AuthorityExportTemplate.Code</c>, 64 characters).</summary>
     public const int MaxTemplateCodeLength = 64;
 
-    /// <summary>The zone of reference of the tenant, where "today" ends the period (29b) and picks the template in force (RN-242).</summary>
+    /// <summary>
+    /// The zone of reference of the platform, where "today" ends the period (29b) and picks the template in force (RN-242). <c>SUPUESTO</c> (note §7): it
+    /// is <c>America/Mexico_City</c>, not the default zone of the tenant, because the catalogue of Platform decides in it which version is in force and
+    /// Organization reads in it the assignments of today; a request in another zone would ask for a day the catalogue does not consider.
+    /// </summary>
     public static readonly DateTimeZone ReferenceZone = JornadaTzdb.Provider["America/Mexico_City"];
 
     private static readonly LocalDatePattern DateText = LocalDatePattern.Iso;
