@@ -26,6 +26,7 @@ public sealed class ProblemCatalogTests
         "UnsupportedMediaType",
         "PreconditionRequired",
         "RateLimited",
+        "DownloadLinkExpired",
         "RequestRejected",
         "IdempotencyKeyReused",
         "IdempotencyKeyRequired",
@@ -90,6 +91,7 @@ public sealed class ProblemCatalogTests
     [InlineData(ErrorType.BusinessRule, 422, "BusinessRuleViolated")]
     [InlineData(ErrorType.MethodNotAllowed, 405, "MethodNotAllowed")]
     [InlineData(ErrorType.RateLimited, 429, "RateLimited")]
+    [InlineData(ErrorType.Gone, 410, "DownloadLinkExpired")]
     [InlineData(ErrorType.Failure, 500, "InternalError")]
     public void Each_error_type_maps_to_its_status_and_default_code(ErrorType type, int status, string code)
     {

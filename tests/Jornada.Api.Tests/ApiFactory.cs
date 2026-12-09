@@ -47,6 +47,12 @@ public class ApiFactory : WebApplicationFactory<Program>
     /// </summary>
     protected virtual bool WithDownloadLinkKey => true;
 
+    /// <summary>
+    /// Whether a host outside Development gets the container of the files of the exports (<c>Exports:ContainerUri</c>, BLK-F1-029 part 29i-2), an
+    /// account that nothing here reaches: the client is built at the start, and it only connects when a file is downloaded.
+    /// </summary>
+    protected virtual bool WithExportsContainer => true;
+
     /// <summary>Puts files in the web root of the host before it starts (none by default).</summary>
     protected virtual void PrepareWebRoot(string webRoot)
     {
@@ -94,6 +100,11 @@ public class ApiFactory : WebApplicationFactory<Program>
             if (WithDownloadLinkKey)
             {
                 builder.UseSetting("Exports:DownloadLinkKey", Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+            }
+
+            if (WithExportsContainer)
+            {
+                builder.UseSetting("Exports:ContainerUri", "https://stjornadatest.blob.core.windows.net/exports");
             }
         }
 
@@ -170,6 +181,17 @@ public sealed class ProductionWithoutDownloadLinkKeyApiFactory : ApiFactory
     }
 
     protected override bool WithDownloadLinkKey => false;
+}
+
+/// <summary>The real host as in Production with every key but NO container of the files of the exports: it must refuse to start.</summary>
+public sealed class ProductionWithoutExportsContainerApiFactory : ApiFactory
+{
+    public ProductionWithoutExportsContainerApiFactory()
+        : base("Production", withTestEndpoints: false, pseudonymizationKey: Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)))
+    {
+    }
+
+    protected override bool WithExportsContainer => false;
 }
 
 /// <summary>

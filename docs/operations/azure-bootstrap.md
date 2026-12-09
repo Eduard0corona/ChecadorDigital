@@ -88,6 +88,7 @@ Al final, en **Settings → Secrets and variables → Actions → Variables**, c
 3. Importa el certificado (§4 y §7), quita `JORNADA_DEPLOY_GATEWAY` de los entornos `staging` y `plan-staging` y vuelve a correr el workflow: crea el gateway. Registra los DNS con la IP de `gatewayPublicIpAddress`.
 4. Desde entonces, cada PR que toca `infra/` pide tu aprobación para su *what-if* (políticas, dev y staging). Apruébalo solo después de revisar el diff del PR (§2): con esa aprobación corre su código. El PR recibe un comentario por ámbito, y cada fusión en `main` despliega.
 5. Cada despliegue ocupa el grupo de su entorno (`jornada-azure-deploy-dev`, `jornada-azure-deploy-staging`), el mismo que usará cd-backend, y GitHub deja una sola corrida pendiente por grupo. Si una corrida aparece como cancelada o reemplazada, el entorno puede haber quedado atrás de `main`: vuelve a lanzar **CD Infra** con **Run workflow** desde `main`.
+6. Desde BLK-F1-029 (parte 29i-2), la Api solo lee el contenedor `exports` (*Storage Blob Data Reader*), y el Worker es el único que escribe ahí. Un despliegue anterior le dio a la Api *Storage Blob Data Contributor* sobre ese contenedor, y el modo incremental no borra asignaciones. Si desplegaste antes, quítala a mano en cada entorno, con el `principalId` de `id-jornada-api-<entorno>` y el id del contenedor: `az role assignment delete --assignee <principalId> --role "Storage Blob Data Contributor" --scope <id del contenedor exports>`.
 
 ## 7. Pendiente: acceso a la red privada
 

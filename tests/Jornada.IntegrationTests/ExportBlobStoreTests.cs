@@ -12,9 +12,9 @@ namespace Jornada.IntegrationTests;
 
 /// <summary>
 /// The store of the files of the exports over a real Blob service (Azurite, 05 §11.4, §13.5; BLK-F1-029 part 29g-2): a file is in the container only once
-/// committed, with every byte written, in blocks, and its type; an upload abandoned half-way leaves nothing; a blob is never overwritten; and every path is
-/// <c>{tenantId}/{exportJobId}/{uuid}</c> of the tenant of the scope, refused otherwise before any request (05 §4.5 (6), TST-052). Each test has its own
-/// container.
+/// committed, with every byte written, in blocks, and its type; an upload abandoned half-way leaves nothing; a blob is never overwritten; a committed file
+/// reads back from its first byte (its download, part 29i-2); and every path is <c>{tenantId}/{exportJobId}/{uuid}</c> of the tenant of the scope, refused
+/// otherwise before any request (05 §4.5 (6), TST-052). Each test has its own container.
 /// </summary>
 public sealed class ExportBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : IClassFixture<TzdbBlobStoreTests.Azurite>
 {
@@ -105,6 +105,33 @@ public sealed class ExportBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
         (await store.DeleteAsync(path, Token)).ShouldBeTrue();
         (await store.DeleteAsync(path, Token)).ShouldBeFalse();
         (await BlobsAsync(container)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TST_052_a_committed_file_reads_back_from_its_first_byte_a_missing_one_is_null_and_one_of_another_tenant_is_refused()
+    {
+        var container = await azurite.NewContainerAsync();
+        var store = new BlobExportStore(container, new FixedTenant(Tenant), blockSize: 5);
+        var content = Enumerable.Range(0, 64).Select(static index => (byte)(255 - index)).ToArray();
+        var path = store.NewPath(Export);
+        await CommitAsync(store, path, content);
+
+        await using (var read = await store.OpenReadAsync(path, Token))
+        {
+            using var copy = new MemoryStream();
+            await read.ShouldNotBeNull().CopyToAsync(copy, Token);
+            copy.ToArray().ShouldBe(content);
+        }
+
+        (await store.OpenReadAsync(store.NewPath(Export), Token)).ShouldBeNull("a file that is not in the container, as one the lifecycle already removed");
+
+        // The other tenant's file is never read through this scope, even with its exact path: refused before any request (05 §4.5 (6)).
+        var otherStore = new BlobExportStore(container, new FixedTenant(OtherTenant));
+        var other = otherStore.NewPath(Export);
+        await CommitAsync(otherStore, other, [7]);
+        await Should.ThrowAsync<ArgumentException>(() => store.OpenReadAsync(other, Token));
+        await Should.ThrowAsync<ArgumentException>(() => store.OpenReadAsync(path.ToUpperInvariant(), Token));
+        await Should.ThrowAsync<InvalidOperationException>(() => new BlobExportStore(container, new FixedTenant(null)).OpenReadAsync(path, Token));
     }
 
     [Fact]

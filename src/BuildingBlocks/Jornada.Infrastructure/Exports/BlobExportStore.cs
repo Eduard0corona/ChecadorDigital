@@ -1,3 +1,4 @@
+using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Azure.Storage.Blobs.Specialized;
@@ -8,8 +9,8 @@ namespace Jornada.Infrastructure.Exports;
 
 /// <summary>
 /// The files of the exports in the container <c>exports</c> of the Storage account of the environment (05 §11.4, §13.5). Entra ID only (the account has no
-/// shared keys): the worker writes as Storage Blob Data Contributor. One per scope, of its tenant: a path under another tenant, or not in the form of
-/// <see cref="ExportBlobPaths"/>, is refused before any request (05 §4.5 (6), TST-052).
+/// shared keys): the worker writes as Storage Blob Data Contributor and the API reads as Storage Blob Data Reader (part 29i-2). One per scope, of its
+/// tenant: a path under another tenant, or not in the form of <see cref="ExportBlobPaths"/>, is refused before any request (05 §4.5 (6), TST-052).
 /// </summary>
 /// <param name="container">The client of the container.</param>
 /// <param name="tenantContext">The tenant of the scope.</param>
@@ -31,6 +32,21 @@ internal sealed class BlobExportStore(BlobContainerClient container, ITenantCont
     /// <inheritdoc />
     public IExportBlobUpload Start(string path, string contentType) =>
         new BlockBlobExportUpload(container.GetBlockBlobClient(Checked(path)), contentType, blockSize);
+
+    /// <inheritdoc />
+    public async Task<Stream?> OpenReadAsync(string path, CancellationToken cancellationToken)
+    {
+        var blob = container.GetBlobClient(Checked(path));
+        try
+        {
+            var download = await blob.DownloadStreamingAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            return download.Value.Content;
+        }
+        catch (RequestFailedException exception) when (exception.ErrorCode == BlobErrorCode.BlobNotFound)
+        {
+            return null;
+        }
+    }
 
     /// <inheritdoc />
     public async Task<bool> DeleteAsync(string path, CancellationToken cancellationToken)

@@ -77,4 +77,16 @@ public sealed class ProductionHostTests(ProductionApiFactory factory) : IClassFi
         failure.ShouldContain("Exports:DownloadLinkKey");
         failure.ShouldNotContain("Activation:CodePepper");
     }
+
+    [Fact]
+    public void SEC_054_without_the_container_of_the_exports_the_Production_host_refuses_to_start()
+    {
+        using var withoutContainer = new ProductionWithoutExportsContainerApiFactory();
+
+        // Without Exports:ContainerUri no file of an export could be downloaded: the host fails closed at its start (BLK-F1-029 part 29i-2) instead of
+        // answering 500 to the first download.
+        var failure = Should.Throw<Exception>(() => withoutContainer.CreateClient()).ToString();
+        failure.ShouldContain("Exports:ContainerUri");
+        failure.ShouldNotContain("Exports:DownloadLinkKey");
+    }
 }

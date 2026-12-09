@@ -134,6 +134,7 @@ internal static class TestEndpoints
         ErrorType.BusinessRule => Error.BusinessRule(code ?? "BusinessRuleViolated", "La solicitud no cumple una regla del negocio."),
         ErrorType.MethodNotAllowed => Error.MethodNotAllowed(code ?? "MethodNotAllowed", "Este recurso no acepta ese método."),
         ErrorType.RateLimited => Error.RateLimited(code ?? ErrorCodes.RateLimited, "Ya hay el máximo de solicitudes en curso."),
+        ErrorType.Gone => Error.Gone(code ?? "DownloadLinkExpired", "El enlace de descarga ya venció: pide otro."),
         ErrorType.Forbidden => Error.Forbidden(code ?? ErrorCodes.Forbidden, "No tienes permiso para esta acción."),
         ErrorType.Unauthorized => Error.Unauthorized(code ?? ErrorCodes.Unauthenticated, "Inicia sesión para continuar."),
         ErrorType.PreconditionRequired => Error.PreconditionRequired(code ?? ErrorCodes.PreconditionRequired, "Manda la ETag de tu última lectura en If-Match."),

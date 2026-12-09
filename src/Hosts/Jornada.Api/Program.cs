@@ -52,7 +52,9 @@ builder.Services.AddJornadaEncryption(builder.Configuration, builder.Environment
 // The activation codes of the workers (05 §8.4, BLK-F1-009): the pepper of Activation:CodePepper, validated at start (fails closed outside Development).
 builder.Services.AddActivationCodeIssuing();
 
-// The download links of the exports (D39, BLK-F1-029 part 29i-1): the key of Exports:DownloadLinkKey, validated at start (fails closed outside Development).
+// The download links of the exports and the download of their files (D39, BLK-F1-029 parts 29i-1 and 29i-2): the key of Exports:DownloadLinkKey and the
+// container of Exports:ContainerUri, read with the identity of the app, validated at start (both fail closed outside Development).
+builder.Services.AddJornadaExportFiles(builder.Configuration);
 builder.Services.AddReportingDownloads();
 
 // The access tokens of Jornada.Identity and the BFF of the web (05 §8.1–§8.2), and the session endpoints of the person (07 §3).

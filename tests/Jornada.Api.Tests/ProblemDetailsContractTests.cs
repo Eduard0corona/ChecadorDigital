@@ -24,6 +24,7 @@ public sealed class ProblemDetailsContractTests(TestEndpointsApiFactory factory)
         { ErrorType.BusinessRule, HttpStatusCode.UnprocessableEntity, "BusinessRuleViolated", "La solicitud no cumple una regla del negocio" },
         { ErrorType.MethodNotAllowed, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "El método HTTP no está permitido para este recurso" },
         { ErrorType.RateLimited, HttpStatusCode.TooManyRequests, "RateLimited", "Se excedió el límite de solicitudes; intenta más tarde" },
+        { ErrorType.Gone, HttpStatusCode.Gone, "DownloadLinkExpired", "El enlace ya no está vigente" },
         { ErrorType.Failure, HttpStatusCode.InternalServerError, "InternalError", "Ocurrió un error inesperado" },
     };
 

@@ -211,6 +211,21 @@ export const ExportsCancelResponse = zod.object({
 })
 
 /**
+ * Es el downloadUrl de POST /exports/{exportId}/files/{fileId}/download-links: pide el token del enlace y además la sesión de la persona a quien se emitió (sin sesión, 401). Un token que no se emitió para ti y para este archivo es 404, como una exportación que no ves; uno vencido (24 h a lo más, D39), 410 DownloadLinkExpired: pide otro enlace. Si los archivos de la exportación ya vencieron (7 días), 409 ExportFileExpired. El archivo llega en stream, con su nombre en Content-Disposition, su tamaño en Content-Length y su SHA-256 en Repr-Digest (el mismo de GET /exports/{exportId}). Cada descarga queda en la bitácora. La respuesta no se guarda en caché (Cache-Control: no-store).
+ * @summary Descargar un archivo de una exportación con su enlace de descarga
+ */
+export const ExportsDownloadFileParams = zod.object({
+  "exportId": zod.uuid(),
+  "fileId": zod.string()
+})
+
+export const ExportsDownloadFileQueryParams = zod.object({
+  "token": zod.string().optional()
+})
+
+export const ExportsDownloadFileResponse = zod.unknown()
+
+/**
  * Solo para quien la pidió y para un TenantAdmin del tenant; para cualquier otro, 404. fileId es el de GET /exports/{exportId}. El enlace (downloadUrl, relativo al origen) abre el archivo hasta expiresAt: 24 h a lo más y nunca después de que venza el archivo (D39); la descarga pide además la sesión de la misma persona. Mientras el archivo exista se puede pedir otro. Si los archivos ya vencieron (7 días), 409 ExportFileExpired: hay que pedir la exportación otra vez; si aún no se completa, 409 InvalidStateTransition. Para una exportación a la autoridad pide una autenticación de los últimos 10 minutos (401 ReauthenticationRequired con WWW-Authenticate). Cada emisión queda en la bitácora. La respuesta no se guarda en caché (Cache-Control: no-store).
  * @summary Emitir (o volver a emitir) el enlace de descarga de un archivo de una exportación
  */

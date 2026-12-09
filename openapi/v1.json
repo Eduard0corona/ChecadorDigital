@@ -8201,6 +8201,130 @@
         ]
       }
     },
+    "/api/v1/exports/{exportId}/files/{fileId}/content": {
+      "get": {
+        "tags": [
+          "API-Exports"
+        ],
+        "summary": "Descargar un archivo de una exportación con su enlace de descarga",
+        "description": "Es el downloadUrl de POST /exports/{exportId}/files/{fileId}/download-links: pide el token del enlace y además la sesión de la persona a quien se emitió (sin sesión, 401). Un token que no se emitió para ti y para este archivo es 404, como una exportación que no ves; uno vencido (24 h a lo más, D39), 410 DownloadLinkExpired: pide otro enlace. Si los archivos de la exportación ya vencieron (7 días), 409 ExportFileExpired. El archivo llega en stream, con su nombre en Content-Disposition, su tamaño en Content-Length y su SHA-256 en Repr-Digest (el mismo de GET /exports/{exportId}). Cada descarga queda en la bitácora. La respuesta no se guarda en caché (Cache-Control: no-store).",
+        "operationId": "Exports_DownloadFile",
+        "parameters": [
+          {
+            "name": "exportId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stream"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-AUT-005"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-054"
+        ],
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE",
+          "PLA",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/exports/{exportId}/files/{fileId}/download-links": {
       "post": {
         "tags": [
@@ -29755,6 +29879,10 @@
             "type": "string"
           }
         }
+      },
+      "Stream": {
+        "type": "string",
+        "format": "binary"
       },
       "SwitchTenantRequest": {
         "required": [

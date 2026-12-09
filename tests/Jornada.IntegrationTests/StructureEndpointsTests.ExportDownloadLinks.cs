@@ -101,9 +101,10 @@ public sealed partial class StructureEndpointsTests
         ((string?)scope["fileId"], (string?)scope["expiresAt"]).ShouldBe(("jornadas.csv", (string?)issued.Body["expiresAt"]));
         entries.ShouldAllBe(entry => !$"{entry.ScopeJson}{entry.ChangesJson}".Contains(token, StringComparison.Ordinal));
 
-        // The export is of tenant A: HR of tenant B does not find it.
-        using var tenantBHr = await PersonInAsync(identity, api, Roles.HrGeneralist, TestDatabase.TenantB.Value);
-        await ShouldNotFindLinkAsync(tenantBHr, export, "jornadas.csv");
+        // The export is of tenant A: the administrator of tenant B, who would see every export of their own tenant, does not find it, so only the tenant
+        // answers the 404 (SEC-002, SEC-003; finding of the review of #308).
+        using var tenantBAdmin = await PersonInAsync(identity, api, Roles.TenantAdmin, TestDatabase.TenantB.Value);
+        await ShouldNotFindLinkAsync(tenantBAdmin, export, "jornadas.csv");
     }
 
     /// <summary>Asks for the link of <paramref name="file"/> of <paramref name="export"/>, with the headers that matter here.</summary>
@@ -126,8 +127,12 @@ public sealed partial class StructureEndpointsTests
 
     private static Instant LinkExpiry(JsonObject link) => InstantPattern.ExtendedIso.Parse((string)link["expiresAt"]!).GetValueOrThrow();
 
-    /// <summary>Completes <paramref name="export"/> of tenant A with one file under its prefix, as the generation writes it (part 29g-3).</summary>
-    private static async Task CompleteExportAsync(TestDatabase database, string export, string file, Instant expiresAt)
+    /// <summary>
+    /// Completes <paramref name="export"/> of tenant A with one file under its prefix, as the generation writes it (part 29g-3): at <paramref name="blobPath"/>
+    /// with its <paramref name="sha256"/> and <paramref name="sizeBytes"/> when a blob was written there (part 29i-2), at a random path otherwise.
+    /// </summary>
+    private static async Task CompleteExportAsync(
+        TestDatabase database, string export, string file, Instant expiresAt, string? blobPath = null, byte[]? sha256 = null, long sizeBytes = 1024)
     {
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
@@ -137,15 +142,18 @@ public sealed partial class StructureEndpointsTests
                 CutoffJson = @cutoff, UpdatedAtUtc = SYSUTCDATETIME()
             WHERE Id = @export;
             INSERT INTO rep.ExportFile (TenantId, ExportJobId, [FileName], BlobPath, Sha256, SizeBytes, ContentType)
-            VALUES (@tenant, @export, @file, LOWER(CONVERT(char(36), @tenant)) + '/' + LOWER(CONVERT(char(36), @export)) + '/' + LOWER(CONVERT(char(36), NEWID())),
-                    @sha, 1024, 'text/csv; charset=utf-8');
+            VALUES (@tenant, @export, @file,
+                    COALESCE(@path, LOWER(CONVERT(char(36), @tenant)) + '/' + LOWER(CONVERT(char(36), @export)) + '/' + LOWER(CONVERT(char(36), NEWID()))),
+                    @sha, @size, 'text/csv; charset=utf-8');
             """;
         command.Parameters.Add(Millisecond("@expires", expiresAt));
         command.Parameters.AddWithValue("@cutoff", """{"basis":"ChainHeadSeq","takenAt":"2027-01-01T00:00:00Z"}""");
         command.Parameters.AddWithValue("@export", Guid.Parse(export));
         command.Parameters.AddWithValue("@tenant", TestDatabase.TenantA.Value);
         command.Parameters.AddWithValue("@file", file);
-        command.Parameters.AddWithValue("@sha", new byte[32]);
+        command.Parameters.Add(new SqlParameter("@path", System.Data.SqlDbType.VarChar, 200) { Value = (object?)blobPath ?? DBNull.Value });
+        command.Parameters.AddWithValue("@sha", sha256 ?? new byte[32]);
+        command.Parameters.AddWithValue("@size", sizeBytes);
         (await command.ExecuteNonQueryAsync(Token)).ShouldBe(2);
     }
 

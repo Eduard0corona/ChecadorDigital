@@ -227,8 +227,8 @@ module keyVault 'modules/keyvault.bicep' = {
   }
 }
 
-// Escriben la Api (selfies, adjuntos, importaciones) y el Worker (exportaciones, retención y tzdb); los roles van por
-// contenedor, no sobre la cuenta.
+// Escriben la Api (selfies, adjuntos, importaciones) y el Worker (retención y tzdb); los roles van por contenedor, no sobre
+// la cuenta. Las exportaciones tienen los suyos.
 var blobWriters = [
   {
     principalId: ids.api.principalId
@@ -260,9 +260,23 @@ module storage 'modules/storage.bicep' = {
         roleAssignments: blobWriters
       }
       {
+        // El Worker genera los archivos de cada exportación (05 §11.4, BLK-F1-029 parte 29g-2); la Api solo los lee para su
+        // descarga en stream (parte 29i-2). SUPUESTO: un despliegue anterior le dio Contributor a la Api; ese rol se quita a
+        // mano (el modo incremental no borra asignaciones, docs/operations/azure-bootstrap.md §6).
         name: 'exports'
         publicAccess: 'None'
-        roleAssignments: blobWriters
+        roleAssignments: [
+          {
+            principalId: ids.worker.principalId
+            principalType: 'ServicePrincipal'
+            roleDefinitionIdOrName: 'Storage Blob Data Contributor'
+          }
+          {
+            principalId: ids.api.principalId
+            principalType: 'ServicePrincipal'
+            roleDefinitionIdOrName: 'Storage Blob Data Reader'
+          }
+        ]
       }
       {
         name: 'imports'
