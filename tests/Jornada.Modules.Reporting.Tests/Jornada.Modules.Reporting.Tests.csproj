@@ -3,7 +3,9 @@
   <!--
     Pruebas unitarias del módulo Reporting (05 §3.3: tests/Jornada.Modules.<X>.Tests; xUnit v3 sobre Microsoft.Testing.Platform, con Shouldly). Desde
     BLK-F1-029 (parte 29a): el núcleo puro de la exportación para la autoridad (Domain/Exports): el texto de cada valor por su tipo y formato, las columnas
-    de un archivo con las sensibles vacías por defecto (PRV-035, RF-AUT-002) y el CSV con BOM. Lo que toca SQL vive en tests/Jornada.IntegrationTests.
+    de un archivo con las sensibles vacías por defecto (PRV-035, RF-AUT-002) y el CSV con BOM. Desde BLK-F1-032 (parte 32a): el núcleo puro de las
+    métricas met/v1 (Domain/Metrics, con el ejemplo de referencia de 04 adaptado como datos dorados en C#), el tablero del día (Domain/Dashboards) y la
+    supresión de grupos pequeños de D40 (Domain/Privacy). Lo que toca SQL vive en tests/Jornada.IntegrationTests.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
