@@ -36,7 +36,7 @@ public sealed partial class StructureEndpointsTests
         var ana = await WorkerIdAsync(admin, Named(Worker("E-001", alfa, centro, kioskOnly: true), "Ana", "Zamora"));
         var bruno = await WorkerIdAsync(admin, Named(Worker("E-002", alfa, centro, kioskOnly: true), "Bruno", "Núñez"));
 
-        // Both were expected half an hour ago: Ana is working, without an agreement; Bruno never came, with a missing punch open.
+        // Both were expected half an hour ago: Ana is working, without an agreement; Bruno has not registered, and his day holds a missing punch open.
         var expected = start - Duration.FromMinutes(30);
         await TodayFactsAsync(
             api, [Expected(ana, alfa, centro, expected, start, agreement: "WithoutAgreement"), Expected(bruno, alfa, centro, expected, start, missing: 1)]);
@@ -86,7 +86,10 @@ public sealed partial class StructureEndpointsTests
         (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count(static entry => entry.Action == "ReportExported").ShouldBe(1);
     }
 
-    /// <summary>A row of today in Mexico City of a worker expected at <paramref name="expected"/>, with 10 minutes of tolerance.</summary>
+    /// <summary>
+    /// A row of today in Mexico City of a worker expected at <paramref name="expected"/>, with 10 minutes of tolerance. A missing punch open comes with
+    /// the incomplete workday the recalculation left, since CK_DailyEmployeeFact_Workdays holds no missing punch without a workday.
+    /// </summary>
     private static DailyEmployeeFact Expected(
         string employee, string employer, string workSite, Instant expected, Instant now, string agreement = "Accepted", int missing = 0)
     {
@@ -111,6 +114,12 @@ public sealed partial class StructureEndpointsTests
             EffectiveWorkMode = "OnSite",
             ScheduledMinutes = 480,
             MissingPunchOpenCount = missing,
+            WorkdayCount = missing > 0 ? 1 : 0,
+            CalculationVersion = missing > 0 ? 1 : null,
+            RuleSetVersion = missing > 0 ? "LFT-2026-05" : null,
+            WorkdayType = missing > 0 ? "Day" : null,
+            ActualWorkdayType = missing > 0 ? "Day" : null,
+            IsIncomplete = missing > 0,
         };
     }
 
