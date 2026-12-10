@@ -156,11 +156,17 @@ describe('KpiTile (09 §2.4)', () => {
         />
       </I18nextProvider>,
     );
+    // The applied filter is in the name too, before the action, so a screen reader says it (WCAG 2.5.3 keeps the name its own text).
     const pressed = screen.getByRole('button', {
-      name: 'Sin registrar: 3 personas. Ver solo a estas personas',
+      name: 'Sin registrar: 3 personas. Filtro aplicado. Ver solo a estas personas',
       pressed: true,
     });
-    expect(pressed).toHaveTextContent('Sin registrar3Filtro aplicado');
+    // What is drawn is hidden from a screen reader, which already said it in the sentence above.
+    expect(
+      [...pressed.querySelectorAll(':scope > [aria-hidden="true"]')].map(
+        (part) => part.textContent,
+      ),
+    ).toEqual(['Sin registrar', '3', 'Filtro aplicado']);
 
     pressed.focus();
     await user.keyboard('{Enter}');

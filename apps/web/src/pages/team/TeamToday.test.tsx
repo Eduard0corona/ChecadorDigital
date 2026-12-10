@@ -227,10 +227,22 @@ const exportReads = (sent: Sent[]) =>
   sent.filter((request) => request.path === '/api/v1/team/today/export');
 
 /** The names of the counters, as a screen reader says them. */
+/** What a screen reader says of each counter: its aria-label, or else its own text without the parts hidden from it (a filter, KpiTile). */
 const tileNames = () =>
   within(screen.getByRole('list', { name: 'Contadores' }))
     .getAllByRole('listitem')
-    .map((item) => item.firstElementChild?.getAttribute('aria-label'));
+    .map((item) => {
+      const tile = item.firstElementChild;
+      const label = tile?.getAttribute('aria-label');
+      if (tile === null || label !== null) {
+        return label;
+      }
+      const said = tile.cloneNode(true) as Element;
+      for (const hidden of said.querySelectorAll('[aria-hidden="true"]')) {
+        hidden.remove();
+      }
+      return said.textContent;
+    });
 
 /** The rows of the table: the name (the header of the row) and each cell, as text. */
 const rows = () =>
@@ -332,6 +344,12 @@ describe('UX-050 "Mi equipo hoy" in the web', () => {
 
     expect(notRegistered).toHaveAttribute('aria-pressed', 'true');
     expect(notRegistered).toHaveTextContent('Filtro aplicado');
+    expect(
+      screen.getByRole('button', {
+        name: 'Sin registrar: 1 persona. Filtro aplicado. Filtrar la lista',
+        pressed: true,
+      }),
+    ).toBe(notRegistered);
     expect(notRegistered).toHaveFocus();
     expect(rows().map((row) => row[0])).toEqual(['BSBruno Sánchez']);
     expect(screen.getByText('Solo «Sin registrar»: 1 de 6 personas cargadas.')).toBeInTheDocument();

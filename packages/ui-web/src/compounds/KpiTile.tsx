@@ -23,8 +23,9 @@ export interface KpiTileProps {
    */
   value: string | null;
   /**
-   * How the figure is said when it differs from how it is shown ("412 de 440" for "412/440"); the shown value by default. Only a tile without a link
-   * says it: the name of a link holds its visible text (WCAG 2.5.3, so speech input can name it), so a link says the value as it is shown.
+   * How the figure is said when it differs from how it is shown ("412 de 440" for "412/440", "3 personas" for "3"); the shown value by default. A link
+   * does not say it: the name of a link holds its visible text as one phrase (WCAG 2.5.3, so speech input can name it), so a link says the value as it is
+   * shown. A group and a filter say it.
    */
   valueText?: string;
   /** What the figure is made of, in words ("2 trabajando · 1 en pausa", 09 UX-050): a line under it, and part of the name. */
@@ -86,7 +87,10 @@ export function KpiTile({
       <span className="text-label text-muted-foreground">{label}</span>{' '}
       <span className="text-title font-semibold tabular-nums">{value ?? '—'}</span>
       {detail !== undefined && detail !== '' && (
-        <span className="text-note text-muted-foreground tabular-nums">{detail}</span>
+        <>
+          {' '}
+          <span className="text-note text-muted-foreground tabular-nums">{detail}</span>
+        </>
       )}
       {variation.length > 0 && (
         <>
@@ -104,24 +108,47 @@ export function KpiTile({
   );
 
   if (onToggle !== undefined) {
+    const applied = t(($) => $.kpi.applied);
+    const action = actionText ?? t(($) => $.kpi.filter);
+    // The name of the button is its own text: the whole sentence, read only by a screen reader ("Sin registrar: 3 personas. Filtro aplicado. Filtrar la
+    // lista", 09 UX-050 A11y), and the drawn parts hidden from it. An aria-label would have to hold the drawn text as one phrase (WCAG 2.5.3, axe's
+    // label-content-name-mismatch), and "3 personas, 2 trabajando" does not hold "3 2 trabajando".
+    const buttonName = t(($) => $.kpi.link, {
+      name: pressed ? t(($) => $.kpi.link, { name, action: applied }) : name,
+      action,
+    });
+    const drawn = (part: string, className: string) => (
+      <span aria-hidden="true" className={className}>
+        {part}
+      </span>
+    );
     return (
       <button
-        aria-label={t(($) => $.kpi.link, { name, action: actionText ?? t(($) => $.kpi.filter) })}
         aria-pressed={pressed}
         className={cn(
           classes,
-          'items-start text-left hover:bg-accent',
+          'relative items-start text-left hover:bg-accent',
           // The applied filter is said in words below; the thicker border only repeats it.
           pressed && 'border-2 border-primary bg-accent',
         )}
         onClick={onToggle}
         type="button"
       >
-        {content}
+        <span className="sr-only">{buttonName}</span>
+        {drawn(label, 'text-label text-muted-foreground')}
+        {drawn(value ?? '—', 'text-title font-semibold tabular-nums')}
+        {detail !== undefined &&
+          detail !== '' &&
+          drawn(detail, 'text-note text-muted-foreground tabular-nums')}
+        {variation.length > 0 &&
+          drawn(variation.join(' '), 'text-note text-muted-foreground tabular-nums')}
         {pressed && (
-          <span className="flex items-center gap-1 text-note font-semibold text-primary">
-            <Check aria-hidden="true" className="size-4" />
-            {t(($) => $.kpi.applied)}
+          <span
+            aria-hidden="true"
+            className="flex items-center gap-1 text-note font-semibold text-primary"
+          >
+            <Check className="size-4" />
+            {applied}
           </span>
         )}
       </button>
