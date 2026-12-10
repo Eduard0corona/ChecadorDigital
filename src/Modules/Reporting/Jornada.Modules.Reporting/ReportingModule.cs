@@ -41,10 +41,11 @@ public static class ReportingModule
             .ValidateOnStart();
         services.AddTenantDbContext<ReportingDbContext>(Schema);
 
-        // The board of the day computes inside the factory of its cache, with a scope of its own (part 32c-1). The module registers the cache itself, as
-        // Organization does: a host or a test that loads Reporting without Organization must still build its handlers (the registration is idempotent).
+        // The boards of today compute inside the factory of their cache, with a scope of their own (parts 32c-1 and 32c-2). The module registers the
+        // cache itself, as Organization does: a host or a test that loads Reporting without Organization must still build its handlers (idempotent).
         services.AddHybridCache();
         services.TryAddScoped<TodayBoardReader>();
+        services.TryAddScoped<TeamTodayReader>();
 
         // The end of the generation of an export (part 29g-3), published with no consumer yet (ADR-IMP-008): the worker marks its messages processed.
         // 07 §5.2 gives it to Notifications, whose block removes this line.

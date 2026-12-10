@@ -20,4 +20,10 @@ public static class RateLimitPolicies
     /// part 32c-1) is the first; the reports of 04 join it.
     /// </summary>
     public const string Reports = "reports";
+
+    /// <summary>
+    /// The reads of a person (07 §1.7): by user, 600 per minute; priority 3. "Mi equipo hoy" (<c>GET /team/today</c>, BLK-F1-032 part 32c-2) is the first;
+    /// the other reads of 07 join it as they are touched.
+    /// </summary>
+    public const string Read = "read";
 }

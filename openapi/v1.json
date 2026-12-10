@@ -18755,6 +18755,175 @@
         ]
       }
     },
+    "/api/v1/team/today": {
+      "get": {
+        "tags": [
+          "API-Team"
+        ],
+        "summary": "Mi equipo hoy: quién está, quién no ha registrado y quién está en revisión, por urgencia",
+        "description": "Contadores (MET-005, met/v1) y lista de las personas de tu alcance con día de asistencia en la fecha, ordenada por urgencia: sin registrar, por llegar, trabajando, en pausa, salió y no programado; dentro de cada estado, por hora de entrada. Cada persona trae su nombre, iniciales, estado, primera entrada, hora de entrada, modalidad, banderas (UnderReview, MissingPunch, WithoutAgreement) y el bloque local con las horas HH:mm en la zona de su centro. scope=direct (tu equipo directo) o scope=chain (tu cadena) limitan la lista a tu equipo dentro de tu alcance; shift=HH:mm, a un turno por su hora de entrada (shifts lista los turnos de la fecha), y entonces scheduled son todos los programados del turno; date=aaaa-mm-dd admite hoy o ayer (el turno de 22:00 después de medianoche); sin date, hoy es la fecha de cada trabajador en la zona de su centro. La lista va en páginas de hasta 200 (limit, 200 sin él; nextCursor da la siguiente) y los contadores son de todo el alcance. late, lateNotified, absentJustified, traveling y alerts son null mientras no exista su fuente: no disponible, nunca 0. Se calcula cada 30 segundos a lo más (asOf dice cuándo); con If-None-Match y el ETag de la respuesta anterior, 304 si nada cambió. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "Team_Today",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "shift",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamTodayView"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-REP-001",
+          "RF-REP-011"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Team.View",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM",
+          "SUP"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
     "/api/v1/teams": {
       "get": {
         "tags": [
@@ -30205,6 +30374,283 @@
           }
         }
       },
+      "TeamTodayCounters": {
+        "required": [
+          "scheduled",
+          "present",
+          "working",
+          "onBreak",
+          "late",
+          "lateNotified",
+          "notRegistered",
+          "absentJustified",
+          "traveling",
+          "remote",
+          "underReview",
+          "alerts"
+        ],
+        "type": "object",
+        "properties": {
+          "scheduled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "present": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "working": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "onBreak": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "late": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lateNotified": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "notRegistered": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "absentJustified": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "traveling": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "remote": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "underReview": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "alerts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "TeamTodayLocal": {
+        "required": [
+          "referenceTimeZone",
+          "firstClockIn",
+          "expectedStart"
+        ],
+        "type": "object",
+        "properties": {
+          "referenceTimeZone": {
+            "type": "string"
+          },
+          "firstClockIn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedStart": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TeamTodayPerson": {
+        "required": [
+          "employeeId",
+          "displayName",
+          "initials",
+          "state",
+          "firstClockIn",
+          "expectedStart",
+          "workMode",
+          "flags",
+          "local"
+        ],
+        "type": "object",
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "initials": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "firstClockIn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedStart": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workMode": {
+            "type": "string"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "local": {
+            "$ref": "#/components/schemas/TeamTodayLocal"
+          }
+        }
+      },
+      "TeamTodayShift": {
+        "required": [
+          "start",
+          "people"
+        ],
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "TeamTodayView": {
+        "required": [
+          "asOf",
+          "date",
+          "metricVersion",
+          "shift",
+          "counters",
+          "shifts",
+          "people",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "metricVersion": {
+            "type": "string"
+          },
+          "shift": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "counters": {
+            "$ref": "#/components/schemas/TeamTodayCounters"
+          },
+          "shifts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamTodayShift"
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamTodayPerson"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "TeamView": {
         "required": [
           "id",
@@ -31481,6 +31927,9 @@
     },
     {
       "name": "API-System"
+    },
+    {
+      "name": "API-Team"
     }
   ]
 }

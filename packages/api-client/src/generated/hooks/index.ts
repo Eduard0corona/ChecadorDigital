@@ -15,3 +15,4 @@ export * from './api-punchreviews/api-punchreviews';
 export * from './api-reports/api-reports';
 export * from './api-session/api-session';
 export * from './api-system/api-system';
+export * from './api-team/api-team';

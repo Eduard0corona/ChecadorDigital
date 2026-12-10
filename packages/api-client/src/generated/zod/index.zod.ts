@@ -15,3 +15,4 @@ export * from './api-punchreviews/api-punchreviews.zod';
 export * from './api-reports/api-reports.zod';
 export * from './api-session/api-session.zod';
 export * from './api-system/api-system.zod';
+export * from './api-team/api-team.zod';
