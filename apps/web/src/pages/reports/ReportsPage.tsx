@@ -456,6 +456,7 @@ function Results({
       </p>
       {first !== undefined ? (
         <ReportResults
+          choiceKey={searchOf(choice).toString()}
           hasNextPage={report.hasNextPage}
           loadingMore={report.isFetchingNextPage}
           moreFailed={report.isFetchNextPageError}

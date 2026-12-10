@@ -969,6 +969,48 @@ describe('UX-111 "Reportes" in the web (BLK-F1-032 part 32g-3)', () => {
       'Planta Sur',
     ]);
   });
+
+  it('leaves the focus on the selector when a report of a single page comes after "Cargar más filas" of another one (WCAG 3.2.2)', async () => {
+    const user = userEvent.setup();
+    renderReports(
+      hr,
+      {
+        report: (_, __, search) =>
+          search.get('groupBy') === 'department'
+            ? ok(view({ groupBy: 'department', rowCount: 1, rows: [row()] }))
+            : search.get('cursor') === 'c2'
+              ? ok(
+                  view({
+                    groupBy: 'workSite',
+                    rowCount: 3,
+                    rows: [row({ groupId: SITE_SUR, groupName: 'Planta Sur' })],
+                    nextCursor: 'c3',
+                  }),
+                )
+              : ok(
+                  view({
+                    groupBy: 'workSite',
+                    rowCount: 3,
+                    rows: [row({ groupId: SITE_NORTE, groupName: 'Planta Norte' })],
+                    nextCursor: 'c2',
+                  }),
+                ),
+      },
+      '/reportes?agrupar=centro',
+    );
+
+    expect(await screen.findByText('Mostrando 1 de 3 filas.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cargar más filas' }));
+    expect(await screen.findByText('Mostrando 2 de 3 filas.')).toBeInTheDocument();
+
+    const group = screen.getByRole('combobox', { name: 'Agrupar por' });
+    await user.selectOptions(group, 'department');
+
+    const count = await screen.findByText('Mostrando 1 de 1 fila.');
+    expect(screen.queryByRole('button', { name: 'Cargar más filas' })).not.toBeInTheDocument();
+    expect(group).toHaveFocus();
+    expect(count).not.toHaveFocus();
+  });
 });
 
 describe('what the API answers instead of a report', () => {

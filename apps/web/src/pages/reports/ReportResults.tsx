@@ -26,7 +26,7 @@ import {
   SearchX,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
 import { countOf } from '../home/dashboard';
@@ -63,6 +63,7 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 export function ReportResults({
   pages,
   today,
+  choiceKey,
   hasNextPage,
   loadingMore,
   moreFailed,
@@ -70,6 +71,8 @@ export function ReportResults({
 }: {
   pages: readonly ReportView[];
   today: string;
+  /** The choice the report was asked for, as its address says it: a new choice starts "Cargar más filas" again. */
+  choiceKey: string;
   hasNextPage: boolean;
   loadingMore: boolean;
   moreFailed: boolean;
@@ -119,6 +122,7 @@ export function ReportResults({
             )}
             <MoreRows
               hasNextPage={hasNextPage}
+              key={choiceKey}
               loadingMore={loadingMore}
               moreFailed={moreFailed}
               onMore={onMore}
@@ -807,8 +811,9 @@ function HighlightCard({ highlight }: { highlight: ReportHighlightView }) {
 }
 
 /**
- * "Mostrando 100 de 240 filas" and "Cargar más filas" while the API has more (`nextCursor`). Once the last page arrives the button leaves, and the focus
- * goes to the count, which then says every row is shown (09 §8.2).
+ * "Mostrando 100 de 240 filas" and "Cargar más filas" while the API has more (`nextCursor`). Once the last page the person asked for arrives the button
+ * leaves, and the focus goes to the count, which then says every row is shown (09 §8.2). Only that read moves the focus, once: it is mounted again for
+ * each choice (`key`), so a report of a single page that comes after another choice leaves the focus on the control that changed it (WCAG 3.2.2).
  */
 function MoreRows({
   shown,
@@ -827,12 +832,13 @@ function MoreRows({
 }) {
   const { t } = useTranslation();
   const count = useRef<HTMLParagraphElement>(null);
-  const [asked, setAsked] = useState(false);
+  const asked = useRef(false);
   useEffect(() => {
-    if (asked && !hasNextPage && !loadingMore) {
+    if (asked.current && !hasNextPage && !loadingMore) {
+      asked.current = false;
       count.current?.focus();
     }
-  }, [asked, hasNextPage, loadingMore]);
+  }, [hasNextPage, loadingMore]);
 
   return (
     <div className="flex flex-col items-start gap-2">
@@ -848,7 +854,7 @@ function MoreRows({
           aria-busy={loadingMore}
           disabled={loadingMore}
           onClick={() => {
-            setAsked(true);
+            asked.current = true;
             onMore();
           }}
           type="button"
