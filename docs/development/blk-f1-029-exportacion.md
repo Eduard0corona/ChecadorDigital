@@ -821,7 +821,7 @@ Las pruebas:
 - `SUPUESTO:` **Sin rango de fechas por defecto:** la lista abre con lo más reciente, de 50 en 50.
 - `SUPUESTO:` **El detalle de una exportación muestra su referencia**, porque `GET /exports/{id}` se la da a quien la pidió y al administrador, como en UX-113. En la bitácora la referencia queda protegida (solo su *digest*).
 - `SUPUESTO:` **El CSV de las exportaciones lleva el id de quien la pidió, no su nombre**, aunque la página lo muestre (AGENTS.md regla 7, lo más conservador).
-- `SUPUESTO:` **El detalle de una exportación lista sus primeras 50 acciones**, sin "Cargar más". La lista completa está en "Acciones" con su folio.
+- `SUPUESTO:` **El detalle de una exportación lista sus primeras 50 acciones**, sin "Cargar más". Si hay más, lo dice y enlaza a "Acciones" con el tipo y el folio ya elegidos (parte 29l).
 - `SUPUESTO:` **La entrada del menú se llama "Bitácora"**, y la página lleva el título completo de UX-076.
 
 Dudas de la API resueltas leyendo el servidor: `toInstant` es exclusivo ("antes de este instante") y `fromInstant` inclusivo; el `cursor` incluye el texto exacto de los seis filtros, así que otros filtros empiezan otra vez; `entityId` es ASCII imprimible sin espacios, de 1 a 64, y `actor` un UUID; un actor que nunca fue miembro o una entidad sin entradas al alcance responden 404 (también una de otro tenant); la acción de una exportación pedida guarda la referencia y la justificación como campos personales (solo su *digest*) y el alcance sin datos personales; un campo personal llega como `{"field","changed","digest"}` y uno plano como `{"field","before","after"}`; el actor de soporte llega con `kind: "Support"`, `supportGrantId` y `assistedAccess: true`; `Audit.View` es de RH y del Auditor por su alcance, del `TenantAdmin` en todo el tenant y del administrador de dispositivos solo sobre lo de sus dispositivos.
@@ -850,6 +850,7 @@ Dudas de la API resueltas leyendo el servidor: `toInstant` es exclusivo ("antes 
 | RF-AUT-005 CA1 en el registro | `tests/Jornada.IntegrationTests/StructureEndpointsTests.AuthorityExports.cs` | La prueba de 29e-1 que ya probaba el CA1 (sin motivo no se encola nada; con motivo queda su alcance, su plantilla y quién lo pidió y por qué) lleva ahora su nombre: `RF_AUT_005_CA1_…`. |
 | RNF-012 (informativo) | `tests/Jornada.IntegrationTests/ExportGenerationTests.cs` (`RNF_012_…`) | Ana con una jornada de 09:00 a 18:00 de Monterrey cada día entre semana del año que termina el día anterior a la solicitud (261 jornadas y sus 522 marcajes), pedida solo para ella. Mide con `Stopwatch` el job de la cola, desde leer la fila hasta los archivos en Azurite y la exportación completada, y escribe el tiempo en la salida de la prueba con el presupuesto de 30 s. Solo afirma que se completó con todas sus filas, como RNF-004 en `PunchLatencyTests`: la máquina de CI no es la de producción. |
 | Registro de RF | `tools/gates/implemented-rf.txt` | RF-AUT-002, RF-AUT-005 y RF-AUT-006 entran con BLK-F1-029, así que TST-090 exige desde ahora una prueba `RF_AUT_00N_CAn_…` por cada CA del MVP. RF-AUT-001 no entra: su CA2 (5,000 trabajadores × 1 mes ≤ 15 min) es TST-104, de BLK-F3-002, y el gate pediría hoy una prueba que este bloque no tiene. Su CA1 ya tiene las suyas. |
+| 2 MINOR de la revisión de [#313](https://github.com/Eduard0corona/ChecadorDigital/pull/313) | `apps/web/src/pages/audit/AuditExportsPage.tsx` (`ExportAuditDetails`), `AuditLogPage.tsx` (`presetOf`, `FiltersForm`), `auditLog.ts` (`checkFilters`, `FIRST_DAY`, `LAST_DAY`), `es-MX.ts` (`page.auditLog.exports.details.more`, `moreLink`, `page.auditLog.filters.dateOutOfRange`) | El detalle de una exportación muestra sus 50 acciones más recientes. Si la API da otra página (`nextCursor`), dice que hay más y que la solicitud (quién la pidió y por qué) puede estar entre ellas, y enlaza a "Acciones" con el tipo "Exportación" y el folio en el estado de la navegación, nunca en la dirección (SEC-047). Ahí se carga el resto con "Cargar más" (RF-AUT-005, PRV-035). Los filtros de días dicen bajo su campo una fecha fuera de lo que la API y la zona de referencia leen: un año de 5 o 6 cifras (que el campo de fecha acepta y antes se ignoraba sin avisar), antes del 01/01/1900 (`Date.UTC` lee los años 0 a 99 como 1900 a 1999) o después del 30/12/9998 (la API acepta instantes hasta el año 9998, y el último día pide el inicio del siguiente; con 31/12/9999, "Aplicar filtros" no hacía nada). Los campos llevan también `min` y `max`. |
 
 Las pruebas:
 
@@ -857,6 +858,7 @@ Las pruebas:
   - `StructureEndpointsTests.RF_AUT_006_CA1_a_template_the_platform_publishes_is_the_one_the_tenants_generate_with_from_that_day_without_deploying_code`.
   - `StructureEndpointsTests.RF_AUT_005_CA1_without_a_reason_nothing_is_queued_and_an_export_is_queued_with_its_reason_its_scope_and_its_template_and_who_asked_why` (solo el nombre).
   - `ExportGenerationTests.RNF_012_the_export_of_one_worker_for_a_year_is_measured_from_the_queue_to_its_files`.
+- Web, de los 2 MINOR de [#313](https://github.com/Eduard0corona/ChecadorDigital/pull/313): `auditLog.test.ts` (`says a day out of what the API and the zone of reference read …`: año de 5 cifras, 9999-12-31, 9998-12-31, 1899-12-31 y 0099-01-01 fuera; 1900-01-01 y 9998-12-30 dentro, con sus instantes) y `AuditLog.test.tsx` (`says a day out of range under its field …`, con el foco en "Desde" y sin pedir nada; `says when an export has more actions than the ones shown …`, que sigue el enlace hasta "Acciones" con el tipo y el folio, la dirección sin búsqueda y "Cargar más"). Sin el arreglo, las tres fallan.
 - Los gates TST-090 (`check_rf_tests.py`, 20 RF) y TST-093 (`check_sec_tests.py`) pasan con el registro nuevo.
 
 ### Decisiones y `SUPUESTO:`
@@ -887,9 +889,9 @@ Y lo que el bloque implementa (10, "Implementa"):
 | Requisito | Partes | Estado |
 |---|---|---|
 | RF-AUT-001, 002, 005, 006 | 29a–29g, 29j-1, 29l | CA del MVP probados; RF-AUT-001 CA2 en BLK-F3-002 (TST-104) |
-| RF-ADM-017 (UI) | 29k | `AuditLog.test.tsx` (`RF_ADM_017_CA1_…`, `RF_ADM_017_CA2_…`) |
+| RF-ADM-017 (UI) | 29k, 29l | `AuditLog.test.tsx` (`RF_ADM_017_CA1_…`, `RF_ADM_017_CA2_…`) |
 | NRM-057 | 29a–29g | Parcial: CSV por fechas, razón social, centro o trabajador; XLSX y PDF en 29h, manifiesto en BLK-F1-030 |
-| PRV-035 | 29a, 29b, 29e-1, 29f-2, 29g, 29k | Minimización por defecto, justificación y bitácora; el hash en el paquete de BLK-F1-030 |
+| PRV-035 | 29a, 29b, 29e-1, 29f-2, 29g, 29k, 29l | Minimización por defecto, justificación y bitácora; el hash en el paquete de BLK-F1-030 |
 | SEC-054 (parte) | 29b, 29e-1, 29i-1, 29i-2 | Enlace ≤ 24 h con sesión y bitácora (`SEC_054_…` de la llave y el contenedor); manifiesto y firma en BLK-F1-030 |
 | D39 | 29b, 29d, 29i-1, 29i-2, 29i-3, 29j-2 | Archivo 7 días, enlaces ≤ 24 h regenerables y limpieza diaria |
 | UX-075, UX-113, UX-076 | 29j-1, 29j-2, 29k | Web con E2E y axe (`web-admin.spec.ts`, pasos 11 a 13) |
