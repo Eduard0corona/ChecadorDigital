@@ -11,7 +11,7 @@
 > 5. **32c-1 — tablero del día**: `GET /dashboards/today` con `Team.View`, política `reports`, caché de 30 s, ETag y 304.
 > 6. **32c-2 — `GET /team/today` y RNF-011**: la lista por urgencia con nombres por páginas de 200 y la prueba de 2,000 trabajadores con p95 ≤ 2 s y sin N+1.
 > 7. **32d-1 — `GET /reports/{reportCode}`**: filtros, alcance, asistencia (REP-004/005) y trabajado contra programado (REP-010), con `met/v1`, `n_prov` y `n_disp` en el encabezado.
-> 8. **32d-2 — calidad y defendibilidad y lista de presencia**: `record-quality` (REP-019 en su parte) y REP-003, con los centros bajo umbral destacados y TST-099 de punta a punta.
+> 8. **32d-2 — calidad y defendibilidad** (§8): `record-quality` (REP-019 en su parte), con los centros bajo umbral destacados y TST-099 de punta a punta. REP-003 (la lista del día) va como CSV de `/team/today` en 32e-2.
 > 9. **32e — exportación síncrona CSV**: `GET /reports/{reportCode}?format=csv` con reautenticación, bitácora y ≤ 10,000 filas.
 > 10. **32f — `ExecutiveViewer` con agregados** (condicionada a DD-5): solo agregados por unidad con la supresión de 32a.
 > 11. **32g-1 — web: `KpiTile` y UX-070 básico.**
@@ -427,7 +427,7 @@ En `StructureEndpointsTests.ReportStructure.cs`: el subárbol, las membresías c
 
 ## 8. Calidad del registro y centros bajo umbral (parte 32d-2)
 
-`GET /api/v1/reports/record-quality` (o `REP-019`; API-Reports, `Reports_Get`): la calidad y defendibilidad del registro con las métricas `met/v1` de 32a sobre `rep.DailyEmployeeFact`, más los centros bajo el umbral de convenio aceptado con sus trabajadores. Reutiliza todo el armado de 32d-1 (catálogo, validación, filtros, `ReportReach`, periodos, grupos, páginas y nombres); solo agrega el reporte al catálogo, sus cifras y los destacados. Sin migraciones, contratos nuevos de Organization ni logs nuevos. La lista de presencia del día (REP-003) se separa en la parte 32d-3: su forma (personas, no grupos × periodos) no cabe en `ReportView`, la lista en pantalla ya existe como `/team/today` (UX-050, 32c-2) y su consumidor es el CSV de 32e/32g-2.
+`GET /api/v1/reports/record-quality` (o `REP-019`; API-Reports, `Reports_Get`): la calidad y defendibilidad del registro con las métricas `met/v1` de 32a sobre `rep.DailyEmployeeFact`, más los centros bajo el umbral de convenio aceptado con sus trabajadores. Reutiliza todo el armado de 32d-1 (catálogo, validación, filtros, `ReportReach`, periodos, grupos, páginas y nombres); solo agrega el reporte al catálogo, sus cifras y los destacados. Sin migraciones, contratos nuevos de Organization ni logs nuevos. La lista de presencia del día (REP-003) no entra aquí: su forma (personas, no grupos × periodos) no cabe en `ReportView`, la lista en pantalla ya existe como `/team/today` (UX-050, 32c-2) y lo que falta es su CSV, que va en la parte 32e-2.
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -466,7 +466,7 @@ De integración (SQL Server, en CI):
 - `SUPUESTO:` **El corte de MET-045 es la última fecha del periodo, u hoy en la zona por defecto del tenant (S7) en uno en curso**; las filas de d+1 (S8) no son un corte.
 - `SUPUESTO:` (S2) **Las métricas sin fuente van en `null`**: vencidas de MET-020 (hasta el escalamiento de faltantes, 17d-3), intentos rechazados de MET-041 (hasta que su conteo llegue al hecho), sin consentimiento de MET-044 (hasta `rep.CorrectionFact`) y huérfanos resueltos de MET-059 (los casos del periodo aún no llegan a Reporting).
 - `SUPUESTO:` **Una tasa sobre `DM` restringe su numerador a `DM`** (corrección a 32a): un día sin marcaje vigente no cuenta como corregido.
-- `SUPUESTO:` **REP-003 (lista de presencia del día) va en la parte 32d-3**, antes de 32e o dentro de ella; mientras, `GET /reports/REP-003` es 404.
+- `SUPUESTO:` **REP-003 (lista de presencia del día) no es un reporte de `GET /reports/{reportCode}`**: su pantalla es `/team/today` y su CSV va en la parte 32e-2; `GET /reports/REP-003` es 404.
 
 ### Trazabilidad de la parte
 
