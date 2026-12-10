@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { apiFetch as webFetch } from './fetch';
+import { apiFetchConditional, apiFetch as webFetch } from './fetch';
 import { ApiProblem } from './problem';
 import {
   bffSwitchTenant,
@@ -221,6 +221,75 @@ describe('the network', () => {
 
   it('is never an answer of the server', () => {
     expect(new ApiProblem(404, {}).isNetworkError).toBe(false);
+  });
+});
+
+// A board read again every few seconds (07 GET /dashboards/today; BLK-F1-032 part 32g-1): If-None-Match with the ETag of the previous answer.
+describe('a conditional read', () => {
+  it('asks the first time without a tag and answers the body with the ETag of the answer', async () => {
+    const calls = stubFetch(
+      new Response(JSON.stringify({ asOf: 'a' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', etag: 'W/"one"' },
+      }),
+    );
+
+    await expect(apiFetchConditional('/api/v1/dashboards/today', null)).resolves.toEqual({
+      notModified: false,
+      body: { asOf: 'a' },
+      etag: 'W/"one"',
+    });
+
+    const headers = new Headers(calls[0]?.init.headers);
+    expect(headers.has('If-None-Match')).toBe(false);
+    expect(headers.get('Accept')).toContain('application/json');
+    expect(calls[0]?.init.credentials).toBe('same-origin');
+  });
+
+  it('sends the tag it has and answers "not modified" to a 304, without a body', async () => {
+    const calls = stubFetch(new Response(null, { status: 304, headers: { etag: 'W/"one"' } }));
+
+    await expect(apiFetchConditional('/api/v1/dashboards/today', 'W/"one"')).resolves.toEqual({
+      notModified: true,
+      etag: 'W/"one"',
+    });
+
+    expect(new Headers(calls[0]?.init.headers).get('If-None-Match')).toBe('W/"one"');
+  });
+
+  it('keeps the tag it sent when the 304 brings none', async () => {
+    stubFetch(new Response(null, { status: 304 }));
+
+    await expect(apiFetchConditional('/x', 'W/"one"')).resolves.toEqual({
+      notModified: true,
+      etag: 'W/"one"',
+    });
+  });
+
+  it('answers the new body and its new tag when the counters changed, and null without an ETag', async () => {
+    stubFetch(json({ asOf: 'b' }));
+
+    await expect(apiFetchConditional('/x', 'W/"one"')).resolves.toEqual({
+      notModified: false,
+      body: { asOf: 'b' },
+      etag: null,
+    });
+  });
+
+  it('throws the ApiProblem of an error, and of a 304 to a read that sent no tag', async () => {
+    stubFetch(json({ status: 429, code: 'RateLimited' }, 429, 'application/problem+json'));
+    const limited = (await apiFetchConditional('/x', 'W/"one"').catch(
+      (error: unknown) => error,
+    )) as ApiProblem;
+    expect(limited).toBeInstanceOf(ApiProblem);
+    expect(limited.code).toBe('RateLimited');
+
+    stubFetch(new Response(null, { status: 304 }));
+    const unexpected = (await apiFetchConditional('/x', null).catch(
+      (error: unknown) => error,
+    )) as ApiProblem;
+    expect(unexpected).toBeInstanceOf(ApiProblem);
+    expect(unexpected.status).toBe(304);
   });
 });
 

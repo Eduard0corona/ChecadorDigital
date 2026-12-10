@@ -56,6 +56,26 @@ describe('the reference page (BLK-F0-010)', () => {
     expect(screen.getByRole('group', { name: 'Periodo' })).toHaveTextContent('09/11 – 15/11/2026');
   });
 
+  it('shows the figures of a board as tiles: a link with its whole name, a value without data as "—", and the variation in words', async () => {
+    renderReference();
+
+    const tiles = await screen.findByRole('list', { name: 'Indicadores' });
+    const link = within(tiles).getByRole('link', { name: 'Sin registrar: 3. Ver lista' });
+    expect(link).toHaveAttribute('href', '#registros');
+    expect(document.getElementById('registros')).toHaveAccessibleName('Registros de la semana');
+    expect(
+      within(tiles).getByRole('group', { name: 'Presentes / Programados: 412 de 440' }),
+    ).toHaveTextContent('412/440');
+    expect(
+      within(tiles).getByRole('group', {
+        name: 'Convenio aceptado: 96%, ↑ 2.1 pts vs. noviembre',
+      }),
+    ).toHaveTextContent('↑ 2.1 pts vs. noviembre');
+    expect(
+      within(tiles).getByRole('group', { name: 'Jornadas en disputa: sin dato' }),
+    ).toHaveTextContent('—');
+  });
+
   it('filters by the scope and shows each standard state of 09 §2.5', async () => {
     const user = userEvent.setup();
     renderReference();

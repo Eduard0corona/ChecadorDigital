@@ -6,6 +6,7 @@ import {
   ErrorState,
   FormErrorSummary,
   FormField,
+  KpiTile,
   PeriodPicker,
   ScopeFilterBar,
   StatusBadge,
@@ -43,11 +44,64 @@ export function ReferencePage() {
     <>
       <h1 className="text-title font-semibold">{t(($) => $.reference.title)}</h1>
       <p className="mt-2 mb-8 max-w-prose text-muted-foreground">{t(($) => $.reference.intro)}</p>
+      <IndicatorsSection />
       <div className="grid gap-8 xl:grid-cols-[2fr_1fr]">
         <RecordsSection />
         <NoticeForm />
       </div>
     </>
+  );
+}
+
+/** The anchor of the list, where the tile "Sin registrar" leads. */
+const RECORDS_ID = 'registros';
+
+/**
+ * The figures of a board (09 §2.4 `KpiTile`): a list of tiles named by its heading. A tile with a destination is a link with its whole name ("Sin
+ * registrar: 3. Ver lista"); one without a destination is a named group; a value without data is "—", never 0; the variation goes in words.
+ */
+function IndicatorsSection() {
+  const { t } = useTranslation();
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="mb-8 flex flex-col gap-4">
+      <h2 className="text-title font-semibold" id={headingId}>
+        {t(($) => $.reference.kpi.title)}
+      </h2>
+      <ul
+        aria-labelledby={headingId}
+        className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3"
+      >
+        <li className="flex">
+          <KpiTile
+            className="flex-1"
+            label={t(($) => $.reference.kpi.present)}
+            value="412/440"
+            valueText={t(($) => $.reference.kpi.presentValue, { present: 412, scheduled: 440 })}
+          />
+        </li>
+        <li className="flex">
+          <KpiTile
+            actionText={t(($) => $.reference.kpi.openList)}
+            className="flex-1"
+            href={`#${RECORDS_ID}`}
+            label={t(($) => $.reference.kpi.notRegistered)}
+            value="3"
+          />
+        </li>
+        <li className="flex">
+          <KpiTile
+            className="flex-1"
+            label={t(($) => $.reference.kpi.agreement)}
+            trendText={t(($) => $.reference.kpi.trend, { points: '2.1' })}
+            value="96%"
+          />
+        </li>
+        <li className="flex">
+          <KpiTile className="flex-1" label={t(($) => $.reference.kpi.disputed)} value={null} />
+        </li>
+      </ul>
+    </section>
   );
 }
 
@@ -108,7 +162,7 @@ function RecordsSection() {
   );
 
   return (
-    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-4">
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-4" id={RECORDS_ID}>
       <h2 className="text-title font-semibold" id={headingId}>
         {t(($) => $.reference.list.title)}
       </h2>

@@ -42,6 +42,7 @@ export {
   type ScopeDimension,
   type ScopeFilterBarProps,
 } from './compounds/ScopeFilterBar';
+export { KpiTile, type KpiTileLink, type KpiTileProps } from './compounds/KpiTile';
 export {
   addDays,
   addMonths,

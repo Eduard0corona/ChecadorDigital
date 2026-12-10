@@ -8,7 +8,9 @@ Desde BLK-F1-008 (parte 8i) una segunda cuenta, la del administrador, configura 
 (`specs/web-admin.spec.ts`): el asistente, una razón social, un centro, un trabajador, su jefe directo y un rol para una
 tercera cuenta sin roles, con axe y una captura de cada pantalla. Desde BLK-F1-009 (parte 9d-2) el segundo factor es por
 rol (SEC-024): el trabajador entra solo con su contraseña, y el administrador da de alta la app autenticadora, ve sus
-códigos de recuperación y vuelve a entrar con el código de la app.
+códigos de recuperación y vuelve a entrar con el código de la app. Desde BLK-F1-032 (parte 32g-1) el administrador
+termina en su página de inicio, el tablero de RH (UX-070 básico); como el job no corre `Jornada.Worker`, no hay hechos
+diarios y la página muestra el camino al asistente.
 
 `pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
 porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.

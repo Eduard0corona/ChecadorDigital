@@ -3,18 +3,26 @@ import { Construction, House, Lock, MapPinOff } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate } from 'react-router';
-import { isOnlyWorker, type NavKey } from '../app/menu';
+import { isOnlyWorker, startsOnHrDashboard, type NavKey } from '../app/menu';
 import { useHoldsOverOthers, useSession, useTenantWebPerson } from '../app/session';
+import { HrDashboardPage } from './home/HrDashboardPage';
 
 /**
- * The start page of the web of HR (09 §3.5, UX-070 arrives with its block): the empty state of 09 §2.5. A session that is only a worker lands on its
- * portal instead (`/mi`, 09 §3.4 `[WT]`; BLK-F1-007 part 7e-1), where it registers its day; whoever also manages others reaches it from the menu.
+ * The start page of the web (09 §3.5) by role: the board of HR (UX-070, BLK-F1-032 part 32g-1) for whoever reads the organization over others; the
+ * empty state of 09 §2.5 for the others until their own start page exists (UX-050 for a manager, part 32g-2). A session that is only a worker lands on
+ * its portal instead (`/mi`, 09 §3.4 `[WT]`; BLK-F1-007 part 7e-1), where it registers its day; whoever also manages others reaches it from the menu.
  */
 export function HomePage() {
   const { t } = useTranslation();
   const session = useSession();
-  if (isOnlyWorker(new Set(session.permissionsOverOthers), new Set(session.permissions))) {
+  const permissionsOverOthers = new Set(session.permissionsOverOthers);
+  const permissions = new Set(session.permissions);
+  if (isOnlyWorker(permissionsOverOthers, permissions)) {
     return <Navigate replace to="/mi" />;
+  }
+
+  if (startsOnHrDashboard(permissionsOverOthers, permissions)) {
+    return <HrDashboardPage />;
   }
 
   return (

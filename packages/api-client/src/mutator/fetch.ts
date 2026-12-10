@@ -41,6 +41,54 @@ export type BodyType<Body> = Body;
  * answer arrived.
  */
 export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const response = await send(url, options);
+  if (!response.ok) {
+    throw await ApiProblem.from(response);
+  }
+
+  return bodyOf<T>(response);
+}
+
+/**
+ * The answer of a conditional read (07 `GET /dashboards/today`, RFC 9110 §13.1.2): the body with the `ETag` of the answer (null without one), or
+ * "not modified" when the tag sent still matches, so the caller keeps what it already shows.
+ */
+export type ConditionalAnswer<T> =
+  { notModified: false; body: T; etag: string | null } | { notModified: true; etag: string };
+
+/**
+ * A read that sends `If-None-Match` with the `ETag` of the previous answer (none on the first read) and reads the `ETag` of the new one, which the
+ * generated functions do not expose: a board that is read again every few seconds (09 §6.5) then costs a 304 without a body while nothing changed. The
+ * rest is `apiFetch`: the transport of the platform, the clock of the server and the same `ApiProblem`; a 304 without a tag sent is an `ApiProblem`.
+ */
+export async function apiFetchConditional<T>(
+  url: string,
+  etag: string | null,
+  options: RequestInit = {},
+): Promise<ConditionalAnswer<T>> {
+  const headers = new Headers(options.headers);
+  if (etag !== null) {
+    headers.set('If-None-Match', etag);
+  }
+
+  const response = await send(url, { ...options, headers });
+  if (response.status === 304 && etag !== null) {
+    return { notModified: true, etag: response.headers.get('etag') ?? etag };
+  }
+
+  if (!response.ok) {
+    throw await ApiProblem.from(response);
+  }
+
+  return {
+    notModified: false,
+    body: await bodyOf<T>(response),
+    etag: response.headers.get('etag'),
+  };
+}
+
+/** One request through the transport of the platform, with the method, `Accept` and the clock of the server; the network becomes an `ApiProblem`. */
+async function send(url: string, options: RequestInit): Promise<Response> {
   const method = (options.method ?? 'GET').toUpperCase();
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/json, application/problem+json');
@@ -59,10 +107,11 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
   }
 
   observeServerDate(response.headers.get('date'));
-  if (!response.ok) {
-    throw await ApiProblem.from(response);
-  }
+  return response;
+}
 
+/** The body of a 2xx answer: undefined when empty, JSON or text by its type, and an `ApiProblem` of status 0 when it is broken. */
+async function bodyOf<T>(response: Response): Promise<T> {
   if (response.status === 204 || response.headers.get('content-length') === '0') {
     return undefined as T;
   }

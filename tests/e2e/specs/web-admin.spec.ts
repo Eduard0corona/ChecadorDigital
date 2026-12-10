@@ -15,7 +15,8 @@ import { apiUrl, identityUrl } from '../support/urls';
  * role over the whole organization to the account without roles of the seed, within the window of its recent authentication (RF-ADM-011, 05 §8.3). At
  * the end it signs out and signs in again with the code of its app (SEC-024; since BLK-F1-009 part 9d-2 the worker of web-sign-in.spec.ts has no second
  * factor, so this account covers the second step), walks the export for the authority to its summary (UX-075, BLK-F1-029 part 29j-1), follows it in the
- * downloads center (UX-113, part 29j-2) and finds it in the audit log (UX-076, part 29k). Each screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
+ * downloads center (UX-113, part 29j-2), finds it in the audit log (UX-076, part 29k) and opens its start page, the board of HR (UX-070 basic,
+ * BLK-F1-032 part 32g-1). Each screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
  * number are new on every run: the database of a local run keeps the ones before.
  */
 const email = required('E2E_ADMIN_EMAIL');
@@ -508,6 +509,34 @@ test('el administrador configura la organización desde la web: asistente, razó
   expect(new URL(page.url()).search).toBe('');
   await expectAccessible(page);
   await capture(page, 'admin-bitacora-exportaciones');
+
+  // 14. The start page (UX-070 basic; BLK-F1-032 part 32g-1, S19), from the menu: the administrator holds Organization.View, so "Inicio" is the board of
+  // HR, which asks for the board of today and for REP-019 of the month in progress (nothing of a person in either address). This job does not run
+  // Jornada.Worker, so no daily fact is projected and a run in CI sees the way to the assistant; a local database with the Worker may already show the
+  // rows. With axe and its capture.
+  const board = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/dashboards/today',
+  );
+  const quality = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/reports/record-quality',
+  );
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Inicio' })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Inicio' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/');
+  expect((await board).status()).toBe(200);
+  const report = await quality;
+  expect(report.status()).toBe(200);
+  expect([...new URL(report.url()).searchParams.keys()].sort()).toEqual(['from', 'to']);
+  await expect(
+    page
+      .getByRole('heading', { level: 2, name: 'Aún no hay registros' })
+      .or(page.getByRole('region', { name: 'Defendibilidad del registro' })),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-inicio');
 });
 
 /** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */
