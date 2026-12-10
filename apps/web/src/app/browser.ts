@@ -1,7 +1,21 @@
-/** The navigations that leave the app (the sign-in and sign-out of the BFF), in one place so the tests can watch them. */
+/** The navigations that leave the app (the sign-in and sign-out of the BFF, a download), in one place so the tests can watch them. */
 export const browser = {
   assign(url: string): void {
     window.location.assign(url);
+  },
+  /**
+   * Saves a file the API serves on this same origin (the `downloadUrl` of an export, BLK-F1-029 part 29j-2): a link with `download`, so the browser
+   * streams the answer to a file and the page stays where it is, whatever the API answers; the file never passes through the memory of the page. The
+   * request carries the cookie of the BFF (a GET needs no `X-CSRF`).
+   */
+  download(url: string): void {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '';
+    link.rel = 'noopener';
+    document.body.append(link);
+    link.click();
+    link.remove();
   },
 };
 

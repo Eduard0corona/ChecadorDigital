@@ -124,6 +124,27 @@ describe('the mutator of the web', () => {
     expect(problem.supportCode).toBeNull();
   });
 
+  it('keeps the Retry-After of the answer, and null without one (07 §1.4, §1.7)', async () => {
+    stubFetch(
+      new Response(JSON.stringify({ status: 409, code: 'Conflict' }), {
+        status: 409,
+        headers: { 'content-type': 'application/problem+json', 'retry-after': '1' },
+      }),
+    );
+    const running = (await webFetch('/api/v1/exports/authority', { method: 'POST' }).catch(
+      (error: unknown) => error,
+    )) as ApiProblem;
+    vi.unstubAllGlobals();
+    stubFetch(json({ status: 409, code: 'Conflict' }, 409, 'application/problem+json'));
+    const lost = (await webFetch('/api/v1/exports/authority', { method: 'POST' }).catch(
+      (error: unknown) => error,
+    )) as ApiProblem;
+
+    expect(running.retryAfter).toBe('1');
+    expect(lost.retryAfter).toBeNull();
+    expect(new ApiProblem(409, {}).retryAfter).toBeNull();
+  });
+
   it('knows the mandatory update (426, UnsupportedAppVersion, RNF-028)', async () => {
     stubFetch(
       json({ status: 426, code: 'UnsupportedAppVersion' }, 426, 'application/problem+json'),

@@ -25,10 +25,12 @@ import { Check, CircleAlert } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { z } from 'zod';
 import { readWhole } from '../../app/choices';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { useHoldsOverOthers, useRecentAuthentication } from '../../app/session';
+import { DOWNLOADS_PATH, exportPath, statusLabel } from '../downloads/exports';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { Messages } from '../schedules/NewSchedulePage';
 import { LoadingRows } from '../schedules/SchedulesPage';
@@ -78,7 +80,7 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 
 /** What the API answered to the request that the summary shows in its place (the errors of the fields go back to their step). */
 type Failure =
-  | { kind: 'forbidden' | 'notFound' | 'rateLimited' | 'conflict' | 'offline' }
+  | { kind: 'forbidden' | 'notFound' | 'rateLimited' | 'conflict' | 'applied' | 'offline' }
   | { kind: 'other'; problem: ApiProblem };
 
 /**
@@ -99,6 +101,12 @@ export function AuthorityExportPage() {
         {t(($) => $.page.authority.title)}
       </h1>
       <p className="max-w-prose text-muted-foreground">{t(($) => $.page.authority.intro)}</p>
+      <p className="max-w-prose">
+        {t(($) => $.page.authority.downloads)}{' '}
+        <Link className="text-primary underline underline-offset-4" to={DOWNLOADS_PATH}>
+          {t(($) => $.page.authority.downloadsLink)}
+        </Link>
+      </p>
       {recent && !expired ? (
         <ExportWizard
           onReauthenticationRequired={() => {
@@ -311,8 +319,10 @@ function ExportWizard({ onReauthenticationRequired }: { onReauthenticationRequir
           ]);
           return;
         case 409:
-          // The same key is still running, or it ran and its answer was lost (07 §1.4): asking again repeats its answer instead of queuing another.
-          setFailure({ kind: 'conflict' });
+          // The same key (07 §1.4). With Retry-After it is still running, and asking again in a moment brings its answer. Without it, the export was
+          // already asked for and its answer was lost: asking again with this key answers 409 forever, and another body would queue a second one, so
+          // the person looks for it in the downloads center first (finding of the review of #311).
+          setFailure({ kind: error.retryAfter === null ? 'applied' : 'conflict' });
           return;
         case 429:
           setFailure({ kind: 'rateLimited' });
@@ -381,7 +391,13 @@ function ExportWizard({ onReauthenticationRequired }: { onReauthenticationRequir
           <dt className="font-medium">{t(($) => $.page.authority.done.status)}</dt>
           <dd>{statusLabel(t, accepted.status)}</dd>
         </dl>
-        <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            className="text-primary underline underline-offset-4"
+            to={exportPath(accepted.exportId)}
+          >
+            {t(($) => $.page.authority.done.downloads)}
+          </Link>
           <Button onClick={again} variant="outline">
             {t(($) => $.page.authority.done.again)}
           </Button>
@@ -1000,6 +1016,10 @@ function FailureNotice({ failure, onScope }: { failure: Failure; onScope: () => 
       title: t(($) => $.page.authority.failure.conflict.title),
       body: t(($) => $.page.authority.failure.conflict.body),
     },
+    applied: {
+      title: t(($) => $.page.authority.failure.applied.title),
+      body: t(($) => $.page.authority.failure.applied.body),
+    },
     offline: {
       title: t(($) => $.page.authority.failure.offline.title),
       body: t(($) => $.page.authority.failure.offline.body),
@@ -1021,6 +1041,13 @@ function FailureNotice({ failure, onScope }: { failure: Failure; onScope: () => 
             {t(($) => $.page.authority.failure.backToScope)}
           </Button>
         </div>
+      )}
+      {failure.kind === 'applied' && (
+        <p>
+          <Link className="underline underline-offset-4" to={DOWNLOADS_PATH}>
+            {t(($) => $.page.authority.failure.applied.link)}
+          </Link>
+        </p>
       )}
     </div>
   );
@@ -1049,21 +1076,6 @@ function siteLabel(t: Translate, site: WorkSiteView): string {
   return site.status === 'Active'
     ? site.name
     : t(($) => $.page.authority.scope.workSiteInactive, { name: site.name });
-}
-
-/** The status of the export in words (UX-113); one this web does not know yet is shown as the API names it. */
-function statusLabel(t: Translate, status: string): string {
-  switch (status) {
-    case 'Queued':
-    case 'Running':
-    case 'Completed':
-    case 'Failed':
-    case 'Cancelled':
-    case 'Expired':
-      return t(($) => $.page.authority.statuses[status]);
-    default:
-      return status;
-  }
 }
 
 /** The message of each rule of the wizard, the same words the API answers with (AuthorityExportRequests, 29b). */

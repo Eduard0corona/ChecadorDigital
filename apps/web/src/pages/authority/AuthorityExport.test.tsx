@@ -69,6 +69,7 @@ interface Sent {
 interface Reply {
   status: number;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -99,9 +100,10 @@ function renderExport(
       const json = reply.body === undefined ? null : JSON.stringify(reply.body);
       const headers = new Headers(
         json === null
-          ? {}
+          ? reply.headers
           : {
               'content-type': reply.status < 400 ? 'application/json' : 'application/problem+json',
+              ...reply.headers,
             },
       );
       return Promise.resolve(new Response(json, { status: reply.status, headers }));
@@ -212,6 +214,11 @@ describe('the menu of the tenant (09 §3.5)', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Exportación para la autoridad' }),
     ).toBeInTheDocument();
+    // The exports already asked for are followed in the downloads center (UX-113).
+    expect(screen.getByRole('link', { name: 'Ir al centro de descargas' })).toHaveAttribute(
+      'href',
+      '/reportes/descargas',
+    );
   });
 
   it('never shows it to a role without the permission, and its page answers "Sin acceso"', async () => {
@@ -304,6 +311,10 @@ describe('UX-075, the export for the authority (RF-AUT-001, RF-AUT-002, RF-AUT-0
     );
     expect(status).toHaveTextContent(EXPORT);
     expect(status).toHaveTextContent('En cola');
+    // The export is followed in the downloads center, by its id only (UX-113).
+    expect(
+      within(status).getByRole('link', { name: 'Seguirla en el centro de descargas' }),
+    ).toHaveAttribute('href', `/reportes/descargas/${EXPORT}`);
     const [request] = requests(sent);
     expect(requests(sent)).toHaveLength(1);
     expect(request?.method).toBe('POST');
@@ -719,9 +730,13 @@ describe('the answers of the API', () => {
     ).toBeInTheDocument();
   });
 
-  it('says when the same request is still on its way', async () => {
+  it('says when the same request is still on its way (409 with Retry-After)', async () => {
     const user = userEvent.setup();
-    renderExport(hr, () => ({ status: 409, body: { status: 409, code: 'Conflict' } }));
+    renderExport(hr, () => ({
+      status: 409,
+      body: { status: 409, code: 'Conflict' },
+      headers: { 'retry-after': '1' },
+    }));
 
     await toSummary(user);
     await generate(user);
@@ -730,6 +745,46 @@ describe('the answers of the API', () => {
     expect(
       within(alert).getByRole('heading', { name: 'Esta solicitud ya está en camino' }),
     ).toBeInTheDocument();
+    expect(
+      within(alert).queryByRole('link', { name: 'Ir al centro de descargas' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('sends to the downloads center when the request already happened and its answer was lost (409 without Retry-After)', async () => {
+    // 07 §1.4: the same key answers 409 without Retry-After every time, so asking again never brings the 202 (finding of the review of #311).
+    const user = userEvent.setup();
+    const { sent } = renderExport(hr, () => ({
+      status: 409,
+      body: { status: 409, code: 'Conflict' },
+    }));
+
+    await toSummary(user);
+    await generate(user);
+    const alert = await screen.findByRole('alert');
+    expect(
+      within(alert).getByRole('heading', { name: 'Tu exportación quizá ya quedó pedida' }),
+    ).toBeInTheDocument();
+    expect(alert).toHaveTextContent(
+      'Recibimos esta solicitud, pero no pudimos mostrarte su folio. Búscala en el centro de descargas antes de pedirla otra vez: si la pides de nuevo con otros datos, sería otra exportación.',
+    );
+    expect(within(alert).getByRole('link', { name: 'Ir al centro de descargas' })).toHaveAttribute(
+      'href',
+      '/reportes/descargas',
+    );
+
+    // Asking again with the same body keeps the key and gets the same answer: the notice never promises that a retry confirms it.
+    await generate(user);
+    await waitFor(() => {
+      expect(requests(sent)).toHaveLength(2);
+    });
+    const [first, second] = requests(sent);
+    expect(second?.headers.get('Idempotency-Key')).toBe(first?.headers.get('Idempotency-Key'));
+    expect(
+      await screen.findByRole('heading', { name: 'Tu exportación quizá ya quedó pedida' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Pedimos tu exportación' }),
+    ).not.toBeInTheDocument();
   });
 });
 

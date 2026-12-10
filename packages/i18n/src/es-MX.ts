@@ -115,6 +115,26 @@ export const esMX = {
       withdrawn: 'Retirada',
     },
   },
+  // An asynchronous export (06 ENT-ExportJob): its status, with the words of UX-113 in the feminine of "exportación" (the confirmation of UX-075 and the
+  // downloads center say the same word), and its kind (`ExportKind` of the API).
+  exportJob: {
+    status: {
+      Queued: 'En cola',
+      Running: 'Generando',
+      Completed: 'Lista',
+      Failed: 'Falló',
+      Cancelled: 'Cancelada',
+      Expired: 'Caducada',
+    },
+    kind: {
+      Authority: 'Exportación para la autoridad',
+      Payroll: 'Exportación a nómina',
+      Report: 'Reporte',
+      EmployeeCertificate: 'Constancia de un trabajador',
+      ArcoAccess: 'Acceso a datos personales (ARCO)',
+      TenantOffboarding: 'Exportación completa de la organización',
+    },
+  },
   state: {
     loading: 'Actualizando…',
     error: {
@@ -241,6 +261,8 @@ export const esMX = {
     people: 'Personas',
     payPeriods: 'Periodos y nómina',
     reports: 'Reportes',
+    // UX-113 (09 §3.5, "Reportes — … Descargas"): the downloads center, for every person of the web.
+    downloads: 'Descargas',
     authority: 'Autoridad',
     settings: 'Configuración',
     regulatoryCatalog: 'Catálogo normativo',
@@ -3263,6 +3285,8 @@ export const esMX = {
       title: 'Exportación para la autoridad',
       intro:
         'Genera el registro electrónico de jornada que pide una inspección o un juicio. Se arma en segundo plano y te avisamos cuando esté listo.',
+      downloads: 'Las exportaciones que ya pediste están en el centro de descargas.',
+      downloadsLink: 'Ir al centro de descargas',
       steps: {
         label: 'Pasos de la exportación',
         heading: 'Paso {{current}} de {{total}}: {{name}}',
@@ -3385,15 +3409,7 @@ export const esMX = {
         folio: 'Folio de la solicitud',
         status: 'Estado',
         again: 'Pedir otra exportación',
-      },
-      // The status of an export (06 ENT-ExportJob), with the words of UX-113.
-      statuses: {
-        Queued: 'En cola',
-        Running: 'Generando',
-        Completed: 'Lista',
-        Failed: 'Falló',
-        Cancelled: 'Cancelada',
-        Expired: 'Caducada',
+        downloads: 'Seguirla en el centro de descargas',
       },
       // 05 §8.3, 07 API-Exports ("reauth"): asking for the export needs a recent authentication; the sign-in comes back here.
       reauth: {
@@ -3419,11 +3435,154 @@ export const esMX = {
           title: 'Esta solicitud ya está en camino',
           body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a intentarlo: no se pide dos veces.',
         },
+        applied: {
+          title: 'Tu exportación quizá ya quedó pedida',
+          body: 'Recibimos esta solicitud, pero no pudimos mostrarte su folio. Búscala en el centro de descargas antes de pedirla otra vez: si la pides de nuevo con otros datos, sería otra exportación.',
+          link: 'Ir al centro de descargas',
+        },
         offline: {
           title: 'Sin conexión',
           body: 'No sabemos si la solicitud llegó. Vuelve a intentarlo cuando tengas conexión: si ya había llegado, no se pide dos veces.',
         },
         backToScope: 'Revisar el alcance',
+      },
+    },
+    // UX-113, the downloads center (09 §5.6; BLK-F1-029 part 29j-2): the exports the person asked for (all of the tenant for its administrator), their
+    // status, until when their files live, and the download of each file with a link of 24 hours at most (D39).
+    downloads: {
+      title: 'Centro de descargas',
+      intro:
+        'Los archivos que se generan en segundo plano. Cada archivo se conserva 7 días, y su enlace de descarga sirve hasta 24 horas: mientras el archivo exista puedes generar uno nuevo.',
+      refresh: 'Actualizar',
+      autoRefresh:
+        'Mientras alguna exportación esté en cola o generándose, la lista se actualiza sola cada 30 segundos.',
+      // Day and time of an instant, in the time of Mexico City.
+      dateTime: '{{date}} a las {{time}}',
+      zone: 'Las fechas y horas son de la Ciudad de México.',
+      filters: {
+        label: 'Filtrar las exportaciones',
+        kind: 'Tipo',
+        status: 'Estado',
+        all: 'Todos',
+      },
+      empty: {
+        title: 'Sin archivos todavía',
+        body: 'Aquí aparecerán los archivos que generes.',
+        action: 'Pedir una exportación para la autoridad',
+        filteredTitle: 'Ninguna exportación coincide con los filtros',
+        filteredBody: 'Cambia el tipo o el estado para ver otras.',
+      },
+      list: {
+        caption: 'Exportaciones, de la más reciente a la más antigua',
+        export: 'Exportación',
+        requestedBy: 'Pedida por',
+        status: 'Estado',
+        folio: 'Folio',
+        actions: 'Acciones',
+        period: 'Del {{from}} al {{to}}',
+        report: '{{kind}} {{code}}',
+        self: 'Tú',
+        unknownRequester: 'Alguien que ya no está en tu organización',
+        availableUntil: 'Archivo disponible hasta el {{date}} a las {{time}}',
+        details: 'Ver detalle',
+        detailsLabel: 'Ver detalle de la exportación pedida el {{date}} a las {{time}}',
+        cancel: 'Cancelar',
+        cancelLabel: 'Cancelar la exportación pedida el {{date}} a las {{time}}',
+        copyFolio: 'Copiar el folio de la exportación pedida el {{date}} a las {{time}}',
+        packageHash: 'Hash del paquete',
+        copyHash: 'Copiar el hash del paquete de la exportación pedida el {{date}} a las {{time}}',
+        more: 'Cargar más',
+      },
+      copy: {
+        action: 'Copiar',
+        done: 'Copiado',
+        failed: 'No se pudo copiar. Selecciónalo y cópialo a mano.',
+      },
+      detail: {
+        back: 'Volver al centro de descargas',
+        folio: 'Folio',
+        copyFolio: 'Copiar el folio',
+        requestedBy: 'Pedida por',
+        requestedAt: 'Pedida el',
+        period: 'Periodo',
+        reason: 'Motivo',
+        reference: 'Referencia',
+        sensitive: 'Datos sensibles',
+        noSensitive: 'Sin coordenadas exactas ni fotos',
+        coordinates: 'Coordenadas exactas',
+        selfies: 'Fotos',
+        completedAt: 'Generada el',
+        cutoff: 'Registros hasta el',
+        availableUntil: 'Archivos disponibles hasta el',
+        verificationCode: 'Código de verificación',
+        copyVerificationCode: 'Copiar el código de verificación',
+        packageHash: 'Hash del paquete',
+        copyPackageHash: 'Copiar el hash del paquete',
+        signingKey: 'Llave de firma',
+        waiting:
+          'Todavía no tiene archivos. Te avisaremos cuando esté lista; mientras tanto, esta página se actualiza sola.',
+        failed:
+          'No se pudo generar esta exportación. Pídela otra vez; si vuelve a fallar, habla con soporte y dales este código: {{code}}.',
+        cancelled: 'Esta exportación se canceló antes de generarse.',
+        expired:
+          'Sus archivos ya no están disponibles: se conservan 7 días. Para descargarla, pide la exportación otra vez.',
+        cancel: 'Cancelar la exportación',
+        notFound: {
+          title: 'No encontramos esa exportación',
+          body: 'Puede que no exista o que no tengas acceso a ella.',
+        },
+      },
+      files: {
+        title: 'Archivos',
+        caption: 'Archivos de la exportación con su tamaño y su SHA-256',
+        name: 'Archivo',
+        size: 'Tamaño',
+        sha256: 'SHA-256',
+        actions: 'Acciones',
+        none: 'La exportación no tiene archivos.',
+        verifyHelp:
+          'Para comprobar un archivo descargado, calcula su SHA-256 y compáralo con el de esta lista.',
+        copySha: 'Copiar el SHA-256 de {{name}}',
+        download: 'Descargar',
+        downloadLabel: 'Descargar {{name}}',
+        regenerate: 'Generar enlace nuevo',
+        regenerateLabel: 'Generar enlace nuevo para descargar {{name}}',
+        started:
+          'Descargando {{name}}. El enlace sirve hasta el {{date}} a las {{time}}; después, genera uno nuevo.',
+        linkExpired: 'El enlace caducó. Genera uno nuevo para descargar {{name}}.',
+        fileExpired:
+          'El archivo ya no está disponible (se conserva 7 días). Para descargarlo, pide la exportación otra vez.',
+        notReady: 'La exportación todavía no tiene archivos para descargar.',
+        notFound: 'No encontramos ese archivo en la exportación.',
+        offline: 'Sin conexión. Vuelve a intentarlo cuando tengas conexión.',
+        unavailable: 'Ya no se puede descargar',
+        // The size of a file, in units of 1,024.
+        bytes: '{{value}} B',
+        kilobytes: '{{value}} KB',
+        megabytes: '{{value}} MB',
+        gigabytes: '{{value}} GB',
+      },
+      // 05 §8.3, 07 API-Exports ("reauth para autoridad"): the link of a file of an authority export needs a recent authentication.
+      reauth: {
+        title: 'Confirma tu identidad',
+        body: 'Descargar una exportación para la autoridad pide que hayas iniciado sesión hace poco. Confirma tu identidad y vuelve a esta página.',
+        expired:
+          'Descargar una exportación para la autoridad pide que hayas iniciado sesión hace poco, así que no se generó ningún enlace. Confirma tu identidad y vuelve a esta página para descargar el archivo.',
+      },
+      // 07 POST /exports/{exportId}/cancel: only the requester, only while it waits in the queue.
+      cancel: {
+        title: '¿Cancelar la exportación pedida el {{date}} a las {{time}}?',
+        body: 'Solo se cancela mientras espera en la cola, y la cancelación queda en la bitácora.',
+        confirm: 'Sí, cancelar la exportación',
+        keep: 'No cancelar',
+        close: 'Cerrar',
+        done: 'Cancelamos la exportación pedida el {{date}} a las {{time}}. Folio: {{folio}}.',
+        conflict:
+          'La exportación ya no está en cola: empezó a generarse o terminó, así que no se canceló.',
+        notFound:
+          'No encontramos la exportación para cancelarla: solo quien la pidió puede cancelarla.',
+        offline:
+          'Sin conexión. No sabemos si se canceló: vuelve a intentarlo; no se cancela dos veces.',
       },
     },
     settings: {

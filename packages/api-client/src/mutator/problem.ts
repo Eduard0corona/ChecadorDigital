@@ -21,12 +21,18 @@ export interface ApiProblemDetails {
 export class ApiProblem extends Error {
   readonly status: number;
   readonly problem: ApiProblemDetails;
+  /**
+   * The `Retry-After` of the answer (07 §1.7), or null without one. A 409 of the same `Idempotency-Key` carries it while the first request is still
+   * running; without it, that request already happened and its answer was lost, so asking again never brings it (07 §1.4).
+   */
+  readonly retryAfter: string | null;
 
-  constructor(status: number, problem: ApiProblemDetails) {
+  constructor(status: number, problem: ApiProblemDetails, retryAfter: string | null = null) {
     super(problem.title ?? `HTTP ${String(status)}`);
     this.name = 'ApiProblem';
     this.status = status;
     this.problem = problem;
+    this.retryAfter = retryAfter;
   }
 
   /**
@@ -86,7 +92,7 @@ export class ApiProblem extends Error {
       }
     }
 
-    return new ApiProblem(response.status, problem);
+    return new ApiProblem(response.status, problem, response.headers.get('retry-after'));
   }
 
   /** The error when no usable answer arrived: status 0, code `NetworkError`, the original error as its cause. */

@@ -76,7 +76,7 @@ describe('the menu (09 §3.5)', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Inicio', 'Asistencia', 'Reportes']);
+    ).toEqual(['Inicio', 'Asistencia', 'Reportes', 'Descargas']);
   });
 
   it('never opens a section of HR with a permission the person holds only for themselves (a worker and their own reports)', async () => {
@@ -89,11 +89,12 @@ describe('the menu (09 §3.5)', () => {
     });
 
     const nav = await screen.findByRole('navigation', { name: 'Menú principal' });
+    // The downloads center is no section of HR: every person of the web follows there what they asked for (UX-113).
     expect(
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Inicio']);
+    ).toEqual(['Inicio', 'Descargas']);
   });
 
   it('names only permissions of the matrix (PermissionMatrix)', () => {
@@ -133,7 +134,7 @@ describe('the menu (09 §3.5)', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Inicio', 'Reportes']);
+    ).toEqual(['Inicio', 'Reportes', 'Descargas']);
   });
 
   it('gives Configuración to whoever configures any of its screens, never the screens they only read (09 §3.5: the auditor; human resources and the policies)', async () => {
@@ -151,7 +152,7 @@ describe('the menu (09 §3.5)', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Inicio', 'Personas', 'Configuración']);
+    ).toEqual(['Inicio', 'Personas', 'Descargas', 'Configuración']);
     expect(within(nav).getByRole('link', { name: 'Configuración' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -195,14 +196,14 @@ describe('the menu (09 §3.5)', () => {
     expect(settingsFor(new Set(['Organization.View', 'Policy.View']))).toEqual([]);
   });
 
-  it('gives the start page to every session that is not only a worker, and the portal to whoever may record their own punch', () => {
-    expect(menuFor(new Set()).map((item) => item.path)).toEqual(['/']);
+  it('gives the start page and the downloads center to every session that is not only a worker, and the portal to whoever may record their own punch', () => {
+    expect(menuFor(new Set()).map((item) => item.path)).toEqual(['/', '/reportes/descargas']);
     expect(menuFor(new Set(), new Set(['Punch.Record'])).map((item) => item.path)).toEqual(['/mi']);
     expect(
       menuFor(new Set(['Report.View']), new Set(['Punch.Record', 'Report.View'])).map(
         (item) => item.path,
       ),
-    ).toEqual(['/', '/mi', '/reportes']);
+    ).toEqual(['/', '/mi', '/reportes', '/reportes/descargas']);
   });
 
   it('gives a worker only their portal (09 §3.4 [WT]): the start page takes them to "Mi jornada"', async () => {
@@ -237,7 +238,7 @@ describe('the menu (09 §3.5)', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Inicio', 'Mi jornada', 'Reportes']);
+    ).toEqual(['Inicio', 'Mi jornada', 'Reportes', 'Descargas']);
   });
 });
 
