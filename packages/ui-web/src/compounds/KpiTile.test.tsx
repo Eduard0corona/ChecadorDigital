@@ -1,8 +1,9 @@
 import { createI18n } from '@jornada/i18n';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { KpiTile, type KpiTileLink } from './KpiTile';
 
 const i18n = createI18n();
@@ -107,5 +108,62 @@ describe('KpiTile (09 §2.4)', () => {
     const link = screen.getByRole('link', { name: 'Jornadas en disputa: 2. Ver detalle' });
     expect(link).toHaveAttribute('data-router', 'true');
     expect(link).toHaveAttribute('href', '#/reportes');
+  });
+
+  it('says what the figure is made of under it and in its name (09 UX-050: "Presentes (trabajando / en pausa)")', () => {
+    renderWithI18n(
+      <KpiTile
+        detail="2 trabajando · 1 en pausa"
+        label="Presentes"
+        value="3"
+        valueText="3 personas"
+      />,
+    );
+
+    expect(screen.getByText('2 trabajando · 1 en pausa')).toBeInTheDocument();
+    expect(
+      screen.getByRole('group', { name: 'Presentes: 3 personas, 2 trabajando · 1 en pausa' }),
+    ).toBeInTheDocument();
+  });
+
+  it('filters the list of its page as a toggle button that says in words when its filter is applied (UX-050; 09 §2.4: never color alone)', async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    const { rerender } = renderWithI18n(
+      <KpiTile label="Sin registrar" onToggle={onToggle} value="3" valueText="3 personas" />,
+    );
+
+    const button = screen.getByRole('button', {
+      name: 'Sin registrar: 3 personas. Filtrar la lista',
+    });
+    expect(button).toHaveAttribute('type', 'button');
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(button).not.toHaveTextContent('Filtro aplicado');
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+
+    await user.click(button);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <KpiTile
+          actionText="Ver solo a estas personas"
+          label="Sin registrar"
+          onToggle={onToggle}
+          pressed
+          value="3"
+          valueText="3 personas"
+        />
+      </I18nextProvider>,
+    );
+    const pressed = screen.getByRole('button', {
+      name: 'Sin registrar: 3 personas. Ver solo a estas personas',
+      pressed: true,
+    });
+    expect(pressed).toHaveTextContent('Sin registrar3Filtro aplicado');
+
+    pressed.focus();
+    await user.keyboard('{Enter}');
+    expect(onToggle).toHaveBeenCalledTimes(2);
   });
 });

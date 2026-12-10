@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { apiFetchConditional, apiFetch as webFetch } from './fetch';
+import { apiFetchConditional, apiFetchFile, fileNameOf, apiFetch as webFetch } from './fetch';
 import { ApiProblem } from './problem';
 import {
   bffSwitchTenant,
@@ -291,6 +291,98 @@ describe('a conditional read', () => {
     expect(unexpected).toBeInstanceOf(ApiProblem);
     expect(unexpected.status).toBe(304);
   });
+});
+
+describe('a file', () => {
+  // The CSV of an export (07 GET /team/today/export): UTF-8 with its BOM, which a read as text would drop.
+  const csv = new Uint8Array([
+    0xef,
+    0xbb,
+    0xbf,
+    ...new TextEncoder().encode('Trabajador\r\nAna López\r\n'),
+  ]);
+
+  it('arrives byte for byte, BOM included, with the name the API gives it', async () => {
+    const calls = stubFetch(
+      new Response(csv, {
+        status: 200,
+        headers: {
+          'content-type': 'text/csv; charset=utf-8',
+          'content-disposition':
+            "attachment; filename=REP-003_2026-12-10_2200.csv; filename*=UTF-8''REP-003_2026-12-10_2200.csv",
+        },
+      }),
+    );
+
+    const file = await apiFetchFile('/api/v1/team/today/export?shift=22%3A00', 'text/csv');
+
+    expect(file.fileName).toBe('REP-003_2026-12-10_2200.csv');
+    expect([...new Uint8Array(await file.blob.arrayBuffer())]).toEqual([...csv]);
+    expect(calls[0]?.init.method).toBe('GET');
+    expect(calls[0]?.init.credentials).toBe('same-origin');
+    expect(new Headers(calls[0]?.init.headers).get('Accept')).toBe(
+      'text/csv, application/problem+json',
+    );
+  });
+
+  it('has no name when the API gives none', async () => {
+    stubFetch(new Response(csv, { status: 200, headers: { 'content-type': 'text/csv' } }));
+
+    await expect(apiFetchFile('/x', 'text/csv')).resolves.toMatchObject({ fileName: null });
+  });
+
+  it('throws the ApiProblem of an answer that is not 2xx (401 ReauthenticationRequired, 422)', async () => {
+    stubFetch(
+      json({ status: 401, code: 'ReauthenticationRequired' }, 401, 'application/problem+json'),
+    );
+    const reauth = (await apiFetchFile('/x', 'text/csv').catch(
+      (error: unknown) => error,
+    )) as ApiProblem;
+    expect(reauth).toBeInstanceOf(ApiProblem);
+    expect(reauth.status).toBe(401);
+    expect(reauth.code).toBe('ReauthenticationRequired');
+
+    stubFetch(json({ status: 422, code: 'ReportTooLarge' }, 422, 'application/problem+json'));
+    const tooLarge = (await apiFetchFile('/x', 'text/csv').catch(
+      (error: unknown) => error,
+    )) as ApiProblem;
+    expect(tooLarge.code).toBe('ReportTooLarge');
+  });
+
+  it('turns a failed network into an ApiProblem of the network', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+
+    const offline = (await apiFetchFile('/x', 'text/csv').catch(
+      (error: unknown) => error,
+    )) as ApiProblem;
+    expect(offline).toBeInstanceOf(ApiProblem);
+    expect(offline.isNetworkError).toBe(true);
+  });
+});
+
+describe('the name of a file (RFC 6266)', () => {
+  it.each([
+    [
+      "attachment; filename=REP-003_2026-12-10.csv; filename*=UTF-8''REP-003_2026-12-10.csv",
+      'REP-003_2026-12-10.csv',
+    ],
+    ['attachment; filename=REP-003_2026-12-10.csv', 'REP-003_2026-12-10.csv'],
+    ['attachment; filename="REP 003.csv"', 'REP 003.csv'],
+    ['attachment; filename="a \\"b\\".csv"', 'a "b".csv'],
+    ["attachment; filename=plain.csv; filename*=utf-8'es-MX'N%C3%B3mina.csv", 'Nómina.csv'],
+    ["attachment; filename=plain.csv; filename*=UTF-8''%E0%A4%A.csv", 'plain.csv'],
+    ['attachment; filename="../../etc/x.csv"', 'x.csv'],
+    ['attachment; filename="C:\\\\temp\\\\x.csv"', 'x.csv'],
+  ])('reads %s as %s', (disposition, name) => {
+    expect(fileNameOf(disposition)).toBe(name);
+  });
+
+  it.each([null, 'attachment', 'attachment; filename=""', 'attachment; filename="dir/"'])(
+    'has no name in %s',
+    (disposition) => {
+      expect(fileNameOf(disposition)).toBeNull();
+    },
+  );
 });
 
 describe('the generated client', () => {

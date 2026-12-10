@@ -10,7 +10,9 @@ tercera cuenta sin roles, con axe y una captura de cada pantalla. Desde BLK-F1-0
 rol (SEC-024): el trabajador entra solo con su contraseña, y el administrador da de alta la app autenticadora, ve sus
 códigos de recuperación y vuelve a entrar con el código de la app. Desde BLK-F1-032 (parte 32g-1) el administrador
 termina en su página de inicio, el tablero de RH (UX-070 básico); como el job no corre `Jornada.Worker`, no hay hechos
-diarios y la página muestra el camino al asistente.
+diarios y la página muestra el camino al asistente. Desde la parte 32g-2 abre después "Mi equipo hoy" (UX-050), que por
+lo mismo muestra su estado vacío, y exporta la lista en CSV: dentro de la autenticación reciente del segundo inicio se
+descarga con su BOM y el nombre que da la API; pasada, la página pide confirmar la identidad.
 
 `pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
 porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.

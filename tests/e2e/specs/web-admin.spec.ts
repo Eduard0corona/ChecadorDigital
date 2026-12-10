@@ -15,8 +15,9 @@ import { apiUrl, identityUrl } from '../support/urls';
  * role over the whole organization to the account without roles of the seed, within the window of its recent authentication (RF-ADM-011, 05 §8.3). At
  * the end it signs out and signs in again with the code of its app (SEC-024; since BLK-F1-009 part 9d-2 the worker of web-sign-in.spec.ts has no second
  * factor, so this account covers the second step), walks the export for the authority to its summary (UX-075, BLK-F1-029 part 29j-1), follows it in the
- * downloads center (UX-113, part 29j-2), finds it in the audit log (UX-076, part 29k) and opens its start page, the board of HR (UX-070 basic,
- * BLK-F1-032 part 32g-1). Each screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
+ * downloads center (UX-113, part 29j-2), finds it in the audit log (UX-076, part 29k), opens its start page, the board of HR (UX-070 basic,
+ * BLK-F1-032 part 32g-1), and "Mi equipo hoy" with its CSV (UX-050, part 32g-2). Each screen leaves its capture for the PR (test data, no real
+ * person). The names, the RFC, the code and the
  * number are new on every run: the database of a local run keeps the ones before.
  */
 const email = required('E2E_ADMIN_EMAIL');
@@ -36,8 +37,8 @@ interface Session {
 test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo, hoja de activación y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-008 @RF-ADM-009 @RF-ADM-011', async ({
   page,
 }) => {
-  // Twenty screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
-  test.setTimeout(480_000);
+  // Twenty-one screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
+  test.setTimeout(540_000);
   const run = word(6);
   const employer = `Comercializadora ${run}`;
   const rfc = `ETE000101${letters(3)}`;
@@ -537,6 +538,58 @@ test('el administrador configura la organización desde la web: asistente, razó
   ).toBeVisible();
   await expectAccessible(page);
   await capture(page, 'admin-inicio');
+
+  // 15. "Mi equipo hoy" (UX-050; BLK-F1-032 part 32g-2), from the menu: the administrator reads the team of the whole organization (Team.View), so the
+  // entry sits next to "Inicio". The list of today goes without any choice and with nothing of a person in its address; without Jornada.Worker no daily
+  // fact is projected, so a run in CI sees the empty state, and a local database with the Worker may already show the counters. With axe and its
+  // capture. Then "Exportar lista (CSV)" (Team.Export, x-reauth): within the recent authentication of the second sign-in the CSV of the API downloads
+  // whole, BOM included, under the name the API gives it; past it, the 401 ReauthenticationRequired offers to confirm the identity and nothing is
+  // saved. Both depend only on the minutes the run took since step 10.
+  const list = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/team/today',
+  );
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Mi equipo hoy' })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Mi equipo hoy' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/equipo');
+  const team = await list;
+  expect(team.status()).toBe(200);
+  expect(new URL(team.url()).search).toBe('');
+  await expect(
+    page
+      .getByRole('heading', { level: 2, name: 'Hoy no hay nadie programado en tu equipo.' })
+      .or(page.getByRole('list', { name: 'Contadores' })),
+  ).toBeVisible();
+  await expect(page.getByText(/Falta/)).toHaveCount(0);
+  await expectAccessible(page);
+  await capture(page, 'admin-equipo-hoy');
+
+  const teamExport = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/team/today/export',
+  );
+  const downloading = page.waitForEvent('download', { timeout: 30_000 }).catch(() => null);
+  await page.getByRole('button', { name: 'Exportar lista (CSV)' }).click();
+  const teamCsv = await teamExport;
+  expect(new URL(teamCsv.url()).search).toBe('');
+  if (teamCsv.status() === 200) {
+    const download = await downloading;
+    expect(download, 'el CSV de la lista se descargó').not.toBeNull();
+    expect(download?.suggestedFilename()).toMatch(/^REP-003_\d{4}-\d{2}-\d{2}\.csv$/);
+    const content = await readFile((await download?.path()) ?? '', 'utf8');
+    expect(content.startsWith('\uFEFF')).toBe(true);
+    expect(content).toContain('Id del trabajador');
+    await expect(
+      page.getByRole('status').filter({ hasText: /^Descargamos REP-003_/ }),
+    ).toBeVisible();
+  } else {
+    expect(teamCsv.status()).toBe(401);
+    await expect(
+      page.getByRole('heading', { name: 'Confirma tu identidad para exportar' }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirmar mi identidad' })).toBeVisible();
+  }
 });
 
 /** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */

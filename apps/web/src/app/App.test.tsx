@@ -206,6 +206,43 @@ describe('the menu (09 §3.5)', () => {
     ).toEqual(['/', '/mi', '/reportes', '/reportes/descargas']);
   });
 
+  it('gives a manager "Mi equipo hoy" instead of "Inicio" (09 §3.4, S19), and keeps "Inicio" next to it for whoever reads the organization', () => {
+    expect(menuFor(new Set(['Team.View'])).map((item) => item.path)).toEqual([
+      '/equipo',
+      '/reportes/descargas',
+    ]);
+    expect(menuFor(new Set(['Team.View', 'Organization.View'])).map((item) => item.path)).toEqual([
+      '/',
+      '/equipo',
+      '/reportes/descargas',
+    ]);
+    // Team.View held only for themselves opens nothing of the team.
+    expect(
+      menuFor(new Set(), new Set(['Team.View', 'Punch.Record'])).map((item) => item.path),
+    ).toEqual(['/mi']);
+  });
+
+  it('takes a manager from the start page to "Mi equipo hoy" (S19: otherwise Team.View → UX-050)', async () => {
+    const { router } = renderApp('/', {
+      'GET /api/v1/bff/session': session(
+        ['Team.View', 'Team.Export', 'Report.View', 'Punch.Record'],
+        ['Team.View', 'Team.Export', 'Report.View'],
+        ['Manager', 'Employee'],
+      ),
+    });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Mi equipo hoy' }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/equipo');
+    const nav = screen.getByRole('navigation', { name: 'Menú principal' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Mi equipo hoy', 'Mi jornada', 'Reportes', 'Descargas']);
+  });
+
   it('gives a worker only their portal (09 §3.4 [WT]): the start page takes them to "Mi jornada"', async () => {
     const { router } = renderApp('/', {
       'GET /api/v1/bff/session': session(['Me.View', 'Punch.Record'], [], ['Employee']),
