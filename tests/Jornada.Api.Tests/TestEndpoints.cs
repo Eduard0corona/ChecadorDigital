@@ -56,6 +56,9 @@ internal static class TestEndpoints
         // The requests of exports (07 §1.7), counted by the tenant of that person.
         group.MapGet("/rate-limited-exports", () => TypedResults.Ok("pong")).RequireRateLimiting(RateLimitPolicies.Exports);
 
+        // The reads of boards and reports (07 §1.7), counted by the tenant of that person.
+        group.MapGet("/rate-limited-reports", () => TypedResults.Ok("pong")).RequireRateLimiting(RateLimitPolicies.Reports);
+
         // A bare status with no body, as a rate limiter or an If-Match check would write it: status code pages and the normalizer
         // must give it the shape and the code of the catalogue.
         group.MapGet("/status/{status:int}", (int status) => Results.StatusCode(status));

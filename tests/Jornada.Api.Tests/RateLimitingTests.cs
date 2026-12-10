@@ -23,6 +23,8 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
 
     private const string ExportsPath = TestEndpoints.Prefix + "/rate-limited-exports";
 
+    private const string ReportsPath = TestEndpoints.Prefix + "/rate-limited-reports";
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -208,6 +210,58 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
         Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:Exports");
     }
 
+    [Fact]
+    public void The_limit_of_the_reports_by_default_is_that_of_07_a_bucket_of_120_that_gets_one_back_every_half_second_without_a_queue()
+    {
+        var limits = new ReportsLimits();
+        limits.RequestsPerMinute.ShouldBe(120);
+        limits.IsValid.ShouldBeTrue();
+
+        var bucket = limits.ToTokenBucket();
+        bucket.TokenLimit.ShouldBe(120);
+        bucket.TokensPerPeriod.ShouldBe(1);
+        bucket.ReplenishmentPeriod.ShouldBe(TimeSpan.FromMilliseconds(500));
+        bucket.QueueLimit.ShouldBe(0);
+        bucket.AutoReplenishment.ShouldBeTrue();
+
+        // From one read a minute to one every 0.6 ms.
+        new ReportsLimits { RequestsPerMinute = 0 }.IsValid.ShouldBeFalse();
+        new ReportsLimits { RequestsPerMinute = 100_001 }.IsValid.ShouldBeFalse();
+        new ReportsLimits { RequestsPerMinute = 100_000 }.ToTokenBucket().ReplenishmentPeriod.ShouldBe(TimeSpan.FromTicks(6_000));
+    }
+
+    [Fact]
+    public async Task Past_its_reads_of_the_minute_a_tenant_gets_429_RateLimited_with_the_policy_reports_and_another_tenant_does_not()
+    {
+        var tenant = Guid.CreateVersion7().ToString();
+        using var client = factory.CreateClient();
+
+        (await GetAsync(client, tenant + "|" + Guid.CreateVersion7(), ReportsPath)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await GetAsync(client, tenant + "|" + Guid.CreateVersion7(), ReportsPath)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // The third of the tenant in the same minute, by a third person: the bucket of the tenant is empty, and it gets one back every 30 seconds.
+        using var rejected = await GetAsync(client, tenant + "|" + Guid.CreateVersion7(), ReportsPath);
+        rejected.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        ((string?)JsonNode.Parse(await rejected.Content.ReadAsStringAsync(Token))!["code"]).ShouldBe("RateLimited");
+        var seconds = int.Parse(rejected.Headers.GetValues("Retry-After").Single(), System.Globalization.CultureInfo.InvariantCulture);
+        seconds.ShouldBeInRange(1, 30);
+        rejected.Headers.GetValues(RateLimitResponse.PolicyHeader).Single().ShouldBe("\"reports\";q=2;w=60");
+        rejected.Headers.GetValues(RateLimitResponse.LimitHeader).Single().ShouldBe($"\"reports\";r=0;t={seconds}");
+
+        // Another tenant has its own bucket; the exports of the tenant are another policy.
+        (await GetAsync(client, Guid.CreateVersion7() + "|" + Guid.CreateVersion7(), ReportsPath)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await GetAsync(client, tenant + "|" + Guid.CreateVersion7(), ExportsPath)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public void The_host_reads_the_limit_of_the_reports_from_its_configuration_and_a_wrong_one_stops_it()
+    {
+        factory.Services.GetRequiredService<IOptions<ReportsLimits>>().Value.RequestsPerMinute.ShouldBe(2);
+
+        using var wrong = new WrongReportsLimitsApiFactory();
+        Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:Reports");
+    }
+
     private static async Task<HttpResponseMessage> GetAsync(HttpClient client, string? person, string path = Path)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
@@ -258,6 +312,15 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
         {
             base.ConfigureWebHost(builder);
             builder.UseSetting(ExportsLimits.Section + ":RequestsPerHour", "0");
+        }
+    }
+
+    private sealed class WrongReportsLimitsApiFactory : RateLimitedApiFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting(ReportsLimits.Section + ":RequestsPerMinute", "0");
         }
     }
 }

@@ -196,7 +196,7 @@ public sealed class ProductionWithoutExportsContainerApiFactory : ApiFactory
 
 /// <summary>
 /// The real host in Development plus <see cref="TestEndpoints"/>, with a quota of the online punches of two a minute and a burst of two, and of the requests
-/// of exports of two an hour.
+/// of exports of two an hour, and of the reads of reports of two a minute.
 /// </summary>
 public class RateLimitedApiFactory : ApiFactory
 {
@@ -211,5 +211,6 @@ public class RateLimitedApiFactory : ApiFactory
         builder.UseSetting("RateLimiting:PunchOnline:PermitsPerMinute", "2");
         builder.UseSetting("RateLimiting:PunchOnline:Burst", "2");
         builder.UseSetting("RateLimiting:Exports:RequestsPerHour", "2");
+        builder.UseSetting("RateLimiting:Reports:RequestsPerMinute", "2");
     }
 }

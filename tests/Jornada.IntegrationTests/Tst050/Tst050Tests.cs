@@ -160,6 +160,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "PrivacyNoticeVersions_Get", "PrivacyNotices_Save", "PrivacyNotices_Publish", "MyAgreement_Accept", "MyAgreement_Decline",
                 "MyAgreement_GetDocument", "MyPrivacyNotice_Acknowledge", "MyPrivacyNotice_GetDocument", "MyConsents_Grant",
                 "AgreementAcceptances_Record", "Exports_RequestAuthority", "Exports_Get", "Exports_Cancel", "Exports_IssueDownloadLink", "Exports_DownloadFile",
+                "Dashboards_Today",
             ],
             ignoreOrder: true);
 

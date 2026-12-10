@@ -14,4 +14,10 @@ public static class RateLimitPolicies
     /// handler of each request counts the exports in progress, which only the database knows (BLK-F1-029 part 29e-3).
     /// </summary>
     public const string Exports = "exports";
+
+    /// <summary>
+    /// The reads of the boards and reports (07 §1.7): by tenant, 120 per minute; priority 4. The board of the day (<c>GET /dashboards/today</c>, BLK-F1-032
+    /// part 32c-1) is the first; the reports of 04 join it.
+    /// </summary>
+    public const string Reports = "reports";
 }

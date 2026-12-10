@@ -12,5 +12,6 @@ export * from './api-platform/api-platform';
 export * from './api-privacy/api-privacy';
 export * from './api-punches/api-punches';
 export * from './api-punchreviews/api-punchreviews';
+export * from './api-reports/api-reports';
 export * from './api-session/api-session';
 export * from './api-system/api-system';

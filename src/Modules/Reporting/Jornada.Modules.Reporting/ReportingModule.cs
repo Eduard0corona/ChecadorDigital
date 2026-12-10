@@ -3,6 +3,7 @@ using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.DailyFacts;
+using Jornada.Modules.Reporting.Dashboards;
 using Jornada.Modules.Reporting.Exports;
 using Jornada.Modules.Reporting.Persistence;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
@@ -39,6 +40,11 @@ public static class ReportingModule
             .Validate(static limits => limits.IsValid, "RateLimiting:Exports: InProgress va de 1 a 10000 y RetryAfterSeconds de 1 a 3600.")
             .ValidateOnStart();
         services.AddTenantDbContext<ReportingDbContext>(Schema);
+
+        // The board of the day computes inside the factory of its cache, with a scope of its own (part 32c-1). The module registers the cache itself, as
+        // Organization does: a host or a test that loads Reporting without Organization must still build its handlers (the registration is idempotent).
+        services.AddHybridCache();
+        services.TryAddScoped<TodayBoardReader>();
 
         // The end of the generation of an export (part 29g-3), published with no consumer yet (ADR-IMP-008): the worker marks its messages processed.
         // 07 §5.2 gives it to Notifications, whose block removes this line.
@@ -120,12 +126,13 @@ public static class ReportingModule
     }
 
     /// <summary>
-    /// Maps the module endpoints: the exports of API-Exports (BLK-F1-029 part 29e). Returns the same builder to allow chaining.
+    /// Maps the module endpoints: the exports of API-Exports (BLK-F1-029 part 29e) and the board of the day of API-Reports (BLK-F1-032 part 32c-1). Returns
+    /// the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapReportingEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapExportEndpoints();
+        return endpoints.MapExportEndpoints().MapDashboardEndpoints();
     }
 }
