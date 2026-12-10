@@ -118,13 +118,17 @@ public sealed class PresenceClassifierTests
     [Fact]
     public void The_order_does_not_depend_on_the_order_of_the_input()
     {
+        // Workers 2, 5 and 6 share the state and the expected start (22:00), as the people of a shift do: only the tie by person tells them apart, and the
+        // input has them out of that order both ways (MINOR of the review of #316).
         var people = new[]
         {
+            Person(6, LiveWorkState.Off),
             Person(3, LiveWorkState.Off, firstClockIn: NightShift),
             Person(1, LiveWorkState.Working, firstClockIn: NightShift),
             Person(0, LiveWorkState.Off) with { ExpectedStart = NightShift - Duration.FromHours(1) },
             Person(2, LiveWorkState.Off),
             Person(4, LiveWorkState.Off) with { Scheduled = false },
+            Person(5, LiveWorkState.Off),
         };
         var now = NightShift + Duration.FromMinutes(30);
 
@@ -132,8 +136,12 @@ public sealed class PresenceClassifierTests
         var backward = PresenceClassifier.Order(people.Reverse(), now);
 
         forward.Select(static entry => entry.State).ShouldBe(
-            [PresenceState.NotRegistered, PresenceState.NotRegistered, PresenceState.Working, PresenceState.Finished, PresenceState.NotScheduled]);
-        forward.Select(static entry => entry.Person.Employee).ShouldBe([Worker(0), Worker(2), Worker(1), Worker(3), Worker(4)]);
+        [
+            PresenceState.NotRegistered, PresenceState.NotRegistered, PresenceState.NotRegistered, PresenceState.NotRegistered, PresenceState.Working,
+            PresenceState.Finished, PresenceState.NotScheduled,
+        ]);
+        forward.Select(static entry => entry.Person.Employee).ShouldBe([Worker(0), Worker(2), Worker(5), Worker(6), Worker(1), Worker(3), Worker(4)]);
+        backward.Select(static entry => entry.Person.Employee).ShouldBe([Worker(0), Worker(2), Worker(5), Worker(6), Worker(1), Worker(3), Worker(4)]);
         backward.ShouldBe(forward);
     }
 
