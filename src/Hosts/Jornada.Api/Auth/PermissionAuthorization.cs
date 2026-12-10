@@ -273,8 +273,20 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
     /// (a grant of sensitive data, an explicit grant, a policy of the company, only the entries about devices) reaches nobody here: it fails closed, and the
     /// block that stores the condition reads its reach with <see cref="ResolveConditionalAsync"/> and evaluates it.
     /// </summary>
-    public ValueTask<EmployeeScope> ResolveAsync(ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken) =>
-        ReachAsync(user, permission, PermissionCondition.None, cancellationToken);
+    public async ValueTask<EmployeeScope> ResolveAsync(ClaimsPrincipal user, PermissionCode permission, CancellationToken cancellationToken) =>
+        (await ReachAsync(user, permission, PermissionCondition.None, audience: null, cancellationToken).ConfigureAwait(false)).Scope;
+
+    /// <summary>
+    /// The union of the reach of each grant of the permission, without a condition, to a role of <paramref name="audience"/> that counts for the session
+    /// (the second factor of SEC-024 included), bounded by the scope of its assignment; null when none holds it.
+    /// </summary>
+    public async ValueTask<EmployeeScope?> ResolveAmongAsync(
+        ClaimsPrincipal user, PermissionCode permission, IReadOnlyCollection<Role> audience, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(audience);
+        var (scope, held) = await ReachAsync(user, permission, PermissionCondition.None, audience, cancellationToken).ConfigureAwait(false);
+        return held ? scope : null;
+    }
 
     /// <summary>
     /// The union of the reach of each grant of the permission that needs <paramref name="condition"/>, to a role that counts, bounded by the scope of its
@@ -286,21 +298,37 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
         ClaimsPrincipal user, PermissionCode permission, PermissionCondition condition, CancellationToken cancellationToken) =>
         condition == PermissionCondition.None
             ? throw new ArgumentException("A grant without a condition is resolved by ResolveAsync.", nameof(condition))
-            : ReachAsync(user, permission, condition, cancellationToken);
+            : ConditionalReachAsync(user, permission, condition, cancellationToken);
 
-    private async ValueTask<EmployeeScope> ReachAsync(ClaimsPrincipal user, PermissionCode permission, PermissionCondition condition, CancellationToken cancellationToken)
+    private async ValueTask<EmployeeScope> ConditionalReachAsync(
+        ClaimsPrincipal user, PermissionCode permission, PermissionCondition condition, CancellationToken cancellationToken) =>
+        (await ReachAsync(user, permission, condition, audience: null, cancellationToken).ConfigureAwait(false)).Scope;
+
+    /// <summary>
+    /// The union of the reaches of the grants with <paramref name="condition"/> (of the roles of <paramref name="audience"/> only, when given), and whether
+    /// a role of the session holds any of them.
+    /// </summary>
+    private async ValueTask<(EmployeeScope Scope, bool Held)> ReachAsync(
+        ClaimsPrincipal user, PermissionCode permission, PermissionCondition condition, IReadOnlyCollection<Role>? audience, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
         if (PermissionMatrix.Find(permission) is not { } definition || !UserId.TryParse(user.FindFirst(Claims.Subject)?.Value, out var person))
         {
-            return EmployeeScope.Nothing;
+            return (EmployeeScope.Nothing, false);
         }
 
         var scope = EmployeeScope.Nothing;
+        var held = false;
         foreach (var assignment in await AssignmentsAsync(user, cancellationToken).ConfigureAwait(false))
         {
+            if (audience is not null && !audience.Contains(assignment.Role))
+            {
+                continue;
+            }
+
             foreach (var grant in definition.Grants.Where(grant => grant.Role == assignment.Role && grant.Condition == condition))
             {
+                held = true;
                 var employee = OfThePerson(grant.Scope, assignment) ? await EmployeeAsync(person, cancellationToken).ConfigureAwait(false) : null;
                 var team = grant.Scope == PermissionScope.Team && employee is not null
                     ? await TeamReachAsync(cancellationToken).ConfigureAwait(false)
@@ -309,7 +337,7 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
             }
         }
 
-        return scope;
+        return (scope, held);
     }
 
     /// <summary>Whether what the grant reaches is of the person themselves (their records or their team), so it needs their employee record.</summary>

@@ -1,5 +1,7 @@
 using Jornada.Application.Authorization;
 using Jornada.Modules.Reporting.Domain.Metrics;
+using Jornada.SharedKernel;
+using Jornada.SharedKernel.Authorization;
 using NodaTime;
 using NodaTime.Text;
 
@@ -80,6 +82,8 @@ internal static class ReportCatalog
     /// <summary>The last date a report may ask for (<see cref="MinDate"/>).</summary>
     public static readonly LocalDate MaxDate = new(2099, 12, 31);
 
+    private static readonly Role[] RecordQualityAudience = [Roles.HrGeneralist, Roles.TenantAdmin, Roles.Auditor, Roles.ExecutiveViewer];
+
     /// <summary>The most rows a report shows on screen (07: more → <c>422 ReportTooLarge</c>, RNF-011).</summary>
     public const int MaxRows = 10_000;
 
@@ -95,6 +99,18 @@ internal static class ReportCatalog
         };
         return found;
     }
+
+    /// <summary>
+    /// The roles a report is for when 04 §4 narrows it below the roles that hold <c>Report.View</c>, or null when it is for all of them. REP-019 is of
+    /// "RH · Dir (agregado) · Aud": its highlights name the workers without an accepted agreement, so the manager, payroll, the worker and support never
+    /// read it (a 404, as a report that does not exist: SEC-003). SUPUESTO: the <c>TenantAdmin</c> reads it as HR does (ADM holds every reach of HR in
+    /// the matrix); the executive reaches no employee (aggregates, D40) and reads it empty until the aggregates exist. SUPUESTO: REP-005 and REP-010 keep
+    /// every role of <c>Report.View</c> until the owner sets their audiences of 04 against the matrix (PREGUNTA ABIERTA of BLK-F1-032).
+    /// </summary>
+    public static IReadOnlyCollection<Role>? AudienceOf(ReportKind kind) => kind == ReportKind.RecordQuality ? RecordQualityAudience : null;
+
+    /// <summary>The answer for a report that does not exist or that is not for the caller.</summary>
+    public static Error Unknown() => Error.NotFound(ErrorCodes.NotFound, "No encontramos ese reporte.");
 
     /// <summary>A date <c>yyyy-MM-dd</c>.</summary>
     public static bool TryParseDate(string? text, out LocalDate date)

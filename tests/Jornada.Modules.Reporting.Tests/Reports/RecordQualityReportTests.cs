@@ -4,6 +4,7 @@ using Jornada.Modules.Reporting.Domain.Metrics;
 using Jornada.Modules.Reporting.Reports;
 using Jornada.Modules.Reporting.Tests.Metrics;
 using Jornada.SharedKernel;
+using Jornada.SharedKernel.Authorization;
 using NodaTime;
 using static Jornada.Modules.Reporting.Tests.Metrics.FactRows;
 
@@ -144,27 +145,19 @@ public sealed class RecordQualityReportTests
     }
 
     [Fact]
-    public void A_manager_and_human_resources_of_an_employer_see_the_figures_and_the_highlights_of_the_rows_of_their_scope_only()
+    public void Human_resources_of_an_employer_see_the_figures_and_the_highlights_of_the_rows_of_their_scope_only()
     {
-        // Workers 0 and 1 report to manager 9 in employer A; worker 2 is of A without a manager; worker 3 is of B. None of 0, 2 and 3 accepted.
-        var manager = Worker(9);
+        // Workers 0, 1 and 2 are of employer A; worker 3 is of B. None of 0, 2 and 3 accepted.
         List<FactRow> rows =
         [
-            Standing(0, March31, Site(1), AgreementStatus.WithoutAgreement) with { EmployerId = Alfa, ManagerEmployeeId = manager },
-            Standing(1, March31, Site(1), AgreementStatus.Accepted) with { EmployerId = Alfa, ManagerEmployeeId = manager },
+            Standing(0, March31, Site(1), AgreementStatus.WithoutAgreement) with { EmployerId = Alfa },
+            Standing(1, March31, Site(1), AgreementStatus.Accepted) with { EmployerId = Alfa },
             Standing(2, March31, Site(1), AgreementStatus.Declined) with { EmployerId = Alfa },
             Standing(3, March31, Site(2), AgreementStatus.WithoutAgreement) with { EmployerId = Beta },
         ];
-        var team = new ReportReach(
-            EmployeeScope.TeamOf(manager), new HashSet<EmployeeId> { Worker(0), Worker(1) }, new HashSet<EmployeeId> { manager }, new HashSet<Guid>(),
-            TeamMemberships.None);
         var hr = new ReportReach(
             EmployeeScope.Within(new OrganizationUnit(AssignmentScope.Employer, Alfa)), new HashSet<EmployeeId> { Worker(0), Worker(1), Worker(2) },
             new HashSet<EmployeeId>(), new HashSet<Guid>(), TeamMemberships.None);
-
-        List<FactRow> mine = [.. rows.Where(team.Reaches)];
-        Parts(Quality(mine).AgreementRate).ShouldBe((1L, 2L));
-        RecordQualityHighlights.Of(mine, March31).ShouldHaveSingleItem().Workers.Select(static worker => worker.Employee).ShouldBe([Worker(0)]);
 
         List<FactRow> ofAlfa = [.. rows.Where(hr.Reaches)];
         Parts(Quality(ofAlfa).AgreementRate).ShouldBe((1L, 3L));
@@ -172,6 +165,22 @@ public sealed class RecordQualityReportTests
 
         // The whole tenant: site 2 (0 %) before site 1 (33 %).
         RecordQualityHighlights.Of(rows, March31).Select(static site => site.WorkSiteId).ShouldBe([Site(2), Site(1)]);
+    }
+
+    [Fact]
+    public void REP_019_is_for_human_resources_the_tenant_admin_the_auditor_and_the_executive_only_and_the_other_reports_for_every_role_of_Report_View()
+    {
+        // 04 §4 REP-019: "RH · Dir (agregado) · Aud"; its highlights name workers, so the manager, payroll, the worker and support are out of it.
+        var audience = ReportCatalog.AudienceOf(ReportKind.RecordQuality).ShouldNotBeNull();
+        audience.ShouldBe([Roles.HrGeneralist, Roles.TenantAdmin, Roles.Auditor, Roles.ExecutiveViewer], ignoreOrder: true);
+        Roles.All.Except(audience).ShouldBe(
+            [Roles.Employee, Roles.Manager, Roles.Delegate, Roles.Payroll, Roles.DeviceAdmin, Roles.KioskDevice, Roles.PlatformAdmin, Roles.PlatformSupport],
+            ignoreOrder: true);
+        ReportCatalog.AudienceOf(ReportKind.Attendance).ShouldBeNull();
+        ReportCatalog.AudienceOf(ReportKind.WorkedVsScheduled).ShouldBeNull();
+
+        var unknown = ReportCatalog.Unknown();
+        (unknown.Type, unknown.Code).ShouldBe((ErrorType.NotFound, ErrorCodes.NotFound), "the same answer as a report that does not exist (SEC-003)");
     }
 
     [Fact]

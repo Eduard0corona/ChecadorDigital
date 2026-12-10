@@ -436,23 +436,25 @@ En `StructureEndpointsTests.ReportStructure.cs`: el subárbol, las membresías c
 | Corte de MET-045 | `ReportBuilder.CutOf` | La última fecha del periodo, o hoy (zona por defecto del tenant, S7) en un periodo en curso; el de los totales es el del rango y el de cada fila, el de su periodo. |
 | Destacados | `Reports/RecordQualityHighlights.cs`, `GetReportHandler.HighlightsAsync` | Sobre las filas del alcance al corte de los totales, por el centro de la fila de cada trabajador ese día: los centros con `aceptados × 100 < personas × 95` (razón `AgreementBelowThreshold`), del peor al mejor (y por id), hasta 200; cada uno con su MET-045, cuántos no tienen el convenio aceptado y quiénes, por urgencia (sin convenio, rechazado, pendiente de reaceptación) y por id, hasta 200 entre todos los centros. Nombres del centro y de los trabajadores de Organization en una lectura cada uno; un centro sin columna de convenio al corte no se destaca. |
 | Respuesta | `Reports/ReportViews.cs` | `highlights` (solo en REP-019; `null` en los otros) con `workSiteId`, `workSiteName`, `reasons`, `agreementRate`, `withoutAcceptedAgreement` y `workers` (`employeeId`, `displayName`, `agreementStatus`). `notices` de REP-019: `AuthorizedAbsencesNotRecorded` y `EnforceabilityNotEvaluated`. |
-| Endpoint | `Reports/ReportEndpoints.cs` | La descripción nombra REP-019 y sus métricas; `x-rf` suma RF-REP-010. |
+| Endpoint | `Reports/ReportEndpoints.cs` | La descripción nombra REP-019, sus métricas y su audiencia; `x-rf` suma RF-REP-010. |
+| Audiencia de REP-019 | `ReportCatalog.AudienceOf`, `IScopeResolver.ResolveAmongAsync` (`EffectivePermissions`), `ReportEndpoints.GetAsync` | 04 §4 deja REP-019 a "RH · Dir (agregado) · Aud", más estrecho que los roles con `Report.View` (también jefe, nómina, trabajador y soporte). El endpoint lo lee solo con el alcance de los roles de su audiencia que cuentan en la sesión (RH, `TenantAdmin`, auditor y dirección, con el segundo factor de SEC-024); si ninguno tiene el permiso, 404 `NotFound` como un reporte que no existe (SEC-003), nunca 403 (SEC-029: los `x-roles` del endpoint no cambian). El equipo de un jefe que además es RH no entra al reporte. Dirección no alcanza a ningún trabajador (agregados, D40) y lo lee vacío. |
 | Corrección a 32a | `Domain/Metrics/RecordQualityMetrics.cs` (`RateOverDays`) | Una tasa sobre `DM` solo cuenta en su numerador los días que están en `DM`: un día cuyo único marcaje se anuló por corrección puede quedar corregido sin marcaje vigente, y antes hacía que `MetricValue.Rate` lanzara (numerador > denominador) y el reporte diera 500 (TST-099). |
 
-Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Reports/RecordQualityReportTests.cs` (7 casos) y 3 filas nuevas en `ReportTests`:
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Reports/RecordQualityReportTests.cs` (8 casos), 3 filas nuevas en `ReportTests` y una en `tests/Jornada.Api.Tests/ScopeAuthorizationTests.cs`:
 
 - las cifras de REP-019 contra los *fixtures* de León, marzo de 2027 (32a): cada métrica con su numerador y denominador, el corte, los provisionales y las que no tienen fuente en `null` (TST-091);
 - **RF-REP-010 CA1:** un centro con 3 de 25 sin convenio aceptado (12 %) se destaca con los tres, por urgencia;
 - un centro en 95 % exacto o sin la columna de convenio no se destaca; los bordes de `IsUnder`;
 - el orden del peor al mejor y los topes de 200 trabajadores entre todos los centros;
 - el corte: la última fecha de un periodo pasado u hoy en uno en curso; sin cierre o sin corte, `ArgumentException`;
-- el jefe y RRHH de una razón social ven las cifras y los destacados de su alcance solamente;
+- RRHH de una razón social ve las cifras y los destacados de su alcance solamente; la audiencia de REP-019 es RH, `TenantAdmin`, auditor y dirección, y los otros reportes son de todos los roles de `Report.View`;
+- `ResolveAmongAsync`: un jefe que además es RH de una razón social alcanza solo la razón social; nómina, jefe, trabajador y soporte dan `null`; dirección, `Nothing`; sin segundo factor RH no cuenta; un rol de la audiencia sin el permiso o un permiso inexistente, `null`; anónimo, `null`;
 - **TST-099** en el reporte: el día huérfano, con la entrada agregada y con la salida anulada; la identidad de control de MET-004, `ORPH ⊆ ATT`, `ORPH ∩ TRAB = ∅` y el desglose de MET-059 en los tres.
 
 De integración (SQL Server, en CI):
 
 - `StructureEndpointsTests.RecordQuality.cs`, `RF_REP_010_CA1_…`: con 25 personas al corte en el centro A (22 aceptados; Carla aceptó hasta que llegó una versión nueva el viernes) y 20 en el B (19, 95 %), solo A se destaca, con "Ana Zamora" sin convenio, "Bruno Arias" rechazado y "Carla Mena" pendiente; totales 41 de 45, 2 pendientes y 2 sin convenio; los avisos, `no-store` y `REP-019`; por centro, cada fila con su MET-045; `attendance` sin destacados.
-- `RF_REP_011_…`: Ana ve a su equipo (Bruno y Carla: 1 de 2, solo Bruno); RRHH de Alfa ve además a Elena (1 de 3, Elena y Bruno), nunca a Darío; el administrador ve los dos centros, el peor (B, 0 de 1) primero.
+- `RF_REP_011_…`: nómina de todo el tenant y Elena como trabajadora reciben 404 `NotFound` en `record-quality` y en `REP-019` (sin ningún nombre) y siguen leyendo `attendance`; Ana, jefa de Bruno y Carla y RRHH de Beta, ve en REP-019 solo a Darío (su equipo no cuenta) y en REP-005 a los tres; RRHH de Alfa ve a Elena y Bruno (1 de 3), nunca a Darío; el administrador y el auditor ven los dos centros, el peor (B, 0 de 1) primero.
 - `WorkdayEndToEndTests.OrphanPunch.cs`, **TST-099 de punta a punta** con los módulos reales: un día programado con solo un `ClockOut` a las 18:00 por la API se lee en `attendance` y `record-quality` como RRHH: asistió sin trabajar y es huérfano; la entrada de las 09:00 que propone RRHH y acepta el trabajador lo lleva a `TRAB` (8 h, corregido) y fuera de `ORPH`; en otra prueba, la anulación aceptada de la salida lo saca de `ATT` ("Sin registro") y el marcaje sigue en `time.Punch`. En cada paso, la identidad de control y los invariantes de conjuntos.
 - `StructureEndpointsTests.Reports.cs`: el código que da 404 ahora es `punctuality` (`record-quality` ya existe).
 
@@ -467,13 +469,16 @@ De integración (SQL Server, en CI):
 - `SUPUESTO:` (S2) **Las métricas sin fuente van en `null`**: vencidas de MET-020 (hasta el escalamiento de faltantes, 17d-3), intentos rechazados de MET-041 (hasta que su conteo llegue al hecho), sin consentimiento de MET-044 (hasta `rep.CorrectionFact`) y huérfanos resueltos de MET-059 (los casos del periodo aún no llegan a Reporting).
 - `SUPUESTO:` **Una tasa sobre `DM` restringe su numerador a `DM`** (corrección a 32a): un día sin marcaje vigente no cuenta como corregido.
 - `SUPUESTO:` **REP-003 (lista de presencia del día) no es un reporte de `GET /reports/{reportCode}`**: su pantalla es `/team/today` y su CSV va en la parte 32e-2; `GET /reports/REP-003` es 404.
+- `SUPUESTO:` **REP-019 es de RH, `TenantAdmin`, auditor y dirección** (04 §4: "RH · Dir (agregado) · Aud"; ADM tiene todo el alcance de RH en la matriz); para jefe, delegado, nómina, trabajador y soporte es 404, como un reporte que no existe. Se lee solo con el alcance de esos roles.
+- `SUPUESTO:` **REP-005 y REP-010 siguen abiertos a todos los roles de `Report.View`** aunque 04 §4 los deja a "J · RH · Dir" y "J · RH · Nom" (sin trabajador ni soporte; sin nómina en REP-005; sin auditor en ninguno de los dos). Basta con declarar su audiencia en `ReportCatalog.AudienceOf`; queda como PREGUNTA ABIERTA para el dueño.
 
 ### Trazabilidad de la parte
 
 | Origen | Código | Prueba |
 |---|---|---|
 | RF-REP-010 CA1 (centro con 12 % sin convenio, destacado con su lista) | `RecordQualityHighlights`, `GetReportHandler.HighlightsAsync` | `RecordQualityReportTests.RF_REP_010_CA1_…`, `StructureEndpointsTests.RF_REP_010_CA1_…` |
-| RF-REP-011 (alcance de jefe y de RRHH en REP-019) | `ReportReach` (32d-1) | `RecordQualityReportTests.A_manager_and_human_resources_…`, `StructureEndpointsTests.RF_REP_011_a_manager_and_human_resources_…` |
+| RF-REP-011 (alcance de RRHH en REP-019) | `ReportReach` (32d-1) | `RecordQualityReportTests.Human_resources_of_an_employer_…`, `StructureEndpointsTests.RF_REP_011_human_resources_and_the_auditor_…` |
+| 04 §4 audiencia de REP-019 (RH · Dir · Aud), SEC-003, SEC-024 | `ReportCatalog.AudienceOf`, `IScopeResolver.ResolveAmongAsync`, `ReportEndpoints.GetAsync` | `RecordQualityReportTests.REP_019_is_for_human_resources_…`, `ScopeAuthorizationTests.The_reach_among_an_audience_…`, `StructureEndpointsTests.RF_REP_011_human_resources_and_the_auditor_…` |
 | TST-091 (REP-019 contra los datos dorados) | `ReportBuilder.Figures`, `RecordQualityMetrics`, `AttendanceMetrics` | `RecordQualityReportTests.The_record_quality_of_Leon_March_2027_…` |
 | TST-099 (huérfano con entrada agregada y salida anulada) | `RecordQualityMetrics.RateOverDays`, `AttendanceMetrics` | `RecordQualityReportTests.TST_099_on_the_report_…`, `WorkdayEndToEndTests.TST_099_…` (dos pruebas) |
 | 04 REP-019, MET-045 (corte, umbral), G6 (aviso) | `ReportBuilder.CutOf`, `RecordQualityHighlights.IsUnder` | `RecordQualityReportTests.The_cut_of_MET_045_…`, `RecordQualityReportTests.A_work_site_at_95_percent_…`, `RecordQualityReportTests.The_highlights_go_from_the_worst_…` |
@@ -484,3 +489,9 @@ De integración (SQL Server, en CI):
 | Qué | Dónde | Cómo |
 |---|---|---|
 | El validador aceptaba cualquier fecha que leyera `LocalDatePattern.Iso`: con `from=9999-12-27&to=9999-12-31&granularity=week`, la semana de `PlusDays(6)` (o `PreviousOrSame` cerca del año 1) salía del calendario de NodaTime y la respuesta era 500, no 400 | `Reports/ReportDefinitions.cs` (`ReportCatalog.MinDate`, `MaxDate`), `Reports/GetReport.cs` (`GetReportValidator`); `ReportTests.A_date_outside_2000_to_2099_is_a_400_…` | `SUPUESTO:` un reporte pide fechas del 1-ene-2000 al 31-dic-2099 (ningún registro de un tenant es más viejo ni más lejano); fuera de ese rango, `from` o `to` es 400 con "Un reporte abarca fechas del 1 de enero de 2000 al 31 de diciembre de 2099." antes de calcular semanas o meses. La teoría cubre los dos extremos del calendario, cada borde del rango por su lado y dos semanas válidas en los bordes. |
+
+### MAJOR de la revisión de [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| REP-019 y su lista nominal de destacados (trabajadores sin convenio aceptado, con nombre y estado) quedaban abiertos a todos los roles de `Report.View`, aunque 04 §4 deja REP-019 a "RH · Dir (agregado) · Aud": un jefe, nómina o el trabajador podían leerlos | `IScopeResolver.ResolveAmongAsync` y `EffectivePermissions`, `ReportCatalog.AudienceOf` y `Unknown`, `ReportEndpoints.GetAsync` | El endpoint lee REP-019 solo con el alcance de los roles de su audiencia que cuentan en la sesión; si ninguno tiene `Report.View`, 404 `NotFound`. Pruebas: `ScopeAuthorizationTests.The_reach_among_an_audience_…`, `RecordQualityReportTests.REP_019_is_for_…` y `StructureEndpointsTests.RF_REP_011_human_resources_and_the_auditor_…`, que antes daba por buena la lectura de la jefa. |

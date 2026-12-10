@@ -2,6 +2,7 @@ using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Modules.Reporting.Exports;
+using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -12,7 +13,8 @@ namespace Jornada.Modules.Reporting.Reports;
 /// <summary>
 /// The reports on screen (07 <c>GET /reports/{reportCode}</c> of API-Reports; MGR (T), HR, ADM, PAY, AUD; EXE (G); RF-REP-003…011; BLK-F1-032 parts
 /// 32d-1 and 32d-2): attendance (REP-005), worked against scheduled (REP-010) and the quality of the register (REP-019). <c>Report.View</c> decides who
-/// reads them and its scope what they see, applied in the server on the structure of the date of each row (RF-REP-011). Never stored by a cache on the
+/// reads them and its scope what they see, applied in the server on the structure of the date of each row (RF-REP-011); a report whose audience of 04 §4
+/// is narrower (REP-019, <see cref="ReportCatalog.AudienceOf"/>) is read only by the roles of it, with their reach alone. Never stored by a cache on the
 /// way (<c>no-store</c>); the quota <c>reports</c> of the tenant (07 §1.7).
 /// </summary>
 internal static class ReportEndpoints
@@ -44,6 +46,8 @@ internal static class ReportEndpoints
                 + "MET-041, MET-043 (jornadas corregidas), MET-044, MET-045 al corte (la última fecha de cada periodo, u hoy en uno en curso), MET-058 y "
                 + "MET-059, y en highlights los centros con menos de 95 % de convenio aceptado al corte de los totales, cada uno con sus trabajadores sin "
                 + "convenio aceptado (hasta 200 entre todos); la exigibilidad de cada razón social aún no se evalúa (aviso EnforceabilityNotEvaluated). "
+                + "record-quality es de RH, administración, auditoría y dirección (04 §4): para otro rol da 404 como un reporte que no existe, y se lee "
+                + "solo con el alcance de esos roles (el equipo de un jefe que además es RH no cuenta). "
                 + "mode=current; asClosed, year y "
                 + "payPeriod dan 422 ReportOptionNotAvailable mientras no existan los periodos de nómina. Más de 10,000 filas da 422 ReportTooLarge. Las "
                 + "filas van en páginas de hasta 200 (limit, 50 sin él; nextCursor da la siguiente). Cache-Control: no-store. Cuota reports del tenant: "
@@ -81,7 +85,15 @@ internal static class ReportEndpoints
         string? cursor,
         CancellationToken cancellationToken)
     {
-        var scope = await scopes.ResolveAsync(http.User, Permissions.ReportView, cancellationToken).ConfigureAwait(false);
+        // A report narrower than the permission (REP-019) is read with the reach of the roles of its audience only, and is a 404 for anyone else.
+        var scope = ReportCatalog.TryFind(reportCode, out var kind, out _, out _) && ReportCatalog.AudienceOf(kind) is { } audience
+            ? await scopes.ResolveAmongAsync(http.User, Permissions.ReportView, audience, cancellationToken).ConfigureAwait(false)
+            : await scopes.ResolveAsync(http.User, Permissions.ReportView, cancellationToken).ConfigureAwait(false);
+        if (scope is null)
+        {
+            return ((Result<ReportView>)ReportCatalog.Unknown()).ToHttpResult();
+        }
+
         var query = new GetReportQuery(
             scope, reportCode, from, to, granularity, groupBy, mode, employerId, workSiteId, departmentId, teamId, managerId, managerReach, employeeId, workMode,
             limit, cursor);

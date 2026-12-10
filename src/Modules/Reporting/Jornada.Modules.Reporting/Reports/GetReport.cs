@@ -195,7 +195,7 @@ internal sealed class GetReportHandler(
         ArgumentNullException.ThrowIfNull(query);
         if (!ReportCatalog.TryFind(query.ReportCode, out var kind, out var reportCode, out var alias))
         {
-            return Error.NotFound(ErrorCodes.NotFound, "No encontramos ese reporte.");
+            return ReportCatalog.Unknown();
         }
 
         // The validator already checked the shapes: these parse.
