@@ -1,4 +1,6 @@
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Attendance;
+using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Reporting.Persistence;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
@@ -95,6 +97,81 @@ public sealed class ReportingSchemaTests(SqlServerFixture sql)
         (await KeyColumnsAsync(connection, "PK_DailyEmployeeFact")).ShouldBe("CLUSTERED,1:TenantId,WorkdayDate,EmployeeId");
         (await KeyColumnsAsync(connection, "IX_DailyEmployeeFact_TenantId_EmployeeId_WorkdayDate")).ShouldBe("NONCLUSTERED,1:TenantId,EmployeeId,WorkdayDate");
     }
+
+    [Fact]
+    public async Task RN_168_the_columns_of_part_32b_3_are_null_on_a_row_written_before_and_keep_their_domain_and_their_counts_when_present()
+    {
+        // Reporting spells the values that Attendance gives (05 §3.4); the standing of the agreement is the one of Compliance, which reaches it through
+        // Attendance (S10): the three lists are the same.
+        ReportingVocabulary.ScheduleKinds.ShouldBe([AttendanceDays.Fixed, AttendanceDays.Rotating, AttendanceDays.Flexible, AttendanceDays.None]);
+        ReportingVocabulary.AgreementStatuses.ShouldBe(Enum.GetNames<AgreementStatus>(), ignoreOrder: true);
+
+        await using var database = await TestDatabase.CreateAsync(sql, withReporting: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+
+        (await AppendOnlyTests.ExecuteAsync(connection, Fact(1))).ShouldBe(1, "a row without the new columns: the one written before the migration (S18)");
+        var day = 2;
+        foreach (var kind in ReportingVocabulary.ScheduleKinds)
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, Fact(day++, ("ScheduleKind", $"'{kind}'")))).ShouldBe(1, kind);
+        }
+
+        foreach (var status in ReportingVocabulary.AgreementStatuses)
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, Fact(day++, ("AgreementStatus", $"'{status}'")))).ShouldBe(1, status);
+        }
+
+        (await AppendOnlyTests.ExecuteAsync(connection, Fact(day++, Full))).ShouldBe(1, "a row with every new column");
+        (await AppendOnlyTests.ExecuteAsync(connection, Fact(day++, [.. Rest, .. Counts(0, 0, 0, 0, 0, 0), ("ScheduleKind", "'None'")])))
+            .ShouldBe(1, "a date without workdays nor punches counts 0, not null (S2)");
+        (await AppendOnlyTests.ExecuteAsync(
+            connection, Fact(day++, ("ShiftStartLocalMinute", "0"), ("ExpectedStartUtc", "'2027-03-01T06:00:00'"), ("ExpectedStartLocalMinute", "0"))))
+            .ShouldBe(1, "midnight");
+        (await AppendOnlyTests.ExecuteAsync(connection, Fact(day++, ("ShiftStartLocalMinute", "1439"))))
+            .ShouldBe(1, "the last minute of the day, with a shift and no expected start");
+        (await AppendOnlyTests.ExecuteAsync(connection, Fact(day++, ("AgreementStatus", "'PendingReacceptance'"), ("AgreementVersion", "2"))))
+            .ShouldBe(1, "tied to the version accepted before");
+
+        foreach (var (statement, constraint, reason) in (IEnumerable<(string, string, string)>)[
+            (Fact(100, ("ScheduleKind", "'WeeklyVariable'")), "CK_DailyEmployeeFact_ScheduleKind", "a kind of 06 ENT-WorkSchedule, not of 04"),
+            (Fact(101, ("ScheduleKind", "'fixed'")), "CK_DailyEmployeeFact_ScheduleKind", "case-sensitive"),
+            (Fact(102, ("AgreementStatus", "'Pending'")), "CK_DailyEmployeeFact_AgreementStatus", ""),
+            (Fact(103, ("AgreementStatus", "'accepted'")), "CK_DailyEmployeeFact_AgreementStatus", "case-sensitive"),
+            (Fact(104, ("ShiftStartLocalMinute", "1440")), "CK_DailyEmployeeFact_LocalMinutes", "a minute of the next day"),
+            (Fact(105, ("ShiftStartLocalMinute", "-1")), "CK_DailyEmployeeFact_LocalMinutes", ""),
+            (Fact(106, ("ExpectedStartUtc", "'2027-03-01T06:00:00'"), ("ExpectedStartLocalMinute", "1440")), "CK_DailyEmployeeFact_LocalMinutes", ""),
+            (Fact(107, ("ExpectedStartUtc", "'2027-03-01T15:00:00'")), "CK_DailyEmployeeFact_ExpectedStart", "the instant without its local minute"),
+            (Fact(108, ("ExpectedStartLocalMinute", "540")), "CK_DailyEmployeeFact_ExpectedStart", "the local minute without its instant"),
+            (Fact(109, ("RegistrationGraceMinutes", "-1")), "CK_DailyEmployeeFact_RegistrationGraceMinutes", ""),
+            (Fact(110, ("AgreementVersion", "3")), "CK_DailyEmployeeFact_AgreementVersion", "a version without the standing that ties it"),
+            (Fact(111, ("AgreementStatus", "'Accepted'"), ("AgreementVersion", "0")), "CK_DailyEmployeeFact_AgreementVersion", "versions start at 1"),
+            (Fact(112, ("PunchCount", "2")), "CK_DailyEmployeeFact_PunchCounts", "a total without its parts: every count or none"),
+            (Fact(113, Counts(2, -1, 2, 0, 1, 0)), "CK_DailyEmployeeFact_PunchCounts", "a negative count"),
+            (Fact(114, Counts(2, 1, 1, 0, 1, 0)), "CK_DailyEmployeeFact_PunchCounts", "the statuses in force add more than the punches (RN-180)"),
+            (Fact(115, Counts(2, 2, 0, 3, 0, 0)), "CK_DailyEmployeeFact_PunchCounts", "more punches born under review than punches"),
+            (Fact(116, Counts(2, 2, 0, 0, 0, 3)), "CK_DailyEmployeeFact_PunchCounts", "more punches added by a correction than punches"),
+        ])
+        {
+            var exception = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement));
+            exception.Number.ShouldBe(547, $"{constraint}: {reason}");
+            exception.Message.ShouldContain($"\"{constraint}\"", Case.Sensitive, $"{reason}; SQL Server said: {exception.Message}");
+        }
+    }
+
+    /// <summary>Every column of part 32b-3 on a closed workday of a fixed schedule at 09:00 in Mexico City, with an accepted agreement.</summary>
+    private static readonly (string Column, string Value)[] Full =
+    [
+        ("ManagerEmployeeId", "'0199c000-0000-7000-8000-0000000000e2'"), ("ScheduleKind", "'Fixed'"), ("ScheduleTemplateId", "'0199c000-0000-7000-8000-0000000000d1'"),
+        ("ShiftStartLocalMinute", "540"), ("ExpectedStartUtc", "'2027-03-01T15:00:00'"), ("ExpectedStartLocalMinute", "540"), ("RegistrationGraceMinutes", "10"),
+        ("AgreementStatus", "'Accepted'"), ("AgreementVersion", "3"), ("NoAgreement", "0"), .. Counts(3, 1, 1, 1, 1, 1),
+    ];
+
+    // The punches of a date: the total, valid, under review, born under review, invalidated and added by a correction (04 §2.2).
+    private static (string Column, string Value)[] Counts(int total, int valid, int underReview, int initialUnderReview, int invalidated, int byCorrection) =>
+    [
+        ("PunchCount", $"{total}"), ("PunchValidCount", $"{valid}"), ("PunchUnderReviewCount", $"{underReview}"),
+        ("PunchInitialUnderReviewCount", $"{initialUnderReview}"), ("PunchInvalidatedCount", $"{invalidated}"), ("PunchByCorrectionCount", $"{byCorrection}"),
+    ];
 
     [Fact]
     public async Task SEC_002_the_daily_facts_of_a_tenant_are_invisible_and_closed_to_another()

@@ -419,7 +419,9 @@ public sealed partial class WorkdayEndToEndTests
         var fact = (await FactsAsync(worker, employee)).Single(row => row.WorkdayDate == day.ToDateOnly());
         fact.ShouldSatisfyAllConditions(
             () => (fact.EffectiveMinutes, fact.DisputedMinutes).ShouldBe((480, 480)),
-            () => (fact.IsIncomplete, fact.IsCorrected, fact.IsDisputed, fact.MissingPunchOpenCount).ShouldBe((false, true, true, 0)));
+            () => (fact.IsIncomplete, fact.IsCorrected, fact.IsDisputed, fact.MissingPunchOpenCount).ShouldBe((false, true, true, 0)),
+            () => (fact.PunchCount, fact.PunchByCorrectionCount, fact.PunchInvalidatedCount)
+                .ShouldBe(((int?)2, (int?)1, (int?)0), "the entry and the exit the correction added (BLK-F1-032 part 32b-3)"));
     }
 
     /// <summary>

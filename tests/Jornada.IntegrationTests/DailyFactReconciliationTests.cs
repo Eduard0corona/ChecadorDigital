@@ -35,11 +35,12 @@ using static Jornada.IntegrationTests.Support.WorkdayWorld;
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// <c>DailyFactReconciliationJob</c> (04 §2.7 step 6; BLK-F1-017 part 17f-3) over SQL Server: the nightly sweep of <c>d−7..d</c> writes the row of a date
-/// whose <c>WorkdayRecalculatedV1</c> did not arrive, the dense rows of the dates without workdays (04 S-01), rewrites a row that does not say what its
-/// attendance says and deletes the rows of dates without relation, counting each kind; a second run finds nothing; each tenant reconciles only its own rows
-/// (SEC-002); <c>d</c> is the date of now in the zone of the tenant; the recurring job runs every hour and enqueues the reconciliation of each tenant in
-/// operation whose 02:00 just passed; and Organization gives the workers whose labour relation touches the dates.
+/// <c>DailyFactReconciliationJob</c> (04 §2.7 step 6; BLK-F1-017 part 17f-3) over SQL Server: the nightly sweep of <c>d−7..d+1</c> (S8, BLK-F1-032 part
+/// 32b-3) writes the row of a date whose <c>WorkdayRecalculatedV1</c> did not arrive, the dense rows of the dates without workdays (04 S-01), rewrites a
+/// row that does not say what its attendance says (a row written before the columns of part 32b-3 among them) and deletes the rows of dates without
+/// relation, counting each kind; a second run finds nothing; each tenant reconciles only its own rows (SEC-002); <c>d</c> is the date of now in the zone of
+/// the tenant; the recurring job runs every hour and enqueues the reconciliation of each tenant in operation whose 02:00 just passed; and Organization
+/// gives the workers whose labour relation touches the dates.
 /// </summary>
 public sealed class DailyFactReconciliationTests(SqlServerFixture sql)
 {
@@ -67,7 +68,8 @@ public sealed class DailyFactReconciliationTests(SqlServerFixture sql)
             && fact.DayKind == "Workday" && fact.ScheduledMinutes == 480 && fact.WorkSiteId == Site);
         var wednesday = facts[^1];
         (wednesday.WorkdayCount, wednesday.GrossMinutes, wednesday.EffectiveMinutes, wednesday.WorkdayType).ShouldBe((1, 540, 480, "Day"));
-        facts.Take(7).ShouldAllBe(fact => fact.WorkdayCount == 0 && fact.GrossMinutes == 0 && fact.WorkdayType == null);
+        (wednesday.PunchCount, wednesday.PunchValidCount, wednesday.PunchUnderReviewCount).ShouldBe(((int?)2, (int?)2, (int?)0), "its two punches (part 32b-3)");
+        facts.Take(7).ShouldAllBe(fact => fact.WorkdayCount == 0 && fact.GrossMinutes == 0 && fact.WorkdayType == null && fact.PunchCount == 0);
 
         // Run again: everything already says what the attendance says, so nothing is written.
         world.Now = At(21, 0);
@@ -152,7 +154,7 @@ public sealed class DailyFactReconciliationTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RN_031_a_run_reconciles_the_eight_dates_up_to_the_date_of_now_in_the_zone_of_the_tenant_and_counts_what_it_repaired()
+    public async Task RN_031_a_run_reconciles_the_nine_dates_from_d_minus_7_to_d_plus_1_in_the_zone_of_the_tenant_and_counts_what_it_repaired()
     {
         // 23:30 of Wednesday in Mexico City is already 00:30 of Thursday in Cancún and 05:30 of Thursday in UTC.
         var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)], Now = At(23, 30) };
@@ -161,12 +163,24 @@ public sealed class DailyFactReconciliationTests(SqlServerFixture sql)
         using var discrepancies = new MetricCollector<long>(JornadaTelemetry.Meter, "daily_fact.discrepancies");
         using var dense = new MetricCollector<long>(JornadaTelemetry.Meter, "daily_fact.dense_rows");
 
-        // In Mexico City the range ends on Wednesday; in Cancún, on Thursday (one dense row more; the first date is no longer in the range).
+        // In Mexico City d is Wednesday, so the range ends on Thursday: its row exists before the day starts, for the board of the morning (S8, part
+        // 32b-3); in Cancún d is Thursday, so it ends on Friday (one dense row more; the first date is no longer in the range).
+        var thursday = Wednesday.PlusDays(1);
         await RunAsync(database, "America/Mexico_City");
-        (await FactsAsync(database, TestDatabase.TenantA)).Select(static fact => fact.WorkdayDate).ShouldBe([.. Week.Select(static date => date.ToDateOnly())]);
+        var facts = await FactsAsync(database, TestDatabase.TenantA);
+        facts.Select(static fact => fact.WorkdayDate).ShouldBe([.. Week.Select(static date => date.ToDateOnly()), thursday.ToDateOnly()]);
+        var ahead = facts[^1];
+        ahead.ShouldSatisfyAllConditions(
+            () => (ahead.FactVersion, ahead.WorkdayCount, ahead.DayKind, ahead.ScheduledMinutes).ShouldBe((1, 0, "Workday", 480)),
+            () => (ahead.ScheduleKind, ahead.ScheduleTemplateId, ahead.ShiftStartLocalMinute).ShouldBe(("Fixed", (Guid?)ScheduleTemplate, (int?)540)),
+            () => (ahead.ExpectedStartUtc, ahead.ExpectedStartLocalMinute, ahead.RegistrationGraceMinutes)
+                .ShouldBe(((DateTime?)(At(9, 0) + Duration.FromDays(1)).ToDateTimeUtc(), (int?)540, (int?)7)),
+            () => (ahead.AgreementStatus, ahead.AgreementVersion, ahead.NoAgreement).ShouldBe(("WithoutAgreement", (int?)null, (bool?)false)),
+            () => (ahead.PunchCount, ahead.PunchValidCount).ShouldBe(((int?)0, (int?)0), "no punch yet"));
+
         await RunAsync(database, "America/Cancun");
         (await FactsAsync(database, TestDatabase.TenantA)).Select(static fact => fact.WorkdayDate)
-            .ShouldBe([.. Week.Select(static date => date.ToDateOnly()), Wednesday.PlusDays(1).ToDateOnly()]);
+            .ShouldBe([.. Week.Select(static date => date.ToDateOnly()), thursday.ToDateOnly(), thursday.PlusDays(1).ToDateOnly()]);
 
         // A zone that the database of zones does not know is read as the default zone of plat.Tenant: nothing left to repair.
         await RunAsync(database, "Mars/Olympus_Mons");
@@ -174,7 +188,29 @@ public sealed class DailyFactReconciliationTests(SqlServerFixture sql)
         discrepancies.GetMeasurementSnapshot().Select(static measurement => (measurement.Tags[JornadaTelemetry.Tags.Status], measurement.Value)).ShouldBe([
             ("missing", 1L), ("stale", 0L), ("orphan", 0L), ("missing", 0L), ("stale", 0L), ("orphan", 0L), ("missing", 0L), ("stale", 0L), ("orphan", 0L),
         ]);
-        dense.GetMeasurementSnapshot().Select(static measurement => measurement.Value).ShouldBe([7L, 1L, 0L]);
+        dense.GetMeasurementSnapshot().Select(static measurement => measurement.Value).ShouldBe([8L, 1L, 0L]);
+    }
+
+    [Fact]
+    public async Task S18_a_row_written_before_the_new_columns_is_filled_by_the_next_run_once()
+    {
+        var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)], Now = At(20, 0) };
+        await using var database = await CreateAsync(world);
+        await RecalculateAsync(database, TestDatabase.TenantA);
+        await ReconcileAsync(database, TestDatabase.TenantA);
+
+        // The rows as the code of the previous version left them (part 32b-3 has no backfill, S18): without any of the new columns. The next run finds
+        // them stale and fills them with the next version; the one after that finds nothing.
+        await ForgetNewColumnsAsync(database, TestDatabase.TenantA);
+        world.Now = At(21, 0);
+        (await ReconcileAsync(database, TestDatabase.TenantA)).ShouldBe(new DailyFactReconciliation(Missing: 0, Stale: 8, Orphan: 0, Dense: 0, Raced: 0));
+        var facts = await FactsAsync(database, TestDatabase.TenantA);
+        facts.ShouldAllBe(fact => fact.FactVersion == 2 && fact.ScheduleKind == "Fixed" && fact.AgreementStatus == "WithoutAgreement"
+            && fact.NoAgreement != null && fact.PunchCount != null && fact.ExpectedStartUtc != null);
+        (facts[^1].PunchCount, facts[^1].NoAgreement).ShouldBe(((int?)2, (bool?)true), "Wednesday: her two punches, in a workday without agreement");
+
+        world.Now = At(22, 0);
+        (await ReconcileAsync(database, TestDatabase.TenantA)).ShouldBe(new DailyFactReconciliation(0, 0, 0, 0, 0));
     }
 
     [Theory]
@@ -328,6 +364,24 @@ public sealed class DailyFactReconciliationTests(SqlServerFixture sql)
         var copy = await context.DailyEmployeeFacts.AsNoTracking().SingleAsync(static row => row.WorkdayDate == Sunday, Token);
         copy.EmployeeId = stranger;
         context.DailyEmployeeFacts.Add(copy);
+        await context.SaveChangesAsync(Token);
+    }
+
+    /// <summary>Leaves every column of part 32b-3 null in every row of the tenant, their versions as they are: the rows written before the migration.</summary>
+    private static async Task ForgetNewColumnsAsync(TestDatabase database, TenantId tenant)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = database.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+        foreach (var fact in await context.DailyEmployeeFacts.ToListAsync(Token))
+        {
+            (fact.ManagerEmployeeId, fact.ScheduleKind, fact.ScheduleTemplateId, fact.ShiftStartLocalMinute) = (null, null, null, null);
+            (fact.ExpectedStartUtc, fact.ExpectedStartLocalMinute, fact.RegistrationGraceMinutes) = (null, null, null);
+            (fact.AgreementStatus, fact.AgreementVersion, fact.NoAgreement) = (null, null, null);
+            (fact.PunchCount, fact.PunchValidCount, fact.PunchUnderReviewCount) = (null, null, null);
+            (fact.PunchInitialUnderReviewCount, fact.PunchInvalidatedCount, fact.PunchByCorrectionCount) = (null, null, null);
+        }
+
         await context.SaveChangesAsync(Token);
     }
 
