@@ -898,3 +898,17 @@ Y lo que el bloque implementa (10, "Implementa"):
 | `ENT-ExportJob`, `ENT-AuditEntry`, API-Exports | 29d, 29e, 29i | `ExportSchemaTests`, `StructureEndpointsTests.*Export*` |
 
 Queda fuera del cierre: 29h (XLSX y PDF; espera la revisión G2b de la licencia de QuestPDF), el paquete probatorio (BLK-F1-030), el verificador (BLK-F1-031) y TST-104 (BLK-F3-002).
+
+## 22. MINOR de la revisión de [#314](https://github.com/Eduard0corona/ChecadorDigital/pull/314)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| RF-AUT-006 CA1 y RN-242 ("campos, orden, nombres, formato de archivo"): la prueba de punta a punta afirma también el formato de la fecha | `tests/Jornada.IntegrationTests/StructureEndpointsTests.AuthorityExportTemplates.cs` (`WorkedAsync`) | E-001 trabajó el día anterior a la solicitud: una jornada de 09:00 a 18:00 de la Ciudad de México en `att.WorkdayRecord`, escrita como la escribe el recálculo (con `AttendanceSchemaTests.Workday`). La generación la lee con el módulo real de Attendance, y `jornadas.csv` debe ser exactamente el BOM, "Número de empleado,Fecha" y `E-001,dd/MM/yyyy`, cada línea en CR LF. Antes, E-001 no tenía jornadas y el archivo salía solo con el encabezado. Así, una generación que ignorara el `format` de la columna (una columna sin formato escribe `yyyy-MM-dd`) seguía en verde. |
+
+Las pruebas:
+
+- De integración (en el job `backend` de CI, con SQL Server y Azurite; no se corrieron en local): `StructureEndpointsTests.RF_AUT_006_CA1_a_template_the_platform_publishes_is_the_one_the_tenants_generate_with_from_that_day_without_deploying_code`.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La jornada de la prueba se escribe como la escribe el recálculo, no con marcajes por la API.** Lo que va del marcaje al recálculo ya lo prueba `WorkdayEndToEndTests` (BLK-F1-017, parte 17d-4). Esta prueba demuestra que la generación, con los módulos reales y la plantilla publicada desde la plataforma, escribe sus campos y su formato.
