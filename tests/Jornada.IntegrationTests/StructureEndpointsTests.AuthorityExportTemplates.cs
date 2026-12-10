@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -18,7 +19,8 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// RF-AUT-006 CA1 from end to end (BLK-F1-029 part 29l; RN-242, RN-243, TST-080 in part): the platform publishes the fictitious template "STPS-prueba"
 /// through its endpoints, and from that day the export a tenant asks for goes with it and is generated with its files and headers, without deploying
-/// code. The generation is the job of the worker (part 29g-3) over the real modules of the deployed API and a real Blob service (Azurite).
+/// code. The generation is the job of the worker (part 29g-3) over the real modules of the deployed API and a real Blob service (Azurite); the row of a
+/// workday of the worker carries the fields and the format of the date of the template, not the ones of the own format (MINOR of the review of #314).
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -47,8 +49,13 @@ public sealed partial class StructureEndpointsTests
         using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
         using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
         var (employer, site) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
-        await HiredAsync(hr, Worker("E-001", employer, site, email: "uno@example.com"));
+        var employee = await HiredAsync(hr, Worker("E-001", employer, site, email: "uno@example.com"));
         var today = SystemClock.Instance.GetCurrentInstant().InZone(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).Date;
+
+        // E-001 worked yesterday: its workday as the recalculation records it, which the generation reads with the real module of Attendance. Its date is
+        // the cell the column "Fecha" of the template formats.
+        var yesterday = today.PlusDays(-1);
+        await WorkedAsync(identity.Database, employee, employer, site, yesterday);
         using (author)
         using (first)
         using (second)
@@ -78,7 +85,8 @@ public sealed partial class StructureEndpointsTests
                 .Single(entry => entry.EntityType == "ExportJob" && entry.EntityId == export && entry.Action == "ExportRequested");
             requested.ChangesJson.ShouldNotBeNull().ShouldContain("STPS-prueba");
 
-            // The worker generates it with the files and the headers of "STPS-prueba".
+            // The worker generates it with the files, the headers, the fields and the format of "STPS-prueba": the number of the worker and the date as
+            // dd/MM/yyyy, where a column without a format writes it as yyyy-MM-dd (ExportCellFormatter).
             using (TenantScope.Begin(TestDatabase.TenantA))
             {
                 await using var scope = api.Factory.Services.CreateAsyncScope();
@@ -99,8 +107,29 @@ public sealed partial class StructureEndpointsTests
             var path = blobs.ShouldHaveSingleItem();
             path.ShouldStartWith($"{TestDatabase.TenantA.Value:D}/");
             var content = (await container.GetBlobClient(path).DownloadContentAsync(Token)).Value.Content.ToArray();
-            Encoding.UTF8.GetString(content).ShouldStartWith("﻿Número de empleado,Fecha\r\n");
+            var day = string.Create(CultureInfo.InvariantCulture, $"{yesterday.Day:00}/{yesterday.Month:00}/{yesterday.Year:0000}");
+            Encoding.UTF8.GetString(content).ShouldBe($"\uFEFFNúmero de empleado,Fecha\r\nE-001,{day}\r\n");
         }
+    }
+
+    // A calculated workday of 09:00 to 18:00 in Mexico City (UTC−6) on the given date, as the recalculation writes it (BLK-F1-017 part 17c-1).
+    private static async Task WorkedAsync(TestDatabase database, string employee, string employer, string site, LocalDate date)
+    {
+        var day = Iso(date);
+        var next = Iso(date.PlusDays(1));
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        var insert = AttendanceSchemaTests.Workday(
+            1,
+            ("EmployeeId", $"'{Guid.Parse(employee)}'"),
+            ("WorkdayDate", $"'{day}'"),
+            ("EmployerId", $"'{Guid.Parse(employer)}'"),
+            ("WorkSiteId", $"'{Guid.Parse(site)}'"),
+            ("FirstClockInUtc", $"'{day}T15:00:00'"),
+            ("LastClockOutUtc", $"'{next}T00:00:00'"),
+            ("SegmentsJson", """N'{"punches":[]}'"""),
+            ("CalendarSplitJson", $$"""N'{"{{day}}":480}'"""),
+            ("CalculatedAtUtc", $"'{next}T00:05:00'"));
+        (await AppendOnlyTests.ExecuteAsync(connection, insert)).ShouldBe(1);
     }
 
     // A version of the catalogue that names "STPS-prueba" as the official format from the given day (RN-243).
