@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import type { ComponentType, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../lib/cn';
@@ -26,13 +27,22 @@ export interface KpiTileProps {
    * says it: the name of a link holds its visible text (WCAG 2.5.3, so speech input can name it), so a link says the value as it is shown.
    */
   valueText?: string;
+  /** What the figure is made of, in words ("2 trabajando · 1 en pausa", 09 UX-050): a line under it, and part of the name. */
+  detail?: string;
   /** The variation as text with its arrow ("↑ 2.1 pts", 09 §6.1); never color alone. */
   delta?: string;
   /** What the variation means, in words ("vs. oct", "(empeoró)"): it goes after the delta. */
   trendText?: string;
   /** The detail of the figure with the filter applied (09 UX-070: "cada mosaico abre la pantalla de destino"): the whole tile is the link. */
   href?: string;
-  /** The end of the name of the link ("Ver lista"); "Ver detalle" by default. */
+  /**
+   * Filters a list on the same page instead (09 UX-050: "contadores `KpiTile` que filtran la lista al tocarlos"): the whole tile is a toggle button
+   * (`aria-pressed`). Not together with `href`.
+   */
+  onToggle?: () => void;
+  /** Whether the filter of the tile is applied: the tile says "Filtro aplicado" with a check, never color alone. Only with `onToggle`. */
+  pressed?: boolean;
+  /** The end of the name of the link or the button ("Ver lista"); "Ver detalle" for a link and "Filtrar la lista" for a button by default. */
   actionText?: string;
   /** The link of the router of the app; `<a>` by default. */
   linkComponent?: KpiTileLink;
@@ -40,17 +50,20 @@ export interface KpiTileProps {
 }
 
 /**
- * A figure of a board (09 §2.4 `KpiTile`, §6.1): its label, its value with tabular figures, its variation in text, and the link to its detail. The tile
- * has one complete name for a screen reader, "Sin registrar: 3. Ver lista" (09 UX-070 A11y), which starts with its visible label (WCAG 2.5.3); without a
- * link it is a named group with the same words, without the action.
+ * A figure of a board (09 §2.4 `KpiTile`, §6.1): its label, its value with tabular figures, what it is made of and its variation in text, and the link to
+ * its detail or the filter of the list of the page. The tile has one complete name for a screen reader, "Sin registrar: 3. Ver lista" (09 UX-070 A11y),
+ * which starts with its visible label (WCAG 2.5.3); without a link nor a filter it is a named group with the same words, without the action.
  */
 export function KpiTile({
   label,
   value,
   valueText,
+  detail,
   delta,
   trendText,
   href,
+  onToggle,
+  pressed = false,
   actionText,
   linkComponent,
   className,
@@ -59,16 +72,22 @@ export function KpiTile({
   const said =
     value === null ? t(($) => $.kpi.noValue) : href === undefined ? (valueText ?? value) : value;
   const variation = [delta, trendText].filter((part) => part !== undefined && part !== '');
+  const extras = [detail, variation.join(' ')].filter(
+    (part): part is string => part !== undefined && part !== '',
+  );
   const name =
-    variation.length === 0
+    extras.length === 0
       ? t(($) => $.kpi.name, { label, value: said })
-      : t(($) => $.kpi.nameWithVariation, { label, value: said, variation: variation.join(' ') });
+      : t(($) => $.kpi.nameWithVariation, { label, value: said, variation: extras.join(', ') });
   // The spaces between the parts are not drawn (they sit between flex items) but they keep the visible text "Sin registrar 3" a phrase of the name of
   // the link, as WCAG 2.5.3 and axe's label-content-name-mismatch ask; without them the text is "Sin registrar3".
   const content = (
     <>
       <span className="text-label text-muted-foreground">{label}</span>{' '}
       <span className="text-title font-semibold tabular-nums">{value ?? '—'}</span>
+      {detail !== undefined && detail !== '' && (
+        <span className="text-note text-muted-foreground tabular-nums">{detail}</span>
+      )}
       {variation.length > 0 && (
         <>
           {' '}
@@ -83,6 +102,31 @@ export function KpiTile({
     'flex min-h-touch min-w-36 flex-col gap-1 rounded-card border border-border bg-card p-4 text-card-foreground',
     className,
   );
+
+  if (onToggle !== undefined) {
+    return (
+      <button
+        aria-label={t(($) => $.kpi.link, { name, action: actionText ?? t(($) => $.kpi.filter) })}
+        aria-pressed={pressed}
+        className={cn(
+          classes,
+          'items-start text-left hover:bg-accent',
+          // The applied filter is said in words below; the thicker border only repeats it.
+          pressed && 'border-2 border-primary bg-accent',
+        )}
+        onClick={onToggle}
+        type="button"
+      >
+        {content}
+        {pressed && (
+          <span className="flex items-center gap-1 text-note font-semibold text-primary">
+            <Check aria-hidden="true" className="size-4" />
+            {t(($) => $.kpi.applied)}
+          </span>
+        )}
+      </button>
+    );
+  }
 
   if (href === undefined) {
     return (

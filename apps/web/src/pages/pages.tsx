@@ -3,14 +3,21 @@ import { Construction, House, Lock, MapPinOff } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate } from 'react-router';
-import { isOnlyWorker, startsOnHrDashboard, type NavKey } from '../app/menu';
+import {
+  TEAM_TODAY_PATH,
+  isOnlyWorker,
+  startsOnHrDashboard,
+  startsOnTeamToday,
+  type NavKey,
+} from '../app/menu';
 import { useHoldsOverOthers, useSession, useTenantWebPerson } from '../app/session';
 import { HrDashboardPage } from './home/HrDashboardPage';
 
 /**
- * The start page of the web (09 §3.5) by role: the board of HR (UX-070, BLK-F1-032 part 32g-1) for whoever reads the organization over others; the
- * empty state of 09 §2.5 for the others until their own start page exists (UX-050 for a manager, part 32g-2). A session that is only a worker lands on
- * its portal instead (`/mi`, 09 §3.4 `[WT]`; BLK-F1-007 part 7e-1), where it registers its day; whoever also manages others reaches it from the menu.
+ * The start page of the web (09 §3.4, §3.5) by role, decision S19 of BLK-F1-032: the board of HR (UX-070, part 32g-1) for whoever reads the
+ * organization over others; "Mi equipo hoy" (UX-050, part 32g-2) for whoever reads the team over others without it (a manager); the empty state of
+ * 09 §2.5 for the others. A session that is only a worker lands on its portal instead (`/mi`, 09 §3.4 `[WT]`; BLK-F1-007 part 7e-1), where it registers
+ * its day; whoever also manages others reaches it from the menu.
  */
 export function HomePage() {
   const { t } = useTranslation();
@@ -23,6 +30,10 @@ export function HomePage() {
 
   if (startsOnHrDashboard(permissionsOverOthers, permissions)) {
     return <HrDashboardPage />;
+  }
+
+  if (startsOnTeamToday(permissionsOverOthers, permissions)) {
+    return <Navigate replace to={TEAM_TODAY_PATH} />;
   }
 
   return (

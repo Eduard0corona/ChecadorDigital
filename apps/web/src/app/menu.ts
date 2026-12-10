@@ -12,6 +12,7 @@ import {
   Settings,
   Timer,
   Users,
+  UsersRound,
   type LucideIcon,
 } from 'lucide-react';
 import { settingsPermissions } from './settings';
@@ -41,6 +42,9 @@ export interface MenuItem {
   member?: true;
 }
 
+/** The path of UX-050 "Mi equipo hoy" (09 §3.4), the start page of a manager. */
+export const TEAM_TODAY_PATH = '/equipo';
+
 /**
  * 09 §3.5: "el menú se arma por permiso". A section is for the people who manage others, so it counts only a permission held over others
  * (`permissionsOverOthers` of the session): a worker holds Report.View for their own reports, and that never opens the reports of HR. The API refuses
@@ -48,6 +52,14 @@ export interface MenuItem {
  */
 export const menu: readonly MenuItem[] = [
   { path: '/', label: keyFromSelector(($) => $.nav.home), icon: House },
+  // UX-050 "Mi equipo hoy" (09 §3.4: the start page of the manager; BLK-F1-032 part 32g-2): with the permission the API reads it with (07 GET
+  // /team/today, x-permission Team.View: the manager, HR, the administrator and support), held over others.
+  {
+    path: TEAM_TODAY_PATH,
+    label: keyFromSelector(($) => $.nav.teamToday),
+    icon: UsersRound,
+    permission: 'Team.View',
+  },
   // The portal of the worker in the web (09 §3.4 `[WT]`, UX-010; BLK-F1-007 part 7e-1): whoever records their own punches (Punch.Record, the role of
   // worker) registers their day here, whatever else the session may do.
   {
@@ -171,8 +183,6 @@ export function isTenantWebPerson(
  * Whether the start page of the session is the board of HR (UX-070; BLK-F1-032 part 32g-1, decision S19 of the block: Organization.View → UX-070,
  * otherwise Team.View → UX-050): a person of a tenant in the web who reads the organization over others (HR, the administrator, the auditor). The
  * platform, which acts on no tenant, never lands there.
- *
- * SUPUESTO: until UX-050 "Mi equipo hoy" exists (part 32g-2), whoever has Team.View without Organization.View (a manager) keeps the start page they had.
  */
 export function startsOnHrDashboard(
   permissionsOverOthers: ReadonlySet<string>,
@@ -185,8 +195,39 @@ export function startsOnHrDashboard(
 }
 
 /**
- * The sections a session sees: the start page (unless the session is only a worker), the portal of the worker when it records its own punches, the
- * downloads center for every person of a tenant in the web, and the sections whose permission it holds over others.
+ * Whether the start page of the session is UX-050 "Mi equipo hoy" (BLK-F1-032 part 32g-2, decision S19: otherwise Team.View → UX-050): a person of a
+ * tenant in the web who reads the team over others without reading the organization (a manager, a delegate). `/` takes them to `TEAM_TODAY_PATH`, and
+ * their menu names it "Mi equipo hoy" instead of "Inicio" (09 §3.4: "Mi equipo hoy — página de inicio del jefe").
+ */
+export function startsOnTeamToday(
+  permissionsOverOthers: ReadonlySet<string>,
+  permissions: ReadonlySet<string>,
+): boolean {
+  return (
+    isTenantWebPerson(permissionsOverOthers, permissions) &&
+    !permissionsOverOthers.has('Organization.View') &&
+    permissionsOverOthers.has('Team.View')
+  );
+}
+
+/**
+ * Whether "Inicio" is in the menu of the session: not for a worker only, whose start page is their portal (`/mi`), nor for a manager, whose start page
+ * is "Mi equipo hoy" with its own entry.
+ */
+function hasHomeEntry(
+  permissionsOverOthers: ReadonlySet<string>,
+  permissions: ReadonlySet<string>,
+): boolean {
+  return (
+    !isOnlyWorker(permissionsOverOthers, permissions) &&
+    !startsOnTeamToday(permissionsOverOthers, permissions)
+  );
+}
+
+/**
+ * The sections a session sees: the start page (unless the session is only a worker, or a manager whose start page is "Mi equipo hoy"), the portal of
+ * the worker when it records its own punches, the downloads center for every person of a tenant in the web, and the sections whose permission it holds
+ * over others.
  */
 export function menuFor(
   permissionsOverOthers: ReadonlySet<string>,
@@ -198,7 +239,7 @@ export function menuFor(
       : item.member === true
         ? isTenantWebPerson(permissionsOverOthers, permissions)
         : item.permission === undefined
-          ? !isOnlyWorker(permissionsOverOthers, permissions)
+          ? hasHomeEntry(permissionsOverOthers, permissions)
           : holdsAny(permissionsOverOthers, item.permission),
   );
 }

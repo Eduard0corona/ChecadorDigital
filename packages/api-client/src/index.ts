@@ -9,7 +9,10 @@ export { serverNow } from './mutator/clock';
 export {
   apiFetch,
   apiFetchConditional,
+  apiFetchFile,
+  fileNameOf,
   setApiTransport,
+  type ApiFile,
   type ApiTransport,
   type ConditionalAnswer,
 } from './mutator/fetch';

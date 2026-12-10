@@ -181,6 +181,9 @@ export const esMX = {
     nameWithVariation: '{{label}}: {{value}}, {{variation}}',
     link: '{{name}}. {{action}}',
     open: 'Ver detalle',
+    // A tile that filters the list of its page (UX-050): the end of its name, and what it says once applied (never color alone).
+    filter: 'Filtrar la lista',
+    applied: 'Filtro aplicado',
     noValue: 'sin dato',
   },
   validation: {
@@ -265,6 +268,8 @@ export const esMX = {
     myDay: 'Mi jornada',
     // UX-042 in the portal of the worker (`/mi/documentos`, 09 §3.2): its entry of the menu and its title.
     myDocuments: 'Mis documentos',
+    // UX-050 (09 §3.4: the start page of the manager; BLK-F1-032 part 32g-2): the people of the team today, for whoever holds Team.View over others.
+    teamToday: 'Mi equipo hoy',
     attendance: 'Asistencia',
     people: 'Personas',
     payPeriods: 'Periodos y nómina',
@@ -417,6 +422,127 @@ export const esMX = {
         title: 'Aún no hay registros',
         body: 'Completa el asistente para empezar.',
         action: 'Ir al asistente',
+      },
+    },
+    // UX-050 "Mi equipo hoy" in the web (09 §5.2, §6.5, §6.6; BLK-F1-032 part 32g-2): the shift and the scope, the counters that filter the list, the
+    // people by urgency with the words of UX-050 ("Sin registrar", never "Falta"), and the CSV of the list (07 GET /team/today/export).
+    teamToday: {
+      title: 'Mi equipo hoy',
+      intro:
+        'Quién está, quién no ha registrado su entrada y quién tiene algo en revisión, de lo más urgente a lo menos urgente. Se actualiza cada 30 segundos.',
+      filters: {
+        legend: 'Qué personas ver',
+        shift: 'Turno',
+        allDay: 'Todo el día',
+        shiftOption: 'Turno {{start}} · {{value}} persona',
+        shiftOption_other: 'Turno {{start}} · {{value}} personas',
+        shiftOnly: 'Turno {{start}}',
+        scope: 'Alcance',
+        scopeAll: 'Todas las personas que alcanzas',
+        scopeDirect: 'Solo tu equipo directo',
+        scopeChain: 'Toda tu cadena de mando',
+      },
+      counters: {
+        title: 'Contadores',
+        help: 'Toca Presentes, Sin registrar o En revisión para ver solo a esas personas en la lista; tócalo otra vez para ver a todas.',
+        people: '{{value}} persona',
+        people_other: '{{value}} personas',
+        scheduled: 'Programados',
+        present: 'Presentes',
+        presentDetail: '{{working}} trabajando · {{onBreak}} en pausa',
+        late: 'Con retardo',
+        lateNotified: 'Avisaron que llegan tarde',
+        notRegistered: 'Sin registrar',
+        absentJustified: 'Ausentes justificados',
+        traveling: 'De viaje',
+        remote: 'Remotos',
+        underReview: 'En revisión',
+        alerts: 'Alertas',
+      },
+      // The only live region of the page while it updates (UX-050 A11y: "anuncia solo cambios de Sin registrar").
+      live: 'Sin registrar: ahora {{value}} persona',
+      live_other: 'Sin registrar: ahora {{value}} personas',
+      stale: 'No pudimos actualizar la lista. Lo intentaremos de nuevo en 30 segundos.',
+      list: {
+        title: 'Personas',
+        caption: 'Personas de tu equipo hoy, de la más urgente a la menos urgente',
+        person: 'Persona',
+        state: 'Estado',
+        time: 'Hora',
+        workMode: 'Modalidad',
+        flags: 'Observaciones',
+        noName: 'Nombre no disponible',
+        clockIn: 'Entrada',
+        expectedStart: 'Entrada programada',
+        noTime: 'Sin hora',
+        noFlags: 'Ninguna',
+        filtered: 'Solo «{{label}}»: {{shown}} de {{loaded}} persona cargada.',
+        filtered_other: 'Solo «{{label}}»: {{shown}} de {{loaded}} personas cargadas.',
+        filteredNone: 'Nadie de la lista cargada está en «{{label}}».',
+        clearFilter: 'Quitar el filtro',
+        moreNote:
+          'Hay más personas en tu equipo: el filtro solo revisa a las que ya cargaste. Usa «Cargar más personas» al final de la lista.',
+        more: 'Cargar más personas',
+        moreFailed: 'No pudimos cargar más personas. Intenta de nuevo.',
+      },
+      // The states of 07 GET /team/today with the words of UX-050 and of the CSV of part 32e-2.
+      states: {
+        NotRegistered: 'Sin registrar',
+        Pending: 'Por llegar',
+        Working: 'Trabajando',
+        OnBreak: 'En pausa',
+        Finished: 'Salió',
+        NotScheduled: 'No programado hoy',
+        unknown: 'Sin dato',
+      },
+      workModes: {
+        OnSite: 'Presencial',
+        Remote: 'Remoto',
+        Field: 'Campo',
+        unknown: 'Sin dato',
+      },
+      flags: {
+        missingPunch: 'Marcaje faltante',
+      },
+      zone: 'Las horas son las de la zona del centro de trabajo de cada persona.',
+      empty: {
+        title: 'Hoy no hay nadie programado en tu equipo.',
+        body: 'Cuando alguien de tu equipo tenga horario hoy, aparecerá aquí.',
+      },
+      export: {
+        button: 'Exportar lista (CSV)',
+        busy: 'Exportando…',
+        help: 'Incluye a todas las personas del turno y el alcance elegidos, aunque filtres la lista con un contador, en un archivo CSV que abre una hoja de cálculo.',
+        done: 'Descargamos {{name}}.',
+        // 05 §8.3, 07 §2.2 (x-reauth): the CSV of the list needs a recent authentication; the sign-in comes back here.
+        reauth: {
+          title: 'Confirma tu identidad para exportar',
+          body: 'Exportar la lista pide que hayas iniciado sesión hace poco. Confirma tu identidad y vuelve a esta página.',
+          expired:
+            'Exportar la lista pide que hayas iniciado sesión hace poco, así que no se descargó nada. Confirma tu identidad y vuelve a esta página para exportarla.',
+        },
+        tooLarge: {
+          title: 'La lista es demasiado grande',
+          body: 'Tiene más de 10,000 personas y no cabe en un solo archivo. Elige un turno o tu equipo directo y vuelve a exportar.',
+        },
+        rateLimited: {
+          title: 'Espera un momento',
+          body: 'Se pidieron muchas exportaciones seguidas. Vuelve a intentarlo en {{seconds}} segundos.',
+          bodyNoTime:
+            'Se pidieron muchas exportaciones seguidas. Vuelve a intentarlo en un momento.',
+        },
+        offline: {
+          title: 'Sin conexión',
+          body: 'No pudimos exportar la lista. Revisa tu conexión e intenta de nuevo.',
+        },
+        forbidden: {
+          title: 'Sin permiso para exportar',
+          body: 'No tienes permiso para exportar esta lista. Si crees que es un error, habla con RH.',
+        },
+        failed: {
+          title: 'No pudimos exportar la lista',
+          body: 'Intenta de nuevo.',
+        },
       },
     },
     // UX-010 in the web of the worker, minimal until BLK-F1-007 brings the portal: the state of the day, the next punch and today's punches.
