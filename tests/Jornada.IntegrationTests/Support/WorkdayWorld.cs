@@ -152,6 +152,17 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         bool withCoordinates,
         CancellationToken cancellationToken) => throw new NotSupportedException();
 
+    public ValueTask<IReadOnlyDictionary<LocalDate, PunchCounts>> CountPunchesByDateAsync(
+        EmployeeId employee,
+        IReadOnlyDictionary<LocalDate, IReadOnlyCollection<Guid>> punchesByDate,
+        CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<IReadOnlyList<EmployeePresence>> GetPresenceAsync(
+        IReadOnlyCollection<EmployeeId> employees,
+        LocalDate day,
+        Instant asOf,
+        CancellationToken cancellationToken) => throw new NotSupportedException();
+
     private static Instant Local(LocalDate date, int hour) => date.At(new LocalTime(hour, 0)).InZoneStrictly(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).ToInstant();
 
     /// <summary>The instant of the world as a <see cref="TimeProvider"/>; its timers are the ones of the system.</summary>

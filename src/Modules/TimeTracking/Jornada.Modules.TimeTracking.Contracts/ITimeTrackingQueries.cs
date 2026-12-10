@@ -37,6 +37,42 @@ public interface ITimeTrackingQueries
         Interval interval,
         bool withCoordinates,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The punches of each date of <paramref name="employee"/> by their status (04 §2.2, MET-041; BLK-F1-032 part 32b-2): for each date, its punches as the
+    /// calculation of the workday put them on it (RN-004: the ids of the punches and of the invalidated ones of its workdays), counted by their status in
+    /// force, their initial status and whether a correction added them. The punches of a date are the ones the calculation says, not the date of their
+    /// time: the exit at 06:00 of a shift of 22:00 is of the date before. An id that is not a punch of the worker in the tenant counts nowhere. One read
+    /// for every date, with the ids as one parameter.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="punchesByDate">For each date, the ids of its punches.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The counts of every date of <paramref name="punchesByDate"/>; <see cref="PunchCounts.None"/> for a date without punches of the worker.</returns>
+    ValueTask<IReadOnlyDictionary<LocalDate, PunchCounts>> CountPunchesByDateAsync(
+        EmployeeId employee,
+        IReadOnlyDictionary<LocalDate, IReadOnlyCollection<Guid>> punchesByDate,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The presence of each of <paramref name="employees"/> on <paramref name="day"/>, live (04 MET-005, UX-050; BLK-F1-032 part 32b-2): their state of
+    /// work at <paramref name="asOf"/> from <c>time.EmployeePunchState</c> (<c>Off</c> once their open workday closed without its exit, RN-005), and the
+    /// first <c>ClockIn</c> and the punches "en revisión" whose time in force falls on <paramref name="day"/> in the reference zone of each punch. Two
+    /// reads whatever the number of workers, with the ids as one parameter (never the limit of 2,100 parameters of SQL Server).
+    /// </summary>
+    /// <param name="employees">The workers, in any order; an id repeated counts once.</param>
+    /// <param name="day">The date (today, or yesterday for a shift that started then).</param>
+    /// <param name="asOf">The moment of the state of work.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>
+    /// One presence for each distinct worker, in the order of their ids. A worker who never punched, or an id that is not a worker of the tenant, is
+    /// <c>Off</c> without an entry and with nothing in review.
+    /// </returns>
+    ValueTask<IReadOnlyList<EmployeePresence>> GetPresenceAsync(
+        IReadOnlyCollection<EmployeeId> employees,
+        LocalDate day,
+        Instant asOf,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>A punch as the export for the authority writes it (06 ENT-Punch and ENT-PunchView; RF-AUT-002).</summary>

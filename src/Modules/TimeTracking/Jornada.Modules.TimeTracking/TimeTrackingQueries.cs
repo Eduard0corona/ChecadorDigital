@@ -113,6 +113,99 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database, IField
         return punches;
     }
 
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyDictionary<LocalDate, PunchCounts>> CountPunchesByDateAsync(
+        EmployeeId employee,
+        IReadOnlyDictionary<LocalDate, IReadOnlyCollection<Guid>> punchesByDate,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(punchesByDate);
+        List<Guid> ids = [.. punchesByDate.Values.SelectMany(static punches => punches).Distinct()];
+        var found = ids.Count == 0
+            ? []
+            : (await CountedPunches(employee, ids).ToListAsync(cancellationToken).ConfigureAwait(false))
+                .Select(static row => row.ToCounted())
+                .ToDictionary(static punch => punch.PunchId);
+        return PunchTallying.ByDate(punchesByDate, found);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<EmployeePresence>> GetPresenceAsync(
+        IReadOnlyCollection<EmployeeId> employees,
+        LocalDate day,
+        Instant asOf,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(employees);
+        List<EmployeeId> workers = [.. employees.Distinct()];
+        if (workers.Count == 0)
+        {
+            return [];
+        }
+
+        var states = await WorkStates(workers).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var punches = await PunchesNear(workers, day).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return PunchTallying.Presence(
+            workers,
+            states.Select(static row => new StoredWorkState(
+                row.EmployeeId, Enum.Parse<WorkState>(row.WorkState), row.OpenWorkdayExpiresAtUtc is { } expires ? Utc(expires) : null)),
+            punches.Select(static row => new DayPunch(
+                row.EmployeeId,
+                PunchCodes.TypeOf(row.EffectivePunchType),
+                Utc(row.EffectiveOccurredAtUtc),
+                Enum.Parse<PunchStatus>(row.CurrentStatus),
+                Canonical(row.ReferenceTimeZone))),
+            day,
+            asOf);
+    }
+
+    /// <summary>
+    /// The punches of <paramref name="employee"/> among <paramref name="ids"/> with what the counts read: the status in force from the view and, from the
+    /// punch, the initial status and the correction that added it. The ids go as one parameter (<c>OPENJSON</c>), whatever their number.
+    /// </summary>
+    internal IQueryable<CountedColumns> CountedPunches(EmployeeId employee, List<Guid> ids) =>
+        from view in database.PunchViews.AsNoTracking()
+        join punch in database.Punches.AsNoTracking() on view.PunchId equals punch.Id
+        where view.EmployeeId == employee && EF.Parameter(ids).Contains(view.PunchId)
+        select new CountedColumns
+        {
+            PunchId = view.PunchId,
+            CurrentStatus = view.CurrentStatus,
+            InitialStatus = punch.InitialStatus,
+            CorrectionId = punch.CorrectionId,
+        };
+
+    /// <summary>The stored states of work of those of <paramref name="workers"/> that have one; the ids go as one parameter (<c>OPENJSON</c>).</summary>
+    internal IQueryable<WorkStateColumns> WorkStates(List<EmployeeId> workers) =>
+        database.EmployeePunchStates.AsNoTracking()
+            .Where(state => EF.Parameter(workers).Contains(state.EmployeeId))
+            .Select(static state => new WorkStateColumns
+            {
+                EmployeeId = state.EmployeeId,
+                WorkState = state.WorkState,
+                OpenWorkdayExpiresAtUtc = state.OpenWorkdayExpiresAtUtc,
+            });
+
+    /// <summary>
+    /// The punches of <paramref name="workers"/> whose time in force can fall on <paramref name="date"/> in some zone (<see cref="PunchTallying.Window"/>),
+    /// with the reference zone that tells their date; a seek on <c>IX_PunchView_Effective</c> per worker, the ids as one parameter (<c>OPENJSON</c>).
+    /// </summary>
+    internal IQueryable<DayPunchColumns> PunchesNear(List<EmployeeId> workers, LocalDate date)
+    {
+        var (start, end) = Bounds(PunchTallying.Window(date));
+        return from view in database.PunchViews.AsNoTracking()
+               join punch in database.Punches.AsNoTracking() on view.PunchId equals punch.Id
+               where EF.Parameter(workers).Contains(view.EmployeeId) && view.EffectiveOccurredAtUtc >= start && view.EffectiveOccurredAtUtc < end
+               select new DayPunchColumns
+               {
+                   EmployeeId = view.EmployeeId,
+                   EffectivePunchType = view.EffectivePunchType,
+                   EffectiveOccurredAtUtc = view.EffectiveOccurredAtUtc,
+                   CurrentStatus = view.CurrentStatus,
+                   ReferenceTimeZone = punch.ReferenceTimeZone,
+               };
+    }
+
     // The punches whose time in force falls in the interval: the view holds the values in force (06 ENT-PunchView), the workday date a correction gave
     // it among them; the punch, what never changes. In the order of RN-021 by time, then by the instant the server received them, then by id.
     private IQueryable<InForceRow> InForce(EmployeeId employee, Interval interval)
@@ -247,6 +340,46 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database, IField
         public required string? GeofenceResult { get; init; }
 
         public required long? LedgerSeq { get; init; }
+    }
+
+    /// <summary>The columns of a punch the counts read.</summary>
+    internal sealed class CountedColumns
+    {
+        public required Guid PunchId { get; init; }
+
+        public required string CurrentStatus { get; init; }
+
+        public required string? InitialStatus { get; init; }
+
+        public required Guid? CorrectionId { get; init; }
+
+        // A punch with a view is canonical (CK_Punch_Canonical): it has its initial status.
+        public CountedPunch ToCounted() => new(
+            PunchId, Enum.Parse<PunchStatus>(CurrentStatus), Enum.Parse<PunchStatus>(Canonical(InitialStatus)), CorrectionId is not null);
+    }
+
+    /// <summary>The columns of a stored state of work.</summary>
+    internal sealed class WorkStateColumns
+    {
+        public required EmployeeId EmployeeId { get; init; }
+
+        public required string WorkState { get; init; }
+
+        public required DateTime? OpenWorkdayExpiresAtUtc { get; init; }
+    }
+
+    /// <summary>The columns of a punch the presence reads.</summary>
+    internal sealed class DayPunchColumns
+    {
+        public required EmployeeId EmployeeId { get; init; }
+
+        public required string EffectivePunchType { get; init; }
+
+        public required DateTime EffectiveOccurredAtUtc { get; init; }
+
+        public required string CurrentStatus { get; init; }
+
+        public required string? ReferenceTimeZone { get; init; }
     }
 
     private sealed class StoredReading
