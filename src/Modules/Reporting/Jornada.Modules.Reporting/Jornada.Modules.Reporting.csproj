@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The cache of the board of the day (BLK-F1-032 part 32c-1): the module registers it itself, as Organization does. -->
+    <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />

@@ -41,7 +41,9 @@ public static class ReportingModule
             .ValidateOnStart();
         services.AddTenantDbContext<ReportingDbContext>(Schema);
 
-        // The board of the day computes inside the factory of its cache, with a scope of its own (part 32c-1).
+        // The board of the day computes inside the factory of its cache, with a scope of its own (part 32c-1). The module registers the cache itself, as
+        // Organization does: a host or a test that loads Reporting without Organization must still build its handlers (the registration is idempotent).
+        services.AddHybridCache();
         services.TryAddScoped<TodayBoardReader>();
 
         // The end of the generation of an export (part 29g-3), published with no consumer yet (ADR-IMP-008): the worker marks its messages processed.
