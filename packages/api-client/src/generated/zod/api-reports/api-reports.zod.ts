@@ -774,7 +774,7 @@ export const ReportsGetResponse = zod.object({
   "provisional": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseTotalsRecordQualityTwoWithoutConsentTwoProvisionalRegExpTwo)]),
   "disputed": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseTotalsRecordQualityTwoWithoutConsentTwoDisputedRegExpTwo)])
 })]),
-  "agreementCut": zod.string(),
+  "agreementCut": zod.string().nullable(),
   "agreementRate": zod.union([zod.null(),zod.object({
   "value": zod.union([zod.number(),zod.stringFormat('double', reportsGetResponseTotalsRecordQualityTwoAgreementRateTwoValueRegExpTwo)]).nullable(),
   "numerator": zod.union([zod.int(),zod.stringFormat('int64', reportsGetResponseTotalsRecordQualityTwoAgreementRateTwoNumeratorRegExpTwo)]).nullable(),
@@ -1103,7 +1103,7 @@ export const ReportsGetResponse = zod.object({
   "provisional": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowsItemFiguresRecordQualityTwoWithoutConsentTwoProvisionalRegExpTwo)]),
   "disputed": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowsItemFiguresRecordQualityTwoWithoutConsentTwoDisputedRegExpTwo)])
 })]),
-  "agreementCut": zod.string(),
+  "agreementCut": zod.string().nullable(),
   "agreementRate": zod.union([zod.null(),zod.object({
   "value": zod.union([zod.number(),zod.stringFormat('double', reportsGetResponseRowsItemFiguresRecordQualityTwoAgreementRateTwoValueRegExpTwo)]).nullable(),
   "numerator": zod.union([zod.int(),zod.stringFormat('int64', reportsGetResponseRowsItemFiguresRecordQualityTwoAgreementRateTwoNumeratorRegExpTwo)]).nullable(),

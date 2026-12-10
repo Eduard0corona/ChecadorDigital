@@ -221,7 +221,10 @@ internal sealed record ReportWorkedTimeView(
 /// <param name="DisputedRate">MET-044 <c>%JD</c>.</param>
 /// <param name="DisputedMinutes">MET-044 <c>MinEnDisputa</c>, in minutes.</param>
 /// <param name="WithoutConsent">MET-044 <c>SinConsentimiento</c>: null until the corrections fact.</param>
-/// <param name="AgreementCut">The cut <c>t</c> of MET-045 (<c>yyyy-MM-dd</c>): the last date of the period, or today in a period in progress.</param>
+/// <param name="AgreementCut">
+/// The cut <c>t</c> of MET-045 (<c>yyyy-MM-dd</c>): the last date of the period, or today in a period in progress; null in a period that has not started,
+/// whose MET-045 is unavailable.
+/// </param>
 /// <param name="AgreementRate">MET-045 <c>%Convenio</c> at the cut, over people.</param>
 /// <param name="PendingReacceptance">MET-045 <c>PendReaceptación</c> at the cut: tied to the previous version, not "sin convenio" (RN-168).</param>
 /// <param name="WithoutAgreement">MET-045 <c>SinConvenio</c> at the cut (without one, or declined).</param>
@@ -250,7 +253,7 @@ internal sealed record ReportRecordQualityView(
     ReportMetricView? DisputedRate,
     ReportMetricView? DisputedMinutes,
     ReportMetricView? WithoutConsent,
-    string AgreementCut,
+    string? AgreementCut,
     ReportMetricView? AgreementRate,
     ReportMetricView? PendingReacceptance,
     ReportMetricView? WithoutAgreement,

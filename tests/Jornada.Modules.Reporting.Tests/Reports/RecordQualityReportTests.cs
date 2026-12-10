@@ -125,6 +125,29 @@ public sealed class RecordQualityReportTests
     }
 
     [Fact]
+    public void The_highlights_are_at_most_200_work_sites_the_ones_with_the_best_rate_and_then_the_largest_id_left_out()
+    {
+        // Site 0: 2 workers, 1 accepted (50 %), the best rate and the smallest id. Sites 1 to 200: 1 worker each, none accepted (0 %).
+        List<FactRow> rows =
+        [
+            Standing(0, March31, Site(0), AgreementStatus.Accepted),
+            Standing(1, March31, Site(0), AgreementStatus.WithoutAgreement),
+            .. Enumerable.Range(1, RecordQualityHighlights.MaxWorkSites).Select(site => Standing(site + 1, March31, Site(site), AgreementStatus.WithoutAgreement)),
+        ];
+
+        var highlights = RecordQualityHighlights.Of(rows, March31);
+        highlights.Count.ShouldBe(IOrganizationQueries.MaxWorkSiteNames);
+        highlights.Select(static site => site.WorkSiteId).ShouldNotContain(Site(0), "the best rate is left out, not the largest id");
+
+        // All of them at 0 %: the largest id is left out.
+        List<FactRow> tied =
+            [.. Enumerable.Range(0, RecordQualityHighlights.MaxWorkSites + 1).Select(site => Standing(site, March31, Site(site), AgreementStatus.Declined))];
+        var sites = RecordQualityHighlights.Of(tied, March31).Select(static site => site.WorkSiteId).ToList();
+        sites.Count.ShouldBe(IOrganizationQueries.MaxWorkSiteNames);
+        sites.ShouldBe([.. Enumerable.Range(0, RecordQualityHighlights.MaxWorkSites).Select(Site)]);
+    }
+
+    [Fact]
     public void The_cut_of_MET_045_is_the_last_date_of_the_period_or_today_while_it_is_in_progress()
     {
         var march = new DateInterval(March1, March31);
@@ -140,8 +163,25 @@ public sealed class RecordQualityReportTests
         var quality = ReportBuilder.Figures(ReportKind.RecordQuality, rows, Closing, At(2027, 3, 10, 12), new LocalDate(2027, 3, 10)).RecordQuality.ShouldNotBeNull();
         quality.AgreementCut.ShouldBe("2027-03-10");
         Parts(quality.AgreementRate).ShouldBe((0L, 1L));
-        Should.Throw<ArgumentException>(() => ReportBuilder.Figures(ReportKind.RecordQuality, rows, Closing, At(2027, 3, 10, 12)));
         Should.Throw<ArgumentException>(() => ReportBuilder.Figures(ReportKind.RecordQuality, rows, closing: null, At(2027, 3, 10, 12), March31));
+    }
+
+    [Fact]
+    public void A_period_that_has_not_started_has_no_cut_and_its_MET_045_is_unavailable_never_0()
+    {
+        // On 10 March the week of the 15th has not started: its cut is not the 10th, a date outside it (MINOR of #324).
+        var today = new LocalDate(2027, 3, 10);
+        ReportBuilder.CutOf(new DateInterval(new LocalDate(2027, 3, 15), new LocalDate(2027, 3, 21)), today).ShouldBeNull();
+        ReportBuilder.CutOf(new DateInterval(new LocalDate(2027, 3, 11), new LocalDate(2027, 3, 11)), today).ShouldBeNull("tomorrow, whose rows the fact has (S8)");
+        ReportBuilder.CutOf(new DateInterval(today, new LocalDate(2027, 3, 14)), today).ShouldBe(today, "a period that starts today is in progress");
+
+        var rows = new[] { Standing(0, new LocalDate(2027, 3, 11), Leon, AgreementStatus.WithoutAgreement) };
+        var quality = ReportBuilder.Figures(ReportKind.RecordQuality, rows, Closing, At(2027, 3, 10, 12), cut: null).RecordQuality.ShouldNotBeNull();
+        quality.AgreementCut.ShouldBeNull();
+        new[] { quality.AgreementRate, quality.PendingReacceptance, quality.WithoutAgreement }.ShouldAllBe(metric => metric == null);
+
+        var agreement = RecordQualityMetrics.Calculate(rows, cut: null).Agreement;
+        new[] { agreement.AcceptedRate, agreement.PendingReacceptance, agreement.WithoutAgreement }.ShouldAllBe(metric => !metric.IsAvailable);
     }
 
     [Fact]

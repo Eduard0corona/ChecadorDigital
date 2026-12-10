@@ -24,7 +24,8 @@ export interface ReportRecordQualityView {
   disputedRate: null | ReportMetricView;
   disputedMinutes: null | ReportMetricView;
   withoutConsent: null | ReportMetricView;
-  agreementCut: string;
+  /** @nullable */
+  agreementCut: string | null;
   agreementRate: null | ReportMetricView;
   pendingReacceptance: null | ReportMetricView;
   withoutAgreement: null | ReportMetricView;

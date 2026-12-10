@@ -30593,7 +30593,10 @@
             ]
           },
           "agreementCut": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "agreementRate": {
             "oneOf": [

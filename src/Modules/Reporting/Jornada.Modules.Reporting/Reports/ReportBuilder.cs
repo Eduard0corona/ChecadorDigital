@@ -74,8 +74,8 @@ internal static class ReportBuilder
     /// <param name="rows">The worker-days.</param>
     /// <param name="closing">When the evaluation of a date closes (<c>CERR</c>); attendance and record quality only, null for another report.</param>
     /// <param name="now">The instant of the report.</param>
-    /// <param name="cut">The cut of MET-045 (<see cref="CutOf"/>); record quality only.</param>
-    /// <exception cref="ArgumentException">An attendance or a record quality without <paramref name="closing"/>, or a record quality without a cut.</exception>
+    /// <param name="cut">The cut of MET-045 (<see cref="CutOf"/>); record quality only, null for a period that has not started (MET-045 unavailable).</param>
+    /// <exception cref="ArgumentException">An attendance or a record quality without <paramref name="closing"/>.</exception>
     public static ReportFiguresView Figures(ReportKind kind, IReadOnlyList<FactRow> rows, EvaluationClosing? closing, Instant now, LocalDate? cut = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
@@ -84,10 +84,6 @@ internal static class ReportBuilder
             throw new ArgumentException("An attendance or a record quality needs the closing of the evaluation.", nameof(closing));
         }
 
-        if (kind == ReportKind.RecordQuality && cut is null)
-        {
-            throw new ArgumentException("A record quality needs the cut of MET-045.", nameof(cut));
-        }
         var flags = new ReportFlagsView(
             rows.Count(MetricSets.IsProvisional),
             rows.Count(static row => row.IsCorrected),
@@ -98,18 +94,19 @@ internal static class ReportBuilder
             rows.Count,
             closing is not null && kind == ReportKind.Attendance ? Attendance(AttendanceMetrics.Calculate(rows, closing, now), rows) : null,
             kind == ReportKind.WorkedVsScheduled ? WorkedTime(rows) : null,
-            kind == ReportKind.RecordQuality ? RecordQuality(rows, closing!, now, cut!.Value) : null,
+            kind == ReportKind.RecordQuality ? RecordQuality(rows, closing!, now, cut) : null,
             flags);
     }
 
     /// <summary>
     /// The cut <c>t</c> of MET-045 for <paramref name="period"/>: its last date, or <paramref name="today"/> while it is in progress (04 MET-045 "al corte";
-    /// the daily fact already has the rows of tomorrow, S8, which are not a cut).
+    /// the daily fact already has the rows of tomorrow, S8, which are not a cut). A period that has not started has no cut (null): <paramref name="today"/>
+    /// would fall outside it and MET-045 would read 0 people, which is not "nobody without an agreement" (04 §1).
     /// </summary>
-    public static LocalDate CutOf(DateInterval period, LocalDate today)
+    public static LocalDate? CutOf(DateInterval period, LocalDate today)
     {
         ArgumentNullException.ThrowIfNull(period);
-        return period.End < today ? period.End : today;
+        return period.Start > today ? null : period.End < today ? period.End : today;
     }
 
     /// <summary>The page after <paramref name="after"/> of at most <paramref name="limit"/> rows, and the cursor of the next one.</summary>
@@ -143,7 +140,7 @@ internal static class ReportBuilder
             ReportMetricView.Of(summary.Orphans.Count),
             ReportMetricView.Of(summary.Orphans.Rate));
 
-    private static ReportRecordQualityView RecordQuality(IReadOnlyList<FactRow> rows, EvaluationClosing closing, Instant now, LocalDate cut)
+    private static ReportRecordQualityView RecordQuality(IReadOnlyList<FactRow> rows, EvaluationClosing closing, Instant now, LocalDate? cut)
     {
         var quality = RecordQualityMetrics.Calculate(rows, cut);
         var attendance = AttendanceMetrics.Calculate(rows, closing, now);
@@ -166,7 +163,7 @@ internal static class ReportBuilder
             ReportMetricView.Of(disputes.Rate),
             ReportMetricView.Of(disputes.Minutes),
             ReportMetricView.Of(disputes.WithoutConsent),
-            LocalDatePattern.Iso.Format(cut),
+            cut is { } date ? LocalDatePattern.Iso.Format(date) : null,
             ReportMetricView.Of(agreement.AcceptedRate),
             ReportMetricView.Of(agreement.PendingReacceptance),
             ReportMetricView.Of(agreement.WithoutAgreement),

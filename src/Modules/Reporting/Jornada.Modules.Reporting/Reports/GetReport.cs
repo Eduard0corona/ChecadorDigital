@@ -276,7 +276,8 @@ internal sealed class GetReportHandler(
         var (page, next) = ReportBuilder.Page(lines, NameCursor.Decode(query.Cursor, filters), query.Limit ?? NameCursor.DefaultLimit);
         var names = await NamesAsync(groupBy, page, within, cancellationToken).ConfigureAwait(false);
 
-        // The cut of MET-045 is the last date of each period, or today while it is in progress (S7: today in the default zone of a tenant).
+        // The cut of MET-045 is the last date of each period, or today while it is in progress (S7: today in the default zone of a tenant); a period that has
+        // not started has none, and REP-019 then highlights nothing.
         var today = now.InZone(TodayBoard.AnchorZone).Date;
         var cut = ReportBuilder.CutOf(dates, today);
         var totals = ReportBuilder.Figures(kind, rows, closing, now, cut);
@@ -511,9 +512,14 @@ internal sealed class GetReportHandler(
     /// The work sites of <c>record-quality</c> under the threshold (<see cref="RecordQualityHighlights"/>), with the names of the work sites and of the
     /// workers listed: every one of them is within the scope, since their rows are.
     /// </summary>
-    private async Task<IReadOnlyList<ReportHighlightView>> HighlightsAsync(IReadOnlyList<FactRow> rows, LocalDate cut, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ReportHighlightView>> HighlightsAsync(IReadOnlyList<FactRow> rows, LocalDate? cut, CancellationToken cancellationToken)
     {
-        var highlights = RecordQualityHighlights.Of(rows, cut);
+        if (cut is not { } date)
+        {
+            return [];
+        }
+
+        var highlights = RecordQualityHighlights.Of(rows, date);
         if (highlights.Count == 0)
         {
             return [];
