@@ -1,6 +1,6 @@
 # BLK-F1-032 — Reportes básicos y tableros del día (Reporting)
 
-> **Estado (10-dic-2026):** en curso. Parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) fusionada en [#318](https://github.com/Eduard0corona/ChecadorDigital/pull/318); parte 32b-3 (columnas nuevas del hecho diario, §4) en este PR.
+> **Estado (10-dic-2026):** en curso. Parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) fusionada en [#318](https://github.com/Eduard0corona/ChecadorDigital/pull/318); parte 32b-3 (columnas nuevas del hecho diario, §4) fusionada en [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319); parte 32c-1 (tablero del día, §5) en este PR.
 >
 > El bloque (10 BLK-F1-032) da los reportes básicos y los tableros del día sobre el hecho diario: RF-REP-001, 003, 006, 010, 011 y 012 (parcial), D23, UX-050 (web), UX-070 básico y UX-111 básicos, con ENT-DailyEmployeeFact y ENT-WorkdayRecord y las API de 07 API-Reports, API-Team y API-Exports. Terminado cuando se cumplan los CA de esos RF, el tablero del día responda con p95 ≤ 2 s para 2,000 trabajadores sintéticos (RNF-011, escala piloto) y las fórmulas de 04 estén probadas con datos dorados (TST-091 en su parte de 032 y TST-099). Ya existen: `rep.DailyEmployeeFact` denso con su proyección, su consumidor y su barrido nocturno (BLK-F1-017 partes 17f-1…3), los permisos `Report.View` y `Team.View` sin ningún endpoint que los use, la política `Reports.min_cell_size` en el catálogo y, de BLK-F1-029, el escritor CSV con BOM. Las métricas `met/v1` que se pueden calcular con lo construido son MET-002, MET-004 (sin ausencias), MET-005 (solo los contadores con fuente), MET-017 (solo `HP`), MET-018, MET-020 (sin `JI_vencidas`), MET-041, MET-043 (solo `%JornadasCorregidas`), MET-044, MET-045, MET-058 y MET-059; las de ausencias, retardos, cumplimiento de jornada, resúmenes y latencia offline esperan a sus bloques. Plan de partes:
 >
@@ -226,3 +226,62 @@ De integración (SQL Server, en CI):
 | 04 §2.7 paso 6; S8; S18 | `DailyFactReconciliationJob` (`DaysAhead`), `WorkdayRecalculatedConsumer` | `DailyFactReconciliationTests` (3) |
 | 04 §2.7 (la fila como la fuente está ahora); RN-030, D18; MAJOR de la revisión de [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319) | `PunchStatusChangedConsumer`, `DailyFactWriter.RewriteAsync` | `ReportingDailyFactTests.RN_030_…`, `PunchStatusChangedConsumerTests` (4) |
 | 05 §3.4 (Reporting no lee `att`) | `Attendance.Contracts` | `Jornada.ArchitectureTests` |
+
+## 5. Tablero del día (parte 32c-1)
+
+`GET /api/v1/dashboards/today?scope=&workSiteId=&departmentId=` (API-Reports, `Dashboards_Today`): contadores de personas de hoy (MET-005, `met/v1`) de los trabajadores del alcance que tienen fila de hoy en `rep.DailyEmployeeFact`, con su presencia en vivo de TimeTracking (32b-2). Reutiliza el núcleo puro de 32a (`PresenceClassifier.Count` sin turno elegido, `MetricSets.InProg`, `MetricValue`). Sin migraciones ni logs nuevos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoint | `Dashboards/DashboardEndpoints.cs` | `Team.View` (x-roles MGR, HR, ADM, SUP), alcance de `IScopeResolver`, cuota `reports`, `Cache-Control: no-store`, `ETag` débil e `If-None-Match` → 304. 400 `ValidationFailed` (campo `scope`) y 404 `NotFound`, en es-MX y sin repetir la entrada. |
+| Consulta | `Dashboards/GetTodayBoard.cs` (`GetTodayBoardHandler`, `TodayBoardReader`) | Valida `scope` (`direct`, `chain` o nada) y que el centro (`GetWorkSiteNamesAsync`) y el área (`DepartmentExistsAsync`, contrato nuevo de Organization) sean del tenant. Con `scope`, el equipo de quien pregunta (por su registro de empleado) se interseca con el alcance del permiso: nunca lo amplía. Lee las filas de `d−1..d+1` (CDMX) con los filtros en SQL, filtra el alcance en memoria (la lista de ids puede pasar de 2,100 parámetros), elige la fila de hoy de cada trabajador y pide la presencia una vez por fecha de hoy (una o dos). |
+| Núcleo puro | `Dashboards/TodayBoard.cs`, `Persistence/DailyFactRows.cs` | `Today` (la fila cuya fecha es hoy en su zona de referencia; con dos, la posterior), `Input` (lo que lee el clasificador de 32a), `View` (contadores), `Tag`, `Matches` (comparación débil de RFC 9110 sobre una lista o `*`), `CacheKey` y `Describe` (el alcance como texto estable de ids). `DailyFactRows.ToFactRow` convierte la fila en el `FactRow` de 32a. |
+| Contadores | `TodayBoard.View` | Con fuente: `scheduled`, `present` (`working` + `onBreak`), `notRegistered`, `remote`, `underReview`, `missingPunches` (filas de hoy con `MissingPunchOpenCount > 0`), `withoutAgreement` (MET-045: `WithoutAgreement` o `Declined`) y `presenceRate` con numerador y denominador. `late`, `lateNotified`, `absentJustified`, `traveling`, `alerts` y `kiosksOffline` van en `null` (S2). |
+| Caché | `GetTodayBoardHandler`, `TodayBoard.EntryOptions` | `HybridCache`, la que ya registra Organization en la API y el Worker (sin paquetes nuevos), 30 s en memoria (05 §11.2). Llave: `jornada:dashboards:today:{tenant}:Team.View:{alcance}:{equipo}:{centro}:{área}:{fecha ancla}`, solo ids. La fábrica vuelve a abrir el `TenantScope` y su propio scope de DI, porque HybridCache no lleva el contexto de ejecución de quien llama. |
+| Cuota `reports` | `Jornada.Api/RateLimiting/ReportsLimits.cs`, `ReportsPolicy.cs`, `RateLimitingSetup` | 07 §1.7: cubeta de 120 por tenant que recupera una cada 0.5 s, sin cola; `RateLimiting:Reports:RequestsPerMinute` de 1 a 100,000 (otro valor detiene el host). Partición por el tenant del token, como `exports`. |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Dashboards/TodayBoardTests.cs` (27 casos):
+
+- `scope` válido e inválido; la intersección nunca amplía y `null` es todo el tenant;
+- la fila de hoy por zona: a las 00:30 de CDMX, Tijuana sigue en el día anterior; una zona desconocida cae en CDMX; un traslado entre zonas se queda con la fecha posterior;
+- la entrada del clasificador (inicio, tolerancia, modalidad y presencia; sin presencia, fuera y sin revisión; tolerancia nula o negativa, 0; día de descanso, no programado);
+- el escenario de las 09:20 con seis personas: 4 programados, 3 presentes (2 trabajando, 1 en pausa), 1 sin registrar, 1 remoto, 1 en revisión, 1 faltante, 2 sin convenio, tasa 2/4;
+- `withoutAgreement` en `null` si una fila no trae la columna; el tablero vacío; la fecha que comparten más filas;
+- el ETag no cambia con `asOf` y cambia con cualquier contador; `If-None-Match` débil, en lista y `*`;
+- `Describe` y `CacheKey`: el orden de las unidades no importa, el equipo y su alcance sí, la fecha cambia a medianoche de CDMX.
+
+En `tests/Jornada.Api.Tests/RateLimitingTests.cs`: los límites por defecto de `reports`, el 429 `RateLimited` con `RateLimit-Policy: "reports";q=2;w=60` por tenant (otro tenant y `exports` no se afectan) y la configuración inválida.
+
+De integración (SQL Server, en CI), `StructureEndpointsTests.TodayBoard.cs`:
+
+- `RF_REP_001_CA2_…`: el jefe derivado del cierre ve a sus dos reportes directos, no al reporte de su reporte ni a quien no tiene jefe; `chain` no amplía; el administrador ve 4 y, con `scope=direct`, 0; `scope=everyone` da 400 sin repetir la entrada; un trabajador sin reportes recibe 403.
+- `RF_REP_011_CA1_…`: RH de la razón social A sin filtro ve solo a A (2, 1 sin convenio); el centro de B le da 0; el área Ventas, 1 (el administrador, 2).
+- `SEC_002_…`: el administrador de otro tenant ve ceros y tasa `null`; el centro y el área de este tenant, y un centro inexistente, le dan 404 `NotFound` (SEC-003).
+- `The_board_is_never_stored_on_the_way_…`: `no-store` en 200 y 304, 304 con el ETag (también dentro de una lista), 200 con otro, y otro alcance trae otro ETag.
+- TST-050: fixture de `Dashboards_Today` (centro y área del tenant) y su entrada en la lista exacta de SEC-003; `ApiServer` sube la cuota `reports` como las demás.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **"Hoy" es la fecha de hoy en la zona de referencia de cada fila (S7 refinado)**, leída entre `d−1..d+1` de CDMX (la zona por defecto de un tenant, 06 §10.1). Un tenant con centros en dos zonas ve a cada quien con su propio hoy; la fecha de la respuesta es la que comparten más filas (empate: la posterior). Evita leer la zona del tenant, que no está en ningún contrato.
+- `SUPUESTO:` **S6 para hoy:** el alcance es el de hoy (`IEmployeeScopeFilter`) y la estructura de la fecha también, así que la intersección de 04 es el alcance mismo. `workSiteId` y `departmentId` filtran por el centro y el área de la fila del hecho; el área es exacta, sin su subárbol, hasta que el subárbol llegue a Reporting (32d-1).
+- `SUPUESTO:` **`scope=direct|chain` estrecha el alcance con el equipo de quien pregunta**, por su registro de empleado; sin registro, el tablero queda vacío. Un jefe cuyo `Team.View` llega a sus reportes directos ve lo mismo con `chain`.
+- `SUPUESTO:` **`DepartmentExistsAsync` es un contrato nuevo de Organization** para el 404 de un área de otro tenant (SEC-003); un área inactiva existe. El centro usa `GetWorkSiteNamesAsync`, que ya existía.
+- `SUPUESTO:` **Quien está en el alcance sin fila de hoy no aparece** (S8): el barrido crea las filas de hoy y mañana, y un alta del día aparece con el barrido o su primer marcaje.
+- `SUPUESTO:` **`missingPunches` cuenta personas con algún faltante abierto en su fila de hoy; `withoutAgreement` es `null` si alguna fila no trae la columna** (filas de antes de 32b-3, S18); `PendingReacceptance` no es "sin convenio" (MET-045). Una fila sin tolerancia cuenta con 0.
+- `SUPUESTO:` **La caché es la `HybridCache` que ya registra Organization**, en memoria y sin capa distribuida. Dos personas con el mismo alcance comparten la entrada; `asOf` dice cuándo se calculó (hasta 30 s antes).
+- `SUPUESTO:` **El ETag no incluye `asOf`**: un sondeo que encuentra los mismos contadores recibe su 304 aunque la caché haya renovado el tablero.
+- `SUPUESTO:` **La cuota `reports` no tiene ráfaga aparte**: la cubeta es el minuto entero. Toda petición cuenta, también un 304, un 400, un 403 o un 404; los límites por plan (`plat.Plan.LimitsJson`) llegan con los planes.
+- `SUPUESTO:` **Se leen las filas de las tres fechas del tenant (con los filtros) y el alcance se aplica en memoria**: la lista de ids viene de Organization y puede pasar del límite de parámetros de SQL Server. Con la caché de 30 s, una lectura por llave cada 30 s como mucho.
+- `SUPUESTO:` (S9) **`Team.View` es exactamente el permiso de los roles de 07** (MGR, HR, ADM); la matriz le suma SUP. `Report.View` abriría el tablero también a nómina, auditoría y el visor ejecutivo.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-001 CA2 (alcance del jefe); MET-005 | `DashboardEndpoints`, `GetTodayBoardHandler`, `TodayBoardReader`, `TodayBoard` | `StructureEndpointsTests.RF_REP_001_CA2_…`, `TodayBoardTests` |
+| RF-REP-011 CA1 (alcance de RH en el servidor) | `TodayBoardReader` (alcance, filtros) | `StructureEndpointsTests.RF_REP_011_CA1_…` |
+| SEC-002, SEC-003 | `GetTodayBoardHandler` (404), RLS de `rep`, llave de la caché por tenant | `StructureEndpointsTests.SEC_002_…`, `Tst050Tests.SEC_003_…` |
+| SEC-028, SEC-029 (TST-050) | `RequiredPermissionMetadata(Team.View)` | `Tst050Tests` (matriz de x-roles) |
+| MET-045; S2; S18 | `TodayBoard.View` | `TodayBoardTests` |
+| 05 §11.2 (caché 30 s); 07 `GET /dashboards/today` (304, no-store) | `GetTodayBoardHandler`, `TodayBoard.Tag`/`Matches`/`CacheKey` | `TodayBoardTests`, `StructureEndpointsTests.The_board_is_never_stored_on_the_way_…` |
+| 07 §1.7 (cuota `reports`) | `ReportsLimits`, `ReportsPolicy`, `RateLimitPolicies.Reports` | `RateLimitingTests` (3), `OpenApiDocumentTests` |
