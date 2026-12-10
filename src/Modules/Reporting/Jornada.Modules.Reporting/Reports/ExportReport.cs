@@ -90,8 +90,9 @@ internal sealed class ExportReportValidator : IValidator<ExportReportCommand>
 /// <remarks>
 /// <para>
 /// SUPUESTO (07 <c>POST /exports/reports</c>, D40): <c>Report.Export</c> holds the roles of the export of reports in 07 (MGR, HR, ADM, PAY, AUD), so the
-/// worker with only their own records and the executive viewer (only aggregates) are refused by the matrix; a scope that still reaches nobody or only
-/// one's own records gets 403 here as well, never an empty file.
+/// worker with only their own records and the executive viewer (only aggregates) are refused by the matrix. A role of the matrix is never refused here
+/// (SEC-029): a scope that reaches nobody (a manager without an employee record) exports the empty report the screen shows, with its header and its line
+/// <c>Total</c>.
 /// </para>
 /// <para>
 /// SUPUESTO: the file has at most 10,000 lines of data (10 BLK-F1-032, "exportación síncrona ≤ 10,000 filas"); the matrix counts one for each worker and
@@ -104,12 +105,6 @@ internal sealed class ExportReportHandler(IQueryHandler<GetReportQuery, ReportVi
     public async Task<Result<ReportFile>> Handle(ExportReportCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var scope = command.Report.Scope;
-        if (scope.IsNothing || (scope.IncludesOwnRecords && !scope.IncludesTeam && !scope.IsWholeTenant && scope.Units.IsEmpty))
-        {
-            return Error.Forbidden(ErrorCodes.Forbidden, "Tu rol no puede exportar reportes de otras personas.");
-        }
-
         _ = ReportExports.TryParseFormat(command.Format, out var later);
         if (later)
         {

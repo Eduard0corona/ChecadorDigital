@@ -248,23 +248,19 @@ public sealed class ReportExportTests
     }
 
     [Fact]
-    public async Task D40_a_scope_that_reaches_nobody_or_only_ones_own_records_does_not_export_never_an_empty_file()
+    public async Task SEC_029_a_scope_that_reaches_nobody_exports_the_empty_report_of_the_screen_never_a_403_to_a_role_of_the_matrix()
     {
-        foreach (var scope in new[] { EmployeeScope.Nothing, EmployeeScope.OwnRecordsOf(Manager) })
-        {
-            var reports = new AnsweringReports(Summary(Figures(0, 0, null, 0)));
-            var trail = new RecordingTrail();
+        var reports = new AnsweringReports(Summary(Figures(0, 0, null, 0)));
+        var trail = new RecordingTrail();
 
-            var result = await new ExportReportHandler(reports, trail).Handle(new ExportReportCommand(Query() with { Scope = scope }, null, null), Token);
+        var result = await new ExportReportHandler(reports, trail).Handle(new ExportReportCommand(Query() with { Scope = EmployeeScope.Nothing }, null, null), Token);
 
-            (result.Error!.Type, result.Error.Code).ShouldBe((ErrorType.Forbidden, ErrorCodes.Forbidden));
-            reports.Asked.ShouldBeNull();
-            trail.Records.ShouldBeEmpty();
-        }
-
-        var team = await new ExportReportHandler(new AnsweringReports(Summary(Figures(0, 0, null, 0))), new RecordingTrail())
-            .Handle(new ExportReportCommand(Query() with { Scope = EmployeeScope.TeamOf(Manager).Union(EmployeeScope.OwnRecordsOf(Manager)) }, null, null), Token);
-        team.IsFailure.ShouldBeFalse("a manager exports their team, with their own records");
+        result.IsFailure.ShouldBeFalse("a manager without an employee record holds Report.Export: the screen shows them an empty report");
+        reports.Asked!.Scope.IsNothing.ShouldBeTrue();
+        result.Value.Lines.ShouldBe(0);
+        var file = result.Value.Content;
+        Encoding.UTF8.GetString(file, 3, file.Length - 3).Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(2, "the header and the line Total");
+        trail.Records.ShouldHaveSingleItem();
     }
 
     [Theory]
