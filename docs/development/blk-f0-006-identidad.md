@@ -59,6 +59,7 @@ En `/connect/token`, cada canje (código o refresh) vuelve a exigir que la cuent
 - **`SUPUESTO:` cualquier `max_age` pide autenticación nueva.** 05 §8.3 solo usa `max_age=0`. Nunca deja una autenticación más vieja de lo pedido; la parte 2 puede afinarlo.
 - **Paquetes mínimos:** `OpenIddict.Server.AspNetCore` (y la validación en la parte 3), no el metapaquete `OpenIddict.AspNetCore`, que arrastra el cliente OIDC y sus integraciones web.
 - **IdentityModel alineado en 8.23.0:** OpenIddict sube `Microsoft.IdentityModel.Tokens` y `JsonWebTokens`, y `Microsoft.Data.SqlClient` pedía `Protocols.OpenIdConnect` y `System.IdentityModel.Tokens.Jwt` 7.7.1; Microsoft solo admite la familia en una misma versión, así que hay dos *pins* transitivos.
+- **`Microsoft.Bcl.Cryptography` fijado en 10.0.16 (10-dic-2026):** `Microsoft.IdentityModel.Tokens` 8.23.0 lo arrastra desde 10.0.2, y ese día se publicó la vulnerabilidad alta GHSA-jhxf-6qff-p2jg para todas las versiones hasta 10.0.15. NU1903 rompe la restauración (`Directory.Build.props`), así que un tercer *pin* transitivo sube a 10.0.16, la versión que la corrige. Es una actualización de seguridad: no espera la cuarentena de 3 días de `dependabot.yml`.
 
 ### Configuración
 
