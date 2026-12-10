@@ -83,6 +83,40 @@ internal static class DailyFactWriter
         return await timeTracking.CountPunchesByDateAsync(employee, punchesByDate, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Rewrites the rows of <paramref name="dates"/> of a worker as their attendance and the punches of each date say now (04 §2.7: the row as the source is
+    /// now), for the consumers of the events (<see cref="WorkdayRecalculatedConsumer"/>, <see cref="PunchStatusChangedConsumer"/>): the rows first, locked
+    /// until the delivery commits, then the attendance and its punches, so another delivery of one of these dates waits here and then reads what this one
+    /// left and the sources of its moment. The caller saves.
+    /// </summary>
+    /// <param name="context">The context of the tenant.</param>
+    /// <param name="attendance">The queries of Attendance.</param>
+    /// <param name="timeTracking">The queries of TimeTracking.</param>
+    /// <param name="employee">The worker.</param>
+    /// <param name="dates">The dates.</param>
+    /// <param name="nowUtc">The instant of the write (<see cref="Utc"/>).</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    public static async Task RewriteAsync(
+        ReportingDbContext context,
+        IAttendanceQueries attendance,
+        ITimeTrackingQueries timeTracking,
+        EmployeeId employee,
+        DateInterval dates,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(attendance);
+        ArgumentNullException.ThrowIfNull(dates);
+        var facts = await ReadForUpdateAsync(context, employee, dates, cancellationToken).ConfigureAwait(false);
+        var days = await attendance.GetAttendanceDaysAsync(employee, dates, cancellationToken).ConfigureAwait(false);
+        var punches = await CountPunchesAsync(timeTracking, employee, days, cancellationToken).ConfigureAwait(false);
+        var byDate = days.ToDictionary(static day => day.Date);
+        foreach (var date in dates)
+        {
+            Write(context, facts.GetValueOrDefault(date.ToDateOnly()), employee, date, byDate.GetValueOrDefault(date), punches.GetValueOrDefault(date), nowUtc);
+        }
+    }
+
     /// <summary>Adds, rewrites or removes the row of the date in <paramref name="context"/>; the caller saves.</summary>
     /// <param name="context">The context of the tenant, which tracks <paramref name="fact"/>.</param>
     /// <param name="fact">The row of the date, or null.</param>

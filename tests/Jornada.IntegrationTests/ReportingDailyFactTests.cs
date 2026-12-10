@@ -327,13 +327,49 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_030_the_counts_of_the_daily_fact_follow_the_status_of_a_punch_out_of_sequence_although_its_workday_does_not_change()
+    {
+        // An entry at 09:00, a second entry at 10:00 out of sequence (RN-022: kept and not paired, so SegmentsJson keeps its id and not its status) and the
+        // exit at 18:00, all valid (review of #319).
+        var repeated = Guid.Parse("0199c000-0000-7000-8000-000000000104");
+        var entry = Punch(ClockIn, PunchTypeCode.ClockIn, 9);
+        var second = Punch(repeated, PunchTypeCode.ClockIn, 10);
+        var exit = Punch(ClockOut, PunchTypeCode.ClockOut, 18);
+        var world = new WorkdayWorld { Punches = [entry, second, exit], Now = At(20, 0) };
+        await using var database = await CreateAsync(world);
+        await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded");
+        await DeliverLastAsync(database, TestDatabase.TenantA);
+        (await CountsAsync(database)).ShouldBe((1, 3, 3, 0));
+
+        // TimeTracking sends the second entry "en revisión" (D18): its recalculation finds the same workday and publishes nothing.
+        world.Punches = [entry, second with { Status = PunchStatusCode.UnderReview }, exit];
+        var recalculated = await PublishedAsync(database, TestDatabase.TenantA, nameof(WorkdayRecalculatedV1));
+        await RecalculateAsync(database, TestDatabase.TenantA, "PunchStatusChanged");
+        (await PublishedAsync(database, TestDatabase.TenantA, nameof(WorkdayRecalculatedV1))).ShouldBe(recalculated, "the workday did not change");
+        (await CountsAsync(database)).ShouldBe((1, 3, 3, 0), "nothing has told Reporting yet");
+
+        // The event of the change of status reaches the fact: the punch counts under review, in a new version (RN-030).
+        await DeliverInputsAsync(database, WorkdayInputsChange.PunchStatusChanged);
+        (await CountsAsync(database)).ShouldBe((2, 3, 2, 1));
+
+        // Resolved valid: the event of a punch recorded is not read (its id reaches the fact with the recalculation that adds it), that of a correction is.
+        world.Punches = [entry, second, exit];
+        await DeliverInputsAsync(database, WorkdayInputsChange.PunchRecorded);
+        (await CountsAsync(database)).ShouldBe((2, 3, 2, 1), "a punch recorded leaves the row as it is");
+        await DeliverInputsAsync(database, WorkdayInputsChange.CorrectionApplied);
+        (await CountsAsync(database)).ShouldBe((3, 3, 3, 0));
+    }
+
+    [Fact]
     public void The_worker_registers_the_consumer_of_the_recalculated_workdays()
     {
         var services = new ServiceCollection();
         services.AddReportingWorker();
 
         using var provider = services.BuildServiceProvider();
-        provider.GetRequiredService<IntegrationEventRegistry>().HandlersOf(typeof(WorkdayRecalculatedV1)).ShouldBe([typeof(WorkdayRecalculatedConsumer)]);
+        var registry = provider.GetRequiredService<IntegrationEventRegistry>();
+        registry.HandlersOf(typeof(WorkdayRecalculatedV1)).ShouldBe([typeof(WorkdayRecalculatedConsumer)]);
+        registry.HandlersOf(typeof(WorkdayInputsChangedV1)).ShouldBe([typeof(PunchStatusChangedConsumer)], "the status of a punch that leaves its workday as it is");
     }
 
     private Task<TestDatabase> CreateAsync(WorkdayWorld world, Action<IServiceCollection>? configure = null) => TestDatabase.CreateAsync(
@@ -375,6 +411,25 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
 
     private static Task DeliverAsync(TestDatabase database, TenantId tenant, WorkdayRecalculatedV1 integrationEvent) =>
         DailyFactDelivery.DeliverAsync(database.Services, tenant, integrationEvent, Token);
+
+    /// <summary>Delivers to the consumer of Reporting a change of the inputs of Ana from Tuesday to Thursday, as TimeTracking publishes it.</summary>
+    private static Task DeliverInputsAsync(TestDatabase database, WorkdayInputsChange reason) => DailyFactDelivery.DeliverAsync(
+        database.Services, TestDatabase.TenantA, new WorkdayInputsChangedV1(Ana, Wednesday.PlusDays(-1), Wednesday.PlusDays(1), reason), Token);
+
+    /// <summary>How many messages of <paramref name="type"/> the tenant has in the outbox.</summary>
+    private static async Task<int> PublishedAsync(TestDatabase database, TenantId tenant, string type)
+    {
+        var options = new DbContextOptionsBuilder<OutboxDbContext>().UseSqlServer(database.ConnectionString).Options;
+        await using var context = new OutboxDbContext(options);
+        return await context.Messages.AsNoTracking().CountAsync(row => row.TenantId == tenant.Value && row.Type == type, Token);
+    }
+
+    /// <summary>The version of the row of Wednesday and its punches: in total, valid and under review.</summary>
+    private static async Task<(int Version, int? Total, int? Valid, int? UnderReview)> CountsAsync(TestDatabase database)
+    {
+        var fact = (await FactsAsync(database, TestDatabase.TenantA)).Single(row => row.WorkdayDate == Date);
+        return (fact.FactVersion, fact.PunchCount, fact.PunchValidCount, fact.PunchUnderReviewCount);
+    }
 
     private static async Task<IReadOnlyList<AttendanceDay>> AttendanceAsync(TestDatabase database, TenantId tenant, DateInterval dates)
     {

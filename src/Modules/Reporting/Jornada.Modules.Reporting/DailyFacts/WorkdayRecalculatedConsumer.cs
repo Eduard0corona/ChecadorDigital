@@ -35,18 +35,12 @@ internal sealed class WorkdayRecalculatedConsumer(ReportingDbContext context, IA
         ArgumentNullException.ThrowIfNull(integrationEvent);
         ArgumentNullException.ThrowIfNull(eventContext);
 
-        var employee = integrationEvent.EmployeeId;
-        var date = integrationEvent.WorkdayDate;
-        var key = date.ToDateOnly();
-
         // The row first, locked until the delivery commits, then the attendance and its punches: another delivery of the date waits here, and then reads
         // what this one left and the attendance of its moment.
-        var dates = new DateInterval(date, date);
-        var facts = await DailyFactWriter.ReadForUpdateAsync(context, employee, dates, cancellationToken).ConfigureAwait(false);
-        var days = await attendance.GetAttendanceDaysAsync(employee, dates, cancellationToken).ConfigureAwait(false);
-        var punches = await DailyFactWriter.CountPunchesAsync(timeTracking, employee, days, cancellationToken).ConfigureAwait(false);
+        var date = integrationEvent.WorkdayDate;
         var nowUtc = DailyFactWriter.Utc(clock.GetCurrentInstant());
-        DailyFactWriter.Write(context, facts.GetValueOrDefault(key), employee, date, days is [var day] ? day : null, punches.GetValueOrDefault(date), nowUtc);
+        await DailyFactWriter.RewriteAsync(context, attendance, timeTracking, integrationEvent.EmployeeId, new DateInterval(date, date), nowUtc, cancellationToken)
+            .ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 }
