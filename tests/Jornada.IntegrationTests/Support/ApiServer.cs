@@ -91,6 +91,9 @@ internal sealed class ApiServer : IAsyncDisposable
             // ExportQuotaTests sets its own limits to see the 429.
             host.UseSetting("RateLimiting:Exports:RequestsPerHour", "100000");
             host.UseSetting("RateLimiting:Exports:InProgress", "10000");
+
+            // The same for the reads of reports (07 §1.7: 120 a minute by tenant): TST-050 and the boards read many times in a row in one tenant.
+            host.UseSetting("RateLimiting:Reports:RequestsPerMinute", "100000");
             host.ConfigureServices(services =>
             {
                 services.AddHttpClient(Api::Jornada.Api.Auth.IdentityProviderDocumentRetriever.ClientName)

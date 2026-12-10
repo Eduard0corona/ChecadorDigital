@@ -286,6 +286,10 @@ internal static class OperationFixtures
         },
         ["AuthorityExportTemplates_Publish"] = new() { Seed = static (database, _) => DraftTemplateAsync(database), PlatformData = true },
 
+        // API-Reports, the board of the day (BLK-F1-032 part 32c-1): a work site and a department of the tenant, its two filters (ids of the query). The
+        // board of a tenant without workers has zeros; the work site or the department of another tenant is a 404.
+        ["Dashboards_Today"] = new() { Seed = static (database, tenant) => BoardFiltersAsync(database, tenant) },
+
         // API-Exports, the authority export (BLK-F1-029 part 29e-1): its employer, a work site where it operates and one of its workers, ids of the body;
         // a November already past, so the period ends before today. Each call takes a fresh key: each request is a new export in the queue.
         ["Exports_RequestAuthority"] = new()
@@ -1316,6 +1320,14 @@ internal static class OperationFixtures
             [Etag] = EntityTags.Format(version),
         };
     }
+
+    /// <summary>The filters of the board of the day: an active work site and an active department of the tenant.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> BoardFiltersAsync(TestDatabase database, TenantId tenant) =>
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["workSiteId"] = (await WorkSiteAsync(database, tenant))["workSiteId"],
+            ["departmentId"] = (await DepartmentAsync(database, tenant))["departmentId"],
+        };
 
     /// <summary>An active registration of a new employer of the tenant.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> RegistrationAsync(TestDatabase database, TenantId tenant)
