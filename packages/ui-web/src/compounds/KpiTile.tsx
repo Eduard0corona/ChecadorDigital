@@ -21,7 +21,10 @@ export interface KpiTileProps {
    * dato", never 0. A metric without a source is not a tile at all: the page leaves it out.
    */
   value: string | null;
-  /** How the figure is said when it differs from how it is shown ("412 de 440" for "412/440"); the shown value by default. */
+  /**
+   * How the figure is said when it differs from how it is shown ("412 de 440" for "412/440"); the shown value by default. Only a tile without a link
+   * says it: the name of a link holds its visible text (WCAG 2.5.3, so speech input can name it), so a link says the value as it is shown.
+   */
   valueText?: string;
   /** The variation as text with its arrow ("↑ 2.1 pts", 09 §6.1); never color alone. */
   delta?: string;
@@ -53,18 +56,26 @@ export function KpiTile({
   className,
 }: KpiTileProps) {
   const { t } = useTranslation();
-  const said = value === null ? t(($) => $.kpi.noValue) : (valueText ?? value);
+  const said =
+    value === null ? t(($) => $.kpi.noValue) : href === undefined ? (valueText ?? value) : value;
   const variation = [delta, trendText].filter((part) => part !== undefined && part !== '');
   const name =
     variation.length === 0
       ? t(($) => $.kpi.name, { label, value: said })
       : t(($) => $.kpi.nameWithVariation, { label, value: said, variation: variation.join(' ') });
+  // The spaces between the parts are not drawn (they sit between flex items) but they keep the visible text "Sin registrar 3" a phrase of the name of
+  // the link, as WCAG 2.5.3 and axe's label-content-name-mismatch ask; without them the text is "Sin registrar3".
   const content = (
     <>
-      <span className="text-label text-muted-foreground">{label}</span>
+      <span className="text-label text-muted-foreground">{label}</span>{' '}
       <span className="text-title font-semibold tabular-nums">{value ?? '—'}</span>
       {variation.length > 0 && (
-        <span className="text-note text-muted-foreground tabular-nums">{variation.join(' ')}</span>
+        <>
+          {' '}
+          <span className="text-note text-muted-foreground tabular-nums">
+            {variation.join(' ')}
+          </span>
+        </>
       )}
     </>
   );

@@ -357,7 +357,7 @@ describe('the start page of HR (UX-070, decision S19)', () => {
     expect(tileNames(quality)).toEqual(['Convenio aceptado: sin dato', 'Jornadas incompletas: 0']);
     expect(
       within(quality).getByRole('group', { name: 'Convenio aceptado: sin dato' }),
-    ).toHaveTextContent('Convenio aceptado—');
+    ).toHaveTextContent('Convenio aceptado —');
     expect(within(quality).queryByText('0%')).not.toBeInTheDocument();
   });
 

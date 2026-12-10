@@ -22,7 +22,8 @@ describe('KpiTile (09 §2.4)', () => {
 
     const link = screen.getByRole('link', { name: 'Sin registrar: 3. Ver lista' });
     expect(link).toHaveAttribute('href', '/equipo?estado=sin-registrar');
-    expect(link).toHaveTextContent('Sin registrar3');
+    // The visible text is a phrase of the name (axe label-content-name-mismatch): "Sin registrar 3", never "Sin registrar3".
+    expect(link.textContent).toBe('Sin registrar 3');
     expect(screen.getByText('3')).toHaveClass('tabular-nums');
   });
 
@@ -38,7 +39,7 @@ describe('KpiTile (09 §2.4)', () => {
     renderWithI18n(<KpiTile label="En revisión" value="1" />);
 
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'En revisión: 1' })).toHaveTextContent('En revisión1');
+    expect(screen.getByRole('group', { name: 'En revisión: 1' }).textContent).toBe('En revisión 1');
   });
 
   it('shows a value it does not have as "—" and says "sin dato", never 0', () => {
@@ -61,9 +62,10 @@ describe('KpiTile (09 §2.4)', () => {
     );
 
     expect(screen.getByText('↑ 2.1 pts vs. oct')).toBeInTheDocument();
-    expect(
-      screen.getByRole('link', { name: 'Convenio aceptado: 96%, ↑ 2.1 pts vs. oct. Ver detalle' }),
-    ).toBeInTheDocument();
+    const link = screen.getByRole('link', {
+      name: 'Convenio aceptado: 96%, ↑ 2.1 pts vs. oct. Ver detalle',
+    });
+    expect(link.textContent).toBe('Convenio aceptado 96% ↑ 2.1 pts vs. oct');
   });
 
   it('says the value in words when it is shown otherwise', () => {
@@ -75,6 +77,21 @@ describe('KpiTile (09 §2.4)', () => {
     expect(
       screen.getByRole('group', { name: 'Presentes / Programados: 412 de 440' }),
     ).toBeInTheDocument();
+  });
+
+  it('says the value of a link as it is shown, so its name holds its visible text (WCAG 2.5.3)', () => {
+    renderWithI18n(
+      <KpiTile
+        actionText="Ver lista"
+        href="/equipo"
+        label="Presentes / Programados"
+        value="412/440"
+        valueText="412 de 440"
+      />,
+    );
+
+    const link = screen.getByRole('link', { name: 'Presentes / Programados: 412/440. Ver lista' });
+    expect(link.textContent).toBe('Presentes / Programados 412/440');
   });
 
   it('goes through the link of the router of the app when it is given one, with the same name and href', () => {
