@@ -114,6 +114,7 @@ interface Sent {
 interface Reply {
   status: number;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 type Answer = Reply | 'offline' | undefined;
@@ -154,13 +155,14 @@ function renderDownloads(
         return Promise.reject(new TypeError('Failed to fetch'));
       }
 
-      const { status, body } = answer ?? fallback();
+      const { status, body, headers: extra = {} } = answer ?? fallback();
       const json = body === undefined ? null : JSON.stringify(body);
-      const headers = new Headers(
-        json === null
+      const headers = new Headers({
+        ...(json === null
           ? {}
-          : { 'content-type': status < 400 ? 'application/json' : 'application/problem+json' },
-      );
+          : { 'content-type': status < 400 ? 'application/json' : 'application/problem+json' }),
+        ...extra,
+      });
       return Promise.resolve(new Response(json, { status, headers }));
     };
     const notFound = (): Reply => ({ status: 404, body: { status: 404, code: 'NotFound' } });
@@ -751,6 +753,95 @@ describe('the cancellation (07: POST /exports/{exportId}/cancel, only the reques
     await waitFor(() => {
       expect(listRequests(sent)).toHaveLength(2);
     });
+    await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(
+      screen.queryByRole('heading', { name: /^¿Cancelar la exportación/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('lets the person ask again when the first cancellation of the key is still running (409 Conflict with Retry-After, 07 §1.4)', async () => {
+    const user = userEvent.setup();
+    let cancelled = false;
+    const { sent } = renderDownloads(hr, {
+      list: () => page([summary(QUEUED, { status: cancelled ? 'Cancelled' : 'Queued' })]),
+      cancel: (attempt) => {
+        if (attempt === 1) {
+          return 'offline';
+        }
+
+        if (attempt === 2) {
+          return {
+            status: 409,
+            body: { status: 409, code: 'Conflict' },
+            headers: { 'retry-after': '1' },
+          };
+        }
+
+        cancelled = true;
+        return undefined;
+      },
+    });
+
+    await table();
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Cancelar la exportación pedida el 09/12/2026 a las 10:05',
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Sí, cancelar la exportación' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión');
+    await user.click(screen.getByRole('button', { name: 'Sí, cancelar la exportación' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Tu cancelación anterior todavía se está procesando. Espera unos segundos y vuelve a intentarlo; no se cancela dos veces.',
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent('no se canceló.');
+    await user.click(screen.getByRole('button', { name: 'Sí, cancelar la exportación' }));
+
+    expect(
+      await screen.findByText(
+        `Cancelamos la exportación pedida el 09/12/2026 a las 10:05. Folio: ${QUEUED}.`,
+      ),
+    ).toBeInTheDocument();
+    const keys = cancelRequests(sent).map((request) => request.headers.get('Idempotency-Key'));
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it('says that the export may be cancelled already when the key was applied and its answer lost (409 Conflict without Retry-After), and reads it again', async () => {
+    const user = userEvent.setup();
+    let cancelled = false;
+    const { sent } = renderDownloads(hr, {
+      list: () => page([summary(QUEUED, { status: cancelled ? 'Cancelled' : 'Queued' })]),
+      cancel: (attempt) => {
+        // The first one reached the server and cancelled the export, but its answer was lost.
+        cancelled = true;
+        return attempt === 1 ? 'offline' : { status: 409, body: { status: 409, code: 'Conflict' } };
+      },
+    });
+
+    await table();
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Cancelar la exportación pedida el 09/12/2026 a las 10:05',
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Sí, cancelar la exportación' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión');
+    await user.click(screen.getByRole('button', { name: 'Sí, cancelar la exportación' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Quizá ya se canceló: tu cancelación anterior llegó, pero se perdió su respuesta. Revisa su estado, que acabamos de volver a leer.',
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent('no se canceló.');
+    // Asking again would get the same 409 forever: the panel only offers to close.
+    expect(
+      screen.queryByRole('button', { name: 'Sí, cancelar la exportación' }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(rowOf(QUEUED)).toHaveTextContent('Cancelada');
+    });
+    expect(cancelRequests(sent)).toHaveLength(2);
     await user.click(screen.getByRole('button', { name: 'Cerrar' }));
     expect(
       screen.queryByRole('heading', { name: /^¿Cancelar la exportación/ }),

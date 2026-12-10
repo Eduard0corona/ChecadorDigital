@@ -3587,6 +3587,10 @@ export const esMX = {
           'No encontramos la exportación para cancelarla: solo quien la pidió puede cancelarla.',
         offline:
           'Sin conexión. No sabemos si se canceló: vuelve a intentarlo; no se cancela dos veces.',
+        running:
+          'Tu cancelación anterior todavía se está procesando. Espera unos segundos y vuelve a intentarlo; no se cancela dos veces.',
+        applied:
+          'Quizá ya se canceló: tu cancelación anterior llegó, pero se perdió su respuesta. Revisa su estado, que acabamos de volver a leer.',
       },
     },
     // UX-076, the audit log and the log of the exports (09 §3.5, F-19; RF-ADM-017, RF-AUT-005, PRV-032; BLK-F1-029 part 29k): read only, without a
