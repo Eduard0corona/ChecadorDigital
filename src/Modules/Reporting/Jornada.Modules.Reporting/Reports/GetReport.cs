@@ -162,7 +162,8 @@ internal sealed class GetReportValidator : IValidator<GetReportQuery>
 /// </para>
 /// <para>
 /// SUPUESTO: the weeks start on the <c>week_start_day</c> in force on <c>from</c> for the whole report; the closing of the evaluation (<c>CERR</c>) takes the
-/// largest policies in force in the range (S5); the names of the managers are shown only of the ones the scope reaches.
+/// largest policies in force in the range (S5); the names of the managers are shown only of the ones the scope reaches; the cut of MET-045 of
+/// <c>record-quality</c> is the last date of each period, or today in the default zone of the tenant while it is in progress (S7).
 /// </para>
 /// </remarks>
 internal sealed class GetReportHandler(
@@ -220,11 +221,16 @@ internal sealed class GetReportHandler(
             return Error.BusinessRule(ReportErrors.TooLarge, "El reporte pasa de 10,000 filas; acota el periodo, los filtros o la agrupación.");
         }
 
-        var closing = kind == ReportKind.Attendance ? await ClosingAsync(dates, cancellationToken).ConfigureAwait(false) : null;
+        var closing = kind is ReportKind.Attendance or ReportKind.RecordQuality ? await ClosingAsync(dates, cancellationToken).ConfigureAwait(false) : null;
         var filters = query.Filters;
         var (page, next) = ReportBuilder.Page(lines, NameCursor.Decode(query.Cursor, filters), query.Limit ?? NameCursor.DefaultLimit);
         var names = await NamesAsync(groupBy, page, within, cancellationToken).ConfigureAwait(false);
-        var totals = ReportBuilder.Figures(kind, rows, closing, now);
+
+        // The cut of MET-045 is the last date of each period, or today while it is in progress (S7: today in the default zone of a tenant).
+        var today = now.InZone(TodayBoard.AnchorZone).Date;
+        var cut = ReportBuilder.CutOf(dates, today);
+        var totals = ReportBuilder.Figures(kind, rows, closing, now, cut);
+        var highlights = kind == ReportKind.RecordQuality ? await HighlightsAsync(rows, cut, cancellationToken).ConfigureAwait(false) : null;
         return new ReportView(
             reportCode,
             alias,
@@ -240,10 +246,11 @@ internal sealed class GetReportHandler(
             new ReportFiltersView(
                 query.EmployerId, query.WorkSiteId, query.DepartmentId, query.TeamId, query.ManagerId, query.ManagerId is null ? null : Reach(managerReach),
                 query.EmployeeId, query.WorkMode is null or "" ? null : query.WorkMode),
-            kind == ReportKind.Attendance ? ["AuthorizedAbsencesNotRecorded"] : ["AuthorizedAbsencesNotRecorded", "AuthorizedOvertimeNotRecorded"],
+            Notices(kind),
             totals.Flags.Provisional,
             totals.Flags.Disputed,
             totals,
+            highlights,
             lines.Count,
             [
                 .. page.Select(line => new ReportRowView(
@@ -251,12 +258,21 @@ internal sealed class GetReportHandler(
                     line.GroupId is { } group ? names.GetValueOrDefault(group) : null,
                     LocalDatePattern.Iso.Format(line.Period.Start),
                     LocalDatePattern.Iso.Format(line.Period.End),
-                    ReportBuilder.Figures(kind, line.Rows, closing, now))),
+                    ReportBuilder.Figures(kind, line.Rows, closing, now, ReportBuilder.CutOf(line.Period, today)))),
             ],
             next?.Encode(filters));
     }
 
     private static string Reach(ManagerReach reach) => reach == ManagerReach.WholeChain ? "chain" : "direct";
+
+    // What each report needs the reader to know: the absences (and the overtime) authorized are not recorded yet (S3), and record quality does not weigh
+    // the enforceable date of each employer yet (RN-240, 04 G6).
+    private static IReadOnlyList<string> Notices(ReportKind kind) => kind switch
+    {
+        ReportKind.Attendance => ["AuthorizedAbsencesNotRecorded"],
+        ReportKind.RecordQuality => ["AuthorizedAbsencesNotRecorded", "EnforceabilityNotEvaluated"],
+        _ => ["AuthorizedAbsencesNotRecorded", "AuthorizedOvertimeNotRecorded"],
+    };
 
     private static Error NotFound(string message) => Error.NotFound(ErrorCodes.NotFound, message);
 
@@ -424,6 +440,38 @@ internal sealed class GetReportHandler(
     {
         var policies = await structure.GetLargestEvaluationClosingAsync(dates, cancellationToken).ConfigureAwait(false);
         return new EvaluationClosing(policies.OpenWorkdayMax, policies.AbsenceDetectionDelay);
+    }
+
+    /// <summary>
+    /// The work sites of <c>record-quality</c> under the threshold (<see cref="RecordQualityHighlights"/>), with the names of the work sites and of the
+    /// workers listed: every one of them is within the scope, since their rows are.
+    /// </summary>
+    private async Task<IReadOnlyList<ReportHighlightView>> HighlightsAsync(IReadOnlyList<FactRow> rows, LocalDate cut, CancellationToken cancellationToken)
+    {
+        var highlights = RecordQualityHighlights.Of(rows, cut);
+        if (highlights.Count == 0)
+        {
+            return [];
+        }
+
+        var sites = await organization.GetWorkSiteNamesAsync([.. highlights.Select(static site => site.WorkSiteId)], cancellationToken).ConfigureAwait(false);
+        List<EmployeeId> listed = [.. highlights.SelectMany(static site => site.Workers).Select(static worker => worker.Employee).Distinct()];
+        var people = listed.Count == 0
+            ? new Dictionary<EmployeeId, string>()
+            : await organization.GetEmployeeDisplayNamesAsync(listed, cancellationToken).ConfigureAwait(false);
+        return
+        [
+            .. highlights.Select(site => new ReportHighlightView(
+                site.WorkSiteId,
+                sites.GetValueOrDefault(site.WorkSiteId),
+                [RecordQualityHighlights.AgreementBelowThreshold],
+                ReportMetricView.Of(site.AgreementRate)!,
+                site.WithoutAcceptedAgreement,
+                [
+                    .. site.Workers.Select(worker => new ReportHighlightWorkerView(
+                        worker.Employee.Value, people.GetValueOrDefault(worker.Employee), worker.Status.ToString())),
+                ])),
+        ];
     }
 
     /// <summary>The names of the groups of the page: of the units, or of the people the scope reaches (a manager outside it stays without a name).</summary>

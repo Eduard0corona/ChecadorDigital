@@ -7,6 +7,7 @@
  */
 import type { ReportAttendanceView } from './reportAttendanceView';
 import type { ReportFlagsView } from './reportFlagsView';
+import type { ReportRecordQualityView } from './reportRecordQualityView';
 import type { ReportWorkedTimeView } from './reportWorkedTimeView';
 
 export interface ReportFiguresView {
@@ -16,5 +17,6 @@ export interface ReportFiguresView {
   workerDays: number | string;
   attendance: null | ReportAttendanceView;
   workedTime: null | ReportWorkedTimeView;
+  recordQuality: null | ReportRecordQualityView;
   flags: ReportFlagsView;
 }

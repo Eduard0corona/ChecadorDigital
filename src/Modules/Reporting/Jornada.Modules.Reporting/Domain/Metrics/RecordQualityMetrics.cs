@@ -92,8 +92,12 @@ internal static class RecordQualityMetrics
             Agreement(subject, cut));
     }
 
+    // The numerator within its base: a date whose only punch was invalidated by a correction can keep a flag without a punch in force (TST-099), and a rate
+    // over DM never counts what DM does not (BLK-F1-032 part 32d-2).
     private static MetricValue RateOverDays(List<FactRow> counted, int? daysWithPunches) =>
-        daysWithPunches is { } days ? MetricSets.RateOf(counted, days) : MetricValue.Unavailable;
+        daysWithPunches is { } days
+            ? MetricSets.RateOf(counted.FindAll(static row => MetricSets.HasPunchInForce(row) == true), days)
+            : MetricValue.Unavailable;
 
     private static PunchStatusMetrics PunchStatuses(List<FactRow> subject)
     {

@@ -5,7 +5,7 @@ using NodaTime.Text;
 
 namespace Jornada.Modules.Reporting.Reports;
 
-/// <summary>The reports of 04 §4 that <c>GET /reports/{reportCode}</c> answers (BLK-F1-032 part 32d-1).</summary>
+/// <summary>The reports of 04 §4 that <c>GET /reports/{reportCode}</c> answers (BLK-F1-032 parts 32d-1 and 32d-2).</summary>
 internal enum ReportKind
 {
     /// <summary>REP-005 "Resumen de asistencia por periodo", alias <c>attendance</c> (MET-002, 004, 058, 059).</summary>
@@ -13,6 +13,12 @@ internal enum ReportKind
 
     /// <summary>REP-010 "Horas trabajadas vs. programadas", alias <c>worked-vs-scheduled</c> (MET-017, 018, 020).</summary>
     WorkedVsScheduled,
+
+    /// <summary>
+    /// REP-019 "Cumplimiento del registro electrónico", alias <c>record-quality</c>, in the part the daily fact carries (MET-020, 041, 043 in part, 044,
+    /// 045, 058 and 059) and with the work sites under the threshold of MET-045 highlighted with their list (RF-REP-010 CA1; BLK-F1-032 part 32d-2).
+    /// </summary>
+    RecordQuality,
 }
 
 /// <summary>The periods a report splits its dates into (07 <c>granularity</c>); <see cref="Whole"/> without one.</summary>
@@ -75,6 +81,7 @@ internal static class ReportCatalog
         {
             "attendance" or "REP-005" => (true, ReportKind.Attendance, "REP-005", "attendance"),
             "worked-vs-scheduled" or "REP-010" => (true, ReportKind.WorkedVsScheduled, "REP-010", "worked-vs-scheduled"),
+            "record-quality" or "REP-019" => (true, ReportKind.RecordQuality, "REP-019", "record-quality"),
             _ => (false, default, string.Empty, string.Empty),
         };
         return found;

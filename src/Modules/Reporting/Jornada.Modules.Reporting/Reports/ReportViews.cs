@@ -7,8 +7,8 @@ namespace Jornada.Modules.Reporting.Reports;
 /// A report on screen (07 <c>GET /reports/{reportCode}</c>; 04 §1.9): the header that says what it counts and as of when, the totals of the whole scope and
 /// one page of its rows, a group (<c>groupBy</c>) in a period (<c>granularity</c>) each. A metric without its source is null ("no disponible"), never 0 (S2).
 /// </summary>
-/// <param name="ReportCode">The code of 04 §4 (<c>REP-005</c>, <c>REP-010</c>).</param>
-/// <param name="Alias">Its alias of 07 (<c>attendance</c>, <c>worked-vs-scheduled</c>).</param>
+/// <param name="ReportCode">The code of 04 §4 (<c>REP-005</c>, <c>REP-010</c>, <c>REP-019</c>).</param>
+/// <param name="Alias">Its alias of 07 (<c>attendance</c>, <c>worked-vs-scheduled</c>, <c>record-quality</c>).</param>
 /// <param name="MetricVersion">The version of the definitions of 04 (<c>met/v1</c>).</param>
 /// <param name="AsOf">When it was computed (RFC 3339, UTC): the evaluation of a date closes against it (<c>CERR</c>).</param>
 /// <param name="DataAsOf">The latest update of the rows it counts (RFC 3339, UTC); null without rows.</param>
@@ -19,10 +19,17 @@ namespace Jornada.Modules.Reporting.Reports;
 /// <param name="Mode"><c>current</c>: the values as of now, corrections included (04 §2.8).</param>
 /// <param name="WeekStart">The first day of the week of the catalogue (<c>Monday</c>…), for <c>week</c>; null otherwise.</param>
 /// <param name="Filters">The filters applied.</param>
-/// <param name="Notices">What the reader must know to read it (codes): <c>AuthorizedAbsencesNotRecorded</c>, <c>AuthorizedOvertimeNotRecorded</c>.</param>
+/// <param name="Notices">
+/// What the reader must know to read it (codes): <c>AuthorizedAbsencesNotRecorded</c>, <c>AuthorizedOvertimeNotRecorded</c>,
+/// <c>EnforceabilityNotEvaluated</c> (<c>record-quality</c>: the enforceable date of each employer is not weighed yet, RN-240, 04 G6).
+/// </param>
 /// <param name="Provisional"><c>n_prov</c> of the totals (04 §1.3): worker-days counted that are provisional.</param>
 /// <param name="Disputed"><c>n_disp</c> of the totals (04 §1.4): worker-days counted that are disputed.</param>
 /// <param name="Totals">The figures of the whole scope, each worker-day once (also in a report by team).</param>
+/// <param name="Highlights">
+/// <c>record-quality</c>: the work sites under the threshold of MET-045 at the cut of the totals, each with its list (RF-REP-010 CA1); empty when none
+/// is; null in another report.
+/// </param>
 /// <param name="RowCount">How many rows the report has in all pages (at most 10,000).</param>
 /// <param name="Rows">The rows of the page, by group and then by period.</param>
 /// <param name="NextCursor">The cursor of the next page; null on the last.</param>
@@ -44,6 +51,7 @@ internal sealed record ReportView(
     int Provisional,
     int Disputed,
     ReportFiguresView Totals,
+    IReadOnlyList<ReportHighlightView>? Highlights,
     int RowCount,
     IReadOnlyList<ReportRowView> Rows,
     string? NextCursor);
@@ -82,9 +90,11 @@ internal sealed record ReportRowView(Guid? GroupId, string? GroupName, string Pe
 /// <param name="WorkerDays">Rows of the daily fact (a worker on a date).</param>
 /// <param name="Attendance">The attendance (REP-005); null in another report.</param>
 /// <param name="WorkedTime">Worked against scheduled (REP-010); null in another report.</param>
+/// <param name="RecordQuality">The quality of the register (REP-019); null in another report.</param>
 /// <param name="Flags">The flags of quality.</param>
 [ImmutableObject(true)]
-internal sealed record ReportFiguresView(int Workers, int WorkerDays, ReportAttendanceView? Attendance, ReportWorkedTimeView? WorkedTime, ReportFlagsView Flags);
+internal sealed record ReportFiguresView(
+    int Workers, int WorkerDays, ReportAttendanceView? Attendance, ReportWorkedTimeView? WorkedTime, ReportRecordQualityView? RecordQuality, ReportFlagsView Flags);
 
 /// <summary>The attendance of REP-005 (04 §3.1–3.2, A-07): presence reported, not time worked.</summary>
 /// <param name="ScheduledDays">MET-002 <c>DP</c>.</param>
@@ -121,6 +131,96 @@ internal sealed record ReportWorkedTimeView(
     ReportMetricView? HoursPerWorkedDay,
     decimal DifferenceHours,
     ReportMetricView? IncompleteWorkdays);
+
+/// <summary>
+/// The quality and defensibility of the register of REP-019 (04 §3.7, A-07) in the part the daily fact carries: each rate is over its base of 04, and a
+/// metric whose source does not exist yet is null (S2).
+/// </summary>
+/// <param name="IncompleteWorkdays">MET-020 <c>JI</c>, current status (a corrected workday stops counting).</param>
+/// <param name="DaysWithPunches">MET-020 <c>DM</c>: the base of MET-020, MET-043 and MET-044.</param>
+/// <param name="IncompleteRate">MET-020 <c>%JI</c>.</param>
+/// <param name="OverdueIncomplete">MET-020 <c>JI_vencidas</c>: null until the escalation of missing punches (BLK-F1-017 part 17d-3).</param>
+/// <param name="Punches">MET-041 <c>NM</c>, the ones added by correction included.</param>
+/// <param name="ValidRate">MET-041 <c>%Válidos</c>.</param>
+/// <param name="UnderReviewRate">MET-041 <c>%EnRevisión</c>, the backlog (current status).</param>
+/// <param name="EnteredUnderReviewRate">MET-041 <c>%IngresoRevisión</c>, the configuration of verification (initial status, RN-144).</param>
+/// <param name="InvalidatedRate">MET-041 <c>%Invalidados</c>.</param>
+/// <param name="ByCorrectionRate">MET-041 <c>%PorCorrección</c>.</param>
+/// <param name="RejectedAttempts">MET-041 <c>IntentosRechazados</c>: null until the rejected attempts reach the daily fact.</param>
+/// <param name="CorrectedWorkdayRate">MET-043 <c>%JornadasCorregidas</c>; the counts by status wait for the corrections fact.</param>
+/// <param name="DisputedWorkdays">MET-044 <c>JD</c>, current status.</param>
+/// <param name="DisputedRate">MET-044 <c>%JD</c>.</param>
+/// <param name="DisputedMinutes">MET-044 <c>MinEnDisputa</c>, in minutes.</param>
+/// <param name="WithoutConsent">MET-044 <c>SinConsentimiento</c>: null until the corrections fact.</param>
+/// <param name="AgreementCut">The cut <c>t</c> of MET-045 (<c>yyyy-MM-dd</c>): the last date of the period, or today in a period in progress.</param>
+/// <param name="AgreementRate">MET-045 <c>%Convenio</c> at the cut, over people.</param>
+/// <param name="PendingReacceptance">MET-045 <c>PendReaceptación</c> at the cut: tied to the previous version, not "sin convenio" (RN-168).</param>
+/// <param name="WithoutAgreement">MET-045 <c>SinConvenio</c> at the cut (without one, or declined).</param>
+/// <param name="NoAgreementWorkdayRate">MET-045 <c>%JornadasSinConvenio</c> over the worked days of the period.</param>
+/// <param name="WorkedDayRate">MET-058 <c>TJT</c>, over the dates whose evaluation closed.</param>
+/// <param name="OrphanDays">MET-059 <c>Huérfanos</c>.</param>
+/// <param name="OrphanRate">MET-059 <c>%Huérfanos</c>.</param>
+/// <param name="OrphansOpen">MET-059: the orphans whose missing punch stands.</param>
+/// <param name="OrphansClosedUnresolved">MET-059: the others (<c>OrphansOpen + OrphansClosedUnresolved = OrphanDays</c>).</param>
+/// <param name="OrphansResolved">MET-059 <c>HuérfanosResueltos</c>: null until the cases of the period reach Reporting.</param>
+[ImmutableObject(true)]
+internal sealed record ReportRecordQualityView(
+    ReportMetricView? IncompleteWorkdays,
+    ReportMetricView? DaysWithPunches,
+    ReportMetricView? IncompleteRate,
+    ReportMetricView? OverdueIncomplete,
+    ReportMetricView? Punches,
+    ReportMetricView? ValidRate,
+    ReportMetricView? UnderReviewRate,
+    ReportMetricView? EnteredUnderReviewRate,
+    ReportMetricView? InvalidatedRate,
+    ReportMetricView? ByCorrectionRate,
+    ReportMetricView? RejectedAttempts,
+    ReportMetricView? CorrectedWorkdayRate,
+    ReportMetricView? DisputedWorkdays,
+    ReportMetricView? DisputedRate,
+    ReportMetricView? DisputedMinutes,
+    ReportMetricView? WithoutConsent,
+    string AgreementCut,
+    ReportMetricView? AgreementRate,
+    ReportMetricView? PendingReacceptance,
+    ReportMetricView? WithoutAgreement,
+    ReportMetricView? NoAgreementWorkdayRate,
+    ReportMetricView? WorkedDayRate,
+    ReportMetricView? OrphanDays,
+    ReportMetricView? OrphanRate,
+    ReportMetricView? OrphansOpen,
+    ReportMetricView? OrphansClosedUnresolved,
+    ReportMetricView? OrphansResolved);
+
+/// <summary>
+/// A work site under the threshold of REP-019 (RF-REP-010 CA1): why, and the workers of the scope without the agreement accepted at the cut, so HR can
+/// close the gap. Informative: it never sanctions nor discounts (04 §1 principle 10).
+/// </summary>
+/// <param name="WorkSiteId">The work site of the date of the cut.</param>
+/// <param name="WorkSiteName">Its name; null when Organization no longer has it.</param>
+/// <param name="Reasons">The thresholds it is under (codes): <c>AgreementBelowThreshold</c> (MET-045 <c>%Convenio</c> under 95 %).</param>
+/// <param name="AgreementRate">MET-045 <c>%Convenio</c> of the work site at the cut.</param>
+/// <param name="WithoutAcceptedAgreement">How many of its workers have not accepted the agreement in force at the cut, listed or not.</param>
+/// <param name="Workers">
+/// Those workers, without an agreement first, then declined, then pending their acceptance of a new version; all the highlights together list at most
+/// 200 (the rest are counted in <paramref name="WithoutAcceptedAgreement"/>).
+/// </param>
+[ImmutableObject(true)]
+internal sealed record ReportHighlightView(
+    Guid WorkSiteId,
+    string? WorkSiteName,
+    IReadOnlyList<string> Reasons,
+    ReportMetricView AgreementRate,
+    int WithoutAcceptedAgreement,
+    IReadOnlyList<ReportHighlightWorkerView> Workers);
+
+/// <summary>A worker of a highlighted work site.</summary>
+/// <param name="EmployeeId">The worker.</param>
+/// <param name="DisplayName">Their name as a list shows it; null when Organization no longer has it.</param>
+/// <param name="AgreementStatus"><c>WithoutAgreement</c>, <c>Declined</c> or <c>PendingReacceptance</c> at the cut (RN-168).</param>
+[ImmutableObject(true)]
+internal sealed record ReportHighlightWorkerView(Guid EmployeeId, string? DisplayName, string AgreementStatus);
 
 /// <summary>The value of a metric with its parts (04 §1.2–1.4); a rate is the quotient of the sums, never an average of rates.</summary>
 /// <param name="Value">A count, hours, or a rate from 0 to 1; null for a rate over an empty base ("—").</param>
