@@ -117,7 +117,9 @@ export function ReportsPage() {
         }}
         search={searchOf(choice, false).toString()}
       />
-      {canExport && range !== null && <ExportReport choice={choice} range={range} />}
+      {canExport && range !== null && (
+        <ExportReport choice={choice} key={searchOf(choice).toString()} range={range} />
+      )}
       <Results
         choice={choice}
         heading={resultsHeading}
