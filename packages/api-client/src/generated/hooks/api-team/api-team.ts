@@ -22,6 +22,8 @@ import type {
 
 import type {
   ProblemDetails,
+  Stream,
+  TeamTodayExportParams,
   TeamTodayParams,
   TeamTodayView
 } from '../../model';
@@ -158,6 +160,126 @@ export function useTeamToday<TData = Awaited<ReturnType<typeof teamToday>>, TErr
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getTeamTodayQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getTeamTodayExportUrl = (params?: TeamTodayExportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/team/today/export?${stringifiedParams}` : `/api/v1/team/today/export`
+}
+
+/**
+ * La lista de GET /team/today con los mismos parámetros scope, shift y date (sin limit ni cursor: van todas las personas, en el orden de urgencia), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos (REP-003, CSV de la lista). Una línea por persona: id del trabajador, nombre, estado (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy), entrada y entrada programada en HH:mm de la zona de su centro, la zona, modalidad y las banderas en revisión, marcaje faltante y sin convenio (Sí/No); los contadores no van. separator=comma|semicolon|tab (comma sin él). Más de 10,000 personas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH y el administrador (Team.Export); el soporte no. Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con su fecha, sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta la lista de Mi equipo hoy a CSV (UTF-8 con BOM): todas las personas, por urgencia, con los mismos filtros
+ */
+export const teamTodayExport = async (params?: TeamTodayExportParams, options?: Parameters<typeof apiFetch>[1]): Promise<Stream> => {
+
+  return apiFetch<Stream>(getTeamTodayExportUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTeamTodayExportQueryKey = (params?: TeamTodayExportParams,) => {
+    return [
+    `/api/v1/team/today/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getTeamTodayExportQueryOptions = <TData = Awaited<ReturnType<typeof teamTodayExport>>, TError = ErrorType<ProblemDetails>>(params?: TeamTodayExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamTodayExport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTeamTodayExportQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof teamTodayExport>>> = ({ signal }) => teamTodayExport(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof teamTodayExport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TeamTodayExportQueryResult = NonNullable<Awaited<ReturnType<typeof teamTodayExport>>>
+export type TeamTodayExportQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * La lista de GET /team/today con los mismos parámetros scope, shift y date (sin limit ni cursor: van todas las personas, en el orden de urgencia), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos (REP-003, CSV de la lista). Una línea por persona: id del trabajador, nombre, estado (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy), entrada y entrada programada en HH:mm de la zona de su centro, la zona, modalidad y las banderas en revisión, marcaje faltante y sin convenio (Sí/No); los contadores no van. separator=comma|semicolon|tab (comma sin él). Más de 10,000 personas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH y el administrador (Team.Export); el soporte no. Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con su fecha, sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta la lista de Mi equipo hoy a CSV (UTF-8 con BOM): todas las personas, por urgencia, con los mismos filtros
+ */
+export function useTeamTodayExport<TData = Awaited<ReturnType<typeof teamTodayExport>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  TeamTodayExportParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamTodayExport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof teamTodayExport>>,
+          TError,
+          Awaited<ReturnType<typeof teamTodayExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La lista de GET /team/today con los mismos parámetros scope, shift y date (sin limit ni cursor: van todas las personas, en el orden de urgencia), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos (REP-003, CSV de la lista). Una línea por persona: id del trabajador, nombre, estado (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy), entrada y entrada programada en HH:mm de la zona de su centro, la zona, modalidad y las banderas en revisión, marcaje faltante y sin convenio (Sí/No); los contadores no van. separator=comma|semicolon|tab (comma sin él). Más de 10,000 personas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH y el administrador (Team.Export); el soporte no. Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con su fecha, sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta la lista de Mi equipo hoy a CSV (UTF-8 con BOM): todas las personas, por urgencia, con los mismos filtros
+ */
+export function useTeamTodayExport<TData = Awaited<ReturnType<typeof teamTodayExport>>, TError = ErrorType<ProblemDetails>>(
+ params?: TeamTodayExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamTodayExport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof teamTodayExport>>,
+          TError,
+          Awaited<ReturnType<typeof teamTodayExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La lista de GET /team/today con los mismos parámetros scope, shift y date (sin limit ni cursor: van todas las personas, en el orden de urgencia), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos (REP-003, CSV de la lista). Una línea por persona: id del trabajador, nombre, estado (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy), entrada y entrada programada en HH:mm de la zona de su centro, la zona, modalidad y las banderas en revisión, marcaje faltante y sin convenio (Sí/No); los contadores no van. separator=comma|semicolon|tab (comma sin él). Más de 10,000 personas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH y el administrador (Team.Export); el soporte no. Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con su fecha, sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta la lista de Mi equipo hoy a CSV (UTF-8 con BOM): todas las personas, por urgencia, con los mismos filtros
+ */
+export function useTeamTodayExport<TData = Awaited<ReturnType<typeof teamTodayExport>>, TError = ErrorType<ProblemDetails>>(
+ params?: TeamTodayExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamTodayExport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * La lista de GET /team/today con los mismos parámetros scope, shift y date (sin limit ni cursor: van todas las personas, en el orden de urgencia), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos (REP-003, CSV de la lista). Una línea por persona: id del trabajador, nombre, estado (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy), entrada y entrada programada en HH:mm de la zona de su centro, la zona, modalidad y las banderas en revisión, marcaje faltante y sin convenio (Sí/No); los contadores no van. separator=comma|semicolon|tab (comma sin él). Más de 10,000 personas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH y el administrador (Team.Export); el soporte no. Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con su fecha, sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta la lista de Mi equipo hoy a CSV (UTF-8 con BOM): todas las personas, por urgencia, con los mismos filtros
+ */
+export function useTeamTodayExport<TData = Awaited<ReturnType<typeof teamTodayExport>>, TError = ErrorType<ProblemDetails>>(
+ params?: TeamTodayExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof teamTodayExport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTeamTodayExportQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

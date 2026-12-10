@@ -39,6 +39,9 @@ public sealed class PermissionMatrixTranscriptionTests
         { "API-Requests, API-Vacations, API-Overtime", [RequestView, RequestSubmitOwn, RequestManage], "S T O A O·R O·R — — — — R" },
         { "API-Approvals", [ApprovalDecide, ApprovalReassign], "— T O A — — — — — — —" },
         { "API-Team", [TeamView], "— T O A — — — — — — R" },
+
+        // Not a row of 07 §2.3: 04 REP-003 "CSV de la lista" for the roles of GET /team/today without support (BLK-F1-032 part 32e-2).
+        { "API-Team (exportación)", [TeamExport], "— T O A — — — — — — —" },
         // 07 §2.3 gives the group one row; the row of /employers in API-Admin-Organization keeps their changes for the administrator (ADM, HR R).
         { "API-Admin-Organization", [OrganizationView, OrganizationManage, EmployerManage, AllowedIpRangeManage], "— — O A — O·R — — — — R" },
 

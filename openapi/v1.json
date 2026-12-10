@@ -19469,6 +19469,165 @@
         "x-rate-limit-policy": "read"
       }
     },
+    "/api/v1/team/today/export": {
+      "get": {
+        "tags": [
+          "API-Team"
+        ],
+        "summary": "Exporta la lista de Mi equipo hoy a CSV (UTF-8 con BOM): todas las personas, por urgencia, con los mismos filtros",
+        "description": "La lista de GET /team/today con los mismos parámetros scope, shift y date (sin limit ni cursor: van todas las personas, en el orden de urgencia), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos (REP-003, CSV de la lista). Una línea por persona: id del trabajador, nombre, estado (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy), entrada y entrada programada en HH:mm de la zona de su centro, la zona, modalidad y las banderas en revisión, marcaje faltante y sin convenio (Sí/No); los contadores no van. separator=comma|semicolon|tab (comma sin él). Más de 10,000 personas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH y el administrador (Team.Export); el soporte no. Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con su fecha, sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.",
+        "operationId": "Team_TodayExport",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "shift",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "separator",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stream"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-REP-001",
+          "RF-REP-011",
+          "RF-REP-012"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-028",
+          "SEC-029",
+          "SEC-054"
+        ],
+        "x-permission": "Team.Export",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM"
+        ],
+        "x-reauth": true,
+        "x-rate-limit-policy": "reports"
+      }
+    },
     "/api/v1/teams": {
       "get": {
         "tags": [

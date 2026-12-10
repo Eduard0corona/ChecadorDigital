@@ -294,6 +294,7 @@ export * from './teamMemberView';
 export * from './teamPage';
 export * from './teamsListParams';
 export * from './teamTodayCounters';
+export * from './teamTodayExportParams';
 export * from './teamTodayLocal';
 export * from './teamTodayParams';
 export * from './teamTodayPerson';

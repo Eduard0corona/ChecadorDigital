@@ -97,6 +97,12 @@ public static class Permissions
     /// <summary>API-Team: my team today.</summary>
     public static readonly PermissionCode TeamView = new("Team.View");
 
+    /// <summary>
+    /// API-Team (exportación): the CSV of the list of "Mi equipo hoy" (04 REP-003, "CSV de la lista"; UX-050 "Exportar lista"; RF-REP-012): the roles of
+    /// <c>GET /team/today</c> in 07 (MGR, HR, ADM) without the read of support.
+    /// </summary>
+    public static readonly PermissionCode TeamExport = new("Team.Export");
+
     /// <summary>API-Admin-Organization: employers, work sites, structure, teams and workers.</summary>
     public static readonly PermissionCode OrganizationView = new("Organization.View");
 
