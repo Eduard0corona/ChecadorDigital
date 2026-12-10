@@ -5,6 +5,7 @@ using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.DailyFacts;
 using Jornada.Modules.Reporting.Exports;
 using Jornada.Modules.Reporting.Persistence;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -80,6 +81,7 @@ public static class ReportingModule
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddIntegrationEventConsumer<WorkdayRecalculatedV1, WorkdayRecalculatedConsumer>();
+        services.AddIntegrationEventConsumer<WorkdayInputsChangedV1, PunchStatusChangedConsumer>();
         services.TryAddScoped<DailyFactReconciliationJob>();
         services.TryAddScoped<DailyFactReconciliationFanOut>();
         services.AddHostedService<DailyFactReconciliationSchedule>();

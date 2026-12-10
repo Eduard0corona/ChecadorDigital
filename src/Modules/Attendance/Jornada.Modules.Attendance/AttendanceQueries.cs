@@ -15,7 +15,8 @@ namespace Jornada.Modules.Attendance;
 /// <summary>
 /// The attendance of a worker by date (<see cref="IAttendanceQueries"/>, BLK-F1-017 part 17f-2): the placement and the manager of the date from
 /// Organization, its calendar and its schedule from Scheduling, the standing of the worker before the agreement of register at its end from Compliance
-/// (BLK-F1-032 part 32b-1) and its calculated workdays and missing punches from <c>att</c>, inside the tenant of the caller (the filter of EF and RLS).
+/// (BLK-F1-032 part 32b-1) and its calculated workdays, with the ids of their punches (part 32b-3), and missing punches from <c>att</c>, inside the
+/// tenant of the caller (the filter of EF and RLS).
 /// </summary>
 /// <remarks>
 /// <c>SUPUESTO:</c> the placement and the calendar of every date come from Organization and Scheduling, also on a date with workdays, and not from the copy
@@ -190,5 +191,6 @@ internal sealed class AttendanceQueries(AttendanceDbContext context, IOrganizati
         record.EffectiveMinutes,
         record.ProvisionalMinutes,
         record.DisputedMinutes,
-        WorkdayRecords.StatusOf(record));
+        WorkdayRecords.StatusOf(record),
+        PunchIds(record.SegmentsJson));
 }

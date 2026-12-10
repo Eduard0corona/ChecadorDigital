@@ -14,6 +14,7 @@ using Jornada.Modules.Reporting;
 using Jornada.Modules.Reporting.DailyFacts;
 using Jornada.Modules.Reporting.Persistence;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
+using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -214,6 +215,65 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task RN_168_the_daily_fact_carries_the_manager_the_shift_the_agreement_and_the_punches_of_its_date()
+    {
+        // An entry at 09:00 that was born under review and is valid now, an exit at 17:00 invalidated by a correction, and the exit at 18:00 that the
+        // correction added, under review; her manager from Wednesday and the version 3 of the agreement, accepted on Tuesday (BLK-F1-032 part 32b-3).
+        var invalidated = Guid.Parse("0199c000-0000-7000-8000-000000000103");
+        var boss = EmployeeId.From(Guid.Parse("0199c000-0000-7000-8000-0000000000c1"));
+        var world = new WorkdayWorld
+        {
+            Punches =
+            [
+                Punch(ClockIn, PunchTypeCode.ClockIn, 9),
+                Punch(invalidated, PunchTypeCode.ClockOut, 17) with { Status = PunchStatusCode.Invalidated, Corrected = true },
+                Punch(ClockOut, PunchTypeCode.ClockOut, 18) with { Status = PunchStatusCode.UnderReview },
+            ],
+            InitiallyUnderReview = new HashSet<Guid> { ClockIn },
+            AddedByCorrection = new HashSet<Guid> { ClockOut },
+            Managers = [new ManagerPeriod(boss, Wednesday, null)],
+            Agreement = new AgreementAcceptanceHistory(
+                [new AcceptedAgreementVersion(Guid.Parse("0199c000-0000-7000-8000-0000000000c3"), 3, At(12, 0) - Duration.FromDays(1))]),
+            Now = At(20, 0),
+        };
+        await using var database = await CreateAsync(world);
+        await RecalculateAsync(database, TestDatabase.TenantA, "PunchCorrected");
+        await DeliverLastAsync(database, TestDatabase.TenantA);
+
+        // The invalidated exit falls inside the workday, so it counts on its date (MET-041) although it no longer counts towards the time worked (RN-020).
+        var fact = (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        fact.ShouldSatisfyAllConditions(
+            () => (fact.FactVersion, fact.ManagerEmployeeId).ShouldBe((1, (EmployeeId?)boss)),
+            () => (fact.ScheduleKind, fact.ScheduleTemplateId, fact.ShiftStartLocalMinute).ShouldBe(("Fixed", (Guid?)ScheduleTemplate, (int?)540)),
+            () => (fact.ExpectedStartUtc, fact.ExpectedStartLocalMinute, fact.RegistrationGraceMinutes)
+                .ShouldBe(((DateTime?)At(9, 0).ToDateTimeUtc(), (int?)540, (int?)7), "09:00 in Mexico City, with the tolerance of 7 min before the reminder"),
+            () => (fact.AgreementStatus, fact.AgreementVersion, fact.NoAgreement).ShouldBe(("Accepted", (int?)3, (bool?)false)),
+            () => (fact.PunchCount, fact.PunchValidCount, fact.PunchUnderReviewCount).ShouldBe(((int?)3, (int?)1, (int?)1)),
+            () => (fact.PunchInitialUnderReviewCount, fact.PunchInvalidatedCount, fact.PunchByCorrectionCount).ShouldBe(((int?)1, (int?)1, (int?)1)));
+
+        // Without manager nor acceptance (her acceptance withdrawn by the test): the next version says so, and her workday carries NoAgreement (RN-168).
+        (world.Managers, world.Agreement, world.Now) = ([], AgreementAcceptanceHistory.None, At(21, 0));
+        await RecalculateAsync(database, TestDatabase.TenantA, "EmployeeChanged");
+        await DeliverLastAsync(database, TestDatabase.TenantA);
+        var without = (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (without.FactVersion, without.ManagerEmployeeId, without.AgreementStatus, without.AgreementVersion, without.NoAgreement)
+            .ShouldBe((2, (EmployeeId?)null, "WithoutAgreement", (int?)null, (bool?)true));
+
+        // A holiday not designated, without hours nor punches: no shift, no expected start nor tolerance, and its punches are 0, not unknown (S2).
+        (world.Calendar, world.WithHours, world.Punches, world.Now) = ((DayKind.Holiday, true, false), false, [], At(22, 0));
+        await RecalculateAsync(database, TestDatabase.TenantA, "PunchCorrected");
+        await DeliverLastAsync(database, TestDatabase.TenantA);
+        var free = (await FactsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        free.ShouldSatisfyAllConditions(
+            () => (free.FactVersion, free.WorkdayCount, free.ScheduleKind, free.ScheduleTemplateId).ShouldBe((3, 0, "Fixed", (Guid?)ScheduleTemplate)),
+            () => (free.ShiftStartLocalMinute, free.ExpectedStartUtc, free.ExpectedStartLocalMinute, free.RegistrationGraceMinutes)
+                .ShouldBe(((int?)null, (DateTime?)null, (int?)null, (int?)null)),
+            () => free.NoAgreement.ShouldBe(false, "a date without workdays has none that lacks the agreement"),
+            () => (free.PunchCount, free.PunchValidCount, free.PunchUnderReviewCount).ShouldBe(((int?)0, (int?)0, (int?)0)),
+            () => (free.PunchInitialUnderReviewCount, free.PunchInvalidatedCount, free.PunchByCorrectionCount).ShouldBe(((int?)0, (int?)0, (int?)0)));
+    }
+
+    [Fact]
     public async Task SEC_002_the_daily_fact_of_a_tenant_is_rebuilt_without_seeing_or_touching_the_one_of_another()
     {
         var world = new WorkdayWorld { Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)], Now = At(20, 0) };
@@ -242,14 +302,14 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
         var day = new AttendanceDay(
             Ana, Wednesday, Employer, Site, null, "Holiday", true, false, "Field", "America/Tijuana", 420,
             [
-                new CalculatedWorkday(1, 2, "rules-a", "Day", "Mixed", 300, 10, 20, 5, 270, 30, 0, WorkdayStates.Provisional | WorkdayStates.NoAgreement),
-                new CalculatedWorkday(2, 3, "rules-b", "Night", "Night", 240, 0, 0, 0, 240, 0, 60, WorkdayStates.Disputed | WorkdayStates.PostClose),
+                new CalculatedWorkday(1, 2, "rules-a", "Day", "Mixed", 300, 10, 20, 5, 270, 30, 0, WorkdayStates.Provisional | WorkdayStates.NoAgreement, [ClockIn]),
+                new CalculatedWorkday(2, 3, "rules-b", "Night", "Night", 240, 0, 0, 0, 240, 0, 60, WorkdayStates.Disputed | WorkdayStates.PostClose, [ClockOut]),
             ],
             2,
             EmployeeId.From(Guid.CreateVersion7()), "Fixed", ScheduleVersion, 1320, At(22, 0), 10, "PendingReacceptance", 2);
         var fact = new DailyEmployeeFact { FactVersion = 7, WorkdayDate = Date, DepartmentId = Department, IsOpen = true };
 
-        DailyFactProjection.Apply(fact, day);
+        DailyFactProjection.Apply(fact, day, new PunchCounts(2, 1, 1, 1, 0, 0));
 
         fact.ShouldSatisfyAllConditions(
             () => (fact.FactVersion, fact.WorkdayDate).ShouldBe((7, Date), "the key and the version are the consumer's"),
@@ -261,7 +321,43 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
             () => (fact.EffectiveMinutes, fact.ProvisionalMinutes, fact.DisputedMinutes).ShouldBe((510, 30, 60)),
             () => (fact.IsOpen, fact.IsIncomplete, fact.IsProvisional, fact.IsCorrected, fact.IsDisputed, fact.IsPostClose)
                 .ShouldBe((false, false, true, false, true, true)),
-            () => (fact.WorkdayCount, fact.MissingPunchOpenCount).ShouldBe((2, 2)));
+            () => (fact.WorkdayCount, fact.MissingPunchOpenCount).ShouldBe((2, 2)),
+            () => (fact.NoAgreement, fact.PunchCount, fact.PunchValidCount, fact.PunchUnderReviewCount).ShouldBe(((bool?)true, (int?)2, (int?)1, (int?)1)),
+            () => DailyFactProjection.PunchesOf(day).ShouldBe([ClockIn, ClockOut], "the punches of both workdays count on the date"));
+    }
+
+    [Fact]
+    public async Task RN_030_the_counts_of_the_daily_fact_follow_the_status_of_a_punch_out_of_sequence_although_its_workday_does_not_change()
+    {
+        // An entry at 09:00, a second entry at 10:00 out of sequence (RN-022: kept and not paired, so SegmentsJson keeps its id and not its status) and the
+        // exit at 18:00, all valid (review of #319).
+        var repeated = Guid.Parse("0199c000-0000-7000-8000-000000000104");
+        var entry = Punch(ClockIn, PunchTypeCode.ClockIn, 9);
+        var second = Punch(repeated, PunchTypeCode.ClockIn, 10);
+        var exit = Punch(ClockOut, PunchTypeCode.ClockOut, 18);
+        var world = new WorkdayWorld { Punches = [entry, second, exit], Now = At(20, 0) };
+        await using var database = await CreateAsync(world);
+        await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded");
+        await DeliverLastAsync(database, TestDatabase.TenantA);
+        (await CountsAsync(database)).ShouldBe((1, 3, 3, 0));
+
+        // TimeTracking sends the second entry "en revisión" (D18): its recalculation finds the same workday and publishes nothing.
+        world.Punches = [entry, second with { Status = PunchStatusCode.UnderReview }, exit];
+        var recalculated = await PublishedAsync(database, TestDatabase.TenantA, nameof(WorkdayRecalculatedV1));
+        await RecalculateAsync(database, TestDatabase.TenantA, "PunchStatusChanged");
+        (await PublishedAsync(database, TestDatabase.TenantA, nameof(WorkdayRecalculatedV1))).ShouldBe(recalculated, "the workday did not change");
+        (await CountsAsync(database)).ShouldBe((1, 3, 3, 0), "nothing has told Reporting yet");
+
+        // The event of the change of status reaches the fact: the punch counts under review, in a new version (RN-030).
+        await DeliverInputsAsync(database, WorkdayInputsChange.PunchStatusChanged);
+        (await CountsAsync(database)).ShouldBe((2, 3, 2, 1));
+
+        // Resolved valid: the event of a punch recorded is not read (its id reaches the fact with the recalculation that adds it), that of a correction is.
+        world.Punches = [entry, second, exit];
+        await DeliverInputsAsync(database, WorkdayInputsChange.PunchRecorded);
+        (await CountsAsync(database)).ShouldBe((2, 3, 2, 1), "a punch recorded leaves the row as it is");
+        await DeliverInputsAsync(database, WorkdayInputsChange.CorrectionApplied);
+        (await CountsAsync(database)).ShouldBe((3, 3, 3, 0));
     }
 
     [Fact]
@@ -271,7 +367,9 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
         services.AddReportingWorker();
 
         using var provider = services.BuildServiceProvider();
-        provider.GetRequiredService<IntegrationEventRegistry>().HandlersOf(typeof(WorkdayRecalculatedV1)).ShouldBe([typeof(WorkdayRecalculatedConsumer)]);
+        var registry = provider.GetRequiredService<IntegrationEventRegistry>();
+        registry.HandlersOf(typeof(WorkdayRecalculatedV1)).ShouldBe([typeof(WorkdayRecalculatedConsumer)]);
+        registry.HandlersOf(typeof(WorkdayInputsChangedV1)).ShouldBe([typeof(PunchStatusChangedConsumer)], "the status of a punch that leaves its workday as it is");
     }
 
     private Task<TestDatabase> CreateAsync(WorkdayWorld world, Action<IServiceCollection>? configure = null) => TestDatabase.CreateAsync(
@@ -313,6 +411,25 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
 
     private static Task DeliverAsync(TestDatabase database, TenantId tenant, WorkdayRecalculatedV1 integrationEvent) =>
         DailyFactDelivery.DeliverAsync(database.Services, tenant, integrationEvent, Token);
+
+    /// <summary>Delivers to the consumer of Reporting a change of the inputs of Ana from Tuesday to Thursday, as TimeTracking publishes it.</summary>
+    private static Task DeliverInputsAsync(TestDatabase database, WorkdayInputsChange reason) => DailyFactDelivery.DeliverAsync(
+        database.Services, TestDatabase.TenantA, new WorkdayInputsChangedV1(Ana, Wednesday.PlusDays(-1), Wednesday.PlusDays(1), reason), Token);
+
+    /// <summary>How many messages of <paramref name="type"/> the tenant has in the outbox.</summary>
+    private static async Task<int> PublishedAsync(TestDatabase database, TenantId tenant, string type)
+    {
+        var options = new DbContextOptionsBuilder<OutboxDbContext>().UseSqlServer(database.ConnectionString).Options;
+        await using var context = new OutboxDbContext(options);
+        return await context.Messages.AsNoTracking().CountAsync(row => row.TenantId == tenant.Value && row.Type == type, Token);
+    }
+
+    /// <summary>The version of the row of Wednesday and its punches: in total, valid and under review.</summary>
+    private static async Task<(int Version, int? Total, int? Valid, int? UnderReview)> CountsAsync(TestDatabase database)
+    {
+        var fact = (await FactsAsync(database, TestDatabase.TenantA)).Single(row => row.WorkdayDate == Date);
+        return (fact.FactVersion, fact.PunchCount, fact.PunchValidCount, fact.PunchUnderReviewCount);
+    }
 
     private static async Task<IReadOnlyList<AttendanceDay>> AttendanceAsync(TestDatabase database, TenantId tenant, DateInterval dates)
     {

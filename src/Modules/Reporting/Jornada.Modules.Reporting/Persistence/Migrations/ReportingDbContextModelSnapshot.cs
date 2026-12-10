@@ -40,6 +40,15 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
                         .HasColumnType("varchar(8)")
                         .UseCollation("Latin1_General_100_BIN2");
 
+                    b.Property<string>("AgreementStatus")
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<int?>("AgreementVersion")
+                        .HasColumnType("int");
+
                     b.Property<int?>("CalculationVersion")
                         .HasColumnType("int");
 
@@ -78,6 +87,13 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
                     b.Property<Guid>("EmployerId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int?>("ExpectedStartLocalMinute")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ExpectedStartUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
                     b.Property<int>("FactVersion")
                         .IsConcurrencyToken()
                         .HasColumnType("int");
@@ -106,13 +122,37 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
                     b.Property<bool>("IsProvisional")
                         .HasColumnType("bit");
 
+                    b.Property<Guid?>("ManagerEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("MissingPunchOpenCount")
                         .HasColumnType("int");
+
+                    b.Property<bool?>("NoAgreement")
+                        .HasColumnType("bit");
 
                     b.Property<int>("NonComputableBreakMinutes")
                         .HasColumnType("int");
 
                     b.Property<int>("ProvisionalMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PunchByCorrectionCount")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PunchCount")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PunchInitialUnderReviewCount")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PunchInvalidatedCount")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PunchUnderReviewCount")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PunchValidCount")
                         .HasColumnType("int");
 
                     b.Property<string>("ReferenceTimeZone")
@@ -122,13 +162,28 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
                         .HasColumnType("varchar(64)")
                         .UseCollation("Latin1_General_100_BIN2");
 
+                    b.Property<int?>("RegistrationGraceMinutes")
+                        .HasColumnType("int");
+
                     b.Property<string>("RuleSetVersion")
                         .HasMaxLength(32)
                         .IsUnicode(false)
                         .HasColumnType("varchar(32)")
                         .UseCollation("Latin1_General_100_BIN2");
 
+                    b.Property<string>("ScheduleKind")
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ScheduleTemplateId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("ScheduledMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ShiftStartLocalMinute")
                         .HasColumnType("int");
 
                     b.Property<DateTime>("UpdatedAtUtc")
@@ -158,6 +213,10 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_DailyEmployeeFact_ActualWorkdayType", "[ActualWorkdayType] IN ('Day', 'Night', 'Mixed')");
 
+                            t.HasCheckConstraint("CK_DailyEmployeeFact_AgreementStatus", "[AgreementStatus] IN ('Accepted', 'PendingReacceptance', 'WithoutAgreement', 'Declined')");
+
+                            t.HasCheckConstraint("CK_DailyEmployeeFact_AgreementVersion", "[AgreementVersion] IS NULL OR ([AgreementVersion] >= 1 AND [AgreementStatus] IS NOT NULL)");
+
                             t.HasCheckConstraint("CK_DailyEmployeeFact_CalculationVersion", "[CalculationVersion] >= 1");
 
                             t.HasCheckConstraint("CK_DailyEmployeeFact_Counts", "[WorkdayCount] >= 0 AND [MissingPunchOpenCount] >= 0");
@@ -170,11 +229,21 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_DailyEmployeeFact_EffectiveWorkMode", "[EffectiveWorkMode] IN ('OnSite', 'Remote', 'Field')");
 
+                            t.HasCheckConstraint("CK_DailyEmployeeFact_ExpectedStart", "([ExpectedStartUtc] IS NULL AND [ExpectedStartLocalMinute] IS NULL) OR ([ExpectedStartUtc] IS NOT NULL AND [ExpectedStartLocalMinute] IS NOT NULL)");
+
                             t.HasCheckConstraint("CK_DailyEmployeeFact_FactVersion", "[FactVersion] >= 1");
+
+                            t.HasCheckConstraint("CK_DailyEmployeeFact_LocalMinutes", "[ShiftStartLocalMinute] BETWEEN 0 AND 1439 AND [ExpectedStartLocalMinute] BETWEEN 0 AND 1439");
 
                             t.HasCheckConstraint("CK_DailyEmployeeFact_Minutes", "[ScheduledMinutes] >= 0 AND [GrossMinutes] >= 0 AND [ComputableBreakMinutes] >= 0 AND [NonComputableBreakMinutes] >= 0 AND [EarlyArrivalExcludedMinutes] >= 0 AND [EffectiveMinutes] >= 0 AND [ProvisionalMinutes] >= 0 AND [DisputedMinutes] >= 0");
 
                             t.HasCheckConstraint("CK_DailyEmployeeFact_ProvisionalMinutes", "[ProvisionalMinutes] <= [EffectiveMinutes] AND [DisputedMinutes] <= [EffectiveMinutes]");
+
+                            t.HasCheckConstraint("CK_DailyEmployeeFact_PunchCounts", "([PunchCount] IS NULL AND [PunchValidCount] IS NULL AND [PunchUnderReviewCount] IS NULL AND [PunchInitialUnderReviewCount] IS NULL AND [PunchInvalidatedCount] IS NULL AND [PunchByCorrectionCount] IS NULL) OR ([PunchCount] IS NOT NULL AND [PunchCount] >= 0 AND [PunchValidCount] IS NOT NULL AND [PunchValidCount] >= 0 AND [PunchUnderReviewCount] IS NOT NULL AND [PunchUnderReviewCount] >= 0 AND [PunchInitialUnderReviewCount] IS NOT NULL AND [PunchInitialUnderReviewCount] >= 0 AND [PunchInvalidatedCount] IS NOT NULL AND [PunchInvalidatedCount] >= 0 AND [PunchByCorrectionCount] IS NOT NULL AND [PunchByCorrectionCount] >= 0 AND [PunchValidCount] + [PunchUnderReviewCount] + [PunchInvalidatedCount] <= [PunchCount] AND [PunchInitialUnderReviewCount] <= [PunchCount] AND [PunchByCorrectionCount] <= [PunchCount])");
+
+                            t.HasCheckConstraint("CK_DailyEmployeeFact_RegistrationGraceMinutes", "[RegistrationGraceMinutes] >= 0");
+
+                            t.HasCheckConstraint("CK_DailyEmployeeFact_ScheduleKind", "[ScheduleKind] IN ('Fixed', 'Rotating', 'Flexible', 'None')");
 
                             t.HasCheckConstraint("CK_DailyEmployeeFact_WorkdayType", "[WorkdayType] IN ('Day', 'Night', 'Mixed')");
 

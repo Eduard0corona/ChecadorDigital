@@ -68,6 +68,12 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     /// <summary>Whether every day has the hours of 09:00 to 18:00 (by default) or none (a holiday or a rest day of the template).</summary>
     public bool WithHours { get; set; } = true;
 
+    /// <summary>The punches of <see cref="Punches"/> that entered "en revisión", whatever they are now (none, by default; BLK-F1-032 part 32b-3).</summary>
+    public IReadOnlySet<Guid> InitiallyUnderReview { get; set; } = new HashSet<Guid>();
+
+    /// <summary>The punches of <see cref="Punches"/> that an accepted correction added (none, by default).</summary>
+    public IReadOnlySet<Guid> AddedByCorrection { get; set; } = new HashSet<Guid>();
+
     /// <summary>Runs each time the punches of a date are read, before they are returned: a test makes the reading fail or changes the queue meanwhile.</summary>
     public Func<Task>? WhileReading { get; set; }
 
@@ -158,10 +164,30 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         bool withCoordinates,
         CancellationToken cancellationToken) => throw new NotSupportedException();
 
+    /// <summary>
+    /// The punches of <see cref="Punches"/> among the ids of each date, counted as TimeTracking counts them (BLK-F1-032 part 32b-2): by their status, by
+    /// <see cref="InitiallyUnderReview"/> and by <see cref="AddedByCorrection"/>; an id that is not one of hers counts nowhere.
+    /// </summary>
     public ValueTask<IReadOnlyDictionary<LocalDate, PunchCounts>> CountPunchesByDateAsync(
         EmployeeId employee,
         IReadOnlyDictionary<LocalDate, IReadOnlyCollection<Guid>> punchesByDate,
-        CancellationToken cancellationToken) => throw new NotSupportedException();
+        CancellationToken cancellationToken)
+    {
+        var punches = employee == Ana ? Punches.ToDictionary(static punch => punch.PunchId) : new Dictionary<Guid, PunchInForce>();
+        return ValueTask.FromResult<IReadOnlyDictionary<LocalDate, PunchCounts>>(punchesByDate.ToDictionary(
+            static date => date.Key,
+            date =>
+            {
+                List<PunchInForce> found = [.. date.Value.Distinct().Select(id => punches.GetValueOrDefault(id)).OfType<PunchInForce>()];
+                return new PunchCounts(
+                    found.Count,
+                    found.Count(static punch => punch.Status == PunchStatusCode.Valid),
+                    found.Count(static punch => punch.Status == PunchStatusCode.UnderReview),
+                    found.Count(punch => InitiallyUnderReview.Contains(punch.PunchId)),
+                    found.Count(static punch => punch.Status == PunchStatusCode.Invalidated),
+                    found.Count(punch => AddedByCorrection.Contains(punch.PunchId)));
+            }));
+    }
 
     public ValueTask<IReadOnlyList<EmployeePresence>> GetPresenceAsync(
         IReadOnlyCollection<EmployeeId> employees,

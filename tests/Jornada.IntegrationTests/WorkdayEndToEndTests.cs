@@ -88,7 +88,9 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
             () => (openFact.WorkdayDate, openFact.FactVersion, openFact.WorkdayCount).ShouldBe((wednesday.ToDateOnly(), 1, 1)),
             () => (openFact.DayKind, openFact.ScheduledMinutes, openFact.ReferenceTimeZone).ShouldBe(("Workday", 480, "America/Mexico_City")),
             () => (openFact.IsOpen, openFact.IsIncomplete, openFact.MissingPunchOpenCount).ShouldBe((true, false, 0)),
-            () => openFact.WorkSiteId.ShouldNotBe(Guid.Empty));
+            () => openFact.WorkSiteId.ShouldNotBe(Guid.Empty),
+            () => (openFact.PunchCount, openFact.PunchInvalidatedCount, openFact.PunchByCorrectionCount)
+                .ShouldBe(((int?)1, (int?)0, (int?)0), "its entry, counted by TimeTracking (BLK-F1-032 part 32b-3)"));
 
         // 21:59: the detection of the tenant finds nothing past its deadline.
         clock.Now = At(wednesday, 21, 59);
@@ -118,7 +120,8 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
         incompleteFact.ShouldSatisfyAllConditions(
             () => incompleteFact.FactVersion.ShouldBe(2),
             () => (incompleteFact.IsOpen, incompleteFact.IsIncomplete, incompleteFact.MissingPunchOpenCount).ShouldBe((false, true, 1)),
-            () => (incompleteFact.GrossMinutes, incompleteFact.EffectiveMinutes).ShouldBe((0, 0), "the fact estimates no hours either"));
+            () => (incompleteFact.GrossMinutes, incompleteFact.EffectiveMinutes).ShouldBe((0, 0), "the fact estimates no hours either"),
+            () => incompleteFact.PunchCount.ShouldBe(1, "the entry alone: the missing exit is not a punch"));
 
         // The system detects and asks for a correction; it never creates the exit (P-2). The event goes out once, for Notifications (RF-MAR-010).
         (await PunchesAsync(identity.Database, employee)).ShouldBe(["ClockIn"]);
@@ -361,7 +364,12 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
         (await PunchesAsync(identity.Database, employee)).ShouldBe(["ClockIn", "ClockOut"]);
         PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, Punch, entry)).ShouldBe(before[0], "the signal is a fact beside the punch (D18)");
         PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, Punch, exit)).ShouldBe(before[1]);
-        var fact = (await FactsAsync(worker, employee)).ShouldHaveSingleItem();
+        // The change of status also rewrote the facts of its dates, d−1..d+1 (RN-030, BLK-F1-032 part 32b-3): the neighbours are dense days without a
+        // workday, as the nightly sweep leaves them.
+        var facts = await FactsAsync(worker, employee);
+        facts.Select(static row => (row.WorkdayDate, row.WorkdayCount))
+            .ShouldBe([(wednesday.PlusDays(-1).ToDateOnly(), 0), (wednesday.ToDateOnly(), 1), (wednesday.PlusDays(1).ToDateOnly(), 0)]);
+        var fact = facts[1];
         fact.ShouldSatisfyAllConditions(
             () => (fact.WorkdayCount, fact.IsProvisional, fact.IsIncomplete, fact.MissingPunchOpenCount).ShouldBe((1, true, false, 0)),
             () => (fact.EffectiveMinutes, fact.ProvisionalMinutes).ShouldBe((480, 480), "the day is worked: a day with a punch in review is never an absence"));
@@ -376,7 +384,7 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
         await DeliverAsync(worker, identity.Database);
         var validated = (await RecordsAsync(worker, employee)).ShouldHaveSingleItem();
         (validated.IsProvisional, validated.EffectiveMinutes, validated.ProvisionalMinutes).ShouldBe((false, 480, 0));
-        var validatedFact = (await FactsAsync(worker, employee)).ShouldHaveSingleItem();
+        var validatedFact = (await FactsAsync(worker, employee)).Single(row => row.WorkdayDate == wednesday.ToDateOnly());
         (validatedFact.IsProvisional, validatedFact.EffectiveMinutes, validatedFact.ProvisionalMinutes).ShouldBe((false, 480, 0));
         PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, Punch, entry)).ShouldBe(before[0], "the validation is a change beside the punch (RN-180)");
         PunchAnnotationTests.Comparable(await PunchPipelineTests.RowAsync(identity.Database, Punch, exit)).ShouldBe(before[1]);

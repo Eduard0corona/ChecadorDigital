@@ -7,8 +7,8 @@ namespace Jornada.Modules.Reporting.Persistence;
 
 /// <summary>
 /// The context of the <c>rep</c> schema (06 §3.11), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: the daily fact of
-/// each worker (BLK-F1-017 part 17f-1) and the exports with their files (BLK-F1-029 part 29d). The facts are projections (06 §5.1): the attendance of
-/// each date rebuilds them (04 §2.7); an export and its files are its log (R-AUD), not a projection.
+/// each worker (BLK-F1-017 part 17f-1, BLK-F1-032 part 32b-3) and the exports with their files (BLK-F1-029 part 29d). The facts are projections
+/// (06 §5.1): the attendance of each date rebuilds them (04 §2.7); an export and its files are its log (R-AUD), not a projection.
 /// </summary>
 internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -30,6 +30,13 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
         nameof(DailyEmployeeFact.ScheduledMinutes), nameof(DailyEmployeeFact.GrossMinutes), nameof(DailyEmployeeFact.ComputableBreakMinutes),
         nameof(DailyEmployeeFact.NonComputableBreakMinutes), nameof(DailyEmployeeFact.EarlyArrivalExcludedMinutes), nameof(DailyEmployeeFact.EffectiveMinutes),
         nameof(DailyEmployeeFact.ProvisionalMinutes), nameof(DailyEmployeeFact.DisputedMinutes),
+    ];
+
+    /// <summary>The punches of a date by their status (BLK-F1-032 part 32b-3): all of them null on a row written before, or none.</summary>
+    private static readonly string[] PunchCountColumns =
+    [
+        nameof(DailyEmployeeFact.PunchCount), nameof(DailyEmployeeFact.PunchValidCount), nameof(DailyEmployeeFact.PunchUnderReviewCount),
+        nameof(DailyEmployeeFact.PunchInitialUnderReviewCount), nameof(DailyEmployeeFact.PunchInvalidatedCount), nameof(DailyEmployeeFact.PunchByCorrectionCount),
     ];
 
     internal DbSet<DailyEmployeeFact> DailyEmployeeFacts => Set<DailyEmployeeFact>();
@@ -77,6 +84,29 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
                     "([WorkdayCount] >= 1 AND [CalculationVersion] IS NOT NULL AND [RuleSetVersion] IS NOT NULL AND [WorkdayType] IS NOT NULL AND [ActualWorkdayType] IS NOT NULL)"
                     + " OR ([WorkdayCount] = 0 AND [CalculationVersion] IS NULL AND [RuleSetVersion] IS NULL AND [WorkdayType] IS NULL AND [ActualWorkdayType] IS NULL"
                     + " AND [GrossMinutes] = 0 AND [IsOpen] = 0 AND [IsIncomplete] = 0 AND [IsProvisional] = 0 AND [MissingPunchOpenCount] = 0)");
+
+                // BLK-F1-032 part 32b-3: nullable, so that a row written before (or by the code of the previous version while the migration runs) passes;
+                // a CHECK constraint passes when its condition is unknown, so each one holds only for the values present.
+                table.HasCheckConstraint("CK_DailyEmployeeFact_ScheduleKind", $"[ScheduleKind] IN ({Quoted(ReportingVocabulary.ScheduleKinds)})");
+                table.HasCheckConstraint("CK_DailyEmployeeFact_AgreementStatus", $"[AgreementStatus] IN ({Quoted(ReportingVocabulary.AgreementStatuses)})");
+                table.HasCheckConstraint(
+                    "CK_DailyEmployeeFact_LocalMinutes", "[ShiftStartLocalMinute] BETWEEN 0 AND 1439 AND [ExpectedStartLocalMinute] BETWEEN 0 AND 1439");
+                table.HasCheckConstraint(
+                    "CK_DailyEmployeeFact_ExpectedStart",
+                    "([ExpectedStartUtc] IS NULL AND [ExpectedStartLocalMinute] IS NULL) OR ([ExpectedStartUtc] IS NOT NULL AND [ExpectedStartLocalMinute] IS NOT NULL)");
+                table.HasCheckConstraint("CK_DailyEmployeeFact_RegistrationGraceMinutes", "[RegistrationGraceMinutes] >= 0");
+                table.HasCheckConstraint(
+                    "CK_DailyEmployeeFact_AgreementVersion", "[AgreementVersion] IS NULL OR ([AgreementVersion] >= 1 AND [AgreementStatus] IS NOT NULL)");
+
+                // The punches of a date (04 §2.2, MET-041): every count or none (each IS NOT NULL, so that a row with only some of them is false and not
+                // unknown); never negative; the three statuses in force are apart (RN-180), and the initial status and the correction that added a punch
+                // pick some of them.
+                table.HasCheckConstraint(
+                    "CK_DailyEmployeeFact_PunchCounts",
+                    $"({string.Join(" AND ", PunchCountColumns.Select(static column => $"[{column}] IS NULL"))})"
+                    + $" OR ({string.Join(" AND ", PunchCountColumns.Select(static column => $"[{column}] IS NOT NULL AND [{column}] >= 0"))}"
+                    + " AND [PunchValidCount] + [PunchUnderReviewCount] + [PunchInvalidatedCount] <= [PunchCount]"
+                    + " AND [PunchInitialUnderReviewCount] <= [PunchCount] AND [PunchByCorrectionCount] <= [PunchCount])");
             });
 
             entity.HasKey(static fact => new { fact.TenantId, fact.WorkdayDate, fact.EmployeeId }).IsClustered();
@@ -89,6 +119,8 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
             entity.Property(static fact => fact.ActualWorkdayType).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static fact => fact.ReferenceTimeZone).HasMaxLength(ReportingVocabulary.TimeZoneMaxLength).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static fact => fact.EffectiveWorkMode).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static fact => fact.ScheduleKind).HasMaxLength(8).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static fact => fact.AgreementStatus).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
         });
 
     // 06 ENT-ExportJob (BLK-F1-029 part 29d): clustered by tenant and request, newest first (06's index, the list of 07 GET /exports in a stable order).
