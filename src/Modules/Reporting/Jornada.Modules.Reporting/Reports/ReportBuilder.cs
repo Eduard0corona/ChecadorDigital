@@ -20,7 +20,7 @@ internal sealed record ReportLine(Guid? GroupId, DateInterval Period, IReadOnlyL
 }
 
 /// <summary>
-/// The pure part of a report (BLK-F1-032 part 32d-1): the rows the caller already sees and that pass the filters, split in groups and periods, the figures
+/// The pure part of a report (BLK-F1-032 parts 32d-1 and 32d-2): the rows the caller already sees and that pass the filters, split in groups and periods, the figures
 /// of each with the metrics of 32a (the formulas live there, not here), and the pages.
 /// </summary>
 /// <remarks>
@@ -72,15 +72,21 @@ internal static class ReportBuilder
     /// <summary>The figures of <paramref name="rows"/> for the report <paramref name="kind"/>.</summary>
     /// <param name="kind">The report.</param>
     /// <param name="rows">The worker-days.</param>
-    /// <param name="closing">When the evaluation of a date closes (<c>CERR</c>); attendance only, null for another report.</param>
+    /// <param name="closing">When the evaluation of a date closes (<c>CERR</c>); attendance and record quality only, null for another report.</param>
     /// <param name="now">The instant of the report.</param>
-    /// <exception cref="ArgumentException">An attendance without <paramref name="closing"/>.</exception>
-    public static ReportFiguresView Figures(ReportKind kind, IReadOnlyList<FactRow> rows, EvaluationClosing? closing, Instant now)
+    /// <param name="cut">The cut of MET-045 (<see cref="CutOf"/>); record quality only.</param>
+    /// <exception cref="ArgumentException">An attendance or a record quality without <paramref name="closing"/>, or a record quality without a cut.</exception>
+    public static ReportFiguresView Figures(ReportKind kind, IReadOnlyList<FactRow> rows, EvaluationClosing? closing, Instant now, LocalDate? cut = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        if (kind == ReportKind.Attendance && closing is null)
+        if (kind is ReportKind.Attendance or ReportKind.RecordQuality && closing is null)
         {
-            throw new ArgumentException("An attendance needs the closing of the evaluation.", nameof(closing));
+            throw new ArgumentException("An attendance or a record quality needs the closing of the evaluation.", nameof(closing));
+        }
+
+        if (kind == ReportKind.RecordQuality && cut is null)
+        {
+            throw new ArgumentException("A record quality needs the cut of MET-045.", nameof(cut));
         }
         var flags = new ReportFlagsView(
             rows.Count(MetricSets.IsProvisional),
@@ -92,7 +98,18 @@ internal static class ReportBuilder
             rows.Count,
             closing is not null && kind == ReportKind.Attendance ? Attendance(AttendanceMetrics.Calculate(rows, closing, now)) : null,
             kind == ReportKind.WorkedVsScheduled ? WorkedTime(rows) : null,
+            kind == ReportKind.RecordQuality ? RecordQuality(rows, closing!, now, cut!.Value) : null,
             flags);
+    }
+
+    /// <summary>
+    /// The cut <c>t</c> of MET-045 for <paramref name="period"/>: its last date, or <paramref name="today"/> while it is in progress (04 MET-045 "al corte";
+    /// the daily fact already has the rows of tomorrow, S8, which are not a cut).
+    /// </summary>
+    public static LocalDate CutOf(DateInterval period, LocalDate today)
+    {
+        ArgumentNullException.ThrowIfNull(period);
+        return period.End < today ? period.End : today;
     }
 
     /// <summary>The page after <paramref name="after"/> of at most <paramref name="limit"/> rows, and the cursor of the next one.</summary>
@@ -124,6 +141,42 @@ internal static class ReportBuilder
             ReportMetricView.Of(summary.WorkedDayRate),
             ReportMetricView.Of(summary.Orphans.Count),
             ReportMetricView.Of(summary.Orphans.Rate));
+
+    private static ReportRecordQualityView RecordQuality(IReadOnlyList<FactRow> rows, EvaluationClosing closing, Instant now, LocalDate cut)
+    {
+        var quality = RecordQualityMetrics.Calculate(rows, cut);
+        var attendance = AttendanceMetrics.Calculate(rows, closing, now);
+        var (incomplete, punches, disputes, agreement, orphans) =
+            (quality.Incomplete, quality.PunchStatuses, quality.Disputes, quality.Agreement, attendance.Orphans);
+        return new ReportRecordQualityView(
+            ReportMetricView.Of(incomplete.Incomplete),
+            ReportMetricView.Of(incomplete.DaysWithPunches),
+            ReportMetricView.Of(incomplete.Rate),
+            ReportMetricView.Of(incomplete.Overdue),
+            ReportMetricView.Of(punches.Punches),
+            ReportMetricView.Of(punches.Valid),
+            ReportMetricView.Of(punches.UnderReview),
+            ReportMetricView.Of(punches.EnteredUnderReview),
+            ReportMetricView.Of(punches.Invalidated),
+            ReportMetricView.Of(punches.ByCorrection),
+            ReportMetricView.Of(punches.RejectedAttempts),
+            ReportMetricView.Of(quality.CorrectedWorkdayRate),
+            ReportMetricView.Of(disputes.Disputed),
+            ReportMetricView.Of(disputes.Rate),
+            ReportMetricView.Of(disputes.Minutes),
+            ReportMetricView.Of(disputes.WithoutConsent),
+            LocalDatePattern.Iso.Format(cut),
+            ReportMetricView.Of(agreement.AcceptedRate),
+            ReportMetricView.Of(agreement.PendingReacceptance),
+            ReportMetricView.Of(agreement.WithoutAgreement),
+            ReportMetricView.Of(agreement.NoAgreementWorkdayRate),
+            ReportMetricView.Of(attendance.WorkedDayRate),
+            ReportMetricView.Of(orphans.Count),
+            ReportMetricView.Of(orphans.Rate),
+            ReportMetricView.Of(orphans.Open),
+            ReportMetricView.Of(orphans.ClosedUnresolved),
+            ReportMetricView.Of(orphans.Resolved));
+    }
 
     private static ReportWorkedTimeView WorkedTime(IReadOnlyList<FactRow> rows)
     {

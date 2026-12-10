@@ -7,6 +7,7 @@
  */
 import type { ReportFiguresView } from './reportFiguresView';
 import type { ReportFiltersView } from './reportFiltersView';
+import type { ReportHighlightView } from './reportHighlightView';
 import type { ReportRowView } from './reportRowView';
 
 export interface ReportView {
@@ -31,6 +32,8 @@ export interface ReportView {
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   disputed: number | string;
   totals: ReportFiguresView;
+  /** @nullable */
+  highlights: ReportHighlightView[] | null;
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   rowCount: number | string;
   rows: ReportRowView[];

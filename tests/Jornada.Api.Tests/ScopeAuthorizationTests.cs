@@ -176,6 +176,51 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task The_reach_among_an_audience_counts_only_its_roles_and_is_null_when_no_role_of_the_session_in_it_holds_the_permission()
+    {
+        // 04 REP-019: "RH · Dir (agregado) · Aud" (and the TenantAdmin), narrower than the roles that hold Report.View.
+        Role[] audience = [Roles.HrGeneralist, Roles.TenantAdmin, Roles.Auditor, Roles.ExecutiveViewer];
+
+        // A manager who is also HR of employer X: what HR reaches, never their team nor their own records.
+        var both = (await AmongAsync(
+            Permissions.ReportView, audience, multiFactor: true,
+            Assigned(Roles.Employee, AssignmentScope.Self), Assigned(Roles.Manager, AssignmentScope.Team, EmployerX),
+            Assigned(Roles.HrGeneralist, AssignmentScope.Employer, EmployerX))).ShouldNotBeNull();
+        both.Units.ShouldBe([new OrganizationUnit(AssignmentScope.Employer, EmployerX)]);
+        both.IncludesTeam.ShouldBeFalse("the team of the manager is not of the audience");
+        both.IncludesOwnRecords.ShouldBeFalse("S of the worker is not of the audience");
+        (await AmongAsync(Permissions.ReportView, audience, multiFactor: true, Assigned(Roles.Auditor, AssignmentScope.Tenant))).ShouldNotBeNull().IsWholeTenant
+            .ShouldBeTrue();
+        (await AmongAsync(Permissions.ReportView, audience, multiFactor: true, Assigned(Roles.TenantAdmin, AssignmentScope.Tenant))).ShouldNotBeNull().IsWholeTenant
+            .ShouldBeTrue();
+
+        // Payroll of the whole tenant, a manager, the worker and support hold Report.View, but none is of the audience: the read is not theirs.
+        (await AmongAsync(
+            Permissions.ReportView, audience, multiFactor: true,
+            Assigned(Roles.Payroll, AssignmentScope.Tenant), Assigned(Roles.Manager, AssignmentScope.Team, EmployerX), Assigned(Roles.Employee, AssignmentScope.Self),
+            Assigned(Roles.PlatformSupport, AssignmentScope.Tenant))).ShouldBeNull();
+
+        // The executive is of it, but aggregates reach no employee (D40): an empty read, not a refused one.
+        (await AmongAsync(Permissions.ReportView, audience, multiFactor: true, Assigned(Roles.ExecutiveViewer, AssignmentScope.Tenant))).ShouldNotBeNull().IsNothing
+            .ShouldBeTrue();
+
+        // Without a second factor HR does not count (SEC-024); a role of the audience that does not hold the permission is not enough either.
+        (await AmongAsync(Permissions.ReportView, audience, multiFactor: false, Assigned(Roles.HrGeneralist, AssignmentScope.Tenant))).ShouldBeNull("SEC-024");
+        (await AmongAsync(Permissions.RoleManage, audience, multiFactor: true, Assigned(Roles.HrGeneralist, AssignmentScope.Tenant))).ShouldBeNull("HR does not hold it");
+        (await AmongAsync(new PermissionCode("Nowhere.ToBeFound"), audience, multiFactor: true, Assigned(Roles.TenantAdmin, AssignmentScope.Tenant))).ShouldBeNull();
+
+        // Anonymous: nobody.
+        await using var provider = Services([Assigned(Roles.TenantAdmin, AssignmentScope.Tenant)]);
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = provider.CreateAsyncScope();
+        var resolver = scope.ServiceProvider.GetRequiredService<IScopeResolver>();
+        (await resolver.ResolveAmongAsync(new ClaimsPrincipal(new ClaimsIdentity()), Permissions.ReportView, audience, TestContext.Current.CancellationToken))
+            .ShouldBeNull("anonymous");
+        await Should.ThrowAsync<ArgumentNullException>(
+            async () => await resolver.ResolveAmongAsync(User(multiFactor: true), Permissions.ReportView, null!, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task A_grant_with_a_condition_reaches_only_through_the_resolution_of_that_condition_and_never_through_the_plain_one()
     {
         // RN-161: the direct manager proposes a correction "si política" (Mgr(Team, CompanyPolicy) in the matrix); HR proposes without condition.
@@ -353,6 +398,15 @@ public sealed class ScopeAuthorizationTests(ApiFactory factory) : IClassFixture<
         using var tenantScope = tenant ? TenantScope.Begin(Tenant) : null;
         await using var scope = provider.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<IScopeResolver>().ResolveAsync(User(multiFactor), permission, TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<EmployeeScope?> AmongAsync(PermissionCode permission, Role[] audience, bool multiFactor, params AssignedRole[] assigned)
+    {
+        await using var provider = Services(assigned);
+        using var tenantScope = TenantScope.Begin(Tenant);
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IScopeResolver>()
+            .ResolveAmongAsync(User(multiFactor), permission, audience, TestContext.Current.CancellationToken);
     }
 
     /// <summary>Asks <c>AuthorizeAsync(user, employee, "Timesheet.View")</c> of the real authorization service of the host, with these assignments.</summary>

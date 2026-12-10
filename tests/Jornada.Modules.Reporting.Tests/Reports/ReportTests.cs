@@ -17,6 +17,23 @@ namespace Jornada.Modules.Reporting.Tests.Reports;
 /// </summary>
 public sealed class ReportTests
 {
+    [Theory]
+    [InlineData("9999-12-27", "9999-12-31", new[] { "from", "to" })]
+    [InlineData("0001-01-01", "0001-01-07", new[] { "from", "to" })]
+    [InlineData("1999-12-27", "2000-01-02", new[] { "from" })]
+    [InlineData("2099-12-28", "2100-01-03", new[] { "to" })]
+    [InlineData("2000-01-01", "2000-01-09", new string[0])]
+    [InlineData("2099-12-25", "2099-12-31", new string[0])]
+    public void A_date_outside_2000_to_2099_is_a_400_of_its_field_never_a_week_out_of_the_calendar(string from, string to, string[] fields)
+    {
+        // The calendar of NodaTime ends in the years 1 and 9999: the week of a date near either end would leave it (a 500), so the validator stops it.
+        var query = new GetReportQuery(
+            EmployeeScope.WholeTenant, "REP-005", from, to, "week", GroupBy: null, Mode: null, EmployerId: null, WorkSiteId: null, DepartmentId: null,
+            TeamId: null, ManagerId: null, ManagerReach: null, EmployeeId: null, WorkMode: null, Limit: null, Cursor: null);
+
+        new GetReportValidator().Validate(query).Select(static error => error.FieldErrors!.Keys.Single()).ShouldBe(fields);
+    }
+
     private static readonly LocalDate March1 = new(2027, 3, 1);
 
     private static readonly Guid Alfa = new("a1000000-0000-0000-0000-000000000001");
@@ -36,6 +53,8 @@ public sealed class ReportTests
     [InlineData("REP-005", "Attendance", "REP-005")]
     [InlineData("worked-vs-scheduled", "WorkedVsScheduled", "REP-010")]
     [InlineData("REP-010", "WorkedVsScheduled", "REP-010")]
+    [InlineData("record-quality", "RecordQuality", "REP-019")]
+    [InlineData("REP-019", "RecordQuality", "REP-019")]
     public void A_report_is_found_by_its_code_or_its_alias(string code, string kind, string reportCode)
     {
         ReportCatalog.TryFind(code, out var found, out var foundCode, out _).ShouldBeTrue();
@@ -43,7 +62,8 @@ public sealed class ReportTests
     }
 
     [Theory]
-    [InlineData("record-quality")]
+    [InlineData("punctuality")]
+    [InlineData("REP-003")]
     [InlineData("REP-004")]
     [InlineData("rep-005")]
     [InlineData("")]

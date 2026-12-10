@@ -17836,8 +17836,8 @@
         "tags": [
           "API-Reports"
         ],
-        "summary": "Reporte en pantalla: asistencia (REP-005) o trabajado contra programado (REP-010) de tu alcance",
-        "description": "reportCode es el código de 04 (REP-005, REP-010) o su alias (attendance, worked-vs-scheduled); otro da 404. from y to (aaaa-mm-dd) son obligatorios y abarcan 92 días a lo más. granularity=day|week|month parte el periodo (la semana empieza el día del catálogo; el primer y el último periodo se recortan al rango); sin ella, un solo periodo. groupBy=employer|workSite|department|team|manager|employee agrupa por la unidad de la fecha de cada fila (por equipo, en cada equipo del trabajador ese día, o en el grupo sin equipo). Filtros: employerId, workSiteId, departmentId (con sus subáreas), teamId, managerId con managerReach=direct|chain, employeeId y workMode=onSite|remote|field, siempre contra la estructura de la fecha de cada fila; un id que no existe da 404. Ves las filas de los trabajadores de tu alcance de hoy cuya unidad o jefe de esa fecha también está en tu alcance. Cada fila y los totales traen sus métricas met/v1 con numerador, denominador y cuántos días provisionales (n_prov) y en disputa (n_disp) incluyen, y las banderas provisional, corrected, disputed y noAgreement como número de días. Una métrica sin fuente es null (no disponible), nunca 0: las ausencias autorizadas aún no se registran, así que un día programado sin marcaje es Sin registro, nunca Falta. mode=current; asClosed, year y payPeriod dan 422 ReportOptionNotAvailable mientras no existan los periodos de nómina. Más de 10,000 filas da 422 ReportTooLarge. Las filas van en páginas de hasta 200 (limit, 50 sin él; nextCursor da la siguiente). Cache-Control: no-store. Cuota reports del tenant: 120 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "summary": "Reporte en pantalla: asistencia (REP-005), trabajado contra programado (REP-010) o calidad del registro (REP-019) de tu alcance",
+        "description": "reportCode es el código de 04 (REP-005, REP-010, REP-019) o su alias (attendance, worked-vs-scheduled, record-quality); otro da 404. from y to (aaaa-mm-dd) son obligatorios y abarcan 92 días a lo más. granularity=day|week|month parte el periodo (la semana empieza el día del catálogo; el primer y el último periodo se recortan al rango); sin ella, un solo periodo. groupBy=employer|workSite|department|team|manager|employee agrupa por la unidad de la fecha de cada fila (por equipo, en cada equipo del trabajador ese día, o en el grupo sin equipo). Filtros: employerId, workSiteId, departmentId (con sus subáreas), teamId, managerId con managerReach=direct|chain, employeeId y workMode=onSite|remote|field, siempre contra la estructura de la fecha de cada fila; un id que no existe da 404. Ves las filas de los trabajadores de tu alcance de hoy cuya unidad o jefe de esa fecha también está en tu alcance. Cada fila y los totales traen sus métricas met/v1 con numerador, denominador y cuántos días provisionales (n_prov) y en disputa (n_disp) incluyen, y las banderas provisional, corrected, disputed y noAgreement como número de días. Una métrica sin fuente es null (no disponible), nunca 0: las ausencias autorizadas aún no se registran, así que un día programado sin marcaje es Sin registro, nunca Falta. record-quality trae MET-020, MET-041, MET-043 (jornadas corregidas), MET-044, MET-045 al corte (la última fecha de cada periodo, u hoy en uno en curso), MET-058 y MET-059, y en highlights los centros con menos de 95 % de convenio aceptado al corte de los totales, cada uno con sus trabajadores sin convenio aceptado (hasta 200 entre todos); la exigibilidad de cada razón social aún no se evalúa (aviso EnforceabilityNotEvaluated). record-quality es de RH, administración, auditoría y dirección (04 §4): para otro rol da 404 como un reporte que no existe, y se lee solo con el alcance de esos roles (el equipo de un jefe que además es RH no cuenta). mode=current; asClosed, year y payPeriod dan 422 ReportOptionNotAvailable mientras no existan los periodos de nómina. Más de 10,000 filas da 422 ReportTooLarge. Las filas van en páginas de hasta 200 (limit, 50 sin él; nextCursor da la siguiente). Cache-Control: no-store. Cuota reports del tenant: 120 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
         "operationId": "Reports_Get",
         "parameters": [
           {
@@ -18078,6 +18078,7 @@
         "x-rf": [
           "RF-REP-003",
           "RF-REP-006",
+          "RF-REP-010",
           "RF-REP-011"
         ],
         "x-sec": [
@@ -29988,6 +29989,7 @@
           "workerDays",
           "attendance",
           "workedTime",
+          "recordQuality",
           "flags"
         ],
         "type": "object",
@@ -30025,6 +30027,16 @@
               },
               {
                 "$ref": "#/components/schemas/ReportWorkedTimeView"
+              }
+            ]
+          },
+          "recordQuality": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportRecordQualityView"
               }
             ]
           },
@@ -30146,6 +30158,75 @@
           }
         }
       },
+      "ReportHighlightView": {
+        "required": [
+          "workSiteId",
+          "workSiteName",
+          "reasons",
+          "agreementRate",
+          "withoutAcceptedAgreement",
+          "workers"
+        ],
+        "type": "object",
+        "properties": {
+          "workSiteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workSiteName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "agreementRate": {
+            "$ref": "#/components/schemas/ReportMetricView"
+          },
+          "withoutAcceptedAgreement": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "workers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportHighlightWorkerView"
+            }
+          }
+        }
+      },
+      "ReportHighlightWorkerView": {
+        "required": [
+          "employeeId",
+          "displayName",
+          "agreementStatus"
+        ],
+        "type": "object",
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "agreementStatus": {
+            "type": "string"
+          }
+        }
+      },
       "ReportMetricView": {
         "required": [
           "value",
@@ -30201,6 +30282,303 @@
           }
         }
       },
+      "ReportRecordQualityView": {
+        "required": [
+          "incompleteWorkdays",
+          "daysWithPunches",
+          "incompleteRate",
+          "overdueIncomplete",
+          "punches",
+          "validRate",
+          "underReviewRate",
+          "enteredUnderReviewRate",
+          "invalidatedRate",
+          "byCorrectionRate",
+          "rejectedAttempts",
+          "correctedWorkdayRate",
+          "disputedWorkdays",
+          "disputedRate",
+          "disputedMinutes",
+          "withoutConsent",
+          "agreementCut",
+          "agreementRate",
+          "pendingReacceptance",
+          "withoutAgreement",
+          "noAgreementWorkdayRate",
+          "workedDayRate",
+          "orphanDays",
+          "orphanRate",
+          "orphansOpen",
+          "orphansClosedUnresolved",
+          "orphansResolved"
+        ],
+        "type": "object",
+        "properties": {
+          "incompleteWorkdays": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "daysWithPunches": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "incompleteRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "overdueIncomplete": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "punches": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "validRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "underReviewRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "enteredUnderReviewRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "invalidatedRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "byCorrectionRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "rejectedAttempts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "correctedWorkdayRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "disputedWorkdays": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "disputedRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "disputedMinutes": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "withoutConsent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "agreementCut": {
+            "type": "string"
+          },
+          "agreementRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "pendingReacceptance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "withoutAgreement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "noAgreementWorkdayRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "workedDayRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "orphanDays": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "orphanRate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "orphansOpen": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "orphansClosedUnresolved": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          },
+          "orphansResolved": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportMetricView"
+              }
+            ]
+          }
+        }
+      },
       "ReportRowView": {
         "required": [
           "groupId",
@@ -30253,6 +30631,7 @@
           "provisional",
           "disputed",
           "totals",
+          "highlights",
           "rowCount",
           "rows",
           "nextCursor"
@@ -30328,6 +30707,15 @@
           },
           "totals": {
             "$ref": "#/components/schemas/ReportFiguresView"
+          },
+          "highlights": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReportHighlightView"
+            }
           },
           "rowCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",

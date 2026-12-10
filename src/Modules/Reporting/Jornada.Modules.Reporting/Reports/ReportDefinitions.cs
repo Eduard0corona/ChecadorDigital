@@ -1,11 +1,13 @@
 using Jornada.Application.Authorization;
 using Jornada.Modules.Reporting.Domain.Metrics;
+using Jornada.SharedKernel;
+using Jornada.SharedKernel.Authorization;
 using NodaTime;
 using NodaTime.Text;
 
 namespace Jornada.Modules.Reporting.Reports;
 
-/// <summary>The reports of 04 §4 that <c>GET /reports/{reportCode}</c> answers (BLK-F1-032 part 32d-1).</summary>
+/// <summary>The reports of 04 §4 that <c>GET /reports/{reportCode}</c> answers (BLK-F1-032 parts 32d-1 and 32d-2).</summary>
 internal enum ReportKind
 {
     /// <summary>REP-005 "Resumen de asistencia por periodo", alias <c>attendance</c> (MET-002, 004, 058, 059).</summary>
@@ -13,6 +15,12 @@ internal enum ReportKind
 
     /// <summary>REP-010 "Horas trabajadas vs. programadas", alias <c>worked-vs-scheduled</c> (MET-017, 018, 020).</summary>
     WorkedVsScheduled,
+
+    /// <summary>
+    /// REP-019 "Cumplimiento del registro electrónico", alias <c>record-quality</c>, in the part the daily fact carries (MET-020, 041, 043 in part, 044,
+    /// 045, 058 and 059) and with the work sites under the threshold of MET-045 highlighted with their list (RF-REP-010 CA1; BLK-F1-032 part 32d-2).
+    /// </summary>
+    RecordQuality,
 }
 
 /// <summary>The periods a report splits its dates into (07 <c>granularity</c>); <see cref="Whole"/> without one.</summary>
@@ -65,6 +73,17 @@ internal static class ReportCatalog
     /// <summary>The longest range of one report (S1: the fact is read and aggregated on the fly, without <c>rep.PeriodUnitFact</c>).</summary>
     public const int MaxDays = 92;
 
+    /// <summary>
+    /// The first date a report may ask for. SUPUESTO: the calendar of NodaTime ends in the years 1 and 9999, and a week or a month of a range near
+    /// either end would leave it (500 instead of 400); no record of a tenant is that old or that far, so a report asks for dates of 2000–2099 only.
+    /// </summary>
+    public static readonly LocalDate MinDate = new(2000, 1, 1);
+
+    /// <summary>The last date a report may ask for (<see cref="MinDate"/>).</summary>
+    public static readonly LocalDate MaxDate = new(2099, 12, 31);
+
+    private static readonly Role[] RecordQualityAudience = [Roles.HrGeneralist, Roles.TenantAdmin, Roles.Auditor, Roles.ExecutiveViewer];
+
     /// <summary>The most rows a report shows on screen (07: more → <c>422 ReportTooLarge</c>, RNF-011).</summary>
     public const int MaxRows = 10_000;
 
@@ -75,10 +94,23 @@ internal static class ReportCatalog
         {
             "attendance" or "REP-005" => (true, ReportKind.Attendance, "REP-005", "attendance"),
             "worked-vs-scheduled" or "REP-010" => (true, ReportKind.WorkedVsScheduled, "REP-010", "worked-vs-scheduled"),
+            "record-quality" or "REP-019" => (true, ReportKind.RecordQuality, "REP-019", "record-quality"),
             _ => (false, default, string.Empty, string.Empty),
         };
         return found;
     }
+
+    /// <summary>
+    /// The roles a report is for when 04 §4 narrows it below the roles that hold <c>Report.View</c>, or null when it is for all of them. REP-019 is of
+    /// "RH · Dir (agregado) · Aud": its highlights name the workers without an accepted agreement, so the manager, payroll, the worker and support never
+    /// read it (a 404, as a report that does not exist: SEC-003). SUPUESTO: the <c>TenantAdmin</c> reads it as HR does (ADM holds every reach of HR in
+    /// the matrix); the executive reaches no employee (aggregates, D40) and reads it empty until the aggregates exist. SUPUESTO: REP-005 and REP-010 keep
+    /// every role of <c>Report.View</c> until the owner sets their audiences of 04 against the matrix (PREGUNTA ABIERTA of BLK-F1-032).
+    /// </summary>
+    public static IReadOnlyCollection<Role>? AudienceOf(ReportKind kind) => kind == ReportKind.RecordQuality ? RecordQualityAudience : null;
+
+    /// <summary>The answer for a report that does not exist or that is not for the caller.</summary>
+    public static Error Unknown() => Error.NotFound(ErrorCodes.NotFound, "No encontramos ese reporte.");
 
     /// <summary>A date <c>yyyy-MM-dd</c>.</summary>
     public static bool TryParseDate(string? text, out LocalDate date)

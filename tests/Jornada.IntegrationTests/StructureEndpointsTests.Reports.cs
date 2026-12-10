@@ -133,7 +133,7 @@ public sealed partial class StructureEndpointsTests
             later.Body["code"]!.GetValue<string>().ShouldBe("ReportOptionNotAvailable");
         }
 
-        (await ReportAsync(admin, "record-quality", Range)).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await ReportAsync(admin, "punctuality", Range)).Status.ShouldBe(HttpStatusCode.NotFound, "a report of 04 not built yet");
         var wrong = await ReportAsync(admin, "attendance", "?from=2026-11-30&to=2026-11-01&groupBy=everyone");
         wrong.Status.ShouldBe(HttpStatusCode.BadRequest);
         wrong.Body["errors"]!["to"].ShouldNotBeNull();
