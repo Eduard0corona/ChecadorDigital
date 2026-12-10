@@ -15,7 +15,8 @@ import { dayAndTime } from './exports';
 
 /** What the API answered to a cancellation that the panel shows in its place. */
 type Failure =
-  { kind: 'conflict' | 'notFound' | 'offline' } | { kind: 'other'; problem: ApiProblem };
+  | { kind: 'conflict' | 'notFound' | 'offline' | 'running' | 'applied' }
+  | { kind: 'other'; problem: ApiProblem };
 
 /** Reads the list and the export again: after a cancellation, or after a refusal that says the export changed meanwhile. */
 export function readExportsAgain(queryClient: QueryClient, exportId: string) {
@@ -29,7 +30,10 @@ export function readExportsAgain(queryClient: QueryClient, exportId: string) {
  * The confirmation of a cancellation (07: `POST /exports/{exportId}/cancel` with its `Idempotency-Key`; only the requester, only while the export waits
  * in the queue). The panel takes the focus when it opens, so a keyboard or a screen reader lands on the question (09 §8.2). Asking again after an
  * answer that was lost keeps the key, so the API repeats its first answer instead of cancelling twice. A worker may take the export meanwhile (409
- * `InvalidStateTransition`), and anybody but its requester gets a 404: the panel says so, and the export is read again.
+ * `InvalidStateTransition`), and anybody but its requester gets a 404: the panel says so, and the export is read again. The same key may also get the
+ * 409 `Conflict` of `IdempotencyKeyMiddleware` (07 §1.4): with `Retry-After` the first cancellation is still running, so asking again is fine; without
+ * it that cancellation already happened and its answer was lost, so asking again would get the same 409 forever: the panel says it may be cancelled
+ * already and reads the export again, so its state shows the truth.
  */
 export function CancelExport({
   summary,
@@ -66,8 +70,24 @@ export function CancelExport({
         return;
       }
 
-      if (error.status === 409 || error.status === 404) {
-        setFailure({ kind: error.status === 409 ? 'conflict' : 'notFound' });
+      if (error.status === 409 && error.code === 'Conflict' && error.retryAfter !== null) {
+        // The first cancellation of this key is still running: asking again with the same key is safe (07 §1.4).
+        setFailure({ kind: 'running' });
+        return;
+      }
+
+      const settledBy =
+        error.status === 404
+          ? 'notFound'
+          : error.status !== 409
+            ? null
+            : error.code === 'InvalidStateTransition'
+              ? 'conflict'
+              : error.code === 'Conflict'
+                ? 'applied'
+                : null;
+      if (settledBy !== null) {
+        setFailure({ kind: settledBy });
         await readExportsAgain(queryClient, summary.exportId);
         return;
       }
@@ -76,7 +96,8 @@ export function CancelExport({
     },
   });
 
-  const settled = failure?.kind === 'conflict' || failure?.kind === 'notFound';
+  const settled =
+    failure?.kind === 'conflict' || failure?.kind === 'notFound' || failure?.kind === 'applied';
   return (
     <section
       aria-labelledby={headingId}
@@ -94,6 +115,12 @@ export function CancelExport({
       )}
       {failure?.kind === 'offline' && (
         <p role="alert">{t(($) => $.page.downloads.cancel.offline)}</p>
+      )}
+      {failure?.kind === 'running' && (
+        <p role="alert">{t(($) => $.page.downloads.cancel.running)}</p>
+      )}
+      {failure?.kind === 'applied' && (
+        <p role="alert">{t(($) => $.page.downloads.cancel.applied)}</p>
       )}
       {failure?.kind === 'other' && <ErrorState supportCode={failure.problem.supportCode} />}
       <div className="flex flex-wrap gap-2">

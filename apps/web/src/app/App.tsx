@@ -15,6 +15,8 @@ import { PrivacyNoticeEditorPage } from '../pages/agreements/PrivacyNoticeEditor
 import { PrivacyNoticesPage } from '../pages/agreements/PrivacyNoticesPage';
 import { PrivacyNoticeVersionPage } from '../pages/agreements/PrivacyNoticeVersionPage';
 import { AssistantPage } from '../pages/assistant/AssistantPage';
+import { AuditExportsPage } from '../pages/audit/AuditExportsPage';
+import { AuditActionsPage } from '../pages/audit/AuditLogPage';
 import { AuthorityExportPage } from '../pages/authority/AuthorityExportPage';
 import { DownloadsPage } from '../pages/downloads/DownloadsPage';
 import { ExportDetailPage } from '../pages/downloads/ExportDetailPage';
@@ -111,8 +113,10 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   '/mi': <MyDayPage />,
   '/mi/documentos': <MyDocumentsPage />,
   '/personas': <PeoplePage />,
-  // UX-075 (BLK-F1-029 part 29j-1): the section "Autoridad" opens on the export for the authority; the audit log (UX-076) arrives with part 29k.
+  // UX-075 (BLK-F1-029 part 29j-1): the section "Autoridad" opens on the export for the authority.
   '/autoridad': <AuthorityExportPage />,
+  // UX-076 (BLK-F1-029 part 29k): the audit log, its tab "Acciones"; the tab "Exportaciones" is the route below.
+  '/autoridad/bitacora': <AuditActionsPage />,
   // UX-113 (BLK-F1-029 part 29j-2): the downloads center, where every person of the web follows the exports they asked for.
   '/reportes/descargas': <DownloadsPage />,
   '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
@@ -144,6 +148,16 @@ export const routes: RouteObject[] = [
               </RequirePermission>
             ),
         })),
+      // The tab "Exportaciones" of the audit log (UX-076, BLK-F1-029 part 29k): with the permission of the log, as its tab "Acciones"; the API shows each
+      // person the exports they see (07 GET /exports, "Solicitante, ADM").
+      {
+        path: 'autoridad/bitacora/exportaciones',
+        element: (
+          <RequirePermission permission="Audit.View">
+            <AuditExportsPage />
+          </RequirePermission>
+        ),
+      },
       // An export of the downloads center (UX-113; 07: GET /exports/{exportId}, "Solicitante, ADM"): its id only in the address; the API answers 404 to
       // whoever does not see it.
       {

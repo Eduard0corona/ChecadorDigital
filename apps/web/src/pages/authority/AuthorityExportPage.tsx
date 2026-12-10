@@ -30,6 +30,7 @@ import { z } from 'zod';
 import { readWhole } from '../../app/choices';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { useHoldsOverOthers, useRecentAuthentication } from '../../app/session';
+import { AUDIT_PATH, AUDIT_PERMISSION } from '../audit/auditLog';
 import { DOWNLOADS_PATH, exportPath, statusLabel } from '../downloads/exports';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { Messages } from '../schedules/NewSchedulePage';
@@ -94,6 +95,7 @@ export function AuthorityExportPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const recent = useRecentAuthentication();
+  const readsAuditLog = useHoldsOverOthers(AUDIT_PERMISSION);
   const [expired, setExpired] = useState(false);
   return (
     <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
@@ -107,6 +109,14 @@ export function AuthorityExportPage() {
           {t(($) => $.page.authority.downloadsLink)}
         </Link>
       </p>
+      {readsAuditLog && (
+        <p className="max-w-prose">
+          {t(($) => $.page.authority.auditLog)}{' '}
+          <Link className="text-primary underline underline-offset-4" to={AUDIT_PATH}>
+            {t(($) => $.page.authority.auditLogLink)}
+          </Link>
+        </p>
+      )}
       {recent && !expired ? (
         <ExportWizard
           onReauthenticationRequired={() => {

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { expectAccessible } from '../support/axe';
 import { enrolAuthenticator, escape, required, signInWithPassword } from '../support/identity';
 import { stepOf, totp } from '../support/totp';
@@ -13,8 +14,8 @@ import { apiUrl, identityUrl } from '../support/urls';
  * worker with an e-mail and prints their activation sheet (RF-ADM-008, BLK-F1-009 part 9c) and assigns a
  * role over the whole organization to the account without roles of the seed, within the window of its recent authentication (RF-ADM-011, 05 §8.3). At
  * the end it signs out and signs in again with the code of its app (SEC-024; since BLK-F1-009 part 9d-2 the worker of web-sign-in.spec.ts has no second
- * factor, so this account covers the second step), walks the export for the authority to its summary (UX-075, BLK-F1-029 part 29j-1) and follows it in the
- * downloads center (UX-113, part 29j-2). Each screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
+ * factor, so this account covers the second step), walks the export for the authority to its summary (UX-075, BLK-F1-029 part 29j-1), follows it in the
+ * downloads center (UX-113, part 29j-2) and finds it in the audit log (UX-076, part 29k). Each screen leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
  * number are new on every run: the database of a local run keeps the ones before.
  */
 const email = required('E2E_ADMIN_EMAIL');
@@ -34,8 +35,8 @@ interface Session {
 test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo, hoja de activación y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-008 @RF-ADM-009 @RF-ADM-011', async ({
   page,
 }) => {
-  // Eighteen screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
-  test.setTimeout(420_000);
+  // Twenty screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
+  test.setTimeout(480_000);
   const run = word(6);
   const employer = `Comercializadora ${run}`;
   const rfc = `ETE000101${letters(3)}`;
@@ -433,6 +434,80 @@ test('el administrador configura la organización desde la web: asistente, razó
   expect(new URL(page.url()).search).toBe('');
   await expectAccessible(page);
   await capture(page, 'admin-descargas');
+
+  // 13. The audit log (UX-076; BLK-F1-029 part 29k), from the menu: the tab "Acciones" filtered by the export of this run (its kind and its folio, in
+  // the state of the page and never in its address) shows who asked for it and why, its detail keeps the reference only as protected (the API never
+  // sends it in clear, PRV-035), the CSV of the rows loaded downloads under the day of Mexico City without it, and the tab "Exportaciones" shows the
+  // export with its actions in the log; both tabs with axe and their captures.
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Bitácora' })
+    .click();
+  await expect(page).toHaveURL(/\/autoridad\/bitacora$/);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Bitácora de auditoría y de exportaciones' }),
+  ).toBeVisible();
+  await page.getByLabel('Tipo de entidad').selectOption({ label: 'Exportación' });
+  await page.getByLabel(/^Id de la entidad/).fill(folio);
+  await page.getByRole('button', { name: 'Aplicar filtros' }).click();
+  const requested = page
+    .getByRole('table', { name: 'Acciones de la bitácora, de la más reciente a la más antigua' })
+    .getByRole('row')
+    .filter({
+      has: page.getByRole('button', { name: /^Ver el detalle de «Exportación pedida» del/ }),
+    });
+  await expect(requested).toHaveCount(1);
+  await expect(requested).toContainText('Tú');
+  await expect(requested).toContainText(folio);
+  await expect(requested).toContainText('Inspección');
+  await requested
+    .getByRole('button', { name: /^Ver el detalle de «Exportación pedida» del/ })
+    .click();
+  const changes = page.getByRole('table', { name: 'Cambios de la acción, campo por campo' });
+  await expect(changes.getByRole('row').filter({ hasText: 'Referencia' })).toContainText(
+    'Cambió (dato protegido, no se muestra)',
+  );
+  await page.getByRole('button', { name: 'Ver JSON' }).click();
+  await expect(
+    page.getByRole('figure', { name: 'La acción como la guarda la bitácora, en JSON' }),
+  ).toContainText('"action": "ExportRequested"');
+  await expect(page.getByText(`E2E-${run}`)).toHaveCount(0);
+  expect(new URL(page.url()).search).toBe('');
+  await expectAccessible(page);
+  await capture(page, 'admin-bitacora-acciones');
+  const saving = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exportar CSV' }).click();
+  const csv = await saving;
+  expect(csv.suggestedFilename()).toMatch(/^bitacora-acciones-\d{4}-\d{2}-\d{2}\.csv$/);
+  const rows = await readFile(await csv.path(), 'utf8');
+  expect(rows).toContain(folio);
+  expect(rows).not.toContain(`E2E-${run}`);
+  await expect(page.getByText('Descargamos el CSV con 1 acción.')).toBeVisible();
+
+  await page
+    .getByRole('navigation', { name: 'Secciones de la bitácora' })
+    .getByRole('link', { name: 'Exportaciones' })
+    .click();
+  await expect(page).toHaveURL(/\/autoridad\/bitacora\/exportaciones$/);
+  const exported = page
+    .getByRole('table', { name: 'Exportaciones, de la más reciente a la más antigua' })
+    .getByRole('row')
+    .filter({ hasText: folio });
+  await expect(exported).toContainText('Tú');
+  await expect(exported).toContainText('Inspección');
+  await expect(exported).toContainText('En cola');
+  await exported
+    .getByRole('button', { name: /^Ver el detalle de la exportación pedida el/ })
+    .click();
+  await expect(
+    page
+      .getByRole('table', { name: 'Acciones de la bitácora sobre esta exportación' })
+      .getByRole('row')
+      .filter({ hasText: 'Exportación pedida' }),
+  ).toContainText('Tú');
+  expect(new URL(page.url()).search).toBe('');
+  await expectAccessible(page);
+  await capture(page, 'admin-bitacora-exportaciones');
 });
 
 /** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */
