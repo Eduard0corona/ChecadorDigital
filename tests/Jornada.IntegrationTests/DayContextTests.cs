@@ -55,7 +55,7 @@ public sealed class DayContextTests(SqlServerFixture sql)
         monday.Schedule.Kind.ShouldBe(DayKind.Workday);
         monday.Schedule.Unscheduled.ShouldBeFalse();
         monday.Schedule.Assignment.ShouldBe(new ScheduleAssignmentOfDay(
-            toAna, ScheduleAssignmentTarget.Employee, world.Ana, false, office, monday.Schedule.Assignment!.VersionId, 1, false));
+            toAna, ScheduleAssignmentTarget.Employee, world.Ana, false, office, monday.Schedule.Assignment!.VersionId, 1, false, "Fixed"));
         var hours = monday.Schedule.Scheduled.ShouldNotBeNull();
         (hours.ExpectedStart, hours.ExpectedEnd).ShouldBe((At("2027-03-08T17:00:00Z"), At("2027-03-09T02:00:00Z")));
         hours.Scheduled.ShouldBe(Duration.FromHours(8), "nine hours minus the meal that does not count (S_d)");

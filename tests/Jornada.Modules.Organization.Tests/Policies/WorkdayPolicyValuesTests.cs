@@ -27,7 +27,9 @@ public sealed class WorkdayPolicyValuesTests
     {
         WorkdayPolicyValues.Resolve(new Dictionary<string, List<PolicyValueCandidate>>(), Placement, Day)
             .ShouldBe(new WorkdayPolicies(
-                Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.Zero, true));
+                Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.Zero, true,
+                null, Duration.FromMinutes(10)),
+                "without a tolerance of the entry (NRM-047) and with the reminder of 10 min (RN-069)");
     }
 
     [Fact]
@@ -42,11 +44,28 @@ public sealed class WorkdayPolicyValuesTests
             ["Attendance.duplicate_window_seconds"] = [Value(PolicyScopeType.Tenant, null, 30)],
             ["Attendance.break_overrun_grace_minutes"] = [Value(PolicyScopeType.WorkSite, Site, 5), Value(PolicyScopeType.Employee, Worker, 7)],
             ["Attendance.early_arrival_counts"] = [Value(PolicyScopeType.Employer, Employer, false)],
+            ["Attendance.grace_in_minutes"] = [Value(PolicyScopeType.Tenant, null, 10), Value(PolicyScopeType.WorkSite, Site, 5)],
+            ["Attendance.reminder_in_minutes"] = [Value(PolicyScopeType.Team, Team, 20)],
         };
 
         WorkdayPolicyValues.Resolve(candidates, Placement, Day)
             .ShouldBe(new WorkdayPolicies(
-                Duration.FromMinutes(90), Duration.FromHours(3), Duration.FromHours(1), Duration.FromHours(12), Duration.FromSeconds(30), Duration.FromMinutes(7), false));
+                Duration.FromMinutes(90), Duration.FromHours(3), Duration.FromHours(1), Duration.FromHours(12), Duration.FromSeconds(30), Duration.FromMinutes(7), false,
+                Duration.FromMinutes(5), Duration.FromMinutes(20)));
+    }
+
+    [Fact]
+    public void A_tolerance_of_the_entry_set_back_to_null_at_a_more_specific_level_leaves_none()
+    {
+        // NRM-047: grace_in_minutes may be null, "sin tolerancia definida"; a work site that clears the one of the tenant leaves the worker without one.
+        var candidates = new Dictionary<string, List<PolicyValueCandidate>>
+        {
+            ["Attendance.grace_in_minutes"] = [Value(PolicyScopeType.Tenant, null, 10), Value<int?>(PolicyScopeType.WorkSite, Site, null)],
+        };
+
+        var policies = WorkdayPolicyValues.Resolve(candidates, Placement, Day);
+
+        (policies.GraceIn, policies.ReminderIn).ShouldBe(((Duration?)null, Duration.FromMinutes(10)));
     }
 
     [Fact]
@@ -61,7 +80,7 @@ public sealed class WorkdayPolicyValuesTests
     }
 
     [Fact]
-    public void The_calculation_reads_the_seven_keys_of_RN_004_RN_005_RN_023_RN_026_and_RN_027()
+    public void The_calculation_reads_the_seven_keys_of_RN_004_RN_005_RN_023_RN_026_and_RN_027_and_the_attendance_the_two_of_the_entry()
     {
         WorkdayPolicyValues.Keys.Select(static key => key.ToString()).ShouldBe(
             [
@@ -72,6 +91,8 @@ public sealed class WorkdayPolicyValuesTests
                 "Attendance.duplicate_window_seconds",
                 "Attendance.break_overrun_grace_minutes",
                 "Attendance.early_arrival_counts",
+                "Attendance.grace_in_minutes",
+                "Attendance.reminder_in_minutes",
             ],
             ignoreOrder: true);
     }

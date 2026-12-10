@@ -32,7 +32,8 @@ public sealed class WorkdayRecordsTests
         new Guid("0193a1b2-0000-7000-8000-0000000000e1"), new Guid("0193a1b2-0000-7000-8000-0000000000c1"), new Guid("0193a1b2-0000-7000-8000-0000000000d1"));
 
     private static readonly WorkdayPolicies Policies = new(
-        Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.FromMinutes(5), true);
+        Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.FromMinutes(5), true,
+        null, Duration.FromMinutes(10));
 
     private static readonly WorkdayRuleSetSources Sources = new(
         Policies,

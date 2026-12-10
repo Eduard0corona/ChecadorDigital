@@ -79,7 +79,7 @@ public sealed class EffectiveScheduleTests(SqlServerFixture sql)
 
         // From 4-jan, her employer: 09–18 in Mérida (UTC−6) is 15:00Z–00:00Z, 480 min; Saturday free and Sunday rest.
         var monday = Day(ana, 2027, 1, 4);
-        monday.Schedule.ShouldBe(new DaySchedule(toAlfa, ScheduleAssignmentTarget.Employer, world.Alfa, false, office, monday.Schedule!.VersionId, 1, false));
+        monday.Schedule.ShouldBe(new DaySchedule(toAlfa, ScheduleAssignmentTarget.Employer, world.Alfa, false, office, monday.Schedule!.VersionId, 1, false, "Fixed"));
         monday.Scheduled.ShouldNotBeNull().ExpectedStart.ShouldBe(Instant.FromUtc(2027, 1, 4, 15, 0));
         Minutes(monday).ShouldBe(480);
         monday.Classification.ShouldNotBeNull().Type.ShouldBe(WorkdayType.Day);
@@ -95,14 +95,14 @@ public sealed class EffectiveScheduleTests(SqlServerFixture sql)
 
         // From 18-jan, two teams: the assignment that started last wins, flagged; and it is version 2 of the office, 08–17.
         var tie = Day(ana, 2027, 1, 18).Schedule.ShouldNotBeNull();
-        (tie.AssignmentId, tie.Ambiguous, tie.VersionNumber).ShouldBe((toPacking, true, 2));
+        (tie.AssignmentId, tie.Ambiguous, tie.VersionNumber, tie.TemplateKind).ShouldBe((toPacking, true, 2, "Fixed"));
         Day(ana, 2027, 1, 18).Scheduled.ShouldNotBeNull().ExpectedStart.ShouldBe(Instant.FromUtc(2027, 1, 18, 14, 0));
         Day(ana, 2027, 1, 19).IsHoliday.ShouldBeFalse("the calendar of Beta is not of her employer");
 
         // Her own assignment, for one day: no schedule (RN-044), then the team again.
         var own = Day(ana, 2027, 1, 25);
         own.Unscheduled.ShouldBeTrue();
-        (own.Schedule!.AssignmentId, own.Schedule.Level).ShouldBe((toAna, ScheduleAssignmentTarget.Employee));
+        (own.Schedule!.AssignmentId, own.Schedule.Level, own.Schedule.TemplateKind).ShouldBe((toAna, ScheduleAssignmentTarget.Employee, "Unscheduled"));
         own.Kind.ShouldBe(DayKind.Workday);
         own.Scheduled.ShouldBeNull();
         Day(ana, 2027, 1, 26).Schedule.ShouldNotBeNull().AssignmentId.ShouldBe(toPacking);
@@ -164,7 +164,8 @@ public sealed class EffectiveScheduleTests(SqlServerFixture sql)
 
         // From 4-jan, Tiendas: Directivos ranks higher but has no assignment, so it takes no day.
         var inTiendas = Day(ana, 2027, 1, 4);
-        inTiendas.Schedule.ShouldBe(new DaySchedule(toTiendas, ScheduleAssignmentTarget.PolicyGroup, tiendas, false, office, inTiendas.Schedule!.VersionId, 1, false));
+        inTiendas.Schedule.ShouldBe(
+            new DaySchedule(toTiendas, ScheduleAssignmentTarget.PolicyGroup, tiendas, false, office, inTiendas.Schedule!.VersionId, 1, false, "Fixed"));
         Minutes(inTiendas).ShouldBe(480);
 
         // From 11-jan, Vendedores (20) over Tiendas (10), and a group over her team Picking: the priority, not the oldest assignment.

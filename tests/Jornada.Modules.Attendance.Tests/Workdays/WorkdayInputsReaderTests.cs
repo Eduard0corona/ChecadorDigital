@@ -33,7 +33,8 @@ public sealed class WorkdayInputsReaderTests
     private static readonly Guid Site = Guid.CreateVersion7();
     private static readonly Guid Department = Guid.CreateVersion7();
     private static readonly WorkdayPolicies Policies = new(
-        Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false);
+        Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false,
+        null, Duration.FromMinutes(10));
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -268,6 +269,10 @@ public sealed class WorkdayInputsReaderTests
             Asked.Add((employee, employerId));
             return ValueTask.FromResult(Histories.GetValueOrDefault(employerId, AgreementAcceptanceHistory.None));
         }
+
+        public ValueTask<IReadOnlyDictionary<Instant, AgreementStandingAt>> GetAgreementStandingsAsync(
+            EmployeeId employee, Guid employerId, IReadOnlyCollection<Instant> moments, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("The calculation of a workday reads the acceptances, not the standing.");
     }
 
     /// <summary>The days of a worker placed from <c>First</c> to <c>Last</c>, remote, each with the schedule of 09:00 to 18:00 in its zone.</summary>
@@ -289,7 +294,8 @@ public sealed class WorkdayInputsReaderTests
                 return ValueTask.FromResult<DayContext?>(null);
             }
 
-            var assignment = new ScheduleAssignmentOfDay(Guid.CreateVersion7(), ScheduleAssignmentTarget.Employee, employee.Value, false, Guid.CreateVersion7(), Version, 1, false);
+            var assignment = new ScheduleAssignmentOfDay(
+                Guid.CreateVersion7(), ScheduleAssignmentTarget.Employee, employee.Value, false, Guid.CreateVersion7(), Version, 1, false, "Fixed");
             return ValueTask.FromResult<DayContext?>(new DayContext(
                 employee,
                 workdayDate,
@@ -425,7 +431,7 @@ public sealed class WorkdayInputsReaderTests
         public ValueTask<bool> PolicyGroupExistsAsync(Guid policyGroup, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<EmployeePlacements?>(employee == Ana ? new EmployeePlacements(employee, Employments, Adscriptions, [], []) : null);
+            ValueTask.FromResult<EmployeePlacements?>(employee == Ana ? new EmployeePlacements(employee, Employments, Adscriptions, [], [], []) : null);
 
         public ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
