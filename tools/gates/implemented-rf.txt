@@ -85,3 +85,13 @@ RF-COR-004 BLK-F1-019
 # la versión vista (CA1); el CA2 es de Fase 2 (biometría, D11). RF-ADM-013 no se registra todavía: su CA1 y su CA2 ya tienen prueba, pero su
 # CA3 (la exportación para la autoridad con la versión aceptada y la evidencia) es de BLK-F1-030, que lo registra con esa prueba.
 RF-ADM-014 BLK-F1-020
+
+# BLK-F1-029 (registrado en el cierre, 29l): la exportación para la autoridad. RF-AUT-002: cada jornada con inicio y fin en ISO 8601 con
+# desplazamiento (CA1, 29g); las coordenadas exactas solo con justificación, que queda en la bitácora (CA2, 29b, 29e-1, 29f-2, 29g y la web de
+# 29j-1). RF-AUT-005: sin motivo o referencia no se genera, ni en la API (29e-1) ni en la web (CA1, 29j-1). RF-AUT-006: la plantilla ficticia
+# "STPS-prueba" que la plataforma publica es con la que el tenant genera desde ese día, sin desplegar (CA1, 29c-2 y 29l). RF-AUT-001 no se
+# registra todavía: su CA1 ya tiene prueba, pero su CA2 (5,000 trabajadores × 1 mes ≤ 15 min, RNF-012) es la prueba de rendimiento TST-104
+# (BLK-F3-002), que lo registra con ella; el paquete ZIP con su manifiesto es de BLK-F1-030.
+RF-AUT-002 BLK-F1-029
+RF-AUT-005 BLK-F1-029
+RF-AUT-006 BLK-F1-029
