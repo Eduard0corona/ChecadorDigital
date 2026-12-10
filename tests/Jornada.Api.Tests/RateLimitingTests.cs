@@ -25,6 +25,8 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
 
     private const string ReportsPath = TestEndpoints.Prefix + "/rate-limited-reports";
 
+    private const string ReadPath = TestEndpoints.Prefix + "/rate-limited-reads";
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -262,6 +264,57 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
         Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:Reports");
     }
 
+    [Fact]
+    public void The_limit_of_the_reads_by_default_is_that_of_07_a_bucket_of_600_that_gets_one_back_every_100_ms_without_a_queue()
+    {
+        var limits = new ReadLimits();
+        limits.RequestsPerMinute.ShouldBe(600);
+        limits.IsValid.ShouldBeTrue();
+
+        var bucket = limits.ToTokenBucket();
+        bucket.TokenLimit.ShouldBe(600);
+        bucket.TokensPerPeriod.ShouldBe(1);
+        bucket.ReplenishmentPeriod.ShouldBe(TimeSpan.FromMilliseconds(100));
+        bucket.QueueLimit.ShouldBe(0);
+        bucket.AutoReplenishment.ShouldBeTrue();
+
+        new ReadLimits { RequestsPerMinute = 0 }.IsValid.ShouldBeFalse();
+        new ReadLimits { RequestsPerMinute = 100_001 }.IsValid.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Past_their_reads_of_the_minute_a_person_gets_429_RateLimited_with_the_policy_read_and_another_person_of_the_tenant_does_not()
+    {
+        var tenant = Guid.CreateVersion7().ToString();
+        var person = tenant + "|" + Guid.CreateVersion7();
+        using var client = factory.CreateClient();
+
+        (await GetAsync(client, person, ReadPath)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await GetAsync(client, person, ReadPath)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // The third of the person in the same minute: their bucket is empty, and it gets one back every 30 seconds.
+        using var rejected = await GetAsync(client, person, ReadPath);
+        rejected.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        ((string?)JsonNode.Parse(await rejected.Content.ReadAsStringAsync(Token))!["code"]).ShouldBe("RateLimited");
+        var seconds = int.Parse(rejected.Headers.GetValues("Retry-After").Single(), System.Globalization.CultureInfo.InvariantCulture);
+        seconds.ShouldBeInRange(1, 30);
+        rejected.Headers.GetValues(RateLimitResponse.PolicyHeader).Single().ShouldBe("\"read\";q=2;w=60");
+        rejected.Headers.GetValues(RateLimitResponse.LimitHeader).Single().ShouldBe($"\"read\";r=0;t={seconds}");
+
+        // Another person of the same tenant has their own bucket; the reports of the tenant are another policy.
+        (await GetAsync(client, tenant + "|" + Guid.CreateVersion7(), ReadPath)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await GetAsync(client, person, ReportsPath)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public void The_host_reads_the_limit_of_the_reads_from_its_configuration_and_a_wrong_one_stops_it()
+    {
+        factory.Services.GetRequiredService<IOptions<ReadLimits>>().Value.RequestsPerMinute.ShouldBe(2);
+
+        using var wrong = new WrongReadLimitsApiFactory();
+        Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:Read");
+    }
+
     private static async Task<HttpResponseMessage> GetAsync(HttpClient client, string? person, string path = Path)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
@@ -321,6 +374,15 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
         {
             base.ConfigureWebHost(builder);
             builder.UseSetting(ReportsLimits.Section + ":RequestsPerMinute", "0");
+        }
+    }
+
+    private sealed class WrongReadLimitsApiFactory : RateLimitedApiFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting(ReadLimits.Section + ":RequestsPerMinute", "0");
         }
     }
 }

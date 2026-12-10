@@ -10,8 +10,8 @@ namespace Jornada.Api.RateLimiting;
 public static class RateLimitingSetup
 {
     /// <summary>
-    /// Registers the policies of 07 §1.7 that exist: <c>punch-online</c> (BLK-F1-006 part 6g-2), <c>exports</c> (BLK-F1-029 part 29e-3) and <c>reports</c>
-    /// (BLK-F1-032 part 32c-1).
+    /// Registers the policies of 07 §1.7 that exist: <c>punch-online</c> (BLK-F1-006 part 6g-2), <c>exports</c> (BLK-F1-029 part 29e-3), <c>reports</c>
+    /// (BLK-F1-032 part 32c-1) and <c>read</c> (part 32c-2).
     /// </summary>
     public static IServiceCollection AddJornadaRateLimiting(this IServiceCollection services)
     {
@@ -30,6 +30,10 @@ public static class RateLimitingSetup
             .BindConfiguration(ReportsLimits.Section)
             .Validate(static limits => limits.IsValid, "RateLimiting:Reports: RequestsPerMinute va de 1 a 100000.")
             .ValidateOnStart();
+        services.AddOptions<ReadLimits>()
+            .BindConfiguration(ReadLimits.Section)
+            .Validate(static limits => limits.IsValid, "RateLimiting:Read: RequestsPerMinute va de 1 a 100000.")
+            .ValidateOnStart();
         services.AddRateLimiter(static options =>
         {
             // The body of the 429 is the Problem Details RateLimited of the status code pages (07 §1.3); each policy writes its headers.
@@ -37,6 +41,7 @@ public static class RateLimitingSetup
             options.AddPolicy<string, PunchOnlinePolicy>(RateLimitPolicies.PunchOnline);
             options.AddPolicy<string, ExportsPolicy>(RateLimitPolicies.Exports);
             options.AddPolicy<string, ReportsPolicy>(RateLimitPolicies.Reports);
+            options.AddPolicy<string, ReadPolicy>(RateLimitPolicies.Read);
         });
         return services;
     }

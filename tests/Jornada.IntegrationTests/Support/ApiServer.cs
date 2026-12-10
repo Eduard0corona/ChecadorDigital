@@ -94,6 +94,9 @@ internal sealed class ApiServer : IAsyncDisposable
 
             // The same for the reads of reports (07 §1.7: 120 a minute by tenant): TST-050 and the boards read many times in a row in one tenant.
             host.UseSetting("RateLimiting:Reports:RequestsPerMinute", "100000");
+
+            // And for the reads of a person (07 §1.7: 600 a minute by user): TST-050 calls every operation with one person per role.
+            host.UseSetting("RateLimiting:Read:RequestsPerMinute", "100000");
             host.ConfigureServices(services =>
             {
                 services.AddHttpClient(Api::Jornada.Api.Auth.IdentityProviderDocumentRetriever.ClientName)

@@ -78,8 +78,7 @@ internal sealed class GetTodayBoardHandler(
 
 /// <summary>
 /// Computes the board of the day: who the scope reaches (and the team, when narrowed), their rows of the daily fact around today, the row of today of each
-/// one, and their presence live from TimeTracking for each date of today (one or two). At most three reads of the database whatever the number of workers:
-/// the rows (a seek on the clustered key by date), and the presence (two reads per date, with the ids as one parameter).
+/// one, and their presence live from TimeTracking for each date of today (one or two), with the reads of <see cref="DashboardRows"/>.
 /// </summary>
 /// <remarks>
 /// SUPUESTO: a worker within reach without a row of today does not appear (S8): the nightly sweep creates the rows of today and tomorrow, and a hire of the
@@ -91,18 +90,13 @@ internal sealed class TodayBoardReader(ReportingDbContext context, IEmployeeScop
     {
         ArgumentNullException.ThrowIfNull(request);
         var anchor = now.InZone(TodayBoard.AnchorZone).Date;
-        var reached = await request.Scope.EmployeesAsync(filter, cancellationToken).ConfigureAwait(false);
-        var within = request.Team is { } team
-            ? TodayBoard.Intersect(reached, await team.EmployeesAsync(filter, cancellationToken).ConfigureAwait(false))
-            : reached;
+        var within = await DashboardRows.WithinAsync(request.Scope, request.Team, filter, cancellationToken).ConfigureAwait(false);
         if (within is { Count: 0 })
         {
             return TodayBoard.View([], new Dictionary<EmployeeId, EmployeePresence>(), now, anchor);
         }
 
-        var from = anchor.PlusDays(-1).ToDateOnly();
-        var to = anchor.PlusDays(1).ToDateOnly();
-        var rows = context.DailyEmployeeFacts.AsNoTracking().Where(row => row.WorkdayDate >= from && row.WorkdayDate <= to);
+        var rows = DashboardRows.Between(context, anchor.PlusDays(-1), anchor.PlusDays(1), within);
         if (request.WorkSiteId is { } site)
         {
             rows = rows.Where(row => row.WorkSiteId == site);
@@ -113,26 +107,8 @@ internal sealed class TodayBoardReader(ReportingDbContext context, IEmployeeScop
             rows = rows.Where(row => row.DepartmentId == department);
         }
 
-        // The scope is filtered here, not in SQL: it comes from another module as a list of ids that may hold thousands (the limit of 2,100 parameters).
-        var read = await rows.ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (within is not null)
-        {
-            var set = within.ToHashSet();
-            read = read.FindAll(row => set.Contains(row.EmployeeId));
-        }
-
-        var today = TodayBoard.Today(read, now);
-        var presence = new Dictionary<EmployeeId, EmployeePresence>();
-        foreach (var day in today.GroupBy(static row => row.WorkdayDate))
-        {
-            var people = await timeTracking.GetPresenceAsync([.. day.Select(static row => row.EmployeeId)], LocalDate.FromDateOnly(day.Key), now, cancellationToken)
-                .ConfigureAwait(false);
-            foreach (var person in people)
-            {
-                presence[person.Employee] = person;
-            }
-        }
-
+        var today = TodayBoard.Today(await rows.ToListAsync(cancellationToken).ConfigureAwait(false), now);
+        var presence = await DashboardRows.PresenceAsync(timeTracking, today, now, cancellationToken).ConfigureAwait(false);
         return TodayBoard.View(today, presence, now, anchor);
     }
 }

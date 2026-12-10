@@ -106,7 +106,8 @@ internal static class TodayBoard
     /// <summary>The options of the entries of the cache: the same life in memory and in the distributed cache, if there were one.</summary>
     public static readonly HybridCacheEntryOptions EntryOptions = new() { Expiration = CacheDuration, LocalCacheExpiration = CacheDuration };
 
-    private static readonly InstantPattern InstantText = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
+    /// <summary>How an instant of a board is written (RFC 3339 in UTC, to the millisecond).</summary>
+    public static readonly InstantPattern InstantText = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
 
     /// <summary>
     /// The team the caller narrows the board to (07 <c>scope=direct|chain</c>, as in <c>/team/today</c>): <c>direct</c>, their direct reports;
@@ -192,14 +193,7 @@ internal static class TodayBoard
         int? withoutAgreement = rows.Any(static row => row.AgreementStatus is null)
             ? null
             : rows.Count(static row => row.AgreementStatus is nameof(AgreementStatus.WithoutAgreement) or nameof(AgreementStatus.Declined));
-        var date = rows
-            .GroupBy(static row => row.WorkdayDate)
-            .OrderByDescending(static group => group.Count())
-            .ThenByDescending(static group => group.Key)
-            .Select(static group => (DateOnly?)group.Key)
-            .FirstOrDefault() is { } shared
-            ? LocalDate.FromDateOnly(shared)
-            : anchor;
+        var date = SharedDate(rows, anchor);
         var rate = counters.PresenceRate;
         return new TodayBoardView(
             InstantText.Format(now),
@@ -223,6 +217,17 @@ internal static class TodayBoard
                 KiosksOffline: null),
             new TodayBoardRate(rate.Value, rate.Numerator ?? 0, rate.Denominator ?? 0));
     }
+
+    /// <summary>The date most of <paramref name="rows"/> share (the later one on a tie); <paramref name="anchor"/> when there is no row.</summary>
+    public static LocalDate SharedDate(IEnumerable<DailyEmployeeFact> rows, LocalDate anchor) =>
+        rows
+            .GroupBy(static row => row.WorkdayDate)
+            .OrderByDescending(static group => group.Count())
+            .ThenByDescending(static group => group.Key)
+            .Select(static group => (DateOnly?)group.Key)
+            .FirstOrDefault() is { } shared
+            ? LocalDate.FromDateOnly(shared)
+            : anchor;
 
     /// <summary>
     /// The weak <c>ETag</c> of a board: the first 12 bytes of the SHA-256 of its date and its counters, in base64url. The moment it was computed is not in it,
@@ -275,11 +280,22 @@ internal static class TodayBoard
             "jornada:dashboards:today",
             tenant.Value.ToString("N", CultureInfo.InvariantCulture),
             Permissions.TeamView.Value,
-            Describe(request.Scope),
-            request.Team is { } team ? Describe(team) : "-",
+            ScopeKey(request.Scope),
+            request.Team is { } team ? ScopeKey(team) : "-",
             request.WorkSiteId?.ToString("N", CultureInfo.InvariantCulture) ?? "-",
             request.DepartmentId?.ToString("N", CultureInfo.InvariantCulture) ?? "-",
             date);
+    }
+
+    /// <summary>
+    /// What a scope reaches inside a cache key: <c>all</c> and <c>none</c> as they are, any other scope as the SHA-256 of <see cref="Describe"/> in base64url
+    /// (43 characters), so the key keeps its length whatever the number of units (HybridCache does not store a key past its <c>MaximumKeyLength</c>, 1024
+    /// by default).
+    /// </summary>
+    public static string ScopeKey(EmployeeScope scope)
+    {
+        var described = Describe(scope);
+        return described is "all" or "none" ? described : Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(described)));
     }
 
     /// <summary>What a scope reaches, as a stable text of ids: the whole tenant, nothing, or its person, records, team and units in order.</summary>

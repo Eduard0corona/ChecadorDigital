@@ -290,6 +290,9 @@ internal static class OperationFixtures
         // board of a tenant without workers has zeros; the work site or the department of another tenant is a 404.
         ["Dashboards_Today"] = new() { Seed = static (database, tenant) => BoardFiltersAsync(database, tenant) },
 
+        // API-Team, "Mi equipo hoy" (part 32c-2): no ids; the team of a tenant without workers is empty, and its scope is that of the caller.
+        ["Team_Today"] = new(),
+
         // API-Exports, the authority export (BLK-F1-029 part 29e-1): its employer, a work site where it operates and one of its workers, ids of the body;
         // a November already past, so the period ends before today. Each call takes a fresh key: each request is a new export in the queue.
         ["Exports_RequestAuthority"] = new()
