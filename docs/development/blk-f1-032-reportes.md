@@ -424,3 +424,57 @@ En `StructureEndpointsTests.ReportStructure.cs`: el subárbol, las membresías c
 | SEC-028, SEC-029 (TST-050) | `RequiredPermissionMetadata(Report.View)` | `Tst050Tests` (matriz de x-roles y fixture `Reports_Get`) |
 | 07 `GET /reports/{reportCode}` (§1.5 cursor, 422 `ReportTooLarge`, S13) | `GetReportValidator`, `GetReportHandler`, `ReportBuilder.Page` | `StructureEndpointsTests.The_options_without_a_source_…`, `ReportTests.The_pages_…` |
 | RN-006 (inicio de semana), S5 (cierre), S15 (subárbol), D38 (vigencia) | `ReportPeriods`, `IReportStructure` | `ReportTests.The_periods_…`, `StructureEndpointsTests.A_report_reads_the_subtree_…` |
+
+## 8. Calidad del registro y centros bajo umbral (parte 32d-2)
+
+`GET /api/v1/reports/record-quality` (o `REP-019`; API-Reports, `Reports_Get`): la calidad y defendibilidad del registro con las métricas `met/v1` de 32a sobre `rep.DailyEmployeeFact`, más los centros bajo el umbral de convenio aceptado con sus trabajadores. Reutiliza todo el armado de 32d-1 (catálogo, validación, filtros, `ReportReach`, periodos, grupos, páginas y nombres); solo agrega el reporte al catálogo, sus cifras y los destacados. Sin migraciones, contratos nuevos de Organization ni logs nuevos. La lista de presencia del día (REP-003) se separa en la parte 32d-3: su forma (personas, no grupos × periodos) no cabe en `ReportView`, la lista en pantalla ya existe como `/team/today` (UX-050, 32c-2) y su consumidor es el CSV de 32e/32g-2.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Catálogo | `Reports/ReportDefinitions.cs` | `ReportKind.RecordQuality`: `REP-019`/`record-quality`. `REP-003` y los demás códigos de 04 siguen en 404. |
+| Cifras | `ReportBuilder.Figures`, `ReportRecordQualityView` | En los totales y en cada fila: MET-020 (jornadas incompletas, días con marcaje y su tasa; las vencidas en `null`), MET-041 (marcajes y tasas de válidos, en revisión, que entraron en revisión, anulados y por corrección; los intentos rechazados en `null`), MET-043 parcial (tasa de jornadas corregidas), MET-044 (jornadas, tasa y minutos en disputa; sin consentimiento en `null`), MET-045 al corte (`agreementCut`, tasa de convenio aceptado, pendientes de reaceptación, sin convenio y tasa de jornadas sin convenio), MET-058 y MET-059 con su desglose (abiertos, cerrados sin resolver y resueltos en `null`). Una métrica sin fuente es `null` (S2). |
+| Corte de MET-045 | `ReportBuilder.CutOf` | La última fecha del periodo, o hoy (zona por defecto del tenant, S7) en un periodo en curso; el de los totales es el del rango y el de cada fila, el de su periodo. |
+| Destacados | `Reports/RecordQualityHighlights.cs`, `GetReportHandler.HighlightsAsync` | Sobre las filas del alcance al corte de los totales, por el centro de la fila de cada trabajador ese día: los centros con `aceptados × 100 < personas × 95` (razón `AgreementBelowThreshold`), del peor al mejor (y por id), hasta 200; cada uno con su MET-045, cuántos no tienen el convenio aceptado y quiénes, por urgencia (sin convenio, rechazado, pendiente de reaceptación) y por id, hasta 200 entre todos los centros. Nombres del centro y de los trabajadores de Organization en una lectura cada uno; un centro sin columna de convenio al corte no se destaca. |
+| Respuesta | `Reports/ReportViews.cs` | `highlights` (solo en REP-019; `null` en los otros) con `workSiteId`, `workSiteName`, `reasons`, `agreementRate`, `withoutAcceptedAgreement` y `workers` (`employeeId`, `displayName`, `agreementStatus`). `notices` de REP-019: `AuthorizedAbsencesNotRecorded` y `EnforceabilityNotEvaluated`. |
+| Endpoint | `Reports/ReportEndpoints.cs` | La descripción nombra REP-019 y sus métricas; `x-rf` suma RF-REP-010. |
+| Corrección a 32a | `Domain/Metrics/RecordQualityMetrics.cs` (`RateOverDays`) | Una tasa sobre `DM` solo cuenta en su numerador los días que están en `DM`: un día cuyo único marcaje se anuló por corrección puede quedar corregido sin marcaje vigente, y antes hacía que `MetricValue.Rate` lanzara (numerador > denominador) y el reporte diera 500 (TST-099). |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Reports/RecordQualityReportTests.cs` (7 casos) y 3 filas nuevas en `ReportTests`:
+
+- las cifras de REP-019 contra los *fixtures* de León, marzo de 2027 (32a): cada métrica con su numerador y denominador, el corte, los provisionales y las que no tienen fuente en `null` (TST-091);
+- **RF-REP-010 CA1:** un centro con 3 de 25 sin convenio aceptado (12 %) se destaca con los tres, por urgencia;
+- un centro en 95 % exacto o sin la columna de convenio no se destaca; los bordes de `IsUnder`;
+- el orden del peor al mejor y los topes de 200 trabajadores entre todos los centros;
+- el corte: la última fecha de un periodo pasado u hoy en uno en curso; sin cierre o sin corte, `ArgumentException`;
+- el jefe y RRHH de una razón social ven las cifras y los destacados de su alcance solamente;
+- **TST-099** en el reporte: el día huérfano, con la entrada agregada y con la salida anulada; la identidad de control de MET-004, `ORPH ⊆ ATT`, `ORPH ∩ TRAB = ∅` y el desglose de MET-059 en los tres.
+
+De integración (SQL Server, en CI):
+
+- `StructureEndpointsTests.RecordQuality.cs`, `RF_REP_010_CA1_…`: con 25 personas al corte en el centro A (22 aceptados; Carla aceptó hasta que llegó una versión nueva el viernes) y 20 en el B (19, 95 %), solo A se destaca, con "Ana Zamora" sin convenio, "Bruno Arias" rechazado y "Carla Mena" pendiente; totales 41 de 45, 2 pendientes y 2 sin convenio; los avisos, `no-store` y `REP-019`; por centro, cada fila con su MET-045; `attendance` sin destacados.
+- `RF_REP_011_…`: Ana ve a su equipo (Bruno y Carla: 1 de 2, solo Bruno); RRHH de Alfa ve además a Elena (1 de 3, Elena y Bruno), nunca a Darío; el administrador ve los dos centros, el peor (B, 0 de 1) primero.
+- `WorkdayEndToEndTests.OrphanPunch.cs`, **TST-099 de punta a punta** con los módulos reales: un día programado con solo un `ClockOut` a las 18:00 por la API se lee en `attendance` y `record-quality` como RRHH: asistió sin trabajar y es huérfano; la entrada de las 09:00 que propone RRHH y acepta el trabajador lo lleva a `TRAB` (8 h, corregido) y fuera de `ORPH`; en otra prueba, la anulación aceptada de la salida lo saca de `ATT` ("Sin registro") y el marcaje sigue en `time.Punch`. En cada paso, la identidad de control y los invariantes de conjuntos.
+- `StructureEndpointsTests.Reports.cs`: el código que da 404 ahora es `punctuality` (`record-quality` ya existe).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El umbral de convenio aceptado es el 95 % por defecto de 04** (MET-045, rojo < 95 %), comparado exacto en enteros, sin política del tenant todavía (S-05 dice que los semáforos son configurables): se propone una política `Reports.agreement_threshold_percent` en 04/06.
+- `SUPUESTO:` **Solo MET-045 produce destacados** (RF-REP-010 CA1); los demás semáforos de 04 van como valores en el reporte.
+- `SUPUESTO:` **Un trabajador cuenta en el centro de su fila al corte**, no en el de hoy ni en el de su adscripción actual.
+- `SUPUESTO:` **Los destacados van del peor centro al mejor, hasta 200 centros y 200 trabajadores entre todos** (los topes de nombres de `IOrganizationQueries`, S16), por urgencia (sin convenio, rechazado, pendiente) y luego por id.
+- `SUPUESTO:` **La exigibilidad de cada razón social (`MandatoryFrom`, gracia, G6, RN-240/243) no se evalúa todavía**: el semáforo neutro de G6 necesita `EmployerRegistrationProfile`, que no tiene contrato fuera de Platform. El aviso `EnforceabilityNotEvaluated` lo dice.
+- `SUPUESTO:` **El corte de MET-045 es la última fecha del periodo, u hoy en la zona por defecto del tenant (S7) en uno en curso**; las filas de d+1 (S8) no son un corte.
+- `SUPUESTO:` (S2) **Las métricas sin fuente van en `null`**: vencidas de MET-020 (hasta el escalamiento de faltantes, 17d-3), intentos rechazados de MET-041 (hasta que su conteo llegue al hecho), sin consentimiento de MET-044 (hasta `rep.CorrectionFact`) y huérfanos resueltos de MET-059 (los casos del periodo aún no llegan a Reporting).
+- `SUPUESTO:` **Una tasa sobre `DM` restringe su numerador a `DM`** (corrección a 32a): un día sin marcaje vigente no cuenta como corregido.
+- `SUPUESTO:` **REP-003 (lista de presencia del día) va en la parte 32d-3**, antes de 32e o dentro de ella; mientras, `GET /reports/REP-003` es 404.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-010 CA1 (centro con 12 % sin convenio, destacado con su lista) | `RecordQualityHighlights`, `GetReportHandler.HighlightsAsync` | `RecordQualityReportTests.RF_REP_010_CA1_…`, `StructureEndpointsTests.RF_REP_010_CA1_…` |
+| RF-REP-011 (alcance de jefe y de RRHH en REP-019) | `ReportReach` (32d-1) | `RecordQualityReportTests.A_manager_and_human_resources_…`, `StructureEndpointsTests.RF_REP_011_a_manager_and_human_resources_…` |
+| TST-091 (REP-019 contra los datos dorados) | `ReportBuilder.Figures`, `RecordQualityMetrics`, `AttendanceMetrics` | `RecordQualityReportTests.The_record_quality_of_Leon_March_2027_…` |
+| TST-099 (huérfano con entrada agregada y salida anulada) | `RecordQualityMetrics.RateOverDays`, `AttendanceMetrics` | `RecordQualityReportTests.TST_099_on_the_report_…`, `WorkdayEndToEndTests.TST_099_…` (dos pruebas) |
+| 04 REP-019, MET-045 (corte, umbral), G6 (aviso) | `ReportBuilder.CutOf`, `RecordQualityHighlights.IsUnder` | `RecordQualityReportTests.The_cut_of_MET_045_…`, `RecordQualityReportTests.A_work_site_at_95_percent_…`, `RecordQualityReportTests.The_highlights_go_from_the_worst_…` |
+| 07 `GET /reports/{reportCode}` (alias `record-quality`) | `ReportCatalog.TryFind` | `ReportTests` (filas de REP-019), `StructureEndpointsTests.The_options_without_a_source_…` |
