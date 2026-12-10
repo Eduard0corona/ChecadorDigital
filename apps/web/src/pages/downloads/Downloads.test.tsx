@@ -321,7 +321,7 @@ describe('UX-113, the list of the exports (RF-REP-012, D39)', () => {
     expect(queued).not.toHaveTextContent('Archivo disponible');
     expect(
       within(queued).getByRole('link', {
-        name: 'Ver la exportación pedida el 09/12/2026 a las 10:05',
+        name: 'Ver detalle de la exportación pedida el 09/12/2026 a las 10:05',
       }),
     ).toHaveAttribute('href', `/reportes/descargas/${QUEUED}`);
 
@@ -359,6 +359,18 @@ describe('UX-113, the list of the exports (RF-REP-012, D39)', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/se actualiza sola cada 30 segundos/)).toBeInTheDocument();
     expect(screen.getByText(/Las fechas y horas son de la Ciudad de México\./)).toBeInTheDocument();
+
+    // WCAG 2.5.3 (axe label-content-name-mismatch, E2E of #312): the name of each link and button of a row starts with its visible words.
+    for (const control of within(exports).getAllByRole('link')) {
+      expect(control.getAttribute('aria-label') ?? '').toMatch(
+        new RegExp(`^${control.textContent}`),
+      );
+    }
+    for (const control of within(exports).getAllByRole('button', { name: /^Cancelar/ })) {
+      expect(control.getAttribute('aria-label') ?? '').toMatch(
+        new RegExp(`^${control.textContent}`),
+      );
+    }
 
     const [request] = listRequests(sent);
     expect(request?.search.get('limit')).toBe('50');
@@ -465,7 +477,9 @@ describe('the download of a file (D39: the file lives 7 days, its link 24 hours 
 
     await table();
     await user.click(
-      screen.getByRole('link', { name: 'Ver la exportación pedida el 09/12/2026 a las 10:05' }),
+      screen.getByRole('link', {
+        name: 'Ver detalle de la exportación pedida el 09/12/2026 a las 10:05',
+      }),
     );
 
     expect(
@@ -602,7 +616,7 @@ describe('the download of a file (D39: the file lives 7 days, its link 24 hours 
     expect(download).toHaveBeenCalledTimes(1);
     expect(linkRequests(sent)).toHaveLength(1);
     const regenerate = within(csv).getByRole('button', {
-      name: 'Generar un enlace nuevo para descargar registros.csv',
+      name: 'Generar enlace nuevo para descargar registros.csv',
     });
     expect(regenerate).toHaveTextContent('Generar enlace nuevo');
     await user.click(regenerate);

@@ -3485,7 +3485,7 @@ export const esMX = {
         unknownRequester: 'Alguien que ya no está en tu organización',
         availableUntil: 'Archivo disponible hasta el {{date}} a las {{time}}',
         details: 'Ver detalle',
-        detailsLabel: 'Ver la exportación pedida el {{date}} a las {{time}}',
+        detailsLabel: 'Ver detalle de la exportación pedida el {{date}} a las {{time}}',
         cancel: 'Cancelar',
         cancelLabel: 'Cancelar la exportación pedida el {{date}} a las {{time}}',
         copyFolio: 'Copiar el folio de la exportación pedida el {{date}} a las {{time}}',
@@ -3546,7 +3546,7 @@ export const esMX = {
         download: 'Descargar',
         downloadLabel: 'Descargar {{name}}',
         regenerate: 'Generar enlace nuevo',
-        regenerateLabel: 'Generar un enlace nuevo para descargar {{name}}',
+        regenerateLabel: 'Generar enlace nuevo para descargar {{name}}',
         started:
           'Descargando {{name}}. El enlace sirve hasta el {{date}} a las {{time}}; después, genera uno nuevo.',
         linkExpired: 'El enlace caducó. Genera uno nuevo para descargar {{name}}.',
