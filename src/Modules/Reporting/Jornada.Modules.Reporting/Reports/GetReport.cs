@@ -1,0 +1,475 @@
+using System.Globalization;
+using System.Text.Json;
+using Jornada.Application;
+using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Http;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Regulatory;
+using Jornada.Modules.Reporting.Dashboards;
+using Jornada.Modules.Reporting.Domain.Metrics;
+using Jornada.Modules.Reporting.Persistence;
+using Jornada.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using NodaTime;
+using NodaTime.Text;
+
+namespace Jornada.Modules.Reporting.Reports;
+
+/// <summary>A report on screen (07 <c>GET /reports/{reportCode}?from=&amp;to=&amp;granularity=&amp;groupBy=&amp;mode=&amp;…</c>), its parameters as received.</summary>
+/// <param name="Scope">The scope of <c>Report.View</c> of the caller.</param>
+/// <param name="ReportCode">The code of 04 §4 or its alias.</param>
+/// <param name="From">The first date, <c>yyyy-MM-dd</c>.</param>
+/// <param name="To">The last date, <c>yyyy-MM-dd</c>.</param>
+/// <param name="Granularity"><c>day</c>, <c>week</c>, <c>month</c> or nothing (the whole range).</param>
+/// <param name="GroupBy"><c>employer</c>, <c>workSite</c>, <c>department</c>, <c>team</c>, <c>manager</c>, <c>employee</c> or nothing.</param>
+/// <param name="Mode"><c>current</c> or nothing.</param>
+/// <param name="EmployerId">Only the rows of this employer.</param>
+/// <param name="WorkSiteId">Only the rows of this work site.</param>
+/// <param name="DepartmentId">Only the rows of this department and those under it.</param>
+/// <param name="TeamId">Only the rows of the members of this team on their date.</param>
+/// <param name="ManagerId">Only the rows whose manager of the date is this one (or under them, with <paramref name="ManagerReach"/>).</param>
+/// <param name="ManagerReach"><c>direct</c> or <c>chain</c>, with <paramref name="ManagerId"/>.</param>
+/// <param name="EmployeeId">Only the rows of this worker.</param>
+/// <param name="WorkMode"><c>onSite</c>, <c>remote</c> or <c>field</c>.</param>
+/// <param name="Limit">The size of the page, from 1 to 200 (50 without it).</param>
+/// <param name="Cursor">The cursor of the next page given by the previous one.</param>
+internal sealed record GetReportQuery(
+    EmployeeScope Scope,
+    string ReportCode,
+    string? From,
+    string? To,
+    string? Granularity,
+    string? GroupBy,
+    string? Mode,
+    Guid? EmployerId,
+    Guid? WorkSiteId,
+    Guid? DepartmentId,
+    Guid? TeamId,
+    Guid? ManagerId,
+    string? ManagerReach,
+    Guid? EmployeeId,
+    string? WorkMode,
+    int? Limit,
+    string? Cursor) : IQuery<ReportView>
+{
+    /// <summary>The parameters its cursor is bound to: all but the page.</summary>
+    public string Filters => string.Join(
+        '|',
+        ReportCode,
+        From,
+        To,
+        Granularity,
+        GroupBy,
+        Mode,
+        Id(EmployerId),
+        Id(WorkSiteId),
+        Id(DepartmentId),
+        Id(TeamId),
+        Id(ManagerId),
+        ManagerReach,
+        Id(EmployeeId),
+        WorkMode);
+
+    private static string Id(Guid? id) => id?.ToString("N", CultureInfo.InvariantCulture) ?? "-";
+}
+
+/// <summary>
+/// The shape of a report: the dates (both, in order, at most <see cref="ReportCatalog.MaxDays"/> days), the vocabularies of 07, the page and a cursor of
+/// this query. Whether the report exists, and whether an option of 07 is available yet, are the handler's (404 and 422).
+/// </summary>
+internal sealed class GetReportValidator : IValidator<GetReportQuery>
+{
+    public IReadOnlyList<Error> Validate(GetReportQuery instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        List<Error> errors = [];
+        var hasFrom = ReportCatalog.TryParseDate(instance.From, out var from);
+        var hasTo = ReportCatalog.TryParseDate(instance.To, out var to);
+        if (!hasFrom)
+        {
+            errors.Add(Invalid("from", "La fecha inicial es obligatoria y va en formato aaaa-mm-dd."));
+        }
+
+        if (!hasTo)
+        {
+            errors.Add(Invalid("to", "La fecha final es obligatoria y va en formato aaaa-mm-dd."));
+        }
+        else if (hasFrom && to < from)
+        {
+            errors.Add(Invalid("to", "La fecha final no puede ser anterior a la inicial."));
+        }
+        else if (hasFrom && Period.DaysBetween(from, to) >= ReportCatalog.MaxDays)
+        {
+            errors.Add(Invalid("to", "Un reporte en pantalla abarca 92 días a lo más; acorta el periodo."));
+        }
+
+        if (!ReportCatalog.TryParseGranularity(instance.Granularity, out _, out _))
+        {
+            errors.Add(Invalid("granularity", "La granularidad es day, week o month."));
+        }
+
+        if (!ReportCatalog.TryParseGroupBy(instance.GroupBy, out _))
+        {
+            errors.Add(Invalid("groupBy", "La agrupación es employer, workSite, department, team, manager o employee."));
+        }
+
+        if (!ReportCatalog.TryParseMode(instance.Mode, out _))
+        {
+            errors.Add(Invalid("mode", "El modo es current."));
+        }
+
+        if (!ReportCatalog.TryParseManagerReach(instance.ManagerReach, out _))
+        {
+            errors.Add(Invalid("managerReach", "El alcance del jefe es direct (su equipo directo) o chain (toda su cadena)."));
+        }
+        else if (instance.ManagerReach is not (null or "") && instance.ManagerId is null)
+        {
+            errors.Add(Invalid("managerReach", "El alcance del jefe va con el jefe (managerId)."));
+        }
+
+        if (!ReportCatalog.TryParseWorkMode(instance.WorkMode, out _))
+        {
+            errors.Add(Invalid("workMode", "La modalidad es onSite, remote o field."));
+        }
+
+        if (instance.Limit is < NameCursor.MinLimit or > NameCursor.MaxLimit)
+        {
+            errors.Add(Invalid("limit", "El tamaño de la página debe estar entre 1 y 200."));
+        }
+
+        // 07 §1.5: a cursor of another query (other filters) is a 400, not a page that starts somewhere else.
+        if (instance.Cursor is not null && NameCursor.Decode(instance.Cursor, instance.Filters) is null)
+        {
+            errors.Add(Invalid("cursor", "El cursor no es válido para esta consulta; vuelve a la primera página."));
+        }
+
+        return errors;
+    }
+
+    private static Error Invalid(string field, string message) => Error.InvalidField(field, ErrorCodes.ValidationFailed, message);
+}
+
+/// <summary>
+/// Answers a report: the filters checked against the structure of the tenant (an id it does not have is a 404), the rows of the daily fact of the range
+/// that the caller sees (<see cref="ReportReach"/>) and that pass the filters, split with <see cref="ReportBuilder"/>, and the page asked for with the names
+/// of its groups.
+/// </summary>
+/// <remarks>
+/// <para>
+/// One read of the rows (a seek on the clustered key by date, with the workers of the scope as one parameter, and the filters that the columns carry); the
+/// rest is checked in memory, row by row, with the structure of its date. SUPUESTO (S1): without <c>rep.PeriodUnitFact</c> it aggregates on the fly and
+/// without a cache: a report is asked for, not polled.
+/// </para>
+/// <para>
+/// SUPUESTO: the weeks start on the <c>week_start_day</c> in force on <c>from</c> for the whole report; the closing of the evaluation (<c>CERR</c>) takes the
+/// largest policies in force in the range (S5); the names of the managers are shown only of the ones the scope reaches.
+/// </para>
+/// </remarks>
+internal sealed class GetReportHandler(
+    ReportingDbContext context,
+    IEmployeeScopeFilter scopeFilter,
+    IOrganizationQueries organization,
+    IReportStructure structure,
+    ILegalParameters legal,
+    IClock clock)
+    : IQueryHandler<GetReportQuery, ReportView>
+{
+    private static readonly InstantPattern InstantText = TodayBoard.InstantText;
+
+    public async Task<Result<ReportView>> Handle(GetReportQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (!ReportCatalog.TryFind(query.ReportCode, out var kind, out var reportCode, out var alias))
+        {
+            return Error.NotFound(ErrorCodes.NotFound, "No encontramos ese reporte.");
+        }
+
+        // The validator already checked the shapes: these parse.
+        _ = ReportCatalog.TryParseDate(query.From, out var from);
+        _ = ReportCatalog.TryParseDate(query.To, out var to);
+        _ = ReportCatalog.TryParseGranularity(query.Granularity, out var granularity, out var later);
+        _ = ReportCatalog.TryParseGroupBy(query.GroupBy, out var groupBy);
+        _ = ReportCatalog.TryParseMode(query.Mode, out var asClosed);
+        _ = ReportCatalog.TryParseManagerReach(query.ManagerReach, out var managerReach);
+        _ = ReportCatalog.TryParseWorkMode(query.WorkMode, out var workMode);
+        if (asClosed)
+        {
+            return Error.BusinessRule(ReportErrors.OptionNotAvailable, "Los reportes de periodos cerrados (asClosed) aún no están disponibles; usa current.");
+        }
+
+        if (later)
+        {
+            return Error.BusinessRule(ReportErrors.OptionNotAvailable, "Las granularidades year y payPeriod aún no están disponibles; usa day, week o month.");
+        }
+
+        var dates = new DateInterval(from, to);
+        var (filter, notFound) = await FilterAsync(query, managerReach, workMode, cancellationToken).ConfigureAwait(false);
+        if (notFound is not null)
+        {
+            return notFound;
+        }
+
+        var now = clock.GetCurrentInstant();
+        var weekStart = granularity == ReportGranularity.Week ? await WeekStartAsync(from, cancellationToken).ConfigureAwait(false) : (IsoDayOfWeek?)null;
+        var periods = new ReportPeriods(from, to, granularity, weekStart ?? IsoDayOfWeek.Monday);
+        var within = await query.Scope.EmployeesAsync(scopeFilter, cancellationToken).ConfigureAwait(false);
+        var (rows, dataAsOf, memberships) = await ReadAsync(query.Scope, within, filter!, dates, groupBy, cancellationToken).ConfigureAwait(false);
+        var lines = ReportBuilder.Lines(rows, periods, groupBy, memberships, filter!.TeamId);
+        if (lines.Count > ReportCatalog.MaxRows)
+        {
+            return Error.BusinessRule(ReportErrors.TooLarge, "El reporte pasa de 10,000 filas; acota el periodo, los filtros o la agrupación.");
+        }
+
+        var closing = kind == ReportKind.Attendance ? await ClosingAsync(dates, cancellationToken).ConfigureAwait(false) : null;
+        var filters = query.Filters;
+        var (page, next) = ReportBuilder.Page(lines, NameCursor.Decode(query.Cursor, filters), query.Limit ?? NameCursor.DefaultLimit);
+        var names = await NamesAsync(groupBy, page, within, cancellationToken).ConfigureAwait(false);
+        var totals = ReportBuilder.Figures(kind, rows, closing, now);
+        return new ReportView(
+            reportCode,
+            alias,
+            MetricVersion.Current,
+            InstantText.Format(now),
+            dataAsOf is { } updated ? InstantText.Format(updated) : null,
+            LocalDatePattern.Iso.Format(from),
+            LocalDatePattern.Iso.Format(to),
+            granularity == ReportGranularity.Whole ? "period" : query.Granularity!,
+            groupBy == ReportGroupBy.None ? null : query.GroupBy,
+            "current",
+            weekStart?.ToString(),
+            new ReportFiltersView(
+                query.EmployerId, query.WorkSiteId, query.DepartmentId, query.TeamId, query.ManagerId, query.ManagerId is null ? null : Reach(managerReach),
+                query.EmployeeId, query.WorkMode is null or "" ? null : query.WorkMode),
+            kind == ReportKind.Attendance ? ["AuthorizedAbsencesNotRecorded"] : ["AuthorizedAbsencesNotRecorded", "AuthorizedOvertimeNotRecorded"],
+            totals.Flags.Provisional,
+            totals.Flags.Disputed,
+            totals,
+            lines.Count,
+            [
+                .. page.Select(line => new ReportRowView(
+                    line.GroupId,
+                    line.GroupId is { } group ? names.GetValueOrDefault(group) : null,
+                    LocalDatePattern.Iso.Format(line.Period.Start),
+                    LocalDatePattern.Iso.Format(line.Period.End),
+                    ReportBuilder.Figures(kind, line.Rows, closing, now))),
+            ],
+            next?.Encode(filters));
+    }
+
+    private static string Reach(ManagerReach reach) => reach == ManagerReach.WholeChain ? "chain" : "direct";
+
+    private static Error NotFound(string message) => Error.NotFound(ErrorCodes.NotFound, message);
+
+    /// <summary>The filters, each checked against the tenant: an id it does not have is a 404 (SEC-003), one outside the scope only narrows to nothing.</summary>
+    private async Task<(ReportFilter? Filter, Error? NotFound)> FilterAsync(
+        GetReportQuery query, ManagerReach managerReach, WorkMode? workMode, CancellationToken cancellationToken)
+    {
+        if (query.EmployerId is { } employer && !await organization.EmployerExistsAsync(employer, cancellationToken).ConfigureAwait(false))
+        {
+            return (null, NotFound("No encontramos esa razón social."));
+        }
+
+        if (query.WorkSiteId is { } site && (await organization.GetWorkSiteNamesAsync([site], cancellationToken).ConfigureAwait(false)).Count == 0)
+        {
+            return (null, NotFound("No encontramos ese centro de trabajo."));
+        }
+
+        HashSet<Guid>? departments = null;
+        if (query.DepartmentId is { } department)
+        {
+            departments = [.. await structure.GetDepartmentSubtreeAsync(department, cancellationToken).ConfigureAwait(false)];
+            if (departments.Count == 0)
+            {
+                return (null, NotFound("No encontramos esa área."));
+            }
+        }
+
+        if (query.TeamId is { } team && !await organization.TeamExistsAsync(team, cancellationToken).ConfigureAwait(false))
+        {
+            return (null, NotFound("No encontramos ese equipo."));
+        }
+
+        HashSet<EmployeeId>? managers = null;
+        if (query.ManagerId is { } managerId)
+        {
+            var manager = EmployeeId.From(managerId);
+            if (!await organization.EmployeeExistsAsync(manager, cancellationToken).ConfigureAwait(false))
+            {
+                return (null, NotFound("No encontramos a esa persona."));
+            }
+
+            managers = [manager];
+            if (managerReach == ManagerReach.WholeChain)
+            {
+                managers.UnionWith(await scopeFilter.EmployeesAsync(EmployeeScope.TeamOf(manager, ManagerReach.WholeChain), cancellationToken).ConfigureAwait(false));
+            }
+        }
+
+        EmployeeId? employee = query.EmployeeId is { } employeeId ? EmployeeId.From(employeeId) : null;
+        if (employee is { } worker && !await organization.EmployeeExistsAsync(worker, cancellationToken).ConfigureAwait(false))
+        {
+            return (null, NotFound("No encontramos a esa persona."));
+        }
+
+        return (new ReportFilter(query.EmployerId, query.WorkSiteId, departments, query.TeamId, managers, employee, workMode), null);
+    }
+
+    /// <summary>
+    /// The rows of the range the caller sees and that pass the filters, the latest update among them, and the memberships of teams the scope, the filter
+    /// and the groups need.
+    /// </summary>
+    private async Task<(IReadOnlyList<FactRow> Rows, Instant? DataAsOf, TeamMemberships Memberships)> ReadAsync(
+        EmployeeScope scope,
+        IReadOnlyList<EmployeeId>? within,
+        ReportFilter filter,
+        DateInterval dates,
+        ReportGroupBy groupBy,
+        CancellationToken cancellationToken)
+    {
+        if (within is { Count: 0 })
+        {
+            return ([], null, TeamMemberships.None);
+        }
+
+        var reach = await ReachAsync(scope, within, dates, filter, groupBy, cancellationToken).ConfigureAwait(false);
+        var read = DashboardRows.Between(context, dates.Start, dates.End, within);
+        if (filter.EmployerId is { } employer)
+        {
+            read = read.Where(row => row.EmployerId == employer);
+        }
+
+        if (filter.WorkSiteId is { } site)
+        {
+            read = read.Where(row => row.WorkSiteId == site);
+        }
+
+        if (filter.Employee is { } employee)
+        {
+            read = read.Where(row => row.EmployeeId == employee);
+        }
+
+        if (filter.WorkMode is { } mode)
+        {
+            var text = mode.ToString();
+            read = read.Where(row => row.EffectiveWorkMode == text);
+        }
+
+        var facts = await read.ToListAsync(cancellationToken).ConfigureAwait(false);
+        List<FactRow> rows = [];
+        DateTime? latest = null;
+        foreach (var fact in facts)
+        {
+            var row = fact.ToFactRow();
+            if (reach.Reaches(row) && filter.Matches(row, reach.Memberships))
+            {
+                rows.Add(row);
+                latest = latest is { } seen && seen >= fact.UpdatedAtUtc ? seen : fact.UpdatedAtUtc;
+            }
+        }
+
+        Instant? dataAsOf = latest is { } last ? Instant.FromDateTimeUtc(DateTime.SpecifyKind(last, DateTimeKind.Utc)) : null;
+        return (rows, dataAsOf, reach.Memberships);
+    }
+
+    /// <summary>What the scope reaches on the date of each row: the managers of its team, its departments with those under them, and the memberships.</summary>
+    private async Task<ReportReach> ReachAsync(
+        EmployeeScope scope,
+        IReadOnlyList<EmployeeId>? within,
+        DateInterval dates,
+        ReportFilter filter,
+        ReportGroupBy groupBy,
+        CancellationToken cancellationToken)
+    {
+        HashSet<EmployeeId> managers = [];
+        if (scope.IncludesTeam && scope.Employee is { } person)
+        {
+            managers.Add(person);
+            if (scope.TeamReach == ManagerReach.WholeChain)
+            {
+                managers.UnionWith(await scopeFilter.EmployeesAsync(EmployeeScope.TeamOf(person, ManagerReach.WholeChain), cancellationToken).ConfigureAwait(false));
+            }
+        }
+
+        HashSet<Guid> departments = [];
+        foreach (var unit in scope.Units.Where(static unit => unit.Type == AssignmentScope.Department))
+        {
+            departments.UnionWith(await structure.GetDepartmentSubtreeAsync(unit.Id, cancellationToken).ConfigureAwait(false));
+        }
+
+        // The memberships of the teams of the scope and of the filter; of every team to group by team.
+        List<Guid> teams = [.. scope.Units.Where(static unit => unit.Type == AssignmentScope.Team).Select(static unit => unit.Id)];
+        if (filter.TeamId is { } team)
+        {
+            teams.Add(team);
+        }
+
+        var memberships = groupBy == ReportGroupBy.Team || teams.Count > 0
+            ? new TeamMemberships(
+                await structure.ListTeamMembershipsAsync(groupBy == ReportGroupBy.Team ? null : teams, dates, cancellationToken).ConfigureAwait(false))
+            : TeamMemberships.None;
+        return new ReportReach(scope, within is null ? null : within.ToHashSet(), managers, departments, memberships);
+    }
+
+    private async Task<IsoDayOfWeek> WeekStartAsync(LocalDate from, CancellationToken cancellationToken)
+    {
+        var value = await legal.GetAsync(LegalParameterKeys.WeekStartDay, from, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The catalogue has no week_start_day in force on the first date of the report.");
+        var name = value.Value.ValueKind == JsonValueKind.String ? value.Value.GetString() : null;
+        return Enum.TryParse<IsoDayOfWeek>(name, ignoreCase: false, out var day) && day != IsoDayOfWeek.None && Enum.IsDefined(day)
+            ? day
+            : throw new InvalidOperationException("The legal parameter week_start_day is not the name of a day of the week: the catalogue is wrong.");
+    }
+
+    private async Task<EvaluationClosing> ClosingAsync(DateInterval dates, CancellationToken cancellationToken)
+    {
+        var policies = await structure.GetLargestEvaluationClosingAsync(dates, cancellationToken).ConfigureAwait(false);
+        return new EvaluationClosing(policies.OpenWorkdayMax, policies.AbsenceDetectionDelay);
+    }
+
+    /// <summary>The names of the groups of the page: of the units, or of the people the scope reaches (a manager outside it stays without a name).</summary>
+    private async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(
+        ReportGroupBy groupBy, IReadOnlyList<ReportLine> page, IReadOnlyList<EmployeeId>? within, CancellationToken cancellationToken)
+    {
+        List<Guid> ids = [.. page.Select(static line => line.GroupId).OfType<Guid>().Distinct()];
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        switch (groupBy)
+        {
+            case ReportGroupBy.Employer:
+                Dictionary<Guid, string> employers = [];
+                foreach (var employer in ids)
+                {
+                    if (await organization.GetEmployerLegalNameAsync(employer, cancellationToken).ConfigureAwait(false) is { } legalName)
+                    {
+                        employers[employer] = legalName;
+                    }
+                }
+
+                return employers;
+            case ReportGroupBy.WorkSite:
+                return await organization.GetWorkSiteNamesAsync(ids, cancellationToken).ConfigureAwait(false);
+            case ReportGroupBy.Department:
+                return await structure.GetDepartmentNamesAsync(ids, cancellationToken).ConfigureAwait(false);
+            case ReportGroupBy.Team:
+                return await structure.GetTeamNamesAsync(ids, cancellationToken).ConfigureAwait(false);
+            case ReportGroupBy.Employee:
+            case ReportGroupBy.Manager:
+                List<EmployeeId> people = [.. ids.Select(EmployeeId.From)];
+                if (groupBy == ReportGroupBy.Manager && within is not null)
+                {
+                    var reached = within.ToHashSet();
+                    people = people.FindAll(reached.Contains);
+                }
+
+                var names = people.Count == 0
+                    ? new Dictionary<EmployeeId, string>()
+                    : await organization.GetEmployeeDisplayNamesAsync(people, cancellationToken).ConfigureAwait(false);
+                return names.ToDictionary(static pair => pair.Key.Value, static pair => pair.Value);
+            default:
+                return new Dictionary<Guid, string>();
+        }
+    }
+}

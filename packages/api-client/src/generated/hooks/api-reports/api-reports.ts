@@ -23,6 +23,8 @@ import type {
 import type {
   DashboardsTodayParams,
   ProblemDetails,
+  ReportView,
+  ReportsGetParams,
   TodayBoardView
 } from '../../model';
 
@@ -158,6 +160,134 @@ export function useDashboardsToday<TData = Awaited<ReturnType<typeof dashboardsT
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getDashboardsTodayQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getReportsGetUrl = (reportCode: string,
+    params?: ReportsGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/reports/${reportCode}?${stringifiedParams}` : `/api/v1/reports/${reportCode}`
+}
+
+/**
+ * reportCode es el código de 04 (REP-005, REP-010) o su alias (attendance, worked-vs-scheduled); otro da 404. from y to (aaaa-mm-dd) son obligatorios y abarcan 92 días a lo más. granularity=day|week|month parte el periodo (la semana empieza el día del catálogo; el primer y el último periodo se recortan al rango); sin ella, un solo periodo. groupBy=employer|workSite|department|team|manager|employee agrupa por la unidad de la fecha de cada fila (por equipo, en cada equipo del trabajador ese día, o en el grupo sin equipo). Filtros: employerId, workSiteId, departmentId (con sus subáreas), teamId, managerId con managerReach=direct|chain, employeeId y workMode=onSite|remote|field, siempre contra la estructura de la fecha de cada fila; un id que no existe da 404. Ves las filas de los trabajadores de tu alcance de hoy cuya unidad o jefe de esa fecha también está en tu alcance. Cada fila y los totales traen sus métricas met/v1 con numerador, denominador y cuántos días provisionales (n_prov) y en disputa (n_disp) incluyen, y las banderas provisional, corrected, disputed y noAgreement como número de días. Una métrica sin fuente es null (no disponible), nunca 0: las ausencias autorizadas aún no se registran, así que un día programado sin marcaje es Sin registro, nunca Falta. mode=current; asClosed, year y payPeriod dan 422 ReportOptionNotAvailable mientras no existan los periodos de nómina. Más de 10,000 filas da 422 ReportTooLarge. Las filas van en páginas de hasta 200 (limit, 50 sin él; nextCursor da la siguiente). Cache-Control: no-store. Cuota reports del tenant: 120 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Reporte en pantalla: asistencia (REP-005) o trabajado contra programado (REP-010) de tu alcance
+ */
+export const reportsGet = async (reportCode: string,
+    params?: ReportsGetParams, options?: Parameters<typeof apiFetch>[1]): Promise<ReportView> => {
+
+  return apiFetch<ReportView>(getReportsGetUrl(reportCode,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getReportsGetQueryKey = (reportCode: string,
+    params?: ReportsGetParams,) => {
+    return [
+    `/api/v1/reports/${reportCode}`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getReportsGetQueryOptions = <TData = Awaited<ReturnType<typeof reportsGet>>, TError = ErrorType<ProblemDetails>>(reportCode: string,
+    params?: ReportsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof reportsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getReportsGetQueryKey(reportCode,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof reportsGet>>> = ({ signal }) => reportsGet(reportCode,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: reportCode !== null && reportCode !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof reportsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ReportsGetQueryResult = NonNullable<Awaited<ReturnType<typeof reportsGet>>>
+export type ReportsGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * reportCode es el código de 04 (REP-005, REP-010) o su alias (attendance, worked-vs-scheduled); otro da 404. from y to (aaaa-mm-dd) son obligatorios y abarcan 92 días a lo más. granularity=day|week|month parte el periodo (la semana empieza el día del catálogo; el primer y el último periodo se recortan al rango); sin ella, un solo periodo. groupBy=employer|workSite|department|team|manager|employee agrupa por la unidad de la fecha de cada fila (por equipo, en cada equipo del trabajador ese día, o en el grupo sin equipo). Filtros: employerId, workSiteId, departmentId (con sus subáreas), teamId, managerId con managerReach=direct|chain, employeeId y workMode=onSite|remote|field, siempre contra la estructura de la fecha de cada fila; un id que no existe da 404. Ves las filas de los trabajadores de tu alcance de hoy cuya unidad o jefe de esa fecha también está en tu alcance. Cada fila y los totales traen sus métricas met/v1 con numerador, denominador y cuántos días provisionales (n_prov) y en disputa (n_disp) incluyen, y las banderas provisional, corrected, disputed y noAgreement como número de días. Una métrica sin fuente es null (no disponible), nunca 0: las ausencias autorizadas aún no se registran, así que un día programado sin marcaje es Sin registro, nunca Falta. mode=current; asClosed, year y payPeriod dan 422 ReportOptionNotAvailable mientras no existan los periodos de nómina. Más de 10,000 filas da 422 ReportTooLarge. Las filas van en páginas de hasta 200 (limit, 50 sin él; nextCursor da la siguiente). Cache-Control: no-store. Cuota reports del tenant: 120 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Reporte en pantalla: asistencia (REP-005) o trabajado contra programado (REP-010) de tu alcance
+ */
+export function useReportsGet<TData = Awaited<ReturnType<typeof reportsGet>>, TError = ErrorType<ProblemDetails>>(
+ reportCode: string,
+    params: undefined |  ReportsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof reportsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof reportsGet>>,
+          TError,
+          Awaited<ReturnType<typeof reportsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * reportCode es el código de 04 (REP-005, REP-010) o su alias (attendance, worked-vs-scheduled); otro da 404. from y to (aaaa-mm-dd) son obligatorios y abarcan 92 días a lo más. granularity=day|week|month parte el periodo (la semana empieza el día del catálogo; el primer y el último periodo se recortan al rango); sin ella, un solo periodo. groupBy=employer|workSite|department|team|manager|employee agrupa por la unidad de la fecha de cada fila (por equipo, en cada equipo del trabajador ese día, o en el grupo sin equipo). Filtros: employerId, workSiteId, departmentId (con sus subáreas), teamId, managerId con managerReach=direct|chain, employeeId y workMode=onSite|remote|field, siempre contra la estructura de la fecha de cada fila; un id que no existe da 404. Ves las filas de los trabajadores de tu alcance de hoy cuya unidad o jefe de esa fecha también está en tu alcance. Cada fila y los totales traen sus métricas met/v1 con numerador, denominador y cuántos días provisionales (n_prov) y en disputa (n_disp) incluyen, y las banderas provisional, corrected, disputed y noAgreement como número de días. Una métrica sin fuente es null (no disponible), nunca 0: las ausencias autorizadas aún no se registran, así que un día programado sin marcaje es Sin registro, nunca Falta. mode=current; asClosed, year y payPeriod dan 422 ReportOptionNotAvailable mientras no existan los periodos de nómina. Más de 10,000 filas da 422 ReportTooLarge. Las filas van en páginas de hasta 200 (limit, 50 sin él; nextCursor da la siguiente). Cache-Control: no-store. Cuota reports del tenant: 120 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Reporte en pantalla: asistencia (REP-005) o trabajado contra programado (REP-010) de tu alcance
+ */
+export function useReportsGet<TData = Awaited<ReturnType<typeof reportsGet>>, TError = ErrorType<ProblemDetails>>(
+ reportCode: string,
+    params?: ReportsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof reportsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof reportsGet>>,
+          TError,
+          Awaited<ReturnType<typeof reportsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * reportCode es el código de 04 (REP-005, REP-010) o su alias (attendance, worked-vs-scheduled); otro da 404. from y to (aaaa-mm-dd) son obligatorios y abarcan 92 días a lo más. granularity=day|week|month parte el periodo (la semana empieza el día del catálogo; el primer y el último periodo se recortan al rango); sin ella, un solo periodo. groupBy=employer|workSite|department|team|manager|employee agrupa por la unidad de la fecha de cada fila (por equipo, en cada equipo del trabajador ese día, o en el grupo sin equipo). Filtros: employerId, workSiteId, departmentId (con sus subáreas), teamId, managerId con managerReach=direct|chain, employeeId y workMode=onSite|remote|field, siempre contra la estructura de la fecha de cada fila; un id que no existe da 404. Ves las filas de los trabajadores de tu alcance de hoy cuya unidad o jefe de esa fecha también está en tu alcance. Cada fila y los totales traen sus métricas met/v1 con numerador, denominador y cuántos días provisionales (n_prov) y en disputa (n_disp) incluyen, y las banderas provisional, corrected, disputed y noAgreement como número de días. Una métrica sin fuente es null (no disponible), nunca 0: las ausencias autorizadas aún no se registran, así que un día programado sin marcaje es Sin registro, nunca Falta. mode=current; asClosed, year y payPeriod dan 422 ReportOptionNotAvailable mientras no existan los periodos de nómina. Más de 10,000 filas da 422 ReportTooLarge. Las filas van en páginas de hasta 200 (limit, 50 sin él; nextCursor da la siguiente). Cache-Control: no-store. Cuota reports del tenant: 120 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Reporte en pantalla: asistencia (REP-005) o trabajado contra programado (REP-010) de tu alcance
+ */
+export function useReportsGet<TData = Awaited<ReturnType<typeof reportsGet>>, TError = ErrorType<ProblemDetails>>(
+ reportCode: string,
+    params?: ReportsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof reportsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * reportCode es el código de 04 (REP-005, REP-010) o su alias (attendance, worked-vs-scheduled); otro da 404. from y to (aaaa-mm-dd) son obligatorios y abarcan 92 días a lo más. granularity=day|week|month parte el periodo (la semana empieza el día del catálogo; el primer y el último periodo se recortan al rango); sin ella, un solo periodo. groupBy=employer|workSite|department|team|manager|employee agrupa por la unidad de la fecha de cada fila (por equipo, en cada equipo del trabajador ese día, o en el grupo sin equipo). Filtros: employerId, workSiteId, departmentId (con sus subáreas), teamId, managerId con managerReach=direct|chain, employeeId y workMode=onSite|remote|field, siempre contra la estructura de la fecha de cada fila; un id que no existe da 404. Ves las filas de los trabajadores de tu alcance de hoy cuya unidad o jefe de esa fecha también está en tu alcance. Cada fila y los totales traen sus métricas met/v1 con numerador, denominador y cuántos días provisionales (n_prov) y en disputa (n_disp) incluyen, y las banderas provisional, corrected, disputed y noAgreement como número de días. Una métrica sin fuente es null (no disponible), nunca 0: las ausencias autorizadas aún no se registran, así que un día programado sin marcaje es Sin registro, nunca Falta. mode=current; asClosed, year y payPeriod dan 422 ReportOptionNotAvailable mientras no existan los periodos de nómina. Más de 10,000 filas da 422 ReportTooLarge. Las filas van en páginas de hasta 200 (limit, 50 sin él; nextCursor da la siguiente). Cache-Control: no-store. Cuota reports del tenant: 120 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Reporte en pantalla: asistencia (REP-005) o trabajado contra programado (REP-010) de tu alcance
+ */
+export function useReportsGet<TData = Awaited<ReturnType<typeof reportsGet>>, TError = ErrorType<ProblemDetails>>(
+ reportCode: string,
+    params?: ReportsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof reportsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getReportsGetQueryOptions(reportCode,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

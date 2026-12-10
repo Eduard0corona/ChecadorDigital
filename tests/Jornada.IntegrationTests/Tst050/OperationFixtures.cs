@@ -293,6 +293,14 @@ internal static class OperationFixtures
         // API-Team, "Mi equipo hoy" (part 32c-2): no ids; the team of a tenant without workers is empty, and its scope is that of the caller.
         ["Team_Today"] = new(),
 
+        // API-Reports, a report on screen (part 32d-1): the attendance of a past month filtered by an employer, a work site, a department, a team, a manager
+        // and a worker of the tenant (the ids of the query); the report of a tenant without rows is empty, and an id of another tenant is a 404.
+        ["Reports_Get"] = new()
+        {
+            Seed = static (database, tenant) => ReportFiltersAsync(database, tenant),
+            Query = static _ => new Dictionary<string, string>(StringComparer.Ordinal) { ["from"] = "2026-11-01", ["to"] = "2026-11-30" },
+        },
+
         // API-Exports, the authority export (BLK-F1-029 part 29e-1): its employer, a work site where it operates and one of its workers, ids of the body;
         // a November already past, so the period ends before today. Each call takes a fresh key: each request is a new export in the queue.
         ["Exports_RequestAuthority"] = new()
@@ -1331,6 +1339,22 @@ internal static class OperationFixtures
             ["workSiteId"] = (await WorkSiteAsync(database, tenant))["workSiteId"],
             ["departmentId"] = (await DepartmentAsync(database, tenant))["departmentId"],
         };
+
+    /// <summary>The code of a report and a value of each filter of <c>GET /reports/{reportCode}</c> in the tenant: a worker, their units, a team and a manager.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ReportFiltersAsync(TestDatabase database, TenantId tenant)
+    {
+        var employee = await EmployeeAsync(database, tenant);
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["reportCode"] = "attendance",
+            ["employerId"] = employee["employment.employerId"],
+            ["workSiteId"] = employee["workSiteId"],
+            ["departmentId"] = employee["departmentId"],
+            ["teamId"] = (await TeamAsync(database, tenant))["teamId"],
+            ["managerId"] = (await EmployeeAsync(database, tenant))["employeeId"],
+            ["employeeId"] = employee["employeeId"],
+        };
+    }
 
     /// <summary>An active registration of a new employer of the tenant.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> RegistrationAsync(TestDatabase database, TenantId tenant)

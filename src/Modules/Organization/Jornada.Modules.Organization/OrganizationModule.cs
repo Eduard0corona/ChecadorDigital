@@ -49,6 +49,7 @@ public static class OrganizationModule
         services.AddScoped<IEmployeeScopeFilter, OrganizationScopeFilter>();
         services.AddScoped<IManagerReachPolicy, DirectReportsPolicy>();
         services.AddScoped<IOrganizationQueries, OrganizationQueries>();
+        services.AddScoped<IReportStructure, ReportStructureQueries>();
 
         // The people of the tenant come from the schema identity, which only the host that reads it provides (Jornada.Api). Elsewhere (the worker, whose
         // only grant is the role Employee of an activation, which needs no lookup) nobody is a member: it fails closed, and the container still resolves
