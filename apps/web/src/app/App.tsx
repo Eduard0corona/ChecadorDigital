@@ -38,6 +38,7 @@ import {
 import { NewAllowedIpRangePage } from '../pages/network/NewAllowedIpRangePage';
 import { OfficeNetworkPage } from '../pages/network/OfficeNetworkPage';
 import { ReferencePage } from '../pages/reference/ReferencePage';
+import { ReportsPage } from '../pages/reports/ReportsPage';
 import { AddPolicyGroupMemberPage } from '../pages/policies/AddPolicyGroupMemberPage';
 import { EffectivePolicyPage } from '../pages/policies/EffectivePolicyPage';
 import { EndPolicyGroupMemberPage } from '../pages/policies/EndPolicyGroupMemberPage';
@@ -120,6 +121,8 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   '/autoridad': <AuthorityExportPage />,
   // UX-076 (BLK-F1-029 part 29k): the audit log, its tab "Acciones"; the tab "Exportaciones" is the route below.
   '/autoridad/bitacora': <AuditActionsPage />,
+  // UX-111 "básicos" (BLK-F1-032 part 32g-3): attendance and its matrix, worked vs. scheduled and record quality, with the filters in the address.
+  '/reportes': <ReportsPage />,
   // UX-113 (BLK-F1-029 part 29j-2): the downloads center, where every person of the web follows the exports they asked for.
   '/reportes/descargas': <DownloadsPage />,
   '/plataforma/catalogo-normativo': <RegulatoryCatalogPage />,
