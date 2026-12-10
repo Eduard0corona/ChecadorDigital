@@ -833,9 +833,9 @@ La web tiene ahora UX-111 "básicos" en `/reportes`, la entrada "Reportes" que e
 | Textos | `packages/i18n/src/es-MX.ts` (`page.reports.*`) | Todos los textos usan selectores tipados (RNF-015), y las cifras `Intl.NumberFormat` de es-MX. Un aviso, un estado, un motivo o una situación de convenio desconocidos no se muestran o se dicen "Sin dato", para que un valor nuevo de la API no rompa la página. |
 | Referencia | `apps/web/REFERENCE.md` (patrones "Lista larga", "Filtros por alcance" y "Filtros en la dirección"), `packages/ui-web/src/compounds/DataTable.tsx` (`rowHeader`) | Documenta `rowHeader` de `DataTable` y el patrón de filtros en la dirección con filtros guardados en el navegador. |
 
-Pruebas (Vitest; 54 nuevas):
+Pruebas (Vitest; 62 nuevas):
 
-- `apps/web/src/pages/reports/Reports.test.tsx` (26, con la app completa, una API falsa y el reloj en 2026-12-10):
+- `apps/web/src/pages/reports/Reports.test.tsx` (32, con la app completa, una API falsa y el reloj en 2026-12-10):
   - RH abre la asistencia del mes en curso hasta hoy, sin nada en la dirección y con `from=2026-12-01&to=2026-12-10&limit=100`. Ve:
     - las fechas, "(hasta hoy)", las definiciones y la hora del cálculo;
     - "Incluye N días provisionales", los días en disputa y los avisos en palabras;
@@ -859,21 +859,23 @@ Pruebas (Vitest; 54 nuevas):
     - el jefe con un enlace filtrado por una unidad recibe la nota y la API decide;
     - RH filtra por un centro del catálogo (páginas de 200): el id va en la dirección y en la consulta, nunca el nombre;
   - `RF_REP_012`: el soporte, sin `Report.Export`, no ve "Exportar CSV"; el auditor sí;
+  - la audiencia de REP-019 (04 §4): el jefe, nómina y el soporte no lo tienen en "Reporte", y un enlace con `reporte=calidad` abre asistencia con sus filtros sin pedir REP-019; RH, el auditor y la dirección sí lo tienen, y el enlace lo lee;
   - filtros guardados (`RF_REP_011_CA2`):
     - guardar "Planta — turno noche", reusarlo después de volver a montar la página y borrarlo, con el foco en "Filtros guardados";
     - el nombre es obligatorio, un nombre igual se reemplaza, y los filtros de otra persona no se muestran;
     - el navegador que no deja guardar;
   - exportar:
-    - el camino feliz: los parámetros de la elección sin `limit`, `Accept` con `text/csv`, `saveFile` con el nombre del servidor y los mismos bytes con su BOM, y "Descargamos …";
+    - el camino feliz: los parámetros de la elección sin `limit`, `Accept` con `text/csv`, `saveFile` con el nombre del servidor y los mismos bytes con su BOM (leídos con `bytesOf`, igual con Node 22 que con Node 24, el de CI), y "Descargamos …";
     - un 401 con el aviso y la vuelta a la misma dirección, sin guardar nada;
     - un 422 sin reintento;
     - un 429 con los segundos de `Retry-After`, y "Reintentar" exporta otra vez;
-- `apps/web/src/pages/reports/reports.test.ts` (21):
+- `apps/web/src/pages/reports/reports.test.ts` (23):
   - la elección en la dirección: sin parámetros; cada parámetro en español con los ids en minúsculas; lo desconocido se ignora; matriz solo con asistencia y sin desglose ni agrupación; desgloses por periodo; escritura mínima, en orden y sin fecha para un filtro guardado; lo que un cambio deja fuera; limpiar filtros;
   - las fechas: hoy en la Ciudad de México con el reloj del servidor; día, semana desde el primer día del tenant y mes, recortados a hoy; un periodo futuro completo; la espera del primer día; `isoWeekStart`;
   - los parámetros de 07 y el nombre del CSV;
   - las cifras de `met/v1` (conteos, tasas, duraciones y el signo de la diferencia; sin fuente fuera, nunca 0; los nombres de grupo; la leyenda en el orden de la API);
   - `reportFailure` y `exportFailure`;
+  - los reportes de cada rol: REP-019 solo para RH, el administrador, el auditor y la dirección, con la misma lista cada vez, y una elección de un reporte que la sesión no tiene abre asistencia con los filtros que admite;
 - `apps/web/src/pages/reports/savedFilters.test.ts` (5): la clave por tenant y usuario; la lectura que solo acepta filtros y nada de un texto que no es JSON; agregar y reemplazar sin distinguir mayúsculas ni acentos; el límite de 20; leer y escribir en el navegador, y el aviso cuando el navegador no deja;
 - `packages/ui-web/src/compounds/more-compounds.test.tsx` (2 nuevas): con `rowHeader`, encabezados de fila fijos, la esquina fija y las demás columnas no, y una región "Registros" con `tabindex="0"`; sin `rowHeader`, ni encabezados de fila ni región.
 
@@ -888,6 +890,7 @@ El tiempo del test sube a 10 min. Corre en el job `e2e` de CI; no se corrió en 
 
 - `SUPUESTO:` **Los filtros por unidad salen del catálogo del tenant y solo los ve quien lee la organización** (`Organization.View`). La API todavía no da "las unidades de mi alcance", y el jefe y nómina no pueden leer el catálogo. Para ellos solo hay Modalidad, y la API aplica su alcance (RF-REP-011). Quien ve el catálogo recibe una nota: una unidad fuera de su alcance da un reporte vacío.
 - `SUPUESTO:` **Sin filtros por persona ni por jefe, sin selector de columnas, sin elegir zona horaria, sin "incluir dados de baja", sin XLSX ni PDF y sin ir de una fila a UX-055.** Son lo que UX-111 tiene fuera de "básicos", y algunos piden datos personales en la dirección (SEC-047). Quedan para partes posteriores.
+- `SUPUESTO:` **"Calidad y defendibilidad del registro" (REP-019) solo se ofrece a quien tiene un rol de su audiencia de 04 §4** (RH, `TenantAdmin`, auditor o dirección, los `roles` de la sesión): la API responde 404 a los demás roles de `Report.View` desde la parte 32d-2. Una dirección o un filtro guardado con `reporte=calidad` abre asistencia, con los filtros que admite, para el jefe, nómina, el trabajador y soporte. La lista de roles es la de `readsRecordQuality` del inicio de RH (32g-1), no una copia.
 - `SUPUESTO:` **El primer día de la semana se lee del `weekStart` del reporte semanal de hoy** (`granularity=week`, `limit=1`), porque la web no tiene otra fuente de `week_start_day` y no puede ser una constante (RN-006).
 - `SUPUESTO:` **El periodo en curso se recorta a hoy** ("hasta hoy"), para que los días futuros no aparezcan como programados. Un periodo futuro se pide completo, y la API responde lo que tenga.
 - `SUPUESTO:` **Los filtros guardados viven en `localStorage` por tenant y usuario**, sin la fecha (cada vez muestran el periodo actual), hasta 20 y con nombres de hasta 60 caracteres. Un nombre igual sin distinguir mayúsculas ni acentos se reemplaza, y la lista se ordena por nombre. Son una comodidad de este navegador: no viajan a otro equipo ni a otra persona.
@@ -911,6 +914,7 @@ El tiempo del test sube a 10 min. Corre en el job `e2e` de CI; no se corrió en 
 | RF-REP-003 y 04 REP-004/005 (asistencia y matriz); S3 ("Sin registro", nunca "Falta") | `MatrixTable`, `MatrixCell`, `MatrixLegend`, `DateTotals`, `matrixStatus` | `Reports.test.tsx` (matriz), `reports.test.ts` (leyenda), `web-admin.spec.ts` (paso 16) |
 | RF-REP-006 y 04 REP-010 (trabajado contra programado); RN-006 (inicio de semana del tenant) | `useWeekStart`, `isoWeekStart`, `periodRange` | `Reports.test.tsx` (semana), `reports.test.ts` (fechas) |
 | RF-REP-010 y 04 REP-019 (calidad, centros bajo umbral) | `Highlights`, `HighlightCard` | `Reports.test.tsx` (centros bajo 95 %), `web-admin.spec.ts` (paso 16) |
+| 04 §4 audiencia de REP-019 (RH · Dir · Aud; 404 de la API a los demás, parte 32d-2) | `reportsFor` (con `readsRecordQuality` de 32g-1), `withinReports`, `ChoiceForm` | `Reports.test.tsx` (REP-019 por rol), `reports.test.ts` (reportes de cada rol) |
 | RF-REP-011 y 05 §8.5 (alcance en el servidor; la UI no es la barrera) | `ScopeFilters`, `useScopeCatalog`, `reportParams` | `Reports.test.tsx` (`RF_REP_011`) |
 | RF-REP-011 CA2 y S14 (filtros guardados) | `savedFilters.ts`, `SavedFiltersPanel` | `Reports.test.tsx` (`RF_REP_011_CA2`), `savedFilters.test.ts` |
 | RF-REP-012, 07 `GET /reports/{reportCode}/export` (x-reauth, `ReportTooLarge`, 429) | `ExportReport`, `exportFailure`, `exportFileName`, `apiFetchFile` | `Reports.test.tsx` (exportar, `RF_REP_012`), `reports.test.ts`, `web-admin.spec.ts` (paso 16) |

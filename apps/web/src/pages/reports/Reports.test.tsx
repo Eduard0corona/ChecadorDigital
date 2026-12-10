@@ -46,6 +46,7 @@ const manager = tenantSession(
 const payroll = tenantSession(['Payroll'], ['PayPeriod.View', 'Report.View', 'Report.Export']);
 const auditor = tenantSession(['Auditor'], ['Organization.View', 'Report.View', 'Report.Export']);
 const support = tenantSession(['Support'], ['Organization.View', 'Report.View']);
+const executive = tenantSession(['ExecutiveViewer'], ['Report.View']);
 
 const EMPLOYER = '0190a000-0000-7000-8000-0000000001e1';
 const SITE_NORTE = '0190a000-0000-7000-8000-0000000002a1';
@@ -1102,6 +1103,49 @@ describe('RF-REP-011: each role reads its scope (the API decides; the page only 
       );
     });
     expect(screen.getByRole('button', { name: 'Limpiar filtros' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a manager', manager],
+    ['payroll', payroll],
+    ['support', support],
+  ])(
+    'REP-019 is of HR, the admin, the auditor and the executive (04 §4): %s is not offered it, and a link to it opens attendance with its filters',
+    async (_, session) => {
+      const { sent } = renderReports(session, {}, '/reportes?reporte=calidad&modalidad=campo');
+
+      const select = await screen.findByRole('combobox', { name: 'Reporte' });
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((option) => option.getAttribute('value')),
+      ).toEqual(['attendance', 'worked-vs-scheduled']);
+      expect(select).toHaveValue('attendance');
+      await waitFor(() => {
+        expect(reportReads(sent).at(-1)?.path).toBe('/api/v1/reports/attendance');
+      });
+      expect(reportReads(sent).at(-1)?.search.get('workMode')).toBe('field');
+      expect(reportReads(sent).some((request) => request.path.endsWith('/record-quality'))).toBe(
+        false,
+      );
+    },
+  );
+
+  it.each([
+    ['HR', hr],
+    ['the auditor', auditor],
+    ['the executive', executive],
+  ])('REP-019 is offered to %s, and a link to it reads it', async (_, session) => {
+    const { sent } = renderReports(session, {}, '/reportes?reporte=calidad');
+
+    const select = await screen.findByRole('combobox', { name: 'Reporte' });
+    expect(
+      within(select).getByRole('option', { name: 'Calidad y defendibilidad del registro' }),
+    ).toBeInTheDocument();
+    expect(select).toHaveValue('record-quality');
+    await waitFor(() => {
+      expect(reportReads(sent).at(-1)?.path).toBe('/api/v1/reports/record-quality');
+    });
   });
 
   it('RF_REP_011 HR filters by a unit of the catalog: its id in the address and in the request, never its name', async () => {

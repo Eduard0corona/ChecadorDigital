@@ -29,7 +29,7 @@ import {
 } from '@tanstack/react-query';
 import type { useTranslation } from 'react-i18next';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
-import { countOf } from '../home/dashboard';
+import { countOf, readsRecordQuality } from '../home/dashboard';
 import { pageParams, PAGE_SIZE, usePages } from '../schedules/paging';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
@@ -37,6 +37,25 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 /** The reports of UX-111 "básicos" (09 UX-111, 10 BLK-F1-032 plan item 13), by their alias in 07 `GET /reports/{reportCode}`. */
 export const REPORTS = ['attendance', 'worked-vs-scheduled', 'record-quality'] as const;
 export type ReportAlias = (typeof REPORTS)[number];
+
+const WITHOUT_RECORD_QUALITY: readonly ReportAlias[] = REPORTS.filter(
+  (report) => report !== 'record-quality',
+);
+
+/**
+ * The reports the page offers to a session with these roles (the same list, by identity, for the same answer): REP-019 only to its audience
+ * (`readsRecordQuality`, 04 §4; the API answers 404 to anyone else, as for a report that does not exist, BLK-F1-032 part 32d-2).
+ */
+export function reportsFor(roles: readonly string[]): readonly ReportAlias[] {
+  return readsRecordQuality(roles) ? REPORTS : WITHOUT_RECORD_QUALITY;
+}
+
+/** A choice with a report the session is offered: a link or a saved filter of another report opens the default one. */
+export function withinReports(choice: ReportChoice, reports: readonly ReportAlias[]): ReportChoice {
+  return reports.includes(choice.report)
+    ? choice
+    : normalized({ ...choice, report: DEFAULT_CHOICE.report });
+}
 
 /** The code of 04 of each report, for the name of its CSV when the API names none (it always does: `REP-005_desde_hasta.csv`, part 32e-1). */
 const REPORT_CODES: Record<ReportAlias, string> = {

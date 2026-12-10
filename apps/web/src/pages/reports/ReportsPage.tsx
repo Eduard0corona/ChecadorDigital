@@ -22,7 +22,7 @@ import { useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { browser } from '../../app/browser';
-import { useHoldsOverOthers } from '../../app/session';
+import { useHoldsOverOthers, useSession } from '../../app/session';
 import { countOf } from '../home/dashboard';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
@@ -30,7 +30,6 @@ import { ReportResults } from './ReportResults';
 import {
   GROUPS,
   PERIODS,
-  REPORTS,
   SCOPE_KEYS,
   WORK_MODES,
   choiceFromSearch,
@@ -43,6 +42,7 @@ import {
   periodRange,
   reportFailure,
   reportParams,
+  reportsFor,
   reportTitle,
   searchOf,
   splitsFor,
@@ -51,8 +51,10 @@ import {
   useScopeCatalog,
   useWeekStart,
   validDate,
+  withinReports,
   withoutFilters,
   type ExportFailure,
+  type ReportAlias,
   type ReportChoice,
   type ReportRange,
   type ScopeKey,
@@ -71,7 +73,9 @@ export function ReportsPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const [search, setSearch] = useSearchParams();
-  const choice = useMemo(() => choiceFromSearch(search), [search]);
+  const { roles } = useSession();
+  const reports = reportsFor(roles);
+  const choice = useMemo(() => withinReports(choiceFromSearch(search), reports), [search, reports]);
   const [today] = useState(() => todayOf(serverNow()));
   const weekStart = useWeekStart(choice.period === 'week', today);
   const range = periodRange(choice.period, choice.date ?? today, weekStart.data ?? null, today);
@@ -99,7 +103,13 @@ export function ReportsPage() {
         </h1>
         <p className="max-w-prose text-muted-foreground">{t(($) => $.page.reports.intro)}</p>
       </div>
-      <ChoiceForm choice={choice} onChange={change} today={today} weekStart={weekStart} />
+      <ChoiceForm
+        choice={choice}
+        onChange={change}
+        reports={reports}
+        today={today}
+        weekStart={weekStart}
+      />
       <ScopeFilters choice={choice} onChange={change} onClear={clearFilters} />
       <SavedFiltersPanel
         onApply={(saved) => {
@@ -124,11 +134,13 @@ export function ReportsPage() {
 function ChoiceForm({
   choice,
   onChange,
+  reports,
   today,
   weekStart,
 }: {
   choice: ReportChoice;
   onChange: (choice: ReportChoice) => void;
+  reports: readonly ReportAlias[];
   today: string;
   weekStart: UseQueryResult<number | null, ApiProblem>;
 }) {
@@ -143,7 +155,7 @@ function ChoiceForm({
             {...control}
             className={controlClasses}
             onChange={(event) => {
-              onChange({ ...choice, report: oneOf(REPORTS, event.target.value) ?? choice.report });
+              onChange({ ...choice, report: oneOf(reports, event.target.value) ?? choice.report });
             }}
             value={choice.report}
           >
@@ -151,9 +163,11 @@ function ChoiceForm({
             <option value="worked-vs-scheduled">
               {t(($) => $.page.reports.choice.reports.workedVsScheduled)}
             </option>
-            <option value="record-quality">
-              {t(($) => $.page.reports.choice.reports.recordQuality)}
-            </option>
+            {reports.includes('record-quality') && (
+              <option value="record-quality">
+                {t(($) => $.page.reports.choice.reports.recordQuality)}
+              </option>
+            )}
           </select>
         )}
       </FormField>

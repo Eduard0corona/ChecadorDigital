@@ -16,12 +16,14 @@ import {
   periodRange,
   reportFailure,
   reportParams,
+  reportsFor,
   rowsOf,
   searchOf,
   shownMetrics,
   splitsFor,
   todayOf,
   validDate,
+  withinReports,
   withoutFilters,
   type ReportChoice,
 } from './reports';
@@ -33,6 +35,38 @@ const t = createI18n().t;
 const choice = (overrides: Partial<ReportChoice> = {}): ReportChoice => ({
   ...DEFAULT_CHOICE,
   ...overrides,
+});
+
+describe('the reports each role is offered (04 §4; the API answers 404 to the others)', () => {
+  it('offers REP-019 to HR, the admin, the auditor and the executive only, the same list each time', () => {
+    for (const roles of [
+      ['HrGeneralist'],
+      ['TenantAdmin'],
+      ['Auditor'],
+      ['ExecutiveViewer'],
+      ['Manager', 'HrGeneralist'],
+    ]) {
+      expect(reportsFor(roles)).toEqual(['attendance', 'worked-vs-scheduled', 'record-quality']);
+    }
+
+    for (const roles of [['Manager', 'Employee'], ['Payroll'], ['Support'], ['Employee'], []]) {
+      expect(reportsFor(roles)).toEqual(['attendance', 'worked-vs-scheduled']);
+    }
+
+    expect(reportsFor(['Payroll'])).toBe(reportsFor(['Manager']));
+    expect(reportsFor(['Auditor'])).toBe(reportsFor(['HrGeneralist']));
+  });
+
+  it('opens attendance, with the filters it takes, for a choice of a report the session is not offered', () => {
+    const offered = reportsFor(['Payroll']);
+    expect(
+      withinReports(choice({ report: 'record-quality', split: 'day', workMode: 'field' }), offered),
+    ).toEqual(choice({ split: 'day', workMode: 'field' }));
+    const hours = choice({ report: 'worked-vs-scheduled', groupBy: 'team' });
+    expect(withinReports(hours, offered)).toBe(hours);
+    const quality = choice({ report: 'record-quality' });
+    expect(withinReports(quality, reportsFor(['Auditor']))).toBe(quality);
+  });
 });
 
 describe('the choice in the address (UX-111: filtros en la URL, ids only)', () => {
