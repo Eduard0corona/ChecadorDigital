@@ -411,7 +411,7 @@ En `StructureEndpointsTests.ReportStructure.cs`: el subárbol, las membresías c
 - `SUPUESTO:` **Los avisos van como códigos** (`AuthorizedAbsencesNotRecorded`, `AuthorizedOvertimeNotRecorded`); la web los traduce (S3).
 - `SUPUESTO:` (DD-5) **`ExecutiveViewer` tiene alcance `Nothing`**: recibe un reporte vacío, no un 403.
 - `SUPUESTO:` **Un id de filtro del tenant fuera del alcance da un reporte vacío**, no 404: solo un id que el tenant no tiene es 404 (SEC-003).
-- `SUPUESTO:` **La vista de matriz (`view=matrix`, REP-004, RF-REP-003 CA1) va en la parte 32d-1b.**
+- `SUPUESTO:` **La vista de matriz (`view=matrix`, REP-004, RF-REP-003 CA1) va en la parte 32d-1b** (§9).
 
 ### Trazabilidad de la parte
 
@@ -419,7 +419,7 @@ En `StructureEndpointsTests.ReportStructure.cs`: el subárbol, las membresías c
 |---|---|---|
 | RF-REP-011 CA1 (alcance por razón social; traslado, DD-1) | `ReportReach`, `GetReportHandler.ReadAsync` | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpointsTests.RF_REP_011_CA1_…` |
 | RF-REP-006 CA1 adaptado (DD-3) y CA2 (filtro remoto) | `ReportBuilder.Figures`, `ReportFilter` | `ReportTests.RF_REP_006_CA1_adapted_…`, `ReportTests.RF_REP_006_CA2_…`, `StructureEndpointsTests.RF_REP_006_…` |
-| RF-REP-003 (REP-005: asistencia con totales) | `ReportBuilder`, `AttendanceMetrics` | `ReportTests.The_attendance_of_a_fortnight_…`; la matriz y su CA1, en 32d-1b |
+| RF-REP-003 (REP-005: asistencia con totales) | `ReportBuilder`, `AttendanceMetrics` | `ReportTests.The_attendance_of_a_fortnight_…`; la matriz y su CA1, en §9 (32d-1b) |
 | SEC-002, SEC-003 | RLS de `rep` y de `org`; `FilterAsync` | `StructureEndpointsTests.SEC_002_…`, `Tst050Tests` (lista de SEC-003) |
 | SEC-028, SEC-029 (TST-050) | `RequiredPermissionMetadata(Report.View)` | `Tst050Tests` (matriz de x-roles y fixture `Reports_Get`) |
 | 07 `GET /reports/{reportCode}` (§1.5 cursor, 422 `ReportTooLarge`, S13) | `GetReportValidator`, `GetReportHandler`, `ReportBuilder.Page` | `StructureEndpointsTests.The_options_without_a_source_…`, `ReportTests.The_pages_…` |
@@ -495,3 +495,51 @@ De integración (SQL Server, en CI):
 | Qué | Dónde | Cómo |
 |---|---|---|
 | REP-019 y su lista nominal de destacados (trabajadores sin convenio aceptado, con nombre y estado) quedaban abiertos a todos los roles de `Report.View`, aunque 04 §4 deja REP-019 a "RH · Dir (agregado) · Aud": un jefe, nómina o el trabajador podían leerlos | `IScopeResolver.ResolveAmongAsync` y `EffectivePermissions`, `ReportCatalog.AudienceOf` y `Unknown`, `ReportEndpoints.GetAsync` | El endpoint lee REP-019 solo con el alcance de los roles de su audiencia que cuentan en la sesión; si ninguno tiene `Report.View`, 404 `NotFound`. Pruebas: `ScopeAuthorizationTests.The_reach_among_an_audience_…`, `RecordQualityReportTests.REP_019_is_for_…` y `StructureEndpointsTests.RF_REP_011_human_resources_and_the_auditor_…`, que antes daba por buena la lectura de la jefa. |
+
+## 9. Matriz de asistencia (parte 32d-1b)
+
+`GET /api/v1/reports/REP-004` o `GET /api/v1/reports/attendance?view=matrix` (API-Reports, `Reports_Get`; 07 da al alias `attendance` los dos reportes, REP-005 resumen y REP-004 matriz): la matriz trabajador × fecha de 04 REP-004 con un estado por celda, la leyenda, los totales de cada trabajador y los de cada fecha (RF-REP-003 CA1). Reutiliza todo el armado de 32d-1 (validación, filtros, `ReportReach`, nombres y páginas): una matriz es el reporte de asistencia con `groupBy=employee` sobre el rango completo, más las celdas de cada fila y los totales por fecha sobre todas las filas leídas. Sin migraciones, contratos nuevos ni logs nuevos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Estados | `Reports/AttendanceMatrix.cs` (`MatrixStatus`, `StatusOf`) | Los de la leyenda de 04 que el hecho diario sabe decir en F1, en su orden: Asistió, Incompleta, En revisión, Sin registro (donde 04 tiene "Falta", S3), Pendiente, Descanso, Festivo, Remoto, Sin horario, Exento y No vigente. Con los conjuntos de 04 §3.0 que ya usan las métricas de 32a (`E`, `R`, `PROG`, marcaje vigente, `ORPH`, `CERR`), así que una celda nunca contradice a MET-002, MET-004 o MET-058 de las mismas filas. Una fila sin los conteos de marcajes ni minutos trabajados (anterior a 32b-3) tiene estado `null`. |
+| Celdas | `AttendanceMatrix.Cells` | Una por fecha del rango, para un solo trabajador (otro trabajador en las filas lanza `ArgumentException`): estado, `worked` (`TRAB`, también en descanso o festivo), `provisional` (cuenta en `n_prov`), `corrected`, `disputed` y `noAgreement` (`null` sin la columna). Una fecha sin fila (sin relación vigente, antes de su alta o fuera del alcance de quien pregunta) es No vigente. |
+| Totales de la fila | `AttendanceMatrix.Counts`, `ReportBuilder.Attendance` | Los días de cada estado en el orden de la leyenda, sin los que no aparecen ("días por categoría"), más las cifras de asistencia de 32d-1 con MET-003 nuevo (`expectedDays` = `\|EXP\|`, igual a MET-002 hasta BLK-F2-010) junto a MET-002 y la tasa con sus asistidos. |
+| Totales por fecha | `AttendanceMatrix.Columns` | Sobre todas las filas del reporte, no solo las de la página: programados (`PROG`), presentes (Asistió, Incompleta, En revisión o Remoto: `ATT`) y sin registro (donde 04 cuenta los ausentes, S3). |
+| Vista | `ReportCatalog.TryParseView`, `GetReportValidator` | `view=summary` (o sin él) o `matrix`; otra palabra es 400. `REP-004` es la matriz y con `view=summary` es 400; `attendance` con `view=matrix` es la matriz; `REP-005` y los demás reportes con `view=matrix` son 400. La matriz va por día y por trabajador: `granularity` distinta de `day` o `groupBy` distinto de `employee` es 400. Mensajes en es-MX sin repetir la entrada. |
+| Respuesta | `Reports/ReportViews.cs` | `view` (`summary` o `matrix`) en todos los reportes; en la matriz, `reportCode` `REP-004`, `granularity` `day`, `groupBy` `employee`, `legend` (los estados en orden), `columns` (`date`, `scheduled`, `present`, `withoutRecord`) y en cada fila `matrix` con `cells` (`date`, `status`, `worked`, `provisional`, `corrected`, `disputed`, `noAgreement`) y `statusCounts` (`status`, `days`). En el resumen, `legend`, `columns` y `matrix` son `null`. `expectedDays` se agrega a las cifras de asistencia de todos los reportes. |
+| Endpoint y cliente | `Reports/ReportEndpoints.cs`, `openapi/v1.json`, `packages/api-client` | Parámetro `view`; la descripción nombra REP-004. Cliente regenerado. |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Reports/AttendanceMatrixTests.cs` (6 casos y una teoría de 9) y una fila nueva en `ReportTests`:
+
+- **RF-REP-003 CA1** en la quincena de León (32a): los estados del trabajador 0 con sus días por estado, MET-002 y MET-003 de 10 y la tasa de 4 de 10; los trabajadores 13 y 19 Incompleta el día 9, el 20 Incompleta, el 72 Descanso con `worked`, el 84 sin convenio;
+- los totales de cada fecha suman lo mismo que `AttendanceMetrics` sobre las mismas filas (850 programados, 772 presentes y 78 sin registro);
+- la precedencia: no vigente, exento, festivo, descanso y sin horario antes que el marcaje (un festivo que el trabajador fue designado a laborar sí está programado, art. 75); incompleta antes que en revisión, en revisión antes que remoto; sin marcaje, pendiente antes del cierre y sin registro después; sin conteos, `null`;
+- una fecha sin fila es No vigente, y las filas de dos trabajadores lanzan;
+- la leyenda en el orden de 04, y la vista con cada código y palabra (la teoría) y una palabra fuera del vocabulario.
+
+De integración (SQL Server, en CI), `StructureEndpointsTests.Reports.cs`, `RF_REP_003_CA1_…`: Ana trabajó lunes y jueves en el centro y el miércoles en remoto, sin marcajes martes y viernes; Bruno tiene filas desde el miércoles. `attendance?view=matrix` da REP-004 con la leyenda, Ana `[Asistió, Sin registro, Remoto, Asistió, Sin registro]` con sus días por estado, MET-002 y MET-003 de 5 y la tasa con 3 asistidos, Bruno `[No vigente ×2, Asistió ×3]`, y los totales de cada fecha. `REP-004` sin vista es la matriz y `REP-005` el resumen sin `legend`, `columns` ni `matrix`; seis combinaciones de vista, agrupación y granularidad que no van juntas son 400 en su campo.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **`view=summary|matrix` distingue los dos reportes del alias `attendance`** (07 da al alias REP-005 y REP-004 sin decir cómo se elige); sin `view`, `attendance` es el resumen y `REP-004` la matriz. Se propone agregar `view` a la fila de `GET /reports/{reportCode}` de 07.
+- `SUPUESTO:` **Un estado por celda, el primero que aplica**: no vigente; exento; sin programar (festivo, descanso, sin horario); y en un día programado con marcaje vigente, incompleta, luego en revisión, luego remoto, luego asistió (MET-004 cuenta los cuatro como asistidos, RN-030). Las banderas de la celda conservan lo que el estado no muestra (trabajado en descanso, provisional, corregido, en disputa, sin convenio).
+- `SUPUESTO:` **Un día programado con solo marcajes huérfanos es Incompleta** (04 §3.0, A-07: un huérfano cuyo día cierra sin resolverse cuenta como jornada incompleta).
+- `SUPUESTO:` (S3) **Sin las ausencias de BLK-F2-010 ni la puntualidad de BLK-F2-005 no hay Retardo, Falta preliminar, Falta, Avisó, Vacaciones, Incapacidad, Permiso, Licencia, Suspensión ni Viaje**: un día esperado cerrado sin marcaje vigente es "Sin registro" (nunca "Falta"), y uno sin cerrar es "Pendiente" (`CERR`, el mismo cierre de las métricas). Por lo mismo, no hay etiquetas enmascaradas para el jefe ("Aus" de Incapacidad y Suspensión) ni totales de retardos y faltas por fila.
+- `SUPUESTO:` **Una fecha sin fila del trabajador, o fuera del alcance de quien pregunta (RF-REP-011), es No vigente**: la matriz no distingue "no tenía relación" de "no lo ves en esa fecha".
+- `SUPUESTO:` **Las filas van por id del trabajador**, como en 32d-1 (el cursor no depende de nombres); 10,000 filas a lo más cuentan trabajadores.
+- `SUPUESTO:` **La matriz solo va por día y por trabajador**; `granularity` o `groupBy` distintos son 400, no se ignoran.
+- `SUPUESTO:` **Los totales por fecha son programados, presentes y sin registro** (donde 04 dice "presentes y ausentes"), sobre todo el reporte y no solo la página.
+- `SUPUESTO:` **MET-003 (`DE = |EXP|`) es igual a MET-002 hasta BLK-F2-010**, porque `AUT` es vacío.
+- `SUPUESTO:` **REP-004 se lee con todos los roles de `Report.View`, como REP-005 y REP-010** (32d-2): 04 §4 le da "J · RH · Aud", pero su audiencia frente a la matriz de permisos queda para el dueño junto con la de esos dos reportes (PREGUNTA ABIERTA de 32d-2). `ReportCatalog.AudienceOf` va por tipo de reporte, así que fijarla es una línea.
+- `SUPUESTO:` **El filtro por estado de REP-004 ("comunes + estado") no va en esta parte**: la web filtra las filas de la página; un filtro en el servidor necesita decidir si es "algún día con ese estado" o "solo esas celdas".
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-003 CA1 (la matriz de una quincena con leyenda y totales por trabajador) | `AttendanceMatrix`, `GetReportHandler` | `AttendanceMatrixTests.RF_REP_003_CA1_…`, `StructureEndpointsTests.RF_REP_003_CA1_…` |
+| 04 REP-004 (estados con icono y abreviatura, totales por fila y por columna) | `MatrixStatus`, `AttendanceMatrix.Counts`, `AttendanceMatrix.Columns` | `AttendanceMatrixTests.The_totals_of_each_date_…`, `AttendanceMatrixTests.A_cell_takes_the_first_status_…`, `AttendanceMatrixTests.The_legend_…` |
+| 04 MET-003 | `ReportBuilder.Attendance` | `AttendanceMatrixTests.RF_REP_003_CA1_…`, `StructureEndpointsTests.RF_REP_003_CA1_…` |
+| 07 alias `attendance` (REP-005 · REP-004), vista | `ReportCatalog.TryFind`, `ReportCatalog.TryParseView`, `GetReportValidator` | `AttendanceMatrixTests.The_view_goes_with_the_report`, `ReportTests` (fila de REP-004), `StructureEndpointsTests.RF_REP_003_CA1_…` |
+| RF-REP-011 (una fecha fuera del alcance es No vigente) | `ReportReach` (32d-1), `AttendanceMatrix.Cells` | `AttendanceMatrixTests.A_date_without_a_row_…` |
