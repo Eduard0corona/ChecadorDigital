@@ -1,0 +1,84 @@
+using Jornada.Application;
+using Jornada.Application.Authorization;
+using Jornada.Infrastructure.Http;
+using Jornada.Modules.Reporting.Exports;
+using Jornada.SharedKernel.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace Jornada.Modules.Reporting.Reports;
+
+/// <summary>
+/// The reports on screen (07 <c>GET /reports/{reportCode}</c> of API-Reports; MGR (T), HR, ADM, PAY, AUD; EXE (G); RF-REP-003…011; BLK-F1-032 part
+/// 32d-1): attendance (REP-005) and worked against scheduled (REP-010). <c>Report.View</c> decides who reads them and its scope what they see, applied in
+/// the server on the structure of the date of each row (RF-REP-011). Never stored by a cache on the way (<c>no-store</c>); the quota <c>reports</c> of the
+/// tenant (07 §1.7).
+/// </summary>
+internal static class ReportEndpoints
+{
+    // RF-REP-003: the attendance of a period with its totals (the matrix of CA1, REP-004, is a part of its own); RF-REP-006: scheduled against worked
+    // (CA1 without the authorized part, DD-3) and the filter by work mode (CA2); RF-REP-011: the scope applied in the server (CA1). SEC-002 and SEC-003:
+    // of its tenant only, an id of another tenant is a 404; SEC-028 and SEC-029: the matrix decides who reads it, the backend applies the scope.
+    private static readonly ContractExtensions ReportContract = new(
+        ["RF-REP-003", "RF-REP-006", "RF-REP-011"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    public static IEndpointRouteBuilder MapReportEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGroup(ExportEndpoints.Prefix).WithTags("API-Reports")
+            .MapGet("/reports/{reportCode}", GetAsync).WithName("Reports_Get")
+            .WithSummary("Reporte en pantalla: asistencia (REP-005) o trabajado contra programado (REP-010) de tu alcance")
+            .WithDescription(
+                "reportCode es el código de 04 (REP-005, REP-010) o su alias (attendance, worked-vs-scheduled); otro da 404. from y to (aaaa-mm-dd) "
+                + "son obligatorios y abarcan 92 días a lo más. granularity=day|week|month parte el periodo (la semana empieza el día del catálogo; el "
+                + "primer y el último periodo se recortan al rango); sin ella, un solo periodo. groupBy=employer|workSite|department|team|manager|employee "
+                + "agrupa por la unidad de la fecha de cada fila (por equipo, en cada equipo del trabajador ese día, o en el grupo sin equipo). Filtros: "
+                + "employerId, workSiteId, departmentId (con sus subáreas), teamId, managerId con managerReach=direct|chain, employeeId y "
+                + "workMode=onSite|remote|field, siempre contra la estructura de la fecha de cada fila; un id que no existe da 404. Ves las filas de los "
+                + "trabajadores de tu alcance de hoy cuya unidad o jefe de esa fecha también está en tu alcance. Cada fila y los totales traen sus métricas "
+                + "met/v1 con numerador, denominador y cuántos días provisionales (n_prov) y en disputa (n_disp) incluyen, y las banderas provisional, "
+                + "corrected, disputed y noAgreement como número de días. Una métrica sin fuente es null (no disponible), nunca 0: las ausencias "
+                + "autorizadas aún no se registran, así que un día programado sin marcaje es Sin registro, nunca Falta. mode=current; asClosed, year y "
+                + "payPeriod dan 422 ReportOptionNotAvailable mientras no existan los periodos de nómina. Más de 10,000 filas da 422 ReportTooLarge. Las "
+                + "filas van en páginas de hasta 200 (limit, 50 sin él; nextCursor da la siguiente). Cache-Control: no-store. Cuota reports del tenant: "
+                + "120 lecturas por minuto; más allá, 429 RateLimited con Retry-After.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.ReportView), ReportContract)
+            .RequireRateLimiting(RateLimitPolicies.Reports)
+            .NoStore()
+            .Produces<ReportView>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        return endpoints;
+    }
+
+    private static async Task<IResult> GetAsync(
+        HttpContext http,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        string reportCode,
+        string? from,
+        string? to,
+        string? granularity,
+        string? groupBy,
+        string? mode,
+        Guid? employerId,
+        Guid? workSiteId,
+        Guid? departmentId,
+        Guid? teamId,
+        Guid? managerId,
+        string? managerReach,
+        Guid? employeeId,
+        string? workMode,
+        int? limit,
+        string? cursor,
+        CancellationToken cancellationToken)
+    {
+        var scope = await scopes.ResolveAsync(http.User, Permissions.ReportView, cancellationToken).ConfigureAwait(false);
+        var query = new GetReportQuery(
+            scope, reportCode, from, to, granularity, groupBy, mode, employerId, workSiteId, departmentId, teamId, managerId, managerReach, employeeId, workMode,
+            limit, cursor);
+        return (await dispatcher.Query(query, cancellationToken).ConfigureAwait(false)).ToHttpResult();
+    }
+}
