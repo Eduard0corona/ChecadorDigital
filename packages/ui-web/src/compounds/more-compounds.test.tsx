@@ -237,6 +237,46 @@ describe('DataTable (09 §2.1, 05 §15.2)', () => {
 
     expect(select).toHaveBeenCalledWith({ id: 'r2', name: 'Fila 2' });
   });
+
+  it('names each row by its first column and keeps that column fixed (09 UX-111)', () => {
+    const wide: ColumnDef<Row>[] = [
+      { header: 'Nombre', accessorKey: 'name' },
+      { header: 'Clave', accessorKey: 'id' },
+    ];
+    renderWithI18n(
+      <DataTable
+        caption="Registros"
+        columns={wide}
+        data={data.slice(0, 2)}
+        getRowId={(row) => row.id}
+        rowHeader
+      />,
+    );
+
+    const headers = screen.getAllByRole('rowheader');
+    expect(headers.map((header) => header.textContent)).toEqual(['Fila 0', 'Fila 1']);
+    // The frame that scrolls sideways takes the focus, with the name of the table.
+    expect(screen.getByRole('region', { name: 'Registros' })).toHaveAttribute('tabindex', '0');
+    expect(headers[0]).toHaveClass('sticky', 'left-0', 'bg-background');
+    expect(screen.getByRole('columnheader', { name: 'Nombre' })).toHaveClass('sticky', 'left-0');
+    expect(screen.getByRole('columnheader', { name: 'Clave' })).not.toHaveClass('sticky');
+    expect(screen.getByRole('cell', { name: 'r0' })).toBeInTheDocument();
+  });
+
+  it('keeps every cell a data cell without rowHeader', () => {
+    renderWithI18n(
+      <DataTable
+        caption="Registros"
+        columns={columns}
+        data={data.slice(0, 2)}
+        getRowId={(row) => row.id}
+      />,
+    );
+
+    expect(screen.queryAllByRole('rowheader')).toHaveLength(0);
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Fila 0' })).toBeInTheDocument();
+  });
 });
 
 describe('the form pattern (09 §2.5, 05 §15.2)', () => {

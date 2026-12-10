@@ -16,8 +16,8 @@ import { apiUrl, identityUrl } from '../support/urls';
  * the end it signs out and signs in again with the code of its app (SEC-024; since BLK-F1-009 part 9d-2 the worker of web-sign-in.spec.ts has no second
  * factor, so this account covers the second step), walks the export for the authority to its summary (UX-075, BLK-F1-029 part 29j-1), follows it in the
  * downloads center (UX-113, part 29j-2), finds it in the audit log (UX-076, part 29k), opens its start page, the board of HR (UX-070 basic,
- * BLK-F1-032 part 32g-1), and "Mi equipo hoy" with its CSV (UX-050, part 32g-2). Each screen leaves its capture for the PR (test data, no real
- * person). The names, the RFC, the code and the
+ * BLK-F1-032 part 32g-1), "Mi equipo hoy" with its CSV (UX-050, part 32g-2) and "Reportes" with its CSV (UX-111 básicos, part 32g-3). Each screen
+ * leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
  * number are new on every run: the database of a local run keeps the ones before.
  */
 const email = required('E2E_ADMIN_EMAIL');
@@ -37,8 +37,8 @@ interface Session {
 test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo, hoja de activación y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-008 @RF-ADM-009 @RF-ADM-011', async ({
   page,
 }) => {
-  // Twenty-one screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
-  test.setTimeout(540_000);
+  // Twenty-two screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
+  test.setTimeout(600_000);
   const run = word(6);
   const employer = `Comercializadora ${run}`;
   const rfc = `ETE000101${letters(3)}`;
@@ -585,6 +585,79 @@ test('el administrador configura la organización desde la web: asistente, razó
     ).toBeVisible();
   } else {
     expect(teamCsv.status()).toBe(401);
+    await expect(
+      page.getByRole('heading', { name: 'Confirma tu identidad para exportar' }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirmar mi identidad' })).toBeVisible();
+  }
+
+  // 16. "Reportes" (UX-111 básicos; BLK-F1-032 part 32g-3), from the menu: attendance of the month in progress up to today, with nothing in the address
+  // of the page and only the dates and the size of the page in the one of the API; without Jornada.Worker no daily fact is projected, so a run in CI sees
+  // the empty state, and a local database with the Worker may already show the table. With axe and its capture. Then "Calidad y defendibilidad del
+  // registro", which the address carries as a code (`?reporte=calidad`), and "Exportar CSV" (Report.Export, x-reauth) as in step 15: within the recent
+  // authentication of the second sign-in the CSV of the API downloads whole, BOM included, under the name the API gives it; past it, the 401
+  // ReauthenticationRequired offers to confirm the identity and nothing is saved.
+  const attendance = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/reports/attendance',
+  );
+  await page
+    .getByRole('navigation', { name: 'Menú principal' })
+    .getByRole('link', { name: 'Reportes', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Reportes' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/reportes');
+  expect(new URL(page.url()).search).toBe('');
+  const attendanceRead = await attendance;
+  expect(attendanceRead.status()).toBe(200);
+  expect([...new URL(attendanceRead.url()).searchParams.keys()].sort()).toEqual([
+    'from',
+    'limit',
+    'to',
+  ]);
+  await expect(
+    page
+      .getByRole('heading', { level: 2, name: 'No hay datos para este periodo y estos filtros.' })
+      .or(page.getByRole('table', { name: /^Asistencia, del / })),
+  ).toBeVisible();
+  await expect(page.getByText(/Falta/)).toHaveCount(0);
+  await expectAccessible(page);
+  await capture(page, 'admin-reportes');
+
+  const qualityRead = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/reports/record-quality',
+  );
+  await page.getByRole('combobox', { name: 'Reporte' }).selectOption('record-quality');
+  expect((await qualityRead).status()).toBe(200);
+  await expect(page).toHaveURL(/\/reportes\?reporte=calidad$/);
+  await expect(
+    page.getByRole('heading', {
+      level: 2,
+      name: 'Calidad y defendibilidad del registro',
+      exact: true,
+    }),
+  ).toBeVisible();
+
+  const reportExport = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/reports/record-quality/export',
+  );
+  const reportDownloading = page.waitForEvent('download', { timeout: 30_000 }).catch(() => null);
+  await page.getByRole('button', { name: 'Exportar CSV' }).click();
+  const reportCsv = await reportExport;
+  expect([...new URL(reportCsv.url()).searchParams.keys()].sort()).toEqual(['from', 'to']);
+  if (reportCsv.status() === 200) {
+    const download = await reportDownloading;
+    expect(download, 'el CSV del reporte se descargó').not.toBeNull();
+    expect(download?.suggestedFilename()).toMatch(
+      /^REP-019_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.csv$/,
+    );
+    const content = await readFile((await download?.path()) ?? '', 'utf8');
+    expect(content.startsWith('\uFEFF')).toBe(true);
+    expect(content).toContain('Total');
+    await expect(
+      page.getByRole('status').filter({ hasText: /^Descargamos REP-019_/ }),
+    ).toBeVisible();
+  } else {
+    expect(reportCsv.status()).toBe(401);
     await expect(
       page.getByRole('heading', { name: 'Confirma tu identidad para exportar' }),
     ).toBeVisible();
