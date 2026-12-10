@@ -646,6 +646,7 @@ Las pruebas:
 | Reautenticación | `AuthorityExportPage`, `pages/network/ReauthNotice.tsx` | Como las demás escrituras de 07 §2.2. Sin una autenticación reciente (`reauthValidUntil` contra `serverNow`), la página pide confirmar la identidad antes del asistente, y el inicio de sesión vuelve a `/autoridad` (`reauthenticateUrl`). Un 401 `ReauthenticationRequired` lo pide de nuevo y dice que no se pidió nada. |
 | Textos | `packages/i18n/src/es-MX.ts` (`page.authority`) | Todo el texto visible, en es-MX, con los nombres de los estados de `ExportJob` que usará UX-113. |
 | E2E | `tests/e2e/specs/web-admin.spec.ts` (paso 11) | Después del segundo inicio de sesión, el administrador recorre los cuatro pasos con axe y su captura (`admin-autoridad-*`), con la razón social, el centro y el trabajador de la corrida, del primero del mes a hoy. Pide la exportación con el formato propio de la semilla (`JORNADA-PROPIA` v1) y ve la confirmación con el folio. El tiempo de la prueba sube de 360 s a 420 s. |
+| MINOR de [#310](https://github.com/Eduard0corona/ChecadorDigital/pull/310) | `ExportGenerationTests` (integración) | La limpieza diaria de un tenant no vence ni borra las exportaciones vencidas de otro. Una exportación de B, completa y vencida, con sus archivos en el mismo contenedor, sigue `Completed`, con sus filas y sus blobs, después de la limpieza de A; solo la limpieza de B, dentro de B, la vence (SEC-002, TST-051). Si la consulta perdiera el filtro de tenant, la prueba fallaría. |
 
 Las pruebas:
 
@@ -667,6 +668,7 @@ Las pruebas:
   - Los avisos de 403, 404, 409 y 429 (este último sin el `detail` en inglés de la API).
   - La reautenticación antes del asistente (`/api/v1/bff/login?returnUrl=%2Fautoridad&reauthenticate=true`) y después de un 401.
 - E2E: el paso 11 de `web-admin.spec.ts` corre en el job `e2e` de CI, contra los hosts reales.
+- De integración, `ExportGenerationTests.The_daily_cleanup_of_a_tenant_neither_expires_nor_deletes_the_expired_exports_of_another_tenant` (MINOR de [#310](https://github.com/Eduard0corona/ChecadorDigital/pull/310)): exportaciones vencidas de A y de B en el mismo contenedor; la limpieza de A vence y borra solo la suya.
 
 ### Decisiones y `SUPUESTO:`
 
@@ -696,3 +698,4 @@ Las pruebas:
 | 09 §3.5 (menú por permiso) | `menu.ts` (`/autoridad`), `App.tsx` | `AuthorityExport.test.tsx` (`the menu of the tenant`) |
 | 09 §8.2, TST-111 (foco, etiquetas, `fieldset`/`legend`, errores anunciados, axe) | `ExportWizard`, `WorkSitesField`, `ReasonStep`, `WorkerPicker` | `AuthorityExport.test.tsx` (`moves the focus …`), `web-admin.spec.ts` (paso 11, `expectAccessible`) |
 | SEC-047 (sin datos personales en logs, adonde llegan las direcciones) | `ExportWizard` (nada en la ruta), `draftOf` (solo ids) | `AuthorityExport.test.tsx` (`RF_AUT_001_asks_for_the_export_…`), `web-admin.spec.ts` (paso 11) |
+| SEC-002, TST-051 (la limpieza de un tenant no toca las exportaciones de otro; MINOR de [#310](https://github.com/Eduard0corona/ChecadorDigital/pull/310)) | `ExpiredExportsJob` (29i-3) | `ExportGenerationTests.The_daily_cleanup_of_a_tenant_neither_expires_nor_deletes_the_expired_exports_of_another_tenant` |
