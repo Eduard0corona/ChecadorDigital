@@ -164,6 +164,12 @@ public sealed partial class StructureEndpointsTests
             wrong.Status.ShouldBe(HttpStatusCode.BadRequest, code + query);
             wrong.Body["errors"]![field].ShouldNotBeNull(code + query);
         }
+
+        // The day and the worker are the group and the granularity of the matrix, so saying them is no error (MINOR of #325).
+        var explicitMatrix = await ReportAsync(admin, "attendance", Range + "&view=matrix&granularity=day&groupBy=employee");
+        explicitMatrix.Status.ShouldBe(HttpStatusCode.OK);
+        (explicitMatrix.Body["reportCode"]!.GetValue<string>(), explicitMatrix.Body["view"]!.GetValue<string>()).ShouldBe(("REP-004", "matrix"));
+        explicitMatrix.Body["rows"]!.AsArray().Count.ShouldBe(2);
     }
 
     [Fact]

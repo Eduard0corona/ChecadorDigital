@@ -1,3 +1,4 @@
+using Jornada.Application.Authorization;
 using Jornada.Modules.Reporting.Domain.Metrics;
 using Jornada.Modules.Reporting.Reports;
 using Jornada.Modules.Reporting.Tests.Metrics;
@@ -147,6 +148,25 @@ public sealed class AttendanceMatrixTests
 
     [Fact]
     public void A_view_outside_the_vocabulary_is_not_valid() => ReportCatalog.TryParseView("grid", "attendance", out _, out _).ShouldBeFalse();
+
+    [Theory]
+    [InlineData("attendance", "matrix", null, null, new string[0])]
+    [InlineData("attendance", "matrix", "day", "employee", new string[0])]
+    [InlineData("REP-004", null, "day", "employee", new string[0])]
+    [InlineData("REP-004", null, "", "", new string[0])]
+    [InlineData("REP-004", null, "week", null, new[] { "granularity" })]
+    [InlineData("attendance", "matrix", null, "team", new[] { "groupBy" })]
+    [InlineData("REP-004", "matrix", "month", "workSite", new[] { "granularity", "groupBy" })]
+    [InlineData("REP-005", null, "week", "team", new string[0])]
+    public void The_matrix_is_by_day_and_by_worker_and_saying_so_is_no_error(string code, string? view, string? granularity, string? groupBy, string[] fields)
+    {
+        // MINOR of #325: day and employee are accepted with the matrix, not only rejected otherwise.
+        var query = new GetReportQuery(
+            EmployeeScope.WholeTenant, code, "2026-11-02", "2026-11-06", granularity, groupBy, Mode: null, view, EmployerId: null, WorkSiteId: null,
+            DepartmentId: null, TeamId: null, ManagerId: null, ManagerReach: null, EmployeeId: null, WorkMode: null, Limit: null, Cursor: null);
+
+        new GetReportValidator().Validate(query).Select(static error => error.FieldErrors!.Keys.Single()).ShouldBe(fields);
+    }
 
     private static MatrixStatus? Status(FactRow? row) => AttendanceMatrix.StatusOf(row, Closing, AfterMarch);
 

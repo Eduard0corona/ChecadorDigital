@@ -64,6 +64,9 @@ public sealed class PermissionMatrixTranscriptionTests
         { "API-PayPeriods", [PayPeriodView, PayPeriodClose], "— — O A O O·R — — — — R" },
         { "API-Reports, API-Metrics", [ReportView], "S T O A O O — G — — R" },
 
+        // Not a row of 07 §2.3: the table of API-Exports gives POST /exports/reports to "MGR, HR, ADM, PAY, AUD"; its synchronous CSV (BLK-F1-032 part 32e-1).
+        { "API-Exports (reportes)", [ReportExport], "— T O A O O — — — — —" },
+
         // 07: AUD "O (si se otorga)".
         { "API-Exports (autoridad)", [ExportAuthority], "S — O A — O — — — — —" },
         { "API-Exports (nómina)", [ExportPayroll], "— — O A O — — — — — —" },

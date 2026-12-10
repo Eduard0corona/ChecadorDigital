@@ -15,7 +15,7 @@ namespace Jornada.SharedKernel.Authorization;
 public static class PermissionMatrix
 {
     /// <summary>The version of the matrix; it goes up with every change of a grant.</summary>
-    public const int Version = 6;
+    public const int Version = 7;
 
     /// <summary>Every permission with its group and the roles that hold it.</summary>
     public static IReadOnlyList<PermissionDefinition> Definitions { get; } = Build();
@@ -183,6 +183,10 @@ public static class PermissionMatrix
             O(Auditor),
             G(ExecutiveViewer, Aggregates),
             Support()),
+
+        // API-Exports (reportes): not a row of 07 §2.3; the table of API-Exports gives POST /exports/reports to "MGR, HR, ADM, PAY, AUD" (RF-REP-012): the
+        // team of the manager, the scope of the organization and the whole tenant, never only one's own records nor the aggregates (D40; BLK-F1-032 part 32e-1).
+        Reads(ReportExport, "API-Exports", Mgr(Team), O(HrGeneralist), A(TenantAdmin), O(Payroll), O(Auditor)),
 
         // API-Exports (autoridad): S (constancia propia) · O · A · O (si se otorga).
         Reads(ExportAuthority, "API-Exports", S(Employee), O(HrGeneralist), A(TenantAdmin), G(Auditor, Organization, ExplicitGrant)),

@@ -1201,3 +1201,32 @@ export const ReportsGetResponse = zod.object({
   "nextCursor": zod.string().nullable()
 })
 
+/**
+ * El mismo reporte que GET /reports/{reportCode} con los mismos parámetros (salvo limit y cursor: van todas las filas), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos. format=csv (xlsx y pdf dan 422 ReportOptionNotAvailable mientras no existan); separator=comma|semicolon|tab (comma sin él). Un resumen trae una línea por fila del reporte (grupo y periodo) y una última línea Total; la matriz (REP-004 o attendance con view=matrix) va en formato largo, una línea por trabajador y fecha con su estado, su abreviatura y sus banderas. Más de 10,000 líneas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH, el administrador, nómina y el auditor (Report.Export, los roles de POST /exports/reports); el trabajador con solo sus registros y la dirección con solo agregados no exportan (403). record-quality (REP-019) solo lo exportan RH, el administrador y el auditor, con el alcance de esos roles (04 §4): para el jefe o nómina da 404 como un reporte que no existe. Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta un reporte en pantalla a CSV (UTF-8 con BOM), con los mismos filtros y hasta 10,000 líneas
+ */
+export const ReportsExportParams = zod.object({
+  "reportCode": zod.string()
+})
+
+export const ReportsExportQueryParams = zod.object({
+  "from": zod.string().optional(),
+  "to": zod.string().optional(),
+  "granularity": zod.string().optional(),
+  "groupBy": zod.string().optional(),
+  "mode": zod.string().optional(),
+  "view": zod.string().optional(),
+  "employerId": zod.uuid().optional(),
+  "workSiteId": zod.uuid().optional(),
+  "departmentId": zod.uuid().optional(),
+  "teamId": zod.uuid().optional(),
+  "managerId": zod.uuid().optional(),
+  "managerReach": zod.string().optional(),
+  "employeeId": zod.uuid().optional(),
+  "workMode": zod.string().optional(),
+  "format": zod.string().optional(),
+  "separator": zod.string().optional()
+})
+
+export const ReportsExportResponse = zod.unknown()
+

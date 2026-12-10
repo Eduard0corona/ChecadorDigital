@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
@@ -26,6 +27,11 @@ internal static class ReportEndpoints
     // backend applies the scope.
     private static readonly ContractExtensions ReportContract = new(
         ["RF-REP-003", "RF-REP-006", "RF-REP-010", "RF-REP-011"], ["SEC-002", "SEC-003", "SEC-028", "SEC-029"], []);
+
+    // RF-REP-012 (CA2: the accents of a CSV in a spreadsheet in es-MX) and RF-REP-011 (the scope applied in the server); SEC-028 and SEC-029: the matrix
+    // decides who exports (Report.Export: the roles of POST /exports/reports in 07), the backend applies the scope; SEC-054: a recent authentication and an
+    // audit entry for each export.
+    private static readonly ContractExtensions ExportContract = new(["RF-REP-011", "RF-REP-012"], ["SEC-002", "SEC-028", "SEC-029", "SEC-054"], []);
 
     public static IEndpointRouteBuilder MapReportEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -66,7 +72,68 @@ internal static class ReportEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        endpoints.MapGroup(ExportEndpoints.Prefix).WithTags("API-Reports")
+            .MapGet("/reports/{reportCode}/export", ExportAsync).WithName("Reports_Export")
+            .WithSummary("Exporta un reporte en pantalla a CSV (UTF-8 con BOM), con los mismos filtros y hasta 10,000 líneas")
+            .WithDescription(
+                "El mismo reporte que GET /reports/{reportCode} con los mismos parámetros (salvo limit y cursor: van todas las filas), en un CSV UTF-8 "
+                + "con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos. format=csv (xlsx y pdf dan 422 "
+                + "ReportOptionNotAvailable mientras no existan); separator=comma|semicolon|tab (comma sin él). Un resumen trae una línea por fila del "
+                + "reporte (grupo y periodo) y una última línea Total; la matriz (REP-004 o attendance con view=matrix) va en formato largo, una línea por "
+                + "trabajador y fecha con su estado, su abreviatura y sus banderas. Más de 10,000 líneas da 422 ReportTooLarge. Exportan el jefe (su "
+                + "equipo), RH, el administrador, nómina y el auditor (Report.Export, los roles de POST /exports/reports); el trabajador con solo sus "
+                + "registros y la dirección con solo agregados no exportan (403). record-quality (REP-019) solo lo exportan RH, el administrador y el "
+                + "auditor, con el alcance de esos roles (04 §4): para el jefe o nómina da 404 como un reporte que no existe. Requiere autenticación "
+                + "reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con sus filtros, sus líneas y el SHA-256 del archivo. "
+                + "Cache-Control: no-store. Cuota reports del tenant.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.ReportExport), ExportContract)
+            .RequireRecentAuthentication()
+            .RequireRateLimiting(RateLimitPolicies.Reports)
+            .NoStore()
+            .Produces<Stream>(StatusCodes.Status200OK, "text/csv")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
+    }
+
+    private static async Task<IResult> ExportAsync(
+        HttpContext http,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        string reportCode,
+        string? from,
+        string? to,
+        string? granularity,
+        string? groupBy,
+        string? mode,
+        string? view,
+        Guid? employerId,
+        Guid? workSiteId,
+        Guid? departmentId,
+        Guid? teamId,
+        Guid? managerId,
+        string? managerReach,
+        Guid? employeeId,
+        string? workMode,
+        string? format,
+        string? separator,
+        CancellationToken cancellationToken)
+    {
+        var scope = await ScopeForAsync(scopes, http.User, Permissions.ReportExport, reportCode, cancellationToken).ConfigureAwait(false);
+        if (scope is null)
+        {
+            return ((Result<ReportFile>)ReportCatalog.Unknown()).ToHttpResult();
+        }
+
+        var report = new GetReportQuery(
+            scope, reportCode, from, to, granularity, groupBy, mode, view, employerId, workSiteId, departmentId, teamId, managerId, managerReach, employeeId, workMode,
+            Limit: null, Cursor: null);
+        var result = await dispatcher.Send(new ExportReportCommand(report, format, separator), cancellationToken).ConfigureAwait(false);
+        return result.ToHttpResult(static file => TypedResults.File(file.Content, ReportExports.CsvContentType, file.FileName));
     }
 
     private static async Task<IResult> GetAsync(
@@ -92,10 +159,7 @@ internal static class ReportEndpoints
         string? cursor,
         CancellationToken cancellationToken)
     {
-        // A report narrower than the permission (REP-019) is read with the reach of the roles of its audience only, and is a 404 for anyone else.
-        var scope = ReportCatalog.TryFind(reportCode, out var kind, out _, out _) && ReportCatalog.AudienceOf(kind) is { } audience
-            ? await scopes.ResolveAmongAsync(http.User, Permissions.ReportView, audience, cancellationToken).ConfigureAwait(false)
-            : await scopes.ResolveAsync(http.User, Permissions.ReportView, cancellationToken).ConfigureAwait(false);
+        var scope = await ScopeForAsync(scopes, http.User, Permissions.ReportView, reportCode, cancellationToken).ConfigureAwait(false);
         if (scope is null)
         {
             return ((Result<ReportView>)ReportCatalog.Unknown()).ToHttpResult();
@@ -106,4 +170,15 @@ internal static class ReportEndpoints
             limit, cursor);
         return (await dispatcher.Query(query, cancellationToken).ConfigureAwait(false)).ToHttpResult();
     }
+
+    /// <summary>
+    /// The scope of the caller under <paramref name="permission"/> for a report: a report whose audience of 04 §4 is narrower than the permission
+    /// (REP-019, <see cref="ReportCatalog.AudienceOf"/>) is read and exported with the reach of the roles of its audience only, and is null (a 404, as a
+    /// report that does not exist) for anyone else. A code that does not exist goes on to the handler, which answers the same 404.
+    /// </summary>
+    private static async ValueTask<EmployeeScope?> ScopeForAsync(
+        IScopeResolver scopes, ClaimsPrincipal user, PermissionCode permission, string reportCode, CancellationToken cancellationToken) =>
+        ReportCatalog.TryFind(reportCode, out var kind, out _, out _) && ReportCatalog.AudienceOf(kind) is { } audience
+            ? await scopes.ResolveAmongAsync(user, permission, audience, cancellationToken).ConfigureAwait(false)
+            : await scopes.ResolveAsync(user, permission, cancellationToken).ConfigureAwait(false);
 }
