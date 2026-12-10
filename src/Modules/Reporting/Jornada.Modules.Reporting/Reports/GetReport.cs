@@ -34,6 +34,9 @@ namespace Jornada.Modules.Reporting.Reports;
 /// <param name="WorkMode"><c>onSite</c>, <c>remote</c> or <c>field</c>.</param>
 /// <param name="Limit">The size of the page, from 1 to 200 (50 without it).</param>
 /// <param name="Cursor">The cursor of the next page given by the previous one.</param>
+/// <param name="EveryRow">
+/// Every row in one page, without a cursor: the export of the report (part 32e-1), never the API, whose page is at most 200 (<paramref name="Limit"/>).
+/// </param>
 internal sealed record GetReportQuery(
     EmployeeScope Scope,
     string ReportCode,
@@ -52,7 +55,8 @@ internal sealed record GetReportQuery(
     Guid? EmployeeId,
     string? WorkMode,
     int? Limit,
-    string? Cursor) : IQuery<ReportView>
+    string? Cursor,
+    bool EveryRow = false) : IQuery<ReportView>
 {
     /// <summary>The parameters its cursor is bound to: all but the page.</summary>
     public string Filters => string.Join(
@@ -273,7 +277,9 @@ internal sealed class GetReportHandler(
 
         var closing = kind is ReportKind.Attendance or ReportKind.RecordQuality ? await ClosingAsync(dates, cancellationToken).ConfigureAwait(false) : null;
         var filters = query.Filters;
-        var (page, next) = ReportBuilder.Page(lines, NameCursor.Decode(query.Cursor, filters), query.Limit ?? NameCursor.DefaultLimit);
+        var (page, next) = query.EveryRow
+            ? (lines, null)
+            : ReportBuilder.Page(lines, NameCursor.Decode(query.Cursor, filters), query.Limit ?? NameCursor.DefaultLimit);
         var names = await NamesAsync(groupBy, page, within, cancellationToken).ConfigureAwait(false);
 
         // The cut of MET-045 is the last date of each period, or today while it is in progress (S7: today in the default zone of a tenant); a period that has
@@ -546,15 +552,26 @@ internal sealed class GetReportHandler(
     }
 
     /// <summary>The names of the groups of the page: of the units, or of the people the scope reaches (a manager outside it stays without a name).</summary>
+    // The names of the groups of the page, in reads of at most 200 (S16): the API reads one page of 200 at most, an export up to 10,000 rows.
     private async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(
         ReportGroupBy groupBy, IReadOnlyList<ReportLine> page, IReadOnlyList<EmployeeId>? within, CancellationToken cancellationToken)
     {
         List<Guid> ids = [.. page.Select(static line => line.GroupId).OfType<Guid>().Distinct()];
-        if (ids.Count == 0)
+        Dictionary<Guid, string> names = [];
+        foreach (var chunk in ids.Chunk(ReportStructureLimits.MaxNames))
         {
-            return new Dictionary<Guid, string>();
+            foreach (var (id, name) in await ChunkNamesAsync(groupBy, chunk, within, cancellationToken).ConfigureAwait(false))
+            {
+                names[id] = name;
+            }
         }
 
+        return names;
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, string>> ChunkNamesAsync(
+        ReportGroupBy groupBy, IReadOnlyList<Guid> ids, IReadOnlyList<EmployeeId>? within, CancellationToken cancellationToken)
+    {
         switch (groupBy)
         {
             case ReportGroupBy.Employer:

@@ -1,0 +1,190 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using Jornada.Application;
+using Jornada.Application.Auditing;
+using Jornada.Modules.Reporting.Domain.Exports;
+using Jornada.SharedKernel;
+
+namespace Jornada.Modules.Reporting.Reports;
+
+/// <summary>
+/// The CSV of a report on screen (07 <c>GET /reports/{reportCode}/export</c>; RF-REP-012 in its synchronous part, BLK-F1-032 part 32e-1): the same report as
+/// <see cref="GetReportQuery"/>, every row, in a file.
+/// </summary>
+/// <param name="Report">The report, with its filters, as the screen asks for it (its page and cursor are not used).</param>
+/// <param name="Format"><c>csv</c> or nothing; <c>xlsx</c> and <c>pdf</c> are of 07 but not available yet.</param>
+/// <param name="Separator"><c>comma</c> (or nothing), <c>semicolon</c> or <c>tab</c> (RF-REP-012: "separador configurable").</param>
+internal sealed record ExportReportCommand(GetReportQuery Report, string? Format, string? Separator) : ICommand<ReportFile>;
+
+/// <summary>A file of a report: its bytes as written, its name and how many lines of data it has.</summary>
+/// <param name="Content">The bytes: UTF-8 with BOM, CR LF.</param>
+/// <param name="FileName">The name the browser saves (<c>REP-005_2026-11-02_2026-11-06.csv</c>).</param>
+/// <param name="Lines">The lines of data, the header and the line <c>Total</c> not counted.</param>
+/// <param name="Sha256">The SHA-256 of <paramref name="Content"/>, in lowercase hexadecimal, as the audit entry keeps it.</param>
+internal sealed record ReportFile(byte[] Content, string FileName, long Lines, string Sha256);
+
+/// <summary>The vocabularies and names of the export of a report.</summary>
+internal static class ReportExports
+{
+    /// <summary>The action of 06 ENT-AuditEntry for an exported report (RF-REP-012: "cada exportación queda en bitácora con sus filtros").</summary>
+    public const string ReportExported = nameof(ReportExported);
+
+    /// <summary>The entity of the audit entries of an exported report: its id is the code of 04.</summary>
+    public const string ReportEntity = "Report";
+
+    /// <summary>The media type of the file.</summary>
+    public const string CsvContentType = "text/csv; charset=utf-8";
+
+    /// <summary>The format: <c>csv</c> or nothing; <paramref name="later"/> for <c>xlsx</c> and <c>pdf</c> (07 lists them; 422 until they exist).</summary>
+    public static bool TryParseFormat(string? format, out bool later)
+    {
+        later = format is "xlsx" or "pdf";
+        return format is null or "" or "csv" || later;
+    }
+
+    /// <summary>The separator of the cells: <c>comma</c> (or nothing), <c>semicolon</c> or <c>tab</c>.</summary>
+    public static bool TryParseSeparator(string? separator, out char value)
+    {
+        (var known, value) = separator switch
+        {
+            null or "" or "comma" => (true, ','),
+            "semicolon" => (true, ';'),
+            "tab" => (true, '\t'),
+            _ => (false, ','),
+        };
+        return known;
+    }
+
+    /// <summary>The name of the file of <paramref name="report"/>: its code and its range, nothing personal.</summary>
+    public static string FileName(ReportView report) => $"{report.ReportCode}_{report.From}_{report.To}.csv";
+}
+
+/// <summary>The shape of an export: the one of the report (<see cref="GetReportValidator"/>), plus the format and the separator.</summary>
+internal sealed class ExportReportValidator : IValidator<ExportReportCommand>
+{
+    private static readonly GetReportValidator Report = new();
+
+    public IReadOnlyList<Error> Validate(ExportReportCommand instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        List<Error> errors = [.. Report.Validate(instance.Report)];
+        if (!ReportExports.TryParseFormat(instance.Format, out _))
+        {
+            errors.Add(Error.InvalidField("format", ErrorCodes.ValidationFailed, "El formato es csv."));
+        }
+
+        if (!ReportExports.TryParseSeparator(instance.Separator, out _))
+        {
+            errors.Add(Error.InvalidField("separator", ErrorCodes.ValidationFailed, "El separador es comma, semicolon o tab."));
+        }
+
+        return errors;
+    }
+}
+
+/// <summary>
+/// Writes the CSV of a report: the report as the screen answers it (<see cref="GetReportHandler"/>, with every row), its table (<see cref="ReportCsv"/>)
+/// and the audit entry of the export, last, with its filters, its lines and the SHA-256 of the file (RF-REP-012, PRV-035).
+/// </summary>
+/// <remarks>
+/// <para>
+/// SUPUESTO (07 <c>POST /exports/reports</c>, D40): <c>Report.Export</c> holds the roles of the export of reports in 07 (MGR, HR, ADM, PAY, AUD), so the
+/// worker with only their own records and the executive viewer (only aggregates) are refused by the matrix; a scope that still reaches nobody or only
+/// one's own records gets 403 here as well, never an empty file.
+/// </para>
+/// <para>
+/// SUPUESTO: the file has at most 10,000 lines of data (10 BLK-F1-032, "exportación síncrona ≤ 10,000 filas"); the matrix counts one for each worker and
+/// date. More is 422 <c>ReportTooLarge</c>: the asynchronous export of 07 (<c>POST /exports/reports</c>) does not exist yet.
+/// </para>
+/// <para>The file is written in memory (10,000 lines are a few megabytes) so its SHA-256 goes in the audit entry before the response leaves.</para>
+/// </remarks>
+internal sealed class ExportReportHandler(IQueryHandler<GetReportQuery, ReportView> reports, IAuditTrail audit) : ICommandHandler<ExportReportCommand, ReportFile>
+{
+    public async Task<Result<ReportFile>> Handle(ExportReportCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var scope = command.Report.Scope;
+        if (scope.IsNothing || (scope.IncludesOwnRecords && !scope.IncludesTeam && !scope.IsWholeTenant && scope.Units.IsEmpty))
+        {
+            return Error.Forbidden(ErrorCodes.Forbidden, "Tu rol no puede exportar reportes de otras personas.");
+        }
+
+        _ = ReportExports.TryParseFormat(command.Format, out var later);
+        if (later)
+        {
+            return Error.BusinessRule(ReportErrors.OptionNotAvailable, "La exportación en XLSX y PDF aún no está disponible; usa csv.");
+        }
+
+        var answered = await reports.Handle(command.Report with { Limit = null, Cursor = null, EveryRow = true }, cancellationToken).ConfigureAwait(false);
+        if (answered.IsFailure)
+        {
+            return answered.Error!;
+        }
+
+        var report = answered.Value;
+        if (ReportCsv.Lines(report) > ReportCatalog.MaxRows)
+        {
+            return Error.BusinessRule(ReportErrors.TooLarge, "El archivo pasa de 10,000 líneas; acota el periodo, los filtros o la agrupación.");
+        }
+
+        _ = ReportExports.TryParseSeparator(command.Separator, out var separator);
+        var table = ReportCsv.Table(report);
+        byte[] content;
+        long lines;
+        var output = new MemoryStream();
+        await using (output.ConfigureAwait(false))
+        {
+            lines = await CsvExportWriter.WriteAsync(output, separator, table.Headers, table.Text, table.Lines, cancellationToken).ConfigureAwait(false);
+            content = output.ToArray();
+        }
+
+        var dataLines = report.View == "matrix" ? lines : lines - 1;
+        var file = new ReportFile(content, ReportExports.FileName(report), dataLines, Convert.ToHexStringLower(SHA256.HashData(content)));
+
+        // IAuditTrail: last. What was exported, with which filters, how many lines and the digest of the file; ids and dates, nothing personal.
+        await audit.RecordAsync(
+            new AuditRecord(ReportExports.ReportExported, ReportExports.ReportEntity, report.ReportCode)
+            {
+                Scope = Scope(report, command.Separator),
+                Changes =
+                [
+                    AuditChange.Plain("lines", null, JsonValue.Create(file.Lines)),
+                    AuditChange.Plain("sha256", null, JsonValue.Create(file.Sha256)),
+                ],
+            },
+            cancellationToken).ConfigureAwait(false);
+        return file;
+    }
+
+    /// <summary>What the file covers, as the audit entry shows it: the report, its range, its shape and its filters (identifiers), nothing personal.</summary>
+    internal static JsonObject Scope(ReportView report, string? separator)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var filters = report.Filters;
+        return new JsonObject
+        {
+            ["reportCode"] = report.ReportCode,
+            ["from"] = report.From,
+            ["to"] = report.To,
+            ["granularity"] = report.Granularity,
+            ["groupBy"] = report.GroupBy,
+            ["view"] = report.View,
+            ["format"] = "csv",
+            ["separator"] = separator is null or "" ? "comma" : separator,
+            ["filters"] = new JsonObject
+            {
+                ["employerId"] = Id(filters.EmployerId),
+                ["workSiteId"] = Id(filters.WorkSiteId),
+                ["departmentId"] = Id(filters.DepartmentId),
+                ["teamId"] = Id(filters.TeamId),
+                ["managerId"] = Id(filters.ManagerId),
+                ["managerReach"] = filters.ManagerReach,
+                ["employeeId"] = Id(filters.EmployeeId),
+                ["workMode"] = filters.WorkMode,
+            },
+        };
+    }
+
+    private static string? Id(Guid? id) => id?.ToString("D", CultureInfo.InvariantCulture);
+}

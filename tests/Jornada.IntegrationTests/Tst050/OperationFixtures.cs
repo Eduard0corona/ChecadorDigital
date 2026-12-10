@@ -301,6 +301,13 @@ internal static class OperationFixtures
             Query = static _ => new Dictionary<string, string>(StringComparer.Ordinal) { ["from"] = "2026-11-01", ["to"] = "2026-11-30" },
         },
 
+        // Its CSV (part 32e-1): the same report and filters in a file; Report.Export holds the roles of POST /exports/reports in 07, with a recent sign-in.
+        ["Reports_Export"] = new()
+        {
+            Seed = static (database, tenant) => ReportFiltersAsync(database, tenant),
+            Query = static _ => new Dictionary<string, string>(StringComparer.Ordinal) { ["from"] = "2026-11-01", ["to"] = "2026-11-30" },
+        },
+
         // API-Exports, the authority export (BLK-F1-029 part 29e-1): its employer, a work site where it operates and one of its workers, ids of the body;
         // a November already past, so the period ends before today. Each call takes a fresh key: each request is a new export in the queue.
         ["Exports_RequestAuthority"] = new()

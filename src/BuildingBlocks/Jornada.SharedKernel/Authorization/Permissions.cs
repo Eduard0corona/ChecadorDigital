@@ -191,6 +191,12 @@ public static class Permissions
     /// <summary>API-Reports, API-Metrics.</summary>
     public static readonly PermissionCode ReportView = new("Report.View");
 
+    /// <summary>
+    /// API-Exports (reportes): the CSV of a report on screen (07: <c>POST /exports/reports</c>, "MGR, HR, ADM, PAY, AUD"; RF-REP-012), without the worker's
+    /// own records nor the aggregates of the executive viewer (D40).
+    /// </summary>
+    public static readonly PermissionCode ReportExport = new("Report.Export");
+
     /// <summary>API-Exports (autoridad), with a reason; the worker gets their own certificate.</summary>
     public static readonly PermissionCode ExportAuthority = new("Export.Authority");
 

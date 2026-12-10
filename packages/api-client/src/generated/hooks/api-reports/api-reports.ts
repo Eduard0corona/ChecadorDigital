@@ -24,7 +24,9 @@ import type {
   DashboardsTodayParams,
   ProblemDetails,
   ReportView,
+  ReportsExportParams,
   ReportsGetParams,
+  Stream,
   TodayBoardView
 } from '../../model';
 
@@ -288,6 +290,134 @@ export function useReportsGet<TData = Awaited<ReturnType<typeof reportsGet>>, TE
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getReportsGetQueryOptions(reportCode,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getReportsExportUrl = (reportCode: string,
+    params?: ReportsExportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/reports/${reportCode}/export?${stringifiedParams}` : `/api/v1/reports/${reportCode}/export`
+}
+
+/**
+ * El mismo reporte que GET /reports/{reportCode} con los mismos parámetros (salvo limit y cursor: van todas las filas), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos. format=csv (xlsx y pdf dan 422 ReportOptionNotAvailable mientras no existan); separator=comma|semicolon|tab (comma sin él). Un resumen trae una línea por fila del reporte (grupo y periodo) y una última línea Total; la matriz (REP-004 o attendance con view=matrix) va en formato largo, una línea por trabajador y fecha con su estado, su abreviatura y sus banderas. Más de 10,000 líneas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH, el administrador, nómina y el auditor (Report.Export, los roles de POST /exports/reports); el trabajador con solo sus registros y la dirección con solo agregados no exportan (403). Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta un reporte en pantalla a CSV (UTF-8 con BOM), con los mismos filtros y hasta 10,000 líneas
+ */
+export const reportsExport = async (reportCode: string,
+    params?: ReportsExportParams, options?: Parameters<typeof apiFetch>[1]): Promise<Stream> => {
+
+  return apiFetch<Stream>(getReportsExportUrl(reportCode,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getReportsExportQueryKey = (reportCode: string,
+    params?: ReportsExportParams,) => {
+    return [
+    `/api/v1/reports/${reportCode}/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getReportsExportQueryOptions = <TData = Awaited<ReturnType<typeof reportsExport>>, TError = ErrorType<ProblemDetails>>(reportCode: string,
+    params?: ReportsExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof reportsExport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getReportsExportQueryKey(reportCode,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof reportsExport>>> = ({ signal }) => reportsExport(reportCode,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: reportCode !== null && reportCode !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof reportsExport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ReportsExportQueryResult = NonNullable<Awaited<ReturnType<typeof reportsExport>>>
+export type ReportsExportQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * El mismo reporte que GET /reports/{reportCode} con los mismos parámetros (salvo limit y cursor: van todas las filas), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos. format=csv (xlsx y pdf dan 422 ReportOptionNotAvailable mientras no existan); separator=comma|semicolon|tab (comma sin él). Un resumen trae una línea por fila del reporte (grupo y periodo) y una última línea Total; la matriz (REP-004 o attendance con view=matrix) va en formato largo, una línea por trabajador y fecha con su estado, su abreviatura y sus banderas. Más de 10,000 líneas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH, el administrador, nómina y el auditor (Report.Export, los roles de POST /exports/reports); el trabajador con solo sus registros y la dirección con solo agregados no exportan (403). Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta un reporte en pantalla a CSV (UTF-8 con BOM), con los mismos filtros y hasta 10,000 líneas
+ */
+export function useReportsExport<TData = Awaited<ReturnType<typeof reportsExport>>, TError = ErrorType<ProblemDetails>>(
+ reportCode: string,
+    params: undefined |  ReportsExportParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof reportsExport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof reportsExport>>,
+          TError,
+          Awaited<ReturnType<typeof reportsExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El mismo reporte que GET /reports/{reportCode} con los mismos parámetros (salvo limit y cursor: van todas las filas), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos. format=csv (xlsx y pdf dan 422 ReportOptionNotAvailable mientras no existan); separator=comma|semicolon|tab (comma sin él). Un resumen trae una línea por fila del reporte (grupo y periodo) y una última línea Total; la matriz (REP-004 o attendance con view=matrix) va en formato largo, una línea por trabajador y fecha con su estado, su abreviatura y sus banderas. Más de 10,000 líneas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH, el administrador, nómina y el auditor (Report.Export, los roles de POST /exports/reports); el trabajador con solo sus registros y la dirección con solo agregados no exportan (403). Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta un reporte en pantalla a CSV (UTF-8 con BOM), con los mismos filtros y hasta 10,000 líneas
+ */
+export function useReportsExport<TData = Awaited<ReturnType<typeof reportsExport>>, TError = ErrorType<ProblemDetails>>(
+ reportCode: string,
+    params?: ReportsExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof reportsExport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof reportsExport>>,
+          TError,
+          Awaited<ReturnType<typeof reportsExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El mismo reporte que GET /reports/{reportCode} con los mismos parámetros (salvo limit y cursor: van todas las filas), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos. format=csv (xlsx y pdf dan 422 ReportOptionNotAvailable mientras no existan); separator=comma|semicolon|tab (comma sin él). Un resumen trae una línea por fila del reporte (grupo y periodo) y una última línea Total; la matriz (REP-004 o attendance con view=matrix) va en formato largo, una línea por trabajador y fecha con su estado, su abreviatura y sus banderas. Más de 10,000 líneas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH, el administrador, nómina y el auditor (Report.Export, los roles de POST /exports/reports); el trabajador con solo sus registros y la dirección con solo agregados no exportan (403). Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta un reporte en pantalla a CSV (UTF-8 con BOM), con los mismos filtros y hasta 10,000 líneas
+ */
+export function useReportsExport<TData = Awaited<ReturnType<typeof reportsExport>>, TError = ErrorType<ProblemDetails>>(
+ reportCode: string,
+    params?: ReportsExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof reportsExport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * El mismo reporte que GET /reports/{reportCode} con los mismos parámetros (salvo limit y cursor: van todas las filas), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos. format=csv (xlsx y pdf dan 422 ReportOptionNotAvailable mientras no existan); separator=comma|semicolon|tab (comma sin él). Un resumen trae una línea por fila del reporte (grupo y periodo) y una última línea Total; la matriz (REP-004 o attendance con view=matrix) va en formato largo, una línea por trabajador y fecha con su estado, su abreviatura y sus banderas. Más de 10,000 líneas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH, el administrador, nómina y el auditor (Report.Export, los roles de POST /exports/reports); el trabajador con solo sus registros y la dirección con solo agregados no exportan (403). Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta un reporte en pantalla a CSV (UTF-8 con BOM), con los mismos filtros y hasta 10,000 líneas
+ */
+export function useReportsExport<TData = Awaited<ReturnType<typeof reportsExport>>, TError = ErrorType<ProblemDetails>>(
+ reportCode: string,
+    params?: ReportsExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof reportsExport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getReportsExportQueryOptions(reportCode,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

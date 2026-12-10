@@ -257,6 +257,7 @@ export * from './reportMatrixView';
 export * from './reportMetricView';
 export * from './reportRecordQualityView';
 export * from './reportRowView';
+export * from './reportsExportParams';
 export * from './reportsGetParams';
 export * from './reportStatusCountView';
 export * from './reportView';
