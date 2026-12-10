@@ -5,9 +5,10 @@ using NodaTime;
 namespace Jornada.Modules.Attendance.Contracts;
 
 /// <summary>
-/// The attendance of a worker on a date of a labour relation in force (<see cref="IAttendanceQueries.GetAttendanceDaysAsync"/>): where they were placed,
-/// what the date was and the workdays calculated on it, if any. What the daily fact projects (04 §2.2, BLK-F1-017 part 17f-2). Identifiers, values of
-/// the calendar and minutes only: no time of a punch, no place, no name.
+/// The attendance of a worker on a date of a labour relation in force (<see cref="IAttendanceQueries.GetAttendanceDaysAsync"/>): where they were placed
+/// and under whom, what the date was and what it scheduled, their standing before the agreement of register at its end, and the workdays calculated on
+/// it, if any. What the daily fact projects (04 §2.2, BLK-F1-017 part 17f-2, BLK-F1-032 part 32b-1). Identifiers, values of the calendar and of the
+/// schedule and minutes only: no time of a punch, no place, no name.
 /// </summary>
 /// <param name="Employee">The worker.</param>
 /// <param name="Date">The date (<c>WorkdayDate</c>, RN-004).</param>
@@ -22,6 +23,28 @@ namespace Jornada.Modules.Attendance.Contracts;
 /// <param name="ScheduledMinutes"><c>S_d</c> (RN-040): the scheduled minutes of the date; 0 when it is not scheduled.</param>
 /// <param name="Workdays">The calculated workdays of the date by their place among them: none, one, or more than one (<c>DoubleShift</c>, RN-005).</param>
 /// <param name="OpenMissingPunches">How many missing punches of the date stand (RN-025).</param>
+/// <param name="Manager">The direct manager of the worker on the date (04 §2.2 <c>ManagerEmployeeId</c>, D38); null when none is assigned.</param>
+/// <param name="ScheduleKind">
+/// The kind of the schedule of the date (04 §2.2, RN-044): <c>Fixed</c>, <c>Rotating</c>, <c>Flexible</c> or <c>None</c> ("sin horario": no assignment,
+/// or an <c>Unscheduled</c> template).
+/// </param>
+/// <param name="ScheduleTemplateId">The template that governs the date (06 ENT-WorkSchedule, 04 §2.2); null when no assignment does.</param>
+/// <param name="ShiftStartLocalMinute">
+/// The minute of the day, in the reference zone, at which the scheduled hours of the date start (04 §2.2, 0 to 1439); null when the date schedules no hours.
+/// </param>
+/// <param name="ExpectedStart">
+/// <c>ExpectedStart</c> (04 MET-005, RN-060): the instant the scheduled hours of the date start; null when it schedules none. Without permissions by hours
+/// (BLK-F2-005), the start of the shift.
+/// </param>
+/// <param name="RegistrationGraceMinutes">
+/// How long after <paramref name="ExpectedStart"/> a worker without an entry is "sin registrar" in the dashboard of the day (04 MET-005:
+/// <c>grace_in_minutes ?? reminder_in_minutes</c>); null when the date schedules no hours.
+/// </param>
+/// <param name="AgreementStatus">
+/// The standing of the worker before the agreement of register of the employer at the end of the date (04 §2.2, MET-045, RN-168): <c>Accepted</c>,
+/// <c>PendingReacceptance</c>, <c>WithoutAgreement</c> or <c>Declined</c>.
+/// </param>
+/// <param name="AgreementVersion">The number of the last version of that agreement the worker had accepted by then (04 §2.2); null when none.</param>
 public sealed record AttendanceDay(
     EmployeeId Employee,
     LocalDate Date,
@@ -35,7 +58,15 @@ public sealed record AttendanceDay(
     string ReferenceTimeZone,
     int ScheduledMinutes,
     IReadOnlyList<CalculatedWorkday> Workdays,
-    int OpenMissingPunches);
+    int OpenMissingPunches,
+    EmployeeId? Manager,
+    string ScheduleKind,
+    Guid? ScheduleTemplateId,
+    int? ShiftStartLocalMinute,
+    Instant? ExpectedStart,
+    int? RegistrationGraceMinutes,
+    string AgreementStatus,
+    int? AgreementVersion);
 
 /// <summary>A calculated workday of a date (06 ENT-WorkdayRecord): what calculated it, how it classifies, its minutes and its flags.</summary>
 /// <param name="Ordinal">Its place among the workdays of its date, from 1.</param>

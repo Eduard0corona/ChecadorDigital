@@ -1,9 +1,11 @@
 using Jornada.Modules.Compliance.Agreements;
 using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Compliance.Domain.Agreements;
+using Jornada.Modules.Compliance.Domain.Documents;
 using Jornada.Modules.Compliance.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
+using NodaTime;
 
 namespace Jornada.Modules.Compliance;
 
@@ -32,5 +34,53 @@ internal sealed class ComplianceQueries(ComplianceDbContext context) : IComplian
             ? AgreementAcceptanceHistory.None
             : new AgreementAcceptanceHistory(rows.Select(static row => new AcceptedAgreementVersion(
                 row.AgreementVersionId, row.VersionNumber, AgreementStandingRows.Instant(row.RecordedAtUtc))));
+    }
+
+    /// <summary>
+    /// The versions of the agreement of the employer (only the columns the rule reads, never the text), then the acts of the worker on them from
+    /// <c>compl.AgreementAcceptance</c>, both read once; then <see cref="AgreementStandings.Before"/> for each moment.
+    /// </summary>
+    public async ValueTask<IReadOnlyDictionary<Instant, AgreementStandingAt>> GetAgreementStandingsAsync(
+        EmployeeId employee, Guid employerId, IReadOnlyCollection<Instant> moments, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(moments);
+        var distinct = moments.Distinct().ToList();
+        if (distinct.Count == 0)
+        {
+            return new Dictionary<Instant, AgreementStandingAt>();
+        }
+
+        var rows = await (
+                from version in context.AgreementVersions.AsNoTracking()
+                join agreement in context.Agreements on version.AgreementId equals agreement.Id
+                where agreement.EmployerId == employerId
+                select new { version.Id, version.VersionNumber, version.Status, version.IsSubstantial, version.PublishedAtUtc })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            return distinct.ToDictionary(static moment => moment, static _ => AgreementStandingAt.Without);
+        }
+
+        var numbers = rows.ToDictionary(static row => row.Id, static row => row.VersionNumber);
+        List<PublishedVersion> versions =
+            [.. rows.Select(static row => AgreementStandingRows.Published(row.Id, row.VersionNumber, row.Status, row.IsSubstantial, row.PublishedAtUtc))];
+        var ids = numbers.Keys.ToList();
+        var acts = (await context.AgreementAcceptances.AsNoTracking()
+                .Where(act => act.EmployeeId == employee && ids.Contains(act.AgreementVersionId))
+                .Select(static act => new { act.AgreementVersionId, act.Action, act.RecordedAtUtc })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false))
+            .Select(row => new AgreementAct(
+                row.AgreementVersionId, numbers[row.AgreementVersionId], Enum.Parse<AgreementAction>(row.Action), AgreementStandingRows.Instant(row.RecordedAtUtc)))
+            .ToList();
+        return distinct.ToDictionary(static moment => moment, moment =>
+        {
+            var standing = AgreementStandings.Before(acts, versions, moment);
+            return new AgreementStandingAt(
+                AgreementStandings.Contract(standing.Status),
+                standing.AcceptedVersion,
+                standing.AcceptedVersion is { } accepted ? numbers[accepted] : null);
+        });
     }
 }

@@ -106,7 +106,15 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
                     ?? throw new InvalidOperationException(
                         $"The template {template.Id} has no version in force on {date:yyyy-MM-dd}: an assignment never starts before its first version (part 4d-1).");
                 schedule = new DaySchedule(
-                    choice.Assignment.Id, choice.Assignment.Level, choice.Assignment.TargetId, choice.Ambiguous, template.Id, version.Id, version.Number, template.Unscheduled);
+                    choice.Assignment.Id,
+                    choice.Assignment.Level,
+                    choice.Assignment.TargetId,
+                    choice.Ambiguous,
+                    template.Id,
+                    version.Id,
+                    version.Number,
+                    template.Unscheduled,
+                    template.Kind);
                 definition = template.Unscheduled ? null : version.Definition;
             }
 
@@ -191,7 +199,7 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
         return wanted.ToDictionary(static id => id, id =>
         {
             var unscheduled = kinds[id] == ScheduleVocabulary.Unscheduled;
-            return new Template(id, unscheduled, [.. versions[id].Select(row => new TemplateVersion(
+            return new Template(id, kinds[id], [.. versions[id].Select(row => new TemplateVersion(
                 row.Id,
                 row.VersionNumber,
                 LocalDate.FromDateOnly(row.ValidFrom),
@@ -253,7 +261,10 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
             LegalValues.Hours(await Value(LegalParameterKeys.MixedNightThresholdHours).ConfigureAwait(false)));
     }
 
-    private sealed record Template(Guid Id, bool Unscheduled, IReadOnlyList<TemplateVersion> Versions);
+    private sealed record Template(Guid Id, string Kind, IReadOnlyList<TemplateVersion> Versions)
+    {
+        public bool Unscheduled => Kind == ScheduleVocabulary.Unscheduled;
+    }
 
     private sealed record TemplateVersion(Guid Id, int Number, LocalDate ValidFrom, LocalDate? ValidTo, ScheduleDefinition? Definition)
     {
