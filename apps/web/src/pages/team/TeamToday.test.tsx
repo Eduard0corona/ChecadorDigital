@@ -6,6 +6,7 @@ import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
 import { browser } from '../../app/browser';
+import { bytesOf } from '../../test/bytesOf';
 import { TODAY_REFRESH_MS } from '../home/dashboard';
 
 const ME = '0190a000-0000-7000-8000-000000000001';
@@ -659,11 +660,11 @@ describe('"Exportar lista (CSV)" (07 GET /team/today/export)', () => {
     expect(save).toHaveBeenCalledTimes(1);
     const [name, blob] = save.mock.calls[0] ?? [];
     expect(name).toBe('REP-003_2026-12-10_2200.csv');
-    // The Blob of the answer (of the fetch of Node, not of jsdom), with the type the API gave it.
+    // The Blob of the answer, with the type the API gave it.
     expect(blob?.type).toBe('text/csv;charset=utf-8');
-    const bytes = new Uint8Array(await (blob ?? new Blob()).arrayBuffer());
-    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
-    expect([...bytes]).toEqual([...CSV]);
+    const bytes = await bytesOf(blob ?? new Blob());
+    expect(bytes.slice(0, 3)).toEqual([0xef, 0xbb, 0xbf]);
+    expect(bytes).toEqual([...CSV]);
   });
 
   it('asks to confirm the identity when the API answers 401 ReauthenticationRequired, comes back here, and nothing was saved', async () => {

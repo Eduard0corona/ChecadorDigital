@@ -745,7 +745,7 @@ Pruebas (Vitest; 50 nuevas):
     - un cambio de Presentes no se anuncia y uno de Sin registrar sí, con el ETag nuevo en la lectura siguiente;
     - una relectura con 429 conserva la lista con su nota, sin `role`;
   - exportar:
-    - el camino feliz: `scope=chain&shift=22%3A00` aunque haya un filtro aplicado, `Accept` con `text/csv`, `saveFile` con `REP-003_2026-12-10_2200.csv` y los mismos bytes del servidor, que empiezan con EF BB BF, y "Descargamos REP-003_2026-12-10_2200.csv.";
+    - el camino feliz: `scope=chain&shift=22%3A00` aunque haya un filtro aplicado, `Accept` con `text/csv`, `saveFile` con `REP-003_2026-12-10_2200.csv` y los mismos bytes del servidor, que empiezan con EF BB BF, y "Descargamos REP-003_2026-12-10_2200.csv.". Los bytes se leen con `bytesOf` (`apps/web/src/test/bytesOf.ts`): con Node 24 (CI) el `Blob` de la respuesta es el de jsdom, sin `arrayBuffer()`, y un `FileReader` lo lee;
     - un 401 muestra el aviso, `browser.assign` va a `/api/v1/bff/login?returnUrl=%2Fequipo&reauthenticate=true`, y nada se guarda;
     - un 422 sin "Reintentar";
     - un 429 con `Retry-After: 30`, y "Reintentar" exporta;
