@@ -226,7 +226,7 @@ function renderHome(session: ReturnType<typeof tenantSession>, api: Api = {}) {
   });
   const router = createMemoryRouter(routes, { initialEntries: ['/'] });
   render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent };
+  return { sent, router };
 }
 
 const boardReads = (sent: Sent[]) =>
@@ -309,11 +309,20 @@ describe('the start page of HR (UX-070, decision S19)', () => {
     expect(boardReads(sent)).toEqual([]);
   });
 
-  it.each([
-    ['a manager (Team.View without Organization.View) keeps the start page until UX-050', manager],
-    ['the platform never lands on the board of a tenant', platform],
-  ])('%s', async (_, session) => {
-    const { sent } = renderHome(session);
+  it('a manager (Team.View without Organization.View) starts on UX-050 "Mi equipo hoy" (S19, part 32g-2), never on the board of HR', async () => {
+    const { sent, router } = renderHome(manager);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Mi equipo hoy' }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/equipo');
+    expect(screen.queryByRole('region', { name: 'Hoy' })).not.toBeInTheDocument();
+    expect(boardReads(sent)).toEqual([]);
+    expect(qualityReads(sent)).toEqual([]);
+  });
+
+  it('the platform never lands on the board of a tenant', async () => {
+    const { sent } = renderHome(platform);
 
     expect(await screen.findByText('Todavía no hay nada que mostrar')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Hoy' })).not.toBeInTheDocument();

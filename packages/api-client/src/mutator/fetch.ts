@@ -87,11 +87,82 @@ export async function apiFetchConditional<T>(
   };
 }
 
+/** A file the API answers (07 `GET /team/today/export`): its bytes as they came, and the name the API gave it (null without one). */
+export interface ApiFile {
+  /** The body untouched: a CSV keeps its BOM (UTF-8 with BOM, 09 §6.6), which reading it as text would drop. */
+  blob: Blob;
+  /** The name of `Content-Disposition` (RFC 6266; `filename*` before `filename`), without any folder; null when the answer names none. */
+  fileName: string | null;
+}
+
+/**
+ * A read whose answer is a file the page saves (07 `GET /team/today/export`, a CSV with BOM; BLK-F1-032 part 32g-2): the body as a `Blob`, never
+ * decoded, so not one byte changes, and the name the API gave it in `Content-Disposition`, which the generated functions do not expose (they read the
+ * body as text). `accept` is the type of the file; Problem Details are accepted too. The rest is `apiFetch`: the transport of the platform, the clock
+ * of the server and the same `ApiProblem` for an answer that is not 2xx (a 401 `ReauthenticationRequired` of an export, a 422, a 429).
+ */
+export async function apiFetchFile(
+  url: string,
+  accept: string,
+  options: RequestInit = {},
+): Promise<ApiFile> {
+  const response = await send(url, options, `${accept}, application/problem+json`);
+  if (!response.ok) {
+    throw await ApiProblem.from(response);
+  }
+
+  try {
+    return {
+      blob: await response.blob(),
+      fileName: fileNameOf(response.headers.get('content-disposition')),
+    };
+  } catch (error) {
+    if (isAbort(error)) {
+      throw error;
+    }
+
+    // A 2xx whose body was cut: nothing usable arrived.
+    throw ApiProblem.network(error);
+  }
+}
+
+/**
+ * The name of a file in `Content-Disposition` (RFC 6266 §4.3): `filename*` in UTF-8 (RFC 8187) when it is there, `filename` otherwise, quoted or not.
+ * Only the last segment of a path is kept, so a name never points to a folder; null without a name, or with one that cannot be read.
+ */
+export function fileNameOf(disposition: string | null): string | null {
+  if (disposition === null) {
+    return null;
+  }
+
+  const extended = /filename\*\s*=\s*utf-8'[^']*'([^;\s]+)/i.exec(disposition)?.[1];
+  if (extended !== undefined) {
+    try {
+      return baseName(decodeURIComponent(extended));
+    } catch {
+      // A broken percent-encoding: the plain name, if any, is still there.
+    }
+  }
+
+  const plain = /(?:^|;)\s*filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]*))/i.exec(disposition);
+  const name = plain?.[1]?.replace(/\\(.)/g, '$1') ?? plain?.[2];
+  return name === undefined ? null : baseName(name);
+}
+
+/** The last segment of a name that may carry a path (`a/b\c.csv` → `c.csv`), trimmed; null when nothing is left. */
+function baseName(name: string): string | null {
+  const last = name.split(/[/\\]/).at(-1)?.trim() ?? '';
+  return last === '' ? null : last;
+}
+
+/** What a request accepts by default: JSON, and Problem Details for an error (07 §1.3). */
+const JSON_ACCEPT = 'application/json, application/problem+json';
+
 /** One request through the transport of the platform, with the method, `Accept` and the clock of the server; the network becomes an `ApiProblem`. */
-async function send(url: string, options: RequestInit): Promise<Response> {
+async function send(url: string, options: RequestInit, accept = JSON_ACCEPT): Promise<Response> {
   const method = (options.method ?? 'GET').toUpperCase();
   const headers = new Headers(options.headers);
-  headers.set('Accept', 'application/json, application/problem+json');
+  headers.set('Accept', accept);
 
   let response: Response;
   try {

@@ -1,6 +1,6 @@
 # BLK-F1-032 — Reportes básicos y tableros del día (Reporting)
 
-> **Estado (10-dic-2026):** en curso. Parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) fusionada en [#318](https://github.com/Eduard0corona/ChecadorDigital/pull/318); parte 32b-3 (columnas nuevas del hecho diario, §4) fusionada en [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319); parte 32c-1 (tablero del día, §5) fusionada en [#320](https://github.com/Eduard0corona/ChecadorDigital/pull/320); parte 32c-2 (Mi equipo hoy, §6) fusionada en [#321](https://github.com/Eduard0corona/ChecadorDigital/pull/321); parte 32d-1 (reportes en pantalla, §7) fusionada en [#322](https://github.com/Eduard0corona/ChecadorDigital/pull/322); parte 32d-2 (calidad del registro y centros bajo umbral, §8) fusionada en [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324); parte 32d-1b (matriz de asistencia REP-004, §9, con los 2 MINOR de #324) fusionada en [#325](https://github.com/Eduard0corona/ChecadorDigital/pull/325); parte 32e-1 (exportación CSV de los reportes en pantalla, §10, con el MINOR de #325) fusionada en [#326](https://github.com/Eduard0corona/ChecadorDigital/pull/326); parte 32e-2 (CSV de "Mi equipo hoy", §11) fusionada en [#327](https://github.com/Eduard0corona/ChecadorDigital/pull/327); parte 32g-1 (inicio de RH con `KpiTile` y UX-070 básico, §12) en este PR.
+> **Estado (10-dic-2026):** en curso. Parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) fusionada en [#318](https://github.com/Eduard0corona/ChecadorDigital/pull/318); parte 32b-3 (columnas nuevas del hecho diario, §4) fusionada en [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319); parte 32c-1 (tablero del día, §5) fusionada en [#320](https://github.com/Eduard0corona/ChecadorDigital/pull/320); parte 32c-2 (Mi equipo hoy, §6) fusionada en [#321](https://github.com/Eduard0corona/ChecadorDigital/pull/321); parte 32d-1 (reportes en pantalla, §7) fusionada en [#322](https://github.com/Eduard0corona/ChecadorDigital/pull/322); parte 32d-2 (calidad del registro y centros bajo umbral, §8) fusionada en [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324); parte 32d-1b (matriz de asistencia REP-004, §9, con los 2 MINOR de #324) fusionada en [#325](https://github.com/Eduard0corona/ChecadorDigital/pull/325); parte 32e-1 (exportación CSV de los reportes en pantalla, §10, con el MINOR de #325) fusionada en [#326](https://github.com/Eduard0corona/ChecadorDigital/pull/326); parte 32e-2 (CSV de "Mi equipo hoy", §11) fusionada en [#327](https://github.com/Eduard0corona/ChecadorDigital/pull/327); parte 32g-1 (inicio de RH con `KpiTile` y UX-070 básico, §12) fusionada en [#328](https://github.com/Eduard0corona/ChecadorDigital/pull/328); parte 32g-2 (Mi equipo hoy en la web, §13) en este PR.
 >
 > El bloque (10 BLK-F1-032) da los reportes básicos y los tableros del día sobre el hecho diario: RF-REP-001, 003, 006, 010, 011 y 012 (parcial), D23, UX-050 (web), UX-070 básico y UX-111 básicos, con ENT-DailyEmployeeFact y ENT-WorkdayRecord y las API de 07 API-Reports, API-Team y API-Exports. Terminado cuando se cumplan los CA de esos RF, el tablero del día responda con p95 ≤ 2 s para 2,000 trabajadores sintéticos (RNF-011, escala piloto) y las fórmulas de 04 estén probadas con datos dorados (TST-091 en su parte de 032 y TST-099). Ya existen: `rep.DailyEmployeeFact` denso con su proyección, su consumidor y su barrido nocturno (BLK-F1-017 partes 17f-1…3), los permisos `Report.View` y `Team.View` sin ningún endpoint que los use, la política `Reports.min_cell_size` en el catálogo y, de BLK-F1-029, el escritor CSV con BOM. Las métricas `met/v1` que se pueden calcular con lo construido son MET-002, MET-004 (sin ausencias), MET-005 (solo los contadores con fuente), MET-017 (solo `HP`), MET-018, MET-020 (sin `JI_vencidas`), MET-041, MET-043 (solo `%JornadasCorregidas`), MET-044, MET-045, MET-058 y MET-059; las de ausencias, retardos, cumplimiento de jornada, resúmenes y latencia offline esperan a sus bloques. Plan de partes:
 >
@@ -15,7 +15,7 @@
 > 9. **32e — exportación síncrona CSV**: **32e-1** (§10) `GET /reports/{reportCode}/export` con `Report.Export`, reautenticación, bitácora y ≤ 10,000 líneas; **32e-2** (§11) `GET /team/today/export`, el CSV de la lista del día (REP-003, la de `GET /team/today`), con `Team.Export`.
 > 10. **32f — `ExecutiveViewer` con agregados** (condicionada a DD-5): solo agregados por unidad con la supresión de 32a.
 > 11. **32g-1 — web: `KpiTile` y UX-070 básico** (§12): el mosaico de 09 §2.4 y el inicio de quien lee la organización, con las filas "Hoy" (`GET /dashboards/today` con ETag) y "Defendibilidad del registro" (REP-019 del mes).
-> 12. **32g-2 — web: UX-050 "Mi equipo hoy".**
+> 12. **32g-2 — web: UX-050 "Mi equipo hoy"** (§13): la página de inicio del jefe en `/equipo`, con contadores que filtran la lista, turno y alcance, la lista por urgencia releída con ETag y "Exportar lista (CSV)".
 > 13. **32g-3 — web: UX-111 básicos en `/reportes`.**
 > 14. **32h — cierre**: TST-091 de punta a punta, registro de los RF, trazabilidad, evidencia de RNF-011 y cambios a docs consolidados (bloqueada por DD-3).
 >
@@ -681,7 +681,7 @@ E2E: el paso 14 de `tests/e2e/specs/web-admin.spec.ts` abre "Inicio" desde el me
 
 ### Decisiones y `SUPUESTO:`
 
-- `SUPUESTO:` **Inicio por rol según S19, sin UX-050 todavía**: con `Organization.View` sobre otros, UX-070. Mientras no exista UX-050 "Mi equipo hoy" (parte 32g-2), quien tiene `Team.View` sin `Organization.View` (un jefe) conserva el inicio que tenía. Una sesión de plataforma nunca cae en el tablero de un tenant, aunque lea la organización.
+- `SUPUESTO:` **Inicio por rol según S19, sin UX-050 todavía**: con `Organization.View` sobre otros, UX-070. Mientras no exista UX-050 "Mi equipo hoy" (parte 32g-2), quien tiene `Team.View` sin `Organization.View` (un jefe) conserva el inicio que tenía. Una sesión de plataforma nunca cae en el tablero de un tenant, aunque lea la organización. **Cerrado en la parte 32g-2 (§13):** el jefe empieza en UX-050.
 - `SUPUESTO:` **Ningún mosaico es enlace todavía**: sus pantallas de destino (UX-050 en 32g-2, UX-111 en 32g-3, UX-071 y UX-072 con sus bloques) no existen, y un enlace a una sección que "llega con los siguientes pasos" no abre nada útil. `KpiTile` ya acepta `href` y `linkComponent`; las partes siguientes agregan el destino con el filtro aplicado (UX-070, "Acciones").
 - `SUPUESTO:` **Sin `ScopeFilterBar` en esta parte**: el tablero del día filtra por centro y departamento pero no por razón social, y las opciones del alcance necesitan sus propias lecturas. La API ya aplica el alcance de cada persona (RF-REP-011, en el servidor). La fecha es siempre "Hoy".
 - `SUPUESTO:` **Solo los mosaicos con fuente**: Retardos y Kioscos sin conexión aparecen solos cuando la API dé un valor (hoy llegan en `null`, S2); "Ausentes" no tiene contador hasta BLK-F2-010; correcciones esperando al trabajador, resúmenes semanales sin respuesta, excesos de jornada semanal y menores con tiempo excedente no tienen métrica en REP-019 todavía, así que tampoco hay indicador de severidad que mostrar (UX-070 lo pide con icono y palabra cuando exista). El banner normativo, "Pendientes de RH" y "Próximo cierre" quedan para sus bloques.
@@ -708,3 +708,106 @@ E2E: el paso 14 de `tests/e2e/specs/web-admin.spec.ts` abre "Inicio" desde el me
 | S2 (sin fuente no es 0); "Sin registro", nunca "Falta" | `todayTiles`, `qualityTiles`, `KpiTile` | `dashboard.test.ts`, `HrDashboard.test.tsx`, `KpiTile.test.tsx` |
 | 09 §2.5 (carga, error con código de soporte, vacío) | `HrDashboardPage`, `TodayRow`, `QualityRow` | `HrDashboard.test.tsx` |
 | RNF-014, RNF-015, TST-111 | `KpiTile`, `es-MX.ts` | `KpiTile.test.tsx`, `jornada/no-literal-ui-text`, axe en `web-admin.spec.ts` (paso 14) y `web-sign-in.spec.ts` (paso 6) |
+
+## 13. Mi equipo hoy en la web (parte 32g-2)
+
+La web tiene ahora UX-050 "Mi equipo hoy" en `/equipo`. Es la página de inicio del jefe (S19: con `Team.View` y sin `Organization.View`, UX-050) y una sección del menú para quien tiene `Team.View` sobre otros (jefe, RH, administrador y soporte). Lee `GET /api/v1/team/today` (32c-2) por páginas, con ETag cada 30 s, y exporta la lista con `GET /api/v1/team/today/export` (32e-2). Solo web: sin cambios en el backend, sin migraciones, sin permisos nuevos y sin dependencias npm nuevas. Para el CSV se agrega al _mutator_ del cliente una función escrita a mano que entrega el archivo tal como llega.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Ruta, menú e inicio por rol | `apps/web/src/app/menu.ts` (`TEAM_TODAY_PATH`, `startsOnTeamToday`), `apps/web/src/app/App.tsx`, `apps/web/src/pages/pages.tsx` (`HomePage`) | Entrada "Mi equipo hoy" (ícono `users-round`) con `Team.View` sobre otros, después de "Inicio". `/` lleva al jefe a `/equipo`, y su menú no muestra "Inicio" (09 §3.4: "Mi equipo hoy — página de inicio del jefe"). RH, el administrador y el auditor siguen en UX-070, el trabajador en `/mi`, y una sesión de plataforma nunca cae en un tenant. La ruta pide `Team.View` como las demás secciones, pero la API decide qué lee cada quien (05 §8.5). |
+| Lista | `apps/web/src/pages/team/team.ts` (`useTeamToday`, `nextTeamPage`, `previousPage`, `peopleOf`), `TeamTodayPage.tsx` | `useInfiniteQuery` con páginas de hasta 200 personas; "Cargar más personas" sigue `nextCursor`. Cada 30 s (09 §6.5, la caché de 32c-2) se releen las páginas cargadas, cada una con el ETag de su respuesta anterior (`apiFetchConditional` de 32g-1). Un 304 conserva la página y solo mueve "Actualizado hace…". Una persona que llega dos veces entre páginas se muestra una sola vez. Al cambiar de turno o de alcance, la lista anterior se queda en pantalla ("Actualizando…") hasta que llega la nueva, así que los selectores no se desmontan bajo el foco. |
+| Turno y alcance | `ChoiceForm` | El turno aparece solo si la fecha tiene turnos ("Todo el día", "Turno 22:00 · 2 personas"). El alcance ofrece "Todas las personas que alcanzas", "Solo tu equipo directo" y "Toda tu cadena de mando". Van a la API como `shift` y `scope`, y no hay nada más en la dirección. |
+| Contadores | `teamTiles`, `KpiTile` (`onToggle`, `pressed`, `detail`) | En el orden de UX-050 y solo los que tienen fuente (S2). Presentes ("1 trabajando · 1 en pausa"), Sin registrar y En revisión filtran la lista al tocarlos: la tarjeta es un botón de alternar (`aria-pressed`) que dice "Filtro aplicado" con una palomita. La lista dice "Solo «Sin registrar»: 1 de 6 personas cargadas." y ofrece "Quitar el filtro", que devuelve el foco al encabezado "Personas". Cada contador tiene su nombre completo: "Sin registrar: 3 personas. Filtrar la lista", y "Sin registrar: 3 personas. Filtro aplicado. Filtrar la lista" cuando está activo. El botón no lleva `aria-label`: su nombre es su propio texto, la frase entera solo para el lector de pantalla y las partes dibujadas ocultas a él, porque un `aria-label` debe contener el texto visible como una sola frase (WCAG 2.5.3, regla `label-content-name-mismatch` de axe) y "3 personas, 1 trabajando" no contiene "3 1 trabajando". |
+| Personas | `PeopleTable`, `PresenceBadge`, `PersonTime`, `WorkMode`, `Flags` | Una tabla con encabezados, en el orden de urgencia de la API. Las iniciales son decorativas y el nombre no es enlace (S17). El estado va con ícono y la palabra de UX-050 (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy; nunca "Falta"). La hora es "Entrada 08:57" o "Entrada programada 08:30", con `TimeWithZone` en la zona del centro de cada persona. La modalidad va con ícono y palabra, y las banderas como palabras (En revisión, Marcaje faltante, Sin convenio aceptado) o "Ninguna". |
+| Región viva | `useNotRegisteredAnnouncement` | Una sola región `aria-live="polite"`, siempre en la página. Dice "Sin registrar: ahora 2 personas" cuando ese contador cambia entre dos lecturas del mismo turno y alcance (UX-050 A11y). No se anuncian la primera lectura, otro turno o alcance, los demás contadores, "Actualizado hace…" ni la nota de relectura fallida. |
+| Exportar | `ExportList`, `ExportFailureView`; `packages/api-client/src/mutator/fetch.ts` (`apiFetchFile`, `fileNameOf`, `ApiFile`), exportados en `index.ts` | "Exportar lista (CSV)" solo con `Team.Export` sobre otros, así que el soporte no lo ve. Pide el CSV del turno y el alcance elegidos con el separador por omisión de la API (coma). Lo guarda tal como llega, BOM incluido, con el nombre de `Content-Disposition` (`REP-003_2026-12-10_2200.csv`), y lo confirma en un `role="status"` propio. Errores: un 401 muestra el aviso de reautenticación existente (`ReauthNotice`, "Confirmar mi identidad", que vuelve a `/equipo`); un 422 `ReportTooLarge`, "La lista es demasiado grande"; un 429, "Espera un momento" con los segundos de `Retry-After`; sin red, un 403 o cualquier otro error, `ErrorState` (con código de soporte en el último caso). El `teamTodayExport` generado lee el cuerpo como texto y perdería el BOM; por eso existe `apiFetchFile`. |
+| Estados y textos | `TeamTodayPage`, `packages/i18n/src/es-MX.ts` (`nav.teamToday`, `kpi.filter`, `kpi.applied`, `page.teamToday.*`) | Carga con `LoadingRows`. Un error muestra "Reintentar" y el código de soporte (un 403, "Sin acceso"). El estado vacío dice "Hoy no hay nadie programado en tu equipo.". Si una relectura falla, la lista se queda con una nota. Todos los textos usan selectores tipados (RNF-015), y las cifras, `Intl.NumberFormat` de es-MX. |
+| Referencia | `apps/web/REFERENCE.md` (patrón "Indicador") | Documenta el modo filtro de `KpiTile` y `detail`. |
+
+Pruebas (Vitest; 50 nuevas):
+
+- `apps/web/src/pages/team/TeamToday.test.tsx` (18, con la app completa y una API falsa):
+  - el jefe llega de `/` a `/equipo`, su menú no tiene "Inicio", y ve:
+    - los nombres completos de los contadores (sin los que vienen en `null`) y "Actualizado hace 20 s";
+    - cada fila con palabra, hora en su zona (Tijuana 07:02), modalidad y banderas, y "Nombre no disponible";
+    - ningún enlace en la tabla, nunca "Falta", y una primera lectura sin parámetros ni `If-None-Match`;
+  - el filtro por contador: `aria-pressed`, "Filtro aplicado" visible y en el nombre del botón, el texto del filtro, el cambio de un contador a otro, otro toque para quitarlo, y "Quitar el filtro" con el foco en "Personas";
+  - turno y alcance:
+    - las opciones del turno y las lecturas `shift=22%3A00` y `scope=direct&shift=22%3A00`, sin el ETag de otra elección;
+    - sin turnos, no hay selector de turno;
+  - "Cargar más personas" con `cursor=c2`, sin duplicados, y la nota del filtro mientras hay más páginas;
+  - el estado vacío;
+  - el error con "Código: 4BF9-2F35" y "Reintentar";
+  - el sondeo con relojes falsos (con la sesión del soporte):
+    - una sola región viva, y nada que exportar;
+    - un 304 con `If-None-Match` conserva la lista;
+    - un cambio de Presentes no se anuncia y uno de Sin registrar sí, con el ETag nuevo en la lectura siguiente;
+    - una relectura con 429 conserva la lista con su nota, sin `role`;
+  - exportar:
+    - el camino feliz: `scope=chain&shift=22%3A00` aunque haya un filtro aplicado, `Accept` con `text/csv`, `saveFile` con `REP-003_2026-12-10_2200.csv` y los mismos bytes del servidor, que empiezan con EF BB BF, y "Descargamos REP-003_2026-12-10_2200.csv.". Los bytes se leen con `bytesOf` (`apps/web/src/test/bytesOf.ts`): con Node 24 (CI) el `Blob` de la respuesta es el de jsdom, sin `arrayBuffer()`, y un `FileReader` lo lee;
+    - un 401 muestra el aviso, `browser.assign` va a `/api/v1/bff/login?returnUrl=%2Fequipo&reauthenticate=true`, y nada se guarda;
+    - un 422 sin "Reintentar";
+    - un 429 con `Retry-After: 30`, y "Reintentar" exporta;
+    - un 500 con su código;
+  - RH y el auditor siguen en UX-070 sin pedir la lista; el menú de RH lleva "Inicio" y "Mi equipo hoy"; el auditor, sin `Team.View`, recibe la página informativa en `/equipo`;
+- `apps/web/src/pages/team/team.test.ts` (12):
+  - `teamParams`;
+  - los contadores en orden, con "1,204 personas", el cero como valor y solo tres que filtran; sin fuente, fuera; nunca "Falta";
+  - `inFilter`; `peopleOf` sin duplicados; `previousPage`;
+  - `nextTeamPage` con 200, 304, un 304 sin página y un `asOf` ilegible;
+  - las palabras de estado y de modalidad ("Sin dato" para lo desconocido), los nombres de los filtros y `peopleText`;
+- `apps/web/src/app/App.test.tsx` (2 nuevas):
+  - `menuFor` del jefe (`/equipo`, `/reportes/descargas`), de quien además lee la organización, y de `Team.View` solo propio;
+  - el jefe en `/` llega a "Mi equipo hoy" con el menú "Mi equipo hoy, Mi jornada, Reportes, Descargas";
+- `apps/web/src/pages/home/HrDashboard.test.tsx` (1 cambiada): el jefe ya no conserva el inicio anterior; llega a `/equipo` sin pedir el tablero de RH ni REP-019. La plataforma, igual que antes;
+- `packages/ui-web/src/compounds/KpiTile.test.tsx` (2 nuevas, 10 en el archivo):
+  - `detail` debajo de la cifra y en el nombre;
+  - el botón de alternar: `type="button"`, `aria-pressed`, "Filtrar la lista" por omisión y `actionText`, "Filtro aplicado" solo cuando está activo y también en el nombre, antes de la acción; lo dibujado, oculto al lector de pantalla; y clic y Enter llaman a `onToggle`;
+- `packages/api-client/src/mutator/web.test.ts` (16 nuevas, 42 en el archivo):
+  - `apiFetchFile`:
+    - entrega los bytes con su BOM y el nombre, con `Accept: text/csv, application/problem+json` y credenciales del mismo origen;
+    - sin nombre, `null`;
+    - un 401 `ReauthenticationRequired` y un 422 son `ApiProblem`;
+    - sin red, `ApiProblem` de red;
+  - `fileNameOf` (RFC 6266/8187), en 12 casos: `filename*` con prioridad, comillas y escapes, UTF-8 con acento, codificación rota (vale `filename`), rutas recortadas a su último segmento, y `null` sin nombre o con uno vacío.
+
+E2E: el paso 15 de `tests/e2e/specs/web-admin.spec.ts` abre "Mi equipo hoy" desde el menú y espera el 200 de `GET /team/today` sin nada en la dirección. Ve el estado vacío (el job no corre `Jornada.Worker`) o, en una base local con el Worker, los contadores. Comprueba que no aparece "Falta", pasa axe y deja la captura `admin-equipo-hoy`. Después exporta:
+
+- dentro de la autenticación reciente del segundo inicio de sesión (paso 10), espera una descarga `REP-003_aaaa-mm-dd.csv` que empieza con BOM y lleva "Id del trabajador";
+- pasada esa ventana, espera el 401 y el aviso para confirmar la identidad.
+
+El tiempo del test sube a 9 min. Corre en el job `e2e` de CI; no se corrió en local porque necesita SQL Server y los _hosts_.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Solo Presentes, Sin registrar y En revisión filtran.** Cada persona de la lista dice por sí misma si cuenta en ellos (estado o bandera). Programados y Remotos no se pueden derivar por persona: Programados depende de si su entrada ya llegó o de si hay turno elegido (MET-005), y Remotos cuenta presentes sin horario que la lista no trae. Un filtro que no suma su contador confundiría. Se quedan como grupos con nombre, sin botón.
+- `SUPUESTO:` **El filtro se aplica en la pantalla sobre las páginas ya cargadas**, porque la API no filtra por estado. Cuando hay más páginas, la página lo dice y ofrece "Cargar más personas".
+- `SUPUESTO:` **El CSV es la lista completa del turno y el alcance**, aunque haya un filtro de contador aplicado (REP-003 es "la lista"; 32e-2 no filtra por estado). El texto de ayuda del botón lo dice.
+- `SUPUESTO:` **Separador coma**: la web no tiene una preferencia de separador, así que se usa el valor por omisión de la API.
+- `SUPUESTO:` **El botón de exportar se ve aunque la lista esté vacía** (un alcance sin nadie exporta el encabezado solo, 32e-2), y antes de que llegue la lista.
+- `SUPUESTO:` **Sin selector de fecha**: siempre es "hoy" según la API. Seguir el turno de las 22:00 después de medianoche con `date` de ayer queda para cuando 09 lo pida.
+- `SUPUESTO:` **El selector de alcance se muestra siempre con sus tres opciones.** A RH y al administrador, `direct` y `chain` les muestran su propio equipo de jefe (el de su expediente), que puede estar vacío; la API decide.
+- `SUPUESTO:` **El turno se muestra solo si la fecha tiene turnos** (o si ya se eligió uno), y su etiqueta es la hora de entrada ("Turno 22:00 · 2 personas"), porque la API no da la hora de salida.
+- `SUPUESTO:` **El jefe no tiene "Inicio" en el menú**: su página de inicio es "Mi equipo hoy" (09 §3.4). Quien lee la organización conserva "Inicio" (UX-070) y además ve "Mi equipo hoy".
+- `SUPUESTO:` **Cualquier 401 de la exportación muestra el aviso de reautenticación**, como las demás exportaciones de la web: una sesión vencida del todo también se resuelve iniciando sesión otra vez.
+- `SUPUESTO:` **El resultado de la exportación se anuncia en su propio `role="status"`** (WCAG 4.1.3: es la respuesta a lo que la persona pidió), aparte de la región viva de la lista, que solo anuncia Sin registrar. La nota de relectura fallida no se anuncia.
+- `SUPUESTO:` **Las horas van en la zona del centro de cada persona** (`local.referenceTimeZone`, con `TimeWithZone`), y una nota al pie lo dice. La API ya da `HH:mm` local, pero `TimeWithZone` lleva el instante en `datetime`.
+- `SUPUESTO:` **Los mosaicos de UX-070 (§12) siguen sin enlace a UX-050**: la página de RH no pasa un filtro en la dirección, y "Mi equipo hoy" ya está en el menú. Agregar `href` con filtro queda para una parte posterior.
+- `SUPUESTO:` **El sondeo relee todas las páginas cargadas** (React Query relee en orden, con el cursor de la página anterior), cada una con su ETag. Si alguien cambia de lugar entre páginas, se muestra en su primer lugar.
+- `SUPUESTO:` **Un estado o una modalidad desconocidos se dicen "Sin dato"**, y una bandera desconocida no se muestra, para que un valor nuevo de la API no rompa la página.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| UX-050 (contadores que filtran, turno, lista por urgencia, palabras del estado, estado vacío) | `TeamTodayPage`, `team.ts` (`teamTiles`, `inFilter`, `stateLabel`, `workModeLabel`) | `TeamToday.test.tsx`, `team.test.ts`, `web-admin.spec.ts` (paso 15) |
+| S19 (inicio por rol: si no, `Team.View` → UX-050); 09 §3.4 | `startsOnTeamToday`, `menuFor`, `HomePage` | `App.test.tsx`, `HrDashboard.test.tsx`, `TeamToday.test.tsx` (inicio por rol) |
+| RF-REP-001 (lista del día), RF-REP-011 y 05 §8.5 (alcance en el servidor; la UI no es la barrera) | `useTeamToday`, `teamParams`, `useHoldsOverOthers` | `TeamToday.test.tsx` (turno y alcance, soporte sin exportar), `team.test.ts` |
+| 09 §6.5 ("Actualizado hace…"); 07 ETag y 304 de `GET /team/today`; cursor | `useTeamToday`, `nextTeamPage`, `previousPage`, `peopleOf`, `UpdatedAgo` | `TeamToday.test.tsx` (sondeo, "Cargar más personas"), `team.test.ts` |
+| UX-050 A11y (anuncia solo los cambios de Sin registrar; contador con nombre completo) | `useNotRegisteredAnnouncement`, `KpiTile` | `TeamToday.test.tsx`, `KpiTile.test.tsx` |
+| RF-REP-012 (CSV de la lista), 04 REP-003, 07 `GET /team/today/export` (x-reauth, `ReportTooLarge`, 429) | `ExportList`, `exportFailure`, `apiFetchFile`, `fileNameOf` | `TeamToday.test.tsx` (exportar), `web.test.ts`, `web-admin.spec.ts` (paso 15) |
+| 09 §2.4 `KpiTile` (filtro con `aria-pressed`, nunca solo color) | `KpiTile` (`onToggle`, `pressed`, `detail`) | `KpiTile.test.tsx`, `TeamToday.test.tsx` |
+| S17 (sin enlace a UX-055); S2 (sin fuente no es 0); "Sin registrar", nunca "Falta" | `PeopleTable`, `teamTiles` | `TeamToday.test.tsx`, `team.test.ts` |
+| SEC-047 (nada de la persona en las direcciones, que llegan a los registros) | `teamParams`, `ExportList` | `TeamToday.test.tsx` (consultas), `web-admin.spec.ts` (paso 15) |
+| RNF-014, RNF-015, TST-111 | `TeamTodayPage`, `es-MX.ts` | `jornada/no-literal-ui-text`, axe en `web-admin.spec.ts` (paso 15) |

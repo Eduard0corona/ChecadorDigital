@@ -188,8 +188,11 @@ function TileList({ labelledBy, tiles }: { labelledBy: string; tiles: Tile[] }) 
   );
 }
 
-/** "Actualizado hace 20 s", said again every second by the clock of the server; not a live region, so a screen reader is not interrupted each second. */
-function UpdatedAgo({ at }: { at: number }) {
+/**
+ * "Actualizado hace 20 s", said again every second by the clock of the server; not a live region, so a screen reader is not interrupted each second. Also
+ * the one of "Mi equipo hoy" (UX-050, part 32g-2).
+ */
+export function UpdatedAgo({ at }: { at: number }) {
   const { t } = useTranslation();
   const now = useServerNow(1_000);
   return <time dateTime={new Date(at).toISOString()}>{updatedText(t, at, now)}</time>;

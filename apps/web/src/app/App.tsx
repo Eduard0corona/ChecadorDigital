@@ -74,8 +74,9 @@ import { TeamMembersPage } from '../pages/structure/TeamMembersPage';
 import { TeamsPage } from '../pages/structure/TeamsPage';
 import { WorkSiteFormPage } from '../pages/sites/WorkSiteFormPage';
 import { WorkSitesPage } from '../pages/sites/WorkSitesPage';
+import { TeamTodayPage } from '../pages/team/TeamTodayPage';
 import { LoadingRows } from '../pages/schedules/SchedulesPage';
-import { menu } from './menu';
+import { TEAM_TODAY_PATH, menu } from './menu';
 import { Shell } from './Shell';
 
 /** The pages of the zones of a work site carry the map (MapLibre GL JS, ADR-022): a chunk of their own, read only when one of them opens. */
@@ -110,6 +111,8 @@ export const referenceEnabled =
 
 /** The sections of the menu whose screens exist; the others show that they arrive with later blocks. */
 const sectionPages: Partial<Record<string, ReactNode>> = {
+  // UX-050 "Mi equipo hoy" (BLK-F1-032 part 32g-2): the start page of a manager, and a section for whoever reads the team over others.
+  [TEAM_TODAY_PATH]: <TeamTodayPage />,
   '/mi': <MyDayPage />,
   '/mi/documentos': <MyDocumentsPage />,
   '/personas': <PeoplePage />,
