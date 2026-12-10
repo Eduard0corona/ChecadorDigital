@@ -79,6 +79,8 @@ internal sealed record GetReportQuery(
 /// </summary>
 internal sealed class GetReportValidator : IValidator<GetReportQuery>
 {
+    private const string OutOfCalendar = "Un reporte abarca fechas del 1 de enero de 2000 al 31 de diciembre de 2099.";
+
     public IReadOnlyList<Error> Validate(GetReportQuery instance)
     {
         ArgumentNullException.ThrowIfNull(instance);
@@ -89,10 +91,19 @@ internal sealed class GetReportValidator : IValidator<GetReportQuery>
         {
             errors.Add(Invalid("from", "La fecha inicial es obligatoria y va en formato aaaa-mm-dd."));
         }
+        else if (!InCalendar(from))
+        {
+            errors.Add(Invalid("from", OutOfCalendar));
+            hasFrom = false;
+        }
 
         if (!hasTo)
         {
             errors.Add(Invalid("to", "La fecha final es obligatoria y va en formato aaaa-mm-dd."));
+        }
+        else if (!InCalendar(to))
+        {
+            errors.Add(Invalid("to", OutOfCalendar));
         }
         else if (hasFrom && to < from)
         {
@@ -145,6 +156,8 @@ internal sealed class GetReportValidator : IValidator<GetReportQuery>
 
         return errors;
     }
+
+    private static bool InCalendar(LocalDate date) => date >= ReportCatalog.MinDate && date <= ReportCatalog.MaxDate;
 
     private static Error Invalid(string field, string message) => Error.InvalidField(field, ErrorCodes.ValidationFailed, message);
 }

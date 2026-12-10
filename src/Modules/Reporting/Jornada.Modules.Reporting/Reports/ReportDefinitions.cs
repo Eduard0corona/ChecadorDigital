@@ -71,6 +71,15 @@ internal static class ReportCatalog
     /// <summary>The longest range of one report (S1: the fact is read and aggregated on the fly, without <c>rep.PeriodUnitFact</c>).</summary>
     public const int MaxDays = 92;
 
+    /// <summary>
+    /// The first date a report may ask for. SUPUESTO: the calendar of NodaTime ends in the years 1 and 9999, and a week or a month of a range near
+    /// either end would leave it (500 instead of 400); no record of a tenant is that old or that far, so a report asks for dates of 2000–2099 only.
+    /// </summary>
+    public static readonly LocalDate MinDate = new(2000, 1, 1);
+
+    /// <summary>The last date a report may ask for (<see cref="MinDate"/>).</summary>
+    public static readonly LocalDate MaxDate = new(2099, 12, 31);
+
     /// <summary>The most rows a report shows on screen (07: more → <c>422 ReportTooLarge</c>, RNF-011).</summary>
     public const int MaxRows = 10_000;
 
