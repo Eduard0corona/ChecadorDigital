@@ -168,6 +168,23 @@ export function isTenantWebPerson(
 }
 
 /**
+ * Whether the start page of the session is the board of HR (UX-070; BLK-F1-032 part 32g-1, decision S19 of the block: Organization.View → UX-070,
+ * otherwise Team.View → UX-050): a person of a tenant in the web who reads the organization over others (HR, the administrator, the auditor). The
+ * platform, which acts on no tenant, never lands there.
+ *
+ * SUPUESTO: until UX-050 "Mi equipo hoy" exists (part 32g-2), whoever has Team.View without Organization.View (a manager) keeps the start page they had.
+ */
+export function startsOnHrDashboard(
+  permissionsOverOthers: ReadonlySet<string>,
+  permissions: ReadonlySet<string>,
+): boolean {
+  return (
+    isTenantWebPerson(permissionsOverOthers, permissions) &&
+    permissionsOverOthers.has('Organization.View')
+  );
+}
+
+/**
  * The sections a session sees: the start page (unless the session is only a worker), the portal of the worker when it records its own punches, the
  * downloads center for every person of a tenant in the web, and the sections whose permission it holds over others.
  */

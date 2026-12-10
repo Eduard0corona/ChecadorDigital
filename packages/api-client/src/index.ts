@@ -6,7 +6,13 @@
 export * from './generated/hooks';
 export * from './generated/model';
 export { serverNow } from './mutator/clock';
-export { apiFetch, setApiTransport, type ApiTransport } from './mutator/fetch';
+export {
+  apiFetch,
+  apiFetchConditional,
+  setApiTransport,
+  type ApiTransport,
+  type ConditionalAnswer,
+} from './mutator/fetch';
 export { createNativeTransport, type NativeTransportOptions } from './mutator/native';
 export { ApiProblem, type ApiProblemDetails } from './mutator/problem';
 export { webTransport } from './mutator/web';

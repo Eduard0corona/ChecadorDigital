@@ -175,6 +175,14 @@ export const esMX = {
     all: 'Todos',
     label: 'Filtros',
   },
+  // KpiTile (09 §2.4, UX-070 A11y): the name of a figure for a screen reader, "Sin registrar: 3. Ver lista".
+  kpi: {
+    name: '{{label}}: {{value}}',
+    nameWithVariation: '{{label}}: {{value}}, {{variation}}',
+    link: '{{name}}. {{action}}',
+    open: 'Ver detalle',
+    noValue: 'sin dato',
+  },
   validation: {
     summary: 'Revisa {{count}} campo:',
     summary_other: 'Revisa {{count}} campos:',
@@ -382,6 +390,34 @@ export const esMX = {
       title: 'Inicio',
       emptyTitle: 'Todavía no hay nada que mostrar',
       emptyBody: 'Aquí verás el resumen de tu empresa cuando empiece a registrarse la jornada.',
+      // UX-070, the board of HR, basic (BLK-F1-032 part 32g-1): the row of today and the row of the defensibility of the register.
+      today: {
+        title: 'Hoy',
+        present: 'Presentes / Programados',
+        presentValue: '{{present}} de {{scheduled}}',
+        notRegistered: 'Sin registrar',
+        late: 'Retardos',
+        underReview: 'En revisión',
+        kiosksOffline: 'Kioscos sin conexión',
+        updatedMoment: 'Actualizado hace un momento',
+        updatedSeconds: 'Actualizado hace {{seconds}} s',
+        updatedMinutes: 'Actualizado hace {{minutes}} min',
+        updatedAt: 'Actualizado a las {{time}}',
+        stale: 'No pudimos actualizar estas cifras. Lo intentaremos de nuevo en 30 segundos.',
+      },
+      quality: {
+        title: 'Defendibilidad del registro',
+        period: 'Del {{from}} al {{to}} · calculado {{time}}',
+        agreementRate: 'Convenio aceptado',
+        disputedWorkdays: 'Jornadas en disputa',
+        incompleteWorkdays: 'Jornadas incompletas',
+      },
+      zone: 'Las horas son de la Ciudad de México.',
+      empty: {
+        title: 'Aún no hay registros',
+        body: 'Completa el asistente para empezar.',
+        action: 'Ir al asistente',
+      },
     },
     // UX-010 in the web of the worker, minimal until BLK-F1-007 brings the portal: the state of the day, the next punch and today's punches.
     punch: {
@@ -4031,6 +4067,16 @@ export const esMX = {
     filters: {
       employer: 'Razón social',
       site: 'Centro de trabajo',
+    },
+    kpi: {
+      title: 'Indicadores',
+      present: 'Presentes / Programados',
+      presentValue: '{{present}} de {{scheduled}}',
+      notRegistered: 'Sin registrar',
+      openList: 'Ver lista',
+      agreement: 'Convenio aceptado',
+      trend: '↑ {{points}} pts vs. noviembre',
+      disputed: 'Jornadas en disputa',
     },
     state: {
       legend: 'Estado de la lista',
