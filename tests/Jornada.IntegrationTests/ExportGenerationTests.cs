@@ -394,6 +394,41 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         (await BlobsAsync(world.Container)).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task The_daily_cleanup_of_a_tenant_neither_expires_nor_deletes_the_expired_exports_of_another_tenant()
+    {
+        // An export of A and one of B, both completed now, with their files in the same container (SEC-002, TST-051; finding of the review of #310).
+        var clock = new FieldEncryptionTests.MutableClock(Now);
+        await using var world = await WorldAsync(clock: clock);
+        var ours = await RequestAsync(world.Database, coordinates: false);
+        await RunAsync(world.Database, ours);
+        var theirs = await RequestAsync(world.Database, coordinates: false, tenant: TestDatabase.TenantB);
+        await RunAsync(world.Database, theirs, TestDatabase.TenantB);
+        var theirFiles = await FilesAsync(world.Database, theirs, TestDatabase.TenantB);
+        theirFiles.Count.ShouldBe(3);
+        foreach (var file in theirFiles)
+        {
+            file.BlobPath.ShouldStartWith($"{TestDatabase.TenantB.Value:D}/{theirs:D}/");
+        }
+
+        (await BlobsAsync(world.Container)).Count.ShouldBe(6);
+
+        // When both are due, the cleanup of A expires and deletes only its own; the export of B stays completed, with its rows and its files.
+        clock.Now = Now + Duration.FromDays(7);
+        (await ExpireAsync(world.Database)).ShouldBe(1);
+        (await ExportAsync(world.Database, ours)).Status.ShouldBe(nameof(ExportJobStatus.Expired));
+        var untouched = await ExportAsync(world.Database, theirs, TestDatabase.TenantB);
+        (untouched.Status, untouched.UpdatedByUserId).ShouldBe((nameof(ExportJobStatus.Completed), null));
+        (await FilesAsync(world.Database, theirs, TestDatabase.TenantB)).Select(static file => (file.BlobPath, Convert.ToHexString(file.Sha256)))
+            .ShouldBe(theirFiles.Select(static file => (file.BlobPath, Convert.ToHexString(file.Sha256))));
+        (await BlobsAsync(world.Container)).Keys.ShouldBe(theirFiles.Select(static file => file.BlobPath), ignoreOrder: true);
+
+        // Only the cleanup of B, inside B, expires it.
+        (await ExpireAsync(world.Database, TestDatabase.TenantB)).ShouldBe(1);
+        (await ExportAsync(world.Database, theirs, TestDatabase.TenantB)).Status.ShouldBe(nameof(ExportJobStatus.Expired));
+        (await BlobsAsync(world.Container)).ShouldBeEmpty();
+    }
+
     // Ana since 2020 and Beto, who left on 15 March, in Monterrey; a workday and a punch of each; their chains; the template; a container of their own.
     private async Task<World> WorldAsync(bool jobServer = false, IClock? clock = null)
     {
@@ -465,7 +500,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
     }
 
     // An export for the authority as RequestAuthorityExportHandler writes it (part 29e-1), of March and the work site of Monterrey.
-    private static async Task<Guid> RequestAsync(TestDatabase database, bool coordinates, ExportJobStatus status = ExportJobStatus.Queued)
+    private static async Task<Guid> RequestAsync(TestDatabase database, bool coordinates, ExportJobStatus status = ExportJobStatus.Queued, TenantId? tenant = null)
     {
         var justification = coordinates ? "La inspección pide dónde se marcó" : null;
         var request = new AuthorityExportRequest(
@@ -489,7 +524,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             CreatedByUserId = Requester,
         };
 
-        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        using var tenantScope = TenantScope.Begin(tenant ?? TestDatabase.TenantA);
         await using var scope = database.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
         context.ExportJobs.Add(job);
@@ -498,31 +533,32 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
     }
 
     // As Hangfire runs it, inside its tenant (TenantJobFilter); without a context of Hangfire it is the last attempt.
-    private static async Task RunAsync(TestDatabase database, Guid job)
+    private static async Task RunAsync(TestDatabase database, Guid job, TenantId? tenant = null)
     {
-        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        var current = tenant ?? TestDatabase.TenantA;
+        using var tenantScope = TenantScope.Begin(current);
         await using var scope = database.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<GenerateExportJob>().RunAsync(TestDatabase.TenantA, job, null, Token);
+        await scope.ServiceProvider.GetRequiredService<GenerateExportJob>().RunAsync(current, job, null, Token);
     }
 
     // As Hangfire runs the cleanup of a tenant, inside it (TenantJobFilter).
-    private static async Task<int> ExpireAsync(TestDatabase database)
+    private static async Task<int> ExpireAsync(TestDatabase database, TenantId? tenant = null)
     {
-        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        using var tenantScope = TenantScope.Begin(tenant ?? TestDatabase.TenantA);
         await using var scope = database.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ExpiredExportsJob>().ExpireAsync(Token);
     }
 
-    private static async Task<ExportJob> ExportAsync(TestDatabase database, Guid job)
+    private static async Task<ExportJob> ExportAsync(TestDatabase database, Guid job, TenantId? tenant = null)
     {
-        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        using var tenantScope = TenantScope.Begin(tenant ?? TestDatabase.TenantA);
         await using var scope = database.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ReportingDbContext>().ExportJobs.AsNoTracking().SingleAsync(export => export.Id == job, Token);
     }
 
-    private static async Task<List<ExportFile>> FilesAsync(TestDatabase database, Guid job)
+    private static async Task<List<ExportFile>> FilesAsync(TestDatabase database, Guid job, TenantId? tenant = null)
     {
-        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        using var tenantScope = TenantScope.Begin(tenant ?? TestDatabase.TenantA);
         await using var scope = database.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ReportingDbContext>().ExportFiles.AsNoTracking()
             .Where(file => file.ExportJobId == job).OrderBy(static file => file.FileName).ToListAsync(Token);

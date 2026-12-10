@@ -3257,6 +3257,175 @@ export const esMX = {
         add: 'Capturar un trabajador',
       },
     },
+    // UX-075, the export for the authority (09 §5.4, F-19; BLK-F1-029 part 29j-1): a wizard of 4 steps over POST /exports/authority. The reasons are
+    // those of RF-AUT-005 by the exact name the API reads (ExportReasonCode).
+    authority: {
+      title: 'Exportación para la autoridad',
+      intro:
+        'Genera el registro electrónico de jornada que pide una inspección o un juicio. Se arma en segundo plano y te avisamos cuando esté listo.',
+      steps: {
+        label: 'Pasos de la exportación',
+        heading: 'Paso {{current}} de {{total}}: {{name}}',
+        done: 'completado',
+        scope: 'Alcance',
+        content: 'Contenido',
+        reason: 'Motivo',
+        summary: 'Resumen',
+      },
+      back: 'Anterior',
+      next: 'Siguiente',
+      submit: 'Generar exportación',
+      scope: {
+        intro: 'Elige la razón social y el periodo. Los centros y los trabajadores son opcionales.',
+        employer: 'Razón social',
+        employerPlaceholder: 'Elige una razón social',
+        employerInactive: '{{name}} (inactiva)',
+        employerError: 'Elige la razón social.',
+        noEmployers:
+          'Todavía no hay razones sociales. Quien administra tu organización las da de alta en Configuración.',
+        workSites: 'Centros de trabajo',
+        workSitesHelp:
+          'Opcional. Sin elegir ninguno, entran todos los centros de la razón social. Aquí aparecen los centros donde opera hoy.',
+        workSitesFirst: 'Elige primero la razón social para ver sus centros.',
+        workSitesNone:
+          'La razón social no opera hoy en ningún centro. La exportación cubre todos sus centros en el periodo.',
+        workSiteInactive: '{{name}} (inactivo)',
+        workSitesTooMany:
+          'Puedes elegir hasta {{max}} centros. Para más, no elijas ninguno y entran todos.',
+        period: 'Periodo',
+        from: 'Fecha inicial',
+        to: 'Fecha final',
+        toHelp: 'El periodo termina hoy a más tardar: {{today}}, hora de la Ciudad de México.',
+        fromError: 'Escribe la fecha inicial.',
+        toError: 'Escribe la fecha final.',
+        toBeforeFrom: 'La fecha final no puede ser anterior a la inicial.',
+        toAfterToday: 'El periodo termina hoy a más tardar.',
+      },
+      workers: {
+        legend: 'Trabajadores',
+        help: 'Opcional. Sin elegir a nadie, entran todos los adscritos en el periodo, también los dados de baja.',
+        everyone:
+          'Entran todos los trabajadores adscritos en el periodo, también los dados de baja.',
+        search: 'Buscar trabajador',
+        searchHelp:
+          'El inicio de un nombre o apellido, o el número de empleado completo. Encuentra también a quienes ya se dieron de baja.',
+        results: 'Resultados de la búsqueda',
+        noResults: 'Nadie coincide con esa búsqueda.',
+        employee: '{{name}} · núm. {{number}}',
+        terminated: 'Baja',
+        add: 'Agregar',
+        addLabel: 'Agregar a {{name}}',
+        chosen: 'Elegidos: {{count}}',
+        remove: 'Quitar',
+        removeLabel: 'Quitar a {{name}}',
+        tooMany:
+          'Puedes elegir hasta {{max}} trabajadores. Para más, no elijas a nadie y elige los centros.',
+      },
+      content: {
+        intro: 'Elige con qué formato se genera y si incluye datos sensibles.',
+        template: 'Plantilla de formato',
+        templateCurrent: 'La vigente hoy',
+        templateHelp:
+          'La exportación se genera con la plantilla de formato vigente hoy en el catálogo normativo.',
+        sensitive: 'Datos sensibles',
+        sensitiveHelp:
+          'Por omisión la exportación no incluye coordenadas exactas ni fotos. Inclúyelas solo si la autoridad las pide.',
+        coordinates: 'Incluir coordenadas exactas',
+        selfies: 'Incluir fotos',
+        justification: 'Por qué las incluyes',
+        justificationHelp: 'Queda en la bitácora con la solicitud. Hasta {{max}} caracteres.',
+        justificationError:
+          'Escribe por qué incluyes coordenadas exactas o fotos; queda en la bitácora.',
+        justificationTooLong: 'La justificación tiene a lo más {{max}} caracteres.',
+      },
+      reason: {
+        intro:
+          'Toda exportación para la autoridad lleva su motivo y su referencia. Quedan en la bitácora.',
+        reason: 'Motivo',
+        reasonError: 'Elige el motivo de la exportación.',
+        reasons: {
+          Inspection: 'Inspección',
+          Lawsuit: 'Juicio',
+          InternalAudit: 'Auditoría interna',
+          EmployeeRequest: 'Solicitud del trabajador',
+          Other: 'Otro',
+        },
+        reference: 'Referencia',
+        referenceHelp:
+          'El número de expediente o de la orden de inspección. Hasta {{max}} caracteres.',
+        referenceError:
+          'Escribe la referencia: el número de expediente o de la orden de inspección.',
+        referenceTooLong: 'La referencia tiene a lo más {{max}} caracteres.',
+      },
+      summary: {
+        intro: 'Revisa la solicitud antes de generarla.',
+        employer: 'Razón social',
+        workSites: 'Centros de trabajo',
+        allWorkSites: 'Todos los de la razón social',
+        workers: 'Trabajadores',
+        allWorkers: 'Todos los adscritos en el periodo, también los dados de baja',
+        period: 'Periodo',
+        periodValue: 'Del {{from}} al {{to}}',
+        template: 'Plantilla de formato',
+        sensitive: 'Datos sensibles',
+        noSensitive: 'Sin coordenadas exactas ni fotos',
+        coordinates: 'Coordenadas exactas',
+        selfies: 'Fotos',
+        justification: 'Justificación',
+        reason: 'Motivo',
+        reference: 'Referencia',
+        changeScope: 'Cambiar el alcance',
+        changeContent: 'Cambiar el contenido',
+        changeReason: 'Cambiar el motivo',
+        unknownName: 'Nombre no disponible',
+      },
+      done: {
+        title: 'Pedimos tu exportación',
+        body: 'Te avisaremos cuando esté lista; puedes cerrar esta ventana.',
+        folio: 'Folio de la solicitud',
+        status: 'Estado',
+        again: 'Pedir otra exportación',
+      },
+      // The status of an export (06 ENT-ExportJob), with the words of UX-113.
+      statuses: {
+        Queued: 'En cola',
+        Running: 'Generando',
+        Completed: 'Lista',
+        Failed: 'Falló',
+        Cancelled: 'Cancelada',
+        Expired: 'Caducada',
+      },
+      // 05 §8.3, 07 API-Exports ("reauth"): asking for the export needs a recent authentication; the sign-in comes back here.
+      reauth: {
+        title: 'Confirma tu identidad',
+        body: 'Pedir una exportación para la autoridad pide que hayas iniciado sesión hace poco. Confirma tu identidad y vuelve a esta página.',
+        expired:
+          'Tu confirmación de identidad venció antes de generar la exportación, así que no se pidió nada. Confírmala de nuevo y vuelve a llenar la solicitud.',
+      },
+      failure: {
+        forbidden: {
+          title: 'Fuera de tu alcance',
+          body: 'Tu alcance no cubre todo lo que pides. Elige centros o trabajadores que alcanzas, o pide la exportación a quien alcanza la razón social.',
+        },
+        notFound: {
+          title: 'No encontramos parte del alcance',
+          body: 'La razón social, uno de los centros o uno de los trabajadores ya no está disponible para ti. Revisa el alcance.',
+        },
+        rateLimited: {
+          title: 'Llegaste al límite de exportaciones',
+          body: 'Tu organización pidió muchas exportaciones en la última hora o ya tiene varias en curso. No se pidió nada: espera unos minutos y vuelve a intentarlo.',
+        },
+        conflict: {
+          title: 'Esta solicitud ya está en camino',
+          body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a intentarlo: no se pide dos veces.',
+        },
+        offline: {
+          title: 'Sin conexión',
+          body: 'No sabemos si la solicitud llegó. Vuelve a intentarlo cuando tengas conexión: si ya había llegado, no se pide dos veces.',
+        },
+        backToScope: 'Revisar el alcance',
+      },
+    },
     settings: {
       title: 'Configuración',
       screens: 'Pantallas de configuración',
