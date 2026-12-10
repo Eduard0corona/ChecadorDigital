@@ -29,6 +29,22 @@ export const TODAY_REFRESH_MS = 30_000;
 /** The report of the row "Defendibilidad del registro" (04 REP-019, 07 `GET /reports/record-quality`). */
 export const RECORD_QUALITY = 'record-quality';
 
+/**
+ * The roles REP-019 is for (04 §4: "RH · Dir (agregado) · Aud", and the TenantAdmin): the API answers 404 to any other role of Report.View, as for a
+ * report that does not exist (BLK-F1-032 part 32d-2), so the web neither asks for it nor offers it to them.
+ */
+const RECORD_QUALITY_ROLES: ReadonlySet<string> = new Set([
+  'HrGeneralist',
+  'TenantAdmin',
+  'Auditor',
+  'ExecutiveViewer',
+]);
+
+/** Whether a session with these roles (`roles` of the session, 07 §3) reads REP-019. */
+export function readsRecordQuality(roles: readonly string[]): boolean {
+  return roles.some((role) => RECORD_QUALITY_ROLES.has(role));
+}
+
 /** The board of today as the page keeps it: the last body, its ETag and the moment its counters are known to hold. */
 export interface TodayBoardState {
   board: TodayBoardView;

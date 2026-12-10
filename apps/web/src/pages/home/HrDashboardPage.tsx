@@ -6,11 +6,12 @@ import { House, ListChecks } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { useHoldsOverOthers } from '../../app/session';
+import { useHoldsOverOthers, useSession } from '../../app/session';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import {
   RECORD_QUALITY,
+  readsRecordQuality,
   isEmptyTenant,
   monthToDate,
   qualityTiles,
@@ -28,7 +29,8 @@ const ASSISTANT_PATH = '/configuracion/asistente';
  * UX-070 ★ "Tablero de RH", basic (09 §5.4, §6.5; RF-REP-001, RF-REP-010; BLK-F1-032 part 32g-1): the start page of whoever holds Organization.View over
  * others (HR, the administrator, the auditor). Row "Hoy": the board of today (07 `GET /dashboards/today`, Team.View), read again every 30 s with its
  * ETag, with "Actualizado hace…"; the auditor, without Team.View, never sees nor asks for it. Row "Defendibilidad del registro": REP-019 of the month in
- * progress (07 `GET /reports/record-quality`, Report.View) with the time it was calculated. Only the tiles the API gives a value for; a new tenant sees
+ * progress (07 `GET /reports/record-quality`, Report.View and a role of its audience: HR, the administrator, the auditor; support never asks for it) with
+ * the time it was calculated. Only the tiles the API gives a value for; a new tenant sees
  * the way to the assistant instead. The permissions only shape the page: the API decides what each person reads (05 §8.5).
  *
  * SUPUESTO: no tile links anywhere yet: their screens (UX-050 in part 32g-2, UX-111 in 32g-3, UX-071 and UX-072 with their blocks) do not exist, and a
@@ -38,7 +40,8 @@ const ASSISTANT_PATH = '/configuracion/asistente';
 export function HrDashboardPage() {
   const { t } = useTranslation();
   const todayAllowed = useHoldsOverOthers('Team.View');
-  const qualityAllowed = useHoldsOverOthers('Report.View');
+  const { roles } = useSession();
+  const qualityAllowed = useHoldsOverOthers('Report.View') && readsRecordQuality(roles);
   const assistantAllowed = useHoldsOverOthers('Employer.Manage');
   // The month is fixed when the page opens: the report is asked for, not polled (BLK-F1-032 S1).
   const [period] = useState(() => monthToDate(serverNow()));

@@ -13,6 +13,7 @@ import {
   monthToDate,
   nextBoardState,
   qualityTiles,
+  readsRecordQuality,
   todayTiles,
   updatedText,
 } from './dashboard';
@@ -199,6 +200,17 @@ describe('the row "Defendibilidad del registro" (UX-070, REP-019)', () => {
       ),
     ).toEqual([{ key: 'agreementRate', label: 'Convenio aceptado', value: null }]);
     expect(qualityTiles(t, null)).toEqual([]);
+  });
+
+  it('is read by HR, the tenant admin, the auditor and the executive only (04 §4), whatever other roles the session has', () => {
+    for (const role of ['HrGeneralist', 'TenantAdmin', 'Auditor', 'ExecutiveViewer']) {
+      expect(readsRecordQuality([role])).toBe(true);
+      expect(readsRecordQuality(['Manager', role])).toBe(true);
+    }
+    for (const role of ['Manager', 'Payroll', 'Employee', 'PlatformSupport', 'HR']) {
+      expect(readsRecordQuality([role])).toBe(false);
+    }
+    expect(readsRecordQuality([])).toBe(false);
   });
 });
 

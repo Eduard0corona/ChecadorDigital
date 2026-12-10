@@ -27,7 +27,9 @@ const tenantSession = (roles: string[], permissions: string[], own: string[] = [
   permissionsOverOthers: permissions,
 });
 // The permissions of each role that shape the start page (05 §8.5, PermissionMatrix).
-const hr = tenantSession(['HR'], ['Organization.View', 'Team.View', 'Report.View']);
+const hr = tenantSession(['HrGeneralist'], ['Organization.View', 'Team.View', 'Report.View']);
+// Support inside a tenant (a support grant, Support() in PermissionMatrix): Organization.View and Report.View, out of the audience of REP-019.
+const support = tenantSession(['PlatformSupport'], ['Organization.View', 'Report.View']);
 const admin = tenantSession(
   ['TenantAdmin'],
   ['Organization.View', 'Team.View', 'Report.View', 'Employer.Manage'],
@@ -293,6 +295,17 @@ describe('the start page of HR (UX-070, decision S19)', () => {
     const quality = await screen.findByRole('region', { name: 'Defendibilidad del registro' });
     expect(await within(quality).findByRole('list')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Hoy' })).not.toBeInTheDocument();
+    expect(boardReads(sent)).toEqual([]);
+  });
+
+  it('support, with Report.View but out of the audience of REP-019 (04 §4), has no row "Defendibilidad del registro" and never asks for it', async () => {
+    const { sent } = renderHome(support);
+
+    expect(await screen.findByText('Todavía no hay nada que mostrar')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: 'Defendibilidad del registro' }),
+    ).not.toBeInTheDocument();
+    expect(qualityReads(sent)).toEqual([]);
     expect(boardReads(sent)).toEqual([]);
   });
 
