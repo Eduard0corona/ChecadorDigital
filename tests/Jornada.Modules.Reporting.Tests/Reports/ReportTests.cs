@@ -55,6 +55,7 @@ public sealed class ReportTests
     [InlineData("REP-010", "WorkedVsScheduled", "REP-010")]
     [InlineData("record-quality", "RecordQuality", "REP-019")]
     [InlineData("REP-019", "RecordQuality", "REP-019")]
+    [InlineData("REP-004", "Attendance", "REP-004")]
     public void A_report_is_found_by_its_code_or_its_alias(string code, string kind, string reportCode)
     {
         ReportCatalog.TryFind(code, out var found, out var foundCode, out _).ShouldBeTrue();
@@ -64,7 +65,7 @@ public sealed class ReportTests
     [Theory]
     [InlineData("punctuality")]
     [InlineData("REP-003")]
-    [InlineData("REP-004")]
+    [InlineData("rep-004")]
     [InlineData("rep-005")]
     [InlineData("")]
     public void A_report_not_built_yet_or_unknown_is_not_found(string code) => ReportCatalog.TryFind(code, out _, out _, out _).ShouldBeFalse();
