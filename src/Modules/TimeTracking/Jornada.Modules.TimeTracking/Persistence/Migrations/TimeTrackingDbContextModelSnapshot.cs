@@ -1286,6 +1286,11 @@ namespace Jornada.Modules.TimeTracking.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "CurrentStatus", "EffectiveOccurredAtUtc"), new[] { "EmployeeId", "MaxSeverity", "RiskScore" });
 
+                    b.HasIndex("TenantId", "EmployeeId", "EffectiveOccurredAtUtc")
+                        .HasDatabaseName("IX_PunchView_Effective");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "EmployeeId", "EffectiveOccurredAtUtc"), new[] { "EffectivePunchType", "CurrentStatus" });
+
                     b.HasIndex("TenantId", "EmployeeId", "OriginalOccurredAtUtc", "PunchId")
                         .IsUnique()
                         .HasDatabaseName("CIX_PunchView");

@@ -6,6 +6,7 @@ using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
@@ -85,7 +86,8 @@ public sealed partial class WorkdayEndToEndTests
         days.Select(static day => day.Date).ShouldBe(week);
         days.Select(static day => day.Manager).ShouldBe([null, bruno, bruno, bruno, bruno]);
         days.ShouldAllBe(day => day.ScheduleKind == "Fixed" && day.ShiftStartLocalMinute == 540 && day.RegistrationGraceMinutes == 10);
-        days.Select(static day => day.ScheduleTemplateId).Distinct().ShouldHaveSingleItem().ShouldNotBeNull();
+        // The template assigned to her through the API, not its version nor the assignment (MINOR of the review of #317).
+        days.Select(static day => day.ScheduleTemplateId).Distinct().ShouldHaveSingleItem().ShouldBe(await TemplateOfAsync(identity.Database, ana));
         days.Select(static day => day.ExpectedStart).ShouldBe([.. week.Select(date => (Instant?)At(date, 9, 0))]);
         days.Select(static day => (day.AgreementStatus, day.AgreementVersion)).ShouldBe([
             ("WithoutAgreement", null),
@@ -100,6 +102,16 @@ public sealed partial class WorkdayEndToEndTests
         (await PlacementsAsync(worker, other, ana)).ShouldBeNull();
         (await AttendanceDaysAsync(worker, other, ana, week)).ShouldBeEmpty();
         (await StandingsAsync(worker, other, ana, employer, ends)).Values.ShouldAllBe(static standing => standing == AgreementStandingAt.Without);
+    }
+
+    /// <summary>The template (<c>WorkScheduleId</c>) of the only assignment of <paramref name="employee"/>, as <c>/schedule-assignments</c> saved it.</summary>
+    private static async Task<Guid> TemplateOfAsync(TestDatabase database, EmployeeId employee)
+    {
+        await using var connection = await database.OpenAsync(Tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT WorkScheduleId FROM sched.ScheduleAssignment WHERE TargetType = 'Employee' AND TargetId = @employee;";
+        command.Parameters.Add(new SqlParameter("@employee", employee.Value));
+        return (Guid)(await command.ExecuteScalarAsync(Token))!;
     }
 
     private static async Task<IReadOnlyDictionary<Instant, AgreementStandingAt>> StandingsAsync(

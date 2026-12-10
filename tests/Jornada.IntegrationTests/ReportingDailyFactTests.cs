@@ -186,7 +186,7 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
 
         // BLK-F1-032 part 32b-1: the schedule of every date (09:00 in Mexico City, 15:00Z), the tolerance of the entry of Organization (7 min, before the
         // reminder of 10), no direct manager and no agreement accepted.
-        days.ShouldAllBe(day => day.ScheduleKind == "Fixed" && day.ScheduleTemplateId == ScheduleVersion && day.ShiftStartLocalMinute == 540
+        days.ShouldAllBe(day => day.ScheduleKind == "Fixed" && day.ScheduleTemplateId == ScheduleTemplate && day.ShiftStartLocalMinute == 540
             && day.RegistrationGraceMinutes == 7 && day.Manager == null && day.AgreementStatus == "WithoutAgreement" && day.AgreementVersion == null);
         days.Select(static day => day.ExpectedStart).ShouldBe([At(9, 0) - Duration.FromDays(1), At(9, 0), At(9, 0) + Duration.FromDays(1)]);
 
@@ -205,7 +205,7 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
         // Without scheduled hours (a holiday not designated): no expected start, so no tolerance either; the template is still the one assigned.
         (world.Calendar, world.WithHours) = ((DayKind.Holiday, true, false), false);
         var free = (await AttendanceAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday, Wednesday))).ShouldHaveSingleItem();
-        (free.ScheduleKind, free.ScheduleTemplateId).ShouldBe(("Fixed", (Guid?)ScheduleVersion));
+        (free.ScheduleKind, free.ScheduleTemplateId).ShouldBe(("Fixed", (Guid?)ScheduleTemplate));
         (free.ShiftStartLocalMinute, free.ExpectedStart, free.RegistrationGraceMinutes).ShouldBe((null, null, null));
 
         // Not placed on any date of the range: no day at all.

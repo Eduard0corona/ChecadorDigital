@@ -36,6 +36,12 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
 
     public static readonly Guid ScheduleVersion = Guid.Parse("0199c000-0000-7000-8000-0000000000b1");
 
+    /// <summary>The template of the schedule of every day: an id of its own, not the one of its version or its assignment (MINOR of the review of #317).</summary>
+    public static readonly Guid ScheduleTemplate = Guid.Parse("0199c000-0000-7000-8000-0000000000b2");
+
+    /// <summary>The assignment of that template to the worker: an id of its own too.</summary>
+    public static readonly Guid ScheduleAssignmentId = Guid.Parse("0199c000-0000-7000-8000-0000000000b3");
+
     public static readonly Guid ClockIn = Guid.Parse("0199c000-0000-7000-8000-000000000101");
 
     public static readonly Guid ClockOut = Guid.Parse("0199c000-0000-7000-8000-000000000102");
@@ -127,7 +133,7 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
             Breaks = [new ScheduledBreakOfDay(BreakTypeCode.Meal, meal, Duration.FromHours(1), false, false)],
         };
         var assignment = new ScheduleAssignmentOfDay(
-            ScheduleVersion, ScheduleAssignmentTarget.Employee, employee.Value, false, ScheduleVersion, ScheduleVersion, 1, false, "Fixed");
+            ScheduleAssignmentId, ScheduleAssignmentTarget.Employee, employee.Value, false, ScheduleTemplate, ScheduleVersion, 1, false, "Fixed");
         return ValueTask.FromResult<DayContext?>(new DayContext(
             employee,
             workdayDate,
@@ -150,6 +156,17 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         EmployeeId employee,
         Interval interval,
         bool withCoordinates,
+        CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<IReadOnlyDictionary<LocalDate, PunchCounts>> CountPunchesByDateAsync(
+        EmployeeId employee,
+        IReadOnlyDictionary<LocalDate, IReadOnlyCollection<Guid>> punchesByDate,
+        CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<IReadOnlyList<EmployeePresence>> GetPresenceAsync(
+        IReadOnlyCollection<EmployeeId> employees,
+        LocalDate day,
+        Instant asOf,
         CancellationToken cancellationToken) => throw new NotSupportedException();
 
     private static Instant Local(LocalDate date, int hour) => date.At(new LocalTime(hour, 0)).InZoneStrictly(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).ToInstant();

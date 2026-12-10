@@ -1,6 +1,6 @@
 # BLK-F1-032 — Reportes básicos y tableros del día (Reporting)
 
-> **Estado (10-dic-2026):** en curso. Parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) en este PR.
+> **Estado (10-dic-2026):** en curso. Parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) en este PR.
 >
 > El bloque (10 BLK-F1-032) da los reportes básicos y los tableros del día sobre el hecho diario: RF-REP-001, 003, 006, 010, 011 y 012 (parcial), D23, UX-050 (web), UX-070 básico y UX-111 básicos, con ENT-DailyEmployeeFact y ENT-WorkdayRecord y las API de 07 API-Reports, API-Team y API-Exports. Terminado cuando se cumplan los CA de esos RF, el tablero del día responda con p95 ≤ 2 s para 2,000 trabajadores sintéticos (RNF-011, escala piloto) y las fórmulas de 04 estén probadas con datos dorados (TST-091 en su parte de 032 y TST-099). Ya existen: `rep.DailyEmployeeFact` denso con su proyección, su consumidor y su barrido nocturno (BLK-F1-017 partes 17f-1…3), los permisos `Report.View` y `Team.View` sin ningún endpoint que los use, la política `Reports.min_cell_size` en el catálogo y, de BLK-F1-029, el escritor CSV con BOM. Las métricas `met/v1` que se pueden calcular con lo construido son MET-002, MET-004 (sin ausencias), MET-005 (solo los contadores con fuente), MET-017 (solo `HP`), MET-018, MET-020 (sin `JI_vencidas`), MET-041, MET-043 (solo `%JornadasCorregidas`), MET-044, MET-045, MET-058 y MET-059; las de ausencias, retardos, cumplimiento de jornada, resúmenes y latencia offline esperan a sus bloques. Plan de partes:
 >
@@ -120,3 +120,56 @@ Pruebas: unitarias en `tests/Jornada.Modules.Attendance.Tests/Attendance/Attenda
 | Qué | Dónde | Cómo |
 |---|---|---|
 | La prueba del orden del tablero nunca llegaba al desempate por persona: los dos "sin registrar" ya se separaban por inicio esperado, así que quitar el `ThenBy` por `Employee` no la hacía fallar | `tests/Jornada.Modules.Reporting.Tests/Dashboards/PresenceClassifierTests.cs` (`The_order_does_not_depend_on_the_order_of_the_input`) | Tres personas "sin registrar" comparten el inicio de las 22:00, como en un turno, y llegan desordenadas en ambos sentidos. La prueba afirma su orden por persona tanto en `forward` como en `backward`. Sin el desempate, la prueba falla. |
+
+## 3. Conteos de marcajes y presencia viva (parte 32b-2)
+
+Dos lecturas nuevas de `ITimeTrackingQueries` para Reporting, con un índice nuevo en `time.PunchView` (migración `PunchViewEffectiveTime`, solo aditiva). `rep` no cambia: las columnas de conteos llegan en 32b-3 y la presencia la lee el tablero (32c-1). Solo identificadores, conteos e instantes. Sin logs nuevos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Conteos de marcajes por fecha | `TimeTracking.Contracts/PunchTallies.cs` (`PunchCounts`), `ITimeTrackingQueries.CountPunchesByDateAsync`, `TimeTrackingQueries.CountedPunches`, `Punches/PunchTallying.ByDate`/`Count` | Quien llama da, por fecha, los ids de los marcajes que el cálculo puso en ella (RN-004: los `punches` y los `invalidated` de `SegmentsJson` de sus jornadas). Una sola lectura de `PunchView` con `Punch` para todos los ids, con el trabajador en el filtro. Cuenta el total, los vigentes por estado actual (`Valid`, `UnderReview`, `Invalidated`), los que entraron "en revisión" (`InitialStatus`, RN-144) y los que creó un `AddPunch` aceptado (`CorrectionId`, RN-162). Un id repetido cuenta una vez. Un id que no es marcaje del trabajador en el tenant no cuenta. Toda fecha pedida vuelve, con `PunchCounts.None` si no tiene marcajes. |
+| Presencia viva | `PunchTallies.cs` (`EmployeePresence`, `LiveWorkStateCode`), `ITimeTrackingQueries.GetPresenceAsync`, `TimeTrackingQueries.WorkStates`/`PunchesNear`, `PunchTallying.Presence`/`Window` | Dos lecturas por llamada, sea cual sea el número de trabajadores: `time.EmployeePunchState` (PK) y los marcajes cuya hora vigente cae en la ventana UTC de la fecha (inicio − 14 h, fin + 12 h: cualquier zona IANA), con su zona de referencia. En memoria se queda con los de la fecha en la zona de cada marcaje. El estado es el guardado, salvo `Off` desde que vence la jornada abierta sin salida (RN-005, la misma regla `OpenWorkday.Arrival` del siguiente marcaje). La primera entrada es el `ClockIn` más temprano no invalidado (RN-020; uno "en revisión" cuenta, D18). También cuenta los marcajes `UnderReview` de cualquier tipo. Devuelve una presencia por trabajador distinto, ordenada por id. Un id sin estado (nunca marcó, desconocido o de otro tenant) vuelve `Off`, sin entrada y con 0. |
+| Lote sin N+1 ni límite de 2,100 parámetros | `TimeTrackingQueries` (`EF.Parameter(ids).Contains(...)`) | Los ids van en un solo parámetro `OPENJSON`, como en `ListAuditEntries`. Sin `EF.Parameter`, EF 10 puede mandar un parámetro por elemento. Con 3,000 ids el SQL declara los mismos parámetros que con uno. |
+| Índice `IX_PunchView_Effective` | `TimeTrackingDbContext.ConfigurePunchView`, migración `20261210041610_PunchViewEffectiveTime` | `(TenantId, EmployeeId, EffectiveOccurredAtUtc) INCLUDE (EffectivePunchType, CurrentStatus)`. La clave agrupada va por la hora original (`CIX_PunchView`), pero la presencia y los marcajes vigentes del cálculo (`GetPunchesInForceAsync`) filtran por la hora vigente, que una corrección puede mover. Sin el índice, el tablero de 2,000 trabajadores (RNF-011) leería toda la historia de cada uno. El índice del plan (`(TenantId, WorkdayDate)`) no sirve: `PunchView.WorkdayDate` solo se llena con un `ReassignWorkdayDate` aceptado. |
+
+Pruebas: unitarias en `tests/Jornada.Modules.TimeTracking.Tests/PunchTallyingTests.cs`:
+
+- conteos por estado vigente, inicial y corrección, y un estado que 06 no tiene se rechaza;
+- ids repetidos y ajenos, y una fecha vacía da ceros;
+- la ventana de una fecha contiene su primer y último instante en todas las zonas de la tzdb;
+- presencia con la jornada abierta vigente y vencida, sin estado y con un estado que RN-022 no tiene;
+- la primera entrada sin invalidados, con la de revisión incluida;
+- la fecha local por la zona de referencia: el mismo instante es del 15 en CDMX y del 14 en Tijuana;
+- ids repetidos, y el orden.
+
+Además, `PunchTallyQueriesTests.cs` revisa el SQL de EF para SQL Server sin conectarse: `OPENJSON(@ids)` y `OPENJSON(@workers)`, y los mismos parámetros con 3,000 ids que con uno.
+
+De integración (SQL Server, en CI), en `tests/Jornada.IntegrationTests/PunchCountsAndPresenceTests.cs`:
+
+- `The_counts_of_a_date_…`: entrada válida, segunda entrada fuera de secuencia "en revisión" y la salida de un `AddPunch` que propone RH y acepta la trabajadora (`Channel` `Correction`, `CorrectionId`). Luego la entrada invalidada y la segunda validada, después reabierta. Cubre también el id de otro trabajador, una fecha vacía, 3,000 ids y SEC-002 desde el tenant B (todo `None`).
+- `The_presence_of_many_workers_…`: `Working`, `OnBreak`, `Working` con un marcaje en revisión y `Off` tras la salida de las 18:00 (00:00Z del 16, que es del 15 en CDMX, así que el 16 no tiene nada). Beto queda `Off` cuando vence su jornada abierta, con su entrada del 15. La entrada de las 09:00 invalidada deja como primera la de las 14:05 en revisión. Cubre también 3,000 trabajadores en una lectura y SEC-002 desde el tenant B (`Off`, `null`, 0).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Los marcajes de una fecha son los que el cálculo puso en ella** (RN-004), no los de la fecha local de su hora. Con una regla por fecha local, la salida de las 06:00 de un turno de 22:00 caería en el día siguiente y MET-059 contaría huérfanos falsos. Por eso la firma cambia respecto al plan (`dates` → ids por fecha). Un marcaje invalidado a más de `open_workday_max_hours` de toda jornada no pertenece a ninguna y no cuenta en ninguna fecha. **32b-3 debe pasar los ids:** Attendance los tiene en `att.WorkdayRecord.SegmentsJson`, pero `CalculatedWorkday` no los expone hoy.
+- `SUPUESTO:` **La presencia de una fecha usa la fecha local de cada marcaje en su zona de referencia** (Z7), sin seguir `ReassignWorkdayDate`. Es la vista viva de hoy, no la jornada calculada.
+- `SUPUESTO:` **El estado vivo es el de `time.EmployeePunchState` y no sigue las correcciones.** Una corrección no reescribe la secuencia guardada. Una jornada abierta vencida se lee `Off`, aunque la fila diga `Working` u `OnBreak`.
+- `SUPUESTO:` **La primera entrada excluye los marcajes invalidados e incluye los que están "en revisión"**, porque un marcaje en revisión es real (D18).
+- `SUPUESTO:` **Un id desconocido o de otro tenant vuelve `Off`, sin entrada y con 0**, igual que quien nunca marcó: la respuesta no deja distinguir si el id existe en otro tenant (SEC-002). El tablero solo pide ids de su alcance.
+- `SUPUESTO:` **El índice nuevo es `IX_PunchView_Effective`**, en lugar del `(TenantId, WorkdayDate)` del plan. La migración lo crea sin `ONLINE = ON`, como los demás índices del repositorio (sin datos productivos todavía).
+- `SUPUESTO:` **Los conteos son ceros reales, nunca `null`.** La fuente existe (los marcajes); `null` queda para lo que no tiene fuente (S2), y eso decide 32b-3 al proyectar.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 04 §2.2 `PunchCount`, `PunchValidCount`, `PunchUnderReviewCount`, `PunchInitialUnderReviewCount`, `PunchInvalidatedCount`, `PunchByCorrectionCount`; MET-041; RN-004, RN-144, RN-162 | `ITimeTrackingQueries.CountPunchesByDateAsync`, `PunchCounts`, `PunchTallying.ByDate`/`Count`, `TimeTrackingQueries.CountedPunches` | `PunchTallyingTests` (3), `PunchTallyQueriesTests.The_ids_of_the_punches_…`, `PunchCountsAndPresenceTests.The_counts_of_a_date_…` |
+| MET-005, UX-050 (presentes, en revisión); RN-005, RN-020, RN-022, D18 | `ITimeTrackingQueries.GetPresenceAsync`, `EmployeePresence`, `LiveWorkStateCode`, `PunchTallying.Presence`/`Window`, `TimeTrackingQueries.WorkStates`/`PunchesNear` | `PunchTallyingTests` (4), `PunchTallyQueriesTests.The_workers_of_the_presence_…`, `PunchCountsAndPresenceTests.The_presence_of_many_workers_…` |
+| RNF-011, D23 (sin N+1, límite de 2,100 parámetros) | `EF.Parameter(...)` en las tres lecturas, `IX_PunchView_Effective` | `PunchTallyQueriesTests` (2), 3,000 ids en las dos pruebas de integración |
+| SEC-002 (las dos lecturas nuevas) | RLS y filtros de EF de `time` | `PunchCountsAndPresenceTests` (tenant B: conteos `None`; presencia `Off`, `null`, 0) |
+
+### MINOR de la revisión de [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La aserción de `ScheduleTemplateId` no distinguía la plantilla de su versión ni de su asignación. En el mundo de las pruebas los tres ids valían `ScheduleVersion`, y la prueba de punta a punta solo afirmaba que el valor era único y no nulo. | `tests/Jornada.IntegrationTests/Support/WorkdayWorld.cs`, `ReportingDailyFactTests.cs`, `WorkdayEndToEndTests.AttendanceDay.cs` | El mundo da ids propios a la plantilla (`ScheduleTemplate`) y a la asignación (`ScheduleAssignmentId`), distintos del de la versión. `RN_031_…` afirma `ScheduleTemplate`. La de punta a punta compara el valor con el `WorkScheduleId` que `/schedule-assignments` guardó para la trabajadora. Ahora, si se proyectara la versión o la asignación, ambas pruebas fallarían. |

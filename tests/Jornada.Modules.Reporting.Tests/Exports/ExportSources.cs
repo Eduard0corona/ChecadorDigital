@@ -396,6 +396,17 @@ internal sealed class TimeTrackingDouble : ITimeTrackingQueries
     public ValueTask<IReadOnlyList<PunchInForce>> GetPunchesInForceAsync(EmployeeId employee, Interval interval, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public ValueTask<IReadOnlyDictionary<LocalDate, PunchCounts>> CountPunchesByDateAsync(
+        EmployeeId employee,
+        IReadOnlyDictionary<LocalDate, IReadOnlyCollection<Guid>> punchesByDate,
+        CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public ValueTask<IReadOnlyList<EmployeePresence>> GetPresenceAsync(
+        IReadOnlyCollection<EmployeeId> employees,
+        LocalDate day,
+        Instant asOf,
+        CancellationToken cancellationToken) => throw new NotSupportedException();
+
     public void Add(EmployeeId employee, PunchForExport punch)
     {
         if (!Punches.TryGetValue(employee, out var punches))

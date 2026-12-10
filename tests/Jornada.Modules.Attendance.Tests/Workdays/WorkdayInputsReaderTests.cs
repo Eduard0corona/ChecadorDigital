@@ -323,6 +323,17 @@ public sealed class WorkdayInputsReaderTests
             Interval interval,
             bool withCoordinates,
             CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyDictionary<LocalDate, PunchCounts>> CountPunchesByDateAsync(
+            EmployeeId employee,
+            IReadOnlyDictionary<LocalDate, IReadOnlyCollection<Guid>> punchesByDate,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyList<EmployeePresence>> GetPresenceAsync(
+            IReadOnlyCollection<EmployeeId> employees,
+            LocalDate day,
+            Instant asOf,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     /// <summary>The legal values of <c>LFT-2026-05</c> the calculation reads, on any day; the keys and days it was asked.</summary>

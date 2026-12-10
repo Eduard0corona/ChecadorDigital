@@ -228,7 +228,8 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
         });
 
     // 06 ENT-PunchView: clustered by worker and original time, which never changes (the history and "mi equipo hoy"); the filtered index is the review
-    // inbox (RF-VER-014).
+    // inbox (RF-VER-014). IX_PunchView_Effective seeks the punches of some workers by their time in force, which a correction can move away from the
+    // original one (RN-162): the presence of the day for thousands of workers (BLK-F1-032 part 32b-2, RNF-011) and the punches in force of the calculation.
     private static void ConfigurePunchView(ModelBuilder modelBuilder) =>
         modelBuilder.Entity<PunchView>(entity =>
         {
@@ -245,6 +246,9 @@ internal sealed class TimeTrackingDbContext(DbContextOptions<TimeTrackingDbConte
                 .HasDatabaseName("CIX_PunchView")
                 .IsUnique()
                 .IsClustered();
+            entity.HasIndex(static view => new { view.TenantId, view.EmployeeId, view.EffectiveOccurredAtUtc })
+                .HasDatabaseName("IX_PunchView_Effective")
+                .IncludeProperties(static view => new { view.EffectivePunchType, view.CurrentStatus });
             entity.HasIndex(static view => new { view.TenantId, view.CurrentStatus, view.EffectiveOccurredAtUtc })
                 .HasDatabaseName("IX_PunchView_UnderReview")
                 .IncludeProperties(static view => new { view.EmployeeId, view.MaxSeverity, view.RiskScore })
