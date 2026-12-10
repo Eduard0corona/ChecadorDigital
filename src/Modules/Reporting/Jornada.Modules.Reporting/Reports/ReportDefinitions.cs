@@ -10,7 +10,10 @@ namespace Jornada.Modules.Reporting.Reports;
 /// <summary>The reports of 04 §4 that <c>GET /reports/{reportCode}</c> answers (BLK-F1-032 parts 32d-1 and 32d-2).</summary>
 internal enum ReportKind
 {
-    /// <summary>REP-005 "Resumen de asistencia por periodo", alias <c>attendance</c> (MET-002, 004, 058, 059).</summary>
+    /// <summary>
+    /// REP-005 "Resumen de asistencia por periodo", alias <c>attendance</c> (MET-002, 003, 004, 058, 059), and its matrix REP-004 "Matriz de asistencia"
+    /// (<c>attendance</c> with <c>view=matrix</c>; BLK-F1-032 part 32d-1b).
+    /// </summary>
     Attendance,
 
     /// <summary>REP-010 "Horas trabajadas vs. programadas", alias <c>worked-vs-scheduled</c> (MET-017, 018, 020).</summary>
@@ -87,12 +90,16 @@ internal static class ReportCatalog
     /// <summary>The most rows a report shows on screen (07: more → <c>422 ReportTooLarge</c>, RNF-011).</summary>
     public const int MaxRows = 10_000;
 
+    /// <summary>The code of the attendance matrix (04 REP-004): <c>attendance</c> with <c>view=matrix</c>.</summary>
+    public const string MatrixCode = "REP-004";
+
     /// <summary>The report of a code (<c>REP-005</c>) or an alias (<c>attendance</c>), with both; false for one that does not exist or is not built yet.</summary>
     public static bool TryFind(string? code, out ReportKind kind, out string reportCode, out string alias)
     {
         (var found, kind, reportCode, alias) = code switch
         {
             "attendance" or "REP-005" => (true, ReportKind.Attendance, "REP-005", "attendance"),
+            MatrixCode => (true, ReportKind.Attendance, MatrixCode, "attendance"),
             "worked-vs-scheduled" or "REP-010" => (true, ReportKind.WorkedVsScheduled, "REP-010", "worked-vs-scheduled"),
             "record-quality" or "REP-019" => (true, ReportKind.RecordQuality, "REP-019", "record-quality"),
             _ => (false, default, string.Empty, string.Empty),
@@ -111,6 +118,39 @@ internal static class ReportCatalog
 
     /// <summary>The answer for a report that does not exist or that is not for the caller.</summary>
     public static Error Unknown() => Error.NotFound(ErrorCodes.NotFound, "No encontramos ese reporte.");
+
+    /// <summary>
+    /// <c>view</c>: nothing, <c>summary</c> or <c>matrix</c>, and whether the report of <paramref name="reportCode"/> (a code or alias that exists) is shown as
+    /// the matrix REP-004. <paramref name="error"/> says why a view does not go with the report: the matrix is <c>REP-004</c>, or <c>attendance</c> with
+    /// <c>view=matrix</c>; <c>REP-004</c> is never a summary.
+    /// </summary>
+    /// <returns>False for a value outside the vocabulary; <paramref name="error"/> is then null.</returns>
+    public static bool TryParseView(string? view, string reportCode, out bool matrix, out string? error)
+    {
+        error = null;
+        bool? asked = view switch
+        {
+            null or "" => null,
+            "summary" => false,
+            "matrix" => true,
+            _ => default(bool?),
+        };
+        matrix = false;
+        if (asked is null && view is not (null or ""))
+        {
+            return false;
+        }
+
+        (matrix, error) = (reportCode, asked) switch
+        {
+            (MatrixCode, false) => (false, "REP-004 es la matriz de asistencia; para el resumen usa REP-005 o attendance."),
+            (MatrixCode, _) => (true, null),
+            ("attendance", true) => (true, null),
+            (_, true) => (false, "La vista de matriz es de la asistencia: usa REP-004, o attendance con view=matrix."),
+            _ => (false, null),
+        };
+        return true;
+    }
 
     /// <summary>A date <c>yyyy-MM-dd</c>.</summary>
     public static bool TryParseDate(string? text, out LocalDate date)

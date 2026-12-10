@@ -9,6 +9,7 @@ import type { ReportMetricView } from './reportMetricView';
 
 export interface ReportAttendanceView {
   scheduledDays: null | ReportMetricView;
+  expectedDays: null | ReportMetricView;
   attendanceRate: null | ReportMetricView;
   daysWithoutRecord: null | ReportMetricView;
   workedDayRate: null | ReportMetricView;

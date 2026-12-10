@@ -96,7 +96,7 @@ internal static class ReportBuilder
         return new ReportFiguresView(
             rows.Select(static row => row.Employee).Distinct().Count(),
             rows.Count,
-            closing is not null && kind == ReportKind.Attendance ? Attendance(AttendanceMetrics.Calculate(rows, closing, now)) : null,
+            closing is not null && kind == ReportKind.Attendance ? Attendance(AttendanceMetrics.Calculate(rows, closing, now), rows) : null,
             kind == ReportKind.WorkedVsScheduled ? WorkedTime(rows) : null,
             kind == ReportKind.RecordQuality ? RecordQuality(rows, closing!, now, cut!.Value) : null,
             flags);
@@ -133,9 +133,10 @@ internal static class ReportBuilder
         return teams.Count == 0 ? [null] : teams;
     }
 
-    private static ReportAttendanceView Attendance(AttendanceSummary summary) =>
+    private static ReportAttendanceView Attendance(AttendanceSummary summary, IReadOnlyList<FactRow> rows) =>
         new(
             ReportMetricView.Of(summary.ScheduledDays),
+            ReportMetricView.Of(MetricSets.CountOf([.. rows.Where(MetricSets.InExp)])),
             ReportMetricView.Of(summary.AttendanceRate),
             ReportMetricView.Of(summary.DaysWithoutRecord),
             ReportMetricView.Of(summary.WorkedDayRate),

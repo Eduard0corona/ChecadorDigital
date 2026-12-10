@@ -28,7 +28,7 @@ public sealed class ReportTests
     {
         // The calendar of NodaTime ends in the years 1 and 9999: the week of a date near either end would leave it (a 500), so the validator stops it.
         var query = new GetReportQuery(
-            EmployeeScope.WholeTenant, "REP-005", from, to, "week", GroupBy: null, Mode: null, EmployerId: null, WorkSiteId: null, DepartmentId: null,
+            EmployeeScope.WholeTenant, "REP-005", from, to, "week", GroupBy: null, Mode: null, View: null, EmployerId: null, WorkSiteId: null, DepartmentId: null,
             TeamId: null, ManagerId: null, ManagerReach: null, EmployeeId: null, WorkMode: null, Limit: null, Cursor: null);
 
         new GetReportValidator().Validate(query).Select(static error => error.FieldErrors!.Keys.Single()).ShouldBe(fields);

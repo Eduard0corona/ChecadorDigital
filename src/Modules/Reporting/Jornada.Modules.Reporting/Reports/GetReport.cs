@@ -23,6 +23,7 @@ namespace Jornada.Modules.Reporting.Reports;
 /// <param name="Granularity"><c>day</c>, <c>week</c>, <c>month</c> or nothing (the whole range).</param>
 /// <param name="GroupBy"><c>employer</c>, <c>workSite</c>, <c>department</c>, <c>team</c>, <c>manager</c>, <c>employee</c> or nothing.</param>
 /// <param name="Mode"><c>current</c> or nothing.</param>
+/// <param name="View"><c>summary</c> (or nothing) or <c>matrix</c>: the attendance as the matrix of REP-004, a worker by row and a date by column.</param>
 /// <param name="EmployerId">Only the rows of this employer.</param>
 /// <param name="WorkSiteId">Only the rows of this work site.</param>
 /// <param name="DepartmentId">Only the rows of this department and those under it.</param>
@@ -41,6 +42,7 @@ internal sealed record GetReportQuery(
     string? Granularity,
     string? GroupBy,
     string? Mode,
+    string? View,
     Guid? EmployerId,
     Guid? WorkSiteId,
     Guid? DepartmentId,
@@ -61,6 +63,7 @@ internal sealed record GetReportQuery(
         Granularity,
         GroupBy,
         Mode,
+        View,
         Id(EmployerId),
         Id(WorkSiteId),
         Id(DepartmentId),
@@ -114,14 +117,41 @@ internal sealed class GetReportValidator : IValidator<GetReportQuery>
             errors.Add(Invalid("to", "Un reporte en pantalla abarca 92 días a lo más; acorta el periodo."));
         }
 
+        // The view goes with the report: a code that does not exist is the handler's 404, whatever the view.
+        var matrix = false;
+        if (ReportCatalog.TryFind(instance.ReportCode, out _, out var reportCode, out var alias))
+        {
+            var code = instance.ReportCode == alias ? alias : reportCode;
+            if (!ReportCatalog.TryParseView(instance.View, code, out matrix, out var wrongView))
+            {
+                errors.Add(Invalid("view", "La vista es summary o matrix."));
+            }
+            else if (wrongView is not null)
+            {
+                errors.Add(Invalid("view", wrongView));
+            }
+        }
+        else if (!ReportCatalog.TryParseView(instance.View, string.Empty, out _, out _))
+        {
+            errors.Add(Invalid("view", "La vista es summary o matrix."));
+        }
+
         if (!ReportCatalog.TryParseGranularity(instance.Granularity, out _, out _))
         {
             errors.Add(Invalid("granularity", "La granularidad es day, week o month."));
+        }
+        else if (matrix && instance.Granularity is not (null or "" or "day"))
+        {
+            errors.Add(Invalid("granularity", "La matriz va por día: no lleva otra granularidad."));
         }
 
         if (!ReportCatalog.TryParseGroupBy(instance.GroupBy, out _))
         {
             errors.Add(Invalid("groupBy", "La agrupación es employer, workSite, department, team, manager o employee."));
+        }
+        else if (matrix && instance.GroupBy is not (null or "" or "employee"))
+        {
+            errors.Add(Invalid("groupBy", "La matriz va por trabajador: no lleva otra agrupación."));
         }
 
         if (!ReportCatalog.TryParseMode(instance.Mode, out _))
@@ -198,7 +228,8 @@ internal sealed class GetReportHandler(
             return ReportCatalog.Unknown();
         }
 
-        // The validator already checked the shapes: these parse.
+        // The validator already checked the shapes and that the view goes with the report: these parse.
+        _ = ReportCatalog.TryParseView(query.View, query.ReportCode == alias ? alias : reportCode, out var matrix, out _);
         _ = ReportCatalog.TryParseDate(query.From, out var from);
         _ = ReportCatalog.TryParseDate(query.To, out var to);
         _ = ReportCatalog.TryParseGranularity(query.Granularity, out var granularity, out var later);
@@ -214,6 +245,12 @@ internal sealed class GetReportHandler(
         if (later)
         {
             return Error.BusinessRule(ReportErrors.OptionNotAvailable, "Las granularidades year y payPeriod aún no están disponibles; usa day, week o month.");
+        }
+
+        // The matrix of REP-004: a row by worker over the whole range, and a cell by date in it.
+        if (matrix)
+        {
+            (reportCode, groupBy, granularity) = (ReportCatalog.MatrixCode, ReportGroupBy.Employee, ReportGranularity.Whole);
         }
 
         var dates = new DateInterval(from, to);
@@ -244,6 +281,9 @@ internal sealed class GetReportHandler(
         var cut = ReportBuilder.CutOf(dates, today);
         var totals = ReportBuilder.Figures(kind, rows, closing, now, cut);
         var highlights = kind == ReportKind.RecordQuality ? await HighlightsAsync(rows, cut, cancellationToken).ConfigureAwait(false) : null;
+        IReadOnlyList<ReportMatrixColumnView>? columns = matrix
+            ? [.. AttendanceMatrix.Columns(rows, dates, closing!, now).Select(static column => ReportMatrixColumnView.Of(column))]
+            : null;
         return new ReportView(
             reportCode,
             alias,
@@ -252,9 +292,10 @@ internal sealed class GetReportHandler(
             dataAsOf is { } updated ? InstantText.Format(updated) : null,
             LocalDatePattern.Iso.Format(from),
             LocalDatePattern.Iso.Format(to),
-            granularity == ReportGranularity.Whole ? "period" : query.Granularity!,
-            groupBy == ReportGroupBy.None ? null : query.GroupBy,
+            matrix ? "day" : granularity == ReportGranularity.Whole ? "period" : query.Granularity!,
+            matrix ? "employee" : groupBy == ReportGroupBy.None ? null : query.GroupBy,
             "current",
+            matrix ? "matrix" : "summary",
             weekStart?.ToString(),
             new ReportFiltersView(
                 query.EmployerId, query.WorkSiteId, query.DepartmentId, query.TeamId, query.ManagerId, query.ManagerId is null ? null : Reach(managerReach),
@@ -264,6 +305,8 @@ internal sealed class GetReportHandler(
             totals.Flags.Disputed,
             totals,
             highlights,
+            matrix ? [.. AttendanceMatrix.Legend.Select(static status => status.ToString())] : null,
+            columns,
             lines.Count,
             [
                 .. page.Select(line => new ReportRowView(
@@ -271,12 +314,21 @@ internal sealed class GetReportHandler(
                     line.GroupId is { } group ? names.GetValueOrDefault(group) : null,
                     LocalDatePattern.Iso.Format(line.Period.Start),
                     LocalDatePattern.Iso.Format(line.Period.End),
-                    ReportBuilder.Figures(kind, line.Rows, closing, now, ReportBuilder.CutOf(line.Period, today)))),
+                    ReportBuilder.Figures(kind, line.Rows, closing, now, ReportBuilder.CutOf(line.Period, today)),
+                    matrix ? Cells(line.Rows, dates, closing!, now) : null)),
             ],
             next?.Encode(filters));
     }
 
     private static string Reach(ManagerReach reach) => reach == ManagerReach.WholeChain ? "chain" : "direct";
+
+    private static ReportMatrixView Cells(IReadOnlyList<FactRow> rows, DateInterval dates, EvaluationClosing closing, Instant now)
+    {
+        var cells = AttendanceMatrix.Cells(rows, dates, closing, now);
+        return new ReportMatrixView(
+            [.. cells.Select(static cell => ReportMatrixCellView.Of(cell))],
+            [.. AttendanceMatrix.Counts(cells).Select(static count => new ReportStatusCountView(count.Status.ToString(), count.Days))]);
+    }
 
     // What each report needs the reader to know: the absences (and the overtime) authorized are not recorded yet (S3), and record quality does not weigh
     // the enforceable date of each employer yet (RN-240, 04 G6).
