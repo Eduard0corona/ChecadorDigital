@@ -543,8 +543,8 @@ test('el administrador configura la organización desde la web: asistente, razó
   // entry sits next to "Inicio". The list of today goes without any choice and with nothing of a person in its address; without Jornada.Worker no daily
   // fact is projected, so a run in CI sees the empty state, and a local database with the Worker may already show the counters. With axe and its
   // capture. Then "Exportar lista (CSV)" (Team.Export, x-reauth): within the recent authentication of the second sign-in the CSV of the API downloads
-  // whole, BOM included, under the name the API gives it; past it, the 401 ReauthenticationRequired offers to confirm the identity and nothing is
-  // saved. Both depend only on the minutes the run took since step 10.
+  // whole, BOM included, under the name the API gives it; past it, the 401 ReauthenticationRequired (its code and its challenge, not any 401) offers
+  // to confirm the identity and nothing is saved. Both depend only on the minutes the run took since step 10; the one that ran stays as an annotation.
   const list = page.waitForResponse(
     (response) => new URL(response.url()).pathname === '/api/v1/team/today',
   );
@@ -585,11 +585,22 @@ test('el administrador configura la organización desde la web: asistente, razó
     ).toBeVisible();
   } else {
     expect(teamCsv.status()).toBe(401);
+    expect(teamCsv.headers()['www-authenticate'] ?? '').toContain(
+      'insufficient_user_authentication',
+    );
+    expect((await teamCsv.json()) as { code?: unknown }).toMatchObject({
+      code: 'ReauthenticationRequired',
+    });
     await expect(
       page.getByRole('heading', { name: 'Confirma tu identidad para exportar' }),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirmar mi identidad' })).toBeVisible();
+    expect(await downloading, 'no se guardó ningún archivo').toBeNull();
   }
+  test.info().annotations.push({
+    type: 'exportación de Mi equipo hoy',
+    description: teamCsv.status() === 200 ? 'se descargó' : 'pidió confirmar la identidad',
+  });
 
   // 16. "Reportes" (UX-111 básicos; BLK-F1-032 part 32g-3), from the menu: attendance of the month in progress up to today, with nothing in the address
   // of the page and only the dates and the size of the page in the one of the API; without Jornada.Worker no daily fact is projected, so a run in CI sees
@@ -658,11 +669,22 @@ test('el administrador configura la organización desde la web: asistente, razó
     ).toBeVisible();
   } else {
     expect(reportCsv.status()).toBe(401);
+    expect(reportCsv.headers()['www-authenticate'] ?? '').toContain(
+      'insufficient_user_authentication',
+    );
+    expect((await reportCsv.json()) as { code?: unknown }).toMatchObject({
+      code: 'ReauthenticationRequired',
+    });
     await expect(
       page.getByRole('heading', { name: 'Confirma tu identidad para exportar' }),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirmar mi identidad' })).toBeVisible();
+    expect(await reportDownloading, 'no se guardó ningún archivo').toBeNull();
   }
+  test.info().annotations.push({
+    type: 'exportación de REP-019',
+    description: reportCsv.status() === 200 ? 'se descargó' : 'pidió confirmar la identidad',
+  });
 });
 
 /** A request of the page itself, as the SPA makes it: same origin, with the cookie (SameSite=Strict). */

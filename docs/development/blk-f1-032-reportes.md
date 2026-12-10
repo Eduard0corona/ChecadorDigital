@@ -775,7 +775,7 @@ Pruebas (Vitest; 50 nuevas):
 E2E: el paso 15 de `tests/e2e/specs/web-admin.spec.ts` abre "Mi equipo hoy" desde el menú y espera el 200 de `GET /team/today` sin nada en la dirección. Ve el estado vacío (el job no corre `Jornada.Worker`) o, en una base local con el Worker, los contadores. Comprueba que no aparece "Falta", pasa axe y deja la captura `admin-equipo-hoy`. Después exporta:
 
 - dentro de la autenticación reciente del segundo inicio de sesión (paso 10), espera una descarga `REP-003_aaaa-mm-dd.csv` que empieza con BOM y lleva "Id del trabajador";
-- pasada esa ventana, espera el 401 y el aviso para confirmar la identidad.
+- pasada esa ventana, espera el 401 con el código `ReauthenticationRequired` y el reto `WWW-Authenticate` (`insufficient_user_authentication`), no cualquier 401, el aviso para confirmar la identidad y que no se guarde ningún archivo (desde la parte 32g-3, por el MINOR de [#329](https://github.com/Eduard0corona/ChecadorDigital/pull/329)). La rama que corrió queda como anotación de la prueba.
 
 El tiempo del test sube a 9 min. Corre en el job `e2e` de CI; no se corrió en local porque necesita SQL Server y los _hosts_.
 
@@ -882,7 +882,7 @@ Pruebas (Vitest; 62 nuevas):
 E2E: el paso 16 de `tests/e2e/specs/web-admin.spec.ts` abre "Reportes" desde el menú. Espera el 200 de `GET /reports/attendance` con solo `from`, `limit` y `to`, sin nada en la dirección de la página. Ve el estado vacío (el job no corre `Jornada.Worker`) o, en una base local con el Worker, la tabla. Comprueba que no aparece "Falta", pasa axe y deja la captura `admin-reportes`. Después elige "Calidad y defendibilidad del registro" (`?reporte=calidad`) y exporta, como el paso 15:
 
 - dentro de la autenticación reciente del segundo inicio de sesión, espera una descarga `REP-019_aaaa-mm-dd_aaaa-mm-dd.csv` que empieza con BOM y lleva "Total";
-- pasada esa ventana, espera el 401 y el aviso para confirmar la identidad.
+- pasada esa ventana, espera el mismo 401 `ReauthenticationRequired` con su reto, el aviso para confirmar la identidad y que no se guarde ningún archivo. La rama que corrió queda como anotación de la prueba.
 
 El tiempo del test sube a 10 min. Corre en el job `e2e` de CI; no se corrió en local porque necesita SQL Server y los _hosts_.
 
