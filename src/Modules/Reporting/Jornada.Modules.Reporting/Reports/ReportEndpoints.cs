@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
@@ -81,8 +82,10 @@ internal static class ReportEndpoints
                 + "reporte (grupo y periodo) y una última línea Total; la matriz (REP-004 o attendance con view=matrix) va en formato largo, una línea por "
                 + "trabajador y fecha con su estado, su abreviatura y sus banderas. Más de 10,000 líneas da 422 ReportTooLarge. Exportan el jefe (su "
                 + "equipo), RH, el administrador, nómina y el auditor (Report.Export, los roles de POST /exports/reports); el trabajador con solo sus "
-                + "registros y la dirección con solo agregados no exportan (403). Requiere autenticación reciente (401 ReauthenticationRequired). Cada "
-                + "exportación queda en la bitácora con sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.")
+                + "registros y la dirección con solo agregados no exportan (403). record-quality (REP-019) solo lo exportan RH, el administrador y el "
+                + "auditor, con el alcance de esos roles (04 §4): para el jefe o nómina da 404 como un reporte que no existe. Requiere autenticación "
+                + "reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con sus filtros, sus líneas y el SHA-256 del archivo. "
+                + "Cache-Control: no-store. Cuota reports del tenant.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.ReportExport), ExportContract)
             .RequireRecentAuthentication()
             .RequireRateLimiting(RateLimitPolicies.Reports)
@@ -120,7 +123,12 @@ internal static class ReportEndpoints
         string? separator,
         CancellationToken cancellationToken)
     {
-        var scope = await scopes.ResolveAsync(http.User, Permissions.ReportExport, cancellationToken).ConfigureAwait(false);
+        var scope = await ScopeForAsync(scopes, http.User, Permissions.ReportExport, reportCode, cancellationToken).ConfigureAwait(false);
+        if (scope is null)
+        {
+            return ((Result<ReportFile>)ReportCatalog.Unknown()).ToHttpResult();
+        }
+
         var report = new GetReportQuery(
             scope, reportCode, from, to, granularity, groupBy, mode, view, employerId, workSiteId, departmentId, teamId, managerId, managerReach, employeeId, workMode,
             Limit: null, Cursor: null);
@@ -151,10 +159,7 @@ internal static class ReportEndpoints
         string? cursor,
         CancellationToken cancellationToken)
     {
-        // A report narrower than the permission (REP-019) is read with the reach of the roles of its audience only, and is a 404 for anyone else.
-        var scope = ReportCatalog.TryFind(reportCode, out var kind, out _, out _) && ReportCatalog.AudienceOf(kind) is { } audience
-            ? await scopes.ResolveAmongAsync(http.User, Permissions.ReportView, audience, cancellationToken).ConfigureAwait(false)
-            : await scopes.ResolveAsync(http.User, Permissions.ReportView, cancellationToken).ConfigureAwait(false);
+        var scope = await ScopeForAsync(scopes, http.User, Permissions.ReportView, reportCode, cancellationToken).ConfigureAwait(false);
         if (scope is null)
         {
             return ((Result<ReportView>)ReportCatalog.Unknown()).ToHttpResult();
@@ -165,4 +170,15 @@ internal static class ReportEndpoints
             limit, cursor);
         return (await dispatcher.Query(query, cancellationToken).ConfigureAwait(false)).ToHttpResult();
     }
+
+    /// <summary>
+    /// The scope of the caller under <paramref name="permission"/> for a report: a report whose audience of 04 §4 is narrower than the permission
+    /// (REP-019, <see cref="ReportCatalog.AudienceOf"/>) is read and exported with the reach of the roles of its audience only, and is null (a 404, as a
+    /// report that does not exist) for anyone else. A code that does not exist goes on to the handler, which answers the same 404.
+    /// </summary>
+    private static async ValueTask<EmployeeScope?> ScopeForAsync(
+        IScopeResolver scopes, ClaimsPrincipal user, PermissionCode permission, string reportCode, CancellationToken cancellationToken) =>
+        ReportCatalog.TryFind(reportCode, out var kind, out _, out _) && ReportCatalog.AudienceOf(kind) is { } audience
+            ? await scopes.ResolveAmongAsync(user, permission, audience, cancellationToken).ConfigureAwait(false)
+            : await scopes.ResolveAsync(user, permission, cancellationToken).ConfigureAwait(false);
 }

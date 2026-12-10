@@ -14,8 +14,8 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The CSV of a report on screen (07 <c>GET /reports/{reportCode}/export</c>; RF-REP-012, SEC-054; BLK-F1-032 part 32e-1) over SQL Server: the same report
 /// as the screen in a file UTF-8 with BOM that adds up as the screen does, the matrix in its long format, an audit entry with the filters, the lines and the
-/// SHA-256 of each file, a recent authentication, and only the roles of the export of reports in 07. Its clock is the real one, since the recent
-/// authentication compares the sign-in of the token with it; the range is a past November. Synthetic names (11 §3.4).
+/// SHA-256 of each file, a recent authentication, and only the roles of the export of reports in 07 (REP-019 only for its audience of 04 §4). Its clock is
+/// the real one, since the recent authentication compares the sign-in of the token with it; the range is a past November. Synthetic names (11 §3.4).
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -79,13 +79,30 @@ public sealed partial class StructureEndpointsTests
         using var executive = await PersonAsync(identity, api, Roles.ExecutiveViewer, "Employer", Guid.Parse(alfa));
         (await ExportAsync(executive, "attendance", Range)).Status.ShouldBe(HttpStatusCode.Forbidden);
 
+        // REP-019 is of HR, the administrator and the auditor (04 §4, part 32d-2): payroll exports attendance but REP-019 is a 404 as a report that does not
+        // exist, with nothing of it and nothing in the audit log; the administrator exports it.
+        using var payroll = await PersonAsync(identity, api, Roles.Payroll);
+        (await ExportAsync(payroll, "attendance", Range)).Status.ShouldBe(HttpStatusCode.OK);
+        foreach (var code in new[] { "record-quality", "REP-019" })
+        {
+            var hidden = await ExportAsync(payroll, code, Range);
+            hidden.Status.ShouldBe(HttpStatusCode.NotFound, hidden.Text);
+            ((string?)hidden.Problem["code"]).ShouldBe("NotFound");
+            hidden.Text.ShouldNotContain("Arias");
+        }
+
+        var quality = await ExportAsync(admin, "record-quality", Range);
+        quality.Status.ShouldBe(HttpStatusCode.OK, quality.Text);
+        quality.FileName.ShouldBe("REP-019_2026-11-02_2026-11-06.csv");
+
         // Eleven minutes after the sign-in: 401 with the challenge of RFC 9470, and nothing more in the audit log.
         clock.Now = SystemClock.Instance.GetCurrentInstant() + Duration.FromMinutes(11);
         var stale = await ExportAsync(admin, "attendance", Range);
         stale.Status.ShouldBe(HttpStatusCode.Unauthorized, stale.Text);
         ((string?)stale.Problem["code"]).ShouldBe("ReauthenticationRequired");
         stale.Challenge.ShouldBe("Bearer error=\"insufficient_user_authentication\", max_age=600");
-        (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count(static entry => entry.Action == "ReportExported").ShouldBe(2);
+        // The two of the administrator, the one of attendance of payroll and REP-019 of the administrator: never the 404s of payroll.
+        (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count(static entry => entry.Action == "ReportExported").ShouldBe(4);
     }
 
     private static async Task<ExportedReport> ExportAsync(HttpClient client, string reportCode, string query)
