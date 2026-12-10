@@ -650,6 +650,58 @@ describe('UX-076, the tab "Acciones" (RF-ADM-017, SEC-045)', () => {
     expect(screen.getByRole('textbox', { name: 'Id de la entidad' })).toHaveValue(GEOFENCE);
   });
 
+  it('clears what was wrong in the filters when a button of a detail fills them with a right value (09 §8.2)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAudit(auditor, {
+      audit: (search) => (search.get('actor') === OTHER ? page([geofence]) : page(ENTRIES)),
+    });
+
+    await entriesTable();
+    await user.type(screen.getByRole('textbox', { name: 'Id de la persona' }), 'abc');
+    await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
+    expect(screen.getByRole('textbox', { name: 'Id de la persona' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Ver el detalle de «Zona para registrar modificada» del 09/12/2026 a las 08:00',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Ver solo las acciones de esta persona' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Resultados' })).toHaveFocus();
+    });
+    expect(query(auditRequests(sent).at(-1))).toEqual({ actor: OTHER, limit: '50' });
+    const actor = screen.getByRole('textbox', { name: 'Id de la persona' });
+    expect(actor).toHaveValue(OTHER);
+    expect(actor).not.toHaveAttribute('aria-invalid', 'true');
+    expect(actor).not.toHaveAccessibleDescription(
+      expect.stringContaining('Escribe el id completo de la persona') as string,
+    );
+  });
+
+  it('reads the log again from its first page when the filters applied are applied again, so what was written meanwhile appears', async () => {
+    const user = userEvent.setup();
+    const log = { entries: [geofence, system] };
+    const { sent } = renderAudit(auditor, { audit: () => page(log.entries) });
+
+    expect(await screen.findByText('2 acciones cargadas.')).toBeInTheDocument();
+    log.entries = [mine, geofence, system];
+    await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
+
+    expect(await screen.findByText('3 acciones cargadas.')).toBeInTheDocument();
+    expect(auditRequests(sent)).toHaveLength(2);
+    expect(query(auditRequests(sent).at(-1))).toEqual({ limit: '50' });
+
+    log.entries = [assisted, mine, geofence, system];
+    await user.click(screen.getByRole('button', { name: 'Quitar filtros' }));
+    expect(await screen.findByText('4 acciones cargadas.')).toBeInTheDocument();
+    expect(auditRequests(sent)).toHaveLength(3);
+  });
+
   it('loads the next page with the cursor of the API and the same filters, and says while there are more', async () => {
     const user = userEvent.setup();
     const { sent } = renderAudit(auditor, {

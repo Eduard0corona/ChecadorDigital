@@ -15,7 +15,7 @@ import {
   cn,
   controlClasses,
 } from '@jornada/ui-web';
-import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { keyFromSelector } from 'i18next';
 import { ChevronDown, ChevronRight, Lock, ScrollText, SearchX } from 'lucide-react';
 import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -86,9 +86,14 @@ export function AuditLogLayout({ children }: { children: ReactNode }) {
   );
 }
 
+/** The key of the pages of the entries that some filters read. */
+const entriesKey = (params: AuditEntriesListParams) =>
+  [...getAuditEntriesListQueryKey(params), 'pages'] as const;
+
 /**
  * The entries of the log the person reaches, a page at a time and the newest first (07: `GET /audit-entries` with `cursor`, which belongs to the filters
- * that made it: other filters start again from the first page). The log is append-only and never read again by itself: "Aplicar filtros" reads it.
+ * that made it: other filters start again from the first page). The log is append-only and never read again by itself: "Aplicar filtros" reads it,
+ * from its first page, even with the filters already applied.
  */
 function useAuditEntries(params: AuditEntriesListParams) {
   return useInfiniteQuery<
@@ -98,7 +103,7 @@ function useAuditEntries(params: AuditEntriesListParams) {
     readonly unknown[],
     string | null
   >({
-    queryKey: [...getAuditEntriesListQueryKey(params), 'pages'],
+    queryKey: entriesKey(params),
     queryFn: ({ pageParam, signal }) =>
       auditEntriesList(pageParam === null ? params : { ...params, cursor: pageParam }, { signal }),
     initialPageParam: null,
@@ -141,14 +146,21 @@ export function AuditActionsPage() {
     ...presetOf(location.state),
   }));
   const [draft, setDraft] = useState<AuditFilters>(applied);
+  // A button of a detail sets the filters from outside the form: a new form, without the messages of what the person had typed.
+  const [formKey, setFormKey] = useState(0);
   const resultsRef = useRef<HTMLHeadingElement>(null);
+  const queryClient = useQueryClient();
 
   const params = useMemo(() => auditParams(applied), [applied]);
   const list = useAuditEntries(params);
   const apply = (filters: AuditFilters, moveFocus: boolean) => {
+    // Applying reads the log again from its first page, also when the filters do not change (the same key would not ask again): the entries
+    // written meanwhile appear, and the CSV of the filters applied has them.
+    void queryClient.resetQueries({ queryKey: entriesKey(auditParams(filters)), exact: true });
     setDraft(filters);
     setApplied(filters);
     if (moveFocus) {
+      setFormKey((key) => key + 1);
       // 09 §8.2: after a button of a detail narrows the list, the focus goes to the results it now shows.
       requestAnimationFrame(() => {
         resultsRef.current?.focus();
@@ -160,6 +172,7 @@ export function AuditActionsPage() {
     <AuditLogLayout>
       <FiltersForm
         draft={draft}
+        key={formKey}
         onApply={(filters) => {
           apply(filters, false);
         }}
