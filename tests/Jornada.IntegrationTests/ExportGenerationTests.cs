@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using Azure.Storage.Blobs;
 using Hangfire;
@@ -429,6 +430,49 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         (await BlobsAsync(world.Container)).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task RNF_012_the_export_of_one_worker_for_a_year_is_measured_from_the_queue_to_its_files()
+    {
+        // 10 BLK-F1-029 and RNF-012: "1 trabajador × 1 año ≤ 30 s (informativo)". A workday of 09:00 to 18:00 in Monterrey (UTC−6) each weekday of the
+        // year that ends on the day of the request, with its two punches, of Ana alone. It writes the time in the output of the test and asserts only that
+        // the export completed with every row, because the machine of CI is not the one of production (as RNF-004, PunchLatencyTests); the sources are the
+        // doubles of the contracts of 29f, so what is measured is the generation, its files and its rows, and TST-104 (BLK-F3-002) measures the rest.
+        await using var world = await WorldAsync();
+        var from = new LocalDate(2026, 7, 15);
+        var to = new LocalDate(2027, 7, 14);
+        var seq = AnaHead.LastSeq;
+        var workdays = 1;
+        for (var day = from; day <= to; day = day.PlusDays(1))
+        {
+            if (day.DayOfWeek is IsoDayOfWeek.Saturday or IsoDayOfWeek.Sunday || day == new LocalDate(2027, 3, 3))
+            {
+                continue;
+            }
+
+            var start = day.At(new LocalTime(15, 0)).InUtc().ToInstant();
+            var end = start + Duration.FromHours(9);
+            var clockIn = ExportFacts.Punch(Employer, Monterrey, start, Mty, Mty, seq: ++seq);
+            var clockOut = ExportFacts.Punch(Employer, Monterrey, end, Mty, Mty, PunchTypeCode.ClockOut, seq: ++seq);
+            world.Sources.TimeTracking.Add(Ana, clockIn);
+            world.Sources.TimeTracking.Add(Ana, clockOut);
+            world.Sources.Attendance.Add(Ana, ExportFacts.Workday(day, Employer, Monterrey, Mty, start, end, [clockIn.Punch.PunchId, clockOut.Punch.PunchId]));
+            workdays++;
+        }
+
+        world.Sources.Ledger.Heads[Ana] = new ChainCut(seq, SHA256.HashData("ana, a year"u8));
+        var job = await RequestAsync(world.Database, coordinates: false, from: from, to: to, employees: [Ana.Value]);
+
+        var started = Stopwatch.GetTimestamp();
+        await RunAsync(world.Database, job);
+        var took = Stopwatch.GetElapsedTime(started);
+
+        var export = await ExportAsync(world.Database, job);
+        (export.Status, export.RowCount).ShouldBe((nameof(ExportJobStatus.Completed), (3 * workdays) + 1), "each workday, its two punches and the worker");
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"RNF-012 authority export of 1 worker × 1 year: {workdays} workdays, {2 * workdays} punches, {export.RowCount} rows in "
+            + $"{took.TotalMilliseconds:F0} ms (budget 30 s, informative)");
+    }
+
     // Ana since 2020 and Beto, who left on 15 March, in Monterrey; a workday and a punch of each; their chains; the template; a container of their own.
     private async Task<World> WorldAsync(bool jobServer = false, IClock? clock = null)
     {
@@ -499,13 +543,20 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         return new World(database, container, sources, templates, faults);
     }
 
-    // An export for the authority as RequestAuthorityExportHandler writes it (part 29e-1), of March and the work site of Monterrey.
-    private static async Task<Guid> RequestAsync(TestDatabase database, bool coordinates, ExportJobStatus status = ExportJobStatus.Queued, TenantId? tenant = null)
+    // An export for the authority as RequestAuthorityExportHandler writes it (part 29e-1), of March and the work site of Monterrey unless told otherwise.
+    private static async Task<Guid> RequestAsync(
+        TestDatabase database,
+        bool coordinates,
+        ExportJobStatus status = ExportJobStatus.Queued,
+        TenantId? tenant = null,
+        LocalDate? from = null,
+        LocalDate? to = null,
+        Guid[]? employees = null)
     {
         var justification = coordinates ? "La inspección pide dónde se marcó" : null;
         var request = new AuthorityExportRequest(
-            Employer, [Monterrey], [], new LocalDate(2027, 3, 1), new LocalDate(2027, 3, 31), ExportReasonCode.Inspection, "Orden 12/2027", coordinates, false,
-            justification);
+            Employer, employees is null ? [Monterrey] : [], employees ?? [], from ?? new LocalDate(2027, 3, 1), to ?? new LocalDate(2027, 3, 31),
+            ExportReasonCode.Inspection, "Orden 12/2027", coordinates, false, justification);
         var job = new ExportJob
         {
             Id = Guid.CreateVersion7(),
