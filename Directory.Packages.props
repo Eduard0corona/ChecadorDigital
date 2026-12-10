@@ -196,6 +196,10 @@
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
     <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.23.0" />
     <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
+    <!-- Pin transitivo (CentralPackageTransitivePinningEnabled): Microsoft.IdentityModel.Tokens 8.23.0 pide Microsoft.Bcl.Cryptography >= 10.0.2, y
+         todas las versiones hasta 10.0.15 tienen una vulnerabilidad alta (GHSA-jhxf-6qff-p2jg, NU1903). 10.0.16 la corrige; es actualización de
+         seguridad, así que no espera la cuarentena de 3 días de dependabot.yml. En net10.0 no arrastra otras dependencias. MIT. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <!--
       Los fixtures de arquitectura (tests/ArchitectureFixtures) violan las reglas 2, 3 y 5 a propósito con EF Core: solo necesitan el núcleo relacional
       (DbContext, ToTable con esquema, FromSqlRaw/ExecuteSqlRaw/SqlQueryRaw), no el proveedor de SQL Server; así no arrastran SqlClient ni sus
