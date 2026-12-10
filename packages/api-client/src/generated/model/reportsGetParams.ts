@@ -12,6 +12,7 @@ export type ReportsGetParams = {
   granularity?: string;
   groupBy?: string;
   mode?: string;
+  view?: string;
   employerId?: string;
   workSiteId?: string;
   departmentId?: string;

@@ -10,9 +10,10 @@ using Shouldly;
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// The reports on screen (07 <c>GET /reports/{reportCode}</c>; RF-REP-006, RF-REP-011, SEC-002, SEC-003; BLK-F1-032 part 32d-1) over SQL Server: the
-/// rows of <c>rep.DailyEmployeeFact</c> of a past range within the real scope of <c>Report.View</c>, on the structure of the date of each row, with
-/// their filters, groups and pages. The rows are written as the consumer of the daily fact does; synthetic names (11 §3.4).
+/// The reports on screen (07 <c>GET /reports/{reportCode}</c>; RF-REP-003, RF-REP-006, RF-REP-011, SEC-002, SEC-003; BLK-F1-032 parts 32d-1 and 32d-1b)
+/// over SQL Server: the rows of <c>rep.DailyEmployeeFact</c> of a past range within the real scope of <c>Report.View</c>, on the structure of the date of
+/// each row, with their filters, groups, pages and the matrix of REP-004. The rows are written as the consumer of the daily fact does; synthetic names
+/// (11 §3.4).
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -90,6 +91,79 @@ public sealed partial class StructureEndpointsTests
         var remote = await ReportAsync(admin, "worked-vs-scheduled", Range + "&workMode=remote");
         remote.Body["totals"]!["workedTime"]!["workedHours"]!["value"]!.GetValue<decimal>().ShouldBe(16m, "CA2");
         remote.Body["filters"]!["workMode"]!.GetValue<string>().ShouldBe("remote");
+    }
+
+    [Fact]
+    public async Task RF_REP_003_CA1_the_matrix_of_attendance_has_a_row_by_worker_with_a_cell_by_date_and_the_totals_of_each_date()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAtAsync(identity, ScopeToday);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(admin, Named(Worker("E-001", alfa, centro, kioskOnly: true), "Ana", "Zamora"));
+        var bruno = await WorkerIdAsync(admin, Named(Worker("E-002", alfa, centro, kioskOnly: true), "Bruno", "Arias"));
+
+        // Ana worked Monday and Thursday at the site and Wednesday remote, without punches Tuesday and Friday; Bruno has rows since Wednesday, worked.
+        await TodayFactsAsync(
+            api,
+            [
+                .. Week(ana, alfa, centro).Select(static fact => fact.WorkdayDate.Day switch
+                {
+                    2 or 5 => Worked(fact, 480),
+                    4 => Worked(fact, 480, "Remote"),
+                    _ => fact,
+                }),
+                .. Week(bruno, alfa, centro, from: 4).Select(static fact => Worked(fact, 480)),
+            ]);
+
+        var matrix = await ReportAsync(admin, "attendance", Range + "&view=matrix");
+        matrix.Status.ShouldBe(HttpStatusCode.OK);
+        var body = matrix.Body;
+        (body["reportCode"]!.GetValue<string>(), body["view"]!.GetValue<string>()).ShouldBe(("REP-004", "matrix"));
+        (body["granularity"]!.GetValue<string>(), body["groupBy"]!.GetValue<string>()).ShouldBe(("day", "employee"));
+        body["legend"]!.AsArray().Select(static status => status!.GetValue<string>()).ShouldBe(
+        [
+            "Attended", "Incomplete", "UnderReview", "WithoutRecord", "Pending", "Rest", "Holiday", "Remote", "NoSchedule", "Exempt", "NotInForce",
+        ]);
+        body["rowCount"]!.GetValue<int>().ShouldBe(2);
+
+        var rows = body["rows"]!.AsArray().ToDictionary(static row => row!["groupId"]!.GetValue<Guid>(), static row => row!);
+        var (anaRow, brunoRow) = (rows[Guid.Parse(ana)], rows[Guid.Parse(bruno)]);
+        anaRow["groupName"].ShouldNotBeNull();
+        Statuses(anaRow).ShouldBe(["Attended", "WithoutRecord", "Remote", "Attended", "WithoutRecord"], "CA1, Sin registro and never Falta (S3)");
+        Statuses(brunoRow).ShouldBe(["NotInForce", "NotInForce", "Attended", "Attended", "Attended"], "no row before his first date");
+        anaRow["matrix"]!["statusCounts"]!.AsArray().Select(static count => (count!["status"]!.GetValue<string>(), count["days"]!.GetValue<int>()))
+            .ShouldBe([("Attended", 2), ("WithoutRecord", 2), ("Remote", 1)], "the totals of the worker by status");
+        var attendance = anaRow["figures"]!["attendance"]!;
+        (attendance["scheduledDays"]!["value"]!.GetValue<decimal>(), attendance["expectedDays"]!["value"]!.GetValue<decimal>()).ShouldBe((5m, 5m));
+        attendance["attendanceRate"]!["numerator"]!.GetValue<long>().ShouldBe(3);
+
+        var columns = body["columns"]!.AsArray();
+        columns.Select(static column => (column!["date"]!.GetValue<string>(), column["scheduled"]!.GetValue<int>(), column["present"]!.GetValue<int>(),
+                column["withoutRecord"]!.GetValue<int>()))
+            .ShouldBe(
+            [
+                ("2026-11-02", 1, 1, 0), ("2026-11-03", 1, 0, 1), ("2026-11-04", 2, 2, 0), ("2026-11-05", 2, 2, 0), ("2026-11-06", 2, 1, 1),
+            ]);
+
+        // REP-004 is the matrix; a summary of REP-004, the matrix of another report, or with another group or granularity, is a 400.
+        (await ReportAsync(admin, "REP-004", Range)).Body["view"]!.GetValue<string>().ShouldBe("matrix");
+        var summary = await ReportAsync(admin, "REP-005", Range);
+        summary.Body["view"]!.GetValue<string>().ShouldBe("summary");
+        summary.Body["legend"].ShouldBeNull();
+        summary.Body["columns"].ShouldBeNull();
+        summary.Body["rows"]!.AsArray().ShouldAllBe(row => row!["matrix"] == null);
+        foreach (var (code, query, field) in ((string, string, string)[])
+                 [
+                     ("REP-004", "&view=summary", "view"), ("REP-005", "&view=matrix", "view"), ("worked-vs-scheduled", "&view=matrix", "view"),
+                     ("attendance", "&view=grid", "view"), ("attendance", "&view=matrix&groupBy=team", "groupBy"),
+                     ("REP-004", "&granularity=week", "granularity"),
+                 ])
+        {
+            var wrong = await ReportAsync(admin, code, Range + query);
+            wrong.Status.ShouldBe(HttpStatusCode.BadRequest, code + query);
+            wrong.Body["errors"]![field].ShouldNotBeNull(code + query);
+        }
     }
 
     [Fact]
@@ -230,4 +304,6 @@ public sealed partial class StructureEndpointsTests
     }
 
     private static int Figure(JsonObject report, string name) => report["totals"]![name]!.GetValue<int>();
+
+    private static string?[] Statuses(JsonNode row) => [.. row["matrix"]!["cells"]!.AsArray().Select(static cell => cell!["status"]?.GetValue<string>())];
 }

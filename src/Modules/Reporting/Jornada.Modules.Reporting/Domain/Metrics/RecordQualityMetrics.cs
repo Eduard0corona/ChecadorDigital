@@ -61,8 +61,11 @@ internal static class RecordQualityMetrics
 {
     /// <summary>The quality of the register of <paramref name="rows"/>.</summary>
     /// <param name="rows">The rows of the period and scope.</param>
-    /// <param name="cut">The date of the cut of MET-045 (<c>t</c>): the last date of the period, or today for a period in progress.</param>
-    public static RecordQualitySummary Calculate(IEnumerable<FactRow> rows, LocalDate cut)
+    /// <param name="cut">
+    /// The date of the cut of MET-045 (<c>t</c>): the last date of the period, or today for a period in progress; null for a period that has not started,
+    /// which has no cut: MET-045 at the cut is then unavailable, never 0 (04 §1).
+    /// </param>
+    public static RecordQualitySummary Calculate(IEnumerable<FactRow> rows, LocalDate? cut)
     {
         ArgumentNullException.ThrowIfNull(rows);
 
@@ -122,15 +125,15 @@ internal static class RecordQualityMetrics
             MetricValue.Unavailable);
     }
 
-    private static AgreementMetrics Agreement(List<FactRow> subject, LocalDate cut)
+    private static AgreementMetrics Agreement(List<FactRow> subject, LocalDate? cut)
     {
         var worked = subject.FindAll(MetricSets.InTrab);
         var workdayRate = worked.Exists(static row => row.NoAgreement is null)
             ? MetricValue.Unavailable
             : MetricSets.RateOf(worked.FindAll(static row => row.NoAgreement == true), worked.Count);
 
-        var atCut = subject.FindAll(row => row.Date == cut);
-        if (atCut.Exists(static row => row.AgreementStatus is null))
+        var atCut = cut is { } date ? subject.FindAll(row => row.Date == date) : null;
+        if (atCut is null || atCut.Exists(static row => row.AgreementStatus is null))
         {
             var none = MetricValue.Unavailable;
             return new AgreementMetrics(none, none, none, workdayRate);

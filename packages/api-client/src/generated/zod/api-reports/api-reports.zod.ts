@@ -71,8 +71,8 @@ export const DashboardsTodayResponse = zod.object({
 })
 
 /**
- * reportCode es el código de 04 (REP-005, REP-010, REP-019) o su alias (attendance, worked-vs-scheduled, record-quality); otro da 404. from y to (aaaa-mm-dd) son obligatorios y abarcan 92 días a lo más. granularity=day|week|month parte el periodo (la semana empieza el día del catálogo; el primer y el último periodo se recortan al rango); sin ella, un solo periodo. groupBy=employer|workSite|department|team|manager|employee agrupa por la unidad de la fecha de cada fila (por equipo, en cada equipo del trabajador ese día, o en el grupo sin equipo). Filtros: employerId, workSiteId, departmentId (con sus subáreas), teamId, managerId con managerReach=direct|chain, employeeId y workMode=onSite|remote|field, siempre contra la estructura de la fecha de cada fila; un id que no existe da 404. Ves las filas de los trabajadores de tu alcance de hoy cuya unidad o jefe de esa fecha también está en tu alcance. Cada fila y los totales traen sus métricas met/v1 con numerador, denominador y cuántos días provisionales (n_prov) y en disputa (n_disp) incluyen, y las banderas provisional, corrected, disputed y noAgreement como número de días. Una métrica sin fuente es null (no disponible), nunca 0: las ausencias autorizadas aún no se registran, así que un día programado sin marcaje es Sin registro, nunca Falta. record-quality trae MET-020, MET-041, MET-043 (jornadas corregidas), MET-044, MET-045 al corte (la última fecha de cada periodo, u hoy en uno en curso), MET-058 y MET-059, y en highlights los centros con menos de 95 % de convenio aceptado al corte de los totales, cada uno con sus trabajadores sin convenio aceptado (hasta 200 entre todos); la exigibilidad de cada razón social aún no se evalúa (aviso EnforceabilityNotEvaluated). record-quality es de RH, administración, auditoría y dirección (04 §4): para otro rol da 404 como un reporte que no existe, y se lee solo con el alcance de esos roles (el equipo de un jefe que además es RH no cuenta). mode=current; asClosed, year y payPeriod dan 422 ReportOptionNotAvailable mientras no existan los periodos de nómina. Más de 10,000 filas da 422 ReportTooLarge. Las filas van en páginas de hasta 200 (limit, 50 sin él; nextCursor da la siguiente). Cache-Control: no-store. Cuota reports del tenant: 120 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
- * @summary Reporte en pantalla: asistencia (REP-005), trabajado contra programado (REP-010) o calidad del registro (REP-019) de tu alcance
+ * reportCode es el código de 04 (REP-004, REP-005, REP-010, REP-019) o su alias (attendance, worked-vs-scheduled, record-quality); otro da 404. view=matrix (con attendance) o REP-004 da la matriz de asistencia: una fila por trabajador con una celda por fecha del rango, su estado (Attended, Incomplete, UnderReview, WithoutRecord, Pending, Rest, Holiday, Remote, NoSchedule, Exempt o NotInForce, en el orden de legend), si trabajó y sus banderas, cuántos días tiene de cada estado y sus métricas de asistencia; columns trae los programados, presentes y sin registro de cada fecha. La matriz no lleva granularity (salvo day) ni groupBy (salvo employee), y view=matrix con otro reporte, o view=summary con REP-004, da 400. from y to (aaaa-mm-dd) son obligatorios y abarcan 92 días a lo más. granularity=day|week|month parte el periodo (la semana empieza el día del catálogo; el primer y el último periodo se recortan al rango); sin ella, un solo periodo. groupBy=employer|workSite|department|team|manager|employee agrupa por la unidad de la fecha de cada fila (por equipo, en cada equipo del trabajador ese día, o en el grupo sin equipo). Filtros: employerId, workSiteId, departmentId (con sus subáreas), teamId, managerId con managerReach=direct|chain, employeeId y workMode=onSite|remote|field, siempre contra la estructura de la fecha de cada fila; un id que no existe da 404. Ves las filas de los trabajadores de tu alcance de hoy cuya unidad o jefe de esa fecha también está en tu alcance. Cada fila y los totales traen sus métricas met/v1 con numerador, denominador y cuántos días provisionales (n_prov) y en disputa (n_disp) incluyen, y las banderas provisional, corrected, disputed y noAgreement como número de días. Una métrica sin fuente es null (no disponible), nunca 0: las ausencias autorizadas aún no se registran, así que un día programado sin marcaje es Sin registro, nunca Falta. record-quality trae MET-020, MET-041, MET-043 (jornadas corregidas), MET-044, MET-045 al corte (la última fecha de cada periodo, u hoy en uno en curso), MET-058 y MET-059, y en highlights los centros con menos de 95 % de convenio aceptado al corte de los totales, cada uno con sus trabajadores sin convenio aceptado (hasta 200 entre todos); la exigibilidad de cada razón social aún no se evalúa (aviso EnforceabilityNotEvaluated). record-quality es de RH, administración, auditoría y dirección (04 §4): para otro rol da 404 como un reporte que no existe, y se lee solo con el alcance de esos roles (el equipo de un jefe que además es RH no cuenta). mode=current; asClosed, year y payPeriod dan 422 ReportOptionNotAvailable mientras no existan los periodos de nómina. Más de 10,000 filas da 422 ReportTooLarge. Las filas van en páginas de hasta 200 (limit, 50 sin él; nextCursor da la siguiente). Cache-Control: no-store. Cuota reports del tenant: 120 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Reporte en pantalla: asistencia (REP-005) o su matriz (REP-004), trabajado contra programado (REP-010) o calidad del registro (REP-019) de tu alcance
  */
 export const ReportsGetParams = zod.object({
   "reportCode": zod.string()
@@ -87,6 +87,7 @@ export const ReportsGetQueryParams = zod.object({
   "granularity": zod.string().optional(),
   "groupBy": zod.string().optional(),
   "mode": zod.string().optional(),
+  "view": zod.string().optional(),
   "employerId": zod.uuid().optional(),
   "workSiteId": zod.uuid().optional(),
   "departmentId": zod.uuid().optional(),
@@ -108,6 +109,11 @@ export const reportsGetResponseTotalsAttendanceTwoScheduledDaysTwoNumeratorRegEx
 export const reportsGetResponseTotalsAttendanceTwoScheduledDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseTotalsAttendanceTwoScheduledDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseTotalsAttendanceTwoScheduledDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseTotalsAttendanceTwoExpectedDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const reportsGetResponseTotalsAttendanceTwoExpectedDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseTotalsAttendanceTwoExpectedDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseTotalsAttendanceTwoExpectedDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseTotalsAttendanceTwoExpectedDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseTotalsAttendanceTwoAttendanceRateTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
 export const reportsGetResponseTotalsAttendanceTwoAttendanceRateTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseTotalsAttendanceTwoAttendanceRateTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
@@ -309,6 +315,9 @@ export const reportsGetResponseHighlightsItemAgreementRateDenominatorRegExpTwo =
 export const reportsGetResponseHighlightsItemAgreementRateProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseHighlightsItemAgreementRateDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseHighlightsItemWithoutAcceptedAgreementRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseColumnsItemScheduledRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseColumnsItemPresentRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseColumnsItemWithoutRecordRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseRowCountRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseRowsItemFiguresWorkersRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseRowsItemFiguresWorkerDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
@@ -317,6 +326,11 @@ export const reportsGetResponseRowsItemFiguresAttendanceTwoScheduledDaysTwoNumer
 export const reportsGetResponseRowsItemFiguresAttendanceTwoScheduledDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseRowsItemFiguresAttendanceTwoScheduledDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseRowsItemFiguresAttendanceTwoScheduledDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseRowsItemFiguresAttendanceTwoExpectedDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const reportsGetResponseRowsItemFiguresAttendanceTwoExpectedDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseRowsItemFiguresAttendanceTwoExpectedDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseRowsItemFiguresAttendanceTwoExpectedDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseRowsItemFiguresAttendanceTwoExpectedDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseRowsItemFiguresAttendanceTwoAttendanceRateTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
 export const reportsGetResponseRowsItemFiguresAttendanceTwoAttendanceRateTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseRowsItemFiguresAttendanceTwoAttendanceRateTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
@@ -512,6 +526,7 @@ export const reportsGetResponseRowsItemFiguresFlagsProvisionalRegExpTwo = new Re
 export const reportsGetResponseRowsItemFiguresFlagsCorrectedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseRowsItemFiguresFlagsDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 export const reportsGetResponseRowsItemFiguresFlagsNoAgreementRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const reportsGetResponseRowsItemMatrixTwoStatusCountsItemDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
 
 
 export const ReportsGetResponse = zod.object({
@@ -525,6 +540,7 @@ export const ReportsGetResponse = zod.object({
   "granularity": zod.string(),
   "groupBy": zod.string().nullable(),
   "mode": zod.string(),
+  "view": zod.string(),
   "weekStart": zod.string().nullable(),
   "filters": zod.object({
   "employerId": zod.uuid().nullable(),
@@ -549,6 +565,13 @@ export const ReportsGetResponse = zod.object({
   "denominator": zod.union([zod.int(),zod.stringFormat('int64', reportsGetResponseTotalsAttendanceTwoScheduledDaysTwoDenominatorRegExpTwo)]).nullable(),
   "provisional": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseTotalsAttendanceTwoScheduledDaysTwoProvisionalRegExpTwo)]),
   "disputed": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseTotalsAttendanceTwoScheduledDaysTwoDisputedRegExpTwo)])
+})]),
+  "expectedDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', reportsGetResponseTotalsAttendanceTwoExpectedDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', reportsGetResponseTotalsAttendanceTwoExpectedDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', reportsGetResponseTotalsAttendanceTwoExpectedDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseTotalsAttendanceTwoExpectedDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseTotalsAttendanceTwoExpectedDaysTwoDisputedRegExpTwo)])
 })]),
   "attendanceRate": zod.union([zod.null(),zod.object({
   "value": zod.union([zod.number(),zod.stringFormat('double', reportsGetResponseTotalsAttendanceTwoAttendanceRateTwoValueRegExpTwo)]).nullable(),
@@ -751,7 +774,7 @@ export const ReportsGetResponse = zod.object({
   "provisional": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseTotalsRecordQualityTwoWithoutConsentTwoProvisionalRegExpTwo)]),
   "disputed": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseTotalsRecordQualityTwoWithoutConsentTwoDisputedRegExpTwo)])
 })]),
-  "agreementCut": zod.string(),
+  "agreementCut": zod.string().nullable(),
   "agreementRate": zod.union([zod.null(),zod.object({
   "value": zod.union([zod.number(),zod.stringFormat('double', reportsGetResponseTotalsRecordQualityTwoAgreementRateTwoValueRegExpTwo)]).nullable(),
   "numerator": zod.union([zod.int(),zod.stringFormat('int64', reportsGetResponseTotalsRecordQualityTwoAgreementRateTwoNumeratorRegExpTwo)]).nullable(),
@@ -848,6 +871,13 @@ export const ReportsGetResponse = zod.object({
   "agreementStatus": zod.string()
 }))
 })).nullable(),
+  "legend": zod.array(zod.string()).nullable(),
+  "columns": zod.array(zod.object({
+  "date": zod.string(),
+  "scheduled": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseColumnsItemScheduledRegExpTwo)]),
+  "present": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseColumnsItemPresentRegExpTwo)]),
+  "withoutRecord": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseColumnsItemWithoutRecordRegExpTwo)])
+})).nullable(),
   "rowCount": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowCountRegExpTwo)]),
   "rows": zod.array(zod.object({
   "groupId": zod.uuid().nullable(),
@@ -864,6 +894,13 @@ export const ReportsGetResponse = zod.object({
   "denominator": zod.union([zod.int(),zod.stringFormat('int64', reportsGetResponseRowsItemFiguresAttendanceTwoScheduledDaysTwoDenominatorRegExpTwo)]).nullable(),
   "provisional": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowsItemFiguresAttendanceTwoScheduledDaysTwoProvisionalRegExpTwo)]),
   "disputed": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowsItemFiguresAttendanceTwoScheduledDaysTwoDisputedRegExpTwo)])
+})]),
+  "expectedDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', reportsGetResponseRowsItemFiguresAttendanceTwoExpectedDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', reportsGetResponseRowsItemFiguresAttendanceTwoExpectedDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', reportsGetResponseRowsItemFiguresAttendanceTwoExpectedDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowsItemFiguresAttendanceTwoExpectedDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowsItemFiguresAttendanceTwoExpectedDaysTwoDisputedRegExpTwo)])
 })]),
   "attendanceRate": zod.union([zod.null(),zod.object({
   "value": zod.union([zod.number(),zod.stringFormat('double', reportsGetResponseRowsItemFiguresAttendanceTwoAttendanceRateTwoValueRegExpTwo)]).nullable(),
@@ -1066,7 +1103,7 @@ export const ReportsGetResponse = zod.object({
   "provisional": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowsItemFiguresRecordQualityTwoWithoutConsentTwoProvisionalRegExpTwo)]),
   "disputed": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowsItemFiguresRecordQualityTwoWithoutConsentTwoDisputedRegExpTwo)])
 })]),
-  "agreementCut": zod.string(),
+  "agreementCut": zod.string().nullable(),
   "agreementRate": zod.union([zod.null(),zod.object({
   "value": zod.union([zod.number(),zod.stringFormat('double', reportsGetResponseRowsItemFiguresRecordQualityTwoAgreementRateTwoValueRegExpTwo)]).nullable(),
   "numerator": zod.union([zod.int(),zod.stringFormat('int64', reportsGetResponseRowsItemFiguresRecordQualityTwoAgreementRateTwoNumeratorRegExpTwo)]).nullable(),
@@ -1144,7 +1181,22 @@ export const ReportsGetResponse = zod.object({
   "disputed": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowsItemFiguresFlagsDisputedRegExpTwo)]),
   "noAgreement": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowsItemFiguresFlagsNoAgreementRegExpTwo)]).nullable()
 })
-})
+}),
+  "matrix": zod.union([zod.null(),zod.object({
+  "cells": zod.array(zod.object({
+  "date": zod.string(),
+  "status": zod.string().nullable(),
+  "worked": zod.boolean(),
+  "provisional": zod.boolean(),
+  "corrected": zod.boolean(),
+  "disputed": zod.boolean(),
+  "noAgreement": zod.boolean().nullable()
+})),
+  "statusCounts": zod.array(zod.object({
+  "status": zod.string(),
+  "days": zod.union([zod.int(),zod.stringFormat('int32', reportsGetResponseRowsItemMatrixTwoStatusCountsItemDaysRegExpTwo)])
+}))
+})])
 })),
   "nextCursor": zod.string().nullable()
 })

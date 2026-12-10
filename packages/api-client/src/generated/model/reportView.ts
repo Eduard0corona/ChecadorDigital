@@ -8,6 +8,7 @@
 import type { ReportFiguresView } from './reportFiguresView';
 import type { ReportFiltersView } from './reportFiltersView';
 import type { ReportHighlightView } from './reportHighlightView';
+import type { ReportMatrixColumnView } from './reportMatrixColumnView';
 import type { ReportRowView } from './reportRowView';
 
 export interface ReportView {
@@ -23,6 +24,7 @@ export interface ReportView {
   /** @nullable */
   groupBy: string | null;
   mode: string;
+  view: string;
   /** @nullable */
   weekStart: string | null;
   filters: ReportFiltersView;
@@ -34,6 +36,10 @@ export interface ReportView {
   totals: ReportFiguresView;
   /** @nullable */
   highlights: ReportHighlightView[] | null;
+  /** @nullable */
+  legend: string[] | null;
+  /** @nullable */
+  columns: ReportMatrixColumnView[] | null;
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   rowCount: number | string;
   rows: ReportRowView[];

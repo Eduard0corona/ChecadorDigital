@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { ReportFiguresView } from './reportFiguresView';
+import type { ReportMatrixView } from './reportMatrixView';
 
 export interface ReportRowView {
   /** @nullable */
@@ -15,4 +16,5 @@ export interface ReportRowView {
   periodStart: string;
   periodEnd: string;
   figures: ReportFiguresView;
+  matrix: null | ReportMatrixView;
 }
