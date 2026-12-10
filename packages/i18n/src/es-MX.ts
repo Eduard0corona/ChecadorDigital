@@ -3435,6 +3435,11 @@ export const esMX = {
           title: 'Esta solicitud ya está en camino',
           body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a intentarlo: no se pide dos veces.',
         },
+        applied: {
+          title: 'Tu exportación quizá ya quedó pedida',
+          body: 'Recibimos esta solicitud, pero no pudimos mostrarte su folio. Búscala en el centro de descargas antes de pedirla otra vez: si la pides de nuevo con otros datos, sería otra exportación.',
+          link: 'Ir al centro de descargas',
+        },
         offline: {
           title: 'Sin conexión',
           body: 'No sabemos si la solicitud llegó. Vuelve a intentarlo cuando tengas conexión: si ya había llegado, no se pide dos veces.',

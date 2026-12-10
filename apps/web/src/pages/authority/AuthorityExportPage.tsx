@@ -80,7 +80,7 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 
 /** What the API answered to the request that the summary shows in its place (the errors of the fields go back to their step). */
 type Failure =
-  | { kind: 'forbidden' | 'notFound' | 'rateLimited' | 'conflict' | 'offline' }
+  | { kind: 'forbidden' | 'notFound' | 'rateLimited' | 'conflict' | 'applied' | 'offline' }
   | { kind: 'other'; problem: ApiProblem };
 
 /**
@@ -319,8 +319,10 @@ function ExportWizard({ onReauthenticationRequired }: { onReauthenticationRequir
           ]);
           return;
         case 409:
-          // The same key is still running, or it ran and its answer was lost (07 §1.4): asking again repeats its answer instead of queuing another.
-          setFailure({ kind: 'conflict' });
+          // The same key (07 §1.4). With Retry-After it is still running, and asking again in a moment brings its answer. Without it, the export was
+          // already asked for and its answer was lost: asking again with this key answers 409 forever, and another body would queue a second one, so
+          // the person looks for it in the downloads center first (finding of the review of #311).
+          setFailure({ kind: error.retryAfter === null ? 'applied' : 'conflict' });
           return;
         case 429:
           setFailure({ kind: 'rateLimited' });
@@ -1014,6 +1016,10 @@ function FailureNotice({ failure, onScope }: { failure: Failure; onScope: () => 
       title: t(($) => $.page.authority.failure.conflict.title),
       body: t(($) => $.page.authority.failure.conflict.body),
     },
+    applied: {
+      title: t(($) => $.page.authority.failure.applied.title),
+      body: t(($) => $.page.authority.failure.applied.body),
+    },
     offline: {
       title: t(($) => $.page.authority.failure.offline.title),
       body: t(($) => $.page.authority.failure.offline.body),
@@ -1035,6 +1041,13 @@ function FailureNotice({ failure, onScope }: { failure: Failure; onScope: () => 
             {t(($) => $.page.authority.failure.backToScope)}
           </Button>
         </div>
+      )}
+      {failure.kind === 'applied' && (
+        <p>
+          <Link className="underline underline-offset-4" to={DOWNLOADS_PATH}>
+            {t(($) => $.page.authority.failure.applied.link)}
+          </Link>
+        </p>
       )}
     </div>
   );
