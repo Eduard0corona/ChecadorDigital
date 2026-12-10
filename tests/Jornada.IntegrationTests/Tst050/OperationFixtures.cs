@@ -293,6 +293,9 @@ internal static class OperationFixtures
         // API-Team, "Mi equipo hoy" (part 32c-2): no ids; the team of a tenant without workers is empty, and its scope is that of the caller.
         ["Team_Today"] = new(),
 
+        // API-Team, the CSV of the list of today (part 32e-2): the same filters as the list (none); a tenant without rows exports its header only.
+        ["Team_TodayExport"] = new(),
+
         // API-Reports, a report on screen (part 32d-1): the attendance of a past month filtered by an employer, a work site, a department, a team, a manager
         // and a worker of the tenant (the ids of the query); the report of a tenant without rows is empty, and an id of another tenant is a 404.
         ["Reports_Get"] = new()

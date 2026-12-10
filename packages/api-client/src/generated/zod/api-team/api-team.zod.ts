@@ -83,3 +83,16 @@ export const TeamTodayResponse = zod.object({
   "nextCursor": zod.string().nullable()
 })
 
+/**
+ * La lista de GET /team/today con los mismos parámetros scope, shift y date (sin limit ni cursor: van todas las personas, en el orden de urgencia), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos (REP-003, CSV de la lista). Una línea por persona: id del trabajador, nombre, estado (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy), entrada y entrada programada en HH:mm de la zona de su centro, la zona, modalidad y las banderas en revisión, marcaje faltante y sin convenio (Sí/No); los contadores no van. separator=comma|semicolon|tab (comma sin él). Más de 10,000 personas da 422 ReportTooLarge. Exportan el jefe (su equipo), RH y el administrador (Team.Export); el soporte no. Requiere autenticación reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con su fecha, sus filtros, sus líneas y el SHA-256 del archivo. Cache-Control: no-store. Cuota reports del tenant.
+ * @summary Exporta la lista de Mi equipo hoy a CSV (UTF-8 con BOM): todas las personas, por urgencia, con los mismos filtros
+ */
+export const TeamTodayExportQueryParams = zod.object({
+  "scope": zod.string().optional(),
+  "shift": zod.string().optional(),
+  "date": zod.string().optional(),
+  "separator": zod.string().optional()
+})
+
+export const TeamTodayExportResponse = zod.unknown()
+

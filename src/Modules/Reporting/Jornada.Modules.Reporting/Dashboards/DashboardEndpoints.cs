@@ -4,6 +4,7 @@ using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Identity;
 using Jornada.Modules.Reporting.Exports;
+using Jornada.Modules.Reporting.Reports;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -18,7 +19,8 @@ namespace Jornada.Modules.Reporting.Dashboards;
 /// BLK-F1-032 part 32c-1; and <c>GET /team/today</c> of API-Team, "Mi equipo hoy" (UX-050), part 32c-2; MGR, HR, ADM; RF-REP-001, RNF-011). The roles of
 /// 07 are exactly those of <c>Team.View</c> (S9: <c>Report.View</c> would also open them to payroll, the auditor and the executive viewer). Both are polled
 /// every 30 seconds: never stored by a cache on the way (<c>no-store</c>), a 304 to the tag of the previous answer, and the quota of 07 §1.7 (<c>reports</c>
-/// of the tenant for the board, <c>read</c> of the person for the team).
+/// of the tenant for the board, <c>read</c> of the person for the team). The CSV of the list (<c>GET /team/today/export</c>, 04 REP-003, part 32e-2) is
+/// of <c>Team.Export</c>: those roles without the read of support, after a recent authentication and with an audit entry.
 /// </summary>
 internal static class DashboardEndpoints
 {
@@ -32,6 +34,11 @@ internal static class DashboardEndpoints
     // RF-REP-001: the list of today by urgency, within reach (CA2), and the shift of 22:00 on its date (CA1); RF-REP-011: the scope applied in the server.
     // SEC-002: of its tenant only; SEC-028 and SEC-029: the matrix decides who reads it, the backend applies the scope.
     private static readonly ContractExtensions TeamTodayContract = new(["RF-REP-001", "RF-REP-011"], ["SEC-002", "SEC-028", "SEC-029"], []);
+
+    // RF-REP-001 and RF-REP-012: the CSV of the list of today (04 REP-003, "CSV de la lista"), within reach; SEC-002: of its tenant only; SEC-028 and
+    // SEC-029: the matrix decides who exports (Team.Export), the backend applies the scope; SEC-054: a recent authentication and an audit entry each time.
+    private static readonly ContractExtensions TeamTodayExportContract =
+        new(["RF-REP-001", "RF-REP-011", "RF-REP-012"], ["SEC-002", "SEC-028", "SEC-029", "SEC-054"], []);
 
     public static IEndpointRouteBuilder MapDashboardEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -80,6 +87,28 @@ internal static class DashboardEndpoints
             .Produces(StatusCodes.Status304NotModified)
             .ProducesProblem(StatusCodes.Status400BadRequest);
 
+        endpoints.MapGroup(ExportEndpoints.Prefix).WithTags("API-Team")
+            .MapGet("/team/today/export", TeamTodayExportAsync).WithName("Team_TodayExport")
+            .WithSummary("Exporta la lista de Mi equipo hoy a CSV (UTF-8 con BOM): todas las personas, por urgencia, con los mismos filtros")
+            .WithDescription(
+                "La lista de GET /team/today con los mismos parámetros scope, shift y date (sin limit ni cursor: van todas las personas, en el orden de "
+                + "urgencia), en un CSV UTF-8 con BOM y fin de línea CR LF que una hoja de cálculo en es-MX abre con sus acentos (REP-003, CSV de la "
+                + "lista). Una línea por persona: id del trabajador, nombre, estado (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No "
+                + "programado hoy), entrada y entrada programada en HH:mm de la zona de su centro, la zona, modalidad y las banderas en revisión, "
+                + "marcaje faltante y sin convenio (Sí/No); los contadores no van. separator=comma|semicolon|tab (comma sin él). Más de 10,000 personas "
+                + "da 422 ReportTooLarge. Exportan el jefe (su equipo), RH y el administrador (Team.Export); el soporte no. Requiere autenticación "
+                + "reciente (401 ReauthenticationRequired). Cada exportación queda en la bitácora con su fecha, sus filtros, sus líneas y el SHA-256 "
+                + "del archivo. Cache-Control: no-store. Cuota reports del tenant.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.TeamExport), TeamTodayExportContract)
+            .RequireRecentAuthentication()
+            .RequireRateLimiting(RateLimitPolicies.Reports)
+            .NoStore()
+            .Produces<Stream>(StatusCodes.Status200OK, "text/csv")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
     }
 
@@ -126,6 +155,23 @@ internal static class DashboardEndpoints
             http.Response.Headers.ETag = tag;
             return TodayBoard.Matches(ifNoneMatch, tag) ? Results.StatusCode(StatusCodes.Status304NotModified) : TypedResults.Ok(team);
         });
+    }
+
+    private static async Task<IResult> TeamTodayExportAsync(
+        HttpContext http,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        string? scope,
+        string? shift,
+        string? date,
+        string? separator,
+        CancellationToken cancellationToken)
+    {
+        var user = http.User;
+        var reach = await scopes.ResolveAsync(user, Permissions.TeamExport, cancellationToken).ConfigureAwait(false);
+        var result = await dispatcher.Send(new ExportTeamTodayCommand(Person(user), reach, scope, shift, date, separator), cancellationToken)
+            .ConfigureAwait(false);
+        return result.ToHttpResult(static file => TypedResults.File(file.Content, ReportExports.CsvContentType, file.FileName));
     }
 
     private static UserId Person(ClaimsPrincipal user) =>

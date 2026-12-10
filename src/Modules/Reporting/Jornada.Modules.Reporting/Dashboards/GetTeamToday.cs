@@ -72,22 +72,61 @@ internal sealed class GetTeamTodayValidator : IValidator<GetTeamTodayQuery>
 }
 
 /// <summary>
-/// Answers "Mi equipo hoy": the board without names from the cache of 30 seconds (05 §11.2), computed with <see cref="TeamTodayReader"/> when the cache
-/// does not have it, then the page asked for with the names of its people, read from Organization for this request only (S16: at most 200 at once).
+/// Answers "Mi equipo hoy": the board without names (<see cref="TeamTodayBoards"/>), then the page asked for with the names of its people, read from
+/// Organization for this request only (S16: at most 200 at once).
 /// </summary>
-internal sealed class GetTeamTodayHandler(
-    IOrganizationQueries organization, ITenantMembers members, ITenantContext tenantContext, HybridCache cache, IServiceScopeFactory scopes, IClock clock)
+internal sealed class GetTeamTodayHandler(IOrganizationQueries organization, ITeamTodayBoards boards, IClock clock)
     : IQueryHandler<GetTeamTodayQuery, TeamTodayView>
 {
     public async Task<Result<TeamTodayView>> Handle(GetTeamTodayQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        var now = clock.GetCurrentInstant();
+        var read = await boards.ReadAsync(query.Viewer, query.Scope, query.Reach, query.Shift, query.Date, now, cancellationToken).ConfigureAwait(false);
+        if (read.IsFailure)
+        {
+            return read.Error!;
+        }
+
+        var board = read.Value;
+        var filters = query.Filters;
+        var (page, next) = TeamToday.Page(board, NameCursor.Decode(query.Cursor, filters), query.Limit ?? TeamToday.DefaultLimit);
+        var names = page.Count == 0
+            ? new Dictionary<EmployeeId, string>()
+            : await organization.GetEmployeeDisplayNamesAsync([.. page.Select(static entry => EmployeeId.From(entry.EmployeeId))], cancellationToken)
+                .ConfigureAwait(false);
+        return TeamToday.View(board, page, names, next?.Encode(filters));
+    }
+}
+
+/// <summary>
+/// The board of "Mi equipo hoy" without names: the list (<see cref="GetTeamTodayHandler"/>) and its CSV (<see cref="ExportTeamTodayHandler"/>) read the
+/// same board for the same filters.
+/// </summary>
+internal interface ITeamTodayBoards
+{
+    /// <summary>
+    /// The board of <paramref name="scope"/> narrowed by the parameters <c>scope</c>, <c>shift</c> and <c>date</c> (already validated in their shapes) at
+    /// <paramref name="now"/>; a date that is neither today nor yesterday is a 400, with the same instant the board is read at.
+    /// </summary>
+    Task<Result<TeamTodayBoard>> ReadAsync(
+        UserId viewer, EmployeeScope scope, string? reachText, string? shiftText, string? dateText, Instant now, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// <see cref="ITeamTodayBoards"/> from the cache of 30 seconds (05 §11.2), or computed with <see cref="TeamTodayReader"/> when the cache does not have it.
+/// </summary>
+internal sealed class TeamTodayBoards(ITenantMembers members, ITenantContext tenantContext, HybridCache cache, IServiceScopeFactory scopes) : ITeamTodayBoards
+{
+    public async Task<Result<TeamTodayBoard>> ReadAsync(
+        UserId viewer, EmployeeScope scope, string? reachText, string? shiftText, string? dateText, Instant now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
 
         // The validator already checked the shapes: these parse.
-        _ = TodayBoard.TryParseReach(query.Reach, out var reach);
-        _ = TeamToday.TryParseShift(query.Shift, out var shift);
-        _ = TeamToday.TryParseDate(query.Date, out var date);
-        var now = clock.GetCurrentInstant();
+        _ = TodayBoard.TryParseReach(reachText, out var reach);
+        _ = TeamToday.TryParseShift(shiftText, out var shift);
+        _ = TeamToday.TryParseDate(dateText, out var date);
         if (date is { } asked && !TeamToday.IsTodayOrYesterday(asked, now))
         {
             return GetTeamTodayValidator.Invalid("date", "La fecha va en formato aaaa-mm-dd y es la de hoy o la de ayer.");
@@ -98,14 +137,14 @@ internal sealed class GetTeamTodayHandler(
         EmployeeScope? team = null;
         if (reach is { } chosen)
         {
-            team = await members.GetEmployeeAsync(query.Viewer, cancellationToken).ConfigureAwait(false) is { } employee
+            team = await members.GetEmployeeAsync(viewer, cancellationToken).ConfigureAwait(false) is { } employee
                 ? EmployeeScope.TeamOf(employee, chosen)
                 : EmployeeScope.Nothing;
         }
 
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("The team of today is read inside the scope of a tenant.");
-        var request = new TeamTodayRequest(query.Scope, team, shift, date);
-        var board = await cache.GetOrCreateAsync(
+        var request = new TeamTodayRequest(scope, team, shift, date);
+        return await cache.GetOrCreateAsync(
             TeamToday.CacheKey(tenant, request, now),
             (Scopes: scopes, Tenant: tenant, Request: request, Now: now),
             static async (state, token) =>
@@ -118,14 +157,6 @@ internal sealed class GetTeamTodayHandler(
             },
             TodayBoard.EntryOptions,
             cancellationToken: cancellationToken).ConfigureAwait(false);
-
-        var filters = query.Filters;
-        var (page, next) = TeamToday.Page(board, NameCursor.Decode(query.Cursor, filters), query.Limit ?? TeamToday.DefaultLimit);
-        var names = page.Count == 0
-            ? new Dictionary<EmployeeId, string>()
-            : await organization.GetEmployeeDisplayNamesAsync([.. page.Select(static entry => EmployeeId.From(entry.EmployeeId))], cancellationToken)
-                .ConfigureAwait(false);
-        return TeamToday.View(board, page, names, next?.Encode(filters));
     }
 }
 

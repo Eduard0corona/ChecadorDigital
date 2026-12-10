@@ -15,7 +15,7 @@ namespace Jornada.SharedKernel.Authorization;
 public static class PermissionMatrix
 {
     /// <summary>The version of the matrix; it goes up with every change of a grant.</summary>
-    public const int Version = 7;
+    public const int Version = 8;
 
     /// <summary>Every permission with its group and the roles that hold it.</summary>
     public static IReadOnlyList<PermissionDefinition> Definitions { get; } = Build();
@@ -116,6 +116,10 @@ public static class PermissionMatrix
 
         // API-Team: T · O · A · R.
         Reads(TeamView, "API-Team", Mgr(Team), O(HrGeneralist), A(TenantAdmin), Support()),
+
+        // API-Team (exportación): not a row of 07 §2.3; 04 REP-003 gives "CSV de la lista" to the manager (their team) and HR, and 07 GET /team/today to
+        // "MGR, HR, ADM": those roles, without the read of support, which does not take the names of a tenant away in a file (BLK-F1-032 part 32e-2).
+        Reads(TeamExport, "API-Team", Mgr(Team), O(HrGeneralist), A(TenantAdmin)),
 
         // API-Admin-Organization: O · A · O R · R.
         Reads(OrganizationView, "API-Admin-Organization", O(HrGeneralist), A(TenantAdmin), O(Auditor), Support()),

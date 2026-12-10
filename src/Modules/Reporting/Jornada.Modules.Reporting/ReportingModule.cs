@@ -47,6 +47,7 @@ public static class ReportingModule
         services.AddHybridCache();
         services.TryAddScoped<TodayBoardReader>();
         services.TryAddScoped<TeamTodayReader>();
+        services.TryAddScoped<ITeamTodayBoards, TeamTodayBoards>();
 
         // The end of the generation of an export (part 29g-3), published with no consumer yet (ADR-IMP-008): the worker marks its messages processed.
         // 07 §5.2 gives it to Notifications, whose block removes this line.
