@@ -33,6 +33,8 @@ import {
   AUDIT_EXPORTS_PATH,
   AUDIT_PATH,
   EMPTY_FILTERS,
+  FIRST_DAY,
+  LAST_DAY,
   actionLabel,
   actorKindLabel,
   auditCsv,
@@ -122,14 +124,21 @@ const filterIds = {
   sensitiveOnly: 'bitacora-datos-sensibles',
 } satisfies Record<keyof AuditFilters, string>;
 
-/** The kind of entity the tab "Exportaciones" asks this tab to show (`navigate` state, never the address), or none. */
+/**
+ * The kind of entity, and the entity, the tab "Exportaciones" asks this tab to show (`navigate` state, never the address: the id of an entity can be the
+ * id of a worker, SEC-047), or none.
+ */
 function presetOf(state: unknown): Partial<AuditFilters> {
-  if (typeof state === 'object' && state !== null && 'entityType' in state) {
-    const { entityType } = state;
-    return typeof entityType === 'string' ? { entityType } : {};
+  if (typeof state !== 'object' || state === null) {
+    return {};
   }
 
-  return {};
+  const entityType = 'entityType' in state ? state.entityType : undefined;
+  const entityId = 'entityId' in state ? state.entityId : undefined;
+  return {
+    ...(typeof entityType === 'string' ? { entityType } : {}),
+    ...(typeof entityId === 'string' ? { entityId } : {}),
+  };
 }
 
 /**
@@ -202,6 +211,8 @@ function ruleMessage(t: Translate, rule: FilterRule): string {
       return t(($) => $.page.auditLog.filters.actorInvalid);
     case 'entityIdInvalid':
       return t(($) => $.page.auditLog.filters.entityIdInvalid);
+    case 'dateOutOfRange':
+      return t(($) => $.page.auditLog.filters.dateOutOfRange);
     case 'toBeforeFrom':
       return t(($) => $.page.auditLog.filters.toBeforeFrom);
   }
@@ -344,6 +355,7 @@ function FiltersForm({
           </FormField>
           <FormField
             description={t(($) => $.page.auditLog.filters.datesHelp)}
+            error={errors.from}
             id={filterIds.from}
             label={t(($) => $.page.auditLog.filters.from)}
           >
@@ -351,6 +363,8 @@ function FiltersForm({
               <input
                 {...control}
                 className={controlClasses}
+                max={LAST_DAY}
+                min={FIRST_DAY}
                 onChange={(event) => {
                   set('from', event.target.value);
                 }}
@@ -368,7 +382,8 @@ function FiltersForm({
               <input
                 {...control}
                 className={controlClasses}
-                min={draft.from === '' ? undefined : draft.from}
+                max={LAST_DAY}
+                min={draft.from === '' ? FIRST_DAY : draft.from}
                 onChange={(event) => {
                   set('to', event.target.value);
                 }}

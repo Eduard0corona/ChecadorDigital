@@ -274,6 +274,29 @@ describe('the filters of the log (07 GET /audit-entries)', () => {
     ]);
     expect(checkFilters({ ...EMPTY_FILTERS, entityId: 'x'.repeat(64) })).toEqual([]);
   });
+
+  it('says a day out of what the API and the zone of reference read instead of leaving it out, and the last day 9998-12-30 at most', () => {
+    // A date field takes years of 5 and 6 digits; the API takes instants of the years 0001 to 9998, and the last day asks for the start of the next.
+    expect(checkFilters({ ...EMPTY_FILTERS, from: '20261-12-01' })).toEqual([
+      { field: 'from', rule: 'dateOutOfRange' },
+    ]);
+    expect(checkFilters({ ...EMPTY_FILTERS, from: '2026-12-01', to: '9999-12-31' })).toEqual([
+      { field: 'to', rule: 'dateOutOfRange' },
+    ]);
+    expect(checkFilters({ ...EMPTY_FILTERS, to: '9998-12-31' })).toEqual([
+      { field: 'to', rule: 'dateOutOfRange' },
+    ]);
+    expect(checkFilters({ ...EMPTY_FILTERS, from: '1899-12-31', to: '0099-01-01' })).toEqual([
+      { field: 'from', rule: 'dateOutOfRange' },
+      { field: 'to', rule: 'dateOutOfRange' },
+    ]);
+    expect(checkFilters({ ...EMPTY_FILTERS, from: '1900-01-01', to: '9998-12-30' })).toEqual([]);
+    expect(auditParams({ ...EMPTY_FILTERS, from: '1900-01-01', to: '9998-12-30' })).toEqual({
+      fromInstant: startOfDay('1900-01-01'),
+      toInstant: '9998-12-31T06:00:00.000Z',
+      limit: 50,
+    });
+  });
 });
 
 describe('an entry in words', () => {

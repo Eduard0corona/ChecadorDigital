@@ -24,7 +24,7 @@ public sealed partial class StructureEndpointsTests
     private const string ExportJustification = "La inspección pide verificar en qué centro marcó cada trabajador";
 
     [Fact]
-    public async Task RF_AUT_005_an_authority_export_is_queued_with_its_reason_its_scope_and_its_template_and_the_audit_log_keeps_who_asked_why()
+    public async Task RF_AUT_005_CA1_without_a_reason_nothing_is_queued_and_an_export_is_queued_with_its_reason_its_scope_and_its_template_and_who_asked_why()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await ApiServer.StartAsync(identity);

@@ -3624,6 +3624,8 @@ export const esMX = {
         from: 'Desde',
         to: 'Hasta',
         datesHelp: 'Opcionales. Días completos, en la hora de la Ciudad de México.',
+        dateOutOfRange:
+          'Escribe una fecha entre el 01/01/1900 y el 30/12/9998, con año de 4 cifras.',
         toBeforeFrom: 'La fecha final no puede ser anterior a la inicial.',
         sensitiveOnly: 'Solo accesos a datos sensibles',
         sensitiveOnlyHelp:
@@ -3755,6 +3757,8 @@ export const esMX = {
           file: 'Archivo',
           noFile: '—',
           noActions: 'No hay acciones de esta exportación a tu alcance.',
+          more: 'Aquí solo se ven sus {{limit}} acciones más recientes. Hay más, y la solicitud (quién la pidió y por qué) puede estar entre ellas.',
+          moreLink: 'Ver todas sus acciones en «Acciones»',
           downloads: 'Abrirla en el centro de descargas',
         },
         loaded: '{{count}} exportación cargada.',

@@ -51,14 +51,15 @@ internal sealed class ApiServer : IAsyncDisposable
     public static async Task<ApiServer> StartAsync(IdentityServer identity, Action<IServiceCollection>? configure = null, bool dpaAccepted = true)
     {
         // The roles of the people (plat and org, BLK-F0-007), the data keys of the envelope encryption (compl, BLK-F1-002), the schedules (sched,
-        // BLK-F1-004), the punches (time, BLK-F0-012), the steps of the approvals (req, BLK-F1-019 part 19h-1), the chains of hashes (integ, BLK-F1-003),
+        // BLK-F1-004), the punches (time, BLK-F0-012), the workdays (att, BLK-F1-017; the generation of an export reads them, BLK-F1-029 part 29l), the
+        // steps of the approvals (req, BLK-F1-019 part 19h-1), the chains of hashes (integ, BLK-F1-003),
         // the exports (rep, BLK-F1-029 part 29e-1), the integration events of the commands (outbox, BLK-F0-005; the first ones, of the assignments of
         // schedule, in BLK-F1-004) and the idempotency keys (api, BLK-F0-005) in the database of the identity host, which the API shares in the tests.
         await new DatabaseMigrator(
                 [
                     new PlatformSchemaMigration(), new OrganizationSchemaMigration(), new ComplianceSchemaMigration(), new SchedulingSchemaMigration(),
-                    new TimeTrackingSchemaMigration(), new RequestsSchemaMigration(), new IntegritySchemaMigration(), new ReportingSchemaMigration(),
-                    new OutboxSchemaMigration(), new ApiSchemaMigration(),
+                    new TimeTrackingSchemaMigration(), new AttendanceSchemaMigration(), new RequestsSchemaMigration(), new IntegritySchemaMigration(),
+                    new ReportingSchemaMigration(), new OutboxSchemaMigration(), new ApiSchemaMigration(),
                 ],
                 TestDatabase.Classification)
             .MigrateAsync(identity.Database.ConnectionString, TestContext.Current.CancellationToken);

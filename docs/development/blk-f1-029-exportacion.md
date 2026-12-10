@@ -1,6 +1,6 @@
 # BLK-F1-029 — Motor de exportación, plantillas y bitácora (Reporting y Platform)
 
-> **Estado (9-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12), 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13), 29g-3 (job de la cola `exports`, §14), 29i-1 (enlaces de descarga, §15), 29i-2 (descarga del archivo, §16), 29i-3 (limpieza de las exportaciones vencidas, §17), 29j-1 (web de la exportación para la autoridad, §18) y 29j-2 (centro de descargas, §19) fusionadas; parte 29k (web de la bitácora, §20) en este PR.
+> **Estado (10-dic-2026):** en curso. Partes 29a (núcleo puro de la plantilla, §1), 29b (reglas de la solicitud y del trabajo, §2), 29c-1 (catálogo de plantillas: reglas, semilla y contrato, §3), 29c-2 (endpoints de plantillas, §4), 29d (esquema de exportaciones, §5), 29e-1 (solicitud de una exportación, §6), 29e-2 (lecturas y cancelación, §7), 29e-3 (cuota `exports`, §8), 29f-1 (contratos de Organization, §9), 29f-2 (contrato de TimeTracking, §10), 29f-3 (contratos de Attendance e Integrity, §11), 29g-1 (generador, §12), 29g-2 (almacén de archivos y lectura `SNAPSHOT`, §13), 29g-3 (job de la cola `exports`, §14), 29i-1 (enlaces de descarga, §15), 29i-2 (descarga del archivo, §16), 29i-3 (limpieza de las exportaciones vencidas, §17), 29j-1 (web de la exportación para la autoridad, §18), 29j-2 (centro de descargas, §19) y 29k (web de la bitácora, §20) fusionadas; parte 29l (cierre, §21) en este PR. La parte 29h (XLSX y PDF) espera la revisión G2b de la licencia de QuestPDF.
 >
 > El bloque (10 BLK-F1-029) genera, de forma asíncrona, las exportaciones para la autoridad a partir de plantillas versionadas del catálogo de la plataforma, con motivo, referencia y bitácora (RF-AUT-001, 002, 005, 006; NRM-057; PRV-035; SEC-054 en parte; D39). Sus dependencias (BLK-F1-001, 017, 019 y 020) están fusionadas. Ya existen: la tabla `plat.AuthorityExportTemplate` (sin dominio, endpoints ni semilla; la semilla del catálogo tiene `authority_export_format = null`), la cola `JornadaQueues.Exports` (sin consumidor), el contenedor `exports` en Bicep (sin política de ciclo de vida), el permiso `Export.Authority` (`PermissionMatrix`: RH, `TenantAdmin` y Auditor con concesión explícita), `RequireRecentAuthentication()` y las acciones `ExportRequested` y `ExportDownloaded` del vocabulario de la bitácora (sin uso). Plan de partes:
 >
@@ -15,7 +15,7 @@
 > 9. **29i — descarga**, en tres partes: **29i-1** (§15) la llave de Key Vault y `POST /exports/{id}/files/{fileId}/download-links` con la entrada de la bitácora; **29i-2** (§16) `GET …/content?token=` (sesión **y** token, `Cache-Control: no-store`, `ExportDownloaded` en la bitácora), TST-086 y TST-052; **29i-3** (§17) la limpieza diaria de las exportaciones vencidas y la política de ciclo de vida del contenedor.
 > 10. **29j — web de exportación**, en dos partes: **29j-1** (§18) UX-075, el asistente de 4 pasos sobre `POST /exports/authority` en la sección "Autoridad"; **29j-2** (§19) UX-113, el centro de descargas (la lista de `GET /exports`, su estado y los enlaces de 29i).
 > 11. **29k — web de bitácora** (§20): UX-076 (pestañas "Acciones" y "Exportaciones", con su CSV).
-> 12. **29l — cierre:** RF en el registro de pruebas, trazabilidad y el informativo de 1 trabajador × 1 año ≤ 30 s.
+> 12. **29l — cierre** (§21): RF en el registro de pruebas, trazabilidad y el informativo de 1 trabajador × 1 año ≤ 30 s.
 >
 > Fuera del bloque (10): el ZIP probatorio con manifiesto firmado, `ledger/`, `anclajes/`, `correcciones.csv` con la sección "no aceptadas" y `convenios.csv` (BLK-F1-030), el verificador y la página pública (BLK-F1-031), el acceso temporal del inspector (RF-AUT-007).
 >
@@ -212,7 +212,7 @@ Las pruebas están en `tests/Jornada.Modules.Reporting.Tests/Exports/RequestAuth
 
 | Origen | Código | Prueba |
 |---|---|---|
-| RF-AUT-005 CA1 (sin motivo o referencia no se genera), RF-AUT-002 CA2 (lo sensible con su justificación) | `RequestAuthorityExportHandler`, `AuthorityExportRequests` | `StructureEndpointsTests.RF_AUT_005_an_authority_export_is_queued_…` |
+| RF-AUT-005 CA1 (sin motivo o referencia no se genera), RF-AUT-002 CA2 (lo sensible con su justificación) | `RequestAuthorityExportHandler`, `AuthorityExportRequests` | `StructureEndpointsTests.RF_AUT_005_CA1_without_a_reason_nothing_is_queued_…` |
 | RF-AUT-001 (razón social, centros, trabajadores y periodo; parcial: la población la arma 29g) | `RequestAuthorityExportHandler.Filters` | `RequestAuthorityExportTests.The_filters_keep_identifiers_and_dates_only`, `StructureEndpointsTests.RF_AUT_005_…` |
 | RN-242, RF-AUT-006 (plantilla vigente o anterior) | `RequestAuthorityExportHandler.Template` | `RequestAuthorityExportTests.RN_242_without_a_template_…`, `StructureEndpointsTests.RF_AUT_005_…` |
 | SEC-029 (matriz y alcance: RH de un centro, auditor sin permiso explícito, nómina), SEC-002, SEC-003 (ids de otro tenant) | `ExportEndpoints`, `RequestAuthorityExportHandler` | `StructureEndpointsTests.RF_AUT_005_…`, `Tst050Tests` |
@@ -821,7 +821,7 @@ Las pruebas:
 - `SUPUESTO:` **Sin rango de fechas por defecto:** la lista abre con lo más reciente, de 50 en 50.
 - `SUPUESTO:` **El detalle de una exportación muestra su referencia**, porque `GET /exports/{id}` se la da a quien la pidió y al administrador, como en UX-113. En la bitácora la referencia queda protegida (solo su *digest*).
 - `SUPUESTO:` **El CSV de las exportaciones lleva el id de quien la pidió, no su nombre**, aunque la página lo muestre (AGENTS.md regla 7, lo más conservador).
-- `SUPUESTO:` **El detalle de una exportación lista sus primeras 50 acciones**, sin "Cargar más". La lista completa está en "Acciones" con su folio.
+- `SUPUESTO:` **El detalle de una exportación lista sus primeras 50 acciones**, sin "Cargar más". Si hay más, lo dice y enlaza a "Acciones" con el tipo y el folio ya elegidos (parte 29l).
 - `SUPUESTO:` **La entrada del menú se llama "Bitácora"**, y la página lleva el título completo de UX-076.
 
 Dudas de la API resueltas leyendo el servidor: `toInstant` es exclusivo ("antes de este instante") y `fromInstant` inclusivo; el `cursor` incluye el texto exacto de los seis filtros, así que otros filtros empiezan otra vez; `entityId` es ASCII imprimible sin espacios, de 1 a 64, y `actor` un UUID; un actor que nunca fue miembro o una entidad sin entradas al alcance responden 404 (también una de otro tenant); la acción de una exportación pedida guarda la referencia y la justificación como campos personales (solo su *digest*) y el alcance sin datos personales; un campo personal llega como `{"field","changed","digest"}` y uno plano como `{"field","before","after"}`; el actor de soporte llega con `kind: "Support"`, `supportGrantId` y `assistedAccess: true`; `Audit.View` es de RH y del Auditor por su alcance, del `TenantAdmin` en todo el tenant y del administrador de dispositivos solo sobre lo de sus dispositivos.
@@ -841,3 +841,60 @@ Dudas de la API resueltas leyendo el servidor: `toInstant` es exclusivo ("antes 
 | 09 §8.2, TST-111 (tablas con encabezados, `aria-expanded`, foco, regiones vivas, axe) | `EntriesTable`, `AuditEntryDetails`, `CsvButton`, `ExportsTable` | `AuditLog.test.tsx`, `web-admin.spec.ts` (paso 13, `expectAccessible`) |
 | 07 §1.4 (los 409 de `Idempotency-Key` al cancelar), MINOR de [#312](https://github.com/Eduard0corona/ChecadorDigital/pull/312) | `CancelExport` (`running`, `applied`) | `Downloads.test.tsx` (`lets the person ask again when the first cancellation of the key is still running …`, `says that the export may be cancelled already …`) |
 | 09 §8.2 y WCAG 3.3.1 (sin errores que ya no existen), RF-ADM-017 ("Aplicar filtros" lee la bitácora), 2 MINOR de [#313](https://github.com/Eduard0corona/ChecadorDigital/pull/313) | `AuditActionsPage` (`formKey`, `resetQueries`) | `AuditLog.test.tsx` (`clears what was wrong in the filters …`, `reads the log again from its first page …`) |
+
+## 21. Cierre (parte 29l)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| RF-AUT-006 CA1 de punta a punta | `tests/Jornada.IntegrationTests/StructureEndpointsTests.AuthorityExportTemplates.cs` | La plataforma crea el set "STPS-PRUEBA" con `authority_export_format = "STPS-prueba"` y la plantilla ficticia "STPS-prueba" (un archivo `jornadas` del conjunto de jornadas, con "Número de empleado" y "Fecha" en `dd/MM/yyyy`), las dos desde hoy. Un administrador de plataforma crea el set; otro crea la plantilla, aprueba el set con un tercero (RN-243) y publica el set y luego la plantilla. Antes de publicar, una exportación pedida por RH queda con el formato propio (`JORNADA-PROPIA`); después, una nueva queda con "STPS-prueba" (su `TemplateId` y la entrada `ExportRequested` de la bitácora). El job de la cola `exports`, dentro del tenant, la genera: `GET /exports/{id}` la da como `Completed` con `jornadas.csv`, y el archivo está en el contenedor (Azurite), bajo el prefijo del tenant, con BOM y el encabezado "Número de empleado,Fecha" en CR LF. Es la misma API y el mismo job, sin desplegar nada. Para eso, la API de prueba (`tests/Jornada.IntegrationTests/Support/ApiServer.cs`) ahora también migra el esquema `att`: la generación lee las jornadas con los módulos reales, y sin esas tablas fallaba con `ExportGenerationFailed`. El migrador de producción ya lo creaba. |
+| RF-AUT-005 CA1 en el registro | `tests/Jornada.IntegrationTests/StructureEndpointsTests.AuthorityExports.cs` | La prueba de 29e-1 que ya probaba el CA1 (sin motivo no se encola nada; con motivo queda su alcance, su plantilla y quién lo pidió y por qué) lleva ahora su nombre: `RF_AUT_005_CA1_…`. |
+| RNF-012 (informativo) | `tests/Jornada.IntegrationTests/ExportGenerationTests.cs` (`RNF_012_…`) | Ana con una jornada de 09:00 a 18:00 de Monterrey cada día entre semana del año que termina el día anterior a la solicitud (261 jornadas y sus 522 marcajes), pedida solo para ella. Mide con `Stopwatch` el job de la cola, desde leer la fila hasta los archivos en Azurite y la exportación completada, y escribe el tiempo en la salida de la prueba con el presupuesto de 30 s. Solo afirma que se completó con todas sus filas, como RNF-004 en `PunchLatencyTests`: la máquina de CI no es la de producción. |
+| Registro de RF | `tools/gates/implemented-rf.txt` | RF-AUT-002, RF-AUT-005 y RF-AUT-006 entran con BLK-F1-029, así que TST-090 exige desde ahora una prueba `RF_AUT_00N_CAn_…` por cada CA del MVP. RF-AUT-001 no entra: su CA2 (5,000 trabajadores × 1 mes ≤ 15 min) es TST-104, de BLK-F3-002, y el gate pediría hoy una prueba que este bloque no tiene. Su CA1 ya tiene las suyas. |
+| 2 MINOR de la revisión de [#313](https://github.com/Eduard0corona/ChecadorDigital/pull/313) | `apps/web/src/pages/audit/AuditExportsPage.tsx` (`ExportAuditDetails`), `AuditLogPage.tsx` (`presetOf`, `FiltersForm`), `auditLog.ts` (`checkFilters`, `FIRST_DAY`, `LAST_DAY`), `es-MX.ts` (`page.auditLog.exports.details.more`, `moreLink`, `page.auditLog.filters.dateOutOfRange`) | El detalle de una exportación muestra sus 50 acciones más recientes. Si la API da otra página (`nextCursor`), dice que hay más y que la solicitud (quién la pidió y por qué) puede estar entre ellas, y enlaza a "Acciones" con el tipo "Exportación" y el folio en el estado de la navegación, nunca en la dirección (SEC-047). Ahí se carga el resto con "Cargar más" (RF-AUT-005, PRV-035). Los filtros de días dicen bajo su campo una fecha fuera de lo que la API y la zona de referencia leen: un año de 5 o 6 cifras (que el campo de fecha acepta y antes se ignoraba sin avisar), antes del 01/01/1900 (`Date.UTC` lee los años 0 a 99 como 1900 a 1999) o después del 30/12/9998 (la API acepta instantes hasta el año 9998, y el último día pide el inicio del siguiente; con 31/12/9999, "Aplicar filtros" no hacía nada). Los campos llevan también `min` y `max`. |
+
+Las pruebas:
+
+- De integración (en el job `backend` de CI, con SQL Server y Azurite; no se corrieron en local):
+  - `StructureEndpointsTests.RF_AUT_006_CA1_a_template_the_platform_publishes_is_the_one_the_tenants_generate_with_from_that_day_without_deploying_code`.
+  - `StructureEndpointsTests.RF_AUT_005_CA1_without_a_reason_nothing_is_queued_and_an_export_is_queued_with_its_reason_its_scope_and_its_template_and_who_asked_why` (solo el nombre).
+  - `ExportGenerationTests.RNF_012_the_export_of_one_worker_for_a_year_is_measured_from_the_queue_to_its_files`.
+- Web, de los 2 MINOR de [#313](https://github.com/Eduard0corona/ChecadorDigital/pull/313): `auditLog.test.ts` (`says a day out of what the API and the zone of reference read …`: año de 5 cifras, 9999-12-31, 9998-12-31, 1899-12-31 y 0099-01-01 fuera; 1900-01-01 y 9998-12-30 dentro, con sus instantes) y `AuditLog.test.tsx` (`says a day out of range under its field …`, con el foco en "Desde" y sin pedir nada; `says when an export has more actions than the ones shown …`, que sigue el enlace hasta "Acciones" con el tipo y el folio, la dirección sin búsqueda y "Cargar más"). Sin el arreglo, las tres fallan.
+- Los gates TST-090 (`check_rf_tests.py`, 20 RF) y TST-093 (`check_sec_tests.py`) pasan con el registro nuevo.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **RNF-012 se mide sobre los dobles de los contratos de 29f.** Mide la generación, la escritura de los archivos en Azurite y la fila de la exportación, no las consultas de los módulos sobre un año de datos reales. La medición completa, con 5,000 trabajadores × 1 mes, es TST-104 (BLK-F3-002).
+- `SUPUESTO:` **RF-AUT-001 no entra al registro de RF con este bloque**, porque el gate exigiría su CA2, que es de BLK-F3-002. Entra con ese bloque.
+- `SUPUESTO:` **PRV-035 y SEC-054 no entran al registro de SEC/PRV con este bloque.** El criterio de PRV-035 pide que la bitácora registre "quién la hizo, el alcance y el hash", y la de este bloque registra quién y el alcance al pedirla; el SHA-256 de cada archivo queda en `rep.ExportFile`. SEC-054 pide el manifiesto de hashes y su firma. Los dos llegan completos con el paquete de BLK-F1-030, que los registra.
+- `SUPUESTO:` **La plantilla "STPS-prueba" de la prueba rige desde hoy**, porque RN-242 elige la vigente en el día de la generación en la zona de referencia de la plataforma, y una exportación pedida hoy no puede probar una vigencia futura sin mover el reloj.
+- `SUPUESTO:` **La prueba de RF-AUT-006 corre el job junto a la API de prueba**, con el mismo contenedor de Azurite que lee la API, en lugar de un Worker aparte. Lo que pasa entre la cola y el Worker (Hangfire, el tenant del trabajo, los reintentos) ya lo prueba `ExportGenerationTests` (29g-3).
+- `SUPUESTO:` **NRM-057 queda parcial.** Nombra también el área, el XLSX, el PDF legible y el manifiesto. 07 (`POST /exports/authority`) y RF-AUT-001 acotan por razón social, centro y trabajador, así que no hay filtro por área. El XLSX y el PDF son 29h (espera la revisión de la licencia de QuestPDF, G2b), y el manifiesto es de BLK-F1-030.
+
+### Trazabilidad del bloque
+
+Lo que 10 BLK-F1-029 pide para terminar y dónde quedó:
+
+| Criterio (10 BLK-F1-029) | Partes | Prueba |
+|---|---|---|
+| RF-AUT-001 CA1 (un centro con todos sus trabajadores adscritos en el periodo, también los dados de baja) | 29f-1, 29g-1, 29g-3 | `AuthorityExportGeneratorTests.RF_AUT_001_CA1_…`, `ExportGenerationTests.RF_AUT_001_CA1_and_RF_AUT_002_CA1_…` |
+| RF-AUT-002 CA1 (inicio y fin de cada jornada con su desfase) | 29a, 29f-3, 29g-1, 29g-3 | `AuthorityExportGeneratorTests.RF_AUT_002_CA1_…`, `ExportGenerationTests.RF_AUT_001_CA1_and_RF_AUT_002_CA1_…` |
+| RF-AUT-002 CA2 (coordenadas exactas solo si se piden, con justificación) | 29a, 29b, 29d, 29f-2, 29g-1, 29g-3, 29j-1 | `AuthorityExportGeneratorTests.RF_AUT_002_CA2_…`, `ExportGenerationTests.RF_AUT_002_CA2_…`, `AuthorityExport.test.tsx` (`RF_AUT_002_CA2_…`) |
+| RF-AUT-005 CA1 (sin motivo y referencia no se exporta) | 29b, 29e-1, 29j-1, 29l | `StructureEndpointsTests.RF_AUT_005_CA1_…`, `AuthorityExport.test.tsx` (`RF_AUT_005_CA1_…`) |
+| RF-AUT-006 CA1 ("STPS-prueba" publicada y usada sin despliegue) | 29c-1, 29c-2, 29g-3, 29l | `AuthorityExportTemplateEndpointsTests.A_template_the_platform_publishes_is_the_one_in_force_…`, `StructureEndpointsTests.RF_AUT_006_CA1_…` |
+| TST-086 (enlace ≤ 24 h) | 29b, 29i-1, 29i-2 | `DownloadLinkTokensTests`, `StructureEndpointsTests.RF_AUT_005_whoever_sees_a_completed_export_gets_a_link_of_24_hours_at_most_…`, `StructureEndpointsTests.TST_086_…` |
+| 1 trabajador × 1 año ≤ 30 s (informativo, RNF-012) | 29l | `ExportGenerationTests.RNF_012_…` (escribe el tiempo; no lo afirma) |
+
+Y lo que el bloque implementa (10, "Implementa"):
+
+| Requisito | Partes | Estado |
+|---|---|---|
+| RF-AUT-001, 002, 005, 006 | 29a–29g, 29j-1, 29l | CA del MVP probados; RF-AUT-001 CA2 en BLK-F3-002 (TST-104) |
+| RF-ADM-017 (UI) | 29k, 29l | `AuditLog.test.tsx` (`RF_ADM_017_CA1_…`, `RF_ADM_017_CA2_…`) |
+| NRM-057 | 29a–29g | Parcial: CSV por fechas, razón social, centro o trabajador; XLSX y PDF en 29h, manifiesto en BLK-F1-030 |
+| PRV-035 | 29a, 29b, 29e-1, 29f-2, 29g, 29k, 29l | Minimización por defecto, justificación y bitácora; el hash en el paquete de BLK-F1-030 |
+| SEC-054 (parte) | 29b, 29e-1, 29i-1, 29i-2 | Enlace ≤ 24 h con sesión y bitácora (`SEC_054_…` de la llave y el contenedor); manifiesto y firma en BLK-F1-030 |
+| D39 | 29b, 29d, 29i-1, 29i-2, 29i-3, 29j-2 | Archivo 7 días, enlaces ≤ 24 h regenerables y limpieza diaria |
+| UX-075, UX-113, UX-076 | 29j-1, 29j-2, 29k | Web con E2E y axe (`web-admin.spec.ts`, pasos 11 a 13) |
+| `ENT-ExportJob`, `ENT-AuditEntry`, API-Exports | 29d, 29e, 29i | `ExportSchemaTests`, `StructureEndpointsTests.*Export*` |
+
+Queda fuera del cierre: 29h (XLSX y PDF; espera la revisión G2b de la licencia de QuestPDF), el paquete probatorio (BLK-F1-030), el verificador (BLK-F1-031) y TST-104 (BLK-F3-002).
