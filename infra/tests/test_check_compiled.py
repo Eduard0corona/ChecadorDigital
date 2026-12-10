@@ -212,5 +212,53 @@ class GatewayWafTests(unittest.TestCase):
                     check.check_gateway_waf(document)
 
 
+MAPPED_RULES = {
+    "copy": [
+        {
+            "name": "value",
+            "count": "[length(parameters('deleteAfterRules'))]",
+            "input": "[createObject('enabled', true(), 'name', parameters('deleteAfterRules')[copyIndex('value')].name, 'type', 'Lifecycle', 'definition', "
+            "createObject('filters', createObject('blobTypes', createArray('blockBlob'), 'prefixMatch', createArray(format('{0}/', "
+            "parameters('deleteAfterRules')[copyIndex('value')].container))), 'actions', createObject('baseBlob', createObject('delete', "
+            "createObject('daysAfterCreationGreaterThan', parameters('deleteAfterRules')[copyIndex('value')].deleteAfterDays)))))]",
+        }
+    ]
+}
+
+
+def storage(rules, mapped=MAPPED_RULES):
+    """La plantilla del entorno: main.bicep → módulo de la cuenta (con las reglas) → módulo de AVM (con managementPolicyRules)."""
+    avm = {"type": "Microsoft.Resources/deployments", "properties": {"parameters": {"managementPolicyRules": mapped}}}
+    module = {
+        "type": "Microsoft.Resources/deployments",
+        "properties": {"parameters": {"deleteAfterRules": {"value": rules}}, "template": {"resources": {"account": avm}}},
+    }
+    return {"resources": {"storage": module}}
+
+
+EXPORTS_RULE = {"name": "exports-8-days", "container": "exports", "deleteAfterDays": 8}
+
+
+class ExportsLifecycleTests(unittest.TestCase):
+    def test_the_rule_of_the_day_after_the_expiry_passes(self):
+        check.check_exports_lifecycle(storage([EXPORTS_RULE]))
+
+    def test_each_weakening_fails(self):
+        cases = {
+            "deleted on the day it expires": storage([{**EXPORTS_RULE, "deleteAfterDays": 7}]),
+            "deleted before it expires": storage([{**EXPORTS_RULE, "deleteAfterDays": 1}]),
+            "kept a month": storage([{**EXPORTS_RULE, "deleteAfterDays": 30}]),
+            "days as text": storage([{**EXPORTS_RULE, "deleteAfterDays": "8"}]),
+            "no rule for exports": storage([{**EXPORTS_RULE, "container": "imports"}]),
+            "two rules for exports": storage([EXPORTS_RULE, {**EXPORTS_RULE, "name": "otra"}]),
+            "the module drops the rules": storage([EXPORTS_RULE], mapped={"value": []}),
+            "no rules at all": {"resources": {}},
+        }
+        for name, document in cases.items():
+            with self.subTest(name=name):
+                with self.assertRaises(AssertionError):
+                    check.check_exports_lifecycle(document)
+
+
 if __name__ == "__main__":
     unittest.main()

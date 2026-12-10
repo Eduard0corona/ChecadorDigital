@@ -38,6 +38,23 @@ type containerType = {
 @description('Contenedores de blob.')
 param containers containerType[]
 
+@sealed()
+@description('Una regla de ciclo de vida: borra cada blob de un contenedor cierto número de días después de crearlo (05 §13.5, SEC-035).')
+type deleteAfterRuleType = {
+  @description('El nombre de la regla.')
+  name: string
+
+  @description('El contenedor: la regla toca solo sus blobs.')
+  container: string
+
+  @description('Los días desde la creación del blob después de los que se borra.')
+  @minValue(1)
+  deleteAfterDays: int
+}
+
+@description('Reglas de ciclo de vida de la cuenta, una por contenedor; vacío: sin política.')
+param deleteAfterRules deleteAfterRuleType[] = []
+
 @description('Días de soft delete de blobs y contenedores (05 §19.3: 7).')
 param softDeleteDays int
 
@@ -92,6 +109,31 @@ module account 'br/public:avm/res/storage/storage-account:0.33.2' = {
         }
       ]
     }
+    // El borrado lo hace la plataforma una vez al día; el soft delete de la cuenta guarda el blob borrado sus días.
+    managementPolicyRules: [
+      for rule in deleteAfterRules: {
+        enabled: true
+        name: rule.name
+        type: 'Lifecycle'
+        definition: {
+          filters: {
+            blobTypes: [
+              'blockBlob'
+            ]
+            prefixMatch: [
+              '${rule.container}/'
+            ]
+          }
+          actions: {
+            baseBlob: {
+              delete: {
+                daysAfterCreationGreaterThan: rule.deleteAfterDays
+              }
+            }
+          }
+        }
+      }
+    ]
     privateEndpoints: [
       {
         subnetResourceId: privateEndpointSubnetResourceId

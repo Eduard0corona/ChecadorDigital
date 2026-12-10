@@ -102,7 +102,7 @@ jobs:
 
       # Lo que el linter y PSRule no ven: la política de inmutabilidad del contenedor anchors, el lock del grupo WORM, su
       # único escritor y los 10 años de calendario de prod (ADR-003, 05 §5.6), y los límites y los registros del WAF
-      # (07 §1.1, invariante 9). Las aserciones tienen sus propias pruebas.
+      # (07 §1.1, invariante 9), y la regla de ciclo de vida de exports (05 §11.4). Las aserciones tienen sus propias pruebas.
       - name: Aserciones sobre el ARM compilado
         run: |
           set -euo pipefail
@@ -110,6 +110,7 @@ jobs:
           python3 infra/tests/check_compiled.py anchor-template "$RUNNER_TEMP/arm/infra_anchor_main.bicep.json"
           python3 infra/tests/check_compiled.py anchor-prod-params "$RUNNER_TEMP/arm/infra_anchor_env_prod.bicepparam.json"
           python3 infra/tests/check_compiled.py gateway-waf "$RUNNER_TEMP/arm/infra_main.bicep.json"
+          python3 infra/tests/check_compiled.py exports-lifecycle "$RUNNER_TEMP/arm/infra_main.bicep.json"
 
       # PSRule llama al binario de Bicep que instaló `az bicep install` (la versión fija de arriba).
       - name: PSRule for Azure

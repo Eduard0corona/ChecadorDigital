@@ -351,8 +351,51 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         (await FilesAsync(world.Database, job)).Count.ShouldBe(3);
     }
 
+    [Fact]
+    public async Task An_export_keeps_its_files_7_days_and_then_the_daily_cleanup_deletes_them_and_expires_it_keeping_its_rows()
+    {
+        // A, completed now; B, completed a day later (05 §11.4: each keeps its files 7 days from its completion).
+        var clock = new FieldEncryptionTests.MutableClock(Now);
+        await using var world = await WorldAsync(clock: clock);
+        var first = await RequestAsync(world.Database, coordinates: false);
+        await RunAsync(world.Database, first);
+        clock.Now = Now + Duration.FromDays(1);
+        var second = await RequestAsync(world.Database, coordinates: false);
+        await RunAsync(world.Database, second);
+        var firstFiles = await FilesAsync(world.Database, first);
+        var secondFiles = await FilesAsync(world.Database, second);
+        (await BlobsAsync(world.Container)).Count.ShouldBe(6);
+
+        // A millisecond before A expires, nothing is due.
+        clock.Now = Now + Duration.FromDays(7) - Duration.FromMilliseconds(1);
+        (await ExpireAsync(world.Database)).ShouldBe(0);
+        (await BlobsAsync(world.Container)).Count.ShouldBe(6);
+        (await ExportAsync(world.Database, first)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
+
+        // When A expires, the cleanup deletes its three files and expires it; its rows stay, with the name and the hash of each file. B is untouched.
+        clock.Now = Now + Duration.FromDays(7);
+        (await ExpireAsync(world.Database)).ShouldBe(1);
+        var expired = await ExportAsync(world.Database, first);
+        (expired.Status, expired.UpdatedAtUtc, expired.UpdatedByUserId).ShouldBe((nameof(ExportJobStatus.Expired), NowInRow.AddDays(7), null));
+        (await FilesAsync(world.Database, first)).Select(static file => (file.BlobPath, Convert.ToHexString(file.Sha256)))
+            .ShouldBe(firstFiles.Select(static file => (file.BlobPath, Convert.ToHexString(file.Sha256))));
+        (await BlobsAsync(world.Container)).Keys.ShouldBe(secondFiles.Select(static file => file.BlobPath), ignoreOrder: true);
+        (await ExportAsync(world.Database, second)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
+
+        // Running it again (a retry, or the next day before B expires) finds nothing.
+        (await ExpireAsync(world.Database)).ShouldBe(0);
+        (await BlobsAsync(world.Container)).Count.ShouldBe(3);
+
+        // The day after, B expires too; a file already gone (the lifecycle policy of the container) does not stop it.
+        await world.Container.DeleteBlobAsync(secondFiles[0].BlobPath, cancellationToken: Token);
+        clock.Now = Now + Duration.FromDays(8);
+        (await ExpireAsync(world.Database)).ShouldBe(1);
+        (await ExportAsync(world.Database, second)).Status.ShouldBe(nameof(ExportJobStatus.Expired));
+        (await BlobsAsync(world.Container)).ShouldBeEmpty();
+    }
+
     // Ana since 2020 and Beto, who left on 15 March, in Monterrey; a workday and a punch of each; their chains; the template; a container of their own.
-    private async Task<World> WorldAsync(bool jobServer = false)
+    private async Task<World> WorldAsync(bool jobServer = false, IClock? clock = null)
     {
         var profile = new EmployerProfile(Employer, "Comercial del Norte, S.A. de C.V.", "CNO010101AB1", [new(Guid.CreateVersion7(), "Y9876543210", Monterrey, true)]);
         var sources = new ExportSources(profile);
@@ -387,7 +430,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             services.AddLogging();
             services.AddMetrics();
             services.AddReportingModule();
-            services.Replace(ServiceDescriptor.Singleton<IClock>(new FixedClock(Now)));
+            services.Replace(ServiceDescriptor.Singleton<IClock>(clock ?? new FixedClock(Now)));
             services.AddSingleton<IOrganizationQueries>(sources.Organization);
             services.AddSingleton<IAttendanceQueries>(sources.Attendance);
             services.AddSingleton<ITimeTrackingQueries>(sources.TimeTracking);
@@ -460,6 +503,14 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
         await using var scope = database.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<GenerateExportJob>().RunAsync(TestDatabase.TenantA, job, null, Token);
+    }
+
+    // As Hangfire runs the cleanup of a tenant, inside it (TenantJobFilter).
+    private static async Task<int> ExpireAsync(TestDatabase database)
+    {
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = database.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ExpiredExportsJob>().ExpireAsync(Token);
     }
 
     private static async Task<ExportJob> ExportAsync(TestDatabase database, Guid job)

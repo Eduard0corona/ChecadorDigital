@@ -6,12 +6,15 @@ grupo tenga su lock y de que solo la identidad del Worker pueda escribir en él 
 que esto revisa la plantilla compilada de anchor/main.bicep y los parámetros de prod.
 
 También revisa la política del WAF de Application Gateway en la plantilla del entorno: que acepte los tamaños del contrato
-(07 §1.1), que no bloquee la selfie y que sus registros no guarden el contenido de las solicitudes (invariante 9).
+(07 §1.1), que no bloquee la selfie y que sus registros no guarden el contenido de las solicitudes (invariante 9). Y la regla
+de ciclo de vida del contenedor `exports`: que borre cada archivo de una exportación el día después de que vence, nunca antes
+(05 §11.4, SEC-035).
 
 Uso:
   python3 infra/tests/check_compiled.py anchor-template <archivo.json>   # az bicep build --file infra/anchor/main.bicep
   python3 infra/tests/check_compiled.py anchor-prod-params <archivo.json> # az bicep build-params ... prod.bicepparam
   python3 infra/tests/check_compiled.py gateway-waf <archivo.json>       # az bicep build --file infra/main.bicep
+  python3 infra/tests/check_compiled.py exports-lifecycle <archivo.json> # az bicep build --file infra/main.bicep
 Salida: 0 = se cumple; 1 = no se cumple (con el motivo).
 """
 from __future__ import annotations
@@ -30,6 +33,8 @@ IDENTITY_TYPE = "Microsoft.ManagedIdentity/userAssignedIdentities"
 CONTRACT_MAX_BODY_KB = 2048
 # Lo que los registros del WAF borran de cada solicitud: argumentos, cuerpo, cookies y el token.
 SCRUBBED_EVERYTHING = {"RequestArgNames", "RequestPostArgNames", "RequestJSONArgNames", "RequestCookieNames"}
+# 05 §11.4: cada archivo de una exportación vale 7 días desde que se escribe; la regla lo borra el día 8.
+EXPORT_FILE_DAYS = 7
 SYMBOLIC_REFERENCE = re.compile(r"\[reference\('([A-Za-z_][A-Za-z0-9_]*)'\)\.principalId\]")
 
 
@@ -193,10 +198,42 @@ def check_gateway_waf(template: dict) -> None:
         raise AssertionError("la regla 920420 bloquea image/jpeg: la selfie del contrato nunca llegaría (07, D18)")
 
 
+def check_exports_lifecycle(template: dict) -> None:
+    """La regla de ciclo de vida de `exports`: una sola, que borra cada blob después de los 7 días del archivo y a más tardar el
+    día 8, y que el módulo de la cuenta lleva a su política (managementPolicyRules) con el prefijo del contenedor."""
+    rule_sets = [
+        parameters["deleteAfterRules"]["value"]
+        for parameters in _nested_parameters(template)
+        if isinstance(parameters.get("deleteAfterRules"), dict) and isinstance(parameters["deleteAfterRules"].get("value"), list)
+    ]
+    if len(rule_sets) != 1:
+        raise AssertionError(f"se esperaba una lista de reglas de ciclo de vida para la cuenta de Storage; hay {len(rule_sets)}")
+    exports = [rule for rule in rule_sets[0] if isinstance(rule, dict) and rule.get("container") == "exports"]
+    if len(exports) != 1:
+        raise AssertionError(f"se esperaba una regla de ciclo de vida para exports; hay {len(exports)}")
+    days = exports[0].get("deleteAfterDays")
+    if not isinstance(days, int) or isinstance(days, bool) or not EXPORT_FILE_DAYS < days <= EXPORT_FILE_DAYS + 1:
+        raise AssertionError(
+            f"deleteAfterDays de exports es {days!r}: debe borrar después de los {EXPORT_FILE_DAYS} días del archivo y a más tardar el día"
+            f" {EXPORT_FILE_DAYS + 1} (05 §11.4)"
+        )
+    mapped = [
+        json.dumps(parameters["managementPolicyRules"])
+        for parameters in _nested_parameters(template)
+        if isinstance(parameters.get("managementPolicyRules"), dict)
+    ]
+    if not any(
+        all(part in text for part in ("deleteAfterRules", "daysAfterCreationGreaterThan", "deleteAfterDays", "prefixMatch", ".container"))
+        for text in mapped
+    ):
+        raise AssertionError("el módulo de la cuenta no lleva las reglas a managementPolicyRules (borrado por días desde la creación, con prefijo)")
+
+
 CHECKS = {
     "anchor-template": check_anchor_template,
     "anchor-prod-params": check_anchor_prod_params,
     "gateway-waf": check_gateway_waf,
+    "exports-lifecycle": check_exports_lifecycle,
 }
 
 
