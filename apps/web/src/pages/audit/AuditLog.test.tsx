@@ -589,6 +589,26 @@ describe('UX-076, the tab "Acciones" (RF-ADM-017, SEC-045)', () => {
     expect(auditRequests(sent)).toHaveLength(1);
   });
 
+  it('says a day out of range under its field instead of leaving it out or doing nothing', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAudit(auditor);
+
+    await entriesTable();
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '20261-12-01' } });
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '9999-12-31' } });
+    await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
+
+    const message = 'Escribe una fecha entre el 01/01/1900 y el 30/12/9998, con año de 4 cifras.';
+    expect(screen.getByLabelText('Desde')).toHaveFocus();
+    expect(screen.getByLabelText('Desde')).toHaveAccessibleDescription(
+      expect.stringContaining(message) as string,
+    );
+    expect(screen.getByLabelText('Hasta')).toHaveAccessibleDescription(
+      expect.stringContaining(message) as string,
+    );
+    expect(auditRequests(sent)).toHaveLength(1);
+  });
+
   it('PRV_032_shows_only_the_accesses_to_sensitive_data_by_the_action_of_the_api_and_says_when_there_are_none', async () => {
     const user = userEvent.setup();
     const { sent } = renderAudit(auditor, {
@@ -903,6 +923,51 @@ describe('UX-076, the tab "Exportaciones" (RF-AUT-005: "quién exportó qué y p
       'href',
       `/reportes/descargas/${EXPORT}`,
     );
+  });
+
+  it('says when an export has more actions than the ones shown, and takes to all of them in "Acciones" by the state of the navigation (RF-AUT-005)', async () => {
+    const user = userEvent.setup();
+    const { sent, router } = renderAudit(
+      admin,
+      {
+        list: () => page([summary(EXPORT)]),
+        exports: { [EXPORT]: view(summary(EXPORT)) },
+        audit: (search) =>
+          search.get('entityType') === 'ExportJob' && search.get('entityId') === EXPORT
+            ? search.has('cursor')
+              ? page([mine])
+              : page([entry(46, { action: 'ExportDownloaded', reason: null })], 'mas')
+            : page([]),
+      },
+      '/autoridad/bitacora/exportaciones',
+    );
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Ver el detalle de la exportación pedida el 09/12/2026 a las 10:05',
+      }),
+    );
+    await screen.findByRole('table', { name: 'Acciones de la bitácora sobre esta exportación' });
+    const details = document.getElementById(`bitacora-exportacion-${EXPORT}`);
+    expect(details).toHaveTextContent(
+      'Aquí solo se ven sus 50 acciones más recientes. Hay más, y la solicitud (quién la pidió y por qué) puede estar entre ellas.',
+    );
+
+    await user.click(screen.getByRole('link', { name: 'Ver todas sus acciones en «Acciones»' }));
+    expect(
+      await screen.findByText('1 acción cargada. Hay más: usa «Cargar más» para verlas.'),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/autoridad/bitacora');
+    expect(router.state.location.search).toBe('');
+    expect(query(auditRequests(sent).at(-1))).toEqual({
+      entityType: 'ExportJob',
+      entityId: EXPORT,
+      limit: '50',
+    });
+    expect(screen.getByRole('combobox', { name: 'Tipo de entidad' })).toHaveValue('ExportJob');
+    expect(screen.getByRole('textbox', { name: 'Id de la entidad' })).toHaveValue(EXPORT);
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    expect(await screen.findByText('2 acciones cargadas.')).toBeInTheDocument();
   });
 
   it('says when none of the actions of an export is within reach', async () => {

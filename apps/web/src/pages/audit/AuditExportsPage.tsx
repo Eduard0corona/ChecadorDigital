@@ -330,6 +330,19 @@ function ExportAuditDetails({ exportId }: { exportId: string }) {
         {actions.isSuccess && actions.data.items.length === 0 && (
           <p>{t(($) => $.page.auditLog.exports.details.noActions)}</p>
         )}
+        {actions.isSuccess && actions.data.nextCursor !== null && (
+          // Newest first: what a full page leaves out are the oldest actions, the request among them (RF-AUT-005, PRV-035).
+          <p>
+            {t(($) => $.page.auditLog.exports.details.more, { limit: AUDIT_PAGE_SIZE })}{' '}
+            <Link
+              className="text-primary underline underline-offset-4"
+              state={{ entityType: EXPORT_ENTITY, entityId: exportId }}
+              to={AUDIT_PATH}
+            >
+              {t(($) => $.page.auditLog.exports.details.moreLink)}
+            </Link>
+          </p>
+        )}
         {actions.isSuccess && actions.data.items.length > 0 && (
           <div className="overflow-auto rounded-field border border-border bg-background">
             <table className="w-full border-collapse text-body-dense">

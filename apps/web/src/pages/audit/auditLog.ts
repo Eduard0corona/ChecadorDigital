@@ -319,7 +319,7 @@ export const isFiltered = (filters: AuditFilters): boolean =>
   );
 
 /** A rule of the filters the page checks before it asks; each one has its message under its field. */
-export type FilterRule = 'actorInvalid' | 'entityIdInvalid' | 'toBeforeFrom';
+export type FilterRule = 'actorInvalid' | 'entityIdInvalid' | 'dateOutOfRange' | 'toBeforeFrom';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -329,8 +329,19 @@ const ENTITY_ID = /^[!-~]{1,64}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
+ * The days a filter can name. A date field takes years of 5 and 6 digits, which `DATE` does not read; the API takes instants of the years 0001 to 9998,
+ * and the last day asks for the start of the day after it; and `Date.UTC` reads the years 0 to 99 as 1900 to 1999. The log has nothing before 2026.
+ */
+export const FIRST_DAY = '1900-01-01';
+export const LAST_DAY = '9998-12-30';
+
+const outOfRange = (date: string) =>
+  date !== '' && (!DATE.test(date) || date < FIRST_DAY || date > LAST_DAY);
+
+/**
  * The rules of the filters (`ListAuditEntriesValidator` of the API), checked in the browser to say them under each field: the actor is the id of a
- * person (a UUID), the id of an entity is ASCII without spaces of 64 at most, and the last day is not before the first. The API checks them again.
+ * person (a UUID), the id of an entity is ASCII without spaces of 64 at most, each day is between `FIRST_DAY` and `LAST_DAY` (never left out without
+ * saying it), and the last day is not before the first. The API checks them again.
  */
 export function checkFilters(
   filters: AuditFilters,
@@ -346,7 +357,13 @@ export function checkFilters(
     found.push({ field: 'entityId', rule: 'entityIdInvalid' });
   }
 
-  if (DATE.test(filters.from) && DATE.test(filters.to) && filters.to < filters.from) {
+  if (outOfRange(filters.from)) {
+    found.push({ field: 'from', rule: 'dateOutOfRange' });
+  }
+
+  if (outOfRange(filters.to)) {
+    found.push({ field: 'to', rule: 'dateOutOfRange' });
+  } else if (DATE.test(filters.from) && DATE.test(filters.to) && filters.to < filters.from) {
     found.push({ field: 'to', rule: 'toBeforeFrom' });
   }
 
