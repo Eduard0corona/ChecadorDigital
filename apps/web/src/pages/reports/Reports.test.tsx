@@ -1409,6 +1409,31 @@ describe('"Exportar CSV" (07 GET /reports/{reportCode}/export, RF-REP-012)', () 
     expect(save).not.toHaveBeenCalled();
   });
 
+  it('drops the result of the last export when the filters change, so it never speaks of another report (WCAG 3.3.1)', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(browser, 'saveFile').mockImplementation(() => undefined);
+    renderReports(hr, {
+      export: () => ({
+        status: 422,
+        body: { status: 422, code: 'ReportTooLarge', traceId: TRACE },
+      }),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Exportar CSV' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El reporte es demasiado grande para exportarlo',
+    );
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Agrupar por' }), 'workSite');
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText('El reporte es demasiado grande para exportarlo'),
+      ).not.toBeInTheDocument();
+    });
+    expect(await screen.findByRole('button', { name: 'Exportar CSV' })).toBeEnabled();
+  });
+
   it('says how long to wait on a 429, and "Reintentar" exports again', async () => {
     const user = userEvent.setup();
     const save = vi.spyOn(browser, 'saveFile').mockImplementation(() => undefined);
