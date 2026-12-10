@@ -124,7 +124,7 @@ public sealed partial class StructureEndpointsTests
         Figure(tenant.Body, "workers").ShouldBe(4);
         tenant.Body["highlights"]!.AsArray().Select(static site => (site!["workSiteName"]!.GetValue<string>(), Parts(site["agreementRate"])))
             .ShouldBe([("Centro CDMX-02", (0L, 1L)), ("Centro CDMX-01", (1L, 3L))], "the worst first");
-        Parts(tenant.Body["totals"]!["recordQuality"]!["agreementRate"]).ShouldBe((2L, 4L));
+        Parts(tenant.Body["totals"]!["recordQuality"]!["agreementRate"]).ShouldBe((1L, 4L), "only Carla accepted: the totals add up the two sites");
     }
 
     /// <summary>The row with the standing before the agreement at the end of its date (RN-168), as the consumer of the daily fact writes it.</summary>

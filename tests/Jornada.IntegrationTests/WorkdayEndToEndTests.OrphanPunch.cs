@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Reporting.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -44,7 +45,7 @@ public sealed partial class WorkdayEndToEndTests
         var (accepted, answer) = await CorrectionAcceptanceTests.AcceptAsync(client, proposal.Id, proposal.Content, Guid.NewGuid());
         accepted.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
         await RecalculatedAsync(worker, identity.Database);
-        var fact = (await FactsAsync(worker, employee)).ShouldHaveSingleItem();
+        var fact = await FactOfAsync(worker, employee, day);
         (fact.EffectiveMinutes, fact.IsIncomplete, fact.IsCorrected, fact.PunchByCorrectionCount).ShouldBe((480, false, true, (int?)1));
         (await ComparableAsync(hr, day)).ShouldBe(new OrphanFigures(Expected: 1, Attended: 1, Worked: 1, Orphans: 0, WithoutRecord: 0, Corrected: 1));
     }
@@ -78,7 +79,7 @@ public sealed partial class WorkdayEndToEndTests
         var (accepted, answer) = await CorrectionAcceptanceTests.AcceptAsync(client, proposal.Id, proposal.Content, Guid.NewGuid());
         accepted.ShouldBe(HttpStatusCode.OK, answer.ToJsonString());
         await RecalculatedAsync(worker, identity.Database);
-        var fact = (await FactsAsync(worker, employee)).ShouldHaveSingleItem();
+        var fact = await FactOfAsync(worker, employee, day);
         (fact.EffectiveMinutes, fact.PunchValidCount, fact.PunchUnderReviewCount).ShouldBe((0, (int?)0, (int?)0));
         (await ComparableAsync(hr, day)).ShouldBe(new OrphanFigures(Expected: 1, Attended: 0, Worked: 0, Orphans: 0, WithoutRecord: 1, Corrected: 0));
         (await PunchesAsync(identity.Database, employee)).ShouldBe(["ClockOut"], "the exit is invalidated, never deleted (D14)");
@@ -122,6 +123,18 @@ public sealed partial class WorkdayEndToEndTests
             () => (fact.GrossMinutes, fact.EffectiveMinutes).ShouldBe((0, 0), "no hours are estimated for the missing entry (P-2)"),
             () => (fact.PunchCount, fact.PunchValidCount).ShouldBe(((int?)1, (int?)1)));
         (await PunchesAsync(database, employee)).ShouldBe(["ClockOut"], "the system never creates the entry (P-2)");
+    }
+
+    /// <summary>
+    /// The fact of the date after a correction: the change of status rewrote the facts of d−1..d+1 (RN-030, BLK-F1-032 part 32b-3), and the neighbours
+    /// are dense days without a workday, as the nightly sweep leaves them.
+    /// </summary>
+    private static async Task<DailyEmployeeFact> FactOfAsync(ServiceProvider worker, EmployeeId employee, LocalDate day)
+    {
+        var facts = await FactsAsync(worker, employee);
+        facts.Select(static row => row.WorkdayDate).ShouldBe([day.PlusDays(-1).ToDateOnly(), day.ToDateOnly(), day.PlusDays(1).ToDateOnly()]);
+        facts.Where(row => row.WorkdayDate != day.ToDateOnly()).ShouldAllBe(static row => row.WorkdayCount == 0);
+        return facts[1];
     }
 
     /// <summary>The changes delivered to Attendance, the date recalculated and its recalculation delivered to the daily fact.</summary>
