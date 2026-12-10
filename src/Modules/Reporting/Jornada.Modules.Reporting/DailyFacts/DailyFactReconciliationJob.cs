@@ -5,6 +5,7 @@ using Jornada.Infrastructure.Jobs;
 using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Reporting.Persistence;
+using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Telemetry;
 using Microsoft.Data.SqlClient;
@@ -24,9 +25,11 @@ internal sealed record DailyFactReconciliation(int Missing, int Stale, int Orpha
 
 /// <summary>
 /// <c>DailyFactReconciliationJob</c> (04 §2.7 step 6: the nightly sweep that reconciles the daily fact with the workdays for <c>d−7..d</c>; BLK-F1-017 part
-/// 17f-3): for each worker with a labour relation in force on some of those dates, or with a row on one of them, it writes every date as its attendance says
-/// (<see cref="IAttendanceQueries"/>, <see cref="DailyFactWriter"/>). It creates the dense rows of the dates without workdays (04 S-01), which no event
-/// writes, repairs what the consumer of <c>WorkdayRecalculatedV1</c> missed and counts it in <c>daily_fact.discrepancies</c> (0 expected).
+/// 17f-3), up to <c>d+1</c> since BLK-F1-032 part 32b-3 (S8): for each worker with a labour relation in force on some of those dates, or with a row on one
+/// of them, it writes every date as its attendance and the punches of the date say (<see cref="IAttendanceQueries"/>,
+/// <see cref="ITimeTrackingQueries.CountPunchesByDateAsync"/>, <see cref="DailyFactWriter"/>). It creates the dense rows of the dates without workdays
+/// (04 S-01), which no event writes, repairs what the consumer of <c>WorkdayRecalculatedV1</c> missed and counts it in <c>daily_fact.discrepancies</c>
+/// (0 expected).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -38,7 +41,12 @@ internal sealed record DailyFactReconciliation(int Missing, int Stale, int Orpha
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the hour and the date of the tenant are those of its default zone (06 §10.1 <c>plat.Tenant.DefaultTimeZone</c>), not those of each work
-/// site: a tenant with sites in several zones runs once, and the range of eight dates covers the difference between the zones of the country.
+/// site: a tenant with sites in several zones runs once, and the range of nine dates covers the difference between the zones of the country.
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> (S8) the run of 02:00 of <c>d</c> also writes the dense rows of <c>d+1</c>, so that the dashboard of the day has the rows of its
+/// workers from 00:00 (the schedule, the expected start and the standing of each); a worker hired on <c>d+1</c> after the run has no row until the next run
+/// or their first recalculation. A row of <c>d+1</c> is written again by the run of the next night, as one of its dates.
 /// </para>
 /// </remarks>
 internal sealed partial class DailyFactReconciliationJob(
@@ -46,11 +54,15 @@ internal sealed partial class DailyFactReconciliationJob(
     IUnitOfWork unitOfWork,
     IOrganizationQueries organization,
     IAttendanceQueries attendance,
+    ITimeTrackingQueries timeTracking,
     IClock clock,
     ILogger<DailyFactReconciliationJob> logger)
 {
     /// <summary>How many dates before <c>d</c> it reconciles (04 §2.7 step 6: <c>d−7..d</c>).</summary>
     public const int DaysBack = 7;
+
+    /// <summary>How many dates after <c>d</c> it writes (S8: the rows of <c>d+1</c> exist from its 00:00).</summary>
+    public const int DaysAhead = 1;
 
     /// <summary>The default zone of <c>plat.Tenant</c> (06 §10.1), for a zone that the database of zones does not know.</summary>
     public const string DefaultTimeZone = "America/Mexico_City";
@@ -61,7 +73,7 @@ internal sealed partial class DailyFactReconciliationJob(
     private static readonly Counter<long> DenseRows = JornadaTelemetry.Meter.CreateCounter<long>(
         "daily_fact.dense_rows", description: "Rows of dates without workdays that the nightly reconciliation created (04 S-01).");
 
-    /// <summary>One run over the tenant, for <c>d−7..d</c> with <c>d</c> the date of now in the zone of the tenant.</summary>
+    /// <summary>One run over the tenant, for <c>d−7..d+1</c> with <c>d</c> the date of now in the zone of the tenant.</summary>
     /// <param name="tenant">The tenant (the argument that <c>TenantJobFilter</c> opens its scope with).</param>
     /// <param name="timeZone">The default zone of the tenant, as <see cref="DailyFactReconciliationFanOut"/> read it.</param>
     /// <param name="cancellationToken">Cancels the run.</param>
@@ -70,7 +82,7 @@ internal sealed partial class DailyFactReconciliationJob(
     public async Task RunAsync(TenantId tenant, string timeZone, CancellationToken cancellationToken)
     {
         var today = clock.GetCurrentInstant().InZone(ZoneOf(timeZone)).Date;
-        var result = await ReconcileAsync(new DateInterval(today.PlusDays(-DaysBack), today), cancellationToken).ConfigureAwait(false);
+        var result = await ReconcileAsync(new DateInterval(today.PlusDays(-DaysBack), today.PlusDays(DaysAhead)), cancellationToken).ConfigureAwait(false);
         Discrepancies.Add(result.Missing, new KeyValuePair<string, object?>(JornadaTelemetry.Tags.Status, "missing"));
         Discrepancies.Add(result.Stale, new KeyValuePair<string, object?>(JornadaTelemetry.Tags.Status, "stale"));
         Discrepancies.Add(result.Orphan, new KeyValuePair<string, object?>(JornadaTelemetry.Tags.Status, "orphan"));
@@ -131,16 +143,18 @@ internal sealed partial class DailyFactReconciliationJob(
 
     private async Task<DailyFactReconciliation> WriteAsync(EmployeeId employee, DateInterval dates, DateTime nowUtc, CancellationToken cancellationToken)
     {
-        // The rows first, locked until the worker commits, then the attendance (as the consumer): a delivery of one of these dates waits for this
-        // transaction, and this one waits for a delivery that holds one of them.
+        // The rows first, locked until the worker commits, then the attendance and its punches (as the consumer): a delivery of one of these dates waits
+        // for this transaction, and this one waits for a delivery that holds one of them.
         var facts = await DailyFactWriter.ReadForUpdateAsync(context, employee, dates, cancellationToken).ConfigureAwait(false);
-        var days = (await attendance.GetAttendanceDaysAsync(employee, dates, cancellationToken).ConfigureAwait(false)).ToDictionary(static day => day.Date);
+        var attendanceDays = await attendance.GetAttendanceDaysAsync(employee, dates, cancellationToken).ConfigureAwait(false);
+        var punches = await DailyFactWriter.CountPunchesAsync(timeTracking, employee, attendanceDays, cancellationToken).ConfigureAwait(false);
+        var days = attendanceDays.ToDictionary(static day => day.Date);
 
         int missing = 0, stale = 0, orphan = 0, dense = 0;
         foreach (var date in dates)
         {
             var day = days.GetValueOrDefault(date);
-            switch (DailyFactWriter.Write(context, facts.GetValueOrDefault(date.ToDateOnly()), employee, date, day, nowUtc))
+            switch (DailyFactWriter.Write(context, facts.GetValueOrDefault(date.ToDateOnly()), employee, date, day, punches.GetValueOrDefault(date), nowUtc))
             {
                 case DailyFactChange.Added when day!.Workdays.Count == 0:
                     dense++;

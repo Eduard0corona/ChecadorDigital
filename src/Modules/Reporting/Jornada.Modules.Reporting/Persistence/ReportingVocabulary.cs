@@ -2,7 +2,8 @@ namespace Jornada.Modules.Reporting.Persistence;
 
 /// <summary>
 /// The values the columns of text of <c>rep.DailyEmployeeFact</c> admit (04 §2.2). The same names as the enumerations of Scheduling that Attendance
-/// calculates with: Reporting does not consume the contracts of Scheduling (05 §3.4), so it spells them here, and an integration test compares both.
+/// calculates with, and as the standing before the agreement of Compliance that Attendance passes on: Reporting consumes the contracts of neither
+/// (05 §3.4), so it spells them here, and an integration test compares them.
 /// </summary>
 internal static class ReportingVocabulary
 {
@@ -20,4 +21,10 @@ internal static class ReportingVocabulary
 
     /// <summary><c>WorkdayType</c> and <c>ActualWorkdayType</c> (RN-045).</summary>
     public static IReadOnlyList<string> WorkdayTypes { get; } = ["Day", "Night", "Mixed"];
+
+    /// <summary><c>ScheduleKind</c> (04 §2.2, RN-040…044; <c>None</c> is "sin horario"; BLK-F1-032 part 32b-3).</summary>
+    public static IReadOnlyList<string> ScheduleKinds { get; } = ["Fixed", "Rotating", "Flexible", "None"];
+
+    /// <summary><c>AgreementStatus</c> (04 §2.2, RN-168; BLK-F1-032 part 32b-3).</summary>
+    public static IReadOnlyList<string> AgreementStatuses { get; } = ["Accepted", "PendingReacceptance", "WithoutAgreement", "Declined"];
 }

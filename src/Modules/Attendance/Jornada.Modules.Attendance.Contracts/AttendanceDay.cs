@@ -68,7 +68,10 @@ public sealed record AttendanceDay(
     string AgreementStatus,
     int? AgreementVersion);
 
-/// <summary>A calculated workday of a date (06 ENT-WorkdayRecord): what calculated it, how it classifies, its minutes and its flags.</summary>
+/// <summary>
+/// A calculated workday of a date (06 ENT-WorkdayRecord): what calculated it, how it classifies, its minutes, its flags and the ids of the punches the
+/// calculation put in it.
+/// </summary>
 /// <param name="Ordinal">Its place among the workdays of its date, from 1.</param>
 /// <param name="CalculationVersion">The version of the calculation that wrote it (RN-222).</param>
 /// <param name="RuleSetVersion">The set of rules in force it was calculated with (RN-222).</param>
@@ -82,6 +85,11 @@ public sealed record AttendanceDay(
 /// <param name="ProvisionalMinutes">The part of <c>W_d</c> that rests on punches "en revisión" (RN-030).</param>
 /// <param name="DisputedMinutes">The part of <c>W_d</c> resolved by the employer (RN-162).</param>
 /// <param name="Flags">Its flags (RN-031).</param>
+/// <param name="Punches">
+/// The ids of its punches, the ones out of sequence included (P-4), and then of the invalidated ones that fall in it (RN-020, RN-021), as
+/// <c>att.WorkdayRecord.SegmentsJson</c> keeps them: the punches of its date that <c>ITimeTrackingQueries.CountPunchesByDateAsync</c> counts (04 §2.2,
+/// MET-041; BLK-F1-032 part 32b-3). Identifiers only.
+/// </param>
 public sealed record CalculatedWorkday(
     int Ordinal,
     int CalculationVersion,
@@ -95,4 +103,5 @@ public sealed record CalculatedWorkday(
     int EffectiveMinutes,
     int ProvisionalMinutes,
     int DisputedMinutes,
-    WorkdayStates Flags);
+    WorkdayStates Flags,
+    IReadOnlyList<Guid> Punches);

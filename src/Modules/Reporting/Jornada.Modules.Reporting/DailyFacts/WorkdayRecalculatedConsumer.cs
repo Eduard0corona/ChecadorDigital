@@ -2,6 +2,7 @@ using Jornada.Application;
 using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.Persistence;
+using Jornada.Modules.TimeTracking.Contracts;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 
@@ -9,7 +10,8 @@ namespace Jornada.Modules.Reporting.DailyFacts;
 
 /// <summary>
 /// Rebuilds the daily fact of the date whose workdays were recalculated (05 §11.1, 06 ENT-DailyEmployeeFact; BLK-F1-017 part 17f-2). The event is thin: the
-/// consumer reads the attendance of the date again (<see cref="IAttendanceQueries"/>), so a late or repeated delivery leaves the row as the source is now
+/// consumer reads the attendance of the date again (<see cref="IAttendanceQueries"/>) and the punches of the date by their status
+/// (<see cref="ITimeTrackingQueries.CountPunchesByDateAsync"/>, BLK-F1-032 part 32b-3), so a late or repeated delivery leaves the row as the source is now
 /// (05 §9.1: at least once and without a global order).
 /// </summary>
 /// <remarks>
@@ -25,7 +27,7 @@ namespace Jornada.Modules.Reporting.DailyFacts;
 /// <c>SUPUESTO:</c> the version of the row grows only when some measure changes, not on each delivery (04 §2.7 says that it grows with each rewrite, and a
 /// delivery that changes nothing does not rewrite it).
 /// </remarks>
-internal sealed class WorkdayRecalculatedConsumer(ReportingDbContext context, IAttendanceQueries attendance, IClock clock)
+internal sealed class WorkdayRecalculatedConsumer(ReportingDbContext context, IAttendanceQueries attendance, ITimeTrackingQueries timeTracking, IClock clock)
     : IIntegrationEventConsumer<WorkdayRecalculatedV1>
 {
     public async Task HandleAsync(WorkdayRecalculatedV1 integrationEvent, IntegrationEventContext eventContext, CancellationToken cancellationToken)
@@ -37,12 +39,14 @@ internal sealed class WorkdayRecalculatedConsumer(ReportingDbContext context, IA
         var date = integrationEvent.WorkdayDate;
         var key = date.ToDateOnly();
 
-        // The row first, locked until the delivery commits, then the attendance: another delivery of the date waits here, and then reads what this one left
-        // and the attendance of its moment.
+        // The row first, locked until the delivery commits, then the attendance and its punches: another delivery of the date waits here, and then reads
+        // what this one left and the attendance of its moment.
         var dates = new DateInterval(date, date);
         var facts = await DailyFactWriter.ReadForUpdateAsync(context, employee, dates, cancellationToken).ConfigureAwait(false);
         var days = await attendance.GetAttendanceDaysAsync(employee, dates, cancellationToken).ConfigureAwait(false);
-        DailyFactWriter.Write(context, facts.GetValueOrDefault(key), employee, date, days is [var day] ? day : null, DailyFactWriter.Utc(clock.GetCurrentInstant()));
+        var punches = await DailyFactWriter.CountPunchesAsync(timeTracking, employee, days, cancellationToken).ConfigureAwait(false);
+        var nowUtc = DailyFactWriter.Utc(clock.GetCurrentInstant());
+        DailyFactWriter.Write(context, facts.GetValueOrDefault(key), employee, date, days is [var day] ? day : null, punches.GetValueOrDefault(date), nowUtc);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 }
