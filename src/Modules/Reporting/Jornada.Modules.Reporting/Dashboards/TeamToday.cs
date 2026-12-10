@@ -334,8 +334,8 @@ internal static class TeamToday
             "jornada:team:today",
             tenant.Value.ToString("N", CultureInfo.InvariantCulture),
             Permissions.TeamView.Value,
-            TodayBoard.Describe(request.Scope),
-            request.Team is { } team ? TodayBoard.Describe(team) : "-",
+            TodayBoard.ScopeKey(request.Scope),
+            request.Team is { } team ? TodayBoard.ScopeKey(team) : "-",
             request.Shift?.ToString(CultureInfo.InvariantCulture) ?? "-",
             date);
     }

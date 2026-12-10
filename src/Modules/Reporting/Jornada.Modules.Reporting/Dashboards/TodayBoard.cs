@@ -280,11 +280,22 @@ internal static class TodayBoard
             "jornada:dashboards:today",
             tenant.Value.ToString("N", CultureInfo.InvariantCulture),
             Permissions.TeamView.Value,
-            Describe(request.Scope),
-            request.Team is { } team ? Describe(team) : "-",
+            ScopeKey(request.Scope),
+            request.Team is { } team ? ScopeKey(team) : "-",
             request.WorkSiteId?.ToString("N", CultureInfo.InvariantCulture) ?? "-",
             request.DepartmentId?.ToString("N", CultureInfo.InvariantCulture) ?? "-",
             date);
+    }
+
+    /// <summary>
+    /// What a scope reaches inside a cache key: <c>all</c> and <c>none</c> as they are, any other scope as the SHA-256 of <see cref="Describe"/> in base64url
+    /// (43 characters), so the key keeps its length whatever the number of units (HybridCache does not store a key past its <c>MaximumKeyLength</c>, 1024
+    /// by default).
+    /// </summary>
+    public static string ScopeKey(EmployeeScope scope)
+    {
+        var described = Describe(scope);
+        return described is "all" or "none" ? described : Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(described)));
     }
 
     /// <summary>What a scope reaches, as a stable text of ids: the whole tenant, nothing, or its person, records, team and units in order.</summary>

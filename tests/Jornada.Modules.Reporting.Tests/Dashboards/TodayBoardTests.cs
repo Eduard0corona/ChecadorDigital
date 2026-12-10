@@ -247,6 +247,27 @@ public sealed class TodayBoardTests
         TodayBoard.CacheKey(Tenant, request, At(2027, 3, 11, 0)).ShouldEndWith(":2027-03-11");
     }
 
+    [Fact]
+    public void The_key_of_the_cache_keeps_its_length_whatever_the_units_of_the_scope_and_still_tells_them_apart()
+    {
+        var units = Enumerable.Range(1, 60)
+            .Select(static index => new OrganizationUnit(AssignmentScope.Department, new Guid($"de000000-0000-0000-0000-{index:D12}")))
+            .ToArray();
+        var wide = units.Aggregate(EmployeeScope.Nothing, static (scope, unit) => scope.Union(EmployeeScope.Within(unit)));
+        var narrower = units[..^1].Aggregate(EmployeeScope.Nothing, static (scope, unit) => scope.Union(EmployeeScope.Within(unit)));
+        var request = new TodayBoardRequest(wide, Team: wide, WorkSiteId: Leon, DepartmentId: Leon);
+        var key = TodayBoard.CacheKey(Tenant, request, Now);
+
+        TodayBoard.Describe(wide).Length.ShouldBeGreaterThan(1024);
+        TodayBoard.ScopeKey(wide).Length.ShouldBe(43);
+        TodayBoard.ScopeKey(EmployeeScope.WholeTenant).ShouldBe("all");
+        TodayBoard.ScopeKey(EmployeeScope.Nothing).ShouldBe("none");
+        key.Length.ShouldBeLessThan(256);
+        TodayBoard.CacheKey(Tenant, request with { Scope = narrower }, Now).ShouldNotBe(key);
+        TodayBoard.CacheKey(Tenant, request with { Team = narrower }, Now).ShouldNotBe(key);
+        TeamToday.CacheKey(Tenant, new TeamTodayRequest(wide, wide, Shift: null, Date: null), Now).Length.ShouldBeLessThan(256);
+    }
+
     private static DailyEmployeeFact Fact(
         int worker,
         LocalDate date,

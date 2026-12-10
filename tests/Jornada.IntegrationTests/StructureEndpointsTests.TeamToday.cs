@@ -180,8 +180,11 @@ public sealed partial class StructureEndpointsTests
         ScheduledMinutes = 480,
     };
 
-    /// <summary>Leaves the workers in an open workday at <paramref name="at"/>, as the path of a punch writes it (06 ENT-EmployeePunchState), in tenant A.</summary>
-    private static async Task WorkingAsync(ApiServer api, IEnumerable<Guid> workers, Instant at)
+    /// <summary>
+    /// Leaves the workers in an open workday at <paramref name="at"/>, working or on a break, as the path of a punch writes it (06 ENT-EmployeePunchState),
+    /// in tenant A.
+    /// </summary>
+    private static async Task WorkingAsync(ApiServer api, IEnumerable<Guid> workers, Instant at, bool onBreak = false)
     {
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
         await using var scope = api.Factory.Services.CreateAsyncScope();
@@ -191,9 +194,9 @@ public sealed partial class StructureEndpointsTests
             TenantId = TestDatabase.TenantA,
             EmployeeId = EmployeeId.From(worker),
             LastPunchId = Guid.CreateVersion7(),
-            LastPunchType = "ClockIn",
+            LastPunchType = onBreak ? "BreakStart" : "ClockIn",
             LastTrustedOccurredAtUtc = at.Minus(Duration.FromMinutes(20)).ToDateTimeUtc(),
-            WorkState = "Working",
+            WorkState = onBreak ? "OnBreak" : "Working",
             OpenWorkdayExpiresAtUtc = at.Plus(Duration.FromHours(12)).ToDateTimeUtc(),
             UpdatedAtUtc = at.ToDateTimeUtc(),
         }));

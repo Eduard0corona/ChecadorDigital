@@ -14,7 +14,8 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The board of the day (07 <c>GET /dashboards/today</c>; RF-REP-001, RF-REP-011, SEC-002, SEC-003; BLK-F1-032 part 32c-1) over SQL Server: the rows of
 /// today of <c>rep.DailyEmployeeFact</c> within the real scope of <c>Team.View</c>, narrowed to the team of the caller, filtered by work site and
-/// department, with its tag for a 304 and no-store. The workers of these tests never punch: at noon each one scheduled at 09:00 is "sin registrar".
+/// department, with its tag for a 304 and no-store. The workers of these tests never punch, at noon each one scheduled at 09:00 is "sin registrar", except
+/// in the one of the presence live: there the state of work of <c>time.EmployeePunchState</c> makes some of them present.
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -126,6 +127,33 @@ public sealed partial class StructureEndpointsTests
             missing.Status.ShouldBe(HttpStatusCode.NotFound, query);
             missing.Body["code"]!.GetValue<string>().ShouldBe("NotFound");
         }
+    }
+
+    [Fact]
+    public async Task MET_005_the_board_counts_who_is_working_or_on_a_break_now_from_the_live_state_of_TimeTracking()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAtAsync(identity, ScopeToday);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(admin, Named(Worker("E-001", alfa, centro, kioskOnly: true), "Ana", "Zamora"));
+        var bruno = await WorkerIdAsync(admin, Named(Worker("E-002", alfa, centro, kioskOnly: true), "Bruno", "Arias"));
+        var carla = await WorkerIdAsync(admin, Named(Worker("E-003", alfa, centro, kioskOnly: true), "Carla", "Mena"));
+        var dario = await WorkerIdAsync(admin, Named(Worker("E-004", alfa, centro, kioskOnly: true), "Darío", "Luna"));
+        await TodayFactsAsync(api, [Today(ana, alfa, centro), Today(bruno, alfa, centro), Today(carla, alfa, centro), Today(dario, alfa, centro)]);
+        await WorkingAsync(api, [Guid.Parse(ana), Guid.Parse(bruno)], ScopeToday);
+        await WorkingAsync(api, [Guid.Parse(carla)], ScopeToday, onBreak: true);
+
+        // At noon Ana and Bruno are working and Carla is on a break: three present of four scheduled, and only Darío "sin registrar". The rows say
+        // nothing of it (nobody punched when the fact was written): the presence is read live from TimeTracking, on the date of each row.
+        var board = await TodayBoardAsync(admin);
+        board.Status.ShouldBe(HttpStatusCode.OK);
+        (Counter(board.Body, "scheduled"), Counter(board.Body, "present"), Counter(board.Body, "working"), Counter(board.Body, "onBreak"))
+            .ShouldBe((4, 3, 2, 1), "MET-005");
+        Counter(board.Body, "notRegistered").ShouldBe(1);
+        Counter(board.Body, "underReview").ShouldBe(0);
+        var rate = board.Body["presenceRate"]!;
+        (rate["numerator"]!.GetValue<long>(), rate["denominator"]!.GetValue<long>()).ShouldBe((3, 4));
     }
 
     [Fact]
