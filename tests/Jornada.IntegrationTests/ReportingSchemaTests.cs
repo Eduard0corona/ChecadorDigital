@@ -133,7 +133,7 @@ public sealed class ReportingSchemaTests(SqlServerFixture sql)
             .ShouldBe(1, "tied to the version accepted before");
 
         foreach (var (statement, constraint, reason) in (IEnumerable<(string, string, string)>)[
-            (Fact(100, ("ScheduleKind", "'WeeklyVariable'")), "CK_DailyEmployeeFact_ScheduleKind", "a kind of 06 ENT-WorkSchedule, not of 04"),
+            (Fact(100, ("ScheduleKind", "'Rotation'")), "CK_DailyEmployeeFact_ScheduleKind", "the length of the column, not a kind of 04"),
             (Fact(101, ("ScheduleKind", "'fixed'")), "CK_DailyEmployeeFact_ScheduleKind", "case-sensitive"),
             (Fact(102, ("AgreementStatus", "'Pending'")), "CK_DailyEmployeeFact_AgreementStatus", ""),
             (Fact(103, ("AgreementStatus", "'accepted'")), "CK_DailyEmployeeFact_AgreementStatus", "case-sensitive"),
@@ -155,6 +155,13 @@ public sealed class ReportingSchemaTests(SqlServerFixture sql)
             var exception = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement));
             exception.Number.ShouldBe(547, $"{constraint}: {reason}");
             exception.Message.ShouldContain($"\"{constraint}\"", Case.Sensitive, $"{reason}; SQL Server said: {exception.Message}");
+        }
+
+        // The kinds of 06 ENT-WorkSchedule that are not of 04 (WeeklyVariable, Unscheduled) do not even fit the column: Attendance maps them (AttendanceDays).
+        foreach (var kind in (string[])["WeeklyVariable", "Unscheduled"])
+        {
+            var exception = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, Fact(120, ("ScheduleKind", $"'{kind}'"))));
+            exception.Number.ShouldBe(2628, $"{kind}: longer than varchar(8)");
         }
     }
 
