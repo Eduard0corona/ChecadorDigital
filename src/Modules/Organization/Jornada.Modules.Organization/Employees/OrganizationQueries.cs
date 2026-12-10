@@ -252,6 +252,10 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     }
 
     /// <inheritdoc />
+    public async ValueTask<bool> DepartmentExistsAsync(Guid department, CancellationToken cancellationToken) =>
+        await context.Departments.AsNoTracking().AnyAsync(row => row.Id == department, cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async ValueTask<bool> TeamExistsAsync(Guid team, CancellationToken cancellationToken) =>
         await context.Teams.AsNoTracking().AnyAsync(row => row.Id == team, cancellationToken).ConfigureAwait(false);
 

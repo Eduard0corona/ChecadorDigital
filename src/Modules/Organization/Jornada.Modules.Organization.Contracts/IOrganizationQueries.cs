@@ -115,6 +115,14 @@ public interface IOrganizationQueries
     /// <param name="cancellationToken">Cancels the query.</param>
     ValueTask<bool> EmployeeExistsAsync(EmployeeId employee, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Whether a department of the tenant has that id (06 ENT-Department), active or not: the board of the day filters by one (07
+    /// <c>GET /dashboards/today?departmentId=</c>, BLK-F1-032 part 32c-1), and one of another tenant is a 404.
+    /// </summary>
+    /// <param name="department">The department.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<bool> DepartmentExistsAsync(Guid department, CancellationToken cancellationToken);
+
     /// <summary>Whether a team of the tenant has that id (06 ENT-Team), active or not: an assignment of schedule names it (BLK-F1-004).</summary>
     /// <param name="team">The team.</param>
     /// <param name="cancellationToken">Cancels the query.</param>

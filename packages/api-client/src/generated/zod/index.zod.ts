@@ -12,5 +12,6 @@ export * from './api-platform/api-platform.zod';
 export * from './api-privacy/api-privacy.zod';
 export * from './api-punches/api-punches.zod';
 export * from './api-punchreviews/api-punchreviews.zod';
+export * from './api-reports/api-reports.zod';
 export * from './api-session/api-session.zod';
 export * from './api-system/api-system.zod';
