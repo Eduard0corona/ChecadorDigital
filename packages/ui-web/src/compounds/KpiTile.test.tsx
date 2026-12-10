@@ -1,0 +1,94 @@
+import { createI18n } from '@jornada/i18n';
+import { render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { I18nextProvider } from 'react-i18next';
+import { describe, expect, it } from 'vitest';
+import { KpiTile, type KpiTileLink } from './KpiTile';
+
+const i18n = createI18n();
+const renderWithI18n = (node: ReactNode) =>
+  render(<I18nextProvider i18n={i18n}>{node}</I18nextProvider>);
+
+describe('KpiTile (09 §2.4)', () => {
+  it('is a link to its detail with one complete name, its visible label first (UX-070 A11y, WCAG 2.5.3)', () => {
+    renderWithI18n(
+      <KpiTile
+        actionText="Ver lista"
+        href="/equipo?estado=sin-registrar"
+        label="Sin registrar"
+        value="3"
+      />,
+    );
+
+    const link = screen.getByRole('link', { name: 'Sin registrar: 3. Ver lista' });
+    expect(link).toHaveAttribute('href', '/equipo?estado=sin-registrar');
+    expect(link).toHaveTextContent('Sin registrar3');
+    expect(screen.getByText('3')).toHaveClass('tabular-nums');
+  });
+
+  it('says "Ver detalle" when the page names no action', () => {
+    renderWithI18n(<KpiTile href="/reportes" label="Jornadas incompletas" value="5" />);
+
+    expect(
+      screen.getByRole('link', { name: 'Jornadas incompletas: 5. Ver detalle' }),
+    ).toBeInTheDocument();
+  });
+
+  it('is a named group without a link when its detail does not exist yet', () => {
+    renderWithI18n(<KpiTile label="En revisión" value="1" />);
+
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'En revisión: 1' })).toHaveTextContent('En revisión1');
+  });
+
+  it('shows a value it does not have as "—" and says "sin dato", never 0', () => {
+    renderWithI18n(<KpiTile label="Convenio aceptado" value={null} />);
+
+    const tile = screen.getByRole('group', { name: 'Convenio aceptado: sin dato' });
+    expect(tile).toHaveTextContent('—');
+    expect(tile).not.toHaveTextContent('0');
+  });
+
+  it('says the variation in text, after its value, in the tile and in its name (09 §6.1: never color alone)', () => {
+    renderWithI18n(
+      <KpiTile
+        delta="↑ 2.1 pts"
+        href="/reportes"
+        label="Convenio aceptado"
+        trendText="vs. oct"
+        value="96%"
+      />,
+    );
+
+    expect(screen.getByText('↑ 2.1 pts vs. oct')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Convenio aceptado: 96%, ↑ 2.1 pts vs. oct. Ver detalle' }),
+    ).toBeInTheDocument();
+  });
+
+  it('says the value in words when it is shown otherwise', () => {
+    renderWithI18n(
+      <KpiTile label="Presentes / Programados" value="412/440" valueText="412 de 440" />,
+    );
+
+    expect(screen.getByText('412/440')).toBeInTheDocument();
+    expect(
+      screen.getByRole('group', { name: 'Presentes / Programados: 412 de 440' }),
+    ).toBeInTheDocument();
+  });
+
+  it('goes through the link of the router of the app when it is given one, with the same name and href', () => {
+    const RouterLink: KpiTileLink = ({ href, children, ...rest }) => (
+      <a data-router="true" href={`#${href}`} {...rest}>
+        {children}
+      </a>
+    );
+    renderWithI18n(
+      <KpiTile href="/reportes" label="Jornadas en disputa" linkComponent={RouterLink} value="2" />,
+    );
+
+    const link = screen.getByRole('link', { name: 'Jornadas en disputa: 2. Ver detalle' });
+    expect(link).toHaveAttribute('data-router', 'true');
+    expect(link).toHaveAttribute('href', '#/reportes');
+  });
+});
