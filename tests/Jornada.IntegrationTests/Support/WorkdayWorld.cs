@@ -18,8 +18,8 @@ namespace Jornada.IntegrationTests.Support;
 /// <summary>
 /// What the other modules tell Attendance about the workdays of Ana (BLK-F1-017), as a test sets it: the instant, her punches in force and whether she is
 /// placed. Placed, every day has the schedule of 09:00 to 18:00 with a meal of 14:00 to 15:00 that does not count, in Mexico City, with one relation with
-/// the employer and one adscription from 2020; she accepted no version of its agreement of register unless the test says so (BLK-F1-020 part 20h). Every
-/// identifier is fixed, so the same inputs calculate the same row.
+/// the employer and one adscription from 2020; she accepted no version of its agreement of register and has no direct manager unless the test says so
+/// (BLK-F1-020 part 20h, BLK-F1-032). Every identifier is fixed, so the same inputs calculate the same row.
 /// </summary>
 internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQueries, IComplianceQueries
 {
@@ -41,7 +41,8 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     public static readonly Guid ClockOut = Guid.Parse("0199c000-0000-7000-8000-000000000102");
 
     private static readonly WorkdayPolicies Policies = new(
-        Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false);
+        Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false,
+        Duration.FromMinutes(7), Duration.FromMinutes(10));
 
     public Instant Now { get; set; }
 
@@ -52,8 +53,14 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     /// <summary>Her acceptances of the agreement of register of the employer (none, by default: her workdays carry <c>NoAgreement</c>).</summary>
     public AgreementAcceptanceHistory Agreement { get; set; } = AgreementAcceptanceHistory.None;
 
+    /// <summary>Her direct managers with their validity (none, by default).</summary>
+    public IReadOnlyList<ManagerPeriod> Managers { get; set; } = [];
+
     /// <summary>The kind of every day and whether it is a holiday and designated to work (a workday, by default).</summary>
     public (DayKind Kind, bool IsHoliday, bool DesignatedToWork) Calendar { get; set; } = (DayKind.Workday, false, false);
+
+    /// <summary>Whether every day has the hours of 09:00 to 18:00 (by default) or none (a holiday or a rest day of the template).</summary>
+    public bool WithHours { get; set; } = true;
 
     /// <summary>Runs each time the punches of a date are read, before they are returned: a test makes the reading fail or changes the queue meanwhile.</summary>
     public Func<Task>? WhileReading { get; set; }
@@ -84,6 +91,24 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     public ValueTask<AgreementAcceptanceHistory> GetAgreementAcceptancesAsync(EmployeeId employee, Guid employerId, CancellationToken cancellationToken) =>
         ValueTask.FromResult(employee == Ana && employerId == Employer ? Agreement : AgreementAcceptanceHistory.None);
 
+    /// <summary>
+    /// Her standing just before each moment, from <see cref="Agreement"/>: the last version she accepted before it, or none. The world publishes no newer
+    /// version and records no refusal, so it is never <see cref="AgreementStatus.PendingReacceptance"/> nor <see cref="AgreementStatus.Declined"/>.
+    /// </summary>
+    public ValueTask<IReadOnlyDictionary<Instant, AgreementStandingAt>> GetAgreementStandingsAsync(
+        EmployeeId employee,
+        Guid employerId,
+        IReadOnlyCollection<Instant> moments,
+        CancellationToken cancellationToken)
+    {
+        var history = employee == Ana && employerId == Employer ? Agreement : AgreementAcceptanceHistory.None;
+        return ValueTask.FromResult<IReadOnlyDictionary<Instant, AgreementStandingAt>>(moments.Distinct().ToDictionary(
+            static moment => moment,
+            moment => history.Accepted.LastOrDefault(item => item.AcceptedAt < moment) is { } accepted
+                ? new AgreementStandingAt(AgreementStatus.Accepted, accepted.AgreementVersionId, accepted.VersionNumber)
+                : AgreementStandingAt.Without));
+    }
+
     public ValueTask<DayContext?> GetDayContextAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken)
     {
         if (employee != Ana || !Placed)
@@ -101,13 +126,14 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         {
             Breaks = [new ScheduledBreakOfDay(BreakTypeCode.Meal, meal, Duration.FromHours(1), false, false)],
         };
-        var assignment = new ScheduleAssignmentOfDay(ScheduleVersion, ScheduleAssignmentTarget.Employee, employee.Value, false, ScheduleVersion, ScheduleVersion, 1, false);
+        var assignment = new ScheduleAssignmentOfDay(
+            ScheduleVersion, ScheduleAssignmentTarget.Employee, employee.Value, false, ScheduleVersion, ScheduleVersion, 1, false, "Fixed");
         return ValueTask.FromResult<DayContext?>(new DayContext(
             employee,
             workdayDate,
             new ReferenceZoneOfDay("America/Mexico_City", MissingTeleworkLocation: false),
             new WorkModeOfDay(DayMode.OnSite, DayModeSource.Assignment, ScheduleVersion, "OnSite", null, false),
-            new ScheduleOfDay(Calendar.Kind, Calendar.IsHoliday, Calendar.DesignatedToWork, assignment, [], hours, null)));
+            new ScheduleOfDay(Calendar.Kind, Calendar.IsHoliday, Calendar.DesignatedToWork, assignment, [], WithHours ? hours : null, null)));
     }
 
     public async ValueTask<IReadOnlyList<PunchInForce>> GetPunchesInForceAsync(EmployeeId employee, Interval interval, CancellationToken cancellationToken)
@@ -186,8 +212,9 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
                         [new EmploymentPeriod(ScheduleVersion, Employer, new LocalDate(2020, 1, 1), null)],
                         [new AdscriptionPeriod(Site, "America/Mexico_City", new LocalDate(2020, 1, 1), null, Department)],
                         [],
-                        [])
-                    : new EmployeePlacements(employee, [], [], [], []));
+                        [],
+                        world.Managers)
+                    : new EmployeePlacements(employee, [], [], [], [], []));
 
         public ValueTask<IReadOnlyList<EmployeeId>> ListEmployeesInForceAsync(DateInterval dates, CancellationToken cancellationToken) =>
             ValueTask.FromResult<IReadOnlyList<EmployeeId>>(world.Placed ? [Ana] : []);

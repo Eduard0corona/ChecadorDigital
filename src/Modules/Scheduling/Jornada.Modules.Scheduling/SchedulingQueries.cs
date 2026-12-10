@@ -58,7 +58,8 @@ internal sealed class SchedulingQueries(IOrganizationQueries organization, Effec
                     schedule.WorkScheduleId,
                     schedule.VersionId,
                     schedule.VersionNumber,
-                    schedule.Unscheduled)
+                    schedule.Unscheduled,
+                    schedule.TemplateKind)
                 : null,
             [.. day.Holidays.Select(static holiday => new HolidayOfDay(holiday.Source, holiday.Kind, holiday.Key, holiday.HolidayCalendarId))],
             day.Scheduled is { } scheduled

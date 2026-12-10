@@ -161,5 +161,6 @@ public sealed class EffectiveDaysTests
         Guid.Parse("90000000-0000-7000-8000-000000000001"),
         Guid.Parse("90000000-0000-7000-8000-000000000002"),
         1,
-        unscheduled);
+        unscheduled,
+        unscheduled ? "Unscheduled" : "Fixed");
 }

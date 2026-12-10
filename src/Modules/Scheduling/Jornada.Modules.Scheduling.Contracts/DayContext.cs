@@ -101,6 +101,10 @@ public sealed record ScheduleOfDay(
 /// <param name="VersionId">The version of the template in force on the day (<c>ScheduleVersionId</c> of the workday).</param>
 /// <param name="VersionNumber">Its number.</param>
 /// <param name="Unscheduled">Whether the template is <c>Unscheduled</c> (RN-044).</param>
+/// <param name="TemplateKind">
+/// The kind of the template (06 ENT-WorkSchedule <c>Kind</c>): <c>Fixed</c>, <c>WeeklyVariable</c>, <c>Flexible</c> or <c>Unscheduled</c>. What the
+/// <c>ScheduleKind</c> of the daily fact reads (04 §2.2; BLK-F1-032 part 32b-1).
+/// </param>
 public sealed record ScheduleAssignmentOfDay(
     Guid AssignmentId,
     ScheduleAssignmentTarget Level,
@@ -109,7 +113,8 @@ public sealed record ScheduleAssignmentOfDay(
     Guid WorkScheduleId,
     Guid VersionId,
     int VersionNumber,
-    bool Unscheduled);
+    bool Unscheduled,
+    string TemplateKind);
 
 /// <summary>A mandatory rest day that applies to the worker on a day (RN-048), with where it comes from.</summary>
 /// <param name="Source"><c>National</c> (art. 74, from the catalogue) or <c>Calendar</c>.</param>

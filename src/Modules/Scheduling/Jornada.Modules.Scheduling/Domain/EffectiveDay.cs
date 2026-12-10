@@ -16,6 +16,7 @@ namespace Jornada.Modules.Scheduling.Domain;
 /// <param name="VersionId">The version of the template in force on the day (RN-040: "se usa la versión de la plantilla vigente en d").</param>
 /// <param name="VersionNumber">Its number.</param>
 /// <param name="Unscheduled">Whether the template is <c>Unscheduled</c> (RN-044).</param>
+/// <param name="TemplateKind">The kind of the template (06 ENT-WorkSchedule <c>Kind</c>).</param>
 internal sealed record DaySchedule(
     Guid AssignmentId,
     ScheduleAssignmentTarget Level,
@@ -24,7 +25,8 @@ internal sealed record DaySchedule(
     Guid WorkScheduleId,
     Guid VersionId,
     int VersionNumber,
-    bool Unscheduled);
+    bool Unscheduled,
+    string TemplateKind);
 
 /// <summary>A mandatory rest day that applies to the worker on a day (RN-048), with where it comes from, as <c>GET /holidays</c> shows it.</summary>
 /// <param name="Source"><c>National</c> (art. 74, from the catalogue) or <c>Calendar</c>.</param>

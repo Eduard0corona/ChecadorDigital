@@ -125,6 +125,44 @@ internal static class AgreementStandings
         return new(status, accepted?.VersionId, pending);
     }
 
+    /// <summary>
+    /// The standing of a person just before <paramref name="moment"/> (04 §2.2 <c>AgreementStatus</c>, MET-045; BLK-F1-032 part 32b-1): <see cref="Of"/>
+    /// over their acts recorded before it and the versions published before it, the last of those being the one in force then.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO:</c> 06 keeps when a version was published, not when it was retired. A version retired today counts as retired at every moment, as the
+    /// projection reads it (<c>compl.EmployeeAgreementStatus</c>): before its retirement, whoever accepted an earlier version reads <c>Accepted</c> and not
+    /// <c>PendingReacceptance</c> or <c>Declined</c>. A superseded version is in force until the next one is published, which 06 does keep.
+    /// </remarks>
+    /// <param name="acts">Their acts, in any order.</param>
+    /// <param name="versions">The published versions of the agreement of their employer, as they are now, in any order.</param>
+    /// <param name="moment">The moment: what happened at it or after it does not count.</param>
+    public static AgreementStanding Before(IReadOnlyCollection<AgreementAct> acts, IReadOnlyCollection<PublishedVersion> versions, Instant moment)
+    {
+        ArgumentNullException.ThrowIfNull(acts);
+        ArgumentNullException.ThrowIfNull(versions);
+        var published = versions.Where(version => version.PublishedAt < moment).ToList();
+        var last = published.MaxBy(static version => version.Number);
+        List<PublishedVersion> then =
+        [
+            .. published.Select(version => version.Status == DocumentVersionStatus.Retired
+                ? version
+                : version with { Status = version == last ? DocumentVersionStatus.Published : DocumentVersionStatus.Superseded }),
+        ];
+        return Of([.. acts.Where(act => act.At < moment)], then);
+    }
+
+    /// <summary>The status of a standing with the names of the contract of Compliance (<see cref="AgreementStatus"/>).</summary>
+    /// <param name="status">The status.</param>
+    public static AgreementStatus Contract(EmployeeAgreementStatus status) => status switch
+    {
+        EmployeeAgreementStatus.WithoutAgreement => AgreementStatus.WithoutAgreement,
+        EmployeeAgreementStatus.Accepted => AgreementStatus.Accepted,
+        EmployeeAgreementStatus.PendingReacceptance => AgreementStatus.PendingReacceptance,
+        EmployeeAgreementStatus.Declined => AgreementStatus.Declined,
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown status of the agreement."),
+    };
+
     /// <summary>Whether <paramref name="action"/> on <paramref name="versionId"/> by <paramref name="channel"/> may be done in <paramref name="standing"/>.</summary>
     /// <param name="standing">The standing of the person now.</param>
     /// <param name="action">What is done.</param>

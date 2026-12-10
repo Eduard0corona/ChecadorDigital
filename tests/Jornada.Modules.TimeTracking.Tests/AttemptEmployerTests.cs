@@ -74,5 +74,5 @@ public sealed class AttemptEmployerTests
     }
 
     private static EmployeePlacements Placements(IReadOnlyList<EmploymentPeriod> employments, IReadOnlyList<AdscriptionPeriod> adscriptions) =>
-        new(EmployeeId.From(Guid.CreateVersion7()), employments, adscriptions, [], []);
+        new(EmployeeId.From(Guid.CreateVersion7()), employments, adscriptions, [], [], []);
 }

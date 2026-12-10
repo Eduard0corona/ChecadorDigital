@@ -30,7 +30,8 @@ public sealed partial class StructureEndpointsTests
 
         // Without values of the tenant: the defaults of 03 §12.3.
         var defaults = new WorkdayPolicies(
-            Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.Zero, true);
+            Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.Zero, true,
+            null, Duration.FromMinutes(10));
         (await WorkdayPoliciesAsync(api, TestDatabase.TenantA, ana, october)).ShouldBe(defaults);
 
         // From 1-oct, at every level of the worker.
@@ -44,9 +45,12 @@ public sealed partial class StructureEndpointsTests
         var notCounting = Value("Employee", ana, "2026-10-01", false);
         notCounting["acceptLegalWarning"] = true; // RN-071: not counting the early arrival needs the legal warning accepted
         await SaveAsync("Attendance/early_arrival_counts", notCounting);
+        await SaveAsync("Attendance/grace_in_minutes", Value("Employer", alfa, "2026-10-01", 5)); // BLK-F1-032: MET-005 reads it
+        await SaveAsync("Attendance/reminder_in_minutes", Value("Tenant", null, "2026-10-01", 15));
 
         (await WorkdayPoliciesAsync(api, TestDatabase.TenantA, ana, october)).ShouldBe(new WorkdayPolicies(
-            Duration.FromMinutes(180), Duration.FromHours(4), Duration.FromHours(2), Duration.FromHours(12), Duration.FromSeconds(30), Duration.FromMinutes(10), false));
+            Duration.FromMinutes(180), Duration.FromHours(4), Duration.FromHours(2), Duration.FromHours(12), Duration.FromSeconds(30), Duration.FromMinutes(10), false,
+            Duration.FromMinutes(5), Duration.FromMinutes(15)));
 
         // The values of the date of the workday (RN-222): on 30-sep none was in force yet. Before the hire (5-jan-2026) and in another tenant, nothing.
         (await WorkdayPoliciesAsync(api, TestDatabase.TenantA, ana, new LocalDate(2026, 9, 30))).ShouldBe(defaults);

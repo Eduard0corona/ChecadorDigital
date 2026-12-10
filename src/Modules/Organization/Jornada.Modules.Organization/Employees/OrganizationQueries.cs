@@ -105,7 +105,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
 
     /// <summary>
     /// The placement of the worker on the date (the relation and the adscription in force, the teams and the groups; <see cref="PolicyPlacements.LoadAsync"/>),
-    /// then one read of the values of the seven keys at those levels.
+    /// then one read of the values of the nine keys at those levels.
     /// </summary>
     public async ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken)
     {
@@ -436,8 +436,8 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
     }
 
     /// <summary>
-    /// The worker, then all their rows of <c>org.Employment</c>, <c>org.EmployeeAssignment</c> (with the zone of the work site and the department), <c>org.TeamMembership</c>
-    /// and <c>org.PolicyGroupMembership</c> (with the priority of the group).
+    /// The worker, then all their rows of <c>org.Employment</c>, <c>org.EmployeeAssignment</c> (with the zone of the work site and the department),
+    /// <c>org.TeamMembership</c>, <c>org.PolicyGroupMembership</c> (with the priority of the group) and <c>org.ManagerAssignment</c>.
     /// </summary>
     public async ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken)
     {
@@ -476,12 +476,19 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
                 select new { membership.PolicyGroupId, policyGroup.Priority, membership.ValidFrom, membership.ValidTo })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+        var managers = await context.ManagerAssignments.AsNoTracking()
+            .Where(row => row.EmployeeId == id)
+            .OrderBy(static row => row.ValidFrom)
+            .Select(static row => new { row.ManagerEmployeeId, row.ValidFrom, row.ValidTo })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
         return new EmployeePlacements(
             employee,
             [.. employments.Select(static row => new EmploymentPeriod(row.Id, row.EmployerId, LocalDate.FromDateOnly(row.HireDate), Date(row.TerminationDate)))],
             [.. adscriptions.Select(static row => new AdscriptionPeriod(row.WorkSiteId, row.TimeZone, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo), row.DepartmentId))],
             [.. teams.Select(static row => new TeamPeriod(row.TeamId, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))],
-            [.. groups.Select(static row => new PolicyGroupPeriod(row.PolicyGroupId, row.Priority, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))]);
+            [.. groups.Select(static row => new PolicyGroupPeriod(row.PolicyGroupId, row.Priority, LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))],
+            [.. managers.Select(static row => new ManagerPeriod(EmployeeId.From(row.ManagerEmployeeId), LocalDate.FromDateOnly(row.ValidFrom), Date(row.ValidTo)))]);
     }
 
     /// <summary>

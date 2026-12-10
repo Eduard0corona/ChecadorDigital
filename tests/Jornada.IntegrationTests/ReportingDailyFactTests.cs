@@ -7,6 +7,8 @@ using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Compliance.Contracts;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.Reporting;
 using Jornada.Modules.Reporting.DailyFacts;
@@ -182,6 +184,30 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
             () => workday.RuleSetVersion.Length.ShouldBe(32),
             () => workday.Flags.ShouldBe(WorkdayStates.Incomplete | WorkdayStates.NoAgreement));
 
+        // BLK-F1-032 part 32b-1: the schedule of every date (09:00 in Mexico City, 15:00Z), the tolerance of the entry of Organization (7 min, before the
+        // reminder of 10), no direct manager and no agreement accepted.
+        days.ShouldAllBe(day => day.ScheduleKind == "Fixed" && day.ScheduleTemplateId == ScheduleVersion && day.ShiftStartLocalMinute == 540
+            && day.RegistrationGraceMinutes == 7 && day.Manager == null && day.AgreementStatus == "WithoutAgreement" && day.AgreementVersion == null);
+        days.Select(static day => day.ExpectedStart).ShouldBe([At(9, 0) - Duration.FromDays(1), At(9, 0), At(9, 0) + Duration.FromDays(1)]);
+
+        // Her manager from Wednesday, and the version 3 she accepted on Wednesday at 12:00: the manager of each date, and the standing at its end.
+        var boss = EmployeeId.From(Guid.Parse("0199c000-0000-7000-8000-0000000000c1"));
+        var version = Guid.Parse("0199c000-0000-7000-8000-0000000000c3");
+        world.Managers = [new ManagerPeriod(boss, Wednesday, null)];
+        world.Agreement = new AgreementAcceptanceHistory([new AcceptedAgreementVersion(version, 3, At(12, 0))]);
+        var known = await AttendanceAsync(database, TestDatabase.TenantA, range);
+        known.Select(static day => (day.Manager, day.AgreementStatus, day.AgreementVersion)).ShouldBe([
+            (null, "WithoutAgreement", null),
+            (boss, "Accepted", 3),
+            (boss, "Accepted", 3),
+        ]);
+
+        // Without scheduled hours (a holiday not designated): no expected start, so no tolerance either; the template is still the one assigned.
+        (world.Calendar, world.WithHours) = ((DayKind.Holiday, true, false), false);
+        var free = (await AttendanceAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday, Wednesday))).ShouldHaveSingleItem();
+        (free.ScheduleKind, free.ScheduleTemplateId).ShouldBe(("Fixed", (Guid?)ScheduleVersion));
+        (free.ShiftStartLocalMinute, free.ExpectedStart, free.RegistrationGraceMinutes).ShouldBe((null, null, null));
+
         // Not placed on any date of the range: no day at all.
         world.Placed = false;
         (await AttendanceAsync(database, TestDatabase.TenantA, range)).ShouldBeEmpty();
@@ -219,7 +245,8 @@ public sealed class ReportingDailyFactTests(SqlServerFixture sql)
                 new CalculatedWorkday(1, 2, "rules-a", "Day", "Mixed", 300, 10, 20, 5, 270, 30, 0, WorkdayStates.Provisional | WorkdayStates.NoAgreement),
                 new CalculatedWorkday(2, 3, "rules-b", "Night", "Night", 240, 0, 0, 0, 240, 0, 60, WorkdayStates.Disputed | WorkdayStates.PostClose),
             ],
-            2);
+            2,
+            EmployeeId.From(Guid.CreateVersion7()), "Fixed", ScheduleVersion, 1320, At(22, 0), 10, "PendingReacceptance", 2);
         var fact = new DailyEmployeeFact { FactVersion = 7, WorkdayDate = Date, DepartmentId = Department, IsOpen = true };
 
         DailyFactProjection.Apply(fact, day);

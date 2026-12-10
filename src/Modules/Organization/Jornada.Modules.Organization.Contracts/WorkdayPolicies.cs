@@ -13,6 +13,11 @@ namespace Jornada.Modules.Organization.Contracts;
 /// <param name="DuplicateWindow"><c>Attendance.duplicate_window_seconds</c> (RN-023; 60 s by default, at most 60).</param>
 /// <param name="BreakOverrunGrace"><c>Attendance.break_overrun_grace_minutes</c> (RN-026; 0 min by default).</param>
 /// <param name="EarlyArrivalCounts"><c>Attendance.early_arrival_counts</c> (RN-027, RN-071; true by default).</param>
+/// <param name="GraceIn">
+/// <c>Attendance.grace_in_minutes</c> (RN-061; none by default, NRM-047): the tolerance of the entry. With <paramref name="ReminderIn"/>, what tells the
+/// dashboard of the day when a worker scheduled is "sin registrar" (04 MET-005; BLK-F1-032 part 32b-1).
+/// </param>
+/// <param name="ReminderIn"><c>Attendance.reminder_in_minutes</c> (RN-069; 10 min by default): the reminder of the entry after the expected start.</param>
 public sealed record WorkdayPolicies(
     Duration AssociationWindow,
     Duration MergeGap,
@@ -20,4 +25,6 @@ public sealed record WorkdayPolicies(
     Duration OpenWorkdayMax,
     Duration DuplicateWindow,
     Duration BreakOverrunGrace,
-    bool EarlyArrivalCounts);
+    bool EarlyArrivalCounts,
+    Duration? GraceIn,
+    Duration ReminderIn);

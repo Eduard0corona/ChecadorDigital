@@ -25,13 +25,18 @@ internal static class WorkdayPolicyValues
 
     private static readonly PolicyDefinition EarlyArrivalCounts = Definition(PolicyArea.Attendance, "early_arrival_counts");
 
-    /// <summary>The seven keys the calculation of a workday reads.</summary>
+    private static readonly PolicyDefinition GraceIn = Definition(PolicyArea.Attendance, "grace_in_minutes");
+
+    private static readonly PolicyDefinition ReminderIn = Definition(PolicyArea.Attendance, "reminder_in_minutes");
+
+    /// <summary>The nine keys the calculation of a workday and the attendance of its date read.</summary>
     public static IReadOnlyCollection<PolicyKey> Keys { get; } =
     [
         AssociationWindow.Key, MergeGap.Key, MissingClockOutGrace.Key, OpenWorkdayMax.Key, DuplicateWindow.Key, BreakOverrunGrace.Key, EarlyArrivalCounts.Key,
+        GraceIn.Key, ReminderIn.Key,
     ];
 
-    /// <summary>The seven values for the worker of <paramref name="placement"/> on <paramref name="day"/>.</summary>
+    /// <summary>The nine values for the worker of <paramref name="placement"/> on <paramref name="day"/>.</summary>
     /// <param name="candidates">The values of the tenant in force that day at the levels of the worker, by key.</param>
     /// <param name="placement">Where the worker is that day.</param>
     /// <param name="day">The day.</param>
@@ -46,7 +51,9 @@ internal static class WorkdayPolicyValues
                 EffectivePolicyValue.FromDefault(definition.Default!.Value))
             .Value;
 
-        // A value is checked against the kind of its key when it is saved (5d-1): a whole number in its range, or a flag.
+        // A value is checked against the kind of its key when it is saved (5d-1): a whole number in its range, or a flag; grace_in_minutes may be null
+        // (its default: no tolerance defined, NRM-047).
+        var graceIn = Value(GraceIn);
         return new WorkdayPolicies(
             Duration.FromMinutes(Value(AssociationWindow).GetInt64()),
             Duration.FromHours(Value(MergeGap).GetInt64()),
@@ -54,7 +61,9 @@ internal static class WorkdayPolicyValues
             Duration.FromHours(Value(OpenWorkdayMax).GetInt64()),
             Duration.FromSeconds(Value(DuplicateWindow).GetInt64()),
             Duration.FromMinutes(Value(BreakOverrunGrace).GetInt64()),
-            Value(EarlyArrivalCounts).GetBoolean());
+            Value(EarlyArrivalCounts).GetBoolean(),
+            graceIn.ValueKind == JsonValueKind.Null ? null : Duration.FromMinutes(graceIn.GetInt64()),
+            Duration.FromMinutes(Value(ReminderIn).GetInt64()));
     }
 
     private static PolicyDefinition Definition(PolicyArea area, string name) =>
