@@ -2,11 +2,11 @@
 
 Las decisiones y su texto completo viven en `README.md` §1.3 (D1–D53); el alcance aprobado por el dueño, en `registro-de-aprobaciones.md`; las decisiones técnicas, en `docs/adr/`. Este archivo es el índice de estado y el lugar donde se anotan las decisiones nuevas antes de incorporarlas al README.
 
-## Estado al 2026-11-21
+## Estado al 2026-12-11
 
 | Tipo | Decisiones | Estado |
 |---|---|---|
-| Confirmadas por el dueño (aprobadas en sesión; firma pendiente, D49) | D1–D6, D8, D10–D14, D22–D24, D42–D44, D47, D48, D51, D52, D53 | Vinculantes; se reabren solo con ADR nuevo |
+| Confirmadas por el dueño (aprobadas en sesión; firma pendiente, D49) | D1–D6, D8, D10–D14, D22–D24, D42–D44, D47, D48, D51–D63 (D54–D63: resolución del 10-dic-2026, ratificadas al fusionar su PR) | Vinculantes; se reabren solo con ADR nuevo |
 | Del coordinador | D7, D9, D15–D21, D25–D41, D45, D46, D49, D50 | Provisionales; se siguen, pero pueden reabrirse |
 | ADR *Aceptado* | ADR-003, ADR-007, ADR-013, ADR-018, ADR-019 | Implementan decisiones del dueño |
 | ADR *Propuesto* | El resto (principio aprobado o no, mecanismo propuesto) | Se siguen; pueden reabrirse sin ADR nuevo |
@@ -16,6 +16,8 @@ Las decisiones y su texto completo viven en `README.md` §1.3 (D1–D53); el alc
 
 - **Dictamen legal** (README §4.1, preguntas 1–10): horas extra contra jornada pactada, prueba plena con aceptación electrónica, triples, prima dominical en turnos que cruzan medianoche, incapacidad durante vacaciones, traslado de viajeros, art. 784 fr. VIII, clasificación de destinos de custodia (D47), excepción de correo (D42) y convenio de registro.
 - **Firma** de `registro-de-aprobaciones.md`.
+- **Resolución del 10-dic-2026, pendientes del dueño:** dictamen sobre RN-026, RN-027 y RN-071 (H-001, README §4.1 pregunta 11); reabrir o no D52 para un SAST determinista y confirmar que el repositorio público es intencional (H-009, README §4.2 pregunta 12); resolver el PR #48; ratificar ADR-004 y ADR-011 (H-008); dominio oficial, responsable y suplente de privacidad, cuentas de ACS, Twilio, Google Play, Google Cloud, Apple y EAS, staging de Azure y licencias (QuestPDF, Play Integrity, driver nativo).
+- **Alineación normativa de D54–D63** en PR de documentación aparte: 02/10/12 (cierre parcial de reportes, API-Timesheets, `ExecutiveViewer`, desacoplamiento web/móvil y orden del plan), 07 y ADR (importación por la API, `POST /exports/reports`, `MissingPunchEscalatedV1`).
 - **Preguntas de producto** (README §4.2): proveedor de SMS, empresas piloto, plan gratuito y precios, tenants suspendidos, retención de coordenadas, kioscos revocados, horas semanales y presupuesto.
 - **Punto de control STPS** (D44, 10 §2.8): al publicarse las disposiciones generales.
 

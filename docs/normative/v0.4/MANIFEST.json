@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-11-21",
+  "date": "2026-12-11",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,18 +28,18 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 5744,
-      "sha256": "2d380f8a92f5564247405fe27578b452148768b1384f45d9633806f314b3d8a9"
+      "bytes": 6459,
+      "sha256": "9c69f52a3747f7e4e25f65f0aceddcf09cb787f7506206549abb65122ed603fc"
     },
     {
       "path": "README.md",
-      "bytes": 50063,
-      "sha256": "35da195dadeaff82e6ad1d355276e860f4a286146815c8158e6ff34ebe78c287"
+      "bytes": 66719,
+      "sha256": "de51cd063210537416331b4614cbf28489c84c2968a0d702adf44fb5fb657102"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
       "bytes": 679,
-      "sha256": "362dc1ee2ce5aa943cd01d5b180b2891c172dcf2958370527aaae85fbbf4e6dc"
+      "sha256": "fc8495b5822dc66d900c9e8c5dd4c68bd83766b738de987ac1666e8972a00119"
     },
     {
       "path": "contracts/07-api.md",
@@ -53,8 +53,8 @@
     },
     {
       "path": "decision-log.md",
-      "bytes": 2046,
-      "sha256": "3f7829f8f01b759c0a9dbcce45fb93bfe7dd7272c788419e23e8a677a1a2d0b1"
+      "bytes": 2907,
+      "sha256": "c2c3395e37c95f7ef71b9005f7f38f4788456c404fd4984e4e2d0ec0423ae064"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 8350,
-      "sha256": "f78f73be7a6117fb7ccd5a7098b06f761b1d930e49a3f05630fb8c76d47fc4ba"
+      "bytes": 13145,
+      "sha256": "fa3a1a9a2e5157fd84b9d0ca570f675f5db45c3ba61351dfdb71fc25d5cc97ac"
     },
     {
       "path": "specs/01-marco-normativo.md",
