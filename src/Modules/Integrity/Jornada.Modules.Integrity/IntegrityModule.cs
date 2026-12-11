@@ -1,8 +1,10 @@
 using Jornada.Infrastructure;
 using Jornada.Infrastructure.Anchors;
 using Jornada.Modules.Integrity.Anchors;
+using Jornada.Modules.Integrity.Contracts.Evidence;
 using Jornada.Modules.Integrity.Contracts.IntegrationEvents;
 using Jornada.Modules.Integrity.Contracts.Ledger;
+using Jornada.Modules.Integrity.Evidence;
 using Jornada.Modules.Integrity.Ledger;
 using Jornada.Modules.Integrity.Persistence;
 using Microsoft.AspNetCore.Routing;
@@ -27,8 +29,9 @@ public static class IntegrityModule
     /// Registers the module in the container: the context of the <c>integ</c> schema, the chain of each worker (<see cref="IIntegrityLedger"/>, 05 §5.5),
     /// which the modules that record facts call inside the transaction of their command, and the chain of the audit log of each tenant
     /// (<see cref="IAuditChain"/>, 05 §5.2), which Compliance calls in the transaction of the audited command, and its canonical JSON
-    /// (<see cref="ICanonicalJson"/>), with which a module hashes what it chains (the envelope of a punch). The host provides the persistence
-    /// (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>).
+    /// (<see cref="ICanonicalJson"/>), with which a module hashes what it chains (the envelope of a punch), and the evidence of the package of an
+    /// authority export (<see cref="IIntegrityEvidence"/>, BLK-F1-030 part 30c), which reads the <c>anchor.json</c> of WORM where the host registered the
+    /// store (<c>AddJornadaAnchorStore</c>). The host provides the persistence (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>).
     /// </summary>
     /// <remarks>
     /// <see cref="DailyAnchorCreatedV1"/> and <see cref="IntegrityMismatchDetectedV1"/> are declared without consumer (ADR-IMP-008): no module of this
@@ -42,6 +45,7 @@ public static class IntegrityModule
         services.AddTenantDbContext<IntegrityDbContext>(Schema);
         services.TryAddScoped<IIntegrityLedger, IntegrityLedger>();
         services.TryAddScoped<IAuditChain, AuditChain>();
+        services.TryAddScoped<IIntegrityEvidence, IntegrityEvidence>();
         services.TryAddSingleton<ICanonicalJson, CanonicalJson>();
         services.AddIntegrationEventWithoutConsumer<DailyAnchorCreatedV1>();
         services.AddIntegrationEventWithoutConsumer<IntegrityMismatchDetectedV1>();
