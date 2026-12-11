@@ -1,4 +1,7 @@
 using Jornada.Infrastructure;
+using Jornada.Infrastructure.Anchors;
+using Jornada.Modules.Integrity.Anchors;
+using Jornada.Modules.Integrity.Contracts.IntegrationEvents;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Integrity.Ledger;
 using Jornada.Modules.Integrity.Persistence;
@@ -27,6 +30,10 @@ public static class IntegrityModule
     /// (<see cref="ICanonicalJson"/>), with which a module hashes what it chains (the envelope of a punch). The host provides the persistence
     /// (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>).
     /// </summary>
+    /// <remarks>
+    /// <see cref="DailyAnchorCreatedV1"/> is declared without consumer (ADR-IMP-008): no module of this version consumes it yet (07: operation and
+    /// Reporting), and its message is marked processed.
+    /// </remarks>
     public static IServiceCollection AddIntegrityModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -35,7 +42,31 @@ public static class IntegrityModule
         services.TryAddScoped<IIntegrityLedger, IntegrityLedger>();
         services.TryAddScoped<IAuditChain, AuditChain>();
         services.TryAddSingleton<ICanonicalJson, CanonicalJson>();
+        services.AddIntegrationEventWithoutConsumer<DailyAnchorCreatedV1>();
         return services.AddJornadaApplication(typeof(IntegrityModule).Assembly);
+    }
+
+    /// <summary>
+    /// Registers what only the worker host runs (05 §9.2; BLK-F1-015 part 15d): the recurring <c>AnchorDailyRootsJob</c> of 00:10 UTC, which writes the
+    /// <c>anchor.json</c> of every tenant in operation for the UTC day before. Called after <see cref="AddIntegrityModule"/>, after
+    /// <c>AddJornadaAnchorStore</c> and after the host registered its <see cref="Application.IOperatingTenants"/>.
+    /// </summary>
+    /// <remarks>
+    /// Without the WORM store (<c>Anchors:ContainerUri</c> unset: Development, the tests) it registers nothing: there is nowhere to write an anchor, and a
+    /// day not anchored is anchored by the first run once the store exists (the job catches up the days behind).
+    /// </remarks>
+    public static IServiceCollection AddIntegrityWorker(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        if (services.Any(static descriptor => descriptor.ServiceType == typeof(IAnchorBlobStore)))
+        {
+            services.TryAddScoped<AnchorDailyRootsJob>();
+            services.TryAddScoped<AnchorDailyRootsFanOut>();
+            services.AddHostedService<AnchorDailyRootsSchedule>();
+        }
+
+        return services;
     }
 
     /// <summary>Applies the migrations of the <c>integ</c> schema (06 §9.1: after the schemas of the facts it chains). Called by the DbMigrator.</summary>

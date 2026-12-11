@@ -1,6 +1,6 @@
 # BLK-F1-015 — Raíz Merkle diaria, anclaje WORM y verificación diaria
 
-> **Estado (11-dic-2026):** en curso. Partes 15a y 15b en revisión.
+> **Estado (11-dic-2026):** en curso. 15a en `main`; 15b, 15c y 15d en revisión.
 >
 > **Por qué ahora:** la resolución del dueño del 10 de diciembre de 2026 pide construir el anclaje de inmediato conforme a ADR-003 (D61, propuesta para el paquete en [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333); todavía no está en README §1.3 ni en el registro de aprobaciones). D61 solo adelanta el orden: el bloque ya está en el plan (10 BLK-F1-015) y en la especificación vigente (05 §5.6–§5.7), así que nada de lo que construye depende de que D54–D63 se incorporen al paquete.
 >
@@ -12,7 +12,7 @@
 > 2. **15b** (§2): esquema `integ.DailyMerkleRoot` e `integ.DailyAnchor` (06 §10.3). Lleva RLS, append-only (TST-046) y la migración expand.
 > 3. **15c**: puerto del almacén WORM y su adaptador de Blob Storage. Escribe solo si no existe (`If-None-Match: *`), lee con su ETag y su versión, y se prueba con Azurite. La cuenta `stjornadaanchor<env>` ya existe (`infra/anchor/main.bicep`).
 > 4. **15d**: `AnchorDailyRootsJob` (00:10 UTC, cola `critical`, un job por tenant). Hace lo siguiente:
->    - toma las hojas de `integ.LedgerEntry` por día UTC de `recordedAt` y la cabeza de la bitácora al cierre del día;
+>    - toma las hojas de `integ.LedgerEntry` por día UTC de `recordedAt` y la cabeza de la bitácora (la del momento de generarlo, ver §4);
 >    - encadena con el anclaje anterior y escribe aunque no haya actividad;
 >    - una re-ejecución tras matar el *worker* reutiliza el blob ya escrito si coincide, y si no coincide da una alerta (TST-107, parte);
 >    - publica `DailyAnchorCreatedV1`.
@@ -70,3 +70,28 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 
 - 06 §5.1: agregar `integ.DailyAnchor` a ContentImmutable (mutables: `VerifiedAtUtc`, `VerificationStatus`).
 - 06 §10.3: agregar al DDL las cinco restricciones anteriores.
+
+## 4. El job del anclaje diario (parte 15d)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Job por tenant (05 §5.6, §9.2) | `src/Modules/Integrity/Jornada.Modules.Integrity/Anchors/AnchorDailyRootsJob.cs` | Ancla cada día UTC del tenant que aún no está anclado, hasta ayer, en orden y aunque no haya actividad. La cadena del tenant empieza el día UTC de su primera entrada del *ledger*, o ayer si no tiene ninguna. Cada día: las hojas salen de `integ.LedgerEntry` por día UTC de `recordedAt` (la última entrada del día de cada trabajador bajo cada razón social), leídas de un solo rango de `IX_LedgerEntry_TenantId_RecordedAtUtc`, que ya incluye las cuatro columnas. Escribe primero los archivos de hojas (gzip) y luego `anchor.json` en WORM (`IAnchorBlobStore.WriteOnceAsync`), y después, en una transacción, `integ.DailyAnchor`, sus `integ.DailyMerkleRoot` y `DailyAnchorCreatedV1` (06 §10.3). Si encuentra días atrasados, ancla a lo más `MaxDaysPerRun` (62) por corrida y la siguiente continúa. |
+| Reintento (06 §10.3, TST-107 en parte) | `AnchorDailyRootsJob.Adoptable` | Un archivo de hojas que ya existe se reutiliza solo si, descomprimido, es byte a byte el que calcula el *ledger*. Un `anchor.json` que ya existe no puede ser igual byte a byte, porque `generatedAt` cambia en cada corrida. Se adopta solo si es canónico y v1, es del tenant y del día, está encadenado al mismo día anterior, su `tenantRoot` cuadra con lo que lista, lista exactamente las razones sociales que da el *ledger* (id, `leafCount` y raíz) y su cabeza de bitácora no es posterior a la actual. Si no, el día no se indexa, se registra un log crítico para la alerta P1 (RNF-026; solo la fecha y el tipo de blob) y la corrida falla. Nunca se sobrescribe un blob. Si dos corridas del mismo tenant chocan en la PK, la que pierde lee la fila de la otra y la acepta solo si tiene el mismo `anchorSha256`. |
+| Fan-out y horario | `AnchorDailyRootsFanOut.cs`, `AnchorDailyRootsSchedule.cs` | Recurrente `anchor-daily-roots` a las 00:10 en `Etc/UTC`, cola `critical`. Encola un job por tenant en operación, con su `TenantId` como argumento; el job corre dentro de su tenant (`TenantJobFilter`). El job tiene 3 reintentos y el fan-out 5. |
+| Tenants en operación | `src/BuildingBlocks/Jornada.Application/IOperatingTenants.cs`, `src/Hosts/Jornada.Worker/OperatingTenants.cs` | Integrity no consume módulos (regla 6 de 05 §3.4), así que no puede leer `ITenantDirectory` de Platform. El puerto vive en los *building blocks* y el host del *worker* lo implementa sobre Platform, igual que `ITenantMembers` en la API. |
+| Registro | `IntegrityModule.AddIntegrityWorker`, `WorkerHost` | El job, el fan-out y el horario se registran solo si hay almacén WORM (`Anchors:ContainerUri`). En Development y en las pruebas no hay dónde escribir, y la primera corrida con almacén ancla los días atrasados. `DailyAnchorCreatedV1` se declara sin consumidor (ADR-IMP-008). |
+| Pruebas | `tests/Jornada.IntegrationTests/AnchorDailyRootsJobTests.cs` (SQL Server 2022 y Azurite) | Un día con dos razones sociales: blobs, filas y evento, y `jornada-verify` recalcula la cadena desde los blobs con sus archivos de hojas (TST-043 sin la política de inmutabilidad, que corre en `staging` en 15g). Días atrasados en orden, días sin actividad y el tope por corrida. Un tenant sin entradas empieza en su génesis. La corrida que muere entre los blobs y las filas se completa con el reintento, que adopta el blob con su instante y su cabeza. Un blob que el *ledger* no explica no se sobrescribe ni se indexa, y el log no tiene trabajadores. Dos corridas a la vez dejan un solo anclaje. Además: las reglas de `Adoptable` una por una, el fan-out y el registro condicionado. |
+
+### Decisiones y `SUPUESTO:` (todos con `PREGUNTA ABIERTA` en el PR)
+
+- `SUPUESTO:` la cabeza de la bitácora del documento es la de `integ.AuditChainHead` al generarlo, no la del cierre del día que dice el plan. Las entradas de la bitácora viven en el esquema de Compliance, que Integrity no mapea (regla 3) ni consume (regla 6). Cualquier cabeza prueba las entradas anteriores a ella, y `generatedAt` dice cuándo se leyó. La alternativa es un puerto hacia Compliance que dé la cabeza al cierre del día.
+- `SUPUESTO:` la cadena de un tenant empieza el día UTC de su primera entrada del *ledger*, o ayer si no tiene ninguna. Desde ahí se ancla cada día, con o sin actividad.
+- `SUPUESTO:` `DailyAnchorCreatedV1` lleva solo `anchorDate`. La regla 7 no admite texto ni bytes en un evento, y 07 lista también `anchorSha256`; quien lo necesite lo lee de `GET /integrity/anchors` (15f).
+- `SUPUESTO:` la lista de tenants en operación llega por un puerto de los *building blocks* (`IOperatingTenants`) que implementa el host del *worker*, como `ITenantMembers`.
+- `SUPUESTO:` `generator` es `Jornada.Worker/` más la versión del ensamblado en tres partes. La versión informativa, con el SHA, podría pasar de 48 caracteres.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 05 §5.6: la cabeza de la bitácora del documento es la del momento de generarlo, y el día de inicio de la cadena de un tenant es el de su primera entrada.
+- 07 (eventos): `DailyAnchorCreatedV1` sin `anchorSha256`, por la regla 7.
+- 05 §3.4: `IOperatingTenants` como puerto de los *building blocks* que el host implementa para los jobs por tenant de Integrity.

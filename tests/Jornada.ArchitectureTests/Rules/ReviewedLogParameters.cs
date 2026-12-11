@@ -195,6 +195,21 @@ internal static class ReviewedLogParameters
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
         new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.AnchorDailyRootsJob.LogMismatch",
+            "anchorDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the anchor of a tenant for a day, of no person."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.AnchorDailyRootsJob.LogBehind",
+            "nextDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the next day to anchor, of no person."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.AnchorDailyRootsSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
             "Jornada.Modules.Platform",
             "Jornada.Modules.Platform.Anonymizers.AnonymizerNetworksJob.LogRejected",
             "reason",
