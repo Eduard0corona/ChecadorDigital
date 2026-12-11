@@ -22,12 +22,15 @@ namespace Jornada.Modules.Integrity.Anchors;
 /// <list type="number">
 /// <item><b>The anchor, SQL vs WORM.</b> The blob <c>anchor.json</c> exists, has the <c>AnchorSha256</c> of its row, is a canonical document of the tenant and
 /// the day that chains to the anchor of the day before (or the genesis) and whose <c>tenantRoot</c> holds, and says what <c>integ.DailyAnchor</c> and its
-/// <c>integ.DailyMerkleRoot</c> rows say; the leaves file of each employer in WORM, uncompressed, is the file whose <c>LeavesSha256</c> the index keeps.</item>
+/// <c>integ.DailyMerkleRoot</c> rows say.</item>
 /// <item><b>The ledger vs the anchor.</b> The leaves that <c>integ.LedgerEntry</c> gives for the day now are the ones anchored: an entry inserted, removed or
-/// rewritten after the anchor changes the root of its employer (TST-042). The first leaf that differs comes from the leaves file in WORM.</item>
-/// <item><b>The entries of the day.</b> The chain of every worker with entries that day is recomputed from the entry before its first one of the day, and that
-/// entry must be the leaf anchored in WORM for the worker on its own day ("su enlace con las cabezas del anclaje previo"); the columns of each entry must say
-/// what its bytes say, since the leaves are read from the columns.</item>
+/// rewritten after the anchor changes the root of its employer (TST-042). The first leaf that differs comes from the leaves file in WORM. For each employer
+/// whose leaves give the root of the document, its leaves file in WORM, uncompressed, must also be the file of those leaves, with the <c>LeavesSha256</c> the
+/// index keeps; otherwise the finding is <c>Anchor</c>.</item>
+/// <item><b>The entries of the day.</b> The chain of every worker with entries that day is recomputed from the entry before its first one of the day, which
+/// must be pinned by the leaf anchored in WORM for the worker on the day of that entry ("su enlace con las cabezas del anclaje previo"): the leaf is that
+/// entry, or a later entry of the same day when the clocks of two hosts left the instants out of the order of <c>seq</c>, and the chain is then verified up to
+/// it. The columns of each entry must say what its bytes say, since the leaves are read from the columns.</item>
 /// </list>
 /// <para>
 /// Every finding is a <see cref="IntegrityMismatchDetectedV1"/> in the transaction that marks the day (at most <see cref="MaxEventsPerDay"/> per day) and a
@@ -319,14 +322,7 @@ internal sealed partial class VerifyIntegrityJob(
         foreach (var range in ranges)
         {
             var (employee, first, last) = (range.Employee, range.First, range.Last);
-            var entries = await context.LedgerEntries
-                .AsNoTracking()
-                .Where(entry => entry.EmployeeId == employee && entry.Seq >= first - 1 && entry.Seq <= last)
-                .OrderBy(static entry => entry.Seq)
-                .Select(static entry => new LedgerRow(
-                    entry.Seq, entry.EntryType, entry.SourceId, entry.EmployerId, entry.RecordedAtUtc, entry.CanonicalBytes, entry.PrevHash, entry.EntryHash))
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
+            var entries = await EntriesAsync(employee, first - 1, last, cancellationToken).ConfigureAwait(false);
 
             ReadOnlyMemory<byte> previous;
             if (first == 1)
@@ -342,12 +338,22 @@ internal sealed partial class VerifyIntegrityJob(
                     continue;
                 }
 
+                // The head anchored for the worker on the day of that entry is its last entry of that day under the employer: the entry itself, or a later
+                // one when the clocks of two hosts put it on that day after an entry of the next one (the ledger orders by seq, not by instant). The chain is
+                // then verified up to that head too, so the head pins the entry either way. When the clocks put the entry on a later day than this one, the
+                // leaf of this day pins it through the chain (step 2).
                 var anchoredDay = DateOnly.FromDateTime(before.RecordedAtUtc);
                 if (anchoredDay < day)
                 {
                     var head = (await AnchoredLeavesAsync(tenant, anchoredDay, before.EmployerId, cancellationToken).ConfigureAwait(false))
                         ?.FirstOrDefault(leaf => leaf.Employee == employee.Value);
-                    if (head is null || head.Seq != before.Seq || !head.EntryHash.Span.SequenceEqual(before.EntryHash))
+                    if (head is not null && head.Seq > last)
+                    {
+                        entries.AddRange(await EntriesAsync(employee, last + 1, head.Seq, cancellationToken).ConfigureAwait(false));
+                    }
+
+                    var anchored = head is null ? null : entries.FirstOrDefault(entry => entry.Seq == head.Seq);
+                    if (head is null || anchored is null || !head.EntryHash.Span.SequenceEqual(anchored.EntryHash))
                     {
                         findings.Add(Finding(IntegrityMismatchKind.AnchoredHead, anchoredDay, employee.Value, before.Seq));
                         continue;
@@ -377,6 +383,17 @@ internal sealed partial class VerifyIntegrityJob(
         }
     }
 
+    // The entries of a worker from one seq to another, in order.
+    private async Task<List<LedgerRow>> EntriesAsync(EmployeeId employee, long from, long to, CancellationToken cancellationToken) =>
+        await context.LedgerEntries
+            .AsNoTracking()
+            .Where(entry => entry.EmployeeId == employee && entry.Seq >= from && entry.Seq <= to)
+            .OrderBy(static entry => entry.Seq)
+            .Select(static entry => new LedgerRow(
+                entry.Seq, entry.EntryType, entry.SourceId, entry.EmployerId, entry.RecordedAtUtc, entry.CanonicalBytes, entry.PrevHash, entry.EntryHash))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
     // The leaves of an employer anchored in WORM on a day, when its leaves file is canonical and gives the leafCount and the root of the document of that day.
     private async Task<IReadOnlyList<AnchorLeafV1>?> AnchoredLeavesAsync(TenantId tenant, DateOnly day, Guid employer, CancellationToken cancellationToken)
     {
@@ -393,9 +410,10 @@ internal sealed partial class VerifyIntegrityJob(
         {
             try
             {
+                // An empty file has no root: the employer of a document always has leaves.
                 var parsed = AnchorV1.ParseLeavesFile(file);
-                var computed = AnchorV1.Employer(employer, parsed);
-                leaves = computed.LeafCount == element.LeafCount && computed.Root.Span.SequenceEqual(element.Root.Span) ? parsed : null;
+                var computed = parsed.Count == 0 ? null : AnchorV1.Employer(employer, parsed);
+                leaves = computed is not null && computed.LeafCount == element.LeafCount && computed.Root.Span.SequenceEqual(element.Root.Span) ? parsed : null;
             }
             catch (FormatException)
             {

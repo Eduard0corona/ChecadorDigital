@@ -60,6 +60,7 @@ public sealed partial class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBl
         // And a third day without activity, anchored without employers.
         world.Clock.Now = At(Day.AddDays(3), 0, 10);
         (await AnchorAsync(world, TestDatabase.TenantA)).ShouldBe(3);
+        (await AnchorAsync(world, TestDatabase.TenantB)).ShouldBe(3, "B has the same days Pending while A is verified");
 
         world.Clock.Now = At(Day.AddDays(3), 1, 0);
         (await VerifyAsync(world, TestDatabase.TenantA, maxDaysPerRun: 2)).ShouldBe(2);
@@ -80,10 +81,20 @@ public sealed partial class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBl
         (await EventsAsync(world, TestDatabase.TenantA, Mismatches)).ShouldBeEmpty();
         world.Logs.Snapshot().ShouldNotContain(static log => log.Level == LogLevel.Critical);
 
-        (await VerifyAsync(world, TestDatabase.TenantB)).ShouldBe(0, "B has nothing anchored, and row-level security keeps the days of A out of its run");
-        (await IndexAsync(world, TestDatabase.TenantB)).Anchors.ShouldBeEmpty();
+        // The update that marks a day has no filter by tenant of its own: row-level security keeps the same days of B out of the runs of A.
+        (await IndexAsync(world, TestDatabase.TenantB)).Anchors.Select(static row => (row.AnchorDate, row.VerificationStatus, row.VerifiedAtUtc)).ShouldBe(
+        [
+            (Day, AnchorVerificationStatuses.Pending, (DateTime?)null),
+            (Day.AddDays(1), AnchorVerificationStatuses.Pending, (DateTime?)null),
+            (Day.AddDays(2), AnchorVerificationStatuses.Pending, (DateTime?)null),
+        ]);
+        (await EventsAsync(world, TestDatabase.TenantB, Mismatches)).ShouldBeEmpty();
+        (await VerifyAsync(world, TestDatabase.TenantB)).ShouldBe(3);
+        (await StatusesAsync(world, TestDatabase.TenantB)).ShouldAllBe(static status => status.Status == AnchorVerificationStatuses.Ok);
+        (await StatusesAsync(world, TestDatabase.TenantA)).ShouldAllBe(static status => status.Status == AnchorVerificationStatuses.Ok);
     }
 
+    // TST-041 in part: a day still Pending. Its 30 days already verified and the alert in 24 h at most need the weekly recomputation of part 15e-2.
     [Fact]
     [Trait("TST", "TST-041")]
     [Trait("SEC", "SEC-006")]
@@ -157,6 +168,8 @@ public sealed partial class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBl
             [Event(2, Day, WorkerOne, 2)], "the day of the anchored head and the entry before the first one of the day");
     }
 
+    // TST-042 in part, with the next test: a day still Pending. An entry inserted or removed 10 days back, in a day already verified, needs the weekly
+    // recomputation of part 15e-2.
     [Fact]
     [Trait("TST", "TST-042")]
     [Trait("SEC", "SEC-007")]
@@ -175,6 +188,55 @@ public sealed partial class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBl
         (await VerifyAsync(world, TestDatabase.TenantA)).ShouldBe(1);
         (await StatusesAsync(world, TestDatabase.TenantA)).ShouldBe([(Day, AnchorVerificationStatuses.Mismatch)]);
         (await EventsAsync(world, TestDatabase.TenantA, Mismatches)).ShouldBe([Event(4, Day, WorkerTwo, 2)], "its chain is valid: only the anchor tells");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-042")]
+    [Trait("SEC", "SEC-007")]
+    public async Task An_entry_removed_from_a_day_already_anchored_changes_the_root_of_its_employer_and_names_the_leaf_left()
+    {
+        var world = await WorldAsync();
+        await DayOneAsync(world);
+        world.Clock.Now = At(Day.AddDays(1), 0, 10);
+        await AnchorAsync(world, TestDatabase.TenantA);
+
+        // The owner of the database removes the exit of the first worker, the last entry of its chain: what is left of the chain still holds.
+        await using (var connection = await world.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, $"""
+                DISABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
+                DELETE FROM integ.LedgerEntry WHERE TenantId = @tenant AND EmployeeId = '{WorkerOne.Value}' AND Seq = 2;
+                ENABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
+                """);
+        }
+
+        world.Clock.Now = At(Day.AddDays(1), 1, 0);
+        (await VerifyAsync(world, TestDatabase.TenantA)).ShouldBe(1);
+        (await StatusesAsync(world, TestDatabase.TenantA)).ShouldBe([(Day, AnchorVerificationStatuses.Mismatch)]);
+        (await EventsAsync(world, TestDatabase.TenantA, Mismatches)).ShouldBe(
+            [Event(4, Day, WorkerOne, 1)], "the leaf of the worker is now its entry before, and its chain is valid: only the anchor tells");
+    }
+
+    [Fact]
+    [Trait("SEC", "SEC-009")]
+    public async Task An_empty_leaves_file_in_worm_is_a_finding_of_the_day_and_not_a_failure_of_the_run()
+    {
+        var world = await WorldAsync();
+        await DayOneAsync(world);
+        world.Clock.Now = At(Day.AddDays(1), 0, 10);
+        await AnchorAsync(world, TestDatabase.TenantA);
+
+        // A valid gzip of zero bytes replaces the leaves file of the first employer, and an entry inserted in the day makes the run read that file.
+        await world.Container.GetBlobClient(Name(TestDatabase.LeavesBlobPath(TestDatabase.TenantA.Value, Day, EmployerOne)))
+            .UploadAsync(BinaryData.FromBytes(Gzip([])), overwrite: true, Token);
+        world.Clock.Now = At(Day, 12, 0);
+        await AppendAsync(world, TestDatabase.TenantA, WorkerTwo, EmployerOne, "ClockOut");
+
+        world.Clock.Now = At(Day.AddDays(1), 1, 0);
+        (await VerifyAsync(world, TestDatabase.TenantA)).ShouldBe(1);
+        (await StatusesAsync(world, TestDatabase.TenantA)).ShouldBe([(Day, AnchorVerificationStatuses.Mismatch)]);
+        (await EventsAsync(world, TestDatabase.TenantA, Mismatches)).ShouldBe(
+            [Event(4, Day, WorkerOne, 2)], "without anchored leaves to compare, the first leaf of the ledger");
     }
 
     [Fact]
@@ -232,6 +294,48 @@ public sealed partial class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBl
     }
 
     [Fact]
+    [Trait("SEC", "SEC-006")]
+    public async Task Entries_of_a_worker_whose_instants_two_hosts_left_out_of_the_order_of_seq_at_midnight_leave_both_days_Ok()
+    {
+        // Two hosts write to the same workers around midnight UTC (18:00 in Mexico), one a few milliseconds ahead of the other: the ledger orders by seq, so
+        // an entry of the day before can come after an entry of the next day.
+        var world = await WorldAsync();
+
+        // The head anchored on the first day for the first worker is its seq 3, after its first entry of the next day, seq 2, and after all of them.
+        world.Clock.Now = At(Day, 8, 0);
+        await AppendAsync(world, TestDatabase.TenantA, WorkerOne, EmployerOne, "ClockIn");
+        world.Clock.Now = At(Day.AddDays(1), 0, 0, 0, 10);
+        await AppendAsync(world, TestDatabase.TenantA, WorkerOne, EmployerOne, "ClockOut");
+        world.Clock.Now = At(Day, 23, 59, 59, 995);
+        await AppendAsync(world, TestDatabase.TenantA, WorkerOne, EmployerOne, "ClockIn");
+
+        // The same for the second worker, with an entry after them on the next day: the head is inside the entries of that day.
+        world.Clock.Now = At(Day, 8, 1);
+        await AppendAsync(world, TestDatabase.TenantA, WorkerTwo, EmployerOne, "ClockIn");
+        world.Clock.Now = At(Day.AddDays(1), 0, 0, 0, 20);
+        await AppendAsync(world, TestDatabase.TenantA, WorkerTwo, EmployerOne, "ClockOut");
+        world.Clock.Now = At(Day, 23, 59, 59, 990);
+        await AppendAsync(world, TestDatabase.TenantA, WorkerTwo, EmployerOne, "ClockIn");
+        world.Clock.Now = At(Day.AddDays(1), 9, 0);
+        await AppendAsync(world, TestDatabase.TenantA, WorkerTwo, EmployerOne, "ClockOut");
+
+        // The only entry of the first day of the third worker comes after its entry of the next day.
+        world.Clock.Now = At(Day.AddDays(1), 0, 0, 0, 30);
+        await AppendAsync(world, TestDatabase.TenantA, WorkerThree, EmployerTwo, "ClockIn");
+        world.Clock.Now = At(Day, 23, 59, 59, 985);
+        await AppendAsync(world, TestDatabase.TenantA, WorkerThree, EmployerTwo, "ClockOut");
+
+        world.Clock.Now = At(Day.AddDays(2), 0, 10);
+        (await AnchorAsync(world, TestDatabase.TenantA)).ShouldBe(2);
+        world.Clock.Now = At(Day.AddDays(2), 1, 0);
+        (await VerifyAsync(world, TestDatabase.TenantA)).ShouldBe(2);
+        (await StatusesAsync(world, TestDatabase.TenantA)).ShouldBe(
+            [(Day, AnchorVerificationStatuses.Ok), (Day.AddDays(1), AnchorVerificationStatuses.Ok)], "nothing was tampered with");
+        (await EventsAsync(world, TestDatabase.TenantA, Mismatches)).ShouldBeEmpty();
+        world.Logs.Snapshot().ShouldNotContain(static log => log.Level == LogLevel.Critical, "no false alert P1");
+    }
+
+    [Fact]
     public async Task Two_runs_of_the_same_tenant_at_once_mark_the_day_once_and_publish_its_findings_once()
     {
         var world = await WorldAsync();
@@ -241,11 +345,16 @@ public sealed partial class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBl
         world.Clock.Now = At(Day, 12, 0);
         await AppendAsync(world, TestDatabase.TenantA, WorkerTwo, EmployerOne, "ClockOut");
 
+        // Both runs read the day as Pending and verify it before either opens its transaction: the second loses the conditional update.
         world.Clock.Now = At(Day.AddDays(1), 1, 0);
-        var runs = await Task.WhenAll(VerifyAsync(world, TestDatabase.TenantA), VerifyAsync(world, TestDatabase.TenantA));
+        var barrier = new Barrier(2);
+        var runs = await Task.WhenAll(
+            Task.Run(() => VerifyAsync(world, TestDatabase.TenantA, unitOfWork: inner => new BarrierUnitOfWork(inner, barrier))),
+            Task.Run(() => VerifyAsync(world, TestDatabase.TenantA, unitOfWork: inner => new BarrierUnitOfWork(inner, barrier))));
 
-        runs.Sum().ShouldBe(1, "the second run finds the day marked, or loses the conditional update");
-        (await EventsAsync(world, TestDatabase.TenantA, Mismatches)).ShouldHaveSingleItem();
+        runs.Order().ToArray().ShouldBe([0, 1], "the run that lost the conditional update marked nothing");
+        (await StatusesAsync(world, TestDatabase.TenantA)).ShouldBe([(Day, AnchorVerificationStatuses.Mismatch)]);
+        (await EventsAsync(world, TestDatabase.TenantA, Mismatches)).ShouldHaveSingleItem("the transaction that lost published nothing");
     }
 
     [Fact]
@@ -463,6 +572,9 @@ public sealed partial class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBl
             .NamedArguments.Single(static argument => argument.MemberName == nameof(AutomaticRetryAttribute.Attempts)).TypedValue.Value!;
 
     private static Instant At(DateOnly day, int hour, int minute) => Instant.FromUtc(day.Year, day.Month, day.Day, hour, minute);
+
+    private static Instant At(DateOnly day, int hour, int minute, int second, int millisecond) =>
+        Instant.FromUtc(day.Year, day.Month, day.Day, hour, minute, second) + Duration.FromMilliseconds(millisecond);
 
     private static byte[] Hash(int seed) => SHA256.HashData([(byte)seed]);
 
