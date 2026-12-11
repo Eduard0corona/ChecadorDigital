@@ -105,7 +105,8 @@ Todas las respuestas 4xx/5xx usan `application/problem+json`:
 | `ScheduleViolatesLaw` | 422 | Horario que viola regla `block` de RN-047 (menores) |
 | `ExportReasonRequired` | 422 | Exportación para la autoridad sin motivo o referencia (RF-AUT-005) |
 | `SensitiveExportJustificationRequired` | 422 | Incluir coordenadas o selfies sin justificación (RF-AUT-002 CA2) |
-| `ReportTooLarge` | 422 | Consulta en pantalla > 10,000 filas: usar exportación (RNF-011) |
+| `ReportTooLarge` | 422 | Consulta en pantalla o exportación síncrona (`GET …/export`) > 10,000 filas: usar `POST /exports/reports` (RNF-011) |
+| `ReportOptionNotAvailable` | 422 | Opción válida de un reporte que todavía no se ofrece: `mode=asClosed`, granularidad `year` o `payPeriod` mientras no existan los periodos de nómina, o `format=xlsx\|pdf` en la exportación síncrona |
 | `LegalHoldActive` | 409 | Operación de supresión o purga bloqueada por legal hold (D28) |
 | `ExportFileExpired` | 409 | Pedir enlace de un archivo de exportación ya vencido (7 días): hay que generar la exportación otra vez |
 | `DownloadLinkExpired` | 410 | Token de descarga vencido (≤ 24 h, D39): pedir uno nuevo con `/download-links` |
@@ -239,6 +240,7 @@ Un token lleva **un solo** `tenant_id` (05 §8.1); `TenantResolutionMiddleware` 
 | API-Requests, API-Vacations, API-Overtime | S | T | O | A | O R | O R | — | — | — | — | R |
 | API-Approvals (bandeja, decisiones y delegaciones) | — | T | O (reasignar) | A | — | — | — | — | — | — | — |
 | API-Team (mi equipo hoy) | — | T | O | A | — | — | — | — | — | — | R |
+| API-Team (exportación CSV de la lista) | — | T | O | A | — | — | — | — | — | — | — |
 | API-Admin-Organization (razones sociales, centros, estructura, equipos, trabajadores, importación, invitaciones) | — | — | O | A | — | O R | — | — | — | — | R |
 | API-Kiosks (administración de kioscos y credenciales) | — | — | O R (credenciales: O) | A | — | — | O | — | — | — | R |
 | API-Geofences (geocercas y simulación; reautenticación) | — | — | O | A | — | O R (historial) | O R | — | — | — | R |
@@ -250,6 +252,7 @@ Un token lleva **un solo** `tenant_id` (05 §8.1); `TenantResolutionMiddleware` 
 | API-Privacy-Admin (ARCO) | S (crear y consultar propias) | — | O | A | — | O R | — | — | — | — | — |
 | API-PayPeriods | — | — | O | A | O | O R | — | — | — | — | R |
 | API-Reports, API-Metrics | S (propios) | T | O | A | O | O | — | G | — | — | R |
+| API-Reports (exportación síncrona) y API-Exports (reportes) | — | T | O | A | O | O | — | — | — | — | — |
 | API-Exports (autoridad) | S (constancia propia) | — | O | A | — | O (si se otorga) | — | — | — | — | — |
 | API-Exports (nómina) | — | — | O | A | O | — | — | — | — | — | — |
 | API-Integrity | — | — | O R | A R | — | O R | — | — | — | — | R |
@@ -661,6 +664,7 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
 | Método | Ruta | Propósito | Roles | Idem. | Traza |
 |---|---|---|---|---|---|
 | GET | `/team/today?scope=direct\|chain&shift=&date=` | Contadores y lista ordenada por urgencia; `If-None-Match` (sondeo de 30 s) | MGR, HR, ADM | — | RF-REP-001, UX-050, D31 |
+| GET | `/team/today/export?scope=direct\|chain&shift=&date=&separator=comma\|semicolon\|tab` | CSV síncrono de la lista de `GET /team/today` (REP-003, UX-050 "Exportar lista"): todas las personas en el orden de la pantalla, UTF-8 con BOM, `no-store`, entrada `ReportExported` en la bitácora sin nombres; más de 10,000 personas → `422 ReportTooLarge` | MGR, HR, ADM — reauth | — | RF-REP-001, RF-REP-012, UX-050 |
 | GET | `/employees/{employeeId}/workdays?from=&to=` · `/{workdayDate}` | Jornada de un trabajador (vista jefe/RH) | MGR, HR, ADM, PAY, AUD | — | UX-055 |
 
 `GET /team/today` → `{"asOf":"…","date":"2027-01-15","counters":{"scheduled":24,"present":18,"working":16,"onBreak":2,"late":3,"lateNotified":2,"notRegistered":2,"absentJustified":1,"traveling":1,"remote":3,"underReview":1,"alerts":1},"people":[{"employeeId":"…","displayName":"Diego Ruiz","initials":"DR","state":"NotRegistered","firstClockIn":null,"workMode":"OnSite","notice":{"type":"LateArrival","estimatedArrival":"09:30","reasonCode":"Transport"},"flags":["Late"]}]}`. Ausencias médicas aparecen como `AbsentJustified` sin tipo (RN-122).
@@ -746,6 +750,7 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
 | GET | `/dashboards/today?scope=&workSiteId=&departmentId=` | Tablero del día (presencia, retardos, faltantes, en revisión; MET-005, REP-003) | MGR, HR, ADM | — | RF-REP-001, RNF-011 |
 | GET | `/dashboards/period?role=&granularity=week\|month\|year\|payPeriod&from=&to=&groupBy=` | Tablero de periodo por rol (mosaicos de 04 §5) desde `rep.PeriodUnitFact` y hechos | MGR, HR, ADM, PAY, AUD, EXE (G) | — | RF-REP-002 |
 | GET | `/reports/{reportCode}?from=&to=&granularity=day\|week\|month\|year\|payPeriod&groupBy=employer\|workSite\|department\|team\|manager\|employee&mode=asClosed\|current&…` | Reporte en pantalla; `reportCode` = `REP-###` de 04 §4 con formato en pantalla, o su alias (tabla siguiente); `mode` para periodos cerrados (04 §2.8) | MGR (T), HR, ADM, PAY, AUD; EXE (G, sin `groupBy=employee`) | — | RF-REP-003..011 |
+| GET | `/reports/{reportCode}/export?…&format=csv&separator=comma\|semicolon\|tab` | Exportación síncrona del reporte en pantalla con sus mismos filtros (sin `limit` ni `cursor`): CSV UTF-8 con BOM, `no-store`, entrada `ReportExported` en la bitácora sin datos personales; más de 10,000 líneas → `422 ReportTooLarge` (para eso, `POST /exports/reports`); `format=xlsx\|pdf` → `422 ReportOptionNotAvailable` | MGR (T), HR, ADM, PAY, AUD — reauth; REP-019 solo HR, ADM, AUD (al jefe y a nómina, 404, como al leerlo) | — | RF-REP-011, RF-REP-012 |
 | GET | `/metrics/{metricCode}/series?from=&to=&granularity=&groupBy=` | Serie temporal de una métrica `MET-###` de 04 §3 (`met/v1`), con `n_prov` y `n_disp` | MGR, HR, ADM, PAY, AUD, EXE (G) | — | RF-REP-002 |
 | GET | `/reports/punch-map?from=&to=&workSiteId=` | Mapa de marcajes REP-023 (web; reautenticación + grant de ubicación; coordenadas solo dentro de su retención de 90 días, D34) | HR, ADM | — | RF-REP-014, D31 |
 | GET | `/me/reports/summary?granularity=&from=&to=` | Resumen propio (alias de `/me/summary`) | EMP | — | RF-MAR-013 |

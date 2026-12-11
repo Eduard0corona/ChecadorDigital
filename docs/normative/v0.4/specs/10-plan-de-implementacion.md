@@ -851,7 +851,7 @@ Generada con `python3 tools/build_matrix.py --blk-table` (13-nov-2026) a partir 
 | BLK-F3-001 | ENT-ExtemporaneousAdjustment, ENT-FactSnapshot, ENT-PayPeriod, ENT-PayPeriodClose | API-Admin-Policies, API-PayPeriods |
 | BLK-F3-002 | ENT-ExportJob, ENT-PayrollExportLayout | API-Admin-Policies, API-Exports |
 | BLK-F3-003 | ENT-AlertFact, ENT-CorrectionFact, ENT-DailyEmployeeFact, ENT-DailySignalFact, ENT-FactSnapshot, ENT-PeriodUnitFact, ENT-ReportDimension, ENT-RequestFact, ENT-VacationPeriodFact, ENT-WeeklyEmployeeFact | API-Metrics, API-Reports |
-| BLK-F3-004 | — | API-Exports, API-Reports |
+| BLK-F3-004 | — | API-Exports, API-Reports, API-Team |
 | BLK-F3-005 | ENT-AlertFact, ENT-ComplianceAlert | API-Reports |
 | BLK-F3-006 | ENT-ArcoRequest, ENT-PurgeLogEntry, ENT-RetentionRun, ENT-Tenant | API-Platform, API-Privacy-Admin |
 | BLK-F3-007 | ENT-FeatureFlag, ENT-Plan, ENT-SupportAccessGrant | API-Platform, API-SupportAccess |
