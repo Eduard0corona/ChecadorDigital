@@ -209,14 +209,15 @@ public class RealSolutionTests
     [Trait("TST", "TST-089")]
     public void R6_the_modules_that_chain_facts_reach_integrity_only_through_the_ledger_port()
     {
-        // 05 §3.4 draws TimeTracking, Compliance and Attendance using IIntegrityLedger; Organization ("bitácora") and Reporting ("manifiestos") stay transversal until
-        // their contracts exist (SUPUESTO in ContractWhitelist.Official).
+        // 05 §3.4 draws TimeTracking, Compliance and Attendance using IIntegrityLedger, and Reporting ("manifiestos") reaches the ledger (the cut) and the
+        // evidence of the package (BLK-F1-030 part 30c); Organization ("bitácora") stays transversal until its contract exists (SUPUESTO in
+        // ContractWhitelist.Official).
         var toIntegrity = ContractWhitelist.Official.All.Where(e => e.Provider == "Integrity" && e.Consumer != "Notifications").ToList();
         toIntegrity.Where(e => e.Edge.Kind == ContractEdgeKind.Port)
             .Select(e => $"{e.Consumer} -> {string.Join(", ", e.Edge.PortNamespaces)}")
             .Order(StringComparer.Ordinal)
-            .ShouldBe(["Attendance -> Ledger", "Compliance -> Ledger", "TimeTracking -> Ledger"]);
-        toIntegrity.Where(e => e.Edge.Kind == ContractEdgeKind.Transversal).Select(e => e.Consumer).Order(StringComparer.Ordinal).ShouldBe(["Organization", "Reporting"]);
+            .ShouldBe(["Attendance -> Ledger", "Compliance -> Ledger", "Reporting -> Ledger, Evidence", "TimeTracking -> Ledger"]);
+        toIntegrity.Where(e => e.Edge.Kind == ContractEdgeKind.Transversal).Select(e => e.Consumer).Order(StringComparer.Ordinal).ShouldBe(["Organization"]);
         toIntegrity.ShouldNotContain(e => e.Edge.Kind == ContractEdgeKind.Core, "Integrity is never an arrow of the acyclic graph");
     }
 

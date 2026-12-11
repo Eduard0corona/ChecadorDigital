@@ -1,6 +1,6 @@
 # BLK-F1-030 — Paquete probatorio para la autoridad
 
-> **Estado (11-dic-2026):** plan; 30a-1 (§1) en su PR; 30a-2 (§2) en su PR, apilado sobre el de 30a-1; 30b (§3) en su PR, apilado sobre el de 30a-2.
+> **Estado (11-dic-2026):** 30a-1 (§1, [#351](https://github.com/Eduard0corona/ChecadorDigital/pull/351)), 30a-2 (§2, [#352](https://github.com/Eduard0corona/ChecadorDigital/pull/352)) y 30b (§3, [#353](https://github.com/Eduard0corona/ChecadorDigital/pull/353)) fusionadas; 30c (§4) en su PR.
 >
 > **Qué es:** el ZIP de 05 §5.7 y 04 REP-028 que un perito verifica sin acceso a nuestra base: los archivos de la plantilla, la cadena canónica de cada trabajador, los anclajes diarios y las pruebas de inclusión, la plantilla usada y un manifiesto firmado con una llave de Key Vault (RF-AUT-002, RF-AUT-003, SEC-054, NRM-012, NRM-057). Depende de BLK-F1-029 (el motor de exportación y sus CSV) y de BLK-F1-015 (los anclajes y las pruebas), los dos en `main`.
 >
@@ -32,7 +32,7 @@
 > - **Qué parte de la cadena va en el paquete.** Solo los días UTC del periodo (con un día de margen a cada lado por la zona de referencia) y los días de las entradas que referencian las filas del paquete fuera de ese rango (una corrección aceptada después del periodo, la aceptación del convenio), hasta el corte. La cadena completa desde la génesis entregaría a la autoridad marcajes de otros periodos (PRV-035). Cada tramo empieza en el primer `seq` de un día y se une con la prueba del día anterior con entradas: la hoja de esa prueba es la entrada previa del tramo (o la génesis si el tramo empieza en `seq` 1). Los anclajes van completos y contiguos del primer al último día del paquete (solo hashes), para que la cadena de anclajes se verifique en todo el rango.
 > - **Rutas.** Las de 04 REP-028, que amplía 05 §5.7: los archivos de la plantilla van en `datos/` (`datos/jornadas.csv`, no `jornadas.csv`).
 > - **`correcciones.csv` y `convenios.csv` son archivos del paquete, no conjuntos de la plantilla.** Son evidencia con columnas fijas (04 REP-028), como `ledger/`; la plantilla (RF-AUT-006) da el formato de los datos que pide la autoridad.
-> - **Fuente de `convenios.csv`.** 05 §3.4 solo deja a Reporting la parte `Retention` de `Compliance.Contracts`. Hay dos caminos: leer las aceptaciones de la cadena del trabajador (Integrity ya es transversal para Reporting y la aceptación tiene su entrada) o proponer en un PR de documentación que Reporting consuma las consultas del convenio. Se decide en 30f.
+> - **Fuente de `convenios.csv`.** 05 §3.4 solo deja a Reporting la parte `Retention` de `Compliance.Contracts`. Hay dos caminos: leer las aceptaciones de la cadena del trabajador (la aceptación tiene su entrada; desde 30c, Reporting llega a Integrity solo por los puertos `Ledger` y `Evidence`, ver §4) o proponer en un PR de documentación que Reporting consuma las consultas del convenio. Se decide en 30f.
 > - **Código de verificación.** 12 caracteres de Crockford base32 al azar en grupos de 4 (`V7Q2-K9M4-XP3D`, 07), no derivados del contenido: es la llave de búsqueda de `/verify` (BLK-F1-031), y el manifiesto lo declara junto con el folio.
 
 ## 1. Las especificaciones `jornada-proof/v1` y `jornada-manifest/v1` (parte 30a-1)
@@ -260,3 +260,134 @@ Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
 - **`Exports:Signing:KeyVaultUri` es un valor aparte de `Encryption:KeyVaultUri`**, aunque en Azure apunten al mismo vault. Así las llaves de firma pueden mudarse sin tocar las KEK.
 - **En `Development`, sin nombres configurados, se firma con `export-signing-v1` y llaves nuevas en cada arranque.**
 - **La revocación sigue fuera** (pregunta 7 de ADR-IMP-011). Hoy, deshabilitar o borrar una llave en Key Vault hace fallar la lectura de todas: deja de publicarse el JWKS completo, no solo esa llave. Cómo se marca una llave comprometida se decide con BLK-F1-031.
+
+## 4. El contrato de evidencia de Integrity (parte 30c)
+
+Integrity es dueño de la cadena, de los anclajes y de las pruebas, así que da a Reporting todo lo que el paquete lleva de ellos con un contrato nuevo: `IIntegrityEvidence`, en `Jornada.Modules.Integrity.Contracts.Evidence`. Lo implementa `IntegrityEvidence` en el módulo, y `AddIntegrityModule` lo registra. Lee `anchor.json` de WORM con el `IAnchorBlobStore` del host (`Anchors:ContainerUri`). Nadie lo llama todavía: el ZIP, el manifiesto y la llamada desde Reporting son de 30d.
+
+### Las cuatro llamadas
+
+Una exportación las hace en este orden. Todas leen en el tenant del scope (RLS y filtros de EF), no bloquean nada y se suman a la lectura `SNAPSHOT` del job.
+
+1. **`GetChainsAsync(days, chains)`** recibe una página de hasta 200 cadenas (`MaxChains`, igual que `IIntegrityLedger.MaxChainHeads`).
+   - **Entrada:** `EvidenceDays(From, To)` son los días UTC del periodo con el margen, que pone quien llama. Cada `ChainEvidenceRequest(Employee, Cut, ReferencedSeqs)` lleva el corte del trabajador y los `seq` que referencian las filas del paquete.
+   - **Salida:** un `ChainEvidence` por cadena, ordenadas por `AnchorV1.CompareIds` (el orden del manifiesto). Cada uno trae:
+     - `Segments` (`FromSeq`, `ToSeq`, `BaseDate`): los `ledger[].segments` del manifiesto;
+     - `ProvenDays` (`Date`, `LeafSeq`): los días con prueba;
+     - `UnprovenDays`: los días con entradas en un tramo pero sin prueba.
+2. **`ReadLedgerAsync(chain)`** da las líneas de `ledger/{employeeId}.jsonl`: los bytes canónicos de cada entrada de los tramos, en orden de `seq`.
+   - Lee páginas de 1,000 entradas y verifica cada página con `ChainVerifier` antes de darla:
+     - `seq` continuo;
+     - cada `prevHash` es el hash anterior;
+     - cada `entryHash` se recalcula;
+     - los bytes son canónicos;
+     - la entrada es de este tenant y de este trabajador.
+   - Cada tramo arranca del `entryHash` de la entrada `fromSeq − 1`, o de la génesis.
+   - Un tramo que termina en el corte termina en el hash del corte.
+3. **`ReadProofsAsync(chains)`** recibe todas las cadenas de la exportación y da los bytes de `pruebas/{fecha}/{employeeId}.json` de cada día con prueba, por día y luego por trabajador.
+   - Por día lee una sola vez:
+     - las filas del índice, en lecturas de 31 días;
+     - las hojas del día, con la misma consulta del anclaje (`DailyLeaves`);
+     - el árbol de cada razón social que hace falta.
+   - Cada ruta sale de `MerkleLevels` en O(log n) y se comprueba con `MerkleTree.VerifyInclusion` del verificador. `MerkleTree.AuditPath` recalcula el árbol para cada hoja.
+4. **`GetAnchorsAsync(days, chains)`** da el `anchor.json` de cada día del rango contiguo de anclajes del paquete (`EvidenceAnchors(From, To, Days)`, el `anchors` del manifiesto), o `null` si ningún día del paquete está anclado.
+
+### Reglas de los tramos
+
+- **Días que entran:** los días de `[From, To]` con entradas hasta el corte, y el día UTC completo de cada `seq` referenciado. Un `seq` referenciado dentro del periodo no agrega nada. Uno fuera de `1..corte` es `ArgumentException`.
+- **Forma de cada tramo:** cada día que entra va de su primera entrada a la última que no pasa del corte. Los días que se tocan o se enciman se unen (`desde ≤ hasta + 1`), así que los tramos quedan por `fromSeq` y sin traslaparse. Ningún `toSeq` pasa del corte.
+- **La base:** la entrada `fromSeq − 1` es la base del tramo si es la hoja de un día anclado, es decir, la última entrada del trabajador ese día. Si no lo es, el tramo toma también ese día completo. Eso pasa cuando el día aún no está anclado o cuando un reloj atrasado dejó una entrada posterior en ese día. Se repite hasta que la base sea una hoja anclada o la génesis. `BaseDate` es el día UTC de la entrada `fromSeq − 1`, y es `null` solo cuando `fromSeq` es 1.
+- **`ProvenDays`:** los días base (con hoja `fromSeq − 1`) y los días que entran, están anclados y cuya hoja (su última entrada) no pasa del corte. Un día tiene una sola hoja por trabajador, porque un día base nunca es un día de un tramo.
+- **`UnprovenDays`:** los demás días que entran. Son los días después del último día anclado y el día que el corte atraviesa. El resultado los dice explícitamente (ver `SUPUESTO`).
+- **Lecturas:** el plan lee por rondas y en lote para toda la página: los días del periodo, el día de los `seq` referenciados y el día de cada base con las entradas de ese día. Las lecturas no crecen con el número de trabajadores (`EvidencePlannerTests` lo cuenta). Lee solo el trabajador, el `seq` y el `recordedAt` de cada entrada, nunca sus bytes.
+
+### Pruebas
+
+- **Cómo se construyen:** igual que 15f-2 (`GET /integrity/proofs`). La hoja del trabajador es su última entrada del día UTC, bajo la razón social de esa entrada.
+- **Dos razones sociales el mismo día** (dos hojas): la prueba es la de mayor `seq`. Con esto 30c confirma el `SUPUESTO` del punto 3 de ADR-IMP-010.
+- **Código compartido con 15f-2:** `ReadProofHandler` y la evidencia usan `AnchoredDay`. La respuesta de 15f-2 no cambia y sus pruebas pasan.
+- **Qué se comprueba antes de dar una prueba:**
+  - el `tenantRoot` se recalcula con las raíces del índice más la cabeza de la bitácora;
+  - la raíz de la razón social se recalcula con las hojas del libro;
+  - la hoja es el `LeafSeq` del plan.
+
+### Anclajes
+
+- **Rango:** del mínimo al máximo de `From`, `To`, los `ProvenDays` y los `UnprovenDays`, recortado a los días anclados del tenant. Entran los días pedidos aunque no tengan entradas, y los días base.
+- **Lectura y comprobación:** cada blob se lee una vez de WORM y pasa las comprobaciones de `VerifyIntegrityJob` (`Indexed`):
+  - su SHA-256 es el `AnchorSha256` de su fila;
+  - es el documento canónico de este tenant y este día;
+  - está encadenado al día anterior (a la génesis del tenant en su primer día anclado);
+  - dice lo mismo que la fila y sus raíces.
+- **Resultado:** como las pruebas salen del mismo índice, cada prueba verifica contra estos bytes.
+
+### Fallas
+
+- **`EvidenceIntegrityException`** (con `Day`, `Employee` y `Seq`; el mensaje nombra a lo más el día y el `seq`, nunca al trabajador) en estos casos:
+  - falta una entrada hasta el corte;
+  - una cadena no encadena;
+  - el último hash no es el del corte;
+  - el índice de anclajes se salta un día;
+  - un día ya no da su `tenantRoot`;
+  - el libro ya no da la raíz anclada de una razón social;
+  - una hoja no es la del plan;
+  - un blob de WORM falta o no es el que su fila indexa.
+- **`ArgumentException`:** una petición mal formada (más de 200 cadenas, un trabajador repetido, un corte fuera de forma, `From > To`, tramos que no vienen de `GetChainsAsync`).
+- **`InvalidOperationException`:** una llamada sin scope de tenant, o anclajes por leer sin almacén WORM.
+
+### Arquitectura
+
+- En `ContractWhitelist.Official`, la arista Reporting → Integrity deja de ser transversal. Ahora es el puerto `Ledger, Evidence`: el corte de la exportación y la evidencia del paquete.
+- Del `SUPUESTO / PREGUNTA ABIERTA` solo queda la parte de Organization ("bitácora"), que sigue transversal.
+- Se actualizaron `RealSolutionTests` (R6) y el README de `Jornada.ArchitectureTests`.
+- Esto afecta el `SUPUESTO` "Fuente de `convenios.csv`" del plan: Reporting ya no ve todo `Integrity.Contracts`. Leer las aceptaciones de la cadena en 30f tendría que pasar por el puerto (`IIntegrityLedger.GetFactAsync` o un tipo nuevo en `Evidence`).
+- Sin paquetes NuGet nuevos y sin migraciones.
+
+### Pruebas automatizadas
+
+- **`EvidencePlannerTests`** (11, sin base de datos; cadenas en memoria):
+  - un tramo desde la génesis;
+  - una base que salta un día sin entradas;
+  - un `seq` referenciado como segundo tramo, o unido al primero;
+  - el corte;
+  - la cola sin anclar, la base sobre un día sin anclar y nada anclado;
+  - dos casos de desfase de reloj;
+  - el orden del manifiesto y un trabajador sin entradas;
+  - el número de lecturas, igual con 1 que con 200 cadenas;
+  - el determinismo;
+  - una entrada faltante, sin el id en el mensaje;
+  - la validación de la petición.
+- **`IntegrityEvidenceTests`** (4, SQL Server 2022 y Azurite, con `AnchorDailyRootsJob`): todo se verifica con `Jornada.Verifier` solo.
+  - Las comprobaciones:
+    - cada `anchor.json` encadenado al anterior;
+    - cada prueba con `ProofV1.Verify` contra el anclaje de su día;
+    - cada tramo recalculado línea por línea (tras pasar por `PackageV1.LedgerLines` y `ParseLedgerLines`) desde la hoja de su prueba base o la génesis;
+    - las hojas de los días con prueba;
+    - el hash del corte.
+  - Los casos:
+    - un periodo con un día sin entradas;
+    - un `seq` referenciado que abre un segundo tramo extendido sobre un día sin anclar;
+    - un trabajador sin entradas;
+    - dos razones sociales el mismo día;
+    - desfase de reloj;
+    - dos corridas con bytes idénticos (TST-080);
+    - la génesis, el corte y la cola sin anclar;
+    - días sin entradas y `anchors` en `null`;
+    - el aislamiento entre tenants (el mismo id de trabajador en B; el corte de A pedido en B es una falla, nunca los bytes de A; sin scope no se lee);
+    - un `anchor.json` reemplazado y uno borrado en WORM;
+    - una entrada nueva en un día ya anclado, que detiene las pruebas de ese día.
+
+### `SUPUESTO:` de esta parte
+
+Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
+
+- **Dos razones sociales en un día:** la prueba es la de la última entrada del día (mayor `seq`). Confirma el punto 3 de ADR-IMP-010, como 15f-2.
+- **Días con entradas y sin prueba (`UnprovenDays`):** son los días después del último día anclado y el día que atraviesa el corte. Sus entradas van en el paquete, ligadas por la cadena a la prueba base y, si el tramo termina en el corte, al hash del corte que declara el manifiesto firmado. Ninguna hora de esos días queda certificada por un anclaje. Alternativa: esperar al anclaje o dejarlos fuera.
+- **Extensión hacia atrás:** si la entrada anterior a un tramo no es la hoja anclada de su día, el tramo toma días completos hacia atrás. Eso pasa con un día sin anclar o con un desfase de reloj. Agrega entradas fuera del periodo, en contra de la minimización de PRV-035. Sin ningún día anclado llega hasta la génesis. Alternativa: fallar.
+- **Rango de anclajes:** incluye los días pedidos aunque no tengan entradas, y los días base, aunque estén lejos del periodo.
+- **Falla en vez de paquete:** una falla de integridad detiene la evidencia con `EvidenceIntegrityException`; nunca sale un paquete que no verifica. Qué hace el job (estado y código de error de la exportación, alerta) se decide en 30d.
+- **Entradas de un día que no entra:** con desfase de reloj, una entrada de otro día puede quedar dentro del rango de `seq` de un tramo. Va en el tramo sin prueba de su día.
+- **Fuente de las pruebas:** las pruebas se arman con el índice de SQL y el libro, y los anclajes se dan solo si WORM dice lo mismo que el índice. Si WORM y SQL no coinciden, es una falla; no se elige uno de los dos.
+- **El id del trabajador va solo en `Employee`,** no en el mensaje de la excepción, porque Hangfire guarda los mensajes.
+- **Hueco en el índice de anclajes:** si el índice se salta un día, `GetChainsAsync` falla aunque el hueco no toque el paquete. Una cadena de anclajes rota no se exporta.
+- **Lectura del periodo:** usa `IX_LedgerEntry_TenantId_RecordedAtUtc` y recorre el rango de días del tenant una vez por página de 200 trabajadores. No hay índice nuevo para no agregar una migración. Si la medición de RNF-012 lo pide, el índice sería `(TenantId, EmployeeId, RecordedAtUtc)`.

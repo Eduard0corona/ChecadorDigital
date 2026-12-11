@@ -2,7 +2,6 @@ using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Integrity.Persistence;
 using Jornada.SharedKernel;
-using Jornada.Verifier;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using NodaTime.Text;
@@ -96,41 +95,26 @@ internal sealed class ReadProofHandler(IntegrityDbContext context, IEmployeeScop
         // The leaf of the worker is the last entry of the day under the employer of that entry: a worker moved to another employer during the day has a
         // leaf under each one, and the proof is of the last.
         var leaves = await DailyLeaves.ReadAsync(context, day, last.EmployerId, cancellationToken).ConfigureAwait(false);
-        var leafIndex = IndexOf(leaves, static leaf => leaf.Employee, employee.Value);
         var roots = await context.DailyMerkleRoots.AsNoTracking().Where(row => row.AnchorDate == day).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var employers = roots
-            .OrderBy(static row => row.EmployerId, Comparer<Guid>.Create(AnchorV1.CompareIds))
-            .Select(static row => new AnchorEmployerV1(row.EmployerId, row.LeafCount, row.MerkleRoot))
-            .ToList();
-        var employerIndex = IndexOf(employers, static element => element.Employer, last.EmployerId);
-        if (leafIndex < 0 || leaves[leafIndex].Seq != last.Seq || employerIndex < 0)
+        var tree = AnchoredDay.Create(anchor, roots)?.Employer(last.EmployerId, leaves);
+        if (tree?.Prove(employee.Value, last.Seq) is not { } proof)
         {
             return Mismatch();
         }
 
-        var leafHashes = leaves.Select(static leaf => leaf.Hash()).ToList();
-        var employerRoot = MerkleTree.Root(leafHashes);
-        var element = employers[employerIndex];
-        var tenantLeaves = AnchorV1.TenantLeafHashes(employers, new AnchorAuditHeadV1(anchor.AuditSeq, anchor.AuditEntryHash));
-        if (element.LeafCount != leaves.Count || !element.Root.Span.SequenceEqual(employerRoot) || !MerkleTree.Root(tenantLeaves).AsSpan().SequenceEqual(anchor.TenantRoot))
-        {
-            return Mismatch();
-        }
-
-        var leaf = leaves[leafIndex];
         return new InclusionProof(
             employee.Value,
             LocalDatePattern.Iso.Format(LocalDate.FromDateOnly(day)),
-            new ProofLeafView(leaf.Employee, leaf.Seq, Hex(leaf.EntryHash.Span)),
-            last.EmployerId,
-            Hex(employerRoot),
-            leafIndex,
-            leaves.Count,
-            [.. MerkleTree.AuditPath(leafIndex, leafHashes).Select(static hash => Hex(hash))],
+            new ProofLeafView(proof.Leaf.Employee, proof.Leaf.Seq, Hex(proof.Leaf.EntryHash.Span)),
+            proof.Employer,
+            Hex(tree.Root.Span),
+            proof.LeafIndex,
+            proof.LeafCount,
+            [.. proof.AuditPath.Select(static hash => Hex(hash))],
             Hex(anchor.TenantRoot),
-            employerIndex,
-            tenantLeaves.Count,
-            [.. MerkleTree.AuditPath(employerIndex, tenantLeaves).Select(static hash => Hex(hash))],
+            proof.EmployerIndex,
+            proof.TenantLeafCount,
+            [.. proof.TenantPath.Select(static hash => Hex(hash))],
             Hex(anchor.AnchorSha256),
             anchor.BlobPath);
     }
@@ -139,19 +123,6 @@ internal sealed class ReadProofHandler(IntegrityDbContext context, IEmployeeScop
 
     private static Error Mismatch() =>
         Error.Conflict(AnchorMismatch, "Los registros de ese día ya no coinciden con su anclaje, así que no hay una prueba válida. La verificación de integridad lo reporta.");
-
-    private static int IndexOf<T>(IReadOnlyList<T> items, Func<T, Guid> id, Guid value)
-    {
-        for (var index = 0; index < items.Count; index++)
-        {
-            if (id(items[index]) == value)
-            {
-                return index;
-            }
-        }
-
-        return -1;
-    }
 
     private static string Hex(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(bytes);
 }
