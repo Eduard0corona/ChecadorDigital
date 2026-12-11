@@ -100,6 +100,9 @@ public static class WorkerHost
         // With the container of the exports (Exports:ContainerUri), the files the exports write (05 §11.4, BLK-F1-029 part 29g-2).
         builder.Services.AddJornadaExportFiles(builder.Configuration);
         builder.Services.AddReportingWorker();
+
+        // With the container anchors of the WORM account (Anchors:ContainerUri), where the daily anchors are written once (05 §5.6, BLK-F1-015 part 15c).
+        builder.Services.AddJornadaAnchorStore(builder.Configuration);
         return builder;
     }
 
