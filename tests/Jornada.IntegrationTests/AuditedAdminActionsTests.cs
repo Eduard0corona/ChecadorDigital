@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
@@ -18,7 +19,7 @@ namespace Jornada.IntegrationTests;
 /// person of the token and the role its permission was granted with; a personal field only as a digest of the tenant; nothing when the command changed
 /// nothing or failed; and the entries rebuild the bytes that verify against the head of the tenant.
 /// </summary>
-public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
+public sealed partial class AuditedAdminActionsTests(SqlServerFixture sql)
 {
     private const string Employers = "/api/v1/employers";
 
@@ -123,7 +124,7 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
         createdChanges.Single(static change => (string)change!["field"]! == "taxRegime")!.ToJsonString().ShouldBe("""{"after":"601","before":null,"field":"taxRegime"}""");
         foreach (var clear in new[] { PersonRfc, Representative, "Pacífico", "Pac\\u00edfico", "Insurgentes", "06600" })
         {
-            rows.ShouldAllBe(row => row.ChangesJson == null || !row.ChangesJson.Contains(clear, StringComparison.Ordinal), clear);
+            rows.ShouldAllBe(row => row.ChangesJson == null || !WithoutDigests(row.ChangesJson).Contains(clear, StringComparison.Ordinal), clear);
         }
 
         rows[1].ChangesJson.ShouldBe("""[{"after":"612","before":"601","field":"taxRegime"}]""", "only what changed");
@@ -200,7 +201,7 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
         rows.ShouldAllBe(row => row.ActorUserId == hrId && row.ActorRole == "HrGeneralist" && row.ActorKind == "User");
         foreach (var clear in new[] { "Gloria", "Hern", "García", "gloria", WorkerPhone[3..], "2040-05-01", "2042-05-01", "E-001", "E-002", WorkerCurp, OtherCurp, WorkerRfc, WorkerNss })
         {
-            rows.ShouldAllBe(row => !row.ChangesJson!.Contains(clear, StringComparison.Ordinal), clear);
+            rows.ShouldAllBe(row => !WithoutDigests(row.ChangesJson!).Contains(clear, StringComparison.Ordinal), clear);
         }
 
         // Her identifiers go as the digest of their value, the one before only as whether it changed.
@@ -337,6 +338,15 @@ public sealed class AuditedAdminActionsTests(SqlServerFixture sql)
         ["address"] = Address(),
         ["employerIds"] = new JsonArray([.. employerIds.Select(static id => JsonValue.Create(id))]),
     };
+
+    /// <summary>
+    /// <paramref name="changesJson"/> with each digest emptied, to look for values in clear outside them: a digest is hex, and a value of digits can be in it
+    /// by chance (the postal code 06600 in <c>…4120660046bb…</c>). A digest is the blind index of <c>field|value</c>, never the value.
+    /// </summary>
+    private static string WithoutDigests(string changesJson) => Digest().Replace(changesJson, "\"digest\":\"\"");
+
+    [GeneratedRegex("\"digest\":\"[0-9a-f]+\"")]
+    private static partial Regex Digest();
 
     /// <summary>The digest a personal field of the audit log keeps: the blind index of tenant A with the keys of the API host (Development).</summary>
     private static async Task<string> DigestAsync(ApiServer api, string message)
