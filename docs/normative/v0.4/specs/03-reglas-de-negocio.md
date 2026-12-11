@@ -211,6 +211,7 @@
   - Pausa programada **no** marcada y `PunchRequired = false`: se descuenta `min(ExpectedMinutes, |tramos ∩ Window|)` si no es computable.
   - Pausa programada no marcada y `PunchRequired = true`: **no** se descuenta (no se inventa la pausa) y se crea alerta `BreakNotRecorded`.
   - Exceso: `BreakOverrun = real − ExpectedMinutes − P.Attendance.break_overrun_grace_minutes` si > 0 (incidencia, no retardo).
+  - **Pausa imputada (H-001):** la pausa programada que se descuenta sin marcaje es una **pausa imputada**, no una pausa tomada. Se guarda aparte (`deductedBreaks` en `SegmentsJson`, 06) y suma `ImputedBreakMinutes` (RN-027). Dondequiera que se muestre el desglose de la jornada al trabajador, al jefe o a RH, incluido el resumen semanal (RN-169), aparece rotulada como imputada y nunca como tomada; el trabajador puede objetarla en ese resumen. Si una pausa no marcada puede descontarse, y cómo se corrige la que no se tomó, queda para el dictamen laboral (README §4.1, pregunta 11); hasta entonces el cálculo no cambia.
 - **Ejemplo:** comida 60 min no computable marcada 14:00–15:10 → 70 min no computables y `BreakOverrun` de 10 min (gracia 0).
 
 #### RN-027 · Horas efectivas trabajadas
@@ -222,8 +223,9 @@
   EarlyExcl_d   = si P.Attendance.early_arrival_counts == false: |tramos ∩ [primer ClockIn, ExpectedStart)| no cubierto por extra preautorizada; si no, 0
   W_d           = Gross_d − NonComp_d − EarlyExcl_d
   ```
-- **Salidas:** `GrossMinutes`, `ComputableBreakMinutes`, `NonComputableBreakMinutes`, `EffectiveMinutes (W_d)`, `ProvisionalMinutes` (aportados por tramos con algún marcaje `UnderReview`), `DisputedMinutes` (aportados por valores `EmployerResolved`), banderas (RN-031).
-- **Ejemplo:** 08:57 entrada, comida no computable 14:00–15:10, salida 18:05 → `Gross` 548, `NonComp` 70, `W_d` = 478 (7:58). Si la comida no se marca y no es obligatoria (ventana 14–15) → 548 − 60 = 488.
+- **Salidas:** `GrossMinutes`, `ComputableBreakMinutes`, `NonComputableBreakMinutes`, `ImputedBreakMinutes` (la parte de `NonComputableBreakMinutes` que viene de pausas imputadas, RN-026), `EffectiveMinutes (W_d)`, `ProvisionalMinutes` (aportados por tramos con algún marcaje `UnderReview`), `DisputedMinutes` (aportados por valores `EmployerResolved`), banderas (RN-031).
+- **Ejemplo:** 08:57 entrada, comida no computable 14:00–15:10, salida 18:05 → `Gross` 548, `NonComp` 70, `W_d` = 478 (7:58). Si la comida no se marca y no es obligatoria (ventana 14–15) → 548 − 60 = 488, con `ImputedBreakMinutes` = 60.
+- **Revisión pendiente (H-001):** el dictamen laboral (README §4.1, pregunta 11) puede pedir que se distingan la presencia física, el tiempo a disposición del patrón, la llegada anticipada sin clasificar, la pausa acreditada o imputada, la extra trabajada y la extra autorizada. Campos conceptuales propuestos, sin renombrar el modelo antes del dictamen: `GrossMinutes`, `EffectiveWorkedMinutes`, `UnverifiedEarlyArrivalMinutes`, `OvertimeWorkedMinutes`, `OvertimeAuthorizedMinutes`, `OvertimePendingReviewMinutes`. Hasta el dictamen rige la fórmula de arriba.
 
 #### RN-028 · Descanso mínimo en jornada continua (art. 63)
 `MVP` · Traza: NRM-022; RF-TUR-006 CA2
@@ -415,6 +417,7 @@
 `MVP` · Traza: RF-TUR-007 CA2; LFT 58
 - **Definición:** por defecto `P.Attendance.early_arrival_counts = true` (el tiempo a disposición computa, art. 58). Activar `false` exige aceptar una advertencia legal; entonces los minutos previos a `ExpectedStart` no cubiertos por extra preautorizada se excluyen de `W_d` (RN-027) y se reportan como `EarlyArrivalExcludedMinutes`; el marcaje conserva la hora real.
 - **Ejemplo:** opción en `false`, entrada 08:30 para turno 09:00 → el marcaje dice 08:30; el cómputo empieza a las 09:00; 30 min excluidos y visibles.
+- **Revisión pendiente (H-001):** excluir minutos de `W_d` por falta de autorización choca con P-3 (02) y con NRM-026 (el tiempo real se registra y se computa, autorizado o no); suponer que toda llegada anticipada fue trabajo tampoco es correcto. Propuesta para el dictamen laboral (README §4.1, pregunta 11): con `false`, los minutos no se excluyen, sino que quedan como `UnverifiedEarlyArrivalMinutes`, pendientes de que el jefe o RH los clasifiquen, con objeción del trabajador. Hasta el dictamen se conserva esta regla: `true` por defecto y advertencia legal para activar `false`.
 
 ---
 
@@ -839,7 +842,7 @@
 
 #### RN-169 · Resumen semanal y conformidad (D21, D29, D37)
 `MVP` · Traza: NRM-016; RF-COR-009; D14, D21, D29, D37
-- **Definición:** activo por defecto (`P.Correction.weekly_summary_enabled = true`), periodo **semanal** (D21). Se genera por trabajador `P.Correction.summary_delay_hours` después del fin de la semana (para recibir sincronizaciones tardías) y se entrega en su ventana laboral. Contiene, por día: marcajes con valor vigente, correcciones y estado, `W_d`, extra clasificada (provisional), ausencias e incidencias; más el hash canónico del contenido ligado a las cabezas de la cadena. El trabajador tiene `summary_response_days` días **naturales** desde la entrega (D37; los vencimientos dentro de la desconexión se extienden, RN-150). Respuestas: `Acknowledged`; `Objected` (días y motivo) → crea **un solo** `TimesheetObjectionCase` para RH con todos los días objetados (D29), que RH resuelve con correcciones de origen RH (`PendingEmployee`, ligadas al caso con `ObjectionCaseId`) que el trabajador acepta o rechaza (D14), o cerrando el caso con explicación si no hay nada que corregir; o `NoResponse` al vencer el plazo (sin aceptación tácita). Cualquier cambio posterior en esa semana emite una **versión nueva**; la respuesta anterior queda como evidencia de la versión respondida. No bloquea la nómina. No se genera para exentos ni para semanas sin relación laboral vigente.
+- **Definición:** activo por defecto (`P.Correction.weekly_summary_enabled = true`), periodo **semanal** (D21). Se genera por trabajador `P.Correction.summary_delay_hours` después del fin de la semana (para recibir sincronizaciones tardías) y se entrega en su ventana laboral. Contiene, por día: marcajes con valor vigente, correcciones y estado, `W_d`, pausas imputadas rotuladas como tales (RN-026), extra clasificada (provisional), ausencias e incidencias; más el hash canónico del contenido ligado a las cabezas de la cadena. El trabajador tiene `summary_response_days` días **naturales** desde la entrega (D37; los vencimientos dentro de la desconexión se extienden, RN-150). Respuestas: `Acknowledged`; `Objected` (días y motivo) → crea **un solo** `TimesheetObjectionCase` para RH con todos los días objetados (D29), que RH resuelve con correcciones de origen RH (`PendingEmployee`, ligadas al caso con `ObjectionCaseId`) que el trabajador acepta o rechaza (D14), o cerrando el caso con explicación si no hay nada que corregir; o `NoResponse` al vencer el plazo (sin aceptación tácita). Cualquier cambio posterior en esa semana emite una **versión nueva**; la respuesta anterior queda como evidencia de la versión respondida. No bloquea la nómina. No se genera para exentos ni para semanas sin relación laboral vigente.
 - **Parámetros:** `summary_delay_hours` (24), `summary_response_days` (5).
 
 #### RN-170 · Revisión de marcajes vs. corrección

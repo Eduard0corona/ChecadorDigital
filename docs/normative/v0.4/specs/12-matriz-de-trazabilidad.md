@@ -1,6 +1,6 @@
 # 12 — Matriz de trazabilidad
 
-> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-11-19 00:21 UTC** y revisada a mano (§5).
+> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-11 06:48 UTC** y revisada a mano (§5).
 > **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → 1100 IDs definidos, 0 duplicados, 0 referencias rotas.
 > **Vinculante:** README D1–D53. Este documento no define IDs nuevos: si una celda está mal, se corrige el documento dueño y se regenera.
 
@@ -18,9 +18,9 @@
 
 | NRM | Prior. | RF | RN | ENT / API | BLK | TST |
 |---|---|---|---|---|---|---|
-| NRM-001 | MVP | RF-MAR-001, RF-MAR-002 | RN-027, RN-029 | ENT-PayrollExportLayout, ENT-Punch, ENT-PunchAttempt, ENT-WorkdayRecord · API-Punches | BLK-F1-006, BLK-F1-012, BLK-F1-016 | TST-001 |
+| NRM-001 | MVP | RF-MAR-001, RF-MAR-002 | RN-027, RN-029 | ENT-PayrollExportLayout, ENT-Punch, ENT-PunchAttempt, ENT-WorkdayRecord · API-Punches | BLK-F1-006, BLK-F1-012, BLK-F1-016, BLK-F2-011 | TST-001 |
 | NRM-002 | MVP | RF-TUR-013 | RN-044, RN-241 | ENT-RegistrationExemption, ENT-WorkdayRecord · API-Admin-Organization | BLK-F1-001, BLK-F1-004, BLK-F1-016, BLK-F3-005, BLK-F3-012 | TST-037 |
-| NRM-003 | MVP | RF-MAR-003, RF-MAR-009, RF-TUR-006 | RN-022, RN-026, RN-027 | ENT-Punch, ENT-WorkSchedule, ENT-WorkScheduleVersion, ENT-WorkdayRecord · API-Admin-Policies, API-Punches | BLK-F1-004, BLK-F1-006, BLK-F1-012, BLK-F1-016, BLK-F1-017 | TST-001, TST-031, TST-038, TST-099 |
+| NRM-003 | MVP | RF-MAR-003, RF-MAR-009, RF-TUR-006 | RN-022, RN-026, RN-027 | ENT-Punch, ENT-WorkSchedule, ENT-WorkScheduleVersion, ENT-WorkdayRecord · API-Admin-Policies, API-Punches | BLK-F1-004, BLK-F1-006, BLK-F1-012, BLK-F1-016, BLK-F1-017, BLK-F2-011 | TST-001, TST-031, TST-038, TST-099 |
 | NRM-004 | MVP | RF-ADM-003, RF-MAR-001, RF-MAR-002, RF-MAR-006, RF-MAR-007, RF-MOD-009 | RN-001, RN-007, RN-008 | ENT-EmployeeDevice, ENT-Punch, ENT-PunchAttempt, ENT-WorkSite · API-Admin-Organization, API-Devices, API-Notices (+3) | BLK-F1-002, BLK-F1-004, BLK-F1-006, BLK-F1-008, BLK-F1-010, BLK-F1-012 (+3) | TST-028, TST-030, TST-056, TST-057, TST-058, TST-078 (+2) |
 | NRM-005 | MVP | RF-INT-008, RF-MAR-001, RF-MAR-015, RF-MAR-016, RF-MAR-018, RF-VER-002 (+2) | RN-001 | ENT-Punch, ENT-PunchAttempt, ENT-PunchNetwork, ENT-VerificationRule · API-Admin-Policies, API-Geofences, API-Me (+1) | BLK-F1-005, BLK-F1-006, BLK-F1-007, BLK-F1-010, BLK-F1-012, BLK-F1-016 (+3) | TST-062, TST-078, TST-090 |
 | NRM-006 | MVP | RF-MAR-008 | RN-004 | ENT-Punch, ENT-PunchView, ENT-WorkdayRecord · — | BLK-F1-016, BLK-F1-017 | TST-001, TST-078 |
@@ -43,7 +43,7 @@
 | NRM-023 | MVP | RF-HEX-004, RF-HEX-005, RF-REP-009 | RN-085 | ENT-ComplianceAlert, ENT-WeeklyEmployeeFact, ENT-WorkweekRecord · API-Metrics, API-Overtime, API-Reports | BLK-F2-011, BLK-F3-004 | TST-011, TST-012, TST-013, TST-014, TST-016, TST-018 (+1) |
 | NRM-024 | MVP | RF-HEX-008, RF-REP-009 | RN-046, RN-047, RN-051 | ENT-Employee, ENT-WeeklyEmployeeFact, ENT-WorkSchedule, ENT-WorkScheduleVersion, ENT-WorkdayRecord · API-Admin-Policies, API-Metrics, API-Reports | BLK-F1-004, BLK-F1-016, BLK-F2-003, BLK-F2-011, BLK-F3-004 | TST-002, TST-015, TST-016, TST-088 |
 | NRM-025 | MVP | RF-TUR-012 | RN-006, RN-081 | ENT-WorkdayRecord, ENT-WorkweekRecord · API-Overtime | BLK-F1-001, BLK-F2-011 | TST-016, TST-017 |
-| NRM-026 | MVP | RF-HEX-001, RF-HEX-002, RF-HEX-003 | RN-080, RN-086 | ENT-Employee, ENT-OvertimeRecord, ENT-OvertimeRequest, ENT-WorkWeekDistribution, ENT-WorkdayRecord · API-Overtime, API-Requests | BLK-F2-011 | TST-001, TST-003, TST-015, TST-017, TST-092 |
+| NRM-026 | MVP | RF-HEX-001, RF-HEX-002, RF-HEX-003 | RN-071, RN-080, RN-086 | ENT-Employee, ENT-OvertimeRecord, ENT-OvertimeRequest, ENT-PolicyValue, ENT-WorkWeekDistribution (+1) · API-Overtime, API-Requests | BLK-F2-005, BLK-F2-011 | TST-001, TST-003, TST-015, TST-017, TST-092 |
 | NRM-027 | MVP | RF-HEX-006 | RN-083 | ENT-WorkweekRecord · API-Overtime | BLK-F2-011 | TST-011, TST-013 |
 | NRM-028 | MVP | RF-HEX-004, RF-HEX-006, RF-REP-007 | RN-082, RN-084 | ENT-WeeklyEmployeeFact, ENT-WorkdayRecord, ENT-WorkweekRecord · API-Metrics, API-Overtime, API-Reports | BLK-F2-011, BLK-F3-004 | TST-011, TST-012, TST-015, TST-018, TST-091 |
 | NRM-029 | MVP | RF-HEX-004, RF-HEX-005, RF-REP-009 | RN-085 | ENT-ComplianceAlert, ENT-WeeklyEmployeeFact, ENT-WorkweekRecord · API-Metrics, API-Overtime, API-Reports | BLK-F2-011, BLK-F3-004 | TST-011, TST-012, TST-013, TST-014, TST-016, TST-018 (+1) |
