@@ -1,4 +1,5 @@
 using Jornada.Infrastructure;
+using Jornada.Modules.Integrity.Anchors;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Integrity.Ledger;
 using Jornada.Modules.Integrity.Persistence;
@@ -48,13 +49,13 @@ public static class IntegrityModule
     }
 
     /// <summary>
-    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the chain of a worker (07 API-Integrity, BLK-F1-003 part 3b-2). Returns the
-    /// same builder to allow chaining.
+    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the chain of a worker (07 API-Integrity, BLK-F1-003 part 3b-2) and the daily
+    /// anchors of the tenant (BLK-F1-015 part 15f-1). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapIntegrityEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapChainEndpoints();
+        return endpoints.MapChainEndpoints().MapAnchorEndpoints();
     }
 }
