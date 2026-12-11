@@ -28,13 +28,13 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 6186,
-      "sha256": "5441f9ada23c37dcb330433618b2f5c6fe79aefd36509fb060d32aaf310738d3"
+      "bytes": 6221,
+      "sha256": "ecd0390a0e9e4903d0d1bb5a3ab65d9e7b191a92862e9fe632c6877530864689"
     },
     {
       "path": "README.md",
-      "bytes": 50447,
-      "sha256": "398ac8e03b0642a1d7442eef7c726f09cc520f8db52018bcb50a867cf833f63b"
+      "bytes": 50510,
+      "sha256": "8f3089640972db855247f9e7d707e40677e437c6e2cb6690be6d9a145f28431e"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
@@ -193,8 +193,8 @@
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
-      "bytes": 124831,
-      "sha256": "a2c31782fbbba8e46074df3bc60dc873f40f89ce6e196a4793f5767fab22b7a7"
+      "bytes": 124771,
+      "sha256": "b5262ce31229b9daf329e23db531cfe33955032e80c25cf3a96e033991eae1dc"
     },
     {
       "path": "specs/09-ux-flujos-y-pantallas.md",
