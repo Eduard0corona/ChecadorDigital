@@ -615,6 +615,56 @@ public sealed class TestDatabase : IAsyncDisposable
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>
+    /// Records the first entry of the chain of a worker at noon UTC of <paramref name="day"/> and anchors that day in SQL with it as the only leaf, as the
+    /// owner of the database through row-level security: <c>integ.ChainHead</c> and <c>integ.LedgerEntry</c> (computed with the library of the verifier),
+    /// then <c>integ.DailyAnchor</c> and the <c>integ.DailyMerkleRoot</c> of the employer, with the roots that the ledger gives and the audit log at its
+    /// genesis. The document and the files of leaves are made up: a proof of inclusion is built from SQL only (BLK-F1-015 part 15f-2). The worker must have
+    /// no chain yet and the tenant no anchor of that day.
+    /// </summary>
+    public static async Task AddAnchoredChainAsync(string connectionString, TenantId tenant, Guid employee, Guid employer, DateOnly day)
+    {
+        var source = Guid.CreateVersion7();
+        var recordedAt = new DateTimeOffset(day.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc));
+        var genesis = Jornada.Verifier.LedgerV1.Genesis(tenant.Value, employee);
+        var bytes = Jornada.Verifier.LedgerEntryV1.Canonicalize(
+            tenant.Value, employer, employee, 1, "PunchRecorded", source, recordedAt, new System.Text.Json.Nodes.JsonObject { ["punchType"] = "ClockIn" });
+        var hash = Jornada.Verifier.LedgerV1.EntryHash(genesis, bytes);
+        var element = Jornada.Verifier.AnchorV1.Employer(employer, [new Jornada.Verifier.AnchorLeafV1(employee, 1, hash)]);
+        var audit = new Jornada.Verifier.AnchorAuditHeadV1(0, Jornada.Verifier.AuditV1.Genesis(tenant.Value));
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            INSERT INTO integ.ChainHead (TenantId, EmployeeId, LastSeq, LastEntryHash, GenesisHash, UpdatedAtUtc)
+            VALUES (@tenant, @employee, 1, @hash, @genesis, @recordedAt);
+            INSERT INTO integ.LedgerEntry (TenantId, EmployeeId, Seq, EntryType, SourceId, EmployerId, RecordedAtUtc, CanonicalBytes, PrevHash, EntryHash)
+            VALUES (@tenant, @employee, 1, 'PunchRecorded', @source, @employer, @recordedAt, @bytes, @genesis, @hash);
+            INSERT INTO integ.DailyAnchor (TenantId, AnchorDate, AnchorSha256, PrevAnchorSha256, TenantRoot, AuditSeq, AuditEntryHash, LeafTotal, BlobPath,
+                BlobETag, GeneratedAtUtc, Generator)
+            VALUES (@tenant, @day, CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32), @tenantRoot, 0, @audit, 1, @path, '"0x8DD35A1B2C3D4E5"', SYSUTCDATETIME(),
+                'Jornada.Worker/1.0.0');
+            INSERT INTO integ.DailyMerkleRoot (TenantId, AnchorDate, EmployerId, LeafCount, MerkleRoot, LeavesBlobPath, LeavesSha256, CreatedAtUtc)
+            VALUES (@tenant, @day, @employer, 1, @root, @leaves, CRYPT_GEN_RANDOM(32), SYSUTCDATETIME());
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@employer", employer);
+        command.Parameters.AddWithValue("@source", source);
+        command.Parameters.AddWithValue("@recordedAt", recordedAt.UtcDateTime);
+        command.Parameters.AddWithValue("@bytes", bytes);
+        command.Parameters.AddWithValue("@genesis", genesis);
+        command.Parameters.AddWithValue("@hash", hash);
+        command.Parameters.AddWithValue("@day", day.ToDateTime(TimeOnly.MinValue)).SqlDbType = SqlDbType.Date;
+        command.Parameters.AddWithValue("@tenantRoot", Jornada.Verifier.AnchorV1.TenantRoot([element], audit));
+        command.Parameters.AddWithValue("@audit", audit.EntryHash.ToArray());
+        command.Parameters.AddWithValue("@path", AnchorBlobPath(tenant.Value, day));
+        command.Parameters.AddWithValue("@root", element.Root.ToArray());
+        command.Parameters.AddWithValue("@leaves", LeavesBlobPath(tenant.Value, day, employer));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
     /// <summary><c>anchors/v1/{tenantId}/{yyyy}/{MM}/{dd}/anchor.json</c> (05 §5.6), written here and not by the check constraint that it checks.</summary>
     public static string AnchorBlobPath(Guid tenant, DateOnly day) => $"{AnchorDayPath(tenant, day)}/anchor.json";
 

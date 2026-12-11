@@ -19,7 +19,7 @@
 > 5. **15e** (§5 y §6): `VerifyIntegrityJob` (01:00 UTC). Si algo no cuadra, publica `IntegrityMismatchDetectedV1` y lanza la alerta P1 (TST-041, TST-042). Va en dos PR:
 >    - **15e-1**: cada día anclado que sigue `Pending`. Compara SQL contra WORM, el *ledger* contra el anclaje y recalcula las entradas del día desde la cabeza anclada el día anterior.
 >    - **15e-2**: la rotación semanal. Recalcula por completo 1/7 de los trabajadores y vuelve a comparar 1/7 de los días ya verificados.
-> 6. **15f**: `GET /integrity/anchors` (15f-1, §7) y `GET /integrity/proofs` (15f-2) (07 API-Integrity).
+> 6. **15f**: `GET /integrity/anchors` (15f-1, §7) y `GET /integrity/proofs` (15f-2, §8) (07 API-Integrity).
 > 7. **15g**: cierre del bloque. TST-043 con la cuenta WORM real se corre en `staging` cuando exista el ambiente (pendiente de cuentas del dueño).
 
 ## 1. La especificación `jornada-anchor/v1` (parte 15a)
@@ -162,7 +162,7 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 | Cadenas completas | `VerifyIntegrityJob.VerifyChainAsync` | La cadena de cada trabajador de la ranura se recalcula con `ChainVerifier` desde su génesis hasta su `integ.ChainHead`, en páginas de 1,000 entradas, con la cabeza declarada en la última página (detecta huecos de `seq` y entradas borradas del final). También revisa que las columnas de cada entrada digan lo mismo que sus bytes. El hallazgo es la primera entrada rota, en el día UTC de su `recordedAt` (o el de la cabeza, si la cadena termina antes). Las cabezas se leen una vez, antes de las cadenas, y cada cadena se lee solo hasta el `seq` de la cabeza leída: un marcaje que se encadena mientras corre el job mueve su cabeza y agrega su entrada en la misma transacción (05 §5.5), así que esa entrada queda para una corrida posterior y no se toma por una cabeza atrasada. |
 | Registro del resultado | `VerifyIntegrityJob.MarkAsync` | Los hallazgos se agrupan por día. Un día `Ok` pasa a `Mismatch` con la misma transacción, el mismo tope de 100 eventos y el mismo log `Critical` por tipo que la parte diaria; ahora el `UPDATE` exige `VerificationStatus = 'Ok'`. Un día que ya está en `Mismatch` no se vuelve a marcar ni publica nada. Un hallazgo en un día que todavía no está anclado o sigue `Pending` no tiene fila que marcar: solo da un log `Critical` (EventId 1515) con la fecha y el tipo, y la parte diaria lo verifica cuando se ancle. |
 | Resumen de la corrida | `LogRotated` (EventId 1514) | Un log `Information` con la ranura, cuántos días verificados se revisaron otra vez y cuántas cadenas. Sin trabajadores. |
-| Pruebas | `tests/Jornada.IntegrationTests/VerifyIntegrityJobTests.Rotation.cs` (SQL Server 2022 y Azurite) | Las ranuras de siete días seguidos y de tres trabajadores. Una entrada válida insertada en un día ya verificado: la corrida de la ranura de ese día lo deja `Mismatch` con `LedgerRoot` y su trabajador; la de otro día no. Un DBA cambia una entrada de un día ya verificado: la corrida de la ranura del trabajador da `Chain` con su `seq`, y una semana después no publica otra vez. Una entrada borrada del final de la cadena se detecta por la cabeza. Una entrada rota de un día que aún no está anclado, o anclado y todavía `Pending` (parte diaria atrasada), solo da el log crítico. Un marcaje encadenado después de leer las cabezas no da hallazgo y se verifica una semana después. Dos rotaciones a la vez, detenidas en una barrera antes de su transacción, marcan el día y publican una sola vez. Las pruebas leen páginas de una entrada para cubrir el paso entre páginas. |
+| Pruebas | `tests/Jornada.IntegrationTests/VerifyIntegrityJobTests.Rotation.cs` (SQL Server 2022 y Azurite) | Las ranuras de siete días seguidos y de tres trabajadores. Una entrada válida insertada en un día ya verificado: la corrida de la ranura de ese día lo deja `Mismatch` con `LedgerRoot` y su trabajador; la de otro día no. Un DBA cambia una entrada de un día ya verificado: la corrida de la ranura del trabajador da `Chain` con su `seq`, y una semana después no publica otra vez; la cadena del mismo trabajador en otro tenant, en la misma ranura, no se lee, no se cuenta ni recibe eventos (RLS, invariante 1). Una entrada borrada del final de la cadena se detecta por la cabeza. Una entrada rota de un día que aún no está anclado, o anclado y todavía `Pending` (parte diaria atrasada), solo da el log crítico. Un marcaje encadenado después de leer las cabezas no da hallazgo y se verifica una semana después. Dos rotaciones a la vez, detenidas en una barrera antes de su transacción, marcan el día y publican una sola vez. Las pruebas leen páginas de una entrada para cubrir el paso entre páginas. |
 
 ### Decisiones y `SUPUESTO:` (todos con `PREGUNTA ABIERTA` en el PR)
 
@@ -173,6 +173,7 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 - `SUPUESTO:` un hallazgo de la rotación pasa un día de `Ok` a `Mismatch` y cambia su `VerifiedAtUtc`. Un día `Ok` sin hallazgos conserva el `VerifiedAtUtc` de su primera verificación; la rotación no deja huella en la fila, solo en el log.
 - `SUPUESTO:` con la rotación, una entrada reescrita después de su verificación se detecta en a lo más 7 días (cuando le toca a su trabajador o a su día), no en 24 h. Es lo que pide la fila de `VerifyIntegrityJob` en 05 §5.7 ("todo el histórico cada semana").
 - `SUPUESTO:` la rotación verifica cada cadena hasta la cabeza que leyó al empezar. Una entrada posterior a esa cabeza es un marcaje que llegó durante la corrida y se verifica a la semana siguiente. Una cabeza atrasada respecto de sus entradas fuera de esa carrera no la marca la rotación: la detecta el siguiente marcaje del trabajador, cuyo `seq` ya está ocupado (`ChainHeadMismatchException`, SEC-006).
+- `SUPUESTO:` la ranura de la rotación sale de la fecha de la corrida. Un reintento de Hangfire cae el mismo día y repite la misma ranura, pero si la corrida agota sus reintentos (o la parte diaria falla antes de llegar a la rotación), esa ranura no se revisa hasta la semana siguiente: sus días y sus trabajadores pueden pasar hasta 14 días sin revisarse otra vez. La corrida queda como job fallido en Hangfire. Guardar la última ranura terminada por tenant para retomarla pediría una tabla nueva.
 
 ### Cambios a docs propuestos (para un PR de documentación del dueño)
 
@@ -184,7 +185,7 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 |---|---|---|
 | Ruta | `src/Modules/Integrity/Jornada.Modules.Integrity/Anchors/AnchorEndpoints.cs` | `GET /api/v1/integrity/anchors?from=&to=&limit=&cursor=` (`IntegrityAnchors_List`), con `Integrity.View`: HR, administrador y auditor del tenant, y soporte de plataforma con un acceso asistido vigente, solo lectura (07 API-Integrity, SEC-007). |
 | Consulta | `Anchors/ListAnchors.cs` | Lee `integ.DailyAnchor` en orden de día UTC y, para los días de la página, las raíces de `integ.DailyMerkleRoot` en el orden del árbol del tenant (`AnchorV1.CompareIds`). RLS acota el tenant. Da `anchorSha256`, `prevAnchorSha256`, `tenantRoot`, `leafTotal`, la cabeza de la bitácora, la raíz, las hojas y la ruta del archivo de hojas de cada razón social, la ruta del blob WORM, `generatedAt`, `generator` y el estado de la verificación. Los hashes van en hex minúscula. |
-| Validación | `ListAnchorsValidator` | `from` y `to` como `aaaa-mm-dd`, `to` no anterior a `from`, `limit` de 1 a 200 (50 por omisión) y un cursor de la misma consulta. Cada error nombra su campo (`ValidationFailed`). |
+| Validación | `ListAnchorsValidator` | `from` y `to` como `aaaa-mm-dd` de los años 1900 a 9998 (el patrón ISO también lee el año 0000, que `DateOnly` no admite: sin la cota sería un 500), `to` no anterior a `from`, `limit` de 1 a 200 (50 por omisión) y un cursor de la misma consulta. Cada error nombra su campo (`ValidationFailed`). |
 | Contrato | `openapi/v1.json`, `packages/api-client/src/generated/**` | Regenerados con el build y con Orval. |
 | Pruebas | `tests/Jornada.IntegrationTests/StructureEndpointsTests.Anchors.cs` | Tres días con 1, 2 y 0 razones sociales en dos páginas, sin el anclaje del otro tenant; los rangos; siete consultas inválidas; el cursor de otro rango; y quién puede leer: HR y auditor de todo el tenant sí, los de un centro de trabajo y nómina no (403). |
 
@@ -199,3 +200,27 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 ### Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 07 API-Integrity: la forma de la respuesta de `GET /integrity/anchors` (como ya la tiene `GET /integrity/proofs`), su paginación y el 403 con un alcance menor que el tenant.
+
+## 8. La prueba de inclusión (parte 15f-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Ruta | `src/Modules/Integrity/Jornada.Modules.Integrity/Anchors/ProofEndpoints.cs` | `GET /api/v1/integrity/proofs?employeeId=&date=` (`IntegrityProofs_Get`), con `Integrity.View` y el alcance de quien llama, como la cadena: fuera de él, 404 (07 §2.3). |
+| Consulta | `Anchors/ReadProof.cs` | La hoja es la última entrada del trabajador registrada ese día UTC, bajo la razón social de esa entrada. Las hojas de esa razón social salen de `DailyLeaves`, la misma lectura del anclaje (ahora también para una sola razón social), y los elementos del árbol del tenant salen de `integ.DailyMerkleRoot` con la cabeza de bitácora de `integ.DailyAnchor`. Da la hoja, `leafIndex`, `leafCount` y la ruta RFC 6962 hasta `employerRoot`, y `employerIndex`, `tenantLeafCount` y la ruta hasta `tenantRoot`, con `anchorSha256` y `anchorBlob`. Hashes en hex minúscula. |
+| Autocomprobación | `ReadProofHandler` | Antes de responder recalcula la raíz de la razón social y el `tenantRoot` y los compara con el índice. Si el *ledger* ya no da las raíces ancladas (por ejemplo, una entrada válida insertada en un día ya anclado), responde 409 `AnchorMismatch` en vez de una prueba que no verifica. |
+| 404 | `ReadProofHandler` | Trabajador fuera del alcance, sin entradas ese día, día sin anclar o de otro tenant: la misma respuesta. |
+| Contrato | `openapi/v1.json`, `packages/api-client/src/generated/**` | Regenerados. |
+| Pruebas | `tests/Jornada.IntegrationTests/InclusionProofTests.cs` (SQL Server 2022 y Azurite), `StructureEndpointsTests.Proofs.cs` | Con el job real: cada trabajador del día tiene una prueba que verifica con `MerkleTree.VerifyInclusion` contra el `anchor.json` leído de Azurite, incluido el que cambió de razón social durante el día (la prueba es de su última entrada, que está en el archivo de hojas de WORM). Fuera del alcance, sin entradas, día sin anclar y otro tenant dan 404; una entrada insertada en el día anclado deja sin prueba a su razón social (409) y no a la otra; validación. Por HTTP: la forma del JSON, la verificación contra las raíces del día, HR y auditor de un centro de trabajo (200 a su alcance, 404 fuera), nómina 403 y cuatro consultas inválidas. |
+
+### `SUPUESTO:` (con `PREGUNTA ABIERTA` en el PR)
+
+- `SUPUESTO:` la respuesta agrega `leafIndex`, `leafCount`, `employerIndex` y `tenantLeafCount` al ejemplo de 07. RFC 9162 §2.1.3.2 necesita la posición y el tamaño del árbol para verificar; los tamaños también están en `anchor.json`, pero la posición no.
+- `SUPUESTO:` la prueba se arma desde SQL (el *ledger* y el índice), no desde los archivos de hojas de WORM. Quien verifica la compara con el `anchor.json` de WORM, así que una prueba armada con datos alterados no verifica. El servicio se niega antes (409).
+- `SUPUESTO:` `AnchorMismatch` (409) es un código de este módulo; 07 §1.3 no tiene uno para este caso.
+- `SUPUESTO:` a diferencia de `GET /integrity/anchors`, la prueba sigue el alcance del trabajador: HR o el auditor de un centro de trabajo la obtienen para su gente. La ruta solo trae hashes de los vecinos, nunca sus identificadores.
+- `SUPUESTO:` un trabajador que cambió de razón social durante el día tiene una hoja en cada una; la prueba es de la última entrada del día.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 07 API-Integrity: los campos `leafIndex`, `leafCount`, `employerIndex` y `tenantLeafCount` en el ejemplo de `GET /integrity/proofs`, y sus respuestas 404 y 409 `AnchorMismatch`.
+- 07 §1.3: el código `AnchorMismatch`.

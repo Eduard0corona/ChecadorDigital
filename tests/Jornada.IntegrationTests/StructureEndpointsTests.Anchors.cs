@@ -113,6 +113,10 @@ public sealed partial class StructureEndpointsTests
             ("from=2027-13-01", "from"),
             ("from=15/01/2027", "from"),
             ("to=2027-02-30", "to"),
+            ("from=0000-01-01", "from"),
+            ("to=-0001-12-31", "to"),
+            ("from=1899-12-31", "from"),
+            ("to=9999-01-01", "to"),
             ("from=2027-01-16&to=2027-01-15", "to"),
             ("limit=0", "limit"),
             ("limit=201", "limit"),
@@ -139,6 +143,8 @@ public sealed partial class StructureEndpointsTests
         after["items"]!.AsArray().Select(static item => item!["date"]!.GetValue<string>()).ToArray().ShouldBe(["2027-01-16"]);
         var nameless = new NameCursor("not-a-day", Guid.Empty).Encode("from=&to=");
         (await SendAsync(admin, HttpMethod.Get, $"{IntegrityAnchors}?cursor={nameless}")).Status.ShouldBe(HttpStatusCode.BadRequest);
+        var yearZero = new NameCursor("0000-01-01", Guid.Empty).Encode("from=&to=");
+        (await SendAsync(admin, HttpMethod.Get, $"{IntegrityAnchors}?cursor={yearZero}")).Status.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [Fact]

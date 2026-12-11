@@ -39,12 +39,12 @@ internal sealed class ListAnchorsValidator : IValidator<ListAnchorsQuery>
         var to = ListAnchorsHandler.Day(instance.To);
         if (instance.From is not null && from is null)
         {
-            errors.Add(Invalid("from", "La fecha debe tener la forma aaaa-mm-dd."));
+            errors.Add(Invalid("from", "La fecha debe tener la forma aaaa-mm-dd, entre los años 1900 y 9998."));
         }
 
         if (instance.To is not null && to is null)
         {
-            errors.Add(Invalid("to", "La fecha debe tener la forma aaaa-mm-dd."));
+            errors.Add(Invalid("to", "La fecha debe tener la forma aaaa-mm-dd, entre los años 1900 y 9998."));
         }
 
         if (from is { } first && to is { } last && last < first)
@@ -126,9 +126,14 @@ internal sealed class ListAnchorsHandler(IntegrityDbContext context) : IQueryHan
         return new AnchorPage(items, next);
     }
 
-    /// <summary>The UTC day of <paramref name="text"/> in the form <c>yyyy-MM-dd</c>, or null.</summary>
+    /// <summary>
+    /// The UTC day of <paramref name="text"/> in the form <c>yyyy-MM-dd</c>, between 1900 and 9998 like the dates of the other modules, or null. The
+    /// ISO pattern also reads the year 0000 and negative years, which <see cref="DateOnly"/> cannot hold.
+    /// </summary>
     internal static DateOnly? Day(string? text) =>
-        text is not null && LocalDatePattern.Iso.Parse(text) is { Success: true } parsed ? parsed.Value.ToDateOnly() : null;
+        text is not null && LocalDatePattern.Iso.Parse(text) is { Success: true } parsed && parsed.Value.Year is >= 1900 and <= 9998
+            ? parsed.Value.ToDateOnly()
+            : null;
 
     /// <summary>The filters of the query, as its cursor keeps them: a cursor of another range is refused.</summary>
     internal static string Filters(ListAnchorsQuery query) => $"from={query.From}&to={query.To}";

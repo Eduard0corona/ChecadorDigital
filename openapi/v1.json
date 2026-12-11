@@ -10568,6 +10568,115 @@
         ]
       }
     },
+    "/api/v1/integrity/proofs": {
+      "get": {
+        "tags": [
+          "API-Integrity"
+        ],
+        "summary": "La prueba de inclusión de un trabajador en el anclaje de un día",
+        "description": "Prueba RFC 6962 de la última entrada del trabajador registrada ese día UTC: su hoja, la ruta hasta la raíz de su razón social y la ruta de esa razón social hasta el tenantRoot del día (05 §5.6). Con el anchor.json de la cuenta WORM (anchorBlob, anchorSha256) se comprueba sin leer a ningún otro trabajador. Un trabajador fuera de tu alcance, sin entradas ese día o un día sin anclar dan 404; si los registros del día ya no coinciden con su anclaje, 409 AnchorMismatch.",
+        "operationId": "IntegrityProofs_Get",
+        "parameters": [
+          {
+            "name": "employeeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InclusionProof"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-007",
+          "SEC-029"
+        ],
+        "x-permission": "Integrity.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/invitations": {
       "get": {
         "tags": [
@@ -27556,6 +27665,97 @@
           }
         }
       },
+      "InclusionProof": {
+        "required": [
+          "employeeId",
+          "date",
+          "leaf",
+          "employerId",
+          "employerRoot",
+          "leafIndex",
+          "leafCount",
+          "auditPath",
+          "tenantRoot",
+          "employerIndex",
+          "tenantLeafCount",
+          "tenantPath",
+          "anchorSha256",
+          "anchorBlob"
+        ],
+        "type": "object",
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string"
+          },
+          "leaf": {
+            "$ref": "#/components/schemas/ProofLeafView"
+          },
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employerRoot": {
+            "type": "string"
+          },
+          "leafIndex": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "leafCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "auditPath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tenantRoot": {
+            "type": "string"
+          },
+          "employerIndex": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "tenantLeafCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "tenantPath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "anchorSha256": {
+            "type": "string"
+          },
+          "anchorBlob": {
+            "type": "string"
+          }
+        }
+      },
       "InvitationPage": {
         "required": [
           "items",
@@ -29283,6 +29483,31 @@
           }
         },
         "description": "Error RFC 9457. El campo code es el contrato estable: los clientes deciden por code, nunca por el texto."
+      },
+      "ProofLeafView": {
+        "required": [
+          "employee",
+          "seq",
+          "entryHash"
+        ],
+        "type": "object",
+        "properties": {
+          "employee": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "entryHash": {
+            "type": "string"
+          }
+        }
       },
       "ProposedLocalTime": {
         "required": [
