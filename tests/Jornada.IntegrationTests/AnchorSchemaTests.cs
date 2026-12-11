@@ -107,7 +107,7 @@ public sealed class AnchorSchemaTests(SqlServerFixture sql)
             (AnchorOf(later, ("BlobPath", Quoted(TestDatabase.AnchorBlobPath(tenant, later) + " "))), "CK_DailyAnchor_BlobPath: not one byte more"),
             (AnchorOf(later, ("BlobPath", Quoted(TestDatabase.AnchorBlobPath(tenant, later).Replace("anchors/v1/", "anchors/v2/", StringComparison.Ordinal)))),
                 "CK_DailyAnchor_BlobPath: the path of jornada-anchor/v1"),
-            (AnchorOf(later, ("VerificationStatus", "'ok'")), "CK_DailyAnchor_VerificationStatus, case-sensitive"),
+            (AnchorOf(later, ("VerificationStatus", "'ok'"), ("VerifiedAtUtc", "SYSUTCDATETIME()")), "CK_DailyAnchor_VerificationStatus, case-sensitive"),
             (AnchorOf(later, ("VerificationStatus", "'Ok'")), "CK_DailyAnchor_Verified: verified, but not when"),
             (AnchorOf(later, ("VerifiedAtUtc", "SYSUTCDATETIME()")), "CK_DailyAnchor_Verified: pending, but verified at a time"),
             (AnchorOf(later, ("AuditSeq", "-1")), "CK_DailyAnchor_AuditSeq"),
@@ -125,8 +125,10 @@ public sealed class AnchorSchemaTests(SqlServerFixture sql)
             (RootOf(Day.AddDays(1), Employer), "FK_DailyMerkleRoot_DailyAnchor: the day of the anchor of another tenant"),
         })
         {
-            var number = (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement))).Number;
-            number.ShouldBe(constraint.StartsWith("PK_", StringComparison.Ordinal) ? 2627 : 547, constraint);
+            // Every CHECK and every FK give 547: the name in the message says which one rejected the row, so each case proves its own constraint.
+            var exception = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement));
+            exception.Number.ShouldBe(constraint.StartsWith("PK_", StringComparison.Ordinal) ? 2627 : 547, constraint);
+            exception.Message.ShouldContain(constraint.Split(':', ',')[0], Case.Sensitive, constraint);
         }
 
         (await ScalarAsync<int>(connection, "SELECT COUNT(*) FROM integ.DailyAnchor;")).ShouldBe(2, "only the seeded anchor and the control of this tenant");
