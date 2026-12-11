@@ -40,6 +40,8 @@
   <ItemGroup>
     <!-- Los hechos de una exportación detrás de los contratos de los módulos (BLK-F1-029 parte 29f), para generarla de punta a punta (29g-3). -->
     <Compile Include="..\Jornada.Modules.Reporting.Tests\Exports\ExportSources.cs" Link="Exports\ExportSources.cs" />
+    <!-- Un flujo que solo avanza, como la subida a Blob, para escribir el paquete probatorio sin posicionarse (BLK-F1-030 parte 30d-1). -->
+    <Compile Include="..\Jornada.Modules.Reporting.Tests\Exports\ForwardOnlyStream.cs" Link="Exports\ForwardOnlyStream.cs" />
   </ItemGroup>
 
   <ItemGroup>

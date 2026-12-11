@@ -19,10 +19,20 @@ namespace Jornada.Modules.Reporting.Exports;
 /// <param name="SizeBytes">The bytes written.</param>
 internal sealed record GeneratedExportFile(string FileName, string ContentType, int RowCount, byte[] Sha256, long SizeBytes);
 
-/// <summary>What generating an authority export produced: its files and the cut by <c>seq</c> of the chains of its workers (05 §11.4).</summary>
+/// <summary>
+/// What generating an authority export produced: its files, the cut by <c>seq</c> of the chains of its workers (05 §11.4), and what the manifest of its
+/// package declares of what it read (BLK-F1-030 part 30d-1).
+/// </summary>
 /// <param name="Files">The files, in the order of the template.</param>
 /// <param name="Cut">The head of the chain of every worker of the export that has one (04 REP-028: "el manifiesto declara los cortes").</param>
-internal sealed record GeneratedAuthorityExport(IReadOnlyList<GeneratedExportFile> Files, IReadOnlyDictionary<EmployeeId, ChainCut> Cut)
+/// <param name="Employer">The employer, as it was read for the files.</param>
+/// <param name="RuleSetVersions">The <c>RuleSetVersion</c> of the workdays written (RN-222), sorted by ordinal text without repeating any; empty when
+/// the template has no file of workdays or none was in the export.</param>
+internal sealed record GeneratedAuthorityExport(
+    IReadOnlyList<GeneratedExportFile> Files,
+    IReadOnlyDictionary<EmployeeId, ChainCut> Cut,
+    EmployerProfile Employer,
+    IReadOnlyList<string> RuleSetVersions)
 {
     /// <summary>The rows of every file (06 ENT-ExportJob <c>RowCount</c>).</summary>
     public int RowCount => Files.Sum(static file => file.RowCount);
@@ -145,6 +155,7 @@ internal sealed class AuthorityExportGenerator(
         var employer = await organization.GetEmployerProfileAsync(plan.EmployerId, cancellationToken).ConfigureAwait(false)
             ?? throw new ExportGenerationException(ExportGenerationErrors.EmployerNotFound, "The employer of the export is not an employer of the tenant.");
         var labels = new WorkSiteLabelCache(organization);
+        var ruleSets = new SortedSet<string>(StringComparer.Ordinal);
         Dictionary<EmployeeId, ChainCut> cut = [];
         List<GeneratedExportFile> files = [];
         foreach (var file in plan.Template.Files)
@@ -155,7 +166,7 @@ internal sealed class AuthorityExportGenerator(
             await using (upload.ConfigureAwait(false))
             {
                 using var hashed = new ExportFileStream(upload.Content);
-                var rows = Rows(plan, employer, layout, labels, files.Count == 0 ? cut : null, cancellationToken);
+                var rows = Rows(plan, employer, layout, labels, ruleSets, files.Count == 0 ? cut : null, cancellationToken);
                 var count = await CsvExportWriter.WriteAsync(hashed, layout, rows, cancellationToken).ConfigureAwait(false);
                 await hashed.FlushAsync(cancellationToken).ConfigureAwait(false);
                 var written = new GeneratedExportFile(name, CsvContentType, checked((int)count), hashed.Sha256(), hashed.Length);
@@ -166,7 +177,7 @@ internal sealed class AuthorityExportGenerator(
             }
         }
 
-        return new GeneratedAuthorityExport(files, cut);
+        return new GeneratedAuthorityExport(files, cut, employer, [.. ruleSets]);
     }
 
     /// <summary>
@@ -212,6 +223,7 @@ internal sealed class AuthorityExportGenerator(
         EmployerProfile employer,
         ExportLayout layout,
         WorkSiteLabelCache labels,
+        ISet<string> ruleSets,
         Dictionary<EmployeeId, ChainCut>? cut,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -244,7 +256,7 @@ internal sealed class AuthorityExportGenerator(
             var names = await organization.GetEmployeeDisplayNamesAsync(ids, cancellationToken).ConfigureAwait(false);
             foreach (var worker in workers)
             {
-                var context = new WorkerContext(plan, employer, layout, labels, worker, names.GetValueOrDefault(worker.Employee));
+                var context = new WorkerContext(plan, employer, layout, labels, ruleSets, worker, names.GetValueOrDefault(worker.Employee));
                 var rows = layout.File.Dataset switch
                 {
                     ExportVocabulary.Workdays => await WorkdayRowsAsync(context, cancellationToken).ConfigureAwait(false),
@@ -276,6 +288,7 @@ internal sealed class AuthorityExportGenerator(
                 .ConfigureAwait(false)).ToDictionary(static punch => punch.Punch.PunchId)
             : new Dictionary<Guid, PunchForExport>();
         await context.Labels.LoadAsync(held.Select(static workday => workday.WorkSiteId), cancellationToken).ConfigureAwait(false);
+        context.RuleSets.UnionWith(held.Select(static workday => workday.RuleSetVersion));
         return
         [
             .. held.Select(workday => new WorkdayExportRow(
@@ -367,6 +380,7 @@ internal sealed class AuthorityExportGenerator(
         EmployerProfile Employer,
         ExportLayout Layout,
         WorkSiteLabelCache Labels,
+        ISet<string> RuleSets,
         ExportWorker Worker,
         string? Name)
     {

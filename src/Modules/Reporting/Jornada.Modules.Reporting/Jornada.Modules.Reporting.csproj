@@ -9,6 +9,9 @@
     .Contracts (el propio; el de Attendance desde 17f-2: la asistencia por fecha y sus eventos; los de Organization y Platform desde 17f-3: los
     trabajadores vigentes y los tenants en operación; los de TimeTracking e Integrity desde BLK-F1-029 parte 29g-1: los marcajes y las cabezas de
     las cadenas que lee la exportación para la autoridad; 05 §3.4 regla 6).
+    SUPUESTO (ADR-IMP-002 punto 4, propuesto; BLK-F1-030 parte 30d-1): también Jornada.Verifier (src/Tools), la librería de jornada-manifest/v1,
+    jornada-signature/v1 y las rutas del paquete probatorio, para que el paquete que escribe sea el que verifica jornada-verify. La regla 1 de
+    arquitectura admite esa referencia solo para este proyecto y el de Integrity (ModuleLibraries).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (ReportingModule.MapReportingEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -30,6 +33,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Tools\Jornada.Verifier\Jornada.Verifier.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Reporting.Contracts\Jornada.Modules.Reporting.Contracts.csproj" />
     <ProjectReference Include="..\..\Attendance\Jornada.Modules.Attendance.Contracts\Jornada.Modules.Attendance.Contracts.csproj" />
     <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />

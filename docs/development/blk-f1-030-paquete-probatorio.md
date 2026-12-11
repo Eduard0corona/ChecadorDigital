@@ -391,3 +391,172 @@ Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
 - **El id del trabajador va solo en `Employee`,** no en el mensaje de la excepción, porque Hangfire guarda los mensajes.
 - **Hueco en el índice de anclajes:** si el índice se salta un día, `GetChainsAsync` falla aunque el hueco no toque el paquete. Una cadena de anclajes rota no se exporta.
 - **Lectura del periodo:** usa `IX_LedgerEntry_TenantId_RecordedAtUtc` y recorre el rango de días del tenant una vez por página de 200 trabajadores. No hay índice nuevo para no agregar una migración. Si la medición de RNF-012 lo pide, el índice sería `(TenantId, EmployeeId, RecordedAtUtc)`.
+
+## 5. El paquete ZIP (parte 30d-1)
+
+30d va en dos partes. 30d-1 escribe el paquete completo a un `Stream` y lo prueba de punta a punta. 30d-2 lo conecta al job de la cola `exports` (`GenerateExportJob`), que hasta entonces sigue escribiendo los CSV sueltos de 29g-3. El escritor es `EvidencePackageWriter`, en `Jornada.Modules.Reporting.Exports`. Todavía no se registra en DI: registrarlo pide `IIntegrityEvidence` e `IManifestSigner` en la composición del Worker y de `ExportGenerationTests`, y eso es de 30d-2.
+
+### Qué hace el escritor
+
+- **Entrada.** `EvidencePackageRequest.For(job, plantilla, plan, código)`:
+  - el folio es `ExportJob.Id`;
+  - el motivo y la referencia son los de la exportación (sin ellos, `ExportGenerationException` con `FiltersUnreadable`);
+  - `RequestedByUserId` es quien la pidió;
+  - lleva la versión de la plantilla y el `AuthorityExportPlan`.
+
+  El código de verificación lo genera `VerificationCodes.New()`: 12 caracteres al azar (`RandomNumberGenerator`) del alfabeto Crockford base32 (`0-9` y `A-Z` sin `I`, `L`, `O`, `U`), en grupos de 4. `WriteAsync` rechaza un código fuera de esa forma (`ArgumentException`).
+- **Una sola lectura `SNAPSHOT`** (`ISnapshotReader`, 05 §11.4). Dentro de ella, en este orden:
+  1. Una lectura del reloj da el instante del corte.
+  2. Se escriben `LEEME.txt` y `plantilla/{id}.json`.
+  3. `AuthorityExportGenerator` escribe cada archivo de la plantilla directo en su entrada `datos/{archivo}`: el `ExportFileOpener` abre una entrada del ZIP en vez de un blob. El generador también lee el corte. Ahora da además el `EmployerProfile` que leyó y los `RuleSetVersion` de las jornadas que escribió.
+  4. Las cuatro llamadas de `IIntegrityEvidence`, en el orden de su contrato (§4):
+     - `GetChainsAsync`, por páginas de 200 cadenas del corte (`MaxChains`), en orden `AnchorV1.CompareIds`. `EvidenceDays` es el periodo con un día UTC de margen a cada lado, y `ReferencedSeqs` va vacío (ver `SUPUESTO`).
+     - `ReadLedgerAsync`, para cada cadena con tramos. Cada línea se escribe como la escribe `PackageV1.LedgerLines`, y su SHA-256 se calcula al pasar. Si el número de líneas no es el de los tramos, es `InvalidOperationException`.
+     - `ReadProofsAsync`, con todas las cadenas.
+     - `GetAnchorsAsync`.
+- **Después de la lectura**, ya sin transacción:
+  - el manifiesto (`ManifestV1.Canonicalize()`);
+  - la firma de esos bytes exactos (`IManifestSigner.SignAsync`);
+  - las entradas `manifest.json` y `manifest.jws`;
+  - el cierre del ZIP.
+- **Resultado (`WrittenEvidencePackage`):** lo que 30d-2 guarda en `rep.ExportJob` y `rep.ExportFile`:
+  - el instante del corte y el corte;
+  - las filas de `datos/`;
+  - el SHA-256 de `manifest.json` y el `kid` que lo firmó;
+  - el código de verificación;
+  - el SHA-256 y el tamaño del ZIP;
+  - el número de entradas.
+- **Fallas.** Una falla se propaga tal cual: `EvidenceIntegrityException`, un error de una fuente o de `ExportGenerationException`, `CryptographicException` del firmante o la cancelación. El ZIP queda sin su registro final, y ningún lector lo abre. Nunca sale un paquete parcial que parezca completo. No se registra nada personal.
+
+### Orden de las entradas
+
+1. `LEEME.txt`: UTF-8 con BOM y CR LF, en es-MX. Contiene el folio, el código, el periodo, el motivo y la referencia (en una línea), qué es el paquete, su contenido, los cuatro pasos de la verificación (con `/.well-known/jwks.json` del sitio de verificación) y la nota de alcance probatorio: las horas sin conexión son estimaciones, y los días sin prueba lo dicen.
+2. `plantilla/{id de la versión}.json`: la forma canónica (JCS) de la definición, con `"schema":"jornada-export-template/v1"`.
+3. `datos/…`: los archivos de la plantilla, en su orden.
+4. `ledger/{employeeId}.jsonl`: uno por cadena con tramos, por `CompareIds`.
+5. `pruebas/{fecha}/{employeeId}.json`: por día y luego por trabajador, en el orden de Integrity.
+6. `anclajes/{fecha}.json`: por día.
+7. `manifest.json`.
+8. `manifest.jws`.
+
+### El ZIP determinista (`PackageZipWriter`)
+
+- **Por qué no `ZipArchive`.** Sus bytes dependen del sistema operativo. En Linux anota el host en "version made by" (`0x0314`) y los permisos de Unix en los atributos externos (`0x81A40000`).
+- **Cada entrada** lleva:
+  - un encabezado local versión 2.0, con el bit 3 (los tamaños y el CRC-32 se conocen al final), Deflate y sin campo extra ni comentario;
+  - sus bytes comprimidos por `DeflateStream` con zlib nivel 6;
+  - un *data descriptor* con su firma, su CRC-32 (`ZipCrc32`, propio) y sus tamaños.
+- **El directorio central** repite cada entrada como hecha en MS-DOS: versión 20, atributos externos 0 y sin comentario.
+- **La fecha de cada entrada** es el instante del corte en UTC como fecha y hora MS-DOS, al segundo par.
+- **Zip64** aparece solo donde los campos clásicos no alcanzan:
+  - los registros finales, con 65,535 entradas o más o con el directorio después de 4 GiB;
+  - el extra `0x0001`, en una entrada cuyo encabezado local empieza después de 4 GiB.
+
+  Una entrada de 4 GiB o más se rechaza, porque su encabezado local se escribe antes de conocer su tamaño.
+- **Solo avanza.** El escritor nunca pide la posición ni la longitud del flujo: sirve la subida por bloques a Blob. El SHA-256 y el tamaño del ZIP se calculan al pasar (`ExportFileStream`). El *flush* de quien escribe una entrada (un `StreamWriter` al terminar) no vacía el compresor, así que los bytes no dependen de cuándo se vacía.
+- **Rutas y entradas.** Las rutas son las de `PackageV1.IsPath`, distintas aun sin distinguir mayúsculas. Solo hay una entrada abierta a la vez.
+- **Una falla rompe el escritor.** Una escritura que falla, o una entrada que se desecha sin `CommitAsync`, impide escribir nada más. `FinishAsync`, el único que escribe el directorio y el registro final, se niega.
+- **Resultado (TST-080).** Los mismos hechos, el mismo corte, la misma petición y el mismo instante dan los mismos bytes en cada entrada y en el ZIP, salvo `manifest.jws`: ECDSA firma con un *nonce* al azar, y las dos firmas verifican. Otro instante cambia solo `generatedAt`, `cutoff.takenAt` y la fecha de las entradas.
+
+### De dónde sale cada campo del manifiesto
+
+| Campo | Fuente |
+|---|---|
+| `folio` | `ExportJob.Id` |
+| `verificationCode` | La petición (en 30d-2, `VerificationCodes.New()`, que se guarda en `ExportJob.VerificationCode`) |
+| `tenant` | `ITenantContext` del scope |
+| `employer` | El `EmployerProfile` que leyó el generador (Organization): id, razón social y RFC. `registrations`: los números sin centro de trabajo o de un centro del alcance (todos si el alcance no nombra ninguno), vigentes o no, en orden ordinal y sin repetir |
+| `scope` | El plan: las fechas, los centros (por `CompareIds`) y los trabajadores (`null` si la petición no nombra ninguno) |
+| `reason` | `ExportJob.ReasonCode` y `Reference` |
+| `sensitive` | `coordinates`: la petición las incluyó y una columna de la plantilla es sensible (`ExportVocabulary`). `selfies`: `false` |
+| `template` | Código y versión de la plantilla, y la ruta `plantilla/{id}.json` |
+| `ruleSetVersions` | Los `RuleSetVersion` de las jornadas escritas en `datos/`, en orden ordinal y sin repetir |
+| `generatedAt`, `cutoff.takenAt` | La única lectura del reloj (`LedgerV1.FormatInstant`, al milisegundo, UTC) |
+| `generatedBy` | `ExportJob.RequestedByUserId` |
+| `generator` | `Jornada.Worker/{mayor.menor.build}`, la versión del ensamblado de Reporting |
+| `cutoff.chains` | El corte que leyó el generador (`IIntegrityLedger.GetChainHeadsAsync`), por `CompareIds` |
+| `ledger` | Los `Segments` de cada `ChainEvidence` con tramos |
+| `anchors` | `From` y `To` de `EvidenceAnchors`, o `null` |
+| `files` | Cada entrada salvo `manifest.json` y `manifest.jws`: ruta, SHA-256, tamaño y filas (las filas de un CSV sin el encabezado y las líneas de `ledger/`; `null` para las demás), en orden ordinal |
+
+### Arquitectura
+
+- **`Jornada.Modules.Reporting` referencia `Jornada.Verifier`.** Lo usa para `ManifestV1`, `PackageV1`, `ManifestSignatureV1`, `LedgerV1.FormatInstant` y `FormatId`, y `AnchorV1.CompareIds`.
+  - Es la excepción más estrecha de la regla 1: `ModuleLibraries["Reporting"] = ["Jornada.Verifier"]`, como la de Integrity.
+  - Está documentada como punto 4 de [ADR-IMP-002](../adr/ADR-IMP-002-referencias-del-modulo-integrity.md).
+  - `RealSolutionTests` exige exactamente las dos excepciones. `FixtureTests` comprueba que `Reporting` puede referenciarla, que `Reporting.Contracts` no puede, y que `Reporting` no puede referenciar ningún otro proyecto de `src/Tools` (`Jornada.Verifier.Tests`).
+  - Lo que Reporting lee de Integrity sigue pasando solo por los puertos `Ledger` y `Evidence` (`ContractWhitelist`).
+- Sin paquetes NuGet nuevos (`System.IO.Compression` es de la BCL) y sin migraciones.
+
+### Pruebas
+
+- **`Jornada.Modules.Reporting.Tests`** (19 casos, sin base de datos):
+  - **`PackageZipWriterTests`:**
+    - el CRC-32 de zlib;
+    - un paquete escrito a un flujo que solo avanza, que `ZipArchive` lee con sus entradas en orden, sus bytes, su fecha, atributos 0, Deflate y "made by" 20;
+    - mismos bytes con el mismo instante y solo otras fechas con otro;
+    - 65,537 entradas, con los registros Zip64;
+    - rutas inválidas, repetidas sin distinguir mayúsculas, dos entradas abiertas y un año fuera de MS-DOS;
+    - una entrada desechada, una escritura que falla y un escritor sin terminar, que dejan algo que ningún lector abre y que ya no acepta nada.
+  - **`EvidencePackageContentTests`:** el código de verificación (forma, azar y alfabeto completo), la plantilla canónica, `LEEME.txt` (BOM, CR LF, contenido, referencia en una línea, determinista) y el nombre de cada motivo.
+  - **`EvidencePackageManifestTests`:**
+    - cada campo desde su fuente, con cada lista en su orden y sin repetir;
+    - un trabajador sin tramos que está en `cutoff` y no en `ledger`;
+    - el filtro de los registros patronales;
+    - la ida y vuelta con `ManifestV1.Read`;
+    - las coordenadas solo cuando un archivo las lleva, y los trabajadores nombrados;
+    - una petición sin referencia.
+- **`EvidencePackageTests`** (`Jornada.IntegrationTests`, 6 casos). Corren sobre SQL Server 2022 y Azurite, con la cadena real de Integrity anclada por `AnchorDailyRootsJob`, los dobles de 29f para `datos/` y `LocalManifestKeys` como firmante. Cada paquete se verifica solo con `Jornada.Verifier`, desde los bytes del ZIP que lee `System.IO.Compression`:
+  - **Las comprobaciones:**
+    - `ManifestV1.Read` (canónico y válido);
+    - `ManifestV1.VerifyFiles` sobre las entradas;
+    - `ManifestSignatureV1.Verify` con el JWKS publicado, leído de sus bytes;
+    - los anclajes del rango encadenados;
+    - cada prueba con `ProofV1.Verify` contra su archivo de `anclajes/`;
+    - cada tramo recalculado desde la hoja de su prueba base o la génesis, con sus filas;
+    - las hojas de los días con prueba y el hash del corte.
+  - **Los casos:**
+    - el paquete de un periodo: el orden de las entradas y cada campo del manifiesto; Beto está en `cutoff` sin archivo de `ledger/`, y Carla, sin cadena, no está en `cutoff`;
+    - dos escrituras con el mismo instante dan los mismos bytes, también a un flujo que solo avanza (con un firmante que firma cada manifiesto una vez); con las llaves mismas, todas las entradas salvo la firma son iguales; una hora después, solo cambia la generación (TST-080);
+    - `RF_AUT_003_CA1`: un byte cambiado en `datos/marcajes.csv`, con el paquete vuelto a comprimir, da `Sha256Mismatch` y nombra el archivo; también se nombran un archivo que falta y uno que sobra (TST-045);
+    - `RF_AUT_003_CA2`: la firma verifica con las llaves publicadas; un manifiesto que cubre el CSV alterado, o con otra referencia, da `BadSignature`, y otra llave con el mismo `kid` también;
+    - un `anchor.json` reemplazado en WORM y una entrada reescrita por el dueño de la base detienen el paquete con `EvidenceIntegrityException` (con `Day`, o con `Employee` y `Seq`, sin el id en el mensaje); lo escrito no abre como ZIP, y con el anclaje de vuelta el paquete verifica;
+    - el aislamiento entre tenants: B, con el id de Ana, solo da su cadena desde su génesis, sus pruebas y sus anclajes; una prueba de B no verifica contra un anclaje de A; sin scope de tenant no se lee ni se escribe nada.
+- **`IntegrityEvidenceTests`** (2 casos nuevos, SEC-006), sobre las dos ramas de verificación de `ReadLedgerAsync`:
+  - un corte cuyo hash no es el de su entrada;
+  - una entrada guardada que ya no encadena (reescrita por el dueño con el trigger deshabilitado para la sentencia, sin tocar el `DENY UPDATE` del rol de la aplicación).
+
+  Las dos dan `EvidenceIntegrityException` con `Employee`, `Seq` y `Day` exactos, y sin el id en el mensaje.
+
+### Lo que hace 30d-2
+
+- Registrar `EvidencePackageWriter` en `AddReportingWorker` (junto a `AuthorityExportGenerator`, con el almacén) y componer `IIntegrityEvidence` e `IManifestSigner` en el Worker, en `ExportGenerationTests` y en `HostsSmokeTests`.
+- En `GenerateExportJob`:
+  - generar el código con `VerificationCodes.New()`;
+  - armar `EvidencePackageRequest.For(...)`;
+  - abrir una sola subida `application/zip` y escribir con `WriteAsync`;
+  - hacer *commit* y escribir un `rep.ExportFile` con el SHA-256 y el tamaño del ZIP.
+- Guardar `ManifestSha256`, `ManifestKid` y `VerificationCode` en `rep.ExportJob` (ampliar `CompleteExportGenerationCommand`), con `CutoffJson` del `TakenAt` y el corte del resultado.
+- Decidir el código de error de una `EvidenceIntegrityException` (sin reintento y con alerta) y de un manifiesto que no se puede escribir (`ArgumentException`, `CryptographicException`).
+- Ajustar `ExportCompletedV1`, si hace falta.
+- Definir el nombre y el tipo de la descarga.
+- Ajustar las aserciones de `ExportGenerationTests` (un solo archivo).
+
+### `SUPUESTO:` de esta parte
+
+Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
+
+- **`ReferencedSeqs` vacío.** Ninguna fila del paquete referencia todavía una entrada fuera del periodo; las correcciones y los convenios llegan en 30e y 30f.
+- **Trabajadores sin tramos.** Un trabajador del corte sin entradas en los días de la evidencia está en `cutoff.chains`, pero no en `ledger` y sin archivo de `ledger/`. Una cadena de `ledger` tiene al menos un tramo.
+- **Trabajadores sin cadena.** Uno sin cadena todavía no está en `cutoff.chains`: no se declara un `seq` 0.
+- **Un solo instante.** Una lectura del reloj da `cutoff.takenAt`, `generatedAt` y la fecha MS-DOS de cada entrada, en UTC.
+- **La plantilla.** Su ruta usa el id de la versión (`plantilla/{id}.json`), y su contenido es la forma canónica de la definición (`jornada-export-template/v1`, un nombre nuestro).
+- **`LEEME.txt`.** Lleva folio, código, periodo, motivo y referencia (los mismos valores del manifiesto, sin nombres ni RFC), en UTF-8 con BOM y CR LF, y nombra `/.well-known/jwks.json` sin dominio (05 A-01 tiene dominios de marcador).
+- **Registros patronales.** Se declaran vigentes o no: el perfil no dice cuándo terminó uno.
+- **`selfies` es `false`.** Ningún archivo lleva selfies (REP-028, "sin fotos" por omisión).
+- **`coordinates`.** Sale de la petición y de las columnas de la plantilla, no de los valores escritos.
+- **`ruleSetVersions` vacío** cuando la plantilla no tiene archivo de jornadas.
+- **`generator`.** Es la versión del ensamblado de Reporting con el nombre `Jornada.Worker`, como el `generator` de `anchor.json`.
+- **Entradas de 4 GiB o más se rechazan.** Ningún archivo de una exportación llega a ese tamaño.
+- **Límites del determinismo.** La identidad byte a byte del ZIP depende de la zlib que trae .NET (zlib-ng, el mismo *runtime* y plataforma) y excluye `manifest.jws`, porque ECDSA firma al azar. El manifiesto declara los bytes sin comprimir, así que la verificación no depende de eso.
+- **La excepción de `ModuleLibraries` para Reporting** (punto 4 de ADR-IMP-002) la decide el dueño con el ADR.
