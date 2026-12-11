@@ -146,10 +146,10 @@
     <!--
       El proveedor de SQL Server de EF Core (MIT). Lo usan Jornada.Infrastructure, Api, Worker y DbMigrator (BLK-F0-004) y Jornada.ArchitectureTests
       (regla 3 de 05 §3.4: el modelo de cada DbContext de módulo se construye con UseSqlServer y una cadena ficticia, sin conectar).
-      Arrastra Microsoft.Data.SqlClient 6.1.7 y, con él, Microsoft.Data.SqlClient.SNI.runtime 6.0.3 y Microsoft.Identity.Client.NativeInterop
-      0.20.6, de licencia de Microsoft no permisiva (fila «No listada» de 05 §3.4.1). El dueño aprobó una excepción de versión exacta para los dos
-      el 2026-11-29, declarada en la descripción del PR #46 (D52: las licencias se revisan por dependencia en el PR). Cada actualización de
-      SqlClient vuelve a pedir aprobación.
+      Arrastra Microsoft.Data.SqlClient 6.1.8 (MIT; la 10.0.16 lo pide, antes era 6.1.7) y, con él, Microsoft.Data.SqlClient.SNI.runtime 6.0.3 y
+      Microsoft.Identity.Client.NativeInterop 0.20.6, de licencia de Microsoft no permisiva (fila «No listada» de 05 §3.4.1). El dueño aprobó una
+      excepción de versión exacta para los dos el 2026-11-29, declarada en la descripción del PR #46 (D52: las licencias se revisan por dependencia
+      en el PR). Cada actualización de SqlClient vuelve a pedir aprobación: la de 6.1.8, que no cambia esas dos versiones, se pide en el PR #343.
     -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
     <!--
