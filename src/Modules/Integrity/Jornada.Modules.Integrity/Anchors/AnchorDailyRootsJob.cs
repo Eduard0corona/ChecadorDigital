@@ -30,8 +30,8 @@ namespace Jornada.Modules.Integrity.Anchors;
 /// not indexed, the error is logged for the alert P1 (RNF-026) and the run fails, so the chain of the tenant stops there until someone looks.
 /// </para>
 /// <para>
-/// <c>SUPUESTO:</c> the chain of a tenant starts on the UTC day of its first ledger entry, or yesterday when it has none, and from there every day is
-/// anchored; a run that finds days behind (the worker was down, or it had no WORM store yet) anchors them in order, at most
+/// <c>SUPUESTO:</c> the chain of a tenant starts on the UTC day of its first ledger entry, or yesterday when it has none, or on the day of its first
+/// document already in WORM when that one is earlier (a first run that died before its rows), and from there every day is anchored; a run that finds days behind (the worker was down, or it had no WORM store yet) anchors them in order, at most
 /// <see cref="MaxDaysPerRun"/>, and the next run goes on.
 /// </para>
 /// <para>
@@ -82,6 +82,15 @@ internal sealed partial class AnchorDailyRootsJob(
                 .MinAsync(static entry => (DateTime?)entry.RecordedAtUtc, cancellationToken)
                 .ConfigureAwait(false);
             day = firstEntry is { } recordedAt ? DateOnly.FromDateTime(recordedAt) : yesterday;
+
+            // A run that died between the blobs and the rows of the first day left its document in WORM without a row (06 §10.3). The chain goes on from it
+            // even when the day above is now another one (without entries it is yesterday, which moves with the clock), so there is never a second document
+            // at the genesis. A document that the ledger does not explain stops the chain there, as any other one does.
+            if (await store.FirstAnchorDayAsync(cancellationToken).ConfigureAwait(false) is { } written && written < day)
+            {
+                day = written;
+            }
+
             previous = AnchorV1.Genesis(tenant.Value);
         }
         else
@@ -201,7 +210,9 @@ internal sealed partial class AnchorDailyRootsJob(
         var anchor = await store.WriteOnceAsync(store.AnchorPath(day), document.Canonicalize(), cancellationToken).ConfigureAwait(false);
         if (!anchor.Created)
         {
-            document = Adoptable(anchor.Blob.Content, tenant.Value, day, previous, elements, audit) ?? throw Mismatch(date);
+            // Another run may have read a later head before writing it: the head only moves forward, so the one read now is at least the one in the blob.
+            var head = await ReadAuditHeadAsync(tenant, cancellationToken).ConfigureAwait(false);
+            document = Adoptable(anchor.Blob.Content, tenant.Value, day, previous, elements, head) ?? throw Mismatch(date);
         }
 
         var anchorSha256 = AnchorDocumentV1.Sha256(anchor.Blob.Content.Span);

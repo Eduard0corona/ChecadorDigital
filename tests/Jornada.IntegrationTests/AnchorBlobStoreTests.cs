@@ -132,6 +132,30 @@ public sealed class AnchorBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
     }
 
     [Fact]
+    public async Task The_first_anchor_day_of_the_tenant_is_its_earliest_document_whatever_the_leaves_and_the_other_tenants_hold()
+    {
+        var container = await azurite.NewContainerAsync();
+        var store = new BlobAnchorStore(container, new FixedTenant(Tenant));
+        var otherStore = new BlobAnchorStore(container, new FixedTenant(OtherTenant));
+        (await store.FirstAnchorDayAsync(Token)).ShouldBeNull("no document yet");
+
+        // Leaves of an earlier day without its document, a document of the other tenant earlier still, and the documents of this tenant across a month and
+        // a year, written out of order.
+        (await store.WriteOnceAsync(store.LeavesPath(Day.AddDays(-3), Employer), "x"u8.ToArray(), Token)).Created.ShouldBeTrue();
+        (await otherStore.WriteOnceAsync(otherStore.AnchorPath(Day.AddDays(-10)), "x"u8.ToArray(), Token)).Created.ShouldBeTrue();
+        (await store.FirstAnchorDayAsync(Token)).ShouldBeNull("leaves are not a document, and the other tenant is not this one");
+
+        foreach (var day in new[] { new DateOnly(2027, 2, 1), new DateOnly(2026, 12, 31), new DateOnly(2027, 1, 10) })
+        {
+            (await store.WriteOnceAsync(store.AnchorPath(day), "x"u8.ToArray(), Token)).Created.ShouldBeTrue();
+        }
+
+        (await store.FirstAnchorDayAsync(Token)).ShouldBe(new DateOnly(2026, 12, 31));
+        (await otherStore.FirstAnchorDayAsync(Token)).ShouldBe(Day.AddDays(-10));
+        await Should.ThrowAsync<InvalidOperationException>(() => new BlobAnchorStore(container, new FixedTenant(null)).FirstAnchorDayAsync(Token));
+    }
+
+    [Fact]
     public async Task Two_writes_of_the_same_path_at_once_leave_one_blob_and_both_return_it()
     {
         var container = await azurite.NewContainerAsync();
