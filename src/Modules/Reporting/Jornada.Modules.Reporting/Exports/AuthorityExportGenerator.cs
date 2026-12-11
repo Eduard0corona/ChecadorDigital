@@ -66,6 +66,12 @@ internal static class ExportGenerationErrors
 
     /// <summary>The generation failed for something other than the export (SQL, the storage) on its last attempt (part 29g-3).</summary>
     public const string GenerationFailed = "ExportGenerationFailed";
+
+    /// <summary>
+    /// The evidence of the package does not verify (<c>EvidenceIntegrityException</c>, SEC-006, SEC-007; BLK-F1-030 part 30d-2): a chain, a proof or an
+    /// anchor read for the package does not hold. An integrity incident: generating it again fails again, and no package that does not verify is written.
+    /// </summary>
+    public const string EvidenceIntegrity = "ExportEvidenceIntegrity";
 }
 
 /// <summary>An export that cannot be generated, with the code the job records (06 ENT-ExportJob <c>ErrorCode</c>); generating it again fails again.</summary>

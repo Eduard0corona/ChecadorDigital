@@ -560,3 +560,107 @@ Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
 - **Entradas de 4 GiB o más se rechazan.** Ningún archivo de una exportación llega a ese tamaño.
 - **Límites del determinismo.** La identidad byte a byte del ZIP depende de la zlib que trae .NET (zlib-ng, el mismo *runtime* y plataforma) y excluye `manifest.jws`, porque ECDSA firma al azar. El manifiesto declara los bytes sin comprimir, así que la verificación no depende de eso.
 - **La excepción de `ModuleLibraries` para Reporting** (punto 4 de ADR-IMP-002) la decide el dueño con el ADR.
+
+## 6. El job genera el paquete (parte 30d-2)
+
+Con 30d-2, el job de la cola `exports` (`GenerateExportJob`) deja de escribir los CSV sueltos de 29g-3. Cada exportación para la autoridad es un solo archivo: el paquete de §5, escrito por `EvidencePackageWriter` y verificable solo con `Jornada.Verifier`.
+
+### Qué cambia en el job
+
+- **Composición.** `AddReportingWorker` registra `EvidencePackageWriter` junto a `AuthorityExportGenerator`, solo cuando hay almacén (`Exports:ContainerUri`). El Worker ya componía `IIntegrityEvidence` (`AddIntegrityModule`) e `IManifestSigner` (`AddJornadaManifestSigning`, 30b). Una prueba nueva de `HostsSmokeTests` construye el Worker con el contenedor configurado: `Development` valida todo el grafo al construir.
+- **El flujo de un intento** (`ProduceAsync`):
+  1. la plantilla y el plan, como en 29g-3;
+  2. un código nuevo en cada intento (`VerificationCodes.New()`) y `EvidencePackageRequest.For(job, plantilla, plan, código)`;
+  3. una sola subida `application/zip` en `NewPath(job)`; su ruta entra en la lista de borrado antes de empezar;
+  4. `EvidencePackageWriter.WriteAsync` escribe el ZIP en la subida, y el *commit* llega solo con el ZIP completo (una subida sin *commit* no deja blob);
+  5. `CompleteExportGenerationCommand` con un solo `StoredExportFile` (nombre, ruta, `application/zip`, SHA-256 y tamaño del ZIP), las filas de `datos/`, el `CutoffJson` del `TakenAt` y el corte del resultado, `ManifestSha256`, `ManifestKid` y `VerificationCode`.
+- **El job ya no llama al generador ni lee el reloj** (sale `IClock` de su constructor): el instante del corte es el único que lee el escritor.
+- **Sin cambios** en lo demás de 29g-3: los reintentos, la generación que otra toma de vuelta, la completación cuya respuesta se pierde y el borrado de lo que dejó un intento fallido.
+- **El nombre del archivo** es `paquete-probatorio-{folio}.zip`, con el folio en minúsculas como en el manifiesto y en `LEEME.txt` (59 caracteres; cumple `CK_ExportFile_FileName`). No lleva nada personal.
+- **La completación valida** lo que guarda del manifiesto: un SHA-256 de 32 bytes, un `kid` `export-signing-v{n}` (`ManifestSignatureV1.IsKid`, hasta 64 caracteres) y un código de verificación válido. Si no, es `ArgumentException`: un error del código, no de quien pidió la exportación.
+
+### Códigos de error
+
+06 y 07 no nombran el caso de la evidencia que no verifica. El código nuevo sigue la forma de los demás de `ExportGenerationErrors`.
+
+| Falla | `ErrorCode` | ¿Reintento? |
+|---|---|---|
+| `ExportGenerationException` (la plantilla, los filtros, el empleador…) | su código, como en 29g-3 | no |
+| `EvidenceIntegrityException`: una cadena, una prueba o un `anchor.json` de WORM que no se sostiene (SEC-006, SEC-007) | `ExportEvidenceIntegrity` (nuevo) | no: un incidente de integridad no se cura solo |
+| `ArgumentException` del escritor (un manifiesto fuera de la forma de `jornada-manifest/v1`) | `ExportGenerationFailed`, de inmediato | no: los mismos hechos fallan igual |
+| `CryptographicException` del firmante (Key Vault) | `ExportGenerationFailed` en el último intento | sí, como una fuente |
+| SQL, el almacén, WORM inaccesible | `ExportGenerationFailed` en el último intento | sí |
+| El worker se detiene (cancelación) | ninguno: la exportación queda `Running` | Hangfire la corre al reiniciar |
+
+- **La alerta.** `ExportEvidenceIntegrity` se registra en `Critical` (`EventId` 2909) con el día UTC y el `seq` del hallazgo, como los hallazgos de `VerifyIntegrityJob` (alerta P1, RNF-026).
+- **El trabajador nunca sale.** El de `EvidenceIntegrityException.Employee` no llega al log, ni a la fila (el `ErrorCode` es fijo), ni a Hangfire (el job termina sin excepción).
+- **SEC-047 R8.** El día va como texto `yyyy-MM-dd` y está en `ReviewedLogParameters`, como el `anchorDate` de Integrity. El `seq` es un entero.
+
+### Lo que se guarda
+
+- **`rep.ExportJob`:**
+  - `Completed`, con `CompletedAtUtc` y `ExpiresAtUtc` (7 días);
+  - `RowCount`: las filas de `datos/`;
+  - `CutoffJson`: el instante y el corte del manifiesto;
+  - `ManifestSha256`: el SHA-256 de `manifest.json`, los bytes firmados;
+  - `ManifestKid`: la llave que lo firmó;
+  - `VerificationCode`: el del manifiesto y de `LEEME.txt`.
+
+  Las tres columnas del manifiesto ya eran mutables en `db/security/table-classes.json`: no hay migración.
+- **`rep.ExportFile`:** una sola fila, el ZIP, con su SHA-256 y su tamaño.
+- **API y web.** `GET /api/v1/exports/{id}` ya exponía `verificationCode`, `manifestSha256` (hex) y `manifestKid`, y la lista de archivos. La descarga sirve el ZIP como `application/zip` con su nombre. No cambian la API, el fragmento OpenAPI ni la web: la página de descargas lista los archivos sin suponer sus nombres.
+- **`ExportCompletedV1`** no cambia: 07 §5.2 fija `exportId`, `kind` y `status`.
+
+### Una corrección del escritor de 30d-1
+
+La prueba nueva de cancelación (abajo) encontró un caso donde la falla no se propagaba tal cual:
+
+- **El caso.** Una escritura de una entrada falla (una cancelación o el almacén) mientras el `StreamWriter` del CSV guarda una línea. El `StreamWriter`, al desecharse, la vacía en la entrada rota, y la entrada responde con `InvalidOperationException`. Esa excepción tapaba la original.
+- **El efecto en el job.** Si el worker se detenía durante un CSV en el último intento, la exportación fallaba con `ExportGenerationFailed` en vez de quedar `Running`.
+- **El cambio.** Después de que falla una escritura de la entrada abierta, lo que se le sigue escribiendo no va a ningún lado y no lanza. El *commit* de la entrada, otra entrada y el registro final se siguen rechazando.
+
+`PackageZipWriter` es de 30d-1 (#355). Si se prefiere, el cambio puede pasar a ese PR.
+
+### Pruebas
+
+- **`Jornada.Modules.Reporting.Tests`:**
+  - `PackageZipWriterTests` (2 casos nuevos):
+    - una escritura que falla bajo un `StreamWriter` con BOM sigue siendo la falla que se propaga, y la entrada y el paquete se siguen rechazando;
+    - un paquete con `manifest.json` y `manifest.jws` no es un ZIP hasta `FinishAsync`, si se desecha antes o si el almacén falla al escribir el directorio.
+  - `EvidenceDouble` (en `ExportSources`): la evidencia de cadenas sin tramos para `ExportGenerationTests`, cuyo libro mayor es un doble sin entradas.
+- **`ExportGenerationTests`** (14 casos, 1 nuevo):
+  - un solo archivo `paquete-probatorio-{folio}.zip` con el SHA-256, el tamaño y el tipo de su fila;
+  - el manifiesto declara el folio, el tenant y el código guardado; el `kid` y el SHA-256 de `manifest.json` son los guardados, y la firma verifica;
+  - RF-AUT-001 CA1 y RF-AUT-002 CA1 y CA2 se leen de `datos/` dentro del ZIP;
+  - el caso nuevo: el worker se detiene mientras se firma el manifiesto, en el último intento; la exportación queda `Running`, sin archivo ni blob ni evento, y al reiniciar se completa.
+- **`EvidencePackageTests`** (2 casos nuevos, de la revisión de #355):
+  - un firmante que lanza `CryptographicException`: la misma instancia se propaga, lo escrito no abre como ZIP y no hay entrada `manifest.json` ni `manifest.jws`;
+  - una cancelación después del encabezado de `datos/jornadas.csv` (dentro de la lectura) y otra durante la firma (después de la lectura): `OperationCanceledException` con el token cancelado, y lo escrito no abre como ZIP.
+- **`EvidencePackageTests.Job.cs`** (5 casos). Corren el job real como lo corre Hangfire, con Reporting y su Worker, la evidencia real de Integrity, `LocalManifestKeys` y un contenedor de exportaciones propio en Azurite. El ZIP se baja del contenedor y se verifica solo con `Jornada.Verifier`:
+  - la exportación se completa con un archivo y guarda su manifiesto: `ManifestSha256` es el SHA-256 de `manifest.json` del ZIP, el `kid` y el código son los del manifiesto, y el `CutoffJson` es el corte de las cadenas reales;
+  - `RF_AUT_003_CA1`: un byte cambiado en cada CSV del ZIP guardado da `Sha256Mismatch` y nombra ese CSV;
+  - `RF_AUT_003_CA2`: el manifiesto guardado verifica con las llaves publicadas y con el `kid` de la exportación; otro código, o un CSV cambiado junto con su hash, da `BadSignature`;
+  - TST-080 (parte): dos exportaciones de la misma petición con el mismo corte tienen las mismas entradas y los mismos bytes en `datos/`, `ledger/`, `pruebas/`, `anclajes/` y `plantilla/`; cada `LEEME.txt` es el de su folio y su código, y los manifiestos son iguales salvo el folio, el código, `generatedAt`, `cutoff.takenAt` y la entrada de `LEEME.txt` en `files`;
+  - un `anchor.json` reemplazado en WORM y una entrada reescrita: cada intento, aun no siendo el último, falla con `ExportEvidenceIntegrity` y sin reintento, sin archivo, blob, manifiesto ni código, con `ExportCompletedV1` `Failed`, su alerta `Critical` y ningún log con el id de un trabajador.
+- **`StructureEndpointsTests` (`RF_AUT_006_CA1`).** El job dentro de la Api compone el escritor y el firmante sobre las llaves que publica la Api. La exportación lista el ZIP. El enlace lo descarga como `application/zip` con su nombre, `datos/jornadas.csv` tiene el formato de "STPS-prueba", el manifiesto nombra la plantilla y el folio, y su firma verifica con `/.well-known/jwks.json`.
+- **`HostsSmokeTests`** (1 caso nuevo): el Worker con `Exports:ContainerUri` compone `GenerateExportJob`, `EvidencePackageWriter`, `IIntegrityEvidence` e `IManifestSigner`.
+
+### Lo que queda
+
+- **RF-AUT-003 en el registro de gates.** Queda para 30g, como dice el plan de arriba. Su descripción pide además el PDF con folio y código (espera QuestPDF), y su CA1 habla de la verificación de RF-AUT-004 (BLK-F1-031). Las pruebas `RF_AUT_003_CA1` y `RF_AUT_003_CA2` del job ya existen.
+- **30e y 30f:** `datos/correcciones.csv` y `datos/convenios.csv`, y con ellos `ReferencedSeqs`.
+
+### `SUPUESTO:` de esta parte
+
+Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
+
+- **Nombre del archivo.** `paquete-probatorio-{folio}.zip`. 07 da `jornada-export-2027H1.zip` solo como ejemplo.
+- **`ExportEvidenceIntegrity`.** Es un código nuevo, porque 06 y 07 no lo nombran.
+- **La alerta es solo un log `Critical`.** No hay métrica ni evento. Reporting no publica el `IntegrityMismatchDetectedV1` de Integrity, que además lleva `EmployeeId`; `VerifyIntegrityJob` lo emite cuando verifica el día.
+- **`EvidenceIntegrityException` no se reintenta.**
+- **`ArgumentException` del escritor** falla la exportación de inmediato con `ExportGenerationFailed`.
+- **`CryptographicException` del firmante se reintenta,** porque un operador puede arreglar las llaves de Key Vault dentro de los reintentos.
+- **Un código nuevo en cada intento.** Solo se guarda el del paquete que completa.
+- **"Metadatos de generación" (TST-080).** Además del folio, el código y el instante, incluyen `LEEME.txt` y su hash en `files`, porque las notas nombran el folio y el código.
+- **Escrituras inertes después de una falla** (la corrección de `PackageZipWriter`).
+- **La evidencia de `ExportGenerationTests` es un doble sin tramos.** La evidencia real se prueba en `EvidencePackageTests`.

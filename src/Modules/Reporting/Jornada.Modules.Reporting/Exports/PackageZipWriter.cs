@@ -37,7 +37,9 @@ internal sealed record WrittenZip(byte[] Sha256, long SizeBytes, int Entries);
 /// <para>
 /// A package whose writing failed never looks complete: without the end record that only <see cref="FinishAsync"/> writes, no reader opens it. A write
 /// that failed, or an entry disposed without <see cref="IExportBlobUpload.CommitAsync"/>, breaks the writer for good: nothing more is written to the
-/// stream, and <see cref="FinishAsync"/> refuses.
+/// stream, and <see cref="FinishAsync"/> refuses. After a write of an entry failed, what is still written to that entry goes nowhere without an error (the
+/// <see cref="StreamWriter"/> of a file flushes while it is disposed), so the failure that broke the package (a cancellation, the storage) is the one that
+/// propagates; its commit, another entry and the end record are still refused (BLK-F1-030 part 30d-2).
 /// </para>
 /// </remarks>
 internal sealed class PackageZipWriter : IAsyncDisposable
@@ -416,6 +418,11 @@ internal sealed class PackageZipWriter : IAsyncDisposable
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {
+            if (Failed())
+            {
+                return;
+            }
+
             Writable(buffer.Length);
             writer.broken = true;
             if (!started)
@@ -438,6 +445,11 @@ internal sealed class PackageZipWriter : IAsyncDisposable
 
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            if (Failed())
+            {
+                return;
+            }
+
             Writable(buffer.Length);
             writer.broken = true;
             await StartAsync(cancellationToken).ConfigureAwait(false);
@@ -511,6 +523,10 @@ internal sealed class PackageZipWriter : IAsyncDisposable
 
             base.Dispose(disposing);
         }
+
+        // A write of this entry failed while it is the open one (the package broke under it): a writer over it that flushes as it is disposed writes
+        // nothing more and does not hide that failure behind its own (see the remarks of the writer).
+        private bool Failed() => !closed && writer.broken && ReferenceEquals(writer.current, this);
 
         private void Writable(int count)
         {

@@ -3,6 +3,7 @@ using System.Text;
 using Jornada.Infrastructure.Exports;
 using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Integrity.Contracts.Evidence;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Exports;
@@ -441,6 +442,34 @@ internal sealed class LedgerDouble : IIntegrityLedger
         throw new NotSupportedException();
 
     public Task<ChainedFact?> GetFactAsync(EmployeeId employee, long seq, CancellationToken cancellationToken) => throw new NotSupportedException();
+}
+
+/// <summary>
+/// The evidence of Integrity as the package reads it (BLK-F1-030 part 30c), for the tests of the job that are not about the evidence (part 30d-2): each
+/// chain of the cut without an entry in the days of the package (no segment, so no <c>ledger/</c> file), no proof and no anchor. The chains of the cut
+/// of <see cref="LedgerDouble"/> have no entries to read, so the real evidence would refuse them; <c>EvidencePackageTests</c> (the writer and, in
+/// <c>EvidencePackageTests.Job.cs</c>, the job) reads the real one.
+/// </summary>
+internal sealed class EvidenceDouble : IIntegrityEvidence
+{
+    /// <summary>The chains asked for, page by page.</summary>
+    public List<int> Asked { get; } = [];
+
+    public Task<IReadOnlyList<ChainEvidence>> GetChainsAsync(EvidenceDays days, IReadOnlyCollection<ChainEvidenceRequest> chains, CancellationToken cancellationToken)
+    {
+        chains.Count.ShouldBeLessThanOrEqualTo(IIntegrityEvidence.MaxChains);
+        Asked.Add(chains.Count);
+        return Task.FromResult<IReadOnlyList<ChainEvidence>>([.. chains.Select(static chain => new ChainEvidence(chain.Employee, chain.Cut, [], [], []))]);
+    }
+
+    public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadLedgerAsync(ChainEvidence chain, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("A chain without segments has no ledger to read.");
+
+    public IAsyncEnumerable<EvidenceProof> ReadProofsAsync(IReadOnlyCollection<ChainEvidence> chains, CancellationToken cancellationToken) =>
+        AsyncEnumerable.Empty<EvidenceProof>();
+
+    public Task<EvidenceAnchors?> GetAnchorsAsync(EvidenceDays days, IReadOnlyCollection<ChainEvidence> chains, CancellationToken cancellationToken) =>
+        Task.FromResult<EvidenceAnchors?>(null);
 }
 
 /// <summary>Facts of an export for the tests.</summary>

@@ -165,6 +165,73 @@ public sealed class PackageZipWriterTests
         Should.Throw<InvalidDataException>(() => new ZipArchive(new MemoryStream(unfinished.Bytes), ZipArchiveMode.Read));
     }
 
+    [Fact]
+    public async Task A_write_that_failed_is_the_failure_that_propagates_even_through_a_writer_that_flushes_as_it_is_disposed()
+    {
+        // A StreamWriter with a BOM, as the writer of a CSV: its first flush writes the BOM, whose write fails at the local header of the entry (the
+        // storage, or a cancellation), with the line still in the StreamWriter. Disposing it flushes that line into the broken entry, which takes it
+        // without writing it, so the failure of the storage is the one that propagates, not a refusal of the entry.
+        var failing = new FailingStream(failAfter: 10);
+        await using (var zip = new PackageZipWriter(failing, Modified))
+        {
+            var upload = zip.Open("datos/jornadas.csv");
+            await using (upload)
+            {
+                await Should.ThrowAsync<IOException>(async () =>
+                {
+                    var text = new StreamWriter(upload.Content, new UTF8Encoding(true), bufferSize: 4096, leaveOpen: true);
+                    await using (text)
+                    {
+                        await text.WriteAsync("2027-03-01,480\r\n".AsMemory(), Token);
+                        await text.FlushAsync(Token);
+                    }
+                });
+
+                // The entry and the package stay refused.
+                await Should.ThrowAsync<InvalidOperationException>(() => upload.CommitAsync(Token));
+            }
+
+            await Should.ThrowAsync<InvalidOperationException>(() => zip.FinishAsync(Token));
+        }
+
+        failing.Bytes.ShouldBeEmpty("nothing reached the storage after its failure");
+    }
+
+    [Fact]
+    public async Task A_package_with_its_manifest_and_its_signature_is_no_zip_until_it_is_finished()
+    {
+        // Disposed after manifest.jws, before FinishAsync (the writer of the package, when its result cannot be returned): every entry and its signature
+        // are written, but not the end record, so no reader opens it and no manifest.jws is read from it.
+        var unfinished = new ForwardOnlyStream();
+        await using (var zip = new PackageZipWriter(unfinished, Modified))
+        {
+            await SignedEntriesAsync(zip);
+        }
+
+        var bytes = unfinished.Bytes;
+        Encoding.ASCII.GetString(bytes).ShouldContain("manifest.jws", Case.Sensitive, "its entry is written");
+        Should.Throw<InvalidDataException>(() => new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read));
+
+        // The storage fails while the central directory is written: what it kept is the same entries without an end record, and the writer is broken.
+        var failing = new FailingStream(failAfter: bytes.Length + 10);
+        await using (var zip = new PackageZipWriter(failing, Modified))
+        {
+            await SignedEntriesAsync(zip);
+            await Should.ThrowAsync<IOException>(() => zip.FinishAsync(Token));
+            await Should.ThrowAsync<InvalidOperationException>(() => zip.FinishAsync(Token));
+        }
+
+        Convert.ToHexString(failing.Bytes).ShouldBe(Convert.ToHexString(bytes));
+        Should.Throw<InvalidDataException>(() => new ZipArchive(new MemoryStream(failing.Bytes), ZipArchiveMode.Read));
+
+        static async Task SignedEntriesAsync(PackageZipWriter zip)
+        {
+            await zip.WriteAsync("datos/jornadas.csv", "2027-03-01,480\r\n"u8.ToArray(), Token);
+            await zip.WriteAsync("manifest.json", "{}"u8.ToArray(), Token);
+            await zip.WriteAsync("manifest.jws", "{}"u8.ToArray(), Token);
+        }
+    }
+
     private static async Task<byte[]> PackageAsync(LocalDateTime modified)
     {
         var output = new ForwardOnlyStream();
@@ -217,9 +284,14 @@ public sealed class PackageZipWriterTests
         return (BinaryPrimitives.ReadUInt16LittleEndian(end[10..]), BinaryPrimitives.ReadUInt32LittleEndian(end[16..]), zip64);
     }
 
+    // A storage that fails once more than failAfter bytes were written; it keeps the bytes it took.
     private sealed class FailingStream(int failAfter) : Stream
     {
+        private readonly MemoryStream kept = new();
+
         private long written;
+
+        public byte[] Bytes => kept.ToArray();
 
         public override bool CanRead => false;
 
@@ -235,11 +307,16 @@ public sealed class PackageZipWriterTests
             set => throw new NotSupportedException();
         }
 
-        public override void Write(byte[] buffer, int offset, int count) => Take(count);
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Take(count);
+            kept.Write(buffer, offset, count);
+        }
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
             Take(buffer.Length);
+            kept.Write(buffer.Span);
             return ValueTask.CompletedTask;
         }
 
@@ -252,6 +329,16 @@ public sealed class PackageZipWriterTests
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
 
         public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                kept.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
 
         private void Take(int count)
         {

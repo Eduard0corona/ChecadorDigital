@@ -1,5 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
+using Azure.Storage.Blobs;
 using Jornada.Application;
 using Jornada.Infrastructure.Anchors;
 using Jornada.Infrastructure.Exports;
@@ -39,9 +41,10 @@ namespace Jornada.IntegrationTests;
 /// <item>tenant B: a worker with the id of Ana, D3 [1];</item>
 /// <item>anchored at D6 00:10: A from D0 to D5, B from D3 to D5.</item>
 /// </list>
-/// The export is of D2 to D4 at the work site of Monterrey, so its evidence covers D1 to D5.
+/// The export is of D2 to D4 at the work site of Monterrey, so its evidence covers D1 to D5. The job of the queue <c>exports</c> that writes the package
+/// to the container (part 30d-2) is tested in <c>EvidencePackageTests.Job.cs</c>.
 /// </remarks>
-public sealed class EvidencePackageTests(SqlServerFixture sql, TzdbBlobStoreTests.Azurite azurite) : IClassFixture<TzdbBlobStoreTests.Azurite>
+public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobStoreTests.Azurite azurite) : IClassFixture<TzdbBlobStoreTests.Azurite>
 {
     private const string Mty = "America/Monterrey";
 
@@ -305,6 +308,57 @@ public sealed class EvidencePackageTests(SqlServerFixture sql, TzdbBlobStoreTest
     }
 
     [Fact]
+    public async Task A_signer_that_refuses_stops_the_package_with_its_own_exception_and_what_was_written_is_not_a_zip_that_opens()
+    {
+        // The signer runs after the read of the snapshot, outside its handling of failures: only the disposal of the ZIP keeps the package unfinished.
+        await using var world = await WorldAsync();
+        var refusal = new CryptographicException("The key of the signature is disabled.");
+        var forward = new ForwardOnlyStream();
+
+        var thrown = await Should.ThrowAsync<CryptographicException>(
+            () => WriteAsync(world, TestDatabase.TenantA, Job(TestDatabase.TenantA), new RefusingSigner(refusal), forward));
+
+        thrown.ShouldBeSameAs(refusal, "it propagates as the signer threw it");
+        NotAZip(forward.Bytes);
+        Written(forward.Bytes, "datos/trabajadores.csv").ShouldBeTrue("every file was written before the signature");
+        Written(forward.Bytes, PackageV1.ManifestPath).ShouldBeFalse("the manifest goes in only once it is signed");
+        Written(forward.Bytes, PackageV1.SignaturePath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_cancellation_while_the_files_are_written_or_while_the_manifest_is_signed_leaves_what_was_written_not_a_zip_that_opens()
+    {
+        await using var world = await WorldAsync();
+        var job = Job(TestDatabase.TenantA);
+
+        // Cancelled once the first file of datos/ started, inside the read of the snapshot.
+        using (var cancellation = new CancellationTokenSource())
+        {
+            var forward = new ForwardOnlyStream();
+            var output = new CancelledAfterAnEntry(forward, cancellation, "datos/jornadas.csv");
+            var cancelled = await Should.ThrowAsync<OperationCanceledException>(
+                () => WriteAsync(world, TestDatabase.TenantA, job, world.Keys, output, cancellation.Token));
+            cancelled.CancellationToken.ShouldBe(cancellation.Token);
+            NotAZip(forward.Bytes);
+            Written(forward.Bytes, "datos/jornadas.csv").ShouldBeTrue();
+            Written(forward.Bytes, "datos/marcajes.csv").ShouldBeFalse("nothing is written after the cancellation");
+            Written(forward.Bytes, PackageV1.ManifestPath).ShouldBeFalse();
+        }
+
+        // Cancelled while the manifest is signed, after the read.
+        using (var cancellation = new CancellationTokenSource())
+        {
+            var forward = new ForwardOnlyStream();
+            var cancelled = await Should.ThrowAsync<OperationCanceledException>(
+                () => WriteAsync(world, TestDatabase.TenantA, job, new CancellingSigner(cancellation), forward, cancellation.Token));
+            cancelled.CancellationToken.ShouldBe(cancellation.Token);
+            NotAZip(forward.Bytes);
+            Written(forward.Bytes, "anclajes/2027-03-06.json").ShouldBeTrue("the whole read was written");
+            Written(forward.Bytes, PackageV1.ManifestPath).ShouldBeFalse();
+        }
+    }
+
+    [Fact]
     [Trait("SEC", "SEC-002")]
     public async Task Each_tenant_writes_only_its_own_chains_proofs_and_anchors_and_outside_a_tenant_nothing_is_read()
     {
@@ -349,10 +403,34 @@ public sealed class EvidencePackageTests(SqlServerFixture sql, TzdbBlobStoreTest
         world.Sources.Organization.Pages.Count.ShouldBe(asked);
     }
 
-    // The world of the remarks, with the receipts of each chain (index i is seq i + 1) and the keys of the signature.
-    private async Task<World> WorldAsync()
+    // The world of the remarks, with the receipts of each chain (index i is seq i + 1) and the keys of the signature; with the job, the module Reporting,
+    // its worker and a container of exports of its own too (EvidencePackageTests.Job.cs).
+    private async Task<World> WorldAsync(bool withJob = false)
     {
-        var anchors = await AnchorWorld.CreateAsync(sql, azurite, At(D(0), 0));
+        // The facts of the files of datos/: the employer, its three workers, and the workdays and punches of Ana of D3 and D4, each punch with its entry.
+        var sources = new ExportSources(new EmployerProfile(
+            Employer, "Comercial del Norte, S.A. de C.V.", "CNO010101AB1", [new(Guid.CreateVersion7(), "Y9876543210", Monterrey, true)]));
+        sources.Organization.Labels[Monterrey] = new WorkSiteLabel(Monterrey, "MTY", "Planta Monterrey");
+        foreach (var (employee, number, name) in new[] { (Ana, "001", "Ana Torres"), (Beto, "002", "Beto Ruiz"), (Carla, "003", "Carla Díaz") })
+        {
+            sources.Add(
+                new EmployerEmployment(employee, Guid.CreateVersion7(), number, new LocalDate(2020, 1, 1), null, [new(Monterrey, Mty, new LocalDate(2020, 1, 1), null)]),
+                name);
+        }
+
+        foreach (var (day, seq) in new[] { (3, 5L), (4, 7L) })
+        {
+            var clockIn = ExportFacts.Punch(Employer, Monterrey, At(D(day), 14), Mty, Mty, seq: seq);
+            var clockOut = ExportFacts.Punch(Employer, Monterrey, At(D(day), 23), Mty, Mty, PunchTypeCode.ClockOut, seq: seq + 1);
+            sources.TimeTracking.Add(Ana, clockIn);
+            sources.TimeTracking.Add(Ana, clockOut);
+            sources.Attendance.Add(Ana, ExportFacts.Workday(L(day), Employer, Monterrey, Mty, At(D(day), 14), At(D(day), 23), [clockIn.Punch.PunchId, clockOut.Punch.PunchId]));
+        }
+
+        var keys = new LocalManifestKeys(Options(Kid));
+        var exports = withJob ? await azurite.NewContainerAsync() : null;
+        var anchors = await AnchorWorld.CreateAsync(
+            sql, azurite, At(D(0), 0), withReporting: withJob, configure: exports is null ? null : services => AddJob(services, sources, keys, exports));
         var chains = new Dictionary<(TenantId, EmployeeId), List<LedgerReceipt>>();
         async Task AppendAtAsync(TenantId tenant, EmployeeId employee, int day, int hour)
         {
@@ -384,27 +462,7 @@ public sealed class EvidencePackageTests(SqlServerFixture sql, TzdbBlobStoreTest
         (await AnchorAsync(anchors, TestDatabase.TenantB)).ShouldBe(3, "D3..D5");
         anchors.Clock.Now = Now;
 
-        // The facts of the files of datos/: the employer, its three workers, and the workdays and punches of Ana of D3 and D4, each punch with its entry.
-        var sources = new ExportSources(new EmployerProfile(
-            Employer, "Comercial del Norte, S.A. de C.V.", "CNO010101AB1", [new(Guid.CreateVersion7(), "Y9876543210", Monterrey, true)]));
-        sources.Organization.Labels[Monterrey] = new WorkSiteLabel(Monterrey, "MTY", "Planta Monterrey");
-        foreach (var (employee, number, name) in new[] { (Ana, "001", "Ana Torres"), (Beto, "002", "Beto Ruiz"), (Carla, "003", "Carla Díaz") })
-        {
-            sources.Add(
-                new EmployerEmployment(employee, Guid.CreateVersion7(), number, new LocalDate(2020, 1, 1), null, [new(Monterrey, Mty, new LocalDate(2020, 1, 1), null)]),
-                name);
-        }
-
-        foreach (var (day, seq) in new[] { (3, 5L), (4, 7L) })
-        {
-            var clockIn = ExportFacts.Punch(Employer, Monterrey, At(D(day), 14), Mty, Mty, seq: seq);
-            var clockOut = ExportFacts.Punch(Employer, Monterrey, At(D(day), 23), Mty, Mty, PunchTypeCode.ClockOut, seq: seq + 1);
-            sources.TimeTracking.Add(Ana, clockIn);
-            sources.TimeTracking.Add(Ana, clockOut);
-            sources.Attendance.Add(Ana, ExportFacts.Workday(L(day), Employer, Monterrey, Mty, At(D(day), 14), At(D(day), 23), [clockIn.Punch.PunchId, clockOut.Punch.PunchId]));
-        }
-
-        return new World(anchors, chains, sources, new LocalManifestKeys(Options(Kid)));
+        return new World(anchors, chains, sources, keys, exports);
     }
 
     // An export of D2..D4 at Monterrey as RequestAuthorityExportHandler writes it (part 29e-1), without coordinates; the same id in every tenant.
@@ -434,14 +492,14 @@ public sealed class EvidencePackageTests(SqlServerFixture sql, TzdbBlobStoreTest
     private static EvidencePackageRequest Request(ExportJob job) =>
         EvidencePackageRequest.For(job, Template, AuthorityExportPlan.For(job, Template.Definition).ShouldNotBeNull(), Code);
 
-    // Writes the package of the export as the job of the queue exports will (part 30d-2), inside the tenant, to a stream of memory unless told otherwise.
+    // Writes the package of the export as the job of the queue exports does (part 30d-2), inside the tenant, to a stream of memory unless told otherwise.
     private static async Task<(WrittenEvidencePackage Written, byte[] Zip)> WriteAsync(
-        World world, TenantId tenant, ExportJob job, IManifestSigner signer, Stream? output = null)
+        World world, TenantId tenant, ExportJob job, IManifestSigner signer, Stream? output = null, CancellationToken? cancellationToken = null)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = world.Anchors.Database.Services.CreateAsyncScope();
         var target = output ?? new MemoryStream();
-        var written = await Writer(world, scope.ServiceProvider, signer).WriteAsync(Request(job), target, Token);
+        var written = await Writer(world, scope.ServiceProvider, signer).WriteAsync(Request(job), target, cancellationToken ?? Token);
         return (written, target is MemoryStream memory ? memory.ToArray() : ((ForwardOnlyStream)target).Bytes);
     }
 
@@ -615,6 +673,9 @@ public sealed class EvidencePackageTests(SqlServerFixture sql, TzdbBlobStoreTest
         Should.Throw<InvalidDataException>(() => new ZipArchive(new MemoryStream(bytes, writable: false), ZipArchiveMode.Read).Dispose());
     }
 
+    // Whether an entry of that path was started: its local header carries the path as it is.
+    private static bool Written(byte[] bytes, string path) => bytes.AsSpan().IndexOf(Encoding.ASCII.GetBytes(path)) >= 0;
+
     private static ManifestSigningOptions Options(string active)
     {
         var options = new ManifestSigningOptions { ActiveKey = active };
@@ -631,7 +692,11 @@ public sealed class EvidencePackageTests(SqlServerFixture sql, TzdbBlobStoreTest
     private static string Name(string path) => AnchorBlobPaths.BlobName(path);
 
     private sealed record World(
-        AnchorWorld Anchors, Dictionary<(TenantId, EmployeeId), List<LedgerReceipt>> Chains, ExportSources Sources, LocalManifestKeys Keys) : IAsyncDisposable
+        AnchorWorld Anchors,
+        Dictionary<(TenantId, EmployeeId), List<LedgerReceipt>> Chains,
+        ExportSources Sources,
+        LocalManifestKeys Keys,
+        BlobContainerClient? Exports = null) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
@@ -660,5 +725,81 @@ public sealed class EvidencePackageTests(SqlServerFixture sql, TzdbBlobStoreTest
 
             return signature;
         }
+    }
+
+    /// <summary>A signer whose key refuses to sign (Key Vault: a key disabled, a permission taken away).</summary>
+    private sealed class RefusingSigner(CryptographicException refusal) : IManifestSigner
+    {
+        public Task<ManifestSignatureV1> SignAsync(ReadOnlyMemory<byte> manifest, CancellationToken cancellationToken) =>
+            Task.FromException<ManifestSignatureV1>(refusal);
+    }
+
+    /// <summary>A signer during whose signature the worker stops.</summary>
+    private sealed class CancellingSigner(CancellationTokenSource cancellation) : IManifestSigner
+    {
+        public async Task<ManifestSignatureV1> SignAsync(ReadOnlyMemory<byte> manifest, CancellationToken cancellationToken)
+        {
+            await cancellation.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("The signature was not cancelled.");
+        }
+    }
+
+    /// <summary>
+    /// The upload of the package, forward only, during which the worker stops: once the local header of an entry goes through it, the writing is cancelled,
+    /// and every later write with the cancelled token is refused, as the upload to Blob refuses it.
+    /// </summary>
+    private sealed class CancelledAfterAnEntry(ForwardOnlyStream inner, CancellationTokenSource cancellation, string path) : Stream
+    {
+        private readonly byte[] name = Encoding.ASCII.GetBytes(path);
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException("A forward-only stream has no length.");
+
+        public override long Position
+        {
+            get => throw new NotSupportedException("A forward-only stream has no position.");
+            set => throw new NotSupportedException("A forward-only stream has no position.");
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            cancellation.Token.ThrowIfCancellationRequested();
+            inner.Write(buffer);
+            if (buffer.IndexOf(name) >= 0)
+            {
+                cancellation.Cancel();
+            }
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            inner.Write(buffer.Span);
+            if (buffer.Span.IndexOf(name) >= 0)
+            {
+                await cancellation.CancelAsync();
+            }
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("A forward-only stream is not read.");
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException("A forward-only stream does not seek.");
+
+        public override void SetLength(long value) => throw new NotSupportedException("A forward-only stream has no length.");
     }
 }

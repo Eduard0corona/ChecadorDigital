@@ -41,13 +41,16 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
     /// <param name="sql">The SQL Server of the tests.</param>
     /// <param name="azurite">The Blob service of the tests.</param>
     /// <param name="now">The instant of the clock.</param>
-    public static async Task<AnchorWorld> CreateAsync(SqlServerFixture sql, TzdbBlobStoreTests.Azurite azurite, Instant now)
+    /// <param name="withReporting">Whether the database has the schema <c>rep</c> too (the exports, BLK-F1-030 part 30d-2).</param>
+    /// <param name="configure">What the test adds to the services, after those of the world.</param>
+    public static async Task<AnchorWorld> CreateAsync(
+        SqlServerFixture sql, TzdbBlobStoreTests.Azurite azurite, Instant now, bool withReporting = false, Action<IServiceCollection>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(azurite);
         var container = await azurite.NewContainerAsync();
         var clock = new FieldEncryptionTests.MutableClock(now);
         var logs = new CapturedLogs();
-        var database = await TestDatabase.CreateAsync(sql, withLedger: true, withOutbox: true, configure: services =>
+        var database = await TestDatabase.CreateAsync(sql, withLedger: true, withOutbox: true, withReporting: withReporting, configure: services =>
         {
             services.AddLogging(builder => builder.AddProvider(logs));
             services.AddMetrics();
@@ -57,6 +60,7 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
 
             // The query of a chain asks Organization for the scope of the caller (05 §4.6); these tests only chain, so a scope that reaches no one.
             services.AddScoped<IEmployeeScopeFilter, NoOneInScope>();
+            configure?.Invoke(services);
         });
         return new AnchorWorld(database, container, clock, logs);
     }
