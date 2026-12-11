@@ -16,7 +16,7 @@
 >    - encadena con el anclaje anterior y escribe aunque no haya actividad;
 >    - una re-ejecución tras matar el *worker* reutiliza el blob ya escrito si coincide, y si no coincide da una alerta (TST-107, parte);
 >    - publica `DailyAnchorCreatedV1`.
-> 5. **15e** (§5): `VerifyIntegrityJob` (01:00 UTC). Si algo no cuadra, publica `IntegrityMismatchDetectedV1` y lanza la alerta P1 (TST-041, TST-042). Va en dos PR:
+> 5. **15e** (§5 y §6): `VerifyIntegrityJob` (01:00 UTC). Si algo no cuadra, publica `IntegrityMismatchDetectedV1` y lanza la alerta P1 (TST-041, TST-042). Va en dos PR:
 >    - **15e-1**: cada día anclado que sigue `Pending`. Compara SQL contra WORM, el *ledger* contra el anclaje y recalcula las entradas del día desde la cabeza anclada el día anterior.
 >    - **15e-2**: la rotación semanal. Recalcula por completo 1/7 de los trabajadores y vuelve a comparar 1/7 de los días ya verificados.
 > 6. **15f**: `GET /integrity/anchors` (15f-1, §7) y `GET /integrity/proofs` (15f-2) (07 API-Integrity).
@@ -153,9 +153,32 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 - 07 §5.2: `IntegrityMismatchDetectedV1` con `kind` y `anchorDate`, y `employeeId`/`seq` opcionales.
 - 05 §5.7: dividir la verificación en la diaria (días `Pending`) y la semanal (1/7 de los trabajadores y de los días ya verificados), y decir que `Mismatch` no se limpia solo.
 
-## 7. La consulta de los anclajes (parte 15f-1)
+## 6. La rotación semanal (parte 15e-2)
 
-La sección 6 (15e-2) llega con su propio PR.
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Ranuras (05 §5.7: "muestra rotatoria de 1/7 de los trabajadores con recálculo completo") | `src/Modules/Integrity/Jornada.Modules.Integrity/Anchors/VerifyIntegrityJob.Rotation.cs`, `Slot`, `Bucket` | Siete ranuras. Un día UTC está en la ranura `DayNumber % 7`; un trabajador, en la de los últimos 64 bits de su UUID (orden de RFC 9562) módulo 7. En un UUID v7 esos bits son la variante y 62 bits aleatorios, así que los trabajadores se reparten parejo y cada uno conserva su ranura. La corrida de un día revisa la ranura de su fecha UTC. |
+| Días ya verificados | `VerifyIntegrityJob.RotateAsync` | Después de la parte diaria, los días `Ok` de la ranura que esta corrida no acaba de marcar pasan otra vez por las revisiones 1 y 2 de §5 (SQL contra WORM y *ledger* contra el anclaje). Así se ve una entrada insertada o un blob cambiado después de la verificación. |
+| Cadenas completas | `VerifyIntegrityJob.VerifyChainAsync` | La cadena de cada trabajador de la ranura se recalcula con `ChainVerifier` desde su génesis hasta su `integ.ChainHead`, en páginas de 1,000 entradas, con la cabeza declarada en la última página (detecta huecos de `seq` y entradas borradas del final). También revisa que las columnas de cada entrada digan lo mismo que sus bytes. El hallazgo es la primera entrada rota, en el día UTC de su `recordedAt` (o el de la cabeza, si la cadena termina antes). Las cabezas se leen una vez, antes de las cadenas, y cada cadena se lee solo hasta el `seq` de la cabeza leída: un marcaje que se encadena mientras corre el job mueve su cabeza y agrega su entrada en la misma transacción (05 §5.5), así que esa entrada queda para una corrida posterior y no se toma por una cabeza atrasada. |
+| Registro del resultado | `VerifyIntegrityJob.MarkAsync` | Los hallazgos se agrupan por día. Un día `Ok` pasa a `Mismatch` con la misma transacción, el mismo tope de 100 eventos y el mismo log `Critical` por tipo que la parte diaria; ahora el `UPDATE` exige `VerificationStatus = 'Ok'`. Un día que ya está en `Mismatch` no se vuelve a marcar ni publica nada. Un hallazgo en un día que todavía no está anclado o sigue `Pending` no tiene fila que marcar: solo da un log `Critical` (EventId 1515) con la fecha y el tipo, y la parte diaria lo verifica cuando se ancle. |
+| Resumen de la corrida | `LogRotated` (EventId 1514) | Un log `Information` con la ranura, cuántos días verificados se revisaron otra vez y cuántas cadenas. Sin trabajadores. |
+| Pruebas | `tests/Jornada.IntegrationTests/VerifyIntegrityJobTests.Rotation.cs` (SQL Server 2022 y Azurite) | Las ranuras de siete días seguidos y de tres trabajadores. Una entrada válida insertada en un día ya verificado: la corrida de la ranura de ese día lo deja `Mismatch` con `LedgerRoot` y su trabajador; la de otro día no. Un DBA cambia una entrada de un día ya verificado: la corrida de la ranura del trabajador da `Chain` con su `seq`, y una semana después no publica otra vez. Una entrada borrada del final de la cadena se detecta por la cabeza. Una entrada rota de un día que aún no está anclado, o anclado y todavía `Pending` (parte diaria atrasada), solo da el log crítico. Un marcaje encadenado después de leer las cabezas no da hallazgo y se verifica una semana después. Dos rotaciones a la vez, detenidas en una barrera antes de su transacción, marcan el día y publican una sola vez. Las pruebas leen páginas de una entrada para cubrir el paso entre páginas. |
+
+### Decisiones y `SUPUESTO:` (todos con `PREGUNTA ABIERTA` en el PR)
+
+- `SUPUESTO:` la ranura de un día sale de `DayNumber % 7` y la de un trabajador de los últimos 64 bits de su UUID. Son estables y no necesitan tabla; cambiar la fórmula cambia qué día le toca a cada uno, pero no deja a nadie sin revisar más de una semana.
+- `SUPUESTO:` la rotación no tiene tope por corrida. Revisa cada día 1/7 de los días verificados y de las cadenas. Con 25,000 trabajadores son unas 3,600 cadenas por tenant y corrida; si eso no cabe en la ventana, se agrega un tope como el de la parte diaria.
+- `SUPUESTO:` un hallazgo en un día que todavía no está verificado (sin anclar o `Pending`) solo da la alerta crítica. No hay fila que marcar, y la parte diaria lo verifica cuando se ancle.
+- `SUPUESTO:` un día que ya está en `Mismatch` ignora los hallazgos nuevos de la rotación. La discrepancia ya espera a una persona y sus eventos ya se publicaron.
+- `SUPUESTO:` un hallazgo de la rotación pasa un día de `Ok` a `Mismatch` y cambia su `VerifiedAtUtc`. Un día `Ok` sin hallazgos conserva el `VerifiedAtUtc` de su primera verificación; la rotación no deja huella en la fila, solo en el log.
+- `SUPUESTO:` con la rotación, una entrada reescrita después de su verificación se detecta en a lo más 7 días (cuando le toca a su trabajador o a su día), no en 24 h. Es lo que pide la fila de `VerifyIntegrityJob` en 05 §5.7 ("todo el histórico cada semana").
+- `SUPUESTO:` la rotación verifica cada cadena hasta la cabeza que leyó al empezar. Una entrada posterior a esa cabeza es un marcaje que llegó durante la corrida y se verifica a la semana siguiente. Una cabeza atrasada respecto de sus entradas fuera de esa carrera no la marca la rotación: la detecta el siguiente marcaje del trabajador, cuyo `seq` ya está ocupado (`ChainHeadMismatchException`, SEC-006).
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 05 §5.7: precisar cómo se eligen las ranuras de la muestra rotatoria (días y trabajadores) y que un hallazgo de la rotación pasa un día verificado a `Mismatch`.
+
+## 7. La consulta de los anclajes (parte 15f-1)
 
 | Qué | Dónde | Cómo |
 |---|---|---|
