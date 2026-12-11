@@ -78,6 +78,10 @@ public sealed partial class VerifyIntegrityJobTests
     {
         var world = await WorldAsync();
         await DayOneAsync(world);
+
+        // The same worker id in tenant B, in the same slot: the run of tenant A never reads that chain (RLS and the filter of EF, invariant 1). Read with
+        // the genesis of tenant A, it would not verify.
+        await AppendAsync(world, TestDatabase.TenantB, WorkerOne, EmployerOne, "ClockIn");
         world.Clock.Now = At(Day.AddDays(1), 0, 10);
         await AnchorAsync(world, TestDatabase.TenantA);
         world.Clock.Now = At(Day.AddDays(1), 1, 0);
@@ -101,11 +105,15 @@ public sealed partial class VerifyIntegrityJobTests
         var row = (await IndexAsync(world, TestDatabase.TenantA)).Anchors.ShouldHaveSingleItem();
         (row.VerificationStatus, row.VerifiedAtUtc).ShouldBe((AnchorVerificationStatuses.Mismatch, (DateTime?)run.ToDateTime(new TimeOnly(1, 0), DateTimeKind.Utc)));
         (await EventsAsync(world, TestDatabase.TenantA, Mismatches)).ShouldBe([Event(1, Day, WorkerOne, 2)], "found on the second page of the chain");
+        (await EventsAsync(world, TestDatabase.TenantB, Mismatches)).ShouldBeEmpty();
 
         var logs = world.Logs.Snapshot();
         logs.ShouldContain(
             static log => log.Level == LogLevel.Critical && log.Message.Contains("2027-01-14", StringComparison.Ordinal) && log.Message.Contains("Chain", StringComparison.Ordinal),
             "the alert P1 (RNF-026)");
+        logs.ShouldContain(
+            static log => log.Level == LogLevel.Information && log.Message.Contains("slot 2 verified again 0 anchored days and 1 chains", StringComparison.Ordinal),
+            "only the chain of the worker in tenant A");
         logs.ShouldNotContain(static log => log.Message.Contains("0199d000", StringComparison.Ordinal), "no worker in the logs (05 §13.5)");
 
         // The next week the same chain is recomputed again, but the day is already Mismatch: nothing is published twice.
