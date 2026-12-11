@@ -1,0 +1,51 @@
+# BLK-F1-015 — Raíz Merkle diaria, anclaje WORM y verificación diaria
+
+> **Estado (11-dic-2026):** en curso. Parte 15a en revisión.
+>
+> **Por qué ahora:** D61 pide construir el anclaje de inmediato conforme a ADR-003. El bloque ya está en el plan (10 BLK-F1-015) y en la especificación vigente (05 §5.6–§5.7); no depende de ninguna decisión de D54–D63 que siga pendiente de incorporar al paquete.
+>
+> **Bloque de CODEOWNERS.** La especificación nueva `jornada-anchor/v1` se congela con el primer anclaje en producción. Después, cualquier cambio incompatible exige `v:2`, rutas `anchors/v2/…`, vectores nuevos y un ADR. `jornada-ledger/v1` y `jornada-audit/v1` no cambian.
+>
+> El bloque se entrega en partes, cada una en su PR:
+>
+> 1. **15a** (§1): la especificación `jornada-anchor/v1` en `Jornada.Verifier`: árbol de Merkle de RFC 6962, hoja, elemento de la razón social, árbol del tenant, documento `anchor.json`, archivo de hojas y verificador de la cadena de documentos. Incluye sus vectores dorados y el verificador Python de referencia en CI (TST-043 sin almacenamiento, TST-044), y [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md) (propuesto).
+> 2. **15b**: esquema `integ.DailyMerkleRoot` e `integ.DailyAnchor` (06 §3.10). Lleva RLS, append-only (TST-046) y la migración expand.
+> 3. **15c**: puerto del almacén WORM y su adaptador de Blob Storage. Escribe solo si no existe (`If-None-Match: *`), lee con su ETag y su versión, y se prueba con Azurite. La cuenta `stjornadaanchor<env>` ya existe (`infra/anchor/main.bicep`).
+> 4. **15d**: `AnchorDailyRootsJob` (00:10 UTC, cola `critical`, un job por tenant). Hace lo siguiente:
+>    - toma las hojas de `integ.LedgerEntry` por día UTC de `recordedAt` y la cabeza de la bitácora al cierre del día;
+>    - encadena con el anclaje anterior y escribe aunque no haya actividad;
+>    - una re-ejecución tras matar el *worker* reutiliza el blob ya escrito si coincide, y si no coincide da una alerta (TST-107, parte);
+>    - publica `DailyAnchorCreatedV1`.
+> 5. **15e**: `VerifyIntegrityJob` (01:00 UTC). Revisa las entradas del día, recalcula por completo 1/7 de los trabajadores y compara SQL contra WORM. Si algo no cuadra, publica `IntegrityMismatchDetectedV1` y lanza la alerta P1 (TST-041, TST-042).
+> 6. **15f**: `GET /integrity/anchors` y `GET /integrity/proofs` (07 API-Integrity).
+> 7. **15g**: cierre del bloque. TST-043 con la cuenta WORM real se corre en `staging` cuando exista el ambiente (pendiente de cuentas del dueño).
+
+## 1. La especificación `jornada-anchor/v1` (parte 15a)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Árbol de Merkle (05 §5.6) | `src/Tools/Jornada.Verifier/MerkleTree.cs` | `LeafHash` = SHA-256(`0x00` ‖ datos), `NodeHash` = SHA-256(`0x01` ‖ L ‖ R), `Root` (MTH de RFC 6962 §2.1: división en la mayor potencia de 2 menor que `n`; sin hojas, `SHA-256("")`), `AuditPath` (PATH de RFC 6962 §2.1.1) y `VerifyInclusion` (RFC 9162 §2.1.3.2). Una prueba mal formada (hash de otro largo, índice fuera del árbol, camino corto o largo) da `false`, nunca una excepción. |
+| Hoja, elemento, cabeza y árbol del tenant | `AnchorV1.cs` | `AnchorLeafV1` = `{"employee","entryHash","seq"}` con el último `seq` del día del trabajador bajo esa razón social. `AnchorEmployerV1` = `{"employer","leafCount","root"}`. `AnchorAuditHeadV1` = `{"entryHash","seq"}`: con `seq` 0 y la génesis de `jornada-audit/v1` si el tenant aún no tiene bitácora. `TenantLeafHashes` = hojas con la forma canónica de cada elemento, en el orden del documento, y la cabeza al final. `Genesis(tenant)` = SHA-256(`"jornada-anchor/v1|genesis|" + tenantId`). `CompareIds` ordena por el texto del UUID en minúsculas. |
+| Archivo de hojas | `AnchorV1.LeavesFile` y `ParseLeavesFile` | La forma canónica de cada hoja, ordenada por trabajador y terminada en `\n`. `LeavesSha256` (06 ENT-DailyMerkleRoot) es el SHA-256 de esos bytes sin comprimir. Al leerlo se exige forma canónica, orden estricto, sin repetidos y el `\n` final. |
+| Documento `anchor.json` | `AnchorDocumentV1.cs` | `Create` ordena las razones sociales, rechaza repetidas, calcula `tenantRoot` y escribe `generatedAt` en UTC con milisegundos. `Canonicalize` produce los bytes del blob y rechaza lo que su lector rechazaría. `Parse` es estricto: exactamente las 10 claves, `v` 1, `basis` `"UTC"`, un día que existe, hashes de 64 dígitos hex en minúsculas, razones sociales ordenadas sin repetir, cada una con `leafCount` entre 1 y 2³¹−1, y `generator` `^[!-~]{1,48}$`. `Sha256` da el `anchorSha256`. |
+| Verificación de la cadena | `AnchorVerifier.cs` | `Verify(tenant, anchors, throughDate?)` arranca desde la génesis. La sobrecarga de rango arranca en un día ya confiable (`fromDate` + `previousAnchorSha256`). Cada documento se revisa en este orden: forma canónica, documento v1, tenant, día esperado, enlace `prevAnchorSha256`, `tenantRoot` y, si vienen archivos de hojas, que cubran exactamente las razones sociales del documento y den su `leafCount` y su `root`. La primera ruptura da `BrokenAt` y su `AnchorBreak`. Con `throughDate`, una cadena que termina antes de ese día da `DayGap`. |
+| Vectores dorados (TST-043, TST-044) | `tests/Jornada.Verifier.Tests/vectors/anchor-v1/` | `merkle.json`: las 8 hojas de referencia de Certificate Transparency, con las raíces y los caminos de los árboles de 1 a 8 hojas y 9 pruebas alteradas. La raíz de 8 coincide con la publicada. `chain.json`: 3 días de un tenant: un trabajador bajo dos razones sociales, un día sin actividad y la bitácora en su génesis; cada día con su documento, sus pruebas y sus archivos de hojas. `broken.json`: 48 casos con su primera ruptura o su validez: día faltante, repetido o fuera de orden, enlace roto, otro tenant, raíz alterada, hojas alteradas, desordenadas o de otra razón social, y 21 documentos que no son v1. |
+| Verificador Python de referencia | `tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py` | Solo la biblioteca estándar, sin código compartido con C#. `check-vectors vectors/anchor-v1` recalcula los tres archivos, incluidas las pruebas de inclusión de cada día. |
+| CI | `.github/workflows/ci-backend.yml` | El paso del verificador Python ahora corre también `anchor-v1`. La implementación C# comprueba los mismos vectores en el paso de pruebas (`AnchorGoldenVectorTests`), y `AnchorSpecificationTests` cubre los bordes que los vectores no alcanzan. |
+
+### Decisiones y `SUPUESTO:` (todos con `PREGUNTA ABIERTA` en el PR)
+
+Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md). En resumen:
+
+- `SUPUESTO:` los hashes van en hex minúscula dentro de la hoja, del documento y del archivo de hojas (07 API-Integrity).
+- `SUPUESTO:` el árbol del tenant hashea la forma canónica de cada elemento (`employer`, `leafCount`, `root`) y de la cabeza de la bitácora (`entryHash`, `seq`), no las raíces sueltas. Así compromete el id y el tamaño de cada árbol y el `seq` de la cabeza.
+- `SUPUESTO:` los ids se ordenan por su texto canónico. Una razón social aparece solo si tuvo entradas ese día.
+- `SUPUESTO:` la génesis del anclaje nombra la especificación y el tenant, como las de las otras dos cadenas.
+- `SUPUESTO:` la cabeza de una bitácora sin entradas es `seq` 0 con la génesis de `jornada-audit/v1`.
+- `SUPUESTO:` `generatedAt` lleva milisegundos, como los demás instantes canónicos. El ejemplo de 05 §5.6 no los lleva.
+- `SUPUESTO:` `LeavesSha256` es el SHA-256 del archivo de hojas sin comprimir.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 05 §5.6: agregar los siete puntos anteriores, y en el ejemplo de `anchor.json` poner `generatedAt` con milisegundos.
+- 07 API-Integrity: la `leaf` de `GET /integrity/proofs` lleva `entryHash` en hex minúscula, y la prueba incluye el camino de la razón social al `tenantRoot` (`tenantIndex`, `tenantPath`).

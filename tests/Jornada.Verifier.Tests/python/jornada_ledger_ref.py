@@ -10,7 +10,12 @@ the C# code. The audit log of a tenant uses the same algorithm with its own enve
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/v1
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/audit-v1
 
-The names of the errors and of the breaks are those of the vectors and of the C# enums CanonicalJsonError and ChainBreak.
+It also recomputes jornada-anchor/v1 (05 §5.6, ADR-IMP-009): the RFC 6962 Merkle trees of the daily anchor and the chain of anchor.json documents.
+Its vectors hold, besides the chain, the RFC 6962 roots and audit paths of merkle.json:
+
+    python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/anchor-v1
+
+The names of the errors and of the breaks are those of the vectors and of the C# enums CanonicalJsonError, ChainBreak and AnchorBreak.
 """
 
 import datetime
@@ -39,6 +44,15 @@ SHORT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}")
 LONG_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]{0,63}")
 ENTITY_ID = re.compile(r"[!-~]{1,64}")
 HASH = re.compile(r"[0-9a-f]{64}")
+
+ANCHOR_SPEC = "jornada-anchor/v1"
+ANCHOR_KEYS = sorted(["v", "tenant", "date", "basis", "prevAnchorSha256", "employers", "audit", "tenantRoot", "generatedAt", "generator"])
+LEAF_KEYS = sorted(["employee", "seq", "entryHash"])
+EMPLOYER_KEYS = sorted(["employer", "leafCount", "root"])
+AUDIT_HEAD_KEYS = sorted(["seq", "entryHash"])
+DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+GENERATOR = re.compile(r"[!-~]{1,48}")
+MAX_INT32 = 2**31 - 1
 
 
 class CanonicalError(ValueError):
@@ -272,6 +286,241 @@ def verify_audit_chain(tenant, entries, head=None, from_seq=1, previous=None):
     return _walk(entries, head, from_seq, previous, _audit_envelope(tenant))
 
 
+# --- jornada-anchor/v1 (05 §5.6, ADR-IMP-009) -------------------------------------------------------------------------------------------------------
+
+
+class AnchorFormatError(ValueError):
+    """Bytes that are not a document, a leaf or a leaves file of jornada-anchor/v1."""
+
+
+def _dumps(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def merkle_leaf(data):
+    """RFC 6962 §2.1: the hash of a leaf, SHA-256(0x00 || data)."""
+    return hashlib.sha256(b"\x00" + data).digest()
+
+
+def merkle_node(left, right):
+    """RFC 6962 §2.1: the hash of a node, SHA-256(0x01 || left || right)."""
+    return hashlib.sha256(b"\x01" + left + right).digest()
+
+
+def _split(count):
+    split = 1
+    while split * 2 < count:
+        split *= 2
+    return split
+
+
+def merkle_root(hashes):
+    """MTH of RFC 6962 §2.1 over the hashes of the leaves; SHA-256("") without leaves."""
+    if not hashes:
+        return hashlib.sha256(b"").digest()
+    if len(hashes) == 1:
+        return hashes[0]
+    k = _split(len(hashes))
+    return merkle_node(merkle_root(hashes[:k]), merkle_root(hashes[k:]))
+
+
+def audit_path(index, hashes):
+    """PATH(m, D[n]) of RFC 6962 §2.1.1: the siblings from the leaf up to the root."""
+    if len(hashes) == 1:
+        return []
+    k = _split(len(hashes))
+    if index < k:
+        return audit_path(index, hashes[:k]) + [merkle_root(hashes[k:])]
+    return audit_path(index - k, hashes[k:]) + [merkle_root(hashes[:k])]
+
+
+def verify_inclusion(leaf_hash, index, size, path, root):
+    """RFC 9162 §2.1.3.2: whether path proves that leaf_hash is leaf index of a tree of size leaves with this root."""
+    if not 0 <= index < size or len(leaf_hash) != 32 or len(root) != 32:
+        return False
+    fn, sn, r = index, size - 1, leaf_hash
+    for p in path:
+        if sn == 0 or len(p) != 32:
+            return False
+        if fn & 1 or fn == sn:
+            r = merkle_node(p, r)
+            while not fn & 1 and fn != 0:
+                fn >>= 1
+                sn >>= 1
+        else:
+            r = merkle_node(r, p)
+        fn >>= 1
+        sn >>= 1
+    return sn == 0 and r == root
+
+
+def anchor_genesis(tenant):
+    return hashlib.sha256(f"{ANCHOR_SPEC}|genesis|{tenant}".encode("utf-8")).digest()
+
+
+def leaf_data(employee, seq, entry_hash_bytes):
+    """The data of a leaf of the tree of an employer: the canonical form of {"employee","entryHash","seq"}, the hash in lowercase hex."""
+    return _dumps({"employee": employee, "entryHash": entry_hash_bytes.hex(), "seq": seq})
+
+
+def employer_element(employer, leaves):
+    """{"employer","leafCount","root"} from leaves (employee, seq, entryHash bytes) in any order: the tree sorts them by employee."""
+    ordered = sorted(leaves, key=lambda leaf: leaf[0])
+    if not ordered or len({leaf[0] for leaf in ordered}) != len(ordered):
+        raise ValueError("an employer has one leaf per employee, and at least one")
+    root = merkle_root([merkle_leaf(leaf_data(*leaf)) for leaf in ordered])
+    return {"employer": employer, "leafCount": len(ordered), "root": root.hex()}
+
+
+def tenant_leaf_hashes(employers, audit):
+    """The leaves of the tenant tree: the canonical form of each employer element, in the order of the document, then the audit head."""
+    return [merkle_leaf(_dumps(employer)) for employer in employers] + [merkle_leaf(_dumps(audit))]
+
+
+def tenant_root(employers, audit):
+    return merkle_root(tenant_leaf_hashes(employers, audit))
+
+
+def leaves_file(leaves):
+    """The uncompressed leaves file of an employer: the canonical form of each leaf, sorted by employee, each one ended by a line feed."""
+    return b"".join(leaf_data(*leaf) + b"\n" for leaf in sorted(leaves, key=lambda leaf: leaf[0]))
+
+
+def _hash_text(value):
+    return isinstance(value, str) and HASH.fullmatch(value) is not None
+
+
+def _keys(value, keys):
+    return isinstance(value, dict) and sorted(value) == keys
+
+
+def _date(value):
+    if not _matches(value, DATE):
+        return None
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def parse_leaf(canonical):
+    leaf = json.loads(canonical.decode("utf-8"))
+    if not (_keys(leaf, LEAF_KEYS) and _matches(leaf["employee"], UUID) and type(leaf["seq"]) is int and leaf["seq"] >= 1 and _hash_text(leaf["entryHash"])):
+        raise AnchorFormatError("not a leaf")
+    return leaf
+
+
+def parse_leaves_file(data):
+    leaves = []
+    rest = data
+    while rest:
+        end = rest.find(b"\n")
+        if end < 0:
+            raise AnchorFormatError("a line without a line feed")
+        line, rest = rest[:end], rest[end + 1:]
+        try:
+            if canonicalize(line) != line:
+                raise AnchorFormatError("a line that is not canonical")
+        except CanonicalError as error:
+            raise AnchorFormatError("a line that is not canonical") from error
+        leaf = parse_leaf(line)
+        if leaves and leaves[-1]["employee"] >= leaf["employee"]:
+            raise AnchorFormatError("leaves out of order")
+        leaves.append(leaf)
+    return leaves
+
+
+def parse_anchor(canonical):
+    """The document anchor.json of jornada-anchor/v1, or AnchorFormatError."""
+    try:
+        anchor = json.loads(canonical.decode("utf-8"))
+    except ValueError as error:
+        raise AnchorFormatError("not JSON") from error
+    if not _keys(anchor, ANCHOR_KEYS):
+        raise AnchorFormatError("keys")
+    date = _date(anchor["date"])
+    ok = (
+        type(anchor["v"]) is int and anchor["v"] == 1
+        and _matches(anchor["tenant"], UUID)
+        and date is not None
+        and anchor["basis"] == "UTC"
+        and _hash_text(anchor["prevAnchorSha256"])
+        and _hash_text(anchor["tenantRoot"])
+        and _instant(anchor["generatedAt"])
+        and _matches(anchor["generator"], GENERATOR)
+        and isinstance(anchor["employers"], list)
+        and _keys(anchor["audit"], AUDIT_HEAD_KEYS)
+    )
+    if not ok:
+        raise AnchorFormatError("document")
+    audit = anchor["audit"]
+    if not (type(audit["seq"]) is int and audit["seq"] >= 0 and _hash_text(audit["entryHash"])):
+        raise AnchorFormatError("audit head")
+    previous = None
+    for employer in anchor["employers"]:
+        if not (_keys(employer, EMPLOYER_KEYS) and _matches(employer["employer"], UUID) and _hash_text(employer["root"])
+                and type(employer["leafCount"]) is int and 1 <= employer["leafCount"] <= MAX_INT32):
+            raise AnchorFormatError("employer")
+        if previous is not None and previous >= employer["employer"]:
+            raise AnchorFormatError("employers out of order")
+        previous = employer["employer"]
+    anchor["_date"] = date
+    return anchor
+
+
+def _anchor_break(tenant, data, leaves, expected, previous):
+    try:
+        if canonicalize(data) != data:
+            return "NotCanonical", None
+    except CanonicalError:
+        return "NotCanonical", None
+    try:
+        anchor = parse_anchor(data)
+    except AnchorFormatError:
+        return "MalformedAnchor", None
+    if anchor["tenant"] != tenant:
+        return "WrongTenant", anchor
+    if expected is not None and anchor["_date"] != expected:
+        return "DayGap", anchor
+    if bytes.fromhex(anchor["prevAnchorSha256"]) != previous:
+        return "PrevAnchorMismatch", anchor
+    if tenant_root(anchor["employers"], anchor["audit"]).hex() != anchor["tenantRoot"]:
+        return "TenantRootMismatch", anchor
+    if leaves is None:
+        return None, anchor
+    if len(leaves) != len(anchor["employers"]):
+        return "EmployerRootMismatch", anchor
+    for employer in anchor["employers"]:
+        if employer["employer"] not in leaves:
+            return "EmployerRootMismatch", anchor
+        try:
+            parsed = parse_leaves_file(leaves[employer["employer"]])
+        except AnchorFormatError:
+            return "MalformedLeaves", anchor
+        hashes = [merkle_leaf(leaf_data(leaf["employee"], leaf["seq"], bytes.fromhex(leaf["entryHash"]))) for leaf in parsed]
+        if len(parsed) != employer["leafCount"] or merkle_root(hashes).hex() != employer["root"]:
+            return "EmployerRootMismatch", anchor
+    return None, anchor
+
+
+def verify_anchors(tenant, anchors, from_date=None, previous=None, through=None):
+    """(count, brokenAt, break) of a chain of anchors: each one is (bytes of anchor.json, {employer: uncompressed leaves file} or None)."""
+    previous = anchor_genesis(tenant) if previous is None else previous
+    expected = from_date
+    count = 0
+    for data, leaves in anchors:
+        reason, anchor = _anchor_break(tenant, data, leaves, expected, previous)
+        if reason is not None:
+            broken_at = expected if expected is not None else (anchor["_date"] if anchor is not None else None)
+            return count, broken_at, reason
+        previous = hashlib.sha256(data).digest()
+        expected = anchor["_date"] + datetime.timedelta(days=1)
+        count += 1
+    if through is not None and (expected is None or expected <= through):
+        return count, expected if expected is not None else through, "DayGap"
+    return count, None, None
+
+
 def _stored(entry):
     return {
         "seq": entry["seq"],
@@ -291,6 +540,8 @@ def check_vectors(directory):
         return _check_ledger_vectors(directory)
     if spec == AUDIT_SPEC:
         return _check_audit_vectors(directory)
+    if spec == ANCHOR_SPEC:
+        return _check_anchor_vectors(directory)
     return [f"unknown spec {spec}"]
 
 
@@ -375,9 +626,103 @@ def _check_ledger_vectors(directory):
     return failures
 
 
+def _anchor_input(item):
+    leaves = item.get("leaves")
+    return (
+        item["anchor"].encode("utf-8"),
+        None if leaves is None else {employer: text.encode("utf-8") for employer, text in leaves.items()},
+    )
+
+
+def _check_anchor_vectors(directory):
+    failures = []
+    merkle = json.loads((directory / "merkle.json").read_text(encoding="utf-8"))
+    data = [bytes.fromhex(leaf) for leaf in merkle["leaves"]]
+    if hashlib.sha256(b"").hexdigest() != merkle["emptyRoot"]:
+        failures.append("merkle: empty root")
+    for tree in merkle["trees"]:
+        hashes = [merkle_leaf(item) for item in data[:tree["size"]]]
+        root = merkle_root(hashes)
+        if root.hex() != tree["root"]:
+            failures.append(f"merkle: root of {tree['size']}")
+        for index, path in enumerate(tree["paths"]):
+            if [node.hex() for node in audit_path(index, hashes)] != path:
+                failures.append(f"merkle: path {index} of {tree['size']}")
+            if not verify_inclusion(hashes[index], index, tree["size"], [bytes.fromhex(node) for node in path], root):
+                failures.append(f"merkle: proof {index} of {tree['size']}")
+    for case in merkle["badProofs"]:
+        proved = verify_inclusion(bytes.fromhex(case["leafHash"]), case["index"], case["treeSize"], [bytes.fromhex(node) for node in case["path"]], bytes.fromhex(case["root"]))
+        if proved:
+            failures.append(f"merkle: bad proof {case['name']} proves")
+
+    chain = json.loads((directory / "chain.json").read_text(encoding="utf-8"))
+    tenant = chain["tenant"]
+    if anchor_genesis(tenant).hex() != chain["genesis"]:
+        failures.append("anchor: genesis")
+    previous = anchor_genesis(tenant)
+    for day in chain["days"]:
+        employers = []
+        for employer in day["employers"]:
+            leaves = [(leaf["employee"], leaf["seq"], bytes.fromhex(leaf["entryHash"])) for leaf in employer["leaves"]]
+            element = employer_element(employer["employer"], leaves)
+            if element["root"] != employer["root"] or element["leafCount"] != len(leaves):
+                failures.append(f"anchor {day['date']}: root of {employer['employer']}")
+            if leaves_file(leaves).decode("utf-8") != employer["leavesFile"]:
+                failures.append(f"anchor {day['date']}: leaves file of {employer['employer']}")
+            if hashlib.sha256(leaves_file(leaves)).hexdigest() != employer["leavesSha256"]:
+                failures.append(f"anchor {day['date']}: leavesSha256 of {employer['employer']}")
+            employers.append(element)
+        employers.sort(key=lambda element: element["employer"])
+        root = tenant_root(employers, day["audit"])
+        document = {
+            "v": 1, "tenant": tenant, "date": day["date"], "basis": "UTC", "prevAnchorSha256": previous.hex(), "employers": employers,
+            "audit": day["audit"], "tenantRoot": root.hex(), "generatedAt": day["generatedAt"], "generator": day["generator"],
+        }
+        if _dumps(document).decode("utf-8") != day["anchor"]:
+            failures.append(f"anchor {day['date']}: document")
+        if root.hex() != day["tenantRoot"]:
+            failures.append(f"anchor {day['date']}: tenantRoot")
+        previous = hashlib.sha256(_dumps(document)).digest()
+        if previous.hex() != day["anchorSha256"]:
+            failures.append(f"anchor {day['date']}: anchorSha256")
+        tenant_hashes = tenant_leaf_hashes(employers, day["audit"])
+        for proof in day["proofs"]:
+            employer = next(element for element in day["employers"] if element["employer"] == proof["employer"])
+            ordered = sorted(employer["leaves"], key=lambda leaf: leaf["employee"])
+            index = next(i for i, leaf in enumerate(ordered) if leaf["employee"] == proof["employee"])
+            hashes = [merkle_leaf(leaf_data(leaf["employee"], leaf["seq"], bytes.fromhex(leaf["entryHash"]))) for leaf in ordered]
+            tenant_index = next(i for i, element in enumerate(employers) if element["employer"] == proof["employer"])
+            if [node.hex() for node in audit_path(index, hashes)] != proof["auditPath"]:
+                failures.append(f"anchor {day['date']}: audit path of {proof['employee']}")
+            if [node.hex() for node in audit_path(tenant_index, tenant_hashes)] != proof["tenantPath"]:
+                failures.append(f"anchor {day['date']}: tenant path of {proof['employer']}")
+            if hashes[index].hex() != proof["leafHash"] or index != proof["index"] or tenant_index != proof["tenantIndex"]:
+                failures.append(f"anchor {day['date']}: leaf of {proof['employee']}")
+            element = employers[tenant_index]
+            if not verify_inclusion(hashes[index], index, len(hashes), [bytes.fromhex(node) for node in proof["auditPath"]], bytes.fromhex(element["root"])):
+                failures.append(f"anchor {day['date']}: inclusion of {proof['employee']} in {proof['employer']}")
+            if not verify_inclusion(tenant_hashes[tenant_index], tenant_index, len(tenant_hashes), [bytes.fromhex(node) for node in proof["tenantPath"]], root):
+                failures.append(f"anchor {day['date']}: inclusion of {proof['employer']} in the tenant root")
+    whole = verify_anchors(tenant, [_anchor_input(day) for day in chain["days"]], through=datetime.date.fromisoformat(chain["days"][-1]["date"]))
+    if whole != (len(chain["days"]), None, None):
+        failures.append(f"anchor chain: {whole}")
+
+    broken = json.loads((directory / "broken.json").read_text(encoding="utf-8"))
+    for case in broken["cases"]:
+        from_date = None if case.get("fromDate") is None else datetime.date.fromisoformat(case["fromDate"])
+        previous = None if case.get("previousAnchorSha256") is None else bytes.fromhex(case["previousAnchorSha256"])
+        through = None if case.get("throughDate") is None else datetime.date.fromisoformat(case["throughDate"])
+        count, broken_at, reason = verify_anchors(case.get("tenant", broken["tenant"]), [_anchor_input(item) for item in case["anchors"]], from_date, previous, through)
+        expected = case["expected"]
+        got = {"count": count, "brokenAt": None if broken_at is None else broken_at.isoformat(), "break": reason}
+        if got != expected:
+            failures.append(f"broken {case['name']}: {got} != {expected}")
+    return failures
+
+
 def main(arguments):
     if len(arguments) != 2 or arguments[0] != "check-vectors":
-        print("usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1>", file=sys.stderr)
+        print("usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1 | vectors/anchor-v1>", file=sys.stderr)
         return 2
     directory = Path(arguments[1])
     failures = check_vectors(directory)
