@@ -306,6 +306,24 @@ Los nueve comandos de los trabajadores de `Organization` escriben su entrada en 
 - **MINOR: el fixture de TST-050 enviaba el instante como `datetime`.** `AddWithValue` redondea a 1/300 s, así que la mayoría de las entradas ya no reconstruían los bytes de su hash. `TestDatabase.AddAuditedActionAsync` lo envía como `datetime2(3)`. Lo fija `AuditLogEndpointTests.The_fixture_of_TST_050_chains_its_entries_as_the_audit_chain_does_and_the_audit_log_still_verifies`: encadena 20 entradas y `AuditChainVerifier` verifica la bitácora contra su cabeza.
 - **MINOR: RNF-023 no medía un alcance de miles de trabajadores.** `RNF_023_…` siembra un centro con 2,500 trabajadores adscritos hoy; 500 de los que tienen entradas quedan fuera. Un auditor de ese centro consulta 30 días: responde en ≤ 5 s (896 ms locales) y solo con entradas de esos trabajadores. Sus ids van como un solo parámetro (`OPENJSON`).
 
+### Corrección posterior: la página de un alcance amplio se elige desde el índice (CI de Eduard0corona/ChecadorDigital#342)
+
+En el CI de [#342](https://github.com/Eduard0corona/ChecadorDigital/pull/342), `RNF_023_…` falló con 500. La primera página del auditor del centro de 2,500 trabajadores, sin ventana, pasó de los 30 s de un comando (`Execution Timeout Expired`). Esa petición compila la consulta y la prueba no la medía.
+
+- **Causa.** SQL Server estima unos 50 ids en `OPENJSON` sin importar cuántos lleve, y 219 entradas en total. Con esa estimación, el plan buscaba las entradas de cada trabajador en `IX_AuditEntry_TenantId_EntityType_EntityId` y leía cada una completa del índice agrupado antes de ordenar por `seq`. Eran 150,000 lecturas completas para una página de una: 469,000 páginas lógicas, 340 ms en local con todo en memoria. En el CI, con la base compartida por las pruebas en paralelo, pasó de 30 s.
+- **Corrección.**
+  - La página se elige solo por `seq`. La subconsulta `TOP (limit + 1)` devuelve los `seq` de la página, y solo esas entradas se leen completas (`ListAuditEntriesHandler`).
+  - El índice de la entidad lleva `INCLUDE (Seq, OccurredAtUtc, ActorUserId, Action)`, así que elegir la página de un alcance nunca sale del índice. La migración es `AuditEntryIndexCarriesThePage`. Las llaves del índice siguen siendo las de 06 `(TenantId, EntityType, EntityId)`.
+  - Con todo eso, la misma consulta lee 12,000 páginas en 131 ms.
+- **Prueba.** `RNF_023_…` mide además la página más reciente del centro sin ventana (≤ 5 s) y la compara con los 200 `seq` más recientes de sus trabajadores leídos directo de la tabla.
+- **Tiempos locales con el cambio.**
+  - Página más reciente del centro: 109 ms.
+  - 30 días del centro: 115 ms (antes 896 ms).
+  - 30 días del tenant: 80, 76 y 183 ms.
+  - Con filtro de persona, de acción y de entidad: 143, 80 y 57 ms.
+  - Las 822 entradas de una persona: 223 ms.
+- `SUPUESTO:` **El índice se recrea sin `ONLINE = ON`**, como todos los del repositorio: todavía no hay datos en producción. `PREGUNTA ABIERTA` para el dueño: cuando `compl.AuditEntry` tenga datos reales (06 estima 30 GB), ¿los cambios de índice de tablas grandes deben crearse en línea (`IsCreatedOnline`), aunque eso exija una edición de SQL Server que lo permita también en desarrollo?
+
 ### Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 07 API-Admin-Policies `GET /audit-entries`: la forma de la página y de la entrada (todas las llaves de `jornada-audit/v1` y `assistedAccess`), `fromInstant` inclusivo y `toInstant` exclusivo, y los 404 de arriba.
@@ -313,6 +331,7 @@ Los nueve comandos de los trabajadores de `Organization` escriben su entrada en 
 - 07 API-Admin-Policies `GET /audit-entries`: un instante va entre los años 0001 y 9998 (lo que guarda la columna).
 - RF-ADM-017 CA1: la IP como compromiso con sal en la consulta, o lo que decida el dueño.
 - 02 RNF-023 y 10 BLK-F1-003: qué es "una consulta" (una página) y el volumen sintético de referencia.
+- 06 ENT-AuditEntry: el índice `(TenantId, EntityType, EntityId)` incluye `Seq`, `OccurredAtUtc`, `ActorUserId` y `Action`, para elegir la página de un alcance sin leer las entradas completas.
 
 ## 10. Cambios a docs propuestos del bloque
 
@@ -360,5 +379,5 @@ Los nueve comandos de los trabajadores de `Organization` escriben su entrada en 
 | 06 ENT-AuditEntry / 06 ENT-Employee DP y DS (identificadores y filas de historial) | `WorkerChanges.IdentifiersAsync`, `AuditedFields.Row` | `WorkerChangesTests` (5): alta con identificadores, filas, el número aparte y la restricción sin digest; cambio solo de lo que cambió y del identificador cuyo índice ciego cambió, con el valor anterior descifrado; baja con fila cerrada, fila borrada y el subordinado en su propia entrada (y falla sin la acción de los demás); una columna personal o sensible de una fila va como su propio campo; una relación a la que solo le cambió el número. `AuditedFieldsTests` (cada columna de las cinco filas nuevas tiene decisión). `AuditTrailTests` (la forma de un cambio sensible) |
 | RF-ADM-017 / SEC-045 (la consulta de la bitácora) | `AuditEndpoints`, `ListAuditEntriesHandler`, `AuditEntryView` | `AuditLogEndpointTests.RF_ADM_017_the_audit_log_reads_newest_first_by_pages_and_filters_and_a_verifier_rebuilds_each_entry_from_the_api_up_to_the_head` (por la API con tokens reales: las entradas de los comandos, de la más reciente a la más antigua; páginas de dos; cada filtro solo y combinado; ningún valor personal en claro; `AuditChainVerifier` verifica la cadena desde los bytes de la respuesta contra la cabeza de la base), `…The_audit_log_refuses_a_filter_a_page_or_a_cursor_it_cannot_read_and_a_cursor_of_another_query` (19 consultas con 400 y su campo, entre ellas instantes del año 0, anteriores a 0001 y posteriores a 9999 con zona; cursor de otra consulta; cursores hechos a mano) |
 | 07 §2.3 (alcance de `Audit.View`) y 07 §1.7 (404) | `IEmployeeScopeFilter.EmployeesAsync`, `EmployeeScopeQueries.EmployeesAsync`, `ITenantMembers` | `AuditLogEndpointTests.A_person_who_never_belonged_or_an_entity_without_entries_in_reach_is_not_found_and_without_the_permission_the_answer_is_403` (persona y entidad de otro tenant o inventadas; quien se fue conserva su historia; nómina 403), `…With_a_scope_smaller_than_the_tenant_only_the_entries_of_the_workers_reached_today_are_visible_and_a_conditional_grant_sees_none` (RH y auditor de un centro; auditor del tenant; DEV con página vacía); `EmployeeScopeTests.The_employees_of_a_scope_are_none_to_filter_for_the_whole_tenant_nobody_for_nothing_and_otherwise_those_the_structure_reaches` |
-| RNF-023 (consulta de 30 días ≤ 5 s) | IX `(TenantId, OccurredAtUtc)` e IX `(TenantId, EntityType, EntityId)` de `compl.AuditEntry` | `AuditLogEndpointTests.RNF_023_a_query_of_thirty_days_in_a_year_of_two_hundred_thousand_entries_answers_within_five_seconds` (200,000 entradas en A y 50,000 en B; seis consultas de 30 días, el recorrido por cursor de una persona y la consulta de un auditor de un centro con 2,500 trabajadores) |
+| RNF-023 (consulta de 30 días ≤ 5 s) | IX `(TenantId, OccurredAtUtc)` e IX `(TenantId, EntityType, EntityId)` con `INCLUDE (Seq, OccurredAtUtc, ActorUserId, Action)` de `compl.AuditEntry`; la página se elige por `seq` en `ListAuditEntriesHandler` | `AuditLogEndpointTests.RNF_023_a_query_of_thirty_days_in_a_year_of_two_hundred_thousand_entries_answers_within_five_seconds` (200,000 entradas en A y 50,000 en B; seis consultas de 30 días, el recorrido por cursor de una persona, y de un auditor de un centro con 2,500 trabajadores la página más reciente sin ventana, igual a los 200 `seq` más recientes de la tabla, y la de 30 días) |
 | TST-050 / SEC-003 / SEC-029 (matriz de permisos y aislamiento por operación) | `OperationFixtures` (`AuditEntries_List`), `TestDatabase.AddAuditedActionAsync` | `Tst050Tests` y `ApiOperationTests`: la operación entra al generador y a la lista de aislamiento (2xx con la persona y la entidad propias, 404 con las de otro tenant) |
