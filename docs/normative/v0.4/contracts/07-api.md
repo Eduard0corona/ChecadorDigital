@@ -692,7 +692,7 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
 | GET | `/invitations?status=Sent&olderThanDays=3` | Sin activar | HR, ADM | — | RF-ADM-008 CA2 |
 | POST | `/imports` | Sube el CSV por la API (*streaming*, `kind` + archivo; §1.11, D57) y crea la importación → `202` con `Location`; la validación es asíncrona. `413` si excede el tamaño; `409` `ImportAlreadyExists` si el mismo archivo ya tiene una importación viva o confirmada (§1.11) | HR, ADM | K | RF-ADM-007 |
 | GET | `/imports/{id}` · `/imports/{id}/errors?cursor=` | Estado, conteos y errores por fila/columna | HR, ADM | — | RF-ADM-007 CA1 |
-| POST | `/imports/{id}/commit` | `{mode: ValidOnly\|AllOrNothing}`; idempotente por hash del archivo; confirma sobre la versión validada (`FileSha256`) y responde `409` si la importación no está `Validated` o ya se confirmó (D57) | HR, ADM | K | RF-ADM-007 CA2 |
+| POST | `/imports/{id}/commit` | `{mode: ValidOnly\|AllOrNothing}`; confirma sobre la versión validada (`FileSha256`) y responde `409 InvalidStateTransition` si la importación no está `Validated`, también si ya se confirmó. La idempotencia la dan `Idempotency-Key` y la máquina de estados de 06 ENT-ImportJob (D57) | HR, ADM | K | RF-ADM-007 CA2 |
 | GET | `/onboarding/checklist` | "Listo para operar" del asistente | ADM | — | RF-ADM-001 |
 
 ### API-Admin-Policies — políticas, reglas, horarios, modalidades y catálogos
