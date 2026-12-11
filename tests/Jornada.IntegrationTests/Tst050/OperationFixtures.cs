@@ -1780,10 +1780,6 @@ internal static class OperationFixtures
         };
     }
 
-    /// <summary>
-    /// A worker with a chain of one entry (integ, 05 §5.5), written as the ledger writes it: the head with the genesis and an entry whose hash the library
-    /// computes. The owner inserts them (an insert is what the append-only tables allow), so the fixture needs no command of a module.
-    /// </summary>
     /// <summary>A worker whose first entry is on a day of its own, anchored in SQL with it as the only leaf; the day goes as <c>date</c>.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> AnchoredChainAsync(TestDatabase database, TenantId tenant)
     {
@@ -1794,6 +1790,10 @@ internal static class OperationFixtures
         return ids;
     }
 
+    /// <summary>
+    /// A worker with a chain of one entry (integ, 05 §5.5), written as the ledger writes it: the head with the genesis and an entry whose hash the library
+    /// computes. The owner inserts them (an insert is what the append-only tables allow), so the fixture needs no command of a module.
+    /// </summary>
     private static async Task<IReadOnlyDictionary<string, string>> ChainAsync(TestDatabase database, TenantId tenant)
     {
         var ids = await EmployeeAsync(database, tenant);
