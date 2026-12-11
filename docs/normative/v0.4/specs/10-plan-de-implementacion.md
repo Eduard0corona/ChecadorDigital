@@ -449,8 +449,8 @@ flowchart LR
 
 #### BLK-F1-021 · Notificaciones núcleo · `M` · back
 - **Objetivo:** que el trabajador y RH se enteren de lo que requiere acción, sin datos personales fuera de México (D22, D26).
-- **Alcance:** módulo `Notifications`: `Notification` in-app (centro mínimo), `NotificationDelivery`, `DeviceToken`; push directo FCM HTTP v1 y APNs (.p8) desde el Worker; correo ACS; plantillas Fluid es-MX con **clasificación de variables** y prueba de contrato (push **y correo** sin `Personal`/`Sensitive`, D22, D26); eventos: corrección propuesta y resuelta, resultado de revisión, faltante, convenio pendiente; caída a in-app + correo ante token inválido.
-- **No incluye:** preferencias, desconexión, escalamientos, resumen diario (BLK-F2-007).
+- **Alcance:** módulo `Notifications`: `Notification` in-app (centro mínimo), `NotificationDelivery`, `DeviceToken`; push directo FCM HTTP v1 y APNs (.p8) desde el Worker; correo ACS; plantillas Fluid es-MX con **clasificación de variables** y prueba de contrato (push **y correo** sin `Personal`/`Sensitive`, D22, D26); eventos: corrección propuesta y resuelta, resultado de revisión, faltante, faltante escalado (`MissingPunchEscalatedV1`, aviso web al destinatario que resuelve con los contratos de Organization, con la conciliación de RN-025 para los detectados antes de existir el consumidor; D59, D63), convenio pendiente; caída a in-app + correo ante token inválido.
+- **No incluye:** preferencias, desconexión, escalamientos por falta de respuesta (RF-NOT-006), resumen diario (BLK-F2-007).
 - **Implementa:** RF-NOT-001, 002, 003 (subconjunto); PRV-029; D22, D26; ADR-013; RNF-021 (instrumentación); `ENT-Notification`, `ENT-NotificationDelivery`, `ENT-DeviceToken`; API-Notifications.
 - **Depende de:** BLK-F1-019, BLK-F1-011.
 - **Terminado cuando:** TST-075; RF-NOT-001 (caída de canal); métricas de entrega publicadas.
@@ -594,7 +594,7 @@ flowchart LR
 
 #### BLK-F2-007 · Notificaciones completas, recordatorios y desconexión · `M` · mixto
 - **Objetivo:** avisar a tiempo y respetar el descanso (NRM-050).
-- **Alcance:** preferencias por evento × canal (UX-040); recordatorios locales programados desde el horario en caché (funcionan offline) y `ServerReminderJob` de respaldo (RF-MAR-011, RN-069); ventana de desconexión con diferimiento y extensión de plazos (RN-150), contacto "fuerza mayor" con motivo; escalamientos; resumen diario de jefes con conteos (RF-NOT-008).
+- **Alcance:** preferencias por evento × canal (UX-040); recordatorios locales programados desde el horario en caché (funcionan offline) y `ServerReminderJob` de respaldo (RF-MAR-011, RN-069); ventana de desconexión con diferimiento y extensión de plazos (RN-150), contacto "fuerza mayor" con motivo; escalamientos por falta de respuesta (RF-NOT-006; el aviso del faltante escalado, D59, va en BLK-F1-021); resumen diario de jefes con conteos (RF-NOT-008).
 - **Implementa:** RF-MAR-011, RF-MOD-007, RF-NOT-004…008; NRM-050; RN-069, RN-150; `ENT-NotificationPreference`, `ENT-Notification`; API-Notifications.
 - **Depende de:** BLK-F2-004, BLK-F2-005.
 - **Terminado cuando:** TST-033; RF-MAR-011 CA1/CA2; TST-075 sobre las plantillas nuevas; TST-115 (latencia de RNF-021).
