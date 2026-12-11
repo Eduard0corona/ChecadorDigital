@@ -1,6 +1,6 @@
 # BLK-F1-030 — Paquete probatorio para la autoridad
 
-> **Estado (11-dic-2026):** plan; 30a-1 (§1) en su PR; 30a-2 (§2) en su PR, apilado sobre el de 30a-1.
+> **Estado (11-dic-2026):** plan; 30a-1 (§1) en su PR; 30a-2 (§2) en su PR, apilado sobre el de 30a-1; 30b (§3) en su PR, apilado sobre el de 30a-2.
 >
 > **Qué es:** el ZIP de 05 §5.7 y 04 REP-028 que un perito verifica sin acceso a nuestra base: los archivos de la plantilla, la cadena canónica de cada trabajador, los anclajes diarios y las pruebas de inclusión, la plantilla usada y un manifiesto firmado con una llave de Key Vault (RF-AUT-002, RF-AUT-003, SEC-054, NRM-012, NRM-057). Depende de BLK-F1-029 (el motor de exportación y sus CSV) y de BLK-F1-015 (los anclajes y las pruebas), los dos en `main`.
 >
@@ -170,3 +170,93 @@ Cada uno lleva su `PREGUNTA ABIERTA` en el PR y en ADR-IMP-011.
 - **Una entrada que no es objeto invalida el conjunto** (`Malformed`).
 - **Una llave con miembros de más deja de ser llave.** Por ejemplo, una llave privada publicada por error, con `d`, no se usa.
 - **Toda llave que firmó sigue publicada.** La revocación de una llave comprometida queda fuera de `v1`.
+
+## 3. La firma con Key Vault y `GET /.well-known/jwks.json` (parte 30b)
+
+Los puertos viven en `Jornada.Infrastructure.Exports`, que ahora referencia `Jornada.Verifier` (la biblioteca solo depende de .NET y las reglas de arquitectura ya lo permiten). El Worker firma y la Api publica. El job de la cola `exports` los usa en 30d: un módulo que nombre `ManifestSignatureV1` o `JwksV1` necesitará su excepción en `ModuleLibraries`, como Integrity.
+
+### Los puertos y la configuración
+
+- **`IManifestSigner.SignAsync(manifest)`** da un `ManifestSignatureV1`: firma `SigningDigest(kid, manifest)` con la llave activa y, antes de devolverla, la verifica con `ManifestSignatureV1.Verify` y el JWKS que se publica. Si no verifica lanza `CryptographicException` con el `kid` y la ruptura, y no se escribe ningún `manifest.jws`.
+- **`IManifestKeySet.GetAsync()`** da el `JwksV1` con todas las llaves publicadas.
+- **La configuración** (`Exports:Signing`, `ValidateOnStart`):
+  - `KeyVaultUri`: el Key Vault de las llaves, con la misma regla que `Encryption:KeyVaultUri` (https y solo la raíz);
+  - `PublishedKeys`: los `kid` que se publican, cada uno de la forma de `jornada-signature/v1` y ninguno dos veces;
+  - `ActiveKey`: el `kid` que firma, que debe estar en `PublishedKeys`. Un manifiesto nunca se firma con una llave que el JWKS no publica.
+- **El registro.** `AddJornadaManifestKeys` (la Api, solo `IManifestKeySet`) y `AddJornadaManifestSigning` (el Worker, los dos puertos sobre la misma instancia).
+- **La guardia es la de la KEK (ADR-004).** Con `KeyVaultUri`, las llaves son las de Key Vault con la identidad administrada de la app (`AZURE_CLIENT_ID`). Sin él, `Development` usa llaves locales y cualquier otro entorno no arranca.
+
+### Key Vault (`KeyVaultManifestKeys`)
+
+- **Una llave por `kid`, con su nombre:** `export-signing-v1`, EC P-256, solo `sign` y `verify`, no exportable. La crea Bicep.
+- **La firma es remota.** `CryptographyClient.SignAsync(ES256, digest)` con el id versionado de la llave que se publicó; la parte privada nunca sale de Key Vault (08).
+- **La parte pública** se lee con `KeyClient.GetKeyAsync` y se convierte en un `JwkV1`. Si una llave publicada está fuera de forma, falla la lectura de todas (`CryptographicException`) y no se publica ni se firma nada hasta corregirla:
+  - una llave que no es EC P-256 (`EC` o `EC-HSM`), porque no firma ES256;
+  - una llave exportable;
+  - una llave con más de una versión: una versión nueva cambiaría la llave pública de un `kid` ya publicado y los paquetes que firmó dejarían de verificar.
+
+  Una llave que no existe o que Key Vault no deja leer falla igual, con el error de Key Vault.
+- **Caché de 5 minutos** (`CacheLifetime`, con `IClock`): el JWKS y el id versionado de la activa. Un solo lector a la vez; una avalancha de peticiones nunca llega a Key Vault.
+- **Sin logs.** Las excepciones llevan el `kid` y la causa, nunca material de llaves ni firmas.
+
+### Llaves locales (`LocalManifestKeys`)
+
+- Una `ECDsa` P-256 en memoria por cada `kid` publicado, nueva en cada proceso. Lo que firma un proceso no verifica con las llaves de otro.
+- Solo `Development` (y las pruebas que la construyen). Sin nombres configurados, firma y publica `export-signing-v1`.
+
+### Rotación
+
+1. Agregar `export-signing-v{n+1}` a `exportSigningKeys` en `infra/main.bicep` y desplegar. Key Vault la crea y las dos apps la publican.
+2. Esperar al menos 10 minutos: los 5 de la caché de la Api más los 5 de `max-age`. Así, quien lea el JWKS ya tiene la llave nueva cuando aparece el primer paquete firmado con ella.
+3. Cambiar `exportSigningActiveKey` y desplegar. El Worker firma los paquetes nuevos con ella.
+4. Nunca quitar de la lista ni borrar una llave que firmó, ni crearle una versión nueva desde el portal (la app la rechaza y deja de publicar el JWKS). Por eso la llave no tiene `rotationPolicy` y `infra/ps-rule.yaml` excluye `Azure.KeyVault.AutoRotationPolicy`.
+
+Azure solo crea la primera versión de una llave: un despliegue posterior no la cambia. La infraestructura se despliega antes que la imagen de 30b, porque sin `Exports__Signing__KeyVaultUri` ni la Api ni el Worker arrancan.
+
+### El endpoint (`JwksEndpoint`)
+
+- `GET /.well-known/jwks.json` en `Jornada.Api`, fuera de `/api/v1` y anónimo (`AllowAnonymous`, sin permiso). No lee la sesión ni el tenant y no toca SQL.
+- El cuerpo es `JwksV1.Canonicalize()` con `Content-Type: application/jwk-set+json` (RFC 7517 §8.5.1) y `Cache-Control: public, max-age=300`, sin `Set-Cookie`, y con los encabezados de seguridad de siempre.
+- Una petición con cookies recibe `Cache-Control: no-store`. El endpoint corre después de la autenticación, como todos, y la sesión del BFF puede renovar su cookie en cualquier respuesta (expiración deslizante, tokens renovados). Una caché compartida nunca debe guardar esa respuesta. Un verificador no manda cookies.
+- Otro método da 405.
+
+### Infraestructura
+
+- `infra/modules/keyvault.bicep` crea las llaves de `exportSigningKeys` (EC, P-256, `sign` y `verify`, sin *release policy*, así que no son exportables).
+- `infra/modules/appservice.bicep` da `Exports__Signing__KeyVaultUri`, `Exports__Signing__ActiveKey` y `Exports__Signing__PublishedKeys__{i}` a la Api (`publishesSigningKeys`) y al Worker (`signsManifests`). Identity no los recibe.
+- **Roles: ninguno nuevo.** Las dos apps ya son *Key Vault Crypto User* del vault por las KEK. Ese rol cubre `keys/read` (la parte pública y la lista de versiones) y `keys/sign/action`, y no da `keys/create` ni `keys/delete`. La llave no es exportable para nadie.
+  - El rol cubre todo el vault: la Api también podría firmar. No hay un rol más estrecho que le sirva, porque la Api necesita *Crypto User* para las KEK.
+
+### Pruebas
+
+- **`ManifestSigningTests`** (`Jornada.IntegrationTests`, 10 casos, Key Vault simulado en memoria):
+  - la firma local verifica con el JWKS publicado;
+  - rotación local y en Key Vault: lo firmado con la llave anterior sigue verificando;
+  - Key Vault firma el *digest* con la versión que publica y se lee una vez por caché;
+  - se rechaza una firma que no verifica: de otra llave, con un bit cambiado, en DER o vacía;
+  - no se publica ni se usa una llave RSA, P-384, con dos versiones, exportable o inexistente;
+  - la validación de la configuración, que detiene el host al arrancar;
+  - la guardia fuera de `Development`.
+- **`JwksEndpointTests`** (`Jornada.Api.Tests`, 15 casos):
+  - 200 con el tipo, la caché y el cuerpo canónico, que verifica una firma de las llaves del host;
+  - sin `Set-Cookie`, y sin sesión ni tenant;
+  - `no-store` con cookies;
+  - 405 para `POST`, `PUT`, `DELETE` y `PATCH`;
+  - anónimo y fuera del documento OpenAPI;
+  - en `Production`, las llaves de Key Vault, y la Api no arranca sin el vault o con un `ActiveKey` fuera de forma o sin publicar.
+- **`HostsSmokeTests`:** el Worker registra `IManifestSigner`.
+
+### `SUPUESTO:` de esta parte
+
+Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
+
+- **Una llave de Key Vault por `kid`, con una sola versión.** El número de versión de `export-signing-v{n}` es el nuestro, no el de Key Vault, y rotar es crear un nombre nuevo. Responde por ahora a la pregunta 2 de ADR-IMP-011.
+- **El Worker firma y la Api solo publica.** Las dos leen la misma configuración.
+- **Caché de 5 minutos en la Api y `max-age=300`.** Una llave nueva tarda hasta 10 minutos en llegar a quien ya leyó el JWKS. Por eso la rotación publica antes de activar.
+- **El JWKS responde en todos los hosts de la Api, no solo en `verify.`.** Las llaves son públicas, y un filtro por host dependería de los dominios de 05 A-01, que son marcadores.
+- **Fuera del documento OpenAPI.** El documento describe `/api/v1`, el fragmento de 07 no lista esta ruta, y la forma de la respuesta la fijan RFC 7517 y `jornada-signature/v1`.
+- **Sin política de *rate limit* propia.** 07 §1.7 no le asigna ninguna (`auth-sensitive` es de `/verify`). El WAF limita por IP (SEC-055) y la respuesta sale de la caché.
+- **Sin CORS.** El verificador de BLK-F1-031 y la CLI no corren en el navegador de otro origen; si alguno lo hiciera, el JWKS necesitaría `Access-Control-Allow-Origin: *`.
+- **`Exports:Signing:KeyVaultUri` es un valor aparte de `Encryption:KeyVaultUri`**, aunque en Azure apunten al mismo vault. Así las llaves de firma pueden mudarse sin tocar las KEK.
+- **En `Development`, sin nombres configurados, se firma con `export-signing-v1` y llaves nuevas en cada arranque.**
+- **La revocación sigue fuera** (pregunta 7 de ADR-IMP-011). Hoy, deshabilitar o borrar una llave en Key Vault hace fallar la lectura de todas: deja de publicarse el JWKS completo, no solo esa llave. Cómo se marca una llave comprometida se decide con BLK-F1-031.

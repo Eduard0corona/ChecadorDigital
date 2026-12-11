@@ -56,6 +56,12 @@ param workspaceResourceId string
 @description('El URI del Key Vault que guarda la KEK de cada tenant (cifrado de sobre, ADR-004).')
 param keyVaultUri string
 
+@description('Los kid de las llaves de Key Vault que firman los manifiestos de los paquetes probatorios (jornada-signature/v1, BLK-F1-030 parte 30b): la Api las publica todas en /.well-known/jwks.json.')
+param exportSigningKeys string[]
+
+@description('El kid con el que el Worker firma los manifiestos nuevos: uno de exportSigningKeys.')
+param exportSigningActiveKey string
+
 @description('El URI del contenedor tzdb de la cuenta de Storage (05 §12): el Worker publica ahí cada versión validada y cada app carga la más nueva al iniciar.')
 param tzdbContainerUri string
 
@@ -118,6 +124,9 @@ var apps = [
     writesAnchors: false
     // Lee los anclajes diarios de la cuenta WORM para las pruebas de /integrity (Reader, 05 §5.6, BLK-F1-015).
     readsAnchors: true
+    signsManifests: false
+    // Publica en /.well-known/jwks.json la parte pública de las llaves de firma (BLK-F1-030 parte 30b): sin ellas no arranca.
+    publishesSigningKeys: true
   }
   {
     name: 'app-jornada-id-${environmentName}'
@@ -131,6 +140,8 @@ var apps = [
     readsExports: false
     writesAnchors: false
     readsAnchors: false
+    signsManifests: false
+    publishesSigningKeys: false
   }
   {
     // Sin entrada (05 §18.3): nunca tiene acceso público ni private endpoint.
@@ -152,6 +163,9 @@ var apps = [
     // Escribe una sola vez el anclaje diario de cada tenant en la cuenta WORM (Contributor, 05 §5.6, BLK-F1-015).
     writesAnchors: true
     readsAnchors: false
+    // Firma el manifiesto de cada paquete probatorio con la llave activa, en Key Vault (BLK-F1-030 parte 30b): sin ella no arranca.
+    signsManifests: true
+    publishesSigningKeys: false
   }
 ]
 
@@ -188,6 +202,16 @@ var slotSiteConfigs = [
 var tenantKeySettings = {
   Encryption__KeyVaultUri: keyVaultUri
 }
+
+// La firma de los manifiestos de los paquetes probatorios (jornada-signature/v1, BLK-F1-030 parte 30b), con la identidad de la app (Key Vault
+// Crypto User): el Worker firma con la llave activa y la Api publica todas. Sin el URI ninguna de las dos arranca fuera de Development.
+var exportSigningSettings = union(
+  {
+    Exports__Signing__KeyVaultUri: keyVaultUri
+    Exports__Signing__ActiveKey: exportSigningActiveKey
+  },
+  toObject(range(0, length(exportSigningKeys)), i => 'Exports__Signing__PublishedKeys__${i}', i => exportSigningKeys[i])
+)
 
 // Quién llama (ADR-IMP-001, SEC-020): el front-end de App Service es el único camino al contenedor y agrega al final de
 // X-Forwarded-For la IP que se le conectó; con Application Gateway, esa IP es de snet-agw y la anterior es la del cliente.
@@ -232,7 +256,7 @@ var appSettings = [
     OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=${environmentName}'
     // Solo Entra ID: la app entra a SQL con su identidad (usuario contenido de 05 §4.4), sin contraseña.
     ConnectionStrings__Sql: 'Server=tcp:${sqlHost},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;User Id=${app.identity.clientId};Encrypt=True;TrustServerCertificate=False;Connect Timeout=30'
-  }, clientAddressSettings, app.usesTenantKeys ? tenantKeySettings : {}, app.loadsBasemaps ? basemapsSettings : {}, app.writesExports || app.readsExports ? exportsSettings : {}, app.writesAnchors || app.readsAnchors ? anchorsSettings : {})
+  }, clientAddressSettings, app.usesTenantKeys ? tenantKeySettings : {}, app.loadsBasemaps ? basemapsSettings : {}, app.writesExports || app.readsExports ? exportsSettings : {}, app.writesAnchors || app.readsAnchors ? anchorsSettings : {}, app.signsManifests || app.publishesSigningKeys ? exportSigningSettings : {})
 ]
 
 // La connection string no es un secreto: sin Entra ID no permite enviar telemetría.

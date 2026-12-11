@@ -311,6 +311,7 @@
           "Hangfire.SqlServer": "[1.8.25, )",
           "Jornada.Application": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )",
+          "Jornada.Verifier": "[1.0.0, )",
           "Microsoft.AspNetCore.Identity.EntityFrameworkCore": "[10.0.16, )",
           "Microsoft.EntityFrameworkCore.SqlServer": "[10.0.16, )",
           "OpenIddict.EntityFrameworkCore": "[7.10.0, )"

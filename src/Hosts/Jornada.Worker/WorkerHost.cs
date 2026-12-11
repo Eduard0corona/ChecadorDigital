@@ -103,6 +103,10 @@ public static class WorkerHost
         builder.Services.AddJornadaExportFiles(builder.Configuration);
         builder.Services.AddReportingWorker();
 
+        // And the signature of the manifest of the evidence packages with the active key export-signing-v{n} of Key Vault (Exports:Signing; 05 §5.7,
+        // ADR-IMP-011), local keys only in Development: the job of the queue exports signs with it (BLK-F1-030 parts 30b and 30d).
+        builder.Services.AddJornadaManifestSigning(builder.Configuration, builder.Environment);
+
         // With the container anchors of the WORM account (Anchors:ContainerUri), where the daily anchors are written once (05 §5.6, BLK-F1-015 part 15c),
         // the job of 00:10 UTC that writes them (part 15d), over the tenants with a ledger (all but the purged) that this host reads from Platform for it.
         builder.Services.AddJornadaAnchorStore(builder.Configuration);
