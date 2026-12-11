@@ -1,0 +1,172 @@
+# BLK-F1-030 — Paquete probatorio para la autoridad
+
+> **Estado (11-dic-2026):** plan; 30a-1 (§1) en su PR; 30a-2 (§2) en su PR, apilado sobre el de 30a-1.
+>
+> **Qué es:** el ZIP de 05 §5.7 y 04 REP-028 que un perito verifica sin acceso a nuestra base: los archivos de la plantilla, la cadena canónica de cada trabajador, los anclajes diarios y las pruebas de inclusión, la plantilla usada y un manifiesto firmado con una llave de Key Vault (RF-AUT-002, RF-AUT-003, SEC-054, NRM-012, NRM-057). Depende de BLK-F1-029 (el motor de exportación y sus CSV) y de BLK-F1-015 (los anclajes y las pruebas), los dos en `main`.
+>
+> **Por qué ahora:** la resolución del dueño del 10 de diciembre de 2026 (§8, D61, propuesta en [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333)) pone el paquete probatorio después del anclaje. Como en BLK-F1-015, D61 solo adelanta el orden: el bloque ya está en el plan (10 BLK-F1-030) y en la especificación vigente (05 §5.7, 04 REP-028, 07 API-Exports e API-Integrity).
+>
+> **Bloque de CODEOWNERS.** Las especificaciones nuevas `jornada-manifest/v1`, `jornada-proof/v1` y `jornada-signature/v1` se congelan con la primera exportación en producción, como `jornada-anchor/v1`: después, un cambio incompatible exige `v:2`, vectores nuevos y un ADR.
+>
+> El bloque se entrega en partes, cada una en su PR:
+>
+> 1. **30a-1** (§1): las especificaciones `jornada-manifest/v1` (el manifiesto) y `jornada-proof/v1` (la prueba de inclusión de un día) en `Jornada.Verifier`, con sus vectores dorados, el verificador Python de referencia y [ADR-IMP-010](../adr/ADR-IMP-010-forma-del-paquete-probatorio.md) (propuesto).
+> 2. **30a-2** (§2): la especificación `jornada-signature/v1`: la firma `manifest.jws` (JWS ES256 con la carga separada, RFC 7515 apéndice F) y el JWKS, en `Jornada.Verifier` y en el verificador Python (P-256 con la biblioteca estándar), con sus vectores dorados y [ADR-IMP-011](../adr/ADR-IMP-011-firma-del-manifiesto.md) (propuesto).
+> 3. **30b**: la firma con Key Vault (`export-signing-v{n}`, firma remota sin exportar la llave), un firmante local para `Development` y las pruebas, `GET /.well-known/jwks.json` anónimo en `Jornada.Api` (el gateway ya manda `verify.` a la Api) y la llave en Bicep.
+> 4. **30c**: el contrato de evidencia de Integrity: los segmentos de la cadena de un trabajador por días UTC hasta el corte, la prueba de cada día y los documentos `anchor.json` leídos de WORM. La arista Reporting → Integrity deja de ser transversal (05 §3.4, el `SUPUESTO` de `ContractWhitelist`).
+> 5. **30d**: el ZIP en el job de la cola `exports`: `datos/` con los archivos de la plantilla, `ledger/`, `anclajes/`, `pruebas/`, `plantilla/`, `LEEME.txt`, `manifest.json` y `manifest.jws`; un solo `rep.ExportFile` (el ZIP), y `ManifestSha256`, `ManifestKid` y `VerificationCode` en `rep.ExportJob`. Reproducible con el mismo corte (TST-080, parte) y RF-AUT-003 CA1/CA2 en C#.
+> 6. **30e**: `datos/correcciones.csv` con sus secciones, entre ellas las no aceptadas (RN-164, TST-026 en su parte de exportación), desde un contrato nuevo de TimeTracking.
+> 7. **30f**: `datos/convenios.csv` (RN-168, TST-040 en su parte de exportación). Su fuente está por decidir (ver `SUPUESTO` abajo).
+> 8. **30g**: cierre: registros de los gates (RF-AUT-003, SEC-054), trazabilidad y lo que queda en espera.
+>
+> **En espera, fuera de este plan:**
+>
+> - `reporte.pdf`, `integridad.pdf` y `convenios/{id}-v{n}.pdf`: esperan la revisión G2b de la licencia de QuestPDF (29h; resolución §9.1).
+> - `datos/resumenes.csv`: espera el resumen semanal (BLK-F1-028). `datos/ausencias.csv` e `incidencias.csv`: esperan su fuente (Fase 2).
+> - `zipPassword` (el cifrado opcional de SEC-054): `System.IO.Compression` no cifra; necesita una biblioteca con revisión de licencia. La API lo sigue admitiendo e ignorando (29e-1).
+> - La retención por litigio en el manifiesto (D28): llega con el *legal hold* (BLK-F1-033).
+> - `plat.PublicVerificationRecord`, `/verify` y la CLI: BLK-F1-031.
+>
+> **Decisiones tomadas con `SUPUESTO:` que se llevan como `PREGUNTA ABIERTA` en los PR de sus partes:**
+>
+> - **Qué parte de la cadena va en el paquete.** Solo los días UTC del periodo (con un día de margen a cada lado por la zona de referencia) y los días de las entradas que referencian las filas del paquete fuera de ese rango (una corrección aceptada después del periodo, la aceptación del convenio), hasta el corte. La cadena completa desde la génesis entregaría a la autoridad marcajes de otros periodos (PRV-035). Cada tramo empieza en el primer `seq` de un día y se une con la prueba del día anterior con entradas: la hoja de esa prueba es la entrada previa del tramo (o la génesis si el tramo empieza en `seq` 1). Los anclajes van completos y contiguos del primer al último día del paquete (solo hashes), para que la cadena de anclajes se verifique en todo el rango.
+> - **Rutas.** Las de 04 REP-028, que amplía 05 §5.7: los archivos de la plantilla van en `datos/` (`datos/jornadas.csv`, no `jornadas.csv`).
+> - **`correcciones.csv` y `convenios.csv` son archivos del paquete, no conjuntos de la plantilla.** Son evidencia con columnas fijas (04 REP-028), como `ledger/`; la plantilla (RF-AUT-006) da el formato de los datos que pide la autoridad.
+> - **Fuente de `convenios.csv`.** 05 §3.4 solo deja a Reporting la parte `Retention` de `Compliance.Contracts`. Hay dos caminos: leer las aceptaciones de la cadena del trabajador (Integrity ya es transversal para Reporting y la aceptación tiene su entrada) o proponer en un PR de documentación que Reporting consuma las consultas del convenio. Se decide en 30f.
+> - **Código de verificación.** 12 caracteres de Crockford base32 al azar en grupos de 4 (`V7Q2-K9M4-XP3D`, 07), no derivados del contenido: es la llave de búsqueda de `/verify` (BLK-F1-031), y el manifiesto lo declara junto con el folio.
+
+## 1. Las especificaciones `jornada-proof/v1` y `jornada-manifest/v1` (parte 30a-1)
+
+Las dos viven en `Jornada.Verifier`, la biblioteca que también usará la CLI de BLK-F1-031, y siguen las reglas de `jornada-anchor/v1`: los documentos son sus bytes canónicos (JCS, 05 §5.3), sin espacios ni salto de línea final; ids UUID en minúsculas; hashes en 64 dígitos hex en minúsculas; días `yyyy-MM-dd`; instantes RFC 3339 en UTC con milisegundos; el lector es estricto (exactamente sus claves) y una prueba o un manifiesto mal formado da un veredicto, nunca una excepción, al verificar.
+
+### `jornada-proof/v1`: `pruebas/{fecha}/{employeeId}.json`
+
+`{"v":1,"tenant","date","employer","leaf":{"employee","entryHash","seq"},"leafIndex","leafCount","auditPath":[…],"employerIndex","tenantLeafCount","tenantPath":[…],"anchorSha256"}`. Es la prueba de 15f-2 (`GET /integrity/proofs`) sin las raíces: las raíces se leen del `anchor.json` del día, que va en el paquete, y así una prueba no puede declarar una raíz distinta de la anclada. `leaf` es la hoja de `jornada-anchor/v1` (la última entrada del trabajador en ese día UTC, bajo esa razón social).
+
+`ProofV1.Verify` revisa, en este orden (el de ADR-IMP-010 §2), y da la primera ruptura:
+
+1. los bytes de la prueba son canónicos (`NotCanonical`) y son una prueba v1 (`MalformedProof`); este paso es de la sobrecarga que recibe los bytes de la prueba;
+2. el SHA-256 de `anchorBytes` es `anchorSha256` (`AnchorSha256Mismatch`);
+3. el anclaje es canónico (`AnchorNotCanonical`) y es un documento de `jornada-anchor/v1` (`MalformedAnchor`);
+4. el tenant y el día del documento son los de la prueba (`WrongTenant`, `WrongDate`);
+5. el elemento `employerIndex` del documento es la razón social de la prueba (`WrongEmployer`), con `leafCount` hojas (`LeafCountMismatch`);
+6. `tenantLeafCount` es el número de razones sociales más uno, la cabeza de la bitácora (`TenantLeafCountMismatch`);
+7. `MerkleTree.VerifyInclusion` de la hoja con `auditPath` da la raíz de esa razón social (`LeafPathMismatch`);
+8. `MerkleTree.VerifyInclusion` del elemento con `tenantPath` da el `tenantRoot` del documento (`TenantPathMismatch`).
+
+### Cadena de un trabajador: `ledger/{employeeId}.jsonl`
+
+Los bytes canónicos de cada entrada de `jornada-ledger/v1`, uno por línea terminada en `\n`, en orden de `seq`. No lleva `prevHash` ni `entryHash`: se recalculan. Puede tener tramos (ver el `SUPUESTO` del plan): el manifiesto los declara.
+
+### `jornada-manifest/v1`: `manifest.json`
+
+`{"v":1,"kind":"AuthorityExport","folio","verificationCode","tenant","employer":{"id","legalName","rfc","registrations":[…]},"scope":{"from","to","workSites":[…],"employees":[…]|null},"reason":{"code","reference"},"sensitive":{"coordinates","selfies"},"template":{"code","version","path"},"ruleSetVersions":[…],"generatedAt","generatedBy","generator","cutoff":{"basis":"ChainHeadSeq","takenAt","chains":[{"employee","seq","entryHash"}]},"ledger":[{"employee","segments":[{"fromSeq","toSeq","baseDate"}]}],"anchors":{"from","to"}|null,"files":[{"path","sha256","bytes","rows"}]}`.
+
+- `folio` es el `exportId`; `verificationCode` tiene la forma `^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){2}$` (Crockford base32).
+- `generatedBy` es el id del usuario que la pidió; `generator`, la versión del sistema, con la forma del `generator` de `anchor.json`.
+- Las listas van ordenadas y sin repetir: `registrations` y `ruleSetVersions` por texto ordinal, `workSites`, `employees`, `chains` y `ledger` por id (`AnchorV1.CompareIds`), `segments` por `fromSeq` sin traslaparse, `files` por `path` ordinal y sin dos rutas iguales sin distinguir mayúsculas (ver abajo).
+- Un tramo cubre días UTC completos de la cadena: `baseDate` es el día anterior con entradas del trabajador, cuya prueba va en el paquete y cuya hoja es la entrada `fromSeq − 1`; es `null` solo si `fromSeq` es 1 (la génesis). Ningún `toSeq` pasa del `seq` del corte del trabajador.
+- `anchors` es el rango contiguo de días con `anclajes/{fecha}.json` en el paquete, o `null` si ningún día está anclado todavía.
+- `files` lista cada archivo del ZIP salvo `manifest.json` y `manifest.jws`: ruta relativa (`^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$`, hasta 200 caracteres), SHA-256, tamaño en bytes y filas (`rows`: las filas de datos de un CSV, las líneas de un JSONL, `null` en los demás). `template.path` sigue la misma regla de ruta.
+- Las rutas admiten mayúsculas ASCII porque el nombre normativo de las notas para el lector es `LEEME.txt` (05 §5.7, 04 REP-028). Para que un sistema de archivos que no distingue mayúsculas nunca vea dos rutas del manifiesto como un solo archivo, con el plegado ASCII (solo `A`–`Z` a `a`–`z`, sin reglas de cultura): ninguna ruta de `files` es `manifest.json` ni `manifest.jws` en ninguna combinación de mayúsculas (`Malformed`), y no hay dos rutas iguales sin distinguir mayúsculas, como `LEEME.txt` y `leeme.txt` (`NotSorted`, como cualquier repetido). El orden sigue siendo ordinal.
+
+`ManifestV1.VerifyFiles(manifest, packagePaths, open)` compara cada archivo del paquete con el manifiesto y da el primer archivo que falta, sobra o no coincide en tamaño o en SHA-256 (RF-AUT-003 CA1: el veredicto nombra el archivo). Compara las rutas exactas: `Manifest.json`, o `leeme.txt` junto a la `LEEME.txt` listada, sobran. La firma (`manifest.jws`) es de 30a-2 (§2), y el recálculo de las cadenas, las pruebas y los anclajes de todo el paquete, de la CLI (BLK-F1-031), con estas piezas.
+
+## 2. La firma `manifest.jws` y el JWKS: `jornada-signature/v1` (parte 30a-2)
+
+Vive en `Jornada.Verifier` con las otras especificaciones (`ManifestSignatureV1`, `JwksV1`, `JwkV1`) y la fija [ADR-IMP-011](../adr/ADR-IMP-011-firma-del-manifiesto.md) (propuesto). Usa `ECDsa` de .NET, sin paquetes nuevos, y revisa por su cuenta que cada llave sea un punto de P-256. Firmar con Key Vault, el firmante local y servir el JWKS son de 30b.
+
+### `manifest.jws`
+
+- Es un JWS en serialización compacta con la carga separada (RFC 7515 §7.1 y apéndice F): `BASE64URL(encabezado) ".." BASE64URL(firma)` en ASCII, sin salto de línea final. La carga son los bytes exactos de `manifest.json`, que ya va en el paquete.
+- El encabezado protegido es la forma canónica (JCS) de exactamente `{"alg":"ES256","kid":"export-signing-v{n}"}`, así que sus bytes solo dependen del `kid`. Para `export-signing-v1` es `eyJhbGciOiJFUzI1NiIsImtpZCI6ImV4cG9ydC1zaWduaW5nLXYxIn0`.
+- El `kid` es el nombre de la llave de 05 §5.7 con su versión, como `manifestKid` de 07 API-Exports: `^export-signing-v[1-9][0-9]{0,8}$`, la versión sin ceros a la izquierda.
+- La llave nunca va en el token: `jwk`, `jku`, `x5u` y `x5c` son miembros fuera del perfil. Es la de ese `kid` en el JWKS publicado.
+- La entrada de la firma es la de RFC 7515 §5.1: `ASCII(BASE64URL(encabezado) "." BASE64URL(manifest.json))`. Nunca es la carga sin codificar de RFC 7797 (sin `b64`). ES256 firma su SHA-256 (`SigningDigest`), que es lo que recibe la operación `sign` de Key Vault.
+- La firma es ES256 (RFC 7518 §3.4): ECDSA sobre P-256 con SHA-256, como los 64 bytes `r ‖ s` (IEEE P1363) que devuelve Key Vault, con `r` y `s` en [1, n−1]. Verifican tanto una `s` alta como una baja: Key Vault no normaliza `s`.
+- El base64url es estricto, para que cada firma tenga un solo archivo:
+  - sin relleno `=`;
+  - solo `A–Z a–z 0–9 - _`;
+  - ningún segmento con una longitud de la forma 4k+1;
+  - ceros en los bits que el último carácter lleva de más.
+
+`ManifestSignatureV1.Verify(jws, manifest, jwks)` revisa, en este orden (el de ADR-IMP-011 §3), y da la primera ruptura:
+
+1. los bytes son `BASE64URL(encabezado) ".." BASE64URL(firma)` en base64url estricto, con el segmento de en medio vacío (`MalformedJws`);
+2. el encabezado es su propia forma canónica (`NotCanonicalHeader`);
+3. el encabezado es exactamente `{"alg":"ES256","kid":"export-signing-v{n}"}` (`UnsupportedHeader`): otro `alg` (`none`, `HS256`…), otro miembro (`typ`, `crit`, `b64`, `jwk`…) o un `kid` fuera de su forma;
+4. la firma tiene 64 bytes, con `r` y `s` en [1, n−1] (`MalformedSignature`); una firma en DER es más larga;
+5. el JWKS tiene una entrada con ese `kid` (`UnknownKid`);
+6. esa entrada es exactamente una llave del perfil (`MalformedKey`);
+7. ECDSA verifica la firma sobre la entrada de la firma con esa llave (`BadSignature`).
+
+Más reglas:
+
+- `Verify` nunca lanza una excepción, sean cuales sean los bytes.
+- El veredicto lleva el `kid` a partir del paso 4, cuando el encabezado ya es del perfil.
+- `Parse` hace los pasos 1 a 4 y lanza `SignatureFormatException` con la ruptura. La sobrecarga de `Verify` que recibe un `ManifestSignatureV1` empieza en el paso 3: el `kid` y luego la firma.
+- `Canonicalize` rechaza con `ArgumentException` un `kid` o una firma fuera de forma.
+- La firma no juzga el manifiesto: cualquier carga es una carga, y `ManifestV1.Read` la lee aparte.
+
+### El JWKS (`/.well-known/jwks.json`, 07)
+
+- **El escritor** (`JwksV1.Create`, `Canonicalize`) da los bytes canónicos de `{"keys":[…]}`, con cada llave como `{"alg":"ES256","crv":"P-256","kid","kty":"EC","use":"sig","x","y"}` y las llaves ordenadas por `kid` en orden ordinal.
+  - Rechaza con `ArgumentException` una llave fuera del perfil o dos con el mismo `kid`.
+  - Toda llave que firmó un paquete sigue publicada.
+- **El lector** (`JwksV1.Read`, que nunca lanza; `Parse`, que lanza `JwksFormatException`) es tolerante donde RFC 7517 lo pide: cualquier espacio y orden, miembros que no conoce, entradas de otro tipo. Es estricto donde un verificador necesita una sola respuesta. Da el primer error, en este orden:
+  1. los bytes son JSON bajo las restricciones de la forma canónica (05 §5.3), con cualquier espacio y orden (`InvalidJson`). Esas restricciones son: UTF-8 sin BOM, sin miembros repetidos, sin fracciones, enteros hasta ±(2⁵³−1), nombres ASCII y hasta 64 niveles;
+  2. son un objeto cuyo `keys` es un arreglo de objetos (`Malformed`). Los demás miembros del conjunto se ignoran;
+  3. no hay dos entradas con el mismo `kid` (texto ordinal, ya sin escapes), sean lo que sean (`DuplicateKid`).
+- **Las entradas:**
+  - una entrada sin `kid` de texto se ignora;
+  - una entrada con `kid` se lista (`Kids`);
+  - una entrada listada es llave (`Keys`) solo si es exactamente una llave del perfil:
+    - el `kid` tiene la forma de arriba;
+    - los miembros son `kty`, `crv`, `kid`, `x` e `y`, más `alg` y `use` si están, y ningún otro (`d`, `key_ops`, `x5c`…);
+    - `kty` es `EC`, `crv` es `P-256`, `alg` es `ES256` y `use` es `sig`;
+    - `x` e `y` son 32 bytes cada uno en base64url estricto, menores que p y un punto de la curva (con cofactor 1, ya en el grupo);
+  - una entrada listada que no es llave solo importa cuando una firma nombra su `kid`: entonces es `MalformedKey`, nunca otra llave.
+
+### Vectores y verificador de referencia
+
+- Los vectores dorados están en `tests/Jornada.Verifier.Tests/vectors/signature-v1/`. Los genera `SignatureVectors.cs` y se regeneran con `JORNADA_WRITE_VECTORS=1`.
+  - **`signature.json`:**
+    - el JWKS publicado (`export-signing-v1` y `export-signing-v2`);
+    - 8 manifiestos: los 5 válidos de `package-v1`, uno con un byte cambiado, uno con salto de línea final y uno vacío;
+    - 110 casos con su ruptura y su `kid`, incluidos casos con dos fallas que fijan el orden:
+
+      | Veredicto | Casos | Incluye |
+      |---|---|---|
+      | válido | 12 | rotación a v2, `s` alta y baja, JWKS con espacios u otro orden |
+      | `MalformedJws` | 18 | |
+      | `NotCanonicalHeader` | 8 | |
+      | `UnsupportedHeader` | 26 | |
+      | `MalformedSignature` | 12 | |
+      | `UnknownKid` | 6 | |
+      | `MalformedKey` | 14 | |
+      | `BadSignature` | 14 | |
+  - **`jwks.json`:** 68 conjuntos con su error, sus llaves y sus `kid`: 41 válidos, 12 `InvalidJson`, 10 `Malformed` y 5 `DuplicateKid`.
+- **Las firmas de los vectores son deterministas (RFC 6979).**
+  - El firmante solo vive en el proyecto de pruebas (`DeterministicEcdsa.cs`) y se prueba contra las respuestas de RFC 6979 A.2.5.
+  - Las llaves de prueba se derivan de etiquetas (`jornada-test-export-signing-v1`…), y ningún escalar privado aparece en los vectores.
+  - El generador comprueba cada veredicto con `ManifestSignatureV1.Verify`, y las firmas válidas también con `ECDsa` de la plataforma.
+- **El verificador Python** (`jornada_ledger_ref.py`, solo biblioteca estándar):
+  - implementa P-256 con aritmética entera: suma afín, multiplicación escalar y la verificación ECDSA de FIPS 186-4 §6.4.2;
+  - antes de leer los vectores, se comprueba contra RFC 6979 A.2.5;
+  - recalcula cada veredicto sin compartir código con C#.
+- **Los vectores atrapan las revisiones que faltan.**
+  - Una copia del verificador Python que no revisa que la llave esté en la curva falla 7 casos.
+  - Una que no revisa el rango de `s` se cae con `s = n`. Si además reduce `s` módulo n, falla 4 casos.
+
+### `SUPUESTO:` de esta parte
+
+Cada uno lleva su `PREGUNTA ABIERTA` en el PR y en ADR-IMP-011.
+
+- **Sin `typ`.** El encabezado solo lleva `alg` y `kid`. La separación de tipos viene de las llaves (RFC 8725 §3.12): la familia `export-signing` solo firma manifiestos, y otro documento firmado tendría su propia familia.
+- **La carga va siempre separada.** Un segmento de en medio con contenido es `MalformedJws`.
+- **Orden de los veredictos:** primero la forma del token, luego la llave y al final la criptografía. `MalformedSignature` va antes de `UnknownKid`, porque la forma de la firma se juzga sin el JWKS.
+- **`s` alta se acepta.**
+- **El JWKS es más estricto que RFC 7517 §4.5 con los `kid` repetidos.** Un `kid` repetido entre cualquier par de entradas invalida todo el conjunto, aunque las entradas sean de otro `kty`.
+- **Una entrada que no es objeto invalida el conjunto** (`Malformed`).
+- **Una llave con miembros de más deja de ser llave.** Por ejemplo, una llave privada publicada por error, con `d`, no se usa.
+- **Toda llave que firmó sigue publicada.** La revocación de una llave comprometida queda fuera de `v1`.

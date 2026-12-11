@@ -21,8 +21,12 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AnchorPage,
   ChainPage,
+  InclusionProof,
+  IntegrityAnchorsListParams,
   IntegrityLedgerListParams,
+  IntegrityProofsGetParams,
   ProblemDetails
 } from '../../model';
 
@@ -48,6 +52,126 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getIntegrityAnchorsListUrl = (params?: IntegrityAnchorsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/integrity/anchors?${stringifiedParams}` : `/api/v1/integrity/anchors`
+}
+
+/**
+ * Cada anclaje trae anchorSha256, prevAnchorSha256 y tenantRoot en hexadecimal, la raíz y el archivo de hojas de cada razón social, la ruta del documento en la cuenta WORM y el estado de su verificación diaria (jornada-anchor/v1, SEC-007). Los hashes son los del índice en SQL: para comprobarlos, jornada-verify lee los blobs de esas rutas. from y to acotan los días (inclusivo, aaaa-mm-dd). Cubren a todo el tenant, así que piden un alcance de todo el tenant; con uno menor la respuesta es 403.
+ * @summary Los anclajes diarios del tenant, en orden de día UTC
+ */
+export const integrityAnchorsList = async (params?: IntegrityAnchorsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<AnchorPage> => {
+
+  return apiFetch<AnchorPage>(getIntegrityAnchorsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getIntegrityAnchorsListQueryKey = (params?: IntegrityAnchorsListParams,) => {
+    return [
+    `/api/v1/integrity/anchors`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getIntegrityAnchorsListQueryOptions = <TData = Awaited<ReturnType<typeof integrityAnchorsList>>, TError = ErrorType<ProblemDetails>>(params?: IntegrityAnchorsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof integrityAnchorsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getIntegrityAnchorsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof integrityAnchorsList>>> = ({ signal }) => integrityAnchorsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof integrityAnchorsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type IntegrityAnchorsListQueryResult = NonNullable<Awaited<ReturnType<typeof integrityAnchorsList>>>
+export type IntegrityAnchorsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Cada anclaje trae anchorSha256, prevAnchorSha256 y tenantRoot en hexadecimal, la raíz y el archivo de hojas de cada razón social, la ruta del documento en la cuenta WORM y el estado de su verificación diaria (jornada-anchor/v1, SEC-007). Los hashes son los del índice en SQL: para comprobarlos, jornada-verify lee los blobs de esas rutas. from y to acotan los días (inclusivo, aaaa-mm-dd). Cubren a todo el tenant, así que piden un alcance de todo el tenant; con uno menor la respuesta es 403.
+ * @summary Los anclajes diarios del tenant, en orden de día UTC
+ */
+export function useIntegrityAnchorsList<TData = Awaited<ReturnType<typeof integrityAnchorsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  IntegrityAnchorsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof integrityAnchorsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof integrityAnchorsList>>,
+          TError,
+          Awaited<ReturnType<typeof integrityAnchorsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Cada anclaje trae anchorSha256, prevAnchorSha256 y tenantRoot en hexadecimal, la raíz y el archivo de hojas de cada razón social, la ruta del documento en la cuenta WORM y el estado de su verificación diaria (jornada-anchor/v1, SEC-007). Los hashes son los del índice en SQL: para comprobarlos, jornada-verify lee los blobs de esas rutas. from y to acotan los días (inclusivo, aaaa-mm-dd). Cubren a todo el tenant, así que piden un alcance de todo el tenant; con uno menor la respuesta es 403.
+ * @summary Los anclajes diarios del tenant, en orden de día UTC
+ */
+export function useIntegrityAnchorsList<TData = Awaited<ReturnType<typeof integrityAnchorsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: IntegrityAnchorsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof integrityAnchorsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof integrityAnchorsList>>,
+          TError,
+          Awaited<ReturnType<typeof integrityAnchorsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Cada anclaje trae anchorSha256, prevAnchorSha256 y tenantRoot en hexadecimal, la raíz y el archivo de hojas de cada razón social, la ruta del documento en la cuenta WORM y el estado de su verificación diaria (jornada-anchor/v1, SEC-007). Los hashes son los del índice en SQL: para comprobarlos, jornada-verify lee los blobs de esas rutas. from y to acotan los días (inclusivo, aaaa-mm-dd). Cubren a todo el tenant, así que piden un alcance de todo el tenant; con uno menor la respuesta es 403.
+ * @summary Los anclajes diarios del tenant, en orden de día UTC
+ */
+export function useIntegrityAnchorsList<TData = Awaited<ReturnType<typeof integrityAnchorsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: IntegrityAnchorsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof integrityAnchorsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Cada anclaje trae anchorSha256, prevAnchorSha256 y tenantRoot en hexadecimal, la raíz y el archivo de hojas de cada razón social, la ruta del documento en la cuenta WORM y el estado de su verificación diaria (jornada-anchor/v1, SEC-007). Los hashes son los del índice en SQL: para comprobarlos, jornada-verify lee los blobs de esas rutas. from y to acotan los días (inclusivo, aaaa-mm-dd). Cubren a todo el tenant, así que piden un alcance de todo el tenant; con uno menor la respuesta es 403.
+ * @summary Los anclajes diarios del tenant, en orden de día UTC
+ */
+export function useIntegrityAnchorsList<TData = Awaited<ReturnType<typeof integrityAnchorsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: IntegrityAnchorsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof integrityAnchorsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getIntegrityAnchorsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export const getIntegrityLedgerListUrl = (employeeId: string,
     params?: IntegrityLedgerListParams,) => {
@@ -166,6 +290,126 @@ export function useIntegrityLedgerList<TData = Awaited<ReturnType<typeof integri
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getIntegrityLedgerListQueryOptions(employeeId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getIntegrityProofsGetUrl = (params?: IntegrityProofsGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/integrity/proofs?${stringifiedParams}` : `/api/v1/integrity/proofs`
+}
+
+/**
+ * Prueba RFC 6962 de la última entrada del trabajador registrada ese día UTC: su hoja, la ruta hasta la raíz de su razón social y la ruta de esa razón social hasta el tenantRoot del día (05 §5.6). Con el anchor.json de la cuenta WORM (anchorBlob, anchorSha256) se comprueba sin leer a ningún otro trabajador. Un trabajador fuera de tu alcance, sin entradas ese día o un día sin anclar dan 404; si los registros del día ya no coinciden con su anclaje, 409 AnchorMismatch.
+ * @summary La prueba de inclusión de un trabajador en el anclaje de un día
+ */
+export const integrityProofsGet = async (params?: IntegrityProofsGetParams, options?: Parameters<typeof apiFetch>[1]): Promise<InclusionProof> => {
+
+  return apiFetch<InclusionProof>(getIntegrityProofsGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getIntegrityProofsGetQueryKey = (params?: IntegrityProofsGetParams,) => {
+    return [
+    `/api/v1/integrity/proofs`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getIntegrityProofsGetQueryOptions = <TData = Awaited<ReturnType<typeof integrityProofsGet>>, TError = ErrorType<ProblemDetails>>(params?: IntegrityProofsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof integrityProofsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getIntegrityProofsGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof integrityProofsGet>>> = ({ signal }) => integrityProofsGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof integrityProofsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type IntegrityProofsGetQueryResult = NonNullable<Awaited<ReturnType<typeof integrityProofsGet>>>
+export type IntegrityProofsGetQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Prueba RFC 6962 de la última entrada del trabajador registrada ese día UTC: su hoja, la ruta hasta la raíz de su razón social y la ruta de esa razón social hasta el tenantRoot del día (05 §5.6). Con el anchor.json de la cuenta WORM (anchorBlob, anchorSha256) se comprueba sin leer a ningún otro trabajador. Un trabajador fuera de tu alcance, sin entradas ese día o un día sin anclar dan 404; si los registros del día ya no coinciden con su anclaje, 409 AnchorMismatch.
+ * @summary La prueba de inclusión de un trabajador en el anclaje de un día
+ */
+export function useIntegrityProofsGet<TData = Awaited<ReturnType<typeof integrityProofsGet>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  IntegrityProofsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof integrityProofsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof integrityProofsGet>>,
+          TError,
+          Awaited<ReturnType<typeof integrityProofsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Prueba RFC 6962 de la última entrada del trabajador registrada ese día UTC: su hoja, la ruta hasta la raíz de su razón social y la ruta de esa razón social hasta el tenantRoot del día (05 §5.6). Con el anchor.json de la cuenta WORM (anchorBlob, anchorSha256) se comprueba sin leer a ningún otro trabajador. Un trabajador fuera de tu alcance, sin entradas ese día o un día sin anclar dan 404; si los registros del día ya no coinciden con su anclaje, 409 AnchorMismatch.
+ * @summary La prueba de inclusión de un trabajador en el anclaje de un día
+ */
+export function useIntegrityProofsGet<TData = Awaited<ReturnType<typeof integrityProofsGet>>, TError = ErrorType<ProblemDetails>>(
+ params?: IntegrityProofsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof integrityProofsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof integrityProofsGet>>,
+          TError,
+          Awaited<ReturnType<typeof integrityProofsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Prueba RFC 6962 de la última entrada del trabajador registrada ese día UTC: su hoja, la ruta hasta la raíz de su razón social y la ruta de esa razón social hasta el tenantRoot del día (05 §5.6). Con el anchor.json de la cuenta WORM (anchorBlob, anchorSha256) se comprueba sin leer a ningún otro trabajador. Un trabajador fuera de tu alcance, sin entradas ese día o un día sin anclar dan 404; si los registros del día ya no coinciden con su anclaje, 409 AnchorMismatch.
+ * @summary La prueba de inclusión de un trabajador en el anclaje de un día
+ */
+export function useIntegrityProofsGet<TData = Awaited<ReturnType<typeof integrityProofsGet>>, TError = ErrorType<ProblemDetails>>(
+ params?: IntegrityProofsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof integrityProofsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Prueba RFC 6962 de la última entrada del trabajador registrada ese día UTC: su hoja, la ruta hasta la raíz de su razón social y la ruta de esa razón social hasta el tenantRoot del día (05 §5.6). Con el anchor.json de la cuenta WORM (anchorBlob, anchorSha256) se comprueba sin leer a ningún otro trabajador. Un trabajador fuera de tu alcance, sin entradas ese día o un día sin anclar dan 404; si los registros del día ya no coinciden con su anclaje, 409 AnchorMismatch.
+ * @summary La prueba de inclusión de un trabajador en el anclaje de un día
+ */
+export function useIntegrityProofsGet<TData = Awaited<ReturnType<typeof integrityProofsGet>>, TError = ErrorType<ProblemDetails>>(
+ params?: IntegrityProofsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof integrityProofsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getIntegrityProofsGetQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

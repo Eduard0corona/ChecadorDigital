@@ -1,10 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Pruebas de Jornada.Verifier (BLK-F1-003, TST-044): la implementación C# de jornada-ledger/v1 y jornada-audit/v1 contra los vectores
-    dorados de vectors/v1 y vectors/audit-v1, que el verificador Python de referencia (python/jornada_ledger_ref.py, solo biblioteca
-    estándar) comprueba también en CI. Un cambio de serialización (orden de claves, un número con decimales, otra zona en una fecha) cambia
-    los bytes y rompe las dos.
+    Pruebas de Jornada.Verifier (BLK-F1-003, BLK-F1-015, BLK-F1-030, TST-043, TST-044, TST-045): la implementación C# de jornada-ledger/v1,
+    jornada-audit/v1, jornada-anchor/v1, jornada-proof/v1, jornada-manifest/v1 y jornada-signature/v1 contra los vectores dorados de
+    vectors/v1, vectors/audit-v1, vectors/anchor-v1, vectors/package-v1 y vectors/signature-v1, que el verificador Python de referencia
+    (python/jornada_ledger_ref.py, solo biblioteca estándar) comprueba también en CI. Los de package-v1 salen de PackageVectors.cs y los de
+    signature-v1 de SignatureVectors.cs; se regeneran con JORNADA_WRITE_VECTORS=1. Las firmas de los vectores son deterministas: las da
+    DeterministicEcdsa.cs (RFC 6979, probado contra RFC 6979 A.2.5), que solo vive en estas pruebas, con llaves derivadas de etiquetas. Un
+    cambio de serialización (orden de claves, un número con decimales, otra zona en una fecha) cambia los bytes y rompe las dos.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
