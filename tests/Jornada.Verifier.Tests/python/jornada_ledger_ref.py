@@ -20,8 +20,14 @@ of the reader of jornada-manifest/v1, the files of a package against its manifes
 
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/package-v1
 
+And the signature manifest.jws of jornada-signature/v1 (BLK-F1-030 part 30a-2, ADR-IMP-011): a JWS ES256 with the payload detached, verified with its
+own ECDSA over P-256 (affine arithmetic on the constants of SEC 2), the strict base64url and the rules of the JWK Set. Before the vectors it checks
+itself against the curve (G of order n) and the known answers of RFC 6979 A.2.5:
+
+    python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/signature-v1
+
 The names of the errors and of the breaks are those of the vectors and of the C# enums CanonicalJsonError, ChainBreak, AnchorBreak, ProofBreak,
-ManifestError and FileBreak.
+ManifestError, FileBreak, SignatureBreak and JwksError.
 """
 
 import base64
@@ -94,6 +100,29 @@ MAX_REFERENCE = 500
 MANIFEST_PATH = "manifest.json"
 SIGNATURE_PATH = "manifest.jws"
 MAX_INT32 = 2**31 - 1
+
+SIGNATURE_SPEC = "jornada-signature/v1"
+# P-256 (SEC 2 §2.4.2, FIPS 186-4 D.1.2.3): y^2 = x^3 - 3x + b over GF(p), base point G of order n, cofactor 1.
+P256_P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
+P256_B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
+P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+P256_G = (
+    0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
+    0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5,
+)
+KID = re.compile(r"export-signing-v[1-9][0-9]{0,8}")
+BASE64URL = re.compile(r"[A-Za-z0-9_-]*")
+JWK_REQUIRED = {"kty", "crv", "kid", "x", "y"}
+JWK_OPTIONAL = {"alg", "use"}
+# RFC 6979 appendix A.2.5 (P-256, SHA-256): the public key U and the signatures (r, s) of "sample" and "test", published values to check this verifier.
+RFC6979_U = (
+    0x60FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB6,
+    0x7903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299,
+)
+RFC6979_SIGNATURES = {
+    b"sample": (0xEFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF3716, 0xF7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843ACDA8),
+    b"test": (0xF1ABB023518351CD71D881567B1EA663ED3EFCF6C5132B354F28D3B0B7D38367, 0x019F4113742A2B14BD25926B49C649155F267E60D3814B4C0CC84250E46F0083),
+}
 
 
 class CanonicalError(ValueError):
@@ -817,6 +846,127 @@ def _base64url(text):
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
+def _strict_base64url(text):
+    """The bytes of strict base64url (RFC 4648 §5 without padding), or None: only A-Z a-z 0-9 - _, never 4k+1 characters, and the bits beyond the
+    bytes zero, which is to say that encoding the bytes again gives the same text (one text per bytes)."""
+    if not isinstance(text, str) or BASE64URL.fullmatch(text) is None or len(text) % 4 == 1:
+        return None
+    data = _base64url(text)
+    return data if base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii") == text else None
+
+
+def _p256_on_curve(point):
+    """Whether a point (x, y) is on P-256 with both coordinates reduced. An affine point on the curve is never the point at infinity, and with
+    cofactor 1 it is in the group of order n."""
+    x, y = point
+    return 0 <= x < P256_P and 0 <= y < P256_P and (y * y - (x * x * x - 3 * x + P256_B)) % P256_P == 0
+
+
+def _p256_add(left, right):
+    """The sum of two points of P-256 in affine coordinates; None is the point at infinity."""
+    if left is None:
+        return right
+    if right is None:
+        return left
+    if left[0] == right[0]:
+        if (left[1] + right[1]) % P256_P == 0:
+            return None
+        slope = (3 * left[0] * left[0] - 3) * pow(2 * left[1], -1, P256_P) % P256_P
+    else:
+        slope = (right[1] - left[1]) * pow(right[0] - left[0], -1, P256_P) % P256_P
+    x = (slope * slope - left[0] - right[0]) % P256_P
+    return x, (slope * (left[0] - x) - left[1]) % P256_P
+
+
+def _p256_multiply(scalar, point):
+    result = None
+    for bit in bin(scalar)[2:] if scalar > 0 else "":
+        result = _p256_add(result, result)
+        if bit == "1":
+            result = _p256_add(result, point)
+    return result
+
+
+def ecdsa_p256_verify(public_key, message, r, s):
+    """ECDSA over P-256 with SHA-256 (FIPS 186-4 §6.4.2) of a message, with r and s already in [1, n-1]. Both a low and a high s verify."""
+    e = int.from_bytes(hashlib.sha256(message).digest(), "big")
+    w = pow(s, -1, P256_N)
+    point = _p256_add(_p256_multiply(e * w % P256_N, P256_G), _p256_multiply(r * w % P256_N, public_key))
+    return point is not None and point[0] % P256_N == r
+
+
+def _jwk_key(entry):
+    """The point of an entry of a JWK Set that is exactly a key of jornada-signature/v1, or None: kid export-signing-v{n}; members kty, crv, kid, x
+    and y, plus alg and use if present, and no other; kty EC, crv P-256, alg ES256, use sig; x and y strict base64url of 32 bytes, below p and on
+    the curve."""
+    if not JWK_REQUIRED <= set(entry) <= JWK_REQUIRED | JWK_OPTIONAL:
+        return None
+    if not (_matches(entry["kid"], KID) and entry["kty"] == "EC" and entry["crv"] == "P-256"
+            and entry.get("alg", "ES256") == "ES256" and entry.get("use", "sig") == "sig"):
+        return None
+    x, y = _strict_base64url(entry["x"]), _strict_base64url(entry["y"])
+    if x is None or y is None or len(x) != 32 or len(y) != 32:
+        return None
+    point = (int.from_bytes(x, "big"), int.from_bytes(y, "big"))
+    return point if _p256_on_curve(point) else None
+
+
+def read_jwks(data):
+    """({"kids": [...], "keys": {kid: point}}, None) for the bytes of a JWK Set, or (None, the error): InvalidJson (not JSON under the restrictions
+    of the canonical form, with any whitespace and order), Malformed (not an object whose keys is an array of objects; other members are ignored)
+    or DuplicateKid (two entries with the same kid, whatever they are). An entry without a kid that is a string is ignored; one with a kid is listed
+    in kids, and is a key only if _jwk_key says so."""
+    try:
+        canonicalize(data)
+    except CanonicalError:
+        return None, "InvalidJson"
+    value = json.loads(data.decode("utf-8"))
+    if not (isinstance(value, dict) and isinstance(value.get("keys"), list) and all(isinstance(entry, dict) for entry in value["keys"])):
+        return None, "Malformed"
+    kids, keys = [], {}
+    for entry in value["keys"]:
+        kid = entry.get("kid")
+        if not isinstance(kid, str):
+            continue
+        if kid in kids:
+            return None, "DuplicateKid"
+        kids.append(kid)
+        point = _jwk_key(entry)
+        if point is not None:
+            keys[kid] = point
+    return {"kids": sorted(kids, key=_utf16_order), "keys": keys}, None
+
+
+def verify_signature(jws, manifest, jwks):
+    """(break, kid) of the bytes of manifest.jws against the bytes of manifest.json and a JWK Set of read_jwks: break None if the key of the kid
+    signed them, and kid None until the header is of the profile. The order is that of BLK-F1-030 §2."""
+    try:
+        parts = jws.decode("ascii").split(".")
+    except UnicodeDecodeError:
+        return "MalformedJws", None
+    if len(parts) != 3 or parts[1] != "":
+        return "MalformedJws", None
+    header, signature = _strict_base64url(parts[0]), _strict_base64url(parts[2])
+    if header is None or signature is None:
+        return "MalformedJws", None
+    if not _canonical(header):
+        return "NotCanonicalHeader", None
+    fields = json.loads(header.decode("utf-8"))
+    if not (isinstance(fields, dict) and sorted(fields) == ["alg", "kid"] and fields["alg"] == "ES256" and _matches(fields["kid"], KID)):
+        return "UnsupportedHeader", None
+    kid = fields["kid"]
+    r, s = int.from_bytes(signature[:32], "big"), int.from_bytes(signature[32:], "big")
+    if len(signature) != 64 or not (1 <= r < P256_N and 1 <= s < P256_N):
+        return "MalformedSignature", kid
+    if kid not in jwks["kids"]:
+        return "UnknownKid", kid
+    if kid not in jwks["keys"]:
+        return "MalformedKey", kid
+    # The signing input of RFC 7515 §5.1: the header as it came (strict base64url has one text), a dot and the manifest in base64url.
+    signing_input = parts[0].encode("ascii") + b"." + base64.urlsafe_b64encode(manifest).rstrip(b"=")
+    return (None if ecdsa_p256_verify(jwks["keys"][kid], signing_input, r, s) else "BadSignature"), kid
+
+
 def _stored(entry):
     return {
         "seq": entry["seq"],
@@ -831,6 +981,8 @@ def _head(head):
 
 
 def check_vectors(directory):
+    if (directory / "signature.json").exists():
+        return _check_signature_vectors(directory)
     if not (directory / "chain.json").exists() and (directory / "proof.json").exists():
         return _check_package_vectors(directory)
     spec = json.loads((directory / "chain.json").read_text(encoding="utf-8"))["spec"]
@@ -1117,16 +1269,78 @@ def _check_package_vectors(directory):
     return failures
 
 
+def _p256_self_check():
+    """The curve and the verifier against published values, before any vector: G is on the curve and of order n, and the signatures of RFC 6979
+    A.2.5 verify with U (also with n - s), and not over the other message."""
+    failures = []
+    if not _p256_on_curve(P256_G) or _p256_multiply(P256_N, P256_G) is not None or _p256_multiply(P256_N - 1, P256_G) != (P256_G[0], P256_P - P256_G[1]):
+        failures.append("P-256: G is not a point of order n")
+    if not _p256_on_curve(RFC6979_U):
+        failures.append("RFC 6979 A.2.5: U is not on the curve")
+    for message, (r, s) in RFC6979_SIGNATURES.items():
+        other = b"test" if message == b"sample" else b"sample"
+        if not (ecdsa_p256_verify(RFC6979_U, message, r, s) and ecdsa_p256_verify(RFC6979_U, message, r, P256_N - s)) or ecdsa_p256_verify(RFC6979_U, other, r, s):
+            failures.append(f"RFC 6979 A.2.5: the signature of {message.decode('ascii')}")
+    return failures
+
+
+def _check_signature_vectors(directory):
+    failures = _p256_self_check()
+    signatures = json.loads((directory / "signature.json").read_text(encoding="utf-8"))
+    if signatures["spec"] != SIGNATURE_SPEC:
+        failures.append(f"signature: spec {signatures['spec']}")
+    manifests = signatures["manifests"]
+    package = json.loads((directory.parent / "package-v1" / "manifest.json").read_text(encoding="utf-8"))
+    for vector in package["valid"]:
+        if manifests.get(vector["name"]) != vector["manifest"]:
+            failures.append(f"signature: the manifest {vector['name']} is not the one of package-v1")
+        if not any(case["manifest"] == vector["name"] and case["expected"]["break"] is None for case in signatures["cases"]):
+            failures.append(f"signature: no valid signature of the manifest {vector['name']}")
+    published = signatures["jwks"].encode("utf-8")
+    jwks, error = read_jwks(published)
+    if error is not None or canonicalize(published) != published or jwks["kids"] != ["export-signing-v1", "export-signing-v2"] or len(jwks["keys"]) != 2:
+        failures.append("signature: the published JWK Set is not v1 and v2 in its canonical form")
+    for case in signatures["cases"]:
+        jwks, error = read_jwks(case["jwks"].encode("utf-8"))
+        if error is not None:
+            failures.append(f"signature case {case['name']}: the JWK Set is {error}")
+            continue
+        got = verify_signature(case["jws"].encode("utf-8"), manifests[case["manifest"]].encode("utf-8"), jwks)
+        expected = (case["expected"]["break"], case["expected"]["kid"])
+        if got != expected:
+            failures.append(f"signature case {case['name']}: {got} != {expected}")
+
+    keysets = json.loads((directory / "jwks.json").read_text(encoding="utf-8"))
+    for case in keysets["cases"]:
+        jwks, error = read_jwks(case["jwks"].encode("utf-8"))
+        got = {
+            "error": error,
+            "keys": None if jwks is None else sorted(jwks["keys"], key=_utf16_order),
+            "kids": None if jwks is None else jwks["kids"],
+        }
+        if got != case["expected"]:
+            failures.append(f"jwks case {case['name']}: {got} != {case['expected']}")
+    return failures
+
+
 def main(arguments):
     if len(arguments) != 2 or arguments[0] != "check-vectors":
-        print("usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1 | vectors/anchor-v1 | vectors/package-v1>", file=sys.stderr)
+        print(
+            "usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1 | vectors/anchor-v1 | vectors/package-v1 | vectors/signature-v1>",
+            file=sys.stderr,
+        )
         return 2
     directory = Path(arguments[1])
     failures = check_vectors(directory)
     for failure in failures:
         print(f"FAIL {failure}")
     chain = directory / "chain.json"
-    spec = json.loads(chain.read_text(encoding="utf-8"))["spec"] if chain.exists() else f"{PROOF_SPEC} y {MANIFEST_SPEC}"
+    if chain.exists():
+        spec = json.loads(chain.read_text(encoding="utf-8"))["spec"]
+    elif (directory / "signature.json").exists():
+        spec = SIGNATURE_SPEC
+    else:
+        spec = f"{PROOF_SPEC} y {MANIFEST_SPEC}"
     print(f"OK: los vectores de {spec} coinciden." if not failures else f"{len(failures)} vector(es) no coinciden.")
     return 1 if failures else 0
 
