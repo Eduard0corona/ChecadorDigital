@@ -412,6 +412,8 @@ module appService 'modules/appservice.bicep' = {
     tzdbContainerUri: '${storage.outputs.blobEndpoint}tzdb'
     basemapsContainerUri: '${storage.outputs.blobEndpoint}basemaps'
     exportsContainerUri: '${storage.outputs.blobEndpoint}exports'
+    // La cuenta WORM se despliega después, en su propio grupo y stack (infra/anchor/main.bicep): aquí solo se nombra, con el mismo nombre que allá.
+    anchorsContainerUri: 'https://stjornadaanchor${environmentName}${nameSuffix}.blob.${environment().suffixes.storage}/anchors'
     gatewaySubnetAddressPrefix: deployGateway ? network.outputs.gatewaySubnetAddressPrefix : ''
     tags: allTags
   }

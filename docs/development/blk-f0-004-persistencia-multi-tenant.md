@@ -68,6 +68,8 @@ SEC-002 queda en `tools/gates/implemented-sec.txt`, con pruebas nombradas `SEC_0
 
 El dueño las aprobó el **2026-11-29**, ambas de **versión exacta**, y quedaron declaradas en la descripción de Eduard0corona/ChecadorDigital#46 (D52: las licencias se revisan por dependencia en el PR). Las dos llegan por `Microsoft.Data.SqlClient` 6.1.7, que exige EF Core 10.0.15. Cada actualización de SqlClient vuelve a pedir aprobación.
 
+**Actualización (11-dic-2026):** EF Core 10.0.16, la entrega que corrige la vulnerabilidad alta GHSA-fq9x-gv3c-8fxr, exige `Microsoft.Data.SqlClient` 6.1.8 (MIT). La 6.1.8 pide las mismas `SNI.runtime` 6.0.3 y `Microsoft.Identity.Client.Broker` 4.84.2 (que trae `NativeInterop` 0.20.6), así que las dos versiones de la excepción no cambian. Como cada actualización de SqlClient vuelve a pedir aprobación, se pide en Eduard0corona/ChecadorDigital#343.
+
 | Paquete | Versión | Licencia | Notas |
 |---|---|---|---|
 | `Microsoft.Data.SqlClient.SNI.runtime` | 6.0.3 | Microsoft Software License Terms. `LICENSE.txt` con SHA-256 `9335e8ba…932a` | El mismo texto que la 6.0.2 aprobada en BLK-F0-003. Es la capa de red nativa de SqlClient |
