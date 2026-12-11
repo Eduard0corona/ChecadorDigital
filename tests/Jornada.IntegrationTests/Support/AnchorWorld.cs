@@ -120,8 +120,8 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
         return await job.RunAsync(tenant, Token);
     }
 
-    /// <summary>One run of <see cref="VerifyIntegrityJob"/> over the tenant.</summary>
-    public static async Task<int> VerifyAsync(AnchorWorld world, TenantId tenant, int maxDaysPerRun = 62)
+    /// <summary>One run of <see cref="VerifyIntegrityJob"/> over the tenant, whose unit of work may wrap the one of its own scope.</summary>
+    public static async Task<int> VerifyAsync(AnchorWorld world, TenantId tenant, int maxDaysPerRun = 62, Func<IUnitOfWork, IUnitOfWork>? unitOfWork = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         using var tenantScope = TenantScope.Begin(tenant);
@@ -130,7 +130,7 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
         var job = new VerifyIntegrityJob(
             services.GetRequiredService<IntegrityDbContext>(),
             services.GetRequiredService<IAnchorBlobStore>(),
-            services.GetRequiredService<IUnitOfWork>(),
+            (unitOfWork ?? (static inner => inner))(services.GetRequiredService<IUnitOfWork>()),
             services.GetRequiredService<IOutbox>(),
             services.GetRequiredService<IClock>(),
             services.GetRequiredService<ILogger<VerifyIntegrityJob>>())
@@ -268,8 +268,8 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
 
     /// <summary>The tenants in operation, as the test says.</summary>
     /// <summary>
-    /// A unit of work that holds its run until the other run reaches its transaction too, so that both have read the day as not indexed and written or
-    /// adopted the blobs before either inserts the rows.
+    /// A unit of work that holds its run until the other run reaches its transaction too, so that both have read the day before either writes: as not
+    /// indexed, with the blobs written or adopted, in the anchor; as <c>Pending</c>, and verified, in the verification.
     /// </summary>
     internal sealed class BarrierUnitOfWork(IUnitOfWork inner, Barrier barrier) : IUnitOfWork
     {
