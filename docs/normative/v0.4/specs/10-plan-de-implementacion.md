@@ -625,7 +625,7 @@ flowchart LR
 - **Implementa:** RF-HEX-001…008; NRM-022, 023, 026…032; RN-028, 032, 080…090, 186; `ENT-OvertimeRecord`, `ENT-OvertimeRequest`, `ENT-WorkweekRecord` (`LegalOverflowMinutes`), `ENT-EmergencyExtension`, `ENT-ComplianceAlert`; API-Overtime, API-Requests.
 - **Depende de:** BLK-F2-003, BLK-F2-004.
 - **Terminado cuando:** TST-011…TST-019; TST-001 y TST-003 (partes de extra); TST-079 (topes por año); TST-092 (siniestro).
-- **Riesgos y notas:** antes de empezar, validar con abogado 03 P-01 y P-06; si no hay respuesta, implementar los defaults de 03 detrás de parámetros.
+- **Riesgos y notas:** antes de empezar, validar con abogado 03 P-01 y P-06, y RN-026, RN-027 y RN-071 (H-001, README §4.1 pregunta 11); si no hay respuesta, implementar los defaults de 03 detrás de parámetros. Casos para el dictamen de H-001: llegada anticipada con y sin trabajo real y con y sin autorización; pausa tomada y no tomada; objeción del trabajador; turno nocturno; marcajes originales intactos; recálculo con la versión de reglas anterior y la nueva.
 
 #### BLK-F2-012 · Correcciones masivas · `M` · mixto
 - **Alcance:** lote con selección por centro, grupo y fecha; plantilla de corrección; una corrección individual por trabajador con su propio ciclo; seguimiento del lote (% aceptadas); sin aceptación ni resolución masivas (03 S-24); extensión de UX-072.

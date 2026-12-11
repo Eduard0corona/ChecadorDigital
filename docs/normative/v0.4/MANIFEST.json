@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-11-21",
+  "date": "2026-12-11",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 5744,
-      "sha256": "2d380f8a92f5564247405fe27578b452148768b1384f45d9633806f314b3d8a9"
+      "bytes": 6584,
+      "sha256": "009525d1f487ba0fc7c1eeff966fbcc9056269e9a097bdc70427b175f2f2c708"
     },
     {
       "path": "README.md",
@@ -48,8 +48,8 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 188409,
-      "sha256": "40774c2c8a8509bf8da4fff6f9bcb66a8f1768ffd568dc474c9d08232dfff7b8"
+      "bytes": 188459,
+      "sha256": "4085058dfa2b4be84655886ce0901bb6f2c19c95eeb953152ada910f5bbdb95f"
     },
     {
       "path": "decision-log.md",
@@ -178,13 +178,13 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 153085,
-      "sha256": "23a9e40a89f1a2ba33f0d5631ecfb2ab13d29949e217208df7dbf219ee84097e"
+      "bytes": 155050,
+      "sha256": "266ff4d43ec6bb716405edf83b1ab22b12adf4484d2db1bb6a8ea726983fcce5"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
-      "bytes": 139125,
-      "sha256": "949ed5e80f6c3dc7f2ad7f3396739ac2ed72ac27489d36f170ae9b63fa2c16ca"
+      "bytes": 139148,
+      "sha256": "c9fde7e2121a9717ccafeb830871b560476cfa665a4c780ccb2de2265adf7f4b"
     },
     {
       "path": "specs/05-arquitectura.md",
@@ -203,13 +203,13 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 159886,
-      "sha256": "52314df3e7dde2543f105092d27d3ce48079ddaf26a060cbd72ba534217fea6c"
+      "bytes": 160205,
+      "sha256": "94eec700bdf21cf43772bf727a471055d62876d0d205bb82def622eaebdbe939"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
-      "bytes": 29674,
-      "sha256": "47ef9fcc7c3dbcb8bdb2ea30d92287a4675c0d2f0415f8d7889837829988be74"
+      "bytes": 29721,
+      "sha256": "8532b6177ed9c7ea260e035e12afdc09f2d60ba67f2dce49ff127204f8d90b85"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
