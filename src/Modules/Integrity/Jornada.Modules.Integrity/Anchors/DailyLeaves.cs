@@ -18,16 +18,37 @@ internal static class DailyLeaves
     /// <param name="context">The context of the module, in the scope of the tenant.</param>
     /// <param name="day">The UTC day.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
-    public static async Task<IReadOnlyList<(Guid Employer, IReadOnlyList<AnchorLeafV1> Leaves)>> ReadAsync(
-        IntegrityDbContext context, DateOnly day, CancellationToken cancellationToken)
+    public static Task<IReadOnlyList<(Guid Employer, IReadOnlyList<AnchorLeafV1> Leaves)>> ReadAsync(
+        IntegrityDbContext context, DateOnly day, CancellationToken cancellationToken) => ReadAsync(context, day, employer: null, cancellationToken);
+
+    /// <summary>
+    /// The leaves of <paramref name="day"/> under one employer, in the order of its leaves file, or none: the same query as <see cref="ReadAsync(IntegrityDbContext, DateOnly, CancellationToken)"/>
+    /// bounded to the employer, for the proof of inclusion of a worker (07 API-Integrity, part 15f-2).
+    /// </summary>
+    /// <param name="context">The context of the module, in the scope of the tenant.</param>
+    /// <param name="day">The UTC day.</param>
+    /// <param name="employer">The employer.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    public static async Task<IReadOnlyList<AnchorLeafV1>> ReadAsync(IntegrityDbContext context, DateOnly day, Guid employer, CancellationToken cancellationToken)
+    {
+        var employers = await ReadAsync(context, day, (Guid?)employer, cancellationToken).ConfigureAwait(false);
+        return employers.Count == 0 ? [] : employers[0].Leaves;
+    }
+
+    private static async Task<IReadOnlyList<(Guid Employer, IReadOnlyList<AnchorLeafV1> Leaves)>> ReadAsync(
+        IntegrityDbContext context, DateOnly day, Guid? employer, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         var start = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
         var end = day.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
         var lasts = new Dictionary<(Guid Employer, Guid Employee), (long Seq, byte[] EntryHash)>();
-        var entries = context.LedgerEntries
-            .AsNoTracking()
-            .Where(entry => entry.RecordedAtUtc >= start && entry.RecordedAtUtc < end)
+        var range = context.LedgerEntries.AsNoTracking().Where(entry => entry.RecordedAtUtc >= start && entry.RecordedAtUtc < end);
+        if (employer is { } only)
+        {
+            range = range.Where(entry => entry.EmployerId == only);
+        }
+
+        var entries = range
             .Select(static entry => new { entry.EmployerId, entry.EmployeeId, entry.Seq, entry.EntryHash })
             .AsAsyncEnumerable();
         await foreach (var entry in entries.WithCancellation(cancellationToken).ConfigureAwait(false))

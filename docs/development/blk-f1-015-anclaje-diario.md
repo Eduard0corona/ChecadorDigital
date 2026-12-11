@@ -1,6 +1,6 @@
 # BLK-F1-015 — Raíz Merkle diaria, anclaje WORM y verificación diaria
 
-> **Estado (11-dic-2026):** en curso. 15a, 15b y 15c en `main`; 15d, 15e y 15f en revisión.
+> **Estado (11-dic-2026):** en curso. 15a, 15b y 15c en `main`; 15d, 15e, 15f-1 y 15f-2 en revisión.
 >
 > **Por qué ahora:** la resolución del dueño del 10 de diciembre de 2026 pide construir el anclaje de inmediato conforme a ADR-003 (D61, propuesta para el paquete en [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333); todavía no está en README §1.3 ni en el registro de aprobaciones). D61 solo adelanta el orden: el bloque ya está en el plan (10 BLK-F1-015) y en la especificación vigente (05 §5.6–§5.7), así que nada de lo que construye depende de que D54–D63 se incorporen al paquete.
 >
@@ -171,3 +171,27 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 ### Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - 07 API-Integrity: la forma de la respuesta de `GET /integrity/anchors` (como ya la tiene `GET /integrity/proofs`), su paginación y el 403 con un alcance menor que el tenant.
+
+## 8. La prueba de inclusión (parte 15f-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Ruta | `src/Modules/Integrity/Jornada.Modules.Integrity/Anchors/ProofEndpoints.cs` | `GET /api/v1/integrity/proofs?employeeId=&date=` (`IntegrityProofs_Get`), con `Integrity.View` y el alcance de quien llama, como la cadena: fuera de él, 404 (07 §2.3). |
+| Consulta | `Anchors/ReadProof.cs` | La hoja es la última entrada del trabajador registrada ese día UTC, bajo la razón social de esa entrada. Las hojas de esa razón social salen de `DailyLeaves`, la misma lectura del anclaje (ahora también para una sola razón social), y los elementos del árbol del tenant salen de `integ.DailyMerkleRoot` con la cabeza de bitácora de `integ.DailyAnchor`. Da la hoja, `leafIndex`, `leafCount` y la ruta RFC 6962 hasta `employerRoot`, y `employerIndex`, `tenantLeafCount` y la ruta hasta `tenantRoot`, con `anchorSha256` y `anchorBlob`. Hashes en hex minúscula. |
+| Autocomprobación | `ReadProofHandler` | Antes de responder recalcula la raíz de la razón social y el `tenantRoot` y los compara con el índice. Si el *ledger* ya no da las raíces ancladas (por ejemplo, una entrada válida insertada en un día ya anclado), responde 409 `AnchorMismatch` en vez de una prueba que no verifica. |
+| 404 | `ReadProofHandler` | Trabajador fuera del alcance, sin entradas ese día, día sin anclar o de otro tenant: la misma respuesta. |
+| Contrato | `openapi/v1.json`, `packages/api-client/src/generated/**` | Regenerados. |
+| Pruebas | `tests/Jornada.IntegrationTests/InclusionProofTests.cs` (SQL Server 2022 y Azurite), `StructureEndpointsTests.Proofs.cs` | Con el job real: cada trabajador del día tiene una prueba que verifica con `MerkleTree.VerifyInclusion` contra el `anchor.json` leído de Azurite, incluido el que cambió de razón social durante el día (la prueba es de su última entrada, que está en el archivo de hojas de WORM). Fuera del alcance, sin entradas, día sin anclar y otro tenant dan 404; una entrada insertada en el día anclado deja sin prueba a su razón social (409) y no a la otra; validación. Por HTTP: la forma del JSON, la verificación contra las raíces del día, HR y auditor de un centro de trabajo (200 a su alcance, 404 fuera), nómina 403 y cuatro consultas inválidas. |
+
+### `SUPUESTO:` (con `PREGUNTA ABIERTA` en el PR)
+
+- `SUPUESTO:` la respuesta agrega `leafIndex`, `leafCount`, `employerIndex` y `tenantLeafCount` al ejemplo de 07. RFC 9162 §2.1.3.2 necesita la posición y el tamaño del árbol para verificar; los tamaños también están en `anchor.json`, pero la posición no.
+- `SUPUESTO:` la prueba se arma desde SQL (el *ledger* y el índice), no desde los archivos de hojas de WORM. Quien verifica la compara con el `anchor.json` de WORM, así que una prueba armada con datos alterados no verifica. El servicio se niega antes (409).
+- `SUPUESTO:` `AnchorMismatch` (409) es un código de este módulo; 07 §1.3 no tiene uno para este caso.
+- `SUPUESTO:` a diferencia de `GET /integrity/anchors`, la prueba sigue el alcance del trabajador: HR o el auditor de un centro de trabajo la obtienen para su gente. La ruta solo trae hashes de los vecinos, nunca sus identificadores.
+- `SUPUESTO:` un trabajador que cambió de razón social durante el día tiene una hoja en cada una; la prueba es de la última entrada del día.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 07 API-Integrity: los campos `leafIndex`, `leafCount`, `employerIndex` y `tenantLeafCount` en el ejemplo de `GET /integrity/proofs`, y sus respuestas 404 y 409 `AnchorMismatch`.
+- 07 §1.3: el código `AnchorMismatch`.

@@ -103,3 +103,40 @@ export const IntegrityLedgerListResponse = zod.object({
   "nextCursor": zod.string().nullable()
 })
 
+/**
+ * Prueba RFC 6962 de la última entrada del trabajador registrada ese día UTC: su hoja, la ruta hasta la raíz de su razón social y la ruta de esa razón social hasta el tenantRoot del día (05 §5.6). Con el anchor.json de la cuenta WORM (anchorBlob, anchorSha256) se comprueba sin leer a ningún otro trabajador. Un trabajador fuera de tu alcance, sin entradas ese día o un día sin anclar dan 404; si los registros del día ya no coinciden con su anclaje, 409 AnchorMismatch.
+ * @summary La prueba de inclusión de un trabajador en el anclaje de un día
+ */
+export const IntegrityProofsGetQueryParams = zod.object({
+  "employeeId": zod.uuid().optional(),
+  "date": zod.string().optional()
+})
+
+export const integrityProofsGetResponseLeafSeqRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const integrityProofsGetResponseLeafIndexRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const integrityProofsGetResponseLeafCountRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const integrityProofsGetResponseEmployerIndexRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const integrityProofsGetResponseTenantLeafCountRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const IntegrityProofsGetResponse = zod.object({
+  "employeeId": zod.uuid(),
+  "date": zod.string(),
+  "leaf": zod.object({
+  "employee": zod.uuid(),
+  "seq": zod.union([zod.int(),zod.stringFormat('int64', integrityProofsGetResponseLeafSeqRegExpTwo)]),
+  "entryHash": zod.string()
+}),
+  "employerId": zod.uuid(),
+  "employerRoot": zod.string(),
+  "leafIndex": zod.union([zod.int(),zod.stringFormat('int32', integrityProofsGetResponseLeafIndexRegExpTwo)]),
+  "leafCount": zod.union([zod.int(),zod.stringFormat('int32', integrityProofsGetResponseLeafCountRegExpTwo)]),
+  "auditPath": zod.array(zod.string()),
+  "tenantRoot": zod.string(),
+  "employerIndex": zod.union([zod.int(),zod.stringFormat('int32', integrityProofsGetResponseEmployerIndexRegExpTwo)]),
+  "tenantLeafCount": zod.union([zod.int(),zod.stringFormat('int32', integrityProofsGetResponseTenantLeafCountRegExpTwo)]),
+  "tenantPath": zod.array(zod.string()),
+  "anchorSha256": zod.string(),
+  "anchorBlob": zod.string()
+})
+
