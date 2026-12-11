@@ -344,4 +344,4 @@ Además, la revisión de la v0.4 encontró y corrigió texto viejo que contradec
 
 | Fecha | Discrepancia | Documentos | Resolución | Estado |
 |---|---|---|---|---|
-| — | (sin discrepancias abiertas) | — | — | — |
+| 2026-12-11 | H-006: 08 §4.5 escribía `SHA-256(canonical(evento) ‖ prevHash)`, con el orden de concatenación invertido respecto de ADR-003, 05 §5.3 y 06 | 08 §4.5; ADR-003; 05 §5.3; 06 | Se corrige 08 al texto de ADR-003 (`SHA-256(prevHash ‖ UTF-8(JCS(entry)))`). No cambia `jornada-ledger/v1`: el código (`LedgerV1`, `LedgerEntry`, `AuditV1`), los verificadores C# y Python y los vectores dorados ya usan ese orden | Resuelto |
