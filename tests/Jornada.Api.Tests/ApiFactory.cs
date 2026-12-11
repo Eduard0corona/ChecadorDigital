@@ -84,14 +84,18 @@ public class ApiFactory : WebApplicationFactory<Program>
             }));
         }
 
-        // Outside Development the host needs the issuer of Jornada.Identity, the secret of its BFF client and the Key Vault of the KEKs of the tenants;
-        // nothing here calls the provider (its documents are read at the first token or sign-in) nor the vault (it is reached at the first value
-        // encrypted). The secret is a random value of this run, never a real one.
+        // Outside Development the host needs the issuer of Jornada.Identity, the secret of its BFF client, the Key Vault of the KEKs of the tenants and the
+        // keys of the signature of the manifests (BLK-F1-030 part 30b); nothing here calls the provider (its documents are read at the first token or
+        // sign-in) nor the vault (it is reached at the first value encrypted, or at the first read of /.well-known/jwks.json). The secret is a random value
+        // of this run, never a real one.
         if (_environment != "Development")
         {
             builder.UseSetting("Identity:Authority", "https://id.jornada.test/");
             builder.UseSetting("Identity:Bff:ClientSecret", Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)));
             builder.UseSetting("Encryption:KeyVaultUri", "https://kv-jornada-test.vault.azure.net/");
+            builder.UseSetting("Exports:Signing:KeyVaultUri", "https://kv-jornada-test.vault.azure.net/");
+            builder.UseSetting("Exports:Signing:ActiveKey", "export-signing-v1");
+            builder.UseSetting("Exports:Signing:PublishedKeys:0", "export-signing-v1");
             if (WithActivationPepper)
             {
                 builder.UseSetting("Activation:CodePepper", Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));

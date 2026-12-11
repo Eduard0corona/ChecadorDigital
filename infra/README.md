@@ -16,7 +16,7 @@ Los entornos de Azure de Checador Digital, todos en **Mexico Central** (D12, PRV
 | `ps-rule.yaml` | La configuración de PSRule for Azure (residencia: solo `mexicocentral`) y sus exclusiones, cada una con su motivo | — |
 
 Todo lo que guarda datos queda **sin acceso público** y detrás de un private endpoint:
-- Key Vault, con RBAC, *soft delete* de 90 días y *purge protection* (SEC-036);
+- Key Vault, con RBAC, *soft delete* de 90 días y *purge protection* (SEC-036), y las llaves `export-signing-v{n}` que firman los manifiestos de los paquetes probatorios (EC P-256, no exportables y sin rotación automática: se rota con un nombre nuevo, [nota de BLK-F1-030](../docs/development/blk-f1-030-paquete-probatorio.md) §3);
 - Storage ZRS, solo con Entra ID, sin claves compartidas, con TLS 1.2 y cifrado de infraestructura (SEC-032);
 - Azure SQL, solo con Entra ID (sin usuario ni contraseña de SQL), con respaldos ZRS y PITR de 35 días: *serverless* en dev y con redundancia de zona en staging y prod (D23).
 

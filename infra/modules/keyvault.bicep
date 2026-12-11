@@ -34,6 +34,9 @@ type roleAssignmentType = {
 @description('Los roles de datos sobre el Key Vault.')
 param roleAssignments roleAssignmentType[]
 
+@description('Los nombres de las llaves que firman los manifiestos de los paquetes probatorios (jornada-signature/v1, ADR-IMP-011): cada nombre es un kid (export-signing-v{n}).')
+param exportSigningKids string[]
+
 @description('Etiquetas de los recursos.')
 param tags object
 
@@ -56,6 +59,22 @@ module vault 'br/public:avm/res/key-vault/vault:0.14.3' = {
       defaultAction: 'Deny'
     }
     roleAssignments: roleAssignments
+    // Las llaves de firma de los manifiestos (BLK-F1-030 parte 30b): EC P-256 (ES256), solo firmar y verificar, y no exportables (sin
+    // release policy); la parte privada nunca sale de Key Vault (08). Sin rotationPolicy a propósito: una versión nueva cambiaría la
+    // llave pública de un kid ya publicado y dejaría sin verificar los paquetes que firmó (Jornada.Infrastructure rechaza una llave
+    // de firma con más de una versión). Rotar es agregar export-signing-v{n+1}, nunca una versión nueva. Azure solo crea la primera
+    // versión: un despliegue posterior no cambia una llave que ya existe.
+    keys: [
+      for keyName in exportSigningKids: {
+        name: keyName
+        kty: 'EC'
+        curveName: 'P-256'
+        keyOps: [
+          'sign'
+          'verify'
+        ]
+      }
+    ]
     privateEndpoints: [
       {
         subnetResourceId: privateEndpointSubnetResourceId

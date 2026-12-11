@@ -43,6 +43,12 @@
   <ItemGroup>
     <ProjectReference Include="..\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\Jornada.Application\Jornada.Application.csproj" />
+    <!--
+      La firma del manifiesto de los paquetes probatorios (BLK-F1-030 parte 30b, Exports/): jornada-signature/v1 (ADR-IMP-011) fija la entrada de la
+      firma, el archivo manifest.jws y el JWKS, y Key Vault firma ese resumen sin exportar la llave. La biblioteca solo depende de .NET
+      (LedgerSpecificationTests), así que no agrega camino a ningún módulo.
+    -->
+    <ProjectReference Include="..\..\Tools\Jornada.Verifier\Jornada.Verifier.csproj" />
   </ItemGroup>
 
   <ItemGroup>
