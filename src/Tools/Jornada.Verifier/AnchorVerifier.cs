@@ -52,7 +52,8 @@ public sealed record AnchorVerification(int Count, DateOnly? BrokenAt, AnchorBre
 /// </summary>
 /// <remarks>
 /// The checks run in that order, so every verifier reports the same first break: the bytes, the document, its tenant, its day, its link, its root and its
-/// leaves. A day missing is <see cref="AnchorBreak.DayGap"/> at that day, whatever follows.
+/// leaves. A day missing is <see cref="AnchorBreak.DayGap"/> at that day, whatever follows. No day follows 9999-12-31, the last one a document can
+/// carry: a document after it is <see cref="AnchorBreak.DayGap"/> at 9999-12-31, and it covers any <c>throughDate</c>.
 /// </remarks>
 public static class AnchorVerifier
 {
@@ -80,9 +81,15 @@ public static class AnchorVerifier
         var expected = fromDate;
         var previous = previousAnchorSha256;
         var count = 0;
+        var lastDay = false;
         foreach (var anchor in anchors)
         {
             ArgumentNullException.ThrowIfNull(anchor);
+            if (lastDay)
+            {
+                return new AnchorVerification(count, DateOnly.MaxValue, AnchorBreak.DayGap, previous);
+            }
+
             var (broken, document) = Check(tenantId, anchor, expected, previous.Span);
             if (broken is not null)
             {
@@ -90,11 +97,12 @@ public static class AnchorVerifier
             }
 
             previous = AnchorDocumentV1.Sha256(anchor.Bytes.Span);
-            expected = document!.Date.AddDays(1);
+            lastDay = document!.Date == DateOnly.MaxValue;
+            expected = lastDay ? null : document.Date.AddDays(1);
             count++;
         }
 
-        if (throughDate is { } through && (expected is null || expected <= through))
+        if (throughDate is { } through && !lastDay && (expected is null || expected <= through))
         {
             return new AnchorVerification(count, expected ?? through, AnchorBreak.DayGap, previous);
         }

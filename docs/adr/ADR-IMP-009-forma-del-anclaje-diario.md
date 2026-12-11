@@ -42,12 +42,12 @@
 6. **Cabeza de la bitácora sin entradas:** `seq` 0 con la génesis de `jornada-audit/v1` del tenant, igual que su `integ.AuditChainHead` antes de la primera entrada.
 7. **`generatedAt` con milisegundos en UTC** (`yyyy-MM-ddTHH:mm:ss.fffZ`), el mismo formato que `recordedAt` y `occurredAt` en las otras dos especificaciones. `generator` es ASCII imprimible sin espacios, de 1 a 48 caracteres (vc(48) de 06).
 8. **Archivo de hojas:** la forma canónica de cada hoja, en el orden del árbol, cada una terminada en salto de línea (`\n`). `LeavesSha256` es el SHA-256 de esos bytes **sin comprimir**, así que no depende del compresor ni de su nivel.
-9. **El verificador revisa, en orden:** forma canónica, documento válido, tenant, día esperado (sin huecos ni repetidos), enlace `prevAnchorSha256`, `tenantRoot` y, cuando hay archivos de hojas, que cubran exactamente las razones sociales del documento y den su `leafCount` y su `root`. La primera ruptura detiene la verificación: `NotCanonical`, `MalformedAnchor`, `WrongTenant`, `DayGap`, `PrevAnchorMismatch`, `TenantRootMismatch`, `MalformedLeaves` o `EmployerRootMismatch`. Un rango puede empezar después de un día ya confiable (`fromDate` + `previousAnchorSha256`), y `throughDate` exige que la cadena llegue hasta ese día.
+9. **El verificador revisa, en orden:** forma canónica, documento válido, tenant, día esperado (sin huecos ni repetidos), enlace `prevAnchorSha256`, `tenantRoot` y, cuando hay archivos de hojas, que cubran exactamente las razones sociales del documento y den su `leafCount` y su `root`. La primera ruptura detiene la verificación: `NotCanonical`, `MalformedAnchor`, `WrongTenant`, `DayGap`, `PrevAnchorMismatch`, `TenantRootMismatch`, `MalformedLeaves` o `EmployerRootMismatch`. Un rango puede empezar después de un día ya confiable (`fromDate` + `previousAnchorSha256`), y `throughDate` exige que la cadena llegue hasta ese día. Ningún día sigue a 9999-12-31, el último que un documento puede llevar: un documento después de él es `DayGap` en 9999-12-31, y ese día cubre cualquier `throughDate`.
 10. **Las mismas pruebas que las otras dos cadenas (TST-043 sin almacenamiento, TST-044):**
     - vectores dorados en `tests/Jornada.Verifier.Tests/vectors/anchor-v1/`:
       - `merkle.json`: las 8 hojas de la implementación de referencia de Certificate Transparency, con sus raíces y sus *audit paths* para tamaños de 1 a 8, y 9 pruebas alteradas. La raíz de 8 hojas es la publicada: `5dc9da79…4604328`;
       - `chain.json`: 3 días de un tenant, con sus pruebas y sus archivos de hojas. Un trabajador aparece bajo dos razones sociales, el segundo día no tiene actividad y el primero tiene la bitácora en su génesis;
-      - `broken.json`: 48 casos, cada uno con su primera ruptura o su validez;
+      - `broken.json`: 51 casos, cada uno con su primera ruptura o su validez (incluido el último día representable, 9999-12-31, después del cual ningún documento es válido);
     - el verificador Python de referencia los recalcula en CI con su propia implementación. Las dos implementaciones no comparten código.
 
 ## Alternativas consideradas
@@ -78,4 +78,4 @@ Propuesto, 2026-12-11 (BLK-F1-015 parte 15a). Lo decide el dueño (`PREGUNTA ABI
 
 ## Trazabilidad
 
-BLK-F1-015; SEC-007; SEC-009; SEC-045; RNF-026; TST-041, TST-042, TST-043, TST-044; ADR-003 (decisiones 4 y 5); 05 §5.6, §5.7; 06 ENT-DailyAnchor, ENT-DailyMerkleRoot, ENT-AuditChainHead; 07 API-Integrity; D61; ADR-IMP-002 (la librería compartida), ADR-IMP-003 (`jornada-audit/v1`, cuya cabeza entra en el documento).
+BLK-F1-015; SEC-007; SEC-009; SEC-045; RNF-026; TST-041, TST-042, TST-043, TST-044; ADR-003 (decisiones 4 y 5); 05 §5.6, §5.7; 06 ENT-DailyAnchor, ENT-DailyMerkleRoot, ENT-AuditChainHead; 07 API-Integrity; D61 (resolución del dueño del 10-dic-2026, propuesta en el PR de documentación de D54–D63; solo adelanta el orden del bloque); ADR-IMP-002 (la librería compartida), ADR-IMP-003 (`jornada-audit/v1`, cuya cabeza entra en el documento).

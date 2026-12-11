@@ -751,6 +751,57 @@
         "brokenAt": "2027-01-16",
         "break": "MalformedAnchor"
       }
+    },
+    {
+      "name": "last-representable-day",
+      "anchors": [
+        {
+          "anchor": "{\"audit\":{\"entryHash\":\"52c59700fdc887996f5c00438efe03bdcbba15a064ab1cfd2dfdd143e5d319b6\",\"seq\":7},\"basis\":\"UTC\",\"date\":\"9999-12-31\",\"employers\":[],\"generatedAt\":\"2027-01-17T00:10:05.002Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevAnchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"0193c1c4-1111-7000-8000-000000000001\",\"tenantRoot\":\"8a1652b4f14185903aa139b485a292679a006a28da04bacdc7b216224e36f746\",\"v\":1}"
+        }
+      ],
+      "fromDate": "9999-12-31",
+      "previousAnchorSha256": "cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec",
+      "throughDate": "9999-12-31",
+      "expected": {
+        "count": 1,
+        "brokenAt": null,
+        "break": null
+      }
+    },
+    {
+      "name": "anchor-after-the-last-representable-day",
+      "anchors": [
+        {
+          "anchor": "{\"audit\":{\"entryHash\":\"52c59700fdc887996f5c00438efe03bdcbba15a064ab1cfd2dfdd143e5d319b6\",\"seq\":7},\"basis\":\"UTC\",\"date\":\"9999-12-31\",\"employers\":[],\"generatedAt\":\"2027-01-17T00:10:05.002Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevAnchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"0193c1c4-1111-7000-8000-000000000001\",\"tenantRoot\":\"8a1652b4f14185903aa139b485a292679a006a28da04bacdc7b216224e36f746\",\"v\":1}"
+        },
+        {
+          "anchor": "{\"audit\":{\"entryHash\":\"e59ccc3d5409f3d89d4a2002dc895f7da10a1c69865624694c74692a7d281fc2\",\"seq\":9},\"basis\":\"UTC\",\"date\":\"9999-12-31\",\"employers\":[{\"employer\":\"0193c1c5-0000-7000-8000-000000000001\",\"leafCount\":1,\"root\":\"78e90faf84810da90ec6f2f51dc89861c555d88bf91b503880becb7efee12783\"}],\"generatedAt\":\"2027-01-18T00:11:59.999Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevAnchorSha256\":\"996d7da94e32893deea4d2e048def88c6f5f4375167df6ad212d904747e5e06c\",\"tenant\":\"0193c1c4-1111-7000-8000-000000000001\",\"tenantRoot\":\"3597c4150529373be7dcff954191ea5378ba762033c377d1d1c12e0e854728a0\",\"v\":1}"
+        }
+      ],
+      "fromDate": "9999-12-31",
+      "previousAnchorSha256": "cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec",
+      "expected": {
+        "count": 1,
+        "brokenAt": "9999-12-31",
+        "break": "DayGap"
+      }
+    },
+    {
+      "name": "chain-ending-at-the-last-representable-day",
+      "anchors": [
+        {
+          "anchor": "{\"audit\":{\"entryHash\":\"84e699d8c89dcf0f14228e6a70264d03b2d31ae5f50ee4183a3466828199c174\",\"seq\":0},\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"employers\":[{\"employer\":\"0193c1c5-0000-7000-8000-000000000001\",\"leafCount\":2,\"root\":\"b7c1ca353bcb50f2a6e3c9a8bf81e92318cba61ebe376102c58f9608f054cff0\"},{\"employer\":\"0193c1c5-aaaa-7000-8000-ffffffffffff\",\"leafCount\":5,\"root\":\"d2b1bc3822a6d9606c505f79b0daaf518ea004700e3f9fa74e427c449426879a\"}],\"generatedAt\":\"2027-01-16T00:10:42.137Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevAnchorSha256\":\"3839547e541762c555b0759281627cd56a01c396dbadb2edc8b5ac6627e61421\",\"tenant\":\"0193c1c4-1111-7000-8000-000000000001\",\"tenantRoot\":\"9f65853e7b0d19e94afec67775b13c4b51f9b362cc8f9932fe4b72d1c0596cb9\",\"v\":1}"
+        },
+        {
+          "anchor": "{\"audit\":{\"entryHash\":\"52c59700fdc887996f5c00438efe03bdcbba15a064ab1cfd2dfdd143e5d319b6\",\"seq\":7},\"basis\":\"UTC\",\"date\":\"9999-12-31\",\"employers\":[],\"generatedAt\":\"2027-01-17T00:10:05.002Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevAnchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"0193c1c4-1111-7000-8000-000000000001\",\"tenantRoot\":\"8a1652b4f14185903aa139b485a292679a006a28da04bacdc7b216224e36f746\",\"v\":1}"
+        }
+      ],
+      "throughDate": "9999-12-31",
+      "expected": {
+        "count": 1,
+        "brokenAt": "2027-01-16",
+        "break": "DayGap"
+      }
     }
   ]
 }

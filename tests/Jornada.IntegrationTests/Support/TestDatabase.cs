@@ -122,6 +122,8 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("integ.ChainHead", TableClass.ContentImmutable, MutableColumns: ["LastSeq", "LastEntryHash", "UpdatedAtUtc"]),
         new TableRule("integ.LedgerEntry", TableClass.AppendOnly),
         new TableRule("integ.AuditChainHead", TableClass.ContentImmutable, MutableColumns: ["LastSeq", "LastEntryHash", "UpdatedAtUtc"]),
+        new TableRule("integ.DailyAnchor", TableClass.ContentImmutable, MutableColumns: ["VerifiedAtUtc", "VerificationStatus"]),
+        new TableRule("integ.DailyMerkleRoot", TableClass.AppendOnly),
     ]);
 
     public string ConnectionString { get; }
@@ -574,6 +576,54 @@ public sealed class TestDatabase : IAsyncDisposable
         command.Parameters.AddWithValue("@genesis", Jornada.Verifier.AuditV1.Genesis(tenant.Value));
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>
+    /// Writes the daily anchor of a tenant in <c>integ.DailyAnchor</c> (06 ENT-DailyAnchor) and the root of each of <paramref name="employers"/> in
+    /// <c>integ.DailyMerkleRoot</c> (06 ENT-DailyMerkleRoot) with plain SQL, as the owner of the database through row-level security: the paths of 05 §5.6
+    /// and random hashes (the documents are not under test), pending verification.
+    /// </summary>
+    public static async Task AddDailyAnchorAsync(string connectionString, TenantId tenant, DateOnly day, params Guid[] employers)
+    {
+        ArgumentNullException.ThrowIfNull(employers);
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        var text = new System.Text.StringBuilder("""
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            INSERT INTO integ.DailyAnchor (TenantId, AnchorDate, AnchorSha256, PrevAnchorSha256, TenantRoot, AuditSeq, AuditEntryHash, LeafTotal, BlobPath,
+                BlobETag, GeneratedAtUtc, Generator)
+            VALUES (@tenant, @day, CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32), 0, CRYPT_GEN_RANDOM(32), @leafTotal, @path,
+                '"0x8DD35A1B2C3D4E5"', SYSUTCDATETIME(), 'Jornada.Worker/1.0.0');
+
+            """);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@day", day.ToDateTime(TimeOnly.MinValue)).SqlDbType = System.Data.SqlDbType.Date;
+        command.Parameters.AddWithValue("@leafTotal", employers.Length);
+        command.Parameters.AddWithValue("@path", AnchorBlobPath(tenant.Value, day));
+        for (var index = 0; index < employers.Length; index++)
+        {
+            text.Append(System.Globalization.CultureInfo.InvariantCulture, $"""
+                INSERT INTO integ.DailyMerkleRoot (TenantId, AnchorDate, EmployerId, LeafCount, MerkleRoot, LeavesBlobPath, LeavesSha256, CreatedAtUtc)
+                VALUES (@tenant, @day, @employer{index}, 1, CRYPT_GEN_RANDOM(32), @leaves{index}, CRYPT_GEN_RANDOM(32), SYSUTCDATETIME());
+
+                """);
+            command.Parameters.AddWithValue($"@employer{index}", employers[index]);
+            command.Parameters.AddWithValue($"@leaves{index}", LeavesBlobPath(tenant.Value, day, employers[index]));
+        }
+
+        command.CommandText = text.ToString();
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary><c>anchors/v1/{tenantId}/{yyyy}/{MM}/{dd}/anchor.json</c> (05 §5.6), written here and not by the check constraint that it checks.</summary>
+    public static string AnchorBlobPath(Guid tenant, DateOnly day) => $"{AnchorDayPath(tenant, day)}/anchor.json";
+
+    /// <summary><c>anchors/v1/{tenantId}/{yyyy}/{MM}/{dd}/leaves/{employerId}.jsonl.gz</c> (05 §5.6).</summary>
+    public static string LeavesBlobPath(Guid tenant, DateOnly day, Guid employer) => $"{AnchorDayPath(tenant, day)}/leaves/{employer:D}.jsonl.gz";
+
+    // The ids are lowercase in the "D" format; the slashes are literal, not the date separator of a culture.
+    private static string AnchorDayPath(Guid tenant, DateOnly day) =>
+        $"anchors/v1/{tenant:D}/{day.ToString("yyyy'/'MM'/'dd", System.Globalization.CultureInfo.InvariantCulture)}";
 
     /// <summary>
     /// Writes an entry of the audit log of a tenant in <c>compl.AuditEntry</c> (06 ENT-AuditEntry) with plain SQL, as the owner of the database through

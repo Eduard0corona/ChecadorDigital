@@ -508,15 +508,20 @@ def verify_anchors(tenant, anchors, from_date=None, previous=None, through=None)
     previous = anchor_genesis(tenant) if previous is None else previous
     expected = from_date
     count = 0
+    last_day = False
     for data, leaves in anchors:
+        if last_day:
+            # No day follows 9999-12-31: a document after it is out of order.
+            return count, datetime.date.max, "DayGap"
         reason, anchor = _anchor_break(tenant, data, leaves, expected, previous)
         if reason is not None:
             broken_at = expected if expected is not None else (anchor["_date"] if anchor is not None else None)
             return count, broken_at, reason
         previous = hashlib.sha256(data).digest()
-        expected = anchor["_date"] + datetime.timedelta(days=1)
+        last_day = anchor["_date"] == datetime.date.max
+        expected = None if last_day else anchor["_date"] + datetime.timedelta(days=1)
         count += 1
-    if through is not None and (expected is None or expected <= through):
+    if through is not None and not last_day and (expected is None or expected <= through):
         return count, expected if expected is not None else through, "DayGap"
     return count, None, None
 

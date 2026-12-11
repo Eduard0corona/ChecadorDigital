@@ -1,15 +1,15 @@
 # BLK-F1-015 — Raíz Merkle diaria, anclaje WORM y verificación diaria
 
-> **Estado (11-dic-2026):** en curso. Parte 15a en revisión.
+> **Estado (11-dic-2026):** en curso. Partes 15a y 15b en revisión.
 >
-> **Por qué ahora:** D61 pide construir el anclaje de inmediato conforme a ADR-003. El bloque ya está en el plan (10 BLK-F1-015) y en la especificación vigente (05 §5.6–§5.7); no depende de ninguna decisión de D54–D63 que siga pendiente de incorporar al paquete.
+> **Por qué ahora:** la resolución del dueño del 10 de diciembre de 2026 pide construir el anclaje de inmediato conforme a ADR-003 (D61, propuesta para el paquete en [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333); todavía no está en README §1.3 ni en el registro de aprobaciones). D61 solo adelanta el orden: el bloque ya está en el plan (10 BLK-F1-015) y en la especificación vigente (05 §5.6–§5.7), así que nada de lo que construye depende de que D54–D63 se incorporen al paquete.
 >
 > **Bloque de CODEOWNERS.** La especificación nueva `jornada-anchor/v1` se congela con el primer anclaje en producción. Después, cualquier cambio incompatible exige `v:2`, rutas `anchors/v2/…`, vectores nuevos y un ADR. `jornada-ledger/v1` y `jornada-audit/v1` no cambian.
 >
 > El bloque se entrega en partes, cada una en su PR:
 >
 > 1. **15a** (§1): la especificación `jornada-anchor/v1` en `Jornada.Verifier`: árbol de Merkle de RFC 6962, hoja, elemento de la razón social, árbol del tenant, documento `anchor.json`, archivo de hojas y verificador de la cadena de documentos. Incluye sus vectores dorados y el verificador Python de referencia en CI (TST-043 sin almacenamiento, TST-044), y [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md) (propuesto).
-> 2. **15b**: esquema `integ.DailyMerkleRoot` e `integ.DailyAnchor` (06 §3.10). Lleva RLS, append-only (TST-046) y la migración expand.
+> 2. **15b** (§2): esquema `integ.DailyMerkleRoot` e `integ.DailyAnchor` (06 §10.3). Lleva RLS, append-only (TST-046) y la migración expand.
 > 3. **15c**: puerto del almacén WORM y su adaptador de Blob Storage. Escribe solo si no existe (`If-None-Match: *`), lee con su ETag y su versión, y se prueba con Azurite. La cuenta `stjornadaanchor<env>` ya existe (`infra/anchor/main.bicep`).
 > 4. **15d**: `AnchorDailyRootsJob` (00:10 UTC, cola `critical`, un job por tenant). Hace lo siguiente:
 >    - toma las hojas de `integ.LedgerEntry` por día UTC de `recordedAt` y la cabeza de la bitácora al cierre del día;
@@ -28,8 +28,8 @@
 | Hoja, elemento, cabeza y árbol del tenant | `AnchorV1.cs` | `AnchorLeafV1` = `{"employee","entryHash","seq"}` con el último `seq` del día del trabajador bajo esa razón social. `AnchorEmployerV1` = `{"employer","leafCount","root"}`. `AnchorAuditHeadV1` = `{"entryHash","seq"}`: con `seq` 0 y la génesis de `jornada-audit/v1` si el tenant aún no tiene bitácora. `TenantLeafHashes` = hojas con la forma canónica de cada elemento, en el orden del documento, y la cabeza al final. `Genesis(tenant)` = SHA-256(`"jornada-anchor/v1|genesis|" + tenantId`). `CompareIds` ordena por el texto del UUID en minúsculas. |
 | Archivo de hojas | `AnchorV1.LeavesFile` y `ParseLeavesFile` | La forma canónica de cada hoja, ordenada por trabajador y terminada en `\n`. `LeavesSha256` (06 ENT-DailyMerkleRoot) es el SHA-256 de esos bytes sin comprimir. Al leerlo se exige forma canónica, orden estricto, sin repetidos y el `\n` final. |
 | Documento `anchor.json` | `AnchorDocumentV1.cs` | `Create` ordena las razones sociales, rechaza repetidas, calcula `tenantRoot` y escribe `generatedAt` en UTC con milisegundos. `Canonicalize` produce los bytes del blob y rechaza lo que su lector rechazaría. `Parse` es estricto: exactamente las 10 claves, `v` 1, `basis` `"UTC"`, un día que existe, hashes de 64 dígitos hex en minúsculas, razones sociales ordenadas sin repetir, cada una con `leafCount` entre 1 y 2³¹−1, y `generator` `^[!-~]{1,48}$`. `Sha256` da el `anchorSha256`. |
-| Verificación de la cadena | `AnchorVerifier.cs` | `Verify(tenant, anchors, throughDate?)` arranca desde la génesis. La sobrecarga de rango arranca en un día ya confiable (`fromDate` + `previousAnchorSha256`). Cada documento se revisa en este orden: forma canónica, documento v1, tenant, día esperado, enlace `prevAnchorSha256`, `tenantRoot` y, si vienen archivos de hojas, que cubran exactamente las razones sociales del documento y den su `leafCount` y su `root`. La primera ruptura da `BrokenAt` y su `AnchorBreak`. Con `throughDate`, una cadena que termina antes de ese día da `DayGap`. |
-| Vectores dorados (TST-043, TST-044) | `tests/Jornada.Verifier.Tests/vectors/anchor-v1/` | `merkle.json`: las 8 hojas de referencia de Certificate Transparency, con las raíces y los caminos de los árboles de 1 a 8 hojas y 9 pruebas alteradas. La raíz de 8 coincide con la publicada. `chain.json`: 3 días de un tenant: un trabajador bajo dos razones sociales, un día sin actividad y la bitácora en su génesis; cada día con su documento, sus pruebas y sus archivos de hojas. `broken.json`: 48 casos con su primera ruptura o su validez: día faltante, repetido o fuera de orden, enlace roto, otro tenant, raíz alterada, hojas alteradas, desordenadas o de otra razón social, y 21 documentos que no son v1. |
+| Verificación de la cadena | `AnchorVerifier.cs` | `Verify(tenant, anchors, throughDate?)` arranca desde la génesis. La sobrecarga de rango arranca en un día ya confiable (`fromDate` + `previousAnchorSha256`). Cada documento se revisa en este orden: forma canónica, documento v1, tenant, día esperado, enlace `prevAnchorSha256`, `tenantRoot` y, si vienen archivos de hojas, que cubran exactamente las razones sociales del documento y den su `leafCount` y su `root`. La primera ruptura da `BrokenAt` y su `AnchorBreak`. Con `throughDate`, una cadena que termina antes de ese día da `DayGap`. Ningún día sigue a 9999-12-31: un documento después de él da `DayGap` en 9999-12-31 en lugar de una excepción. |
+| Vectores dorados (TST-043, TST-044) | `tests/Jornada.Verifier.Tests/vectors/anchor-v1/` | `merkle.json`: las 8 hojas de referencia de Certificate Transparency, con las raíces y los caminos de los árboles de 1 a 8 hojas y 9 pruebas alteradas. La raíz de 8 coincide con la publicada. `chain.json`: 3 días de un tenant: un trabajador bajo dos razones sociales, un día sin actividad y la bitácora en su génesis; cada día con su documento, sus pruebas y sus archivos de hojas. `broken.json`: 51 casos con su primera ruptura o su validez: día faltante, repetido o fuera de orden, el último día representable (9999-12-31) y un documento después de él, enlace roto, otro tenant, raíz alterada, hojas alteradas, desordenadas o de otra razón social, y 21 documentos que no son v1. |
 | Verificador Python de referencia | `tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py` | Solo la biblioteca estándar, sin código compartido con C#. `check-vectors vectors/anchor-v1` recalcula los tres archivos, incluidas las pruebas de inclusión de cada día. |
 | CI | `.github/workflows/ci-backend.yml` | El paso del verificador Python ahora corre también `anchor-v1`. La implementación C# comprueba los mismos vectores en el paso de pruebas (`AnchorGoldenVectorTests`), y `AnchorSpecificationTests` cubre los bordes que los vectores no alcanzan. |
 
@@ -49,3 +49,24 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 
 - 05 §5.6: agregar los siete puntos anteriores, y en el ejemplo de `anchor.json` poner `generatedAt` con milisegundos.
 - 07 API-Integrity: la `leaf` de `GET /integrity/proofs` lleva `entryHash` en hex minúscula, y la prueba incluye el camino de la razón social al `tenantRoot` (`tenantIndex`, `tenantPath`).
+
+## 2. El esquema del anclaje (parte 15b)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Tablas (06 §10.3) | `src/Modules/Integrity/Jornada.Modules.Integrity/Persistence/DailyAnchor.cs`, `DailyMerkleRoot.cs` e `IntegrityDbContext.cs` | Las columnas, tipos, PK, FK, `CK_DailyAnchor_VerificationStatus`, `DF_DailyAnchor_VerificationStatus` y `CK_DailyMerkleRoot_LeafCount` del DDL de 06. La FK de la raíz lleva el tenant, así que una raíz nunca cuelga del anclaje de otro tenant. Las dos PK con `FILLFACTOR = 90`: cada día la fila de cada tenant cae al final del rango de su tenant, dentro del índice. |
+| Restricciones agregadas | `IntegrityDbContext.cs` | `CK_DailyAnchor_BlobPath` y `CK_DailyMerkleRoot_LeavesBlobPath` fijan la ruta exacta de 05 §5.6 (`anchors/v1/{tenantId}/{yyyy}/{MM}/{dd}/anchor.json` y `…/leaves/{employerId}.jsonl.gz`), con su largo, a partir del tenant, el día y la razón social de la fila. Así una fila nunca apunta al blob de otro tenant, de otro día o de otra razón social, que es lo que lee la verificación. `CK_DailyAnchor_Verified`: un anclaje `Pending` no tiene `VerifiedAtUtc`, y uno verificado sí. `CK_DailyAnchor_AuditSeq` y `CK_DailyAnchor_LeafTotal` no admiten negativos. |
+| Migración expand | `Persistence/Migrations/…_AddDailyAnchor.cs` | Solo crea las dos tablas. |
+| Clases de tabla (06 §5.1) | `db/security/table-classes.json` | `integ.DailyMerkleRoot` es AppendOnly, como en 06 §5.1. `integ.DailyAnchor` es ContentImmutable: solo cambian `VerifiedAtUtc` y `VerificationStatus`. |
+| Pruebas | `tests/Jornada.IntegrationTests/AnchorSchemaTests.cs`, `TenantIsolationTests.cs`, `RlsCoverageTests.cs` | TST-046: con el rol de la API y el del *worker*, cada columna de contenido del anclaje da 230, borrar da 229, la raíz no se cambia ni se borra (229), y el dueño de la base choca con los *triggers* (51001 y 51000). Las restricciones se prueban una por una, también la ruta de otro tenant, de otro día y de otra razón social. TST-048 y TST-049: las dos tablas quedan bajo RLS por introspección, y escribir una fila de otro tenant da 33504. |
+
+### `SUPUESTO:` (con `PREGUNTA ABIERTA` en el PR)
+
+- `SUPUESTO:` 06 §5.1 no clasifica `integ.DailyAnchor`. Es ContentImmutable con `VerifiedAtUtc` y `VerificationStatus` mutables: lo que dice el anclaje no cambia, y su verificación sí (06 ENT-DailyAnchor: "último `VerifyIntegrityJob`").
+- `SUPUESTO:` `BlobPath` y `LeavesBlobPath` guardan la ruta completa de 05 §5.6, con el contenedor `anchors` al inicio. El adaptador de 15c la escribe y la lee así.
+- `SUPUESTO:` las restricciones agregadas (`CK_DailyAnchor_BlobPath`, `CK_DailyMerkleRoot_LeavesBlobPath`, `CK_DailyAnchor_Verified`, `CK_DailyAnchor_AuditSeq` y `CK_DailyAnchor_LeafTotal`) no están en el DDL de 06. Solo rechazan filas que el anclaje no puede producir.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 06 §5.1: agregar `integ.DailyAnchor` a ContentImmutable (mutables: `VerifiedAtUtc`, `VerificationStatus`).
+- 06 §10.3: agregar al DDL las cinco restricciones anteriores.
