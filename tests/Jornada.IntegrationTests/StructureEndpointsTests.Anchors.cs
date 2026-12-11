@@ -39,7 +39,7 @@ public sealed partial class StructureEndpointsTests
         await ExecuteAsync(
             api.ConnectionString,
             TenantA,
-            "UPDATE integ.DailyAnchor SET VerificationStatus = 'Ok', VerifiedAtUtc = '2027-01-15T01:00:12.3456789' WHERE AnchorDate = '2027-01-14';");
+            "UPDATE integ.DailyAnchor SET VerificationStatus = 'Ok', VerifiedAtUtc = '2027-01-15T01:00:12.345' WHERE AnchorDate = '2027-01-14';");
 
         // Pages of two, in the order of the day; the anchor of tenant B is not there (SEC-003).
         List<JsonObject> items = [];
