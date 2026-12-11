@@ -1,6 +1,6 @@
 # BLK-F1-015 — Raíz Merkle diaria, anclaje WORM y verificación diaria
 
-> **Estado (11-dic-2026):** en curso. 15a y 15b en `main`; 15c y 15d en revisión.
+> **Estado (11-dic-2026):** en curso. 15a, 15b y 15c en `main`; 15d en revisión.
 >
 > **Por qué ahora:** la resolución del dueño del 10 de diciembre de 2026 pide construir el anclaje de inmediato conforme a ADR-003 (D61, propuesta para el paquete en [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333); todavía no está en README §1.3 ni en el registro de aprobaciones). D61 solo adelanta el orden: el bloque ya está en el plan (10 BLK-F1-015) y en la especificación vigente (05 §5.6–§5.7), así que nada de lo que construye depende de que D54–D63 se incorporen al paquete.
 >
