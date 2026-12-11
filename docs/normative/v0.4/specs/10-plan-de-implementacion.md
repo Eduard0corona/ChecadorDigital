@@ -178,16 +178,16 @@ flowchart LR
 
 ### 2.9 Reordenamiento por la resolución del 10-dic-2026 (D54–D63)
 
-La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) reordena el trabajo restante sin saltarse dependencias técnicas ni compuertas normativas:
+La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) reordena el trabajo restante sin saltarse dependencias técnicas ni compuertas normativas. Los «Depende de» del catálogo (§3) mandan sobre este orden: si un bloque de un paso depende de otro de un paso posterior, ese otro se adelanta, como BLK-F1-021 en el paso 4.
 
 | Orden | Entrega | Bloques | Condición |
 |---:|---|---|---|
 | 1 | Regularización normativa | PR de documentación (D54–D63, H-006, este plan, 07 y ADR) | Los fusiona el dueño; ratifican las decisiones |
 | 2 | Cierre parcial de reportes | BLK-F1-032 (D54) | Sin acreditar RF-REP-001, 006 y 012 CA1 |
 | 3 | Privacidad y retención | BLK-F1-033 (D56) | Entrega parcial por almacén; ejecución definitiva tras resolver el PR #48 |
-| 4 | Motor laboral | BLK-F2-011 adelantado (H-002), BLK-F2-005, BLK-F2-010, BLK-F1-028 | Reglas de RN-026, RN-027 y RN-071 según el dictamen (README §4.1 pregunta 11) |
+| 4 | Motor laboral | BLK-F2-003, BLK-F1-021 (núcleo web, adelantado del paso 6), BLK-F2-004, BLK-F2-011 adelantado (H-002), BLK-F2-005, BLK-F2-010, BLK-F1-028, en ese orden | Respeta los «Depende de»: BLK-F2-004 y BLK-F1-028 requieren BLK-F1-021, y BLK-F2-005, BLK-F2-010 y BLK-F2-011 requieren BLK-F2-003 y BLK-F2-004. Reglas de RN-026, RN-027 y RN-071 según el dictamen (README §4.1 pregunta 11) |
 | 5 | Importación | BLK-F1-009 (D57) | Carga por la API y política WAF por ruta |
-| 6 | Notificaciones web | BLK-F1-021 y el escalamiento de BLK-F1-017 (D59) | Sin push ni app |
+| 6 | Notificaciones web | El escalamiento de BLK-F1-017 (D59): `MissingPunchEscalatedV1`, su consumidor en BLK-F1-021 y la conciliación histórica | Sin push ni app; el núcleo de BLK-F1-021 ya llegó en el paso 4 |
 | 7 | Exportaciones y evidencia | BLK-F1-032 (exportación asíncrona), BLK-F1-015 (D61), BLK-F1-030, BLK-F1-031 | Se pueden adelantar los independientes |
 | 8 | Integraciones externas | Correo y SMS (D58), BLK-F1-011…014, 023, 025 (D60) | En paralelo desde que existan cuentas; no bloquean web ni backend |
 | 9 | Validación en staging | BLK-F0-009 (despliegue), BLK-F1-034 | La infraestructura se inicia en paralelo; los gates definitivos van antes del piloto |
@@ -523,7 +523,7 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 #### BLK-F1-028 · Resumen semanal y conformidad · `M` · mixto
 - **Objetivo:** refuerzo semanal del registro acordado, activo por defecto (D21).
 - **Alcance:** `IssueTimesheetsJob` semanal, dentro de las **24 h** posteriores al cierre de la semana laboral (D37); `TimesheetDeadlineJob` con plazo de **5 días naturales** desde la entrega y `NoResponse` al vencer (D37); `Timesheet` con hash canónico ligado a las cabezas de cadena; respuestas `Acknowledged`/`Objected`/`NoResponse` (sin aceptación tácita); la objeción genera **un solo caso para RH** con los días objetados (D29), que se resuelve con correcciones; versiones nuevas ante cambios posteriores; entrada de ledger `TimesheetAcknowledged`; no se genera para exentos; UX-024.
-- **Implementa:** RF-COR-009; NRM-016; RN-169, RN-188; D21, D29, D37; UX-024; `ENT-Timesheet`, `ENT-TimesheetAcknowledgement`, `ENT-TimesheetObjectionCase`; API-Timesheets.
+- **Implementa:** RF-COR-009; RF-REP-010 (parcial: porcentaje de resúmenes confirmados, objetados y sin respuesta del reporte de calidad del registro, D54 DD-4); NRM-016; RN-169, RN-188; D21, D29, D37; UX-024; `ENT-Timesheet`, `ENT-TimesheetAcknowledgement`, `ENT-TimesheetObjectionCase`; API-Timesheets.
 - **Resolución del 10-dic-2026 (D54 DD-4, D63):** API-Timesheets completa vive aquí, incluido `GET /timesheets` (avance de conformidad para jefes y RH) y el porcentaje de resúmenes confirmados, objetados y sin respuesta del reporte de calidad del registro; todo en web, sin depender de la app. Conformidad, objeción y correcciones trazables, sin aceptación por silencio (D14).
 - **Depende de:** BLK-F1-019, BLK-F1-021.
 - **Terminado cuando:** TST-070, TST-084; RF-COR-009 CA1 y CA2 adaptado a D29.
@@ -554,7 +554,7 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Alcance:** UX-070 básico (presentes, sin marcaje, en revisión, faltantes, sin convenio), tablero del día del jefe en web (UX-050 web; móvil en BLK-F2-004), UX-111 básicos: asistencia, horas trabajadas vs. programadas, calidad y defendibilidad del registro (% en revisión, % corregido, % en disputa, % sin convenio), filtros por alcance y por estructura vigente a la fecha del dato, exportación Excel/CSV síncrona ≤ 10,000 filas; caché de 30 s; métricas según 04 (`MET` incluidos); **sin réplica de lectura** (D23): desde `WorkdayRecord` y `DailyEmployeeFact`.
 - **Implementa:** RF-REP-001, 003, 006, 010, 011, 012 (parcial); D23; UX-050 (web), UX-070, UX-111.
 - **No incluye (D54, D55):** el rol `ExecutiveViewer` (BLK-F3-003; mientras, alcance vacío y denegación por defecto); el resumen semanal y su avance de conformidad, con el porcentaje de resúmenes del reporte de calidad (BLK-F1-028, DD-4).
-- **Depende de:** BLK-F1-017, BLK-F1-020.
+- **Depende de:** BLK-F1-017, BLK-F1-020; la exportación asíncrona pendiente (RF-REP-012 CA1, D54), también de BLK-F1-021 (aviso web al terminar) y BLK-F1-029 (`ExportJob`, `GenerateExportJob`, Blob privado y descarga).
 - **Terminado cuando:** CA de los RF listados; tablero del día p95 ≤ 2 s con 2,000 trabajadores sintéticos (RNF-011, escala piloto); fórmulas de 04 probadas con *fixtures*.
 - **Cierre parcial (D54):** el bloque se entrega sin acreditar RF-REP-001 CA1 (retardo avisado; se acredita con BLK-F2-005), RF-REP-006 CA1 (horas extra autorizadas; con BLK-F2-011) ni RF-REP-012 CA1 (exportación asíncrona). Mientras: 35 presentes y 5 sin registrar en el caso de RF-REP-001; horas programadas, trabajadas y su diferencia, sin declarar autorizadas horas que no lo están; y CSV síncrono ≤ 10,000 filas. Los reportes llevan la leyenda "las ausencias autorizadas aún no se registran" hasta BLK-F2-010 (DD-2) y un día sin marcajes se muestra "Sin registro", nunca "Falta" (D63). En días pasados, tras un traslado o un cambio de jefe, se ve la intersección del alcance actual y el de esa fecha (DD-1). RNF-011 sigue pendiente sin evidencia.
 - **Exportación asíncrona de reportes (D54, pendiente de este bloque):** `POST /exports/reports` → `202` con `Location` → cola `exports` (Outbox + Hangfire) → Blob privado → centro de descargas → aviso web; reutiliza `ExportJob`, `ExportFile`, `GenerateExportJob` y `ExportRequestedV1` con una estrategia de reportes junto a la de autoridad. Revalida el alcance al generar y al descargar. Se acredita con RF-REP-012 CA1 (50,000 filas con aviso), errores, cancelación, reintentos, duplicados, accesos revocados y aislamiento de tenants.

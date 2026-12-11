@@ -43,8 +43,8 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 142884,
-      "sha256": "95886799d09e0a07e4d7bc69b518eaa4c1ac78417792f49bd3151ff5e07b2370"
+      "bytes": 142896,
+      "sha256": "0007804bae3ea32406015bf5b47ab89ef0576301a6f7a198f9c75193d7d43b21"
     },
     {
       "path": "database/06-modelo-de-datos.md",
@@ -203,13 +203,13 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 166278,
-      "sha256": "1bf5ee8c4272af77b5f649649825d0248bc0d6de7fc85a7d32a8ef0859922c4a"
+      "bytes": 167126,
+      "sha256": "be82974e39176c136ebe12731bb4f254d51ec7bc646bf726a5f6cf180c985539"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
-      "bytes": 29674,
-      "sha256": "bee06be9e9fb8434bd1dda260fdf8f11d2a7c29895b714db1f499e96931bde1b"
+      "bytes": 29686,
+      "sha256": "aff4dc8f209446b751bcfc0010ee564d6b236d573f8925df1ff8028cf0913de0"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",

@@ -1,6 +1,6 @@
 # 12 — Matriz de trazabilidad
 
-> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-11 06:40 UTC** y revisada a mano (§5).
+> **Generada** con `python3 tools/build_matrix.py --write specs/12-matriz-de-trazabilidad.md` (desde la raíz del paquete) el **2026-12-11 07:41 UTC** y revisada a mano (§5).
 > **Fuente:** las referencias reales escritas en 01–11 y `docs/adr/` (no se infiere nada que no esté escrito). Verificación de IDs: `python3 tools/check_refs.py` → 1100 IDs definidos, 0 duplicados, 0 referencias rotas.
 > **Vinculante:** README D1–D53. Este documento no define IDs nuevos: si una celda está mal, se corrige el documento dueño y se regenera.
 
@@ -31,7 +31,7 @@
 | NRM-011 | MVP | RF-ADM-017, RF-COR-007 | — | ENT-AuditEntry · API-Admin-Policies, API-Corrections, API-Me | BLK-F1-003, BLK-F1-019, BLK-F1-022, BLK-F1-029 | TST-090 |
 | NRM-012 | MVP | RF-AUT-003, RF-AUT-004, RF-MAR-012, RF-MAR-017 | — | ENT-ExportFile, ENT-ExportJob, ENT-PublicVerificationRecord, ENT-Punch · API-Exports, API-Integrity, API-PublicVerify (+1) | BLK-F1-003, BLK-F1-006, BLK-F1-015, BLK-F1-027, BLK-F1-030, BLK-F1-031 | TST-041, TST-044, TST-045, TST-090 |
 | NRM-013 | Fase 2 | RF-AUT-003 | — | ENT-ExportFile, ENT-ExportJob · API-Exports | BLK-F1-030, BLK-F4-002 | TST-045 |
-| NRM-014 | MVP | RF-ADM-013, RF-AUT-002, RF-REP-010 | RN-168, RN-189 | ENT-AgreementAcceptance, ENT-EmployeeAgreementStatus, ENT-ExportFile, ENT-ExportJob, ENT-TimeRecordingAgreement (+1) · API-Admin-Policies, API-Agreement, API-Exports (+3) | BLK-F1-020, BLK-F1-029, BLK-F1-030, BLK-F1-032 | TST-040, TST-069, TST-080, TST-091 |
+| NRM-014 | MVP | RF-ADM-013, RF-AUT-002, RF-REP-010 | RN-168, RN-189 | ENT-AgreementAcceptance, ENT-EmployeeAgreementStatus, ENT-ExportFile, ENT-ExportJob, ENT-TimeRecordingAgreement (+1) · API-Admin-Policies, API-Agreement, API-Exports (+4) | BLK-F1-020, BLK-F1-028, BLK-F1-029, BLK-F1-030, BLK-F1-032 | TST-040, TST-069, TST-080, TST-091 |
 | NRM-015 | MVP | RF-ADM-013 | RN-168, RN-189 | ENT-AgreementAcceptance, ENT-EmployeeAgreementStatus, ENT-TimeRecordingAgreement, ENT-TimeRecordingAgreementVersion · API-Admin-Policies, API-Agreement, API-Privacy | BLK-F1-020, BLK-F1-030 | TST-040, TST-069 |
 | NRM-016 | MVP | RF-COR-009, RF-REP-010 | RN-169 | ENT-Timesheet, ENT-WeeklyEmployeeFact · API-Metrics, API-Reports, API-Timesheets | BLK-F1-028, BLK-F1-032 | TST-028, TST-070, TST-084, TST-091 |
 | NRM-017 | Fase 2 | — | — | — | BLK-F4-005 | — |

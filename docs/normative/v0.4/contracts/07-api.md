@@ -541,7 +541,7 @@ La aprobación de una corrección **solicitada por el trabajador** se hace desde
 | GET | `/me/timesheets/{timesheetId}` | Contenido por día, `contentSha256`, versión y plazo (`responseDueAt` = entrega + 5 días naturales, D37) | EMP | — | RN-169 |
 | POST | `/me/timesheets/{timesheetId}/acknowledge` | "Estoy de acuerdo" `{contentSha256}` | EMP | K | RN-188, D21 |
 | POST | `/me/timesheets/{timesheetId}/object` | Objeción por días → **un solo caso** para RH con los días objetados (no crea correcciones; RH las propone después) | EMP | K | D29, D37, RN-169 |
-| GET | `/timesheets?weekStart=&status=&workSiteId=` | Avance de conformidad (BLK-F1-028, D54 DD-4; alimenta el reporte de calidad del registro) | MGR (R), HR, ADM, PAY (R), AUD (R) | — | RF-COR-009, NRM-016 |
+| GET | `/timesheets?weekStart=&status=&workSiteId=` | Avance de conformidad (BLK-F1-028, D54 DD-4; alimenta el reporte de calidad del registro) | MGR (R), HR, ADM, PAY (R), AUD (R) | — | RF-COR-009, RF-REP-010, NRM-016 |
 | GET | `/timesheet-objection-cases?status=` · GET `/{caseId}` | Casos de objeción (D29) | HR, ADM | — | D29 |
 | POST | `/timesheet-objection-cases/{caseId}/assign` · `/resolve` | Asignar y cerrar el caso; se resuelve con correcciones creadas con `POST /corrections` y `objectionCaseId` (el trabajador las acepta o rechaza, D14) o con `resolutionCode = NoChangeNeeded` y explicación | HR, ADM | K | D29 |
 
