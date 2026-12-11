@@ -320,6 +320,18 @@ public sealed class AuditLogEndpointTests(SqlServerFixture sql)
         var (site, adscribed) = await SyntheticWorkSiteAsync(identity.Database, TestDatabase.TenantA, first: 500, count: 2_500, "0000");
         var (siteAuditor, _) = await PersonAsync(identity, api, Roles.Auditor, scope: "WorkSite", scopeId: site);
         (await SendAsync(siteAuditor, HttpMethod.Get, $"{AuditEntries}?limit=1")).Status.ShouldBe(HttpStatusCode.OK, "the first request compiles the query");
+
+        // The newest page of the site, without a window: the 200 newest entries of its workers, chosen from the index alone. Chosen from whole entries,
+        // it read 150,000 of them, and on a busy server it went past the 30 s of a command (CI of #342).
+        var newest = System.Diagnostics.Stopwatch.GetTimestamp();
+        var (newestStatus, newestPage, _) = await SendAsync(siteAuditor, HttpMethod.Get, $"{AuditEntries}?limit=200");
+        var newestElapsed = System.Diagnostics.Stopwatch.GetElapsedTime(newest);
+        newestStatus.ShouldBe(HttpStatusCode.OK);
+        TestContext.Current.TestOutputHelper?.WriteLine($"RNF-023 the newest page of a work site of {adscribed.Count} workers: {newestElapsed.TotalMilliseconds:F0} ms");
+        newestElapsed.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(5));
+        Items(newestPage).Select(static entry => (long)entry["seq"]!).ShouldBe(await NewestAsync(identity.Database, adscribed, 200));
+        ((string?)newestPage["nextCursor"]).ShouldNotBeNull();
+
         var ofTheSite = $"{AuditEntries}?limit=200&fromInstant={Text(start.AddDays(150))}&toInstant={Text(start.AddDays(180))}";
         var asking = System.Diagnostics.Stopwatch.GetTimestamp();
         var (siteStatus, sitePage, _) = await SendAsync(siteAuditor, HttpMethod.Get, ofTheSite);
@@ -391,6 +403,28 @@ public sealed class AuditLogEndpointTests(SqlServerFixture sql)
 
     /// <summary>The id of a synthetic worker, as <see cref="SyntheticYearAsync"/> writes it.</summary>
     private static string Synthetic(string prefix, int worker) => $"{prefix}0000-0000-0000-0000-{worker:D12}";
+
+    /// <summary>The seq of the newest entries about some workers of tenant A, newest first, read straight from the table.</summary>
+    private static async Task<List<long>> NewestAsync(TestDatabase database, IEnumerable<string> workers, int count)
+    {
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT TOP (@count) Seq FROM compl.AuditEntry
+            WHERE EntityType = 'Employee' AND EntityId IN (SELECT [value] FROM OPENJSON(@workers) WITH ([value] varchar(64) '$'))
+            ORDER BY Seq DESC;
+            """;
+        command.Parameters.AddWithValue("@count", count);
+        command.Parameters.AddWithValue("@workers", System.Text.Json.JsonSerializer.Serialize(workers));
+        List<long> seqs = [];
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            seqs.Add(reader.GetInt64(0));
+        }
+
+        return seqs;
+    }
 
     private static async Task<int> CountAsync(TestDatabase database, DateTime from, DateTime to, Guid person)
     {
