@@ -1,6 +1,6 @@
 # BLK-F1-015 — Raíz Merkle diaria, anclaje WORM y verificación diaria
 
-> **Estado (11-dic-2026):** en curso. 15a en `main`; 15b, 15c y 15d en revisión.
+> **Estado (11-dic-2026):** en curso. 15a y 15b en `main`; 15c, 15d y 15e-1 en revisión.
 >
 > **Por qué ahora:** la resolución del dueño del 10 de diciembre de 2026 pide construir el anclaje de inmediato conforme a ADR-003 (D61, propuesta para el paquete en [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333); todavía no está en README §1.3 ni en el registro de aprobaciones). D61 solo adelanta el orden: el bloque ya está en el plan (10 BLK-F1-015) y en la especificación vigente (05 §5.6–§5.7), así que nada de lo que construye depende de que D54–D63 se incorporen al paquete.
 >
@@ -16,7 +16,9 @@
 >    - encadena con el anclaje anterior y escribe aunque no haya actividad;
 >    - una re-ejecución tras matar el *worker* reutiliza el blob ya escrito si coincide, y si no coincide da una alerta (TST-107, parte);
 >    - publica `DailyAnchorCreatedV1`.
-> 5. **15e**: `VerifyIntegrityJob` (01:00 UTC). Revisa las entradas del día, recalcula por completo 1/7 de los trabajadores y compara SQL contra WORM. Si algo no cuadra, publica `IntegrityMismatchDetectedV1` y lanza la alerta P1 (TST-041, TST-042).
+> 5. **15e** (§5): `VerifyIntegrityJob` (01:00 UTC). Si algo no cuadra, publica `IntegrityMismatchDetectedV1` y lanza la alerta P1 (TST-041, TST-042). Va en dos PR:
+>    - **15e-1**: cada día anclado que sigue `Pending`. Compara SQL contra WORM, el *ledger* contra el anclaje y recalcula las entradas del día desde la cabeza anclada el día anterior.
+>    - **15e-2**: la rotación semanal. Recalcula por completo 1/7 de los trabajadores y vuelve a comparar 1/7 de los días ya verificados.
 > 6. **15f**: `GET /integrity/anchors` y `GET /integrity/proofs` (07 API-Integrity).
 > 7. **15g**: cierre del bloque. TST-043 con la cuenta WORM real se corre en `staging` cuando exista el ambiente (pendiente de cuentas del dueño).
 
@@ -95,3 +97,31 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 - 05 §5.6: la cabeza de la bitácora del documento es la del momento de generarlo, y el día de inicio de la cadena de un tenant es el de su primera entrada.
 - 07 (eventos): `DailyAnchorCreatedV1` sin `anchorSha256`, por la regla 7.
 - 05 §3.4: `IOperatingTenants` como puerto de los *building blocks* que el host implementa para los jobs por tenant de Integrity.
+
+## 5. La verificación diaria (parte 15e-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Job por tenant (05 §5.7, §9.2; RNF-026, SEC-009) | `src/Modules/Integrity/Jornada.Modules.Integrity/Anchors/VerifyIntegrityJob.cs` | Toma los días de `integ.DailyAnchor` que siguen `Pending`, en orden, a lo más `MaxDaysPerRun` (62) por corrida, y deja cada uno `Ok` o `Mismatch` con `VerifiedAtUtc`. Por día hace tres revisiones, descritas en las filas siguientes. |
+| 1. SQL contra WORM | `VerifyIntegrityJob.Indexed` | El `anchor.json` existe y tiene el `AnchorSha256` de la fila. `AnchorVerifier` lo acepta para el tenant y el día, encadenado al `AnchorSha256` del día anterior (o a la génesis si es el primero; un hueco en el índice es discrepancia) y con su `tenantRoot`. Además dice lo mismo que la fila (`prevAnchorSha256`, `tenantRoot`, cabeza de bitácora, `LeafTotal`, `generator`, `generatedAt`) y que sus `integ.DailyMerkleRoot` (razón social, `leafCount` y raíz). El archivo de hojas de cada razón social en WORM, descomprimido, es el que da el *ledger* y tiene el `LeavesSha256` del índice. |
+| 2. *Ledger* contra el anclaje (TST-042) | `VerifyIntegrityJob.VerifyLeavesAsync`, `FirstDifference` | Las hojas que da hoy `integ.LedgerEntry` para el día (`DailyLeaves`, la misma lectura que el anclaje) deben dar la raíz de cada razón social del documento. Si una no cuadra, el hallazgo nombra la primera hoja distinta según el archivo de hojas en WORM: la del *ledger* si tiene al trabajador, o la anclada si el *ledger* lo perdió. |
+| 3. Entradas del día (SEC-006) | `VerifyIntegrityJob.VerifyEntriesAsync`, `ColumnsMatch` | La cadena de cada trabajador con entradas ese día se recalcula con `ChainVerifier` desde la entrada anterior a la primera del día. Esa entrada debe ser la hoja anclada para el trabajador el día UTC de su `recordedAt`, bajo su razón social; así se ve una historia reescrita con hashes válidos antes del anclaje siguiente. Las columnas de cada entrada (razón social, tipo, fuente, instante) deben decir lo mismo que sus bytes, porque las hojas se leen de las columnas. |
+| Registro del resultado | `VerifyIntegrityJob.MarkAsync` | En una transacción: `UPDATE … WHERE AnchorDate = @día AND VerificationStatus = 'Pending'` (solo las dos columnas que el rol de la app puede cambiar) y un `IntegrityMismatchDetectedV1` por hallazgo, a lo más 100 por día. Si otra corrida ya marcó el día, no publica nada. Después del *commit*, un log `Critical` por tipo de hallazgo con la fecha y la cantidad, sin trabajadores ni `seq`, para la alerta P1. |
+| Evento | `src/Modules/Integrity/Jornada.Modules.Integrity.Contracts/IntegrationEvents/IntegrityMismatchDetectedV1.cs` | `kind` (`Chain`, `AnchoredHead`, `Anchor`, `LedgerRoot`), `anchorDate`, `employeeId?` y `seq?`. Por la regla 7 no lleva hashes ni bytes. Se declara sin consumidor (ADR-IMP-008); AL-22 y la alerta de operación lo consumirán cuando existan. |
+| Fan-out y horario | `VerifyIntegrityFanOut.cs`, `VerifyIntegritySchedule.cs` | Recurrente `verify-integrity` a las 01:00 en `Etc/UTC`, cola `critical`, un job por tenant en operación. El job tiene 3 reintentos y el fan-out 5. Se registra en `AddIntegrityWorker` junto al anclaje, solo si hay almacén WORM. |
+| Lectura compartida | `Anchors/DailyLeaves.cs`, `Anchors/LeavesGzip.cs` | Las hojas del día y el gzip de los archivos de hojas salieron de `AnchorDailyRootsJob` para que los dos jobs lean y comparen igual. |
+| Pruebas | `tests/Jornada.IntegrationTests/VerifyIntegrityJobTests.cs` (SQL Server 2022 y Azurite), `Support/AnchorWorld.cs` | Tres días anclados (uno sin actividad) quedan `Ok` sin eventos, con el tope por corrida y su aviso. TST-041: un DBA cambia el cuerpo de una entrada del día ya anclado; resultado `Mismatch` con trabajador y `seq` en el evento, log crítico sin trabajadores, y una corrida posterior no lo regresa a `Ok`. Una historia reescrita con hashes válidos antes del anclaje siguiente se detecta por la cabeza anclada (`AnchoredHead`). TST-042: una entrada válida insertada en un día ya anclado se detecta como `LedgerRoot` con su trabajador. Una columna cambiada mueve la hoja y rompe la entrada. Un `anchor.json` borrado y un archivo de hojas reemplazado en Azurite dan `Anchor`. Dos corridas a la vez publican una sola vez. Además, las reglas de `Indexed`, `FirstDifference` y `ColumnsMatch` una por una, el fan-out y el horario. |
+
+### Decisiones y `SUPUESTO:` (todos con `PREGUNTA ABIERTA` en el PR)
+
+- `SUPUESTO:` 15e-1 verifica cada día una vez, cuando ya está anclado (normalmente ayer). Una entrada vieja reescrita después de su verificación la detectan la auditoría de SQL (cambios de esquema, triggers deshabilitados) y la rotación semanal de 15e-2, no la corrida diaria. 05 §5.7 pide además "≤24 h" para cualquier entrada; eso depende de 15e-2.
+- `SUPUESTO:` un día en `Mismatch` nunca vuelve a `Ok` solo; la discrepancia espera a una persona. La fila no tiene dónde guardar una resolución.
+- `SUPUESTO:` `IntegrityMismatchDetectedV1` lleva `kind` y `anchorDate` además de `employeeId` y `seq` (07 §5.2). Sin ellos el consumidor no sabe qué revisar en un hallazgo del anclaje mismo, que no tiene trabajador.
+- `SUPUESTO:` los archivos de hojas de WORM se usan para nombrar al trabajador de un hallazgo y la cabeza anclada solo si recalculan la raíz y el `leafCount` del documento de su día; si no, el hallazgo va sin trabajador o se reporta como `AnchoredHead`.
+- `SUPUESTO:` un día que todavía no está anclado no se verifica; lo toma la corrida siguiente al anclaje. Si el anclaje se atrasa, la verificación se atrasa con él.
+- `SUPUESTO:` a lo más 100 eventos por día; el log cuenta todos. Una manipulación masiva no inunda la *outbox*, y el primer hallazgo de cada trabajador basta para investigar.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 07 §5.2: `IntegrityMismatchDetectedV1` con `kind` y `anchorDate`, y `employeeId`/`seq` opcionales.
+- 05 §5.7: dividir la verificación en la diaria (días `Pending`) y la semanal (1/7 de los trabajadores y de los días ya verificados), y decir que `Mismatch` no se limpia solo.

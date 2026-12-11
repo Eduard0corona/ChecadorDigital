@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO.Compression;
 using System.Security.Cryptography;
 using Hangfire;
 using Jornada.Application;
@@ -166,7 +165,7 @@ internal sealed partial class AnchorDailyRootsJob(
     private async Task<byte[]> AnchorAsync(TenantId tenant, DateOnly day, byte[] previous, CancellationToken cancellationToken)
     {
         var date = AnchorDocumentV1.FormatDate(day);
-        var employers = await ReadLeavesAsync(day, cancellationToken).ConfigureAwait(false);
+        var employers = await DailyLeaves.ReadAsync(context, day, cancellationToken).ConfigureAwait(false);
         var elements = new List<AnchorEmployerV1>(employers.Count);
         var roots = new List<DailyMerkleRoot>(employers.Count);
         var createdAtUtc = clock.GetCurrentInstant().ToDateTimeUtc();
@@ -175,8 +174,8 @@ internal sealed partial class AnchorDailyRootsJob(
             var element = AnchorV1.Employer(employer, leaves);
             var file = AnchorV1.LeavesFile(leaves);
             var path = store.LeavesPath(day, employer);
-            var written = await store.WriteOnceAsync(path, Compress(file), cancellationToken).ConfigureAwait(false);
-            if (!written.Created && !Decompress(written.Blob.Content).AsSpan().SequenceEqual(file))
+            var written = await store.WriteOnceAsync(path, LeavesGzip.Compress(file), cancellationToken).ConfigureAwait(false);
+            if (!written.Created && !(LeavesGzip.Decompress(written.Blob.Content) ?? []).AsSpan().SequenceEqual(file))
             {
                 LogMismatch(logger, date, AnchorBlobKind.Leaves);
                 throw new InvalidOperationException(
@@ -240,33 +239,6 @@ internal sealed partial class AnchorDailyRootsJob(
         return anchorSha256;
     }
 
-    // The leaves of the day by employer: for each worker under each employer, its last entry recorded that UTC day. One range of
-    // IX_LedgerEntry_TenantId_RecordedAtUtc, which includes the four columns it reads; only the last entry of each pair is kept in memory.
-    private async Task<IReadOnlyList<(Guid Employer, IReadOnlyList<AnchorLeafV1> Leaves)>> ReadLeavesAsync(DateOnly day, CancellationToken cancellationToken)
-    {
-        var start = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-        var end = day.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-        var lasts = new Dictionary<(Guid Employer, Guid Employee), (long Seq, byte[] EntryHash)>();
-        var entries = context.LedgerEntries
-            .AsNoTracking()
-            .Where(entry => entry.RecordedAtUtc >= start && entry.RecordedAtUtc < end)
-            .Select(static entry => new { entry.EmployerId, entry.EmployeeId, entry.Seq, entry.EntryHash })
-            .AsAsyncEnumerable();
-        await foreach (var entry in entries.WithCancellation(cancellationToken).ConfigureAwait(false))
-        {
-            var key = (entry.EmployerId, entry.EmployeeId.Value);
-            if (!lasts.TryGetValue(key, out var last) || entry.Seq > last.Seq)
-            {
-                lasts[key] = (entry.Seq, entry.EntryHash);
-            }
-        }
-
-        return lasts
-            .GroupBy(static pair => pair.Key.Employer)
-            .Select(static group => (group.Key, AnchorV1.OrderLeaves(group.Select(static pair => new AnchorLeafV1(pair.Key.Employee, pair.Value.Seq, pair.Value.EntryHash)))))
-            .ToList();
-    }
-
     // The head of the audit log now; seq 0 and the genesis of jornada-audit/v1 while the tenant has no entry (ADR-IMP-009, 6).
     private async Task<AnchorAuditHeadV1> ReadAuditHeadAsync(TenantId tenant, CancellationToken cancellationToken)
     {
@@ -300,34 +272,6 @@ internal sealed partial class AnchorDailyRootsJob(
         LogMismatch(logger, date, AnchorBlobKind.Anchor);
         return new InvalidOperationException(
             $"The WORM anchor of {date} is not one the ledger explains (05 §5.6): the day is not indexed and needs an alert P1.");
-    }
-
-    private static byte[] Compress(byte[] content)
-    {
-        using var buffer = new MemoryStream();
-        using (var gzip = new GZipStream(buffer, CompressionLevel.Optimal, leaveOpen: true))
-        {
-            gzip.Write(content);
-        }
-
-        return buffer.ToArray();
-    }
-
-    private static byte[] Decompress(ReadOnlyMemory<byte> content)
-    {
-        try
-        {
-            using var source = new MemoryStream(content.ToArray(), writable: false);
-            using var gzip = new GZipStream(source, CompressionMode.Decompress);
-            using var target = new MemoryStream();
-            gzip.CopyTo(target);
-            return target.ToArray();
-        }
-        catch (InvalidDataException)
-        {
-            // Not gzip: it cannot be the file the run computed.
-            return [];
-        }
     }
 
     [LoggerMessage(EventId = 1501, Level = LogLevel.Critical, Message = "The WORM {Blob} of the anchor of {AnchorDate} does not match the ledger; the day is not indexed (alert P1, RNF-026).")]
