@@ -57,6 +57,9 @@ builder.Services.AddActivationCodeIssuing();
 builder.Services.AddJornadaExportFiles(builder.Configuration);
 builder.Services.AddReportingDownloads();
 
+// The daily anchors of the WORM account (Anchors:ContainerUri), read with the identity of the app for the proofs of /integrity (05 §5.6, BLK-F1-015 part 15c).
+builder.Services.AddJornadaAnchorStore(builder.Configuration);
+
 // The access tokens of Jornada.Identity and the BFF of the web (05 §8.1–§8.2), and the session endpoints of the person (07 §3).
 builder.Services.AddJornadaApiAuthentication(builder.Configuration, builder.Environment);
 
