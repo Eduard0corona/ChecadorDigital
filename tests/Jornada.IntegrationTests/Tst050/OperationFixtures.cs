@@ -558,6 +558,9 @@ internal static class OperationFixtures
         // API-Integrity (BLK-F1-003 part 3b-2): the chain of a worker, which exists from their first fact.
         ["IntegrityLedger_List"] = new() { Seed = static (database, tenant) => ChainAsync(database, tenant) },
 
+        // API-Integrity (BLK-F1-015 part 15f-1): the daily anchors of the tenant; a tenant without anchors reads an empty page (200).
+        ["IntegrityAnchors_List"] = new(),
+
         // API-Admin-Policies (BLK-F1-003 part 3c-3c): the audit log, filtered by a person of the tenant and an entity with an entry.
         ["AuditEntries_List"] = new() { Seed = static (database, tenant) => AuditedActionAsync(database, tenant) },
 

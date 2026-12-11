@@ -1,6 +1,6 @@
 # BLK-F1-015 — Raíz Merkle diaria, anclaje WORM y verificación diaria
 
-> **Estado (11-dic-2026):** en curso. 15a, 15b y 15c en `main`; 15d y 15e-1 en revisión.
+> **Estado (11-dic-2026):** en curso. 15a, 15b, 15c y 15f-1 en `main`; 15d, 15e y 15f-2 en revisión.
 >
 > **Por qué ahora:** la resolución del dueño del 10 de diciembre de 2026 pide construir el anclaje de inmediato conforme a ADR-003 (D61, propuesta para el paquete en [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333); todavía no está en README §1.3 ni en el registro de aprobaciones). D61 solo adelanta el orden: el bloque ya está en el plan (10 BLK-F1-015) y en la especificación vigente (05 §5.6–§5.7), así que nada de lo que construye depende de que D54–D63 se incorporen al paquete.
 >
@@ -19,7 +19,7 @@
 > 5. **15e** (§5): `VerifyIntegrityJob` (01:00 UTC). Si algo no cuadra, publica `IntegrityMismatchDetectedV1` y lanza la alerta P1 (TST-041, TST-042). Va en dos PR:
 >    - **15e-1**: cada día anclado que sigue `Pending`. Compara SQL contra WORM, el *ledger* contra el anclaje y recalcula las entradas del día desde la cabeza anclada el día anterior.
 >    - **15e-2**: la rotación semanal. Recalcula por completo 1/7 de los trabajadores y vuelve a comparar 1/7 de los días ya verificados.
-> 6. **15f**: `GET /integrity/anchors` y `GET /integrity/proofs` (07 API-Integrity).
+> 6. **15f**: `GET /integrity/anchors` (15f-1, §7) y `GET /integrity/proofs` (15f-2) (07 API-Integrity).
 > 7. **15g**: cierre del bloque. TST-043 con la cuenta WORM real se corre en `staging` cuando exista el ambiente (pendiente de cuentas del dueño).
 
 ## 1. La especificación `jornada-anchor/v1` (parte 15a)
@@ -151,3 +151,27 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 
 - 07 §5.2: `IntegrityMismatchDetectedV1` con `kind` y `anchorDate`, y `employeeId`/`seq` opcionales.
 - 05 §5.7: dividir la verificación en la diaria (días `Pending`) y la semanal (1/7 de los trabajadores y de los días ya verificados), y decir que `Mismatch` no se limpia solo.
+
+## 7. La consulta de los anclajes (parte 15f-1)
+
+La sección 6 (15e-2) llega con su propio PR.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Ruta | `src/Modules/Integrity/Jornada.Modules.Integrity/Anchors/AnchorEndpoints.cs` | `GET /api/v1/integrity/anchors?from=&to=&limit=&cursor=` (`IntegrityAnchors_List`), con `Integrity.View`: HR, administrador y auditor del tenant, y soporte de plataforma con un acceso asistido vigente, solo lectura (07 API-Integrity, SEC-007). |
+| Consulta | `Anchors/ListAnchors.cs` | Lee `integ.DailyAnchor` en orden de día UTC y, para los días de la página, las raíces de `integ.DailyMerkleRoot` en el orden del árbol del tenant (`AnchorV1.CompareIds`). RLS acota el tenant. Da `anchorSha256`, `prevAnchorSha256`, `tenantRoot`, `leafTotal`, la cabeza de la bitácora, la raíz, las hojas y la ruta del archivo de hojas de cada razón social, la ruta del blob WORM, `generatedAt`, `generator` y el estado de la verificación. Los hashes van en hex minúscula. |
+| Validación | `ListAnchorsValidator` | `from` y `to` como `aaaa-mm-dd`, `to` no anterior a `from`, `limit` de 1 a 200 (50 por omisión) y un cursor de la misma consulta. Cada error nombra su campo (`ValidationFailed`). |
+| Contrato | `openapi/v1.json`, `packages/api-client/src/generated/**` | Regenerados con el build y con Orval. |
+| Pruebas | `tests/Jornada.IntegrationTests/StructureEndpointsTests.Anchors.cs` | Tres días con 1, 2 y 0 razones sociales en dos páginas, sin el anclaje del otro tenant; los rangos; siete consultas inválidas; el cursor de otro rango; y quién puede leer: HR y auditor de todo el tenant sí, los de un centro de trabajo y nómina no (403). |
+
+### `SUPUESTO:` (con `PREGUNTA ABIERTA` en el PR)
+
+- `SUPUESTO:` un anclaje cubre a todo el tenant, así que leerlo exige un alcance de todo el tenant. HR o el auditor asignados a un centro de trabajo reciben 403; su vía es la prueba de inclusión de un trabajador a su alcance (15f-2).
+- `SUPUESTO:` la respuesta incluye `anchorBlobVersionId` (hoy siempre `null`, §3) y omite el ETag, que solo sirve al job.
+- `SUPUESTO:` los hashes son el índice de SQL, no una prueba: quien verifica lee los blobs en esas rutas y los revisa con `jornada-verify`.
+- `SUPUESTO:` el cursor no va firmado, como en las demás listas (`NameCursor`): solo guarda el último día y los filtros, y RLS acota lo que se lee.
+- `SUPUESTO:` `from` y `to` son días UTC de `recordedAt`, los mismos del anclaje, y no días de la zona del centro de trabajo.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 07 API-Integrity: la forma de la respuesta de `GET /integrity/anchors` (como ya la tiene `GET /integrity/proofs`), su paginación y el 403 con un alcance menor que el tenant.

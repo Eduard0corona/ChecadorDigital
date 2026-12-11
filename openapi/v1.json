@@ -10325,6 +10325,113 @@
         ]
       }
     },
+    "/api/v1/integrity/anchors": {
+      "get": {
+        "tags": [
+          "API-Integrity"
+        ],
+        "summary": "Los anclajes diarios del tenant, en orden de día UTC",
+        "description": "Cada anclaje trae anchorSha256, prevAnchorSha256 y tenantRoot en hexadecimal, la raíz y el archivo de hojas de cada razón social, la ruta del documento en la cuenta WORM y el estado de su verificación diaria (jornada-anchor/v1, SEC-007). Los hashes son los del índice en SQL: para comprobarlos, jornada-verify lee los blobs de esas rutas. from y to acotan los días (inclusivo, aaaa-mm-dd). Cubren a todo el tenant, así que piden un alcance de todo el tenant; con uno menor la respuesta es 403.",
+        "operationId": "IntegrityAnchors_List",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnchorPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-007",
+          "SEC-029"
+        ],
+        "x-permission": "Integrity.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/integrity/employees/{employeeId}/ledger": {
       "get": {
         "tags": [
@@ -23416,6 +23523,164 @@
           },
           "etag": {
             "type": "string"
+          }
+        }
+      },
+      "AnchorAuditView": {
+        "required": [
+          "seq",
+          "entryHash"
+        ],
+        "type": "object",
+        "properties": {
+          "seq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "entryHash": {
+            "type": "string"
+          }
+        }
+      },
+      "AnchorEmployerView": {
+        "required": [
+          "employerId",
+          "leafCount",
+          "root",
+          "leavesBlob",
+          "leavesSha256"
+        ],
+        "type": "object",
+        "properties": {
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "leafCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "root": {
+            "type": "string"
+          },
+          "leavesBlob": {
+            "type": "string"
+          },
+          "leavesSha256": {
+            "type": "string"
+          }
+        }
+      },
+      "AnchorPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnchorView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AnchorVerificationView": {
+        "required": [
+          "status",
+          "verifiedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "verifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AnchorView": {
+        "required": [
+          "date",
+          "anchorSha256",
+          "prevAnchorSha256",
+          "tenantRoot",
+          "leafTotal",
+          "audit",
+          "employers",
+          "anchorBlob",
+          "anchorBlobVersionId",
+          "generatedAt",
+          "generator",
+          "verification"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "anchorSha256": {
+            "type": "string"
+          },
+          "prevAnchorSha256": {
+            "type": "string"
+          },
+          "tenantRoot": {
+            "type": "string"
+          },
+          "leafTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "audit": {
+            "$ref": "#/components/schemas/AnchorAuditView"
+          },
+          "employers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnchorEmployerView"
+            }
+          },
+          "anchorBlob": {
+            "type": "string"
+          },
+          "anchorBlobVersionId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "generator": {
+            "type": "string"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/AnchorVerificationView"
           }
         }
       },

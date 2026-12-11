@@ -9,6 +9,55 @@ import * as zod from 'zod';
 
 
 /**
+ * Cada anclaje trae anchorSha256, prevAnchorSha256 y tenantRoot en hexadecimal, la raíz y el archivo de hojas de cada razón social, la ruta del documento en la cuenta WORM y el estado de su verificación diaria (jornada-anchor/v1, SEC-007). Los hashes son los del índice en SQL: para comprobarlos, jornada-verify lee los blobs de esas rutas. from y to acotan los días (inclusivo, aaaa-mm-dd). Cubren a todo el tenant, así que piden un alcance de todo el tenant; con uno menor la respuesta es 403.
+ * @summary Los anclajes diarios del tenant, en orden de día UTC
+ */
+export const integrityAnchorsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const IntegrityAnchorsListQueryParams = zod.object({
+  "from": zod.string().optional(),
+  "to": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', integrityAnchorsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const integrityAnchorsListResponseItemsItemLeafTotalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const integrityAnchorsListResponseItemsItemAuditSeqRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const integrityAnchorsListResponseItemsItemEmployersItemLeafCountRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const IntegrityAnchorsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "date": zod.string(),
+  "anchorSha256": zod.string(),
+  "prevAnchorSha256": zod.string(),
+  "tenantRoot": zod.string(),
+  "leafTotal": zod.union([zod.int(),zod.stringFormat('int32', integrityAnchorsListResponseItemsItemLeafTotalRegExpTwo)]),
+  "audit": zod.object({
+  "seq": zod.union([zod.int(),zod.stringFormat('int64', integrityAnchorsListResponseItemsItemAuditSeqRegExpTwo)]),
+  "entryHash": zod.string()
+}),
+  "employers": zod.array(zod.object({
+  "employerId": zod.uuid(),
+  "leafCount": zod.union([zod.int(),zod.stringFormat('int32', integrityAnchorsListResponseItemsItemEmployersItemLeafCountRegExpTwo)]),
+  "root": zod.string(),
+  "leavesBlob": zod.string(),
+  "leavesSha256": zod.string()
+})),
+  "anchorBlob": zod.string(),
+  "anchorBlobVersionId": zod.string().nullable(),
+  "generatedAt": zod.string(),
+  "generator": zod.string(),
+  "verification": zod.object({
+  "status": zod.string(),
+  "verifiedAt": zod.string().nullable()
+})
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
  * Cada entrada trae sus bytes canónicos (base64url), prevHash y entryHash en hexadecimal: entryHash = SHA-256(prevHash ‖ bytes), con la génesis de jornada-ledger/v1 antes de la primera (NRM-012, SEC-006). La cabeza dice dónde termina la cadena al leerla, para detectar una cola borrada o reescrita. fromSeq y toSeq acotan el rango (inclusivo). Un trabajador fuera de tu alcance, o sin cadena todavía, da 404.
  * @summary La cadena de hashes de un trabajador, en orden de seq
  */
