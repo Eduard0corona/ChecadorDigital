@@ -419,7 +419,7 @@ flowchart LR
 
 #### BLK-F1-017 · Proyección de jornada, recálculo y faltantes · `M` · back
 - **Objetivo:** mantener `WorkdayRecord` al día ante marcajes tardíos y correcciones, y detectar faltantes sin inventar.
-- **Alcance:** `att.RecalcQueue` coalescente, `RecalculateWorkdaysJob`, `WorkdayRecord` versionado (`CalculationVersion`, `RuleSetVersion`), `DailyEmployeeFact` con las medidas del núcleo (las define 04), `MissingPunchDetectionJob` cada 5 min por tenant (RN-025) con evento para notificación, RN-223; escalamiento a las 48 h de la detección definitiva con `MissingPunchEscalatedV1` y conciliación de los faltantes históricos (D59; su consumidor web va en BLK-F1-021).
+- **Alcance:** `att.RecalcQueue` coalescente, `RecalculateWorkdaysJob`, `WorkdayRecord` versionado (`CalculationVersion`, `RuleSetVersion`), `DailyEmployeeFact` con las medidas del núcleo (las define 04), `MissingPunchDetectionJob` cada 5 min por tenant (RN-025) con evento para notificación, RN-223; escalamiento a las 48 h de la detección definitiva con `MissingPunchEscalatedV1` (D59; el consumidor web y la conciliación de los escalados antes de existir van en BLK-F1-021).
 - **Implementa:** RF-MAR-008, 009, 010; RN-025, RN-223; ADR-014 (base); D23 (sin réplica de lectura).
 - **Depende de:** BLK-F1-016, BLK-F0-005.
 - **Terminado cuando:** RF-MAR-010 CA1/CA2; un `ClockOut` offline tardío se une a su jornada (RF-MAR-008 CA1 extremo a extremo); recálculo idempotente; TST-031 (b, sin la parte de retardo).
@@ -449,7 +449,7 @@ flowchart LR
 
 #### BLK-F1-021 · Notificaciones núcleo · `M` · back
 - **Objetivo:** que el trabajador y RH se enteren de lo que requiere acción, sin datos personales fuera de México (D22, D26).
-- **Alcance:** módulo `Notifications`: `Notification` in-app (centro mínimo), `NotificationDelivery`, `DeviceToken`; push directo FCM HTTP v1 y APNs (.p8) desde el Worker; correo ACS; plantillas Fluid es-MX con **clasificación de variables** y prueba de contrato (push **y correo** sin `Personal`/`Sensitive`, D22, D26); eventos: corrección propuesta y resuelta, resultado de revisión, faltante, faltante escalado (`MissingPunchEscalatedV1`, aviso web al destinatario que resuelve con los contratos de Organization, con la conciliación única de RN-025 para los escalados antes de existir el consumidor; D59, D63), convenio pendiente; caída a in-app + correo ante token inválido.
+- **Alcance:** módulo `Notifications`: `Notification` in-app (centro mínimo), `NotificationDelivery`, `DeviceToken`; push directo FCM HTTP v1 y APNs (.p8) desde el Worker; correo ACS; plantillas Fluid es-MX con **clasificación de variables** y prueba de contrato (push **y correo** sin `Personal`/`Sensitive`, D22, D26); eventos: corrección propuesta y resuelta, resultado de revisión, faltante, faltante escalado (`MissingPunchEscalatedV1`, aviso web al destinatario que resuelve con los contratos de Organization, y la conciliación única de RN-025: al registrar el *handler*, fija por tenant el corte y la marca y pide a Attendance, por un contrato de `IAttendanceQueries`, los faltantes abiertos escalados antes del corte; D59, D63), convenio pendiente; caída a in-app + correo ante token inválido.
 - **No incluye:** preferencias, desconexión, escalamientos por falta de respuesta (RF-NOT-006), resumen diario (BLK-F2-007).
 - **Implementa:** RF-NOT-001, 002, 003 (subconjunto); PRV-029; D22, D26; ADR-013; RNF-021 (instrumentación); `ENT-Notification`, `ENT-NotificationDelivery`, `ENT-DeviceToken`; API-Notifications.
 - **Depende de:** BLK-F1-019, BLK-F1-011.
