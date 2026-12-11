@@ -1,6 +1,6 @@
 # BLK-F1-015 — Raíz Merkle diaria, anclaje WORM y verificación diaria
 
-> **Estado (11-dic-2026):** en curso. Parte 15a en revisión.
+> **Estado (11-dic-2026):** en curso. Partes 15a y 15b en revisión.
 >
 > **Por qué ahora:** D61 pide construir el anclaje de inmediato conforme a ADR-003. El bloque ya está en el plan (10 BLK-F1-015) y en la especificación vigente (05 §5.6–§5.7); no depende de ninguna decisión de D54–D63 que siga pendiente de incorporar al paquete.
 >
@@ -9,7 +9,7 @@
 > El bloque se entrega en partes, cada una en su PR:
 >
 > 1. **15a** (§1): la especificación `jornada-anchor/v1` en `Jornada.Verifier`: árbol de Merkle de RFC 6962, hoja, elemento de la razón social, árbol del tenant, documento `anchor.json`, archivo de hojas y verificador de la cadena de documentos. Incluye sus vectores dorados y el verificador Python de referencia en CI (TST-043 sin almacenamiento, TST-044), y [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md) (propuesto).
-> 2. **15b**: esquema `integ.DailyMerkleRoot` e `integ.DailyAnchor` (06 §3.10). Lleva RLS, append-only (TST-046) y la migración expand.
+> 2. **15b** (§2): esquema `integ.DailyMerkleRoot` e `integ.DailyAnchor` (06 §10.3). Lleva RLS, append-only (TST-046) y la migración expand.
 > 3. **15c**: puerto del almacén WORM y su adaptador de Blob Storage. Escribe solo si no existe (`If-None-Match: *`), lee con su ETag y su versión, y se prueba con Azurite. La cuenta `stjornadaanchor<env>` ya existe (`infra/anchor/main.bicep`).
 > 4. **15d**: `AnchorDailyRootsJob` (00:10 UTC, cola `critical`, un job por tenant). Hace lo siguiente:
 >    - toma las hojas de `integ.LedgerEntry` por día UTC de `recordedAt` y la cabeza de la bitácora al cierre del día;
@@ -49,3 +49,24 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 
 - 05 §5.6: agregar los siete puntos anteriores, y en el ejemplo de `anchor.json` poner `generatedAt` con milisegundos.
 - 07 API-Integrity: la `leaf` de `GET /integrity/proofs` lleva `entryHash` en hex minúscula, y la prueba incluye el camino de la razón social al `tenantRoot` (`tenantIndex`, `tenantPath`).
+
+## 2. El esquema del anclaje (parte 15b)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Tablas (06 §10.3) | `src/Modules/Integrity/Jornada.Modules.Integrity/Persistence/DailyAnchor.cs`, `DailyMerkleRoot.cs` e `IntegrityDbContext.cs` | Las columnas, tipos, PK, FK, `CK_DailyAnchor_VerificationStatus`, `DF_DailyAnchor_VerificationStatus` y `CK_DailyMerkleRoot_LeafCount` del DDL de 06. La FK de la raíz lleva el tenant, así que una raíz nunca cuelga del anclaje de otro tenant. Las dos PK con `FILLFACTOR = 90`: cada día la fila de cada tenant cae al final del rango de su tenant, dentro del índice. |
+| Restricciones agregadas | `IntegrityDbContext.cs` | `CK_DailyAnchor_BlobPath` y `CK_DailyMerkleRoot_LeavesBlobPath` fijan la ruta exacta de 05 §5.6 (`anchors/v1/{tenantId}/{yyyy}/{MM}/{dd}/anchor.json` y `…/leaves/{employerId}.jsonl.gz`), con su largo, a partir del tenant, el día y la razón social de la fila. Así una fila nunca apunta al blob de otro tenant, de otro día o de otra razón social, que es lo que lee la verificación. `CK_DailyAnchor_Verified`: un anclaje `Pending` no tiene `VerifiedAtUtc`, y uno verificado sí. `CK_DailyAnchor_AuditSeq` y `CK_DailyAnchor_LeafTotal` no admiten negativos. |
+| Migración expand | `Persistence/Migrations/…_AddDailyAnchor.cs` | Solo crea las dos tablas. |
+| Clases de tabla (06 §5.1) | `db/security/table-classes.json` | `integ.DailyMerkleRoot` es AppendOnly, como en 06 §5.1. `integ.DailyAnchor` es ContentImmutable: solo cambian `VerifiedAtUtc` y `VerificationStatus`. |
+| Pruebas | `tests/Jornada.IntegrationTests/AnchorSchemaTests.cs`, `TenantIsolationTests.cs`, `RlsCoverageTests.cs` | TST-046: con el rol de la API y el del *worker*, cada columna de contenido del anclaje da 230, borrar da 229, la raíz no se cambia ni se borra (229), y el dueño de la base choca con los *triggers* (51001 y 51000). Las restricciones se prueban una por una, también la ruta de otro tenant, de otro día y de otra razón social. TST-048 y TST-049: las dos tablas quedan bajo RLS por introspección, y escribir una fila de otro tenant da 33504. |
+
+### `SUPUESTO:` (con `PREGUNTA ABIERTA` en el PR)
+
+- `SUPUESTO:` 06 §5.1 no clasifica `integ.DailyAnchor`. Es ContentImmutable con `VerifiedAtUtc` y `VerificationStatus` mutables: lo que dice el anclaje no cambia, y su verificación sí (06 ENT-DailyAnchor: "último `VerifyIntegrityJob`").
+- `SUPUESTO:` `BlobPath` y `LeavesBlobPath` guardan la ruta completa de 05 §5.6, con el contenedor `anchors` al inicio. El adaptador de 15c la escribe y la lee así.
+- `SUPUESTO:` las restricciones agregadas (`CK_DailyAnchor_BlobPath`, `CK_DailyMerkleRoot_LeavesBlobPath`, `CK_DailyAnchor_Verified`, `CK_DailyAnchor_AuditSeq` y `CK_DailyAnchor_LeafTotal`) no están en el DDL de 06. Solo rechazan filas que el anclaje no puede producir.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 06 §5.1: agregar `integ.DailyAnchor` a ContentImmutable (mutables: `VerifiedAtUtc`, `VerificationStatus`).
+- 06 §10.3: agregar al DDL las cinco restricciones anteriores.

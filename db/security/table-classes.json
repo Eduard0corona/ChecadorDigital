@@ -69,6 +69,16 @@
         "UpdatedAtUtc"
       ]
     },
+    "integ.DailyAnchor": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "VerifiedAtUtc",
+        "VerificationStatus"
+      ]
+    },
+    "integ.DailyMerkleRoot": {
+      "class": "AppendOnly"
+    },
     "integ.LedgerEntry": {
       "class": "AppendOnly"
     },
