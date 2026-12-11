@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Linq.Expressions;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Azure.Storage.Blobs;
@@ -98,7 +99,8 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
         document.Date.ShouldBe(Day);
         document.PrevAnchorSha256.ToArray().ShouldBe(AnchorV1.Genesis(tenant), "the first document of the tenant follows its genesis");
         document.Employers.Select(static employer => (employer.Employer, employer.LeafCount)).ShouldBe([(EmployerOne, 2), (EmployerTwo, 1)]);
-        (document.Audit.Seq, document.Audit.EntryHash.ToArray()).ShouldBe((0L, AuditV1.Genesis(tenant)), "the tenant has no audit entry yet");
+        document.Audit.Seq.ShouldBe(0, "the tenant has no audit entry yet");
+        document.Audit.EntryHash.ToArray().ShouldBe(AuditV1.Genesis(tenant), "the genesis of its audit log");
         document.GeneratedAt.ShouldBe("2027-01-15T00:10:00.123Z");
         document.Generator.ShouldBe(AnchorDailyRootsJob.Generator);
         document.Generator.ShouldStartWith("Jornada.Worker/");
@@ -114,7 +116,8 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
         row.AnchorSha256.ShouldBe(SHA256.HashData(anchor), "the hash of the bytes of the blob");
         row.PrevAnchorSha256.ShouldBe(AnchorV1.Genesis(tenant));
         row.TenantRoot.ShouldBe(document.TenantRoot.ToArray());
-        (row.AuditSeq, row.AuditEntryHash).ShouldBe((0L, AuditV1.Genesis(tenant)));
+        row.AuditSeq.ShouldBe(0);
+        row.AuditEntryHash.ShouldBe(AuditV1.Genesis(tenant));
         row.LeafTotal.ShouldBe(3);
         row.BlobPath.ShouldBe(TestDatabase.AnchorBlobPath(tenant, Day));
         var properties = (await world.Container.GetBlobClient(Name(row.BlobPath)).GetPropertiesAsync(cancellationToken: Token)).Value;
@@ -287,7 +290,7 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
         var document = AnchorDocumentV1.Create(tenant, Day, previous, employers, head, new DateTimeOffset(2027, 1, 15, 0, 10, 0, TimeSpan.Zero), "Jornada.Worker/1.0.0");
         var bytes = document.Canonicalize();
 
-        AnchorDailyRootsJob.Adoptable(bytes, tenant, Day, previous, employers, head).ShouldNotBeNull().ShouldBe(document);
+        AnchorDailyRootsJob.Adoptable(bytes, tenant, Day, previous, employers, head).ShouldNotBeNull().Canonicalize().ShouldBe(bytes);
         AnchorDailyRootsJob.Adoptable(bytes, tenant, Day, previous, employers, new AnchorAuditHeadV1(8, Hash(8)))
             .ShouldNotBeNull("the audit log moved after the run that wrote it");
 
@@ -317,8 +320,8 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
         ]);
         client.Created.Select(static created => created.Job.Args[0]).ShouldBe([TestDatabase.TenantA, TestDatabase.TenantB]);
         (AnchorDailyRootsSchedule.Cron, AnchorDailyRootsSchedule.TimeZone).ShouldBe(("10 0 * * *", "Etc/UTC"), "05 §9.2: 00:10 UTC");
-        typeof(AnchorDailyRootsJob).GetMethod(nameof(AnchorDailyRootsJob.RunAsync))!.GetCustomAttributes(typeof(AutomaticRetryAttribute), false)
-            .Cast<AutomaticRetryAttribute>().ShouldHaveSingleItem().Attempts.ShouldBe(3);
+        RetryAttempts(typeof(AnchorDailyRootsJob).GetMethod(nameof(AnchorDailyRootsJob.RunAsync))!).ShouldBe(3);
+        RetryAttempts(typeof(AnchorDailyRootsFanOut).GetMethod(nameof(AnchorDailyRootsFanOut.RunAsync))!).ShouldBe(5);
     }
 
     [Fact]
@@ -333,6 +336,12 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
             [typeof(IAnchorBlobStore), typeof(AnchorDailyRootsJob), typeof(AnchorDailyRootsFanOut), typeof(IHostedService)]);
         services.Single(static descriptor => descriptor.ServiceType == typeof(IHostedService)).ImplementationType.ShouldBe(typeof(AnchorDailyRootsSchedule));
     }
+
+    // The Attempts of the AutomaticRetry of a method, read from its metadata: constructing the attribute asks the global log provider of Hangfire for a
+    // logger, and another test of the run may have disposed the factory behind it.
+    private static int RetryAttempts(MethodInfo method) =>
+        (int)method.GetCustomAttributesData().Single(static data => data.AttributeType == typeof(AutomaticRetryAttribute))
+            .NamedArguments.Single(static argument => argument.MemberName == nameof(AutomaticRetryAttribute.Attempts)).TypedValue.Value!;
 
     private static Instant At(DateOnly day, int hour, int minute) => Instant.FromUtc(day.Year, day.Month, day.Day, hour, minute);
 
