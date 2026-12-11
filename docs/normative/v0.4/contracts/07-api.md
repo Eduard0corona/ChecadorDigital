@@ -1010,6 +1010,7 @@ Fallas de todo el lote: `503` + `Retry-After` (dependencia caída; nada se guard
 | `WorkdayInputsChangedV1` | Varios | `employeeId`, `workdayDate` o rango, `reason` | Attendance (`RecalcQueue`) |
 | `WorkdayRecalculatedV1` | Attendance | `employeeId`, `workdayDate`, `revision`, `flags` | Reporting, Notifications |
 | `MissingPunchDetectedV1` / `UnjustifiedAbsenceDetectedV1` / `OvertimeDetectedV1` | Attendance | `employeeId`, `workdayDate`, `id`, `kind` | Notifications (la ratificación la abre Attendance con `OpenApprovalV1`) |
+| `MissingPunchEscalatedV1` (D59) | Attendance | `missingPunchId`, `employeeId`, `workdayDate`, `kind`, `detectedAt`, `recipient` (`Manager` \| `Hr`) | Notifications (aviso web; resuelve los usuarios del destinatario con los contratos de Organization al entregar). Se publica una sola vez por faltante, tras revalidar que sigue abierto (RN-025) |
 | `LateArrivalNoticeSubmittedV1` / `AbsenceNoticeSubmittedV1` | Attendance | `noticeId`, `employeeId`, `workdayDate` | Notifications |
 | `TimesheetIssuedV1` / `TimesheetRespondedV1` / `TimesheetObjectionCaseOpenedV1` | Attendance | `timesheetId`, `employeeId`, `weekStart`, `response` / `objectionCaseId` | Notifications, Reporting |
 | `PayPeriodClosedV1` / `PayPeriodReopenedV1` | Attendance | `payPeriodId`, `employerId`, `snapshotVersion` | Reporting (exportación), Notifications |

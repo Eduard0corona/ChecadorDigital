@@ -694,7 +694,7 @@ Colas: `critical` (integridad), `default`, `recalc`, `notifications`, `exports`,
 |---|---|---|---|---|
 | `AnchorDailyRootsJob` | 00:10 UTC diario → uno por tenant | critical | Raíces Merkle por razón social, anclaje WORM, `DailyAnchor`; falla → P1 | SEC-007 |
 | `VerifyIntegrityJob` | 01:00 UTC diario | critical | §5.7 | RNF-026, SEC-009 |
-| `MissingPunchDetectionJob` | cada 5 min, por tenant | default | Faltantes y candidatos a falta (RF-MAR-010) | NRM-007 |
+| `MissingPunchDetectionJob` | cada 5 min, por tenant | default | Faltantes y candidatos a falta (RF-MAR-010); escalamiento de los faltantes abiertos a las 48 h de su detección y conciliación de los anteriores al consumidor (RN-025, D59) | NRM-007 |
 | `ServerReminderJob` | cada 5 min | notifications | Respaldo de recordatorios locales (RF-MAR-011) | RF-NOT-005 |
 | `EscalateRequestJob` | diferido por solicitud (calculado en horas laborables del aprobador) | notifications | Escala si sigue pendiente (idempotente) | RF-NOT-006 |
 | `CorrectionDeadlineJob` | diferido | default | Recordatorios −3/−1 días y `NoResponse` al vencer | RF-COR-005 |

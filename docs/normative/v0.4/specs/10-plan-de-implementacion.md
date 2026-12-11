@@ -419,7 +419,7 @@ flowchart LR
 
 #### BLK-F1-017 · Proyección de jornada, recálculo y faltantes · `M` · back
 - **Objetivo:** mantener `WorkdayRecord` al día ante marcajes tardíos y correcciones, y detectar faltantes sin inventar.
-- **Alcance:** `att.RecalcQueue` coalescente, `RecalculateWorkdaysJob`, `WorkdayRecord` versionado (`CalculationVersion`, `RuleSetVersion`), `DailyEmployeeFact` con las medidas del núcleo (las define 04), `MissingPunchDetectionJob` cada 5 min por tenant (RN-025) con evento para notificación, RN-223.
+- **Alcance:** `att.RecalcQueue` coalescente, `RecalculateWorkdaysJob`, `WorkdayRecord` versionado (`CalculationVersion`, `RuleSetVersion`), `DailyEmployeeFact` con las medidas del núcleo (las define 04), `MissingPunchDetectionJob` cada 5 min por tenant (RN-025) con evento para notificación, RN-223; escalamiento a las 48 h de la detección definitiva con `MissingPunchEscalatedV1` y conciliación de los faltantes históricos (D59; su consumidor web va en BLK-F1-021).
 - **Implementa:** RF-MAR-008, 009, 010; RN-025, RN-223; ADR-014 (base); D23 (sin réplica de lectura).
 - **Depende de:** BLK-F1-016, BLK-F0-005.
 - **Terminado cuando:** RF-MAR-010 CA1/CA2; un `ClockOut` offline tardío se une a su jornada (RF-MAR-008 CA1 extremo a extremo); recálculo idempotente; TST-031 (b, sin la parte de retardo).

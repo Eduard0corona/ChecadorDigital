@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-11-21",
+  "date": "2026-12-11",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 5744,
-      "sha256": "2d380f8a92f5564247405fe27578b452148768b1384f45d9633806f314b3d8a9"
+      "bytes": 6201,
+      "sha256": "b59480b6e0deea3dd40e0f0a2d2726ca523ffedb1ee67418316d6a893e5186cc"
     },
     {
       "path": "README.md",
@@ -43,13 +43,13 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 142647,
-      "sha256": "fb9ab796bad9cafb1cd248d05046fc7e692f569502e802940a5df4c4da4e1919"
+      "bytes": 142994,
+      "sha256": "43776863538dc053cc4597261edeaee63930d1adf7c00fe6658042b8f643fc4f"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 188409,
-      "sha256": "40774c2c8a8509bf8da4fff6f9bcb66a8f1768ffd568dc474c9d08232dfff7b8"
+      "bytes": 188484,
+      "sha256": "a98f7e8df2ff7bf31cd94f7cd5b2a467c253fb52d61a9cb00b1d387e6bec3619"
     },
     {
       "path": "decision-log.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 153085,
-      "sha256": "23a9e40a89f1a2ba33f0d5631ecfb2ab13d29949e217208df7dbf219ee84097e"
+      "bytes": 154233,
+      "sha256": "e93e986fdda36681c02d8656dda0038b3a90abd97ae7d3962af9a7ce26d64cda"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 165385,
-      "sha256": "94eb8f34350c87ef56a9b857f702463696e617b3ff4cbf43cf708e307d1df5da"
+      "bytes": 165515,
+      "sha256": "99aafb23d3d6b62caba01d6baaa6b71e1c2c3f0fccdc16d80f50686958de1e0d"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 159886,
-      "sha256": "52314df3e7dde2543f105092d27d3ce48079ddaf26a060cbd72ba534217fea6c"
+      "bytes": 160056,
+      "sha256": "99e9769cfce6151e96474e300c4898255bdc9ce121f82f0af3e69c3403b109f7"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
