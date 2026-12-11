@@ -85,7 +85,9 @@ REGISTRATION = re.compile(r"[A-Z0-9][0-9]{10}")
 REASON_CODE = re.compile(r"[A-Za-z]{1,32}")
 TEMPLATE_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
 RULE_SET_VERSION = re.compile(r"[!-~]{1,32}")
-PACKAGE_PATH = re.compile(r"[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*")
+PACKAGE_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
+# Only A-Z fold to a-z: str.lower() and casefold() also fold letters outside ASCII (the Kelvin sign is k for them).
+ASCII_FOLD = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 MAX_PATH = 200
 MAX_LEGAL_NAME = 254
 MAX_REFERENCE = 500
@@ -580,7 +582,12 @@ def _int(value, low, high=MAX_SAFE):
 
 
 def _path(value):
+    """A path of the package: ASCII segments (uppercase too, for LEEME.txt) of at most 200 characters."""
     return _matches(value, PACKAGE_PATH) and len(value) <= MAX_PATH
+
+
+def _fold(path):
+    return path.translate(ASCII_FOLD)
 
 
 def _canonical(data):
@@ -693,7 +700,7 @@ def _manifest_well_formed(manifest):
                     and (segment["baseDate"] is None or _date(segment["baseDate"]) is not None)):
                 return False
     for item in manifest["files"]:
-        if not (_keys(item, FILE_KEYS) and _path(item["path"]) and item["path"] not in (MANIFEST_PATH, SIGNATURE_PATH) and _hash_text(item["sha256"])
+        if not (_keys(item, FILE_KEYS) and _path(item["path"]) and _fold(item["path"]) not in (MANIFEST_PATH, SIGNATURE_PATH) and _hash_text(item["sha256"])
                 and _int(item["bytes"], 0) and (item["rows"] is None or _int(item["rows"], 0))):
             return False
     return True
@@ -712,6 +719,8 @@ def _manifest_sorted(manifest):
         and _ascending(manifest["scope"]["workSites"]) and (manifest["scope"]["employees"] is None or _ascending(manifest["scope"]["employees"]))
         and _ascending(manifest["cutoff"]["chains"], employee) and _ascending(manifest["ledger"], employee)
         and _ascending(manifest["files"], lambda item: item["path"])
+        # Not even in another case: a file system that ignores case would see LEEME.txt and leeme.txt as one file.
+        and len({_fold(item["path"]) for item in manifest["files"]}) == len(manifest["files"])
     ):
         return False
     for chain in manifest["ledger"]:

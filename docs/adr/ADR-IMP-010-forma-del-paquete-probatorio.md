@@ -106,10 +106,15 @@
      - `rows` presente en un archivo que no es `.csv` ni `.jsonl`, o ausente en uno que lo es.
 
    El escritor (`Canonicalize`) rechaza lo mismo, con `ArgumentException`.
-9. **Rutas.** Una ruta del paquete cumple `^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$` y tiene hasta 200 caracteres.
-   - Sin mayúsculas: dos rutas que solo difieren en mayúsculas se mezclarían al extraer el ZIP en Windows o macOS.
-   - Sin `..`, sin ruta absoluta, sin `\` y sin segmentos vacíos.
+9. **Rutas.** Una ruta del paquete cumple `^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$` y tiene hasta 200 caracteres.
+   - Admite mayúsculas ASCII porque el nombre normativo de las notas para el lector es `LEEME.txt` (05 §5.7, 04 REP-028, 10 BLK-F1-030).
+   - Un sistema de archivos que no distingue mayúsculas (Windows, macOS) nunca debe ver dos rutas del manifiesto como un solo archivo. Por eso, con el plegado ASCII (solo `A`–`Z` a `a`–`z`, sin reglas de cultura; `PackageV1.FoldCase`):
+     - ninguna ruta de `files` es `manifest.json` ni `manifest.jws` en ninguna combinación de mayúsculas (`MANIFEST.json`, `Manifest.JWS`): `Malformed`;
+     - no hay dos rutas de `files` iguales sin distinguir mayúsculas (`LEEME.txt` y `leeme.txt`, `Datos/` y `datos/`): `NotSorted`, como cualquier repetido. El orden sigue siendo ordinal: `LEEME.txt` va antes de toda ruta en minúsculas.
+   - `template.path` sigue la misma regla.
+   - Sin `..`, sin ruta absoluta, sin `\`, sin segmentos vacíos y sin letras fuera de ASCII.
    - Las rutas:
+     - `LEEME.txt`, las notas para el lector;
      - `datos/` para los archivos de la plantilla (el `SUPUESTO` de la nota del bloque: las rutas de 04 REP-028, que amplía 05 §5.7);
      - `ledger/{employeeId}.jsonl`;
      - `pruebas/{fecha}/{employeeId}.json`;
@@ -124,6 +129,7 @@
 
     Más reglas:
     - `manifest.json` y `manifest.jws` no se comparan, pero dos veces sobran, como cualquier ruta: un ZIP con dos entradas del mismo nombre podría mostrar una al perito y otra al verificador.
+    - Las rutas se comparan exactas, sin plegar mayúsculas: en el paquete, `Manifest.json`, o `leeme.txt` junto a la `LEEME.txt` listada, sobran (`ExtraFile`).
     - Cada archivo se lee completo con SHA-256 incremental.
     - Una entrada de directorio del ZIP no es archivo: quien lista las rutas la omite.
     - Las revisiones entre archivos son de la CLI (BLK-F1-031), con estas piezas:
@@ -141,8 +147,8 @@
 12. **Las mismas pruebas que las otras especificaciones (TST-044; TST-045 en su parte de formato).**
     - Vectores dorados en `tests/Jornada.Verifier.Tests/vectors/package-v1/`, generados por `PackageVectors.cs`. La prueba exige que los archivos sean exactamente lo que genera; se regeneran con `JORNADA_WRITE_VECTORS=1`.
       - `proof.json`: las 8 pruebas de los anclajes de `anchor-v1` y 87 casos con su primera ruptura, entre ellos los de dos fallas, que fijan el orden.
-      - `manifest.json`: 5 manifiestos válidos (completo, mínimo, en sus límites, orden ordinal, trabajadores elegidos) y 126 casos con su fase.
-      - `files.json`: un paquete de 9 archivos y 20 alteraciones, entre ellas un byte de `datos/marcajes.csv`, un archivo que falta, uno que sobra, otro tamaño, duplicados, mayúsculas y una ruta fuera del paquete. También 11 archivos `ledger/*.jsonl`.
+      - `manifest.json`: 5 manifiestos válidos (completo, mínimo, en sus límites, orden ordinal, trabajadores elegidos), todos con `LEEME.txt`, y 138 casos con su fase, entre ellos `MANIFEST.json` y `Manifest.JWS` listados y rutas que solo difieren en mayúsculas.
+      - `files.json`: un paquete de 10 archivos, con `LEEME.txt`, y 25 alteraciones, entre ellas un byte de `datos/marcajes.csv`, un archivo que falta, uno que sobra, otro tamaño, duplicados, `Manifest.json`, `leeme.txt` junto a `LEEME.txt` y una ruta fuera del paquete. También 11 archivos `ledger/*.jsonl`.
     - El verificador Python de referencia los recalcula en CI sin compartir código con C#:
       - cada prueba desde las hojas;
       - cada veredicto;
@@ -150,9 +156,6 @@
 
 ## `PREGUNTA ABIERTA`
 
-- **`LEEME.txt`.** 05 §5.7 y 04 REP-028 lo nombran en mayúsculas, y la regla de rutas (punto 9) no lo admite.
-  - Opción recomendada, sin tocar el formato: en 30d se llama `leeme.txt`, y el cambio de nombre se propone a 05 y 04 en un PR de documentación.
-  - Opción alternativa: ampliar la regla a mayúsculas y exigir rutas únicas sin distinguir mayúsculas. Habría que decidirlo antes de congelar `v1`.
 - Los `SUPUESTO` de los puntos 2, 3 y 6 los decide el dueño. Si elige otra lectura antes de la primera exportación en producción, se cambia sin migrar nada. Después, sería `v:2`.
 
 ## Alternativas consideradas
@@ -167,7 +170,9 @@
 | Un error por campo, el primero que se encuentre | Dos verificadores que recorren en otro orden darían otro error. Las fases dan la misma categoría a cualquier implementación |
 | Largos en puntos de código (el `len` de Python) | SQL Server (`nvarchar`) y .NET cuentan unidades UTF-16. Con puntos de código, un nombre con emoji cabría en el manifiesto y no en la columna |
 | Ordenar las rutas del paquete por puntos de código | Difiere de UTF-16 arriba de U+FFFF. Las rutas válidas son ASCII, pero `VerifyFiles` también ordena las que sobran, que pueden ser cualquiera |
-| Rutas con mayúsculas | Al extraer en un sistema que no distingue mayúsculas, `Datos/a.csv` y `datos/a.csv` serían un solo archivo y el perito vería otro contenido |
+| Rutas solo en minúsculas, con `leeme.txt` | El nombre normativo es `LEEME.txt` (05 §5.7, 04 REP-028, 10 BLK-F1-030), y cambiarlo exigiría un PR de documentación. La regla de unicidad sin distinguir mayúsculas da la misma garantía: ningún sistema de archivos ve dos rutas del manifiesto como una |
+| Mayúsculas sin regla de unicidad | Al extraer en un sistema que no distingue mayúsculas, `Datos/a.csv` y `datos/a.csv` serían un solo archivo y el perito vería otro contenido |
+| Plegar con `ToLowerInvariant` o `casefold()` | Pliegan letras fuera de ASCII (el signo Kelvin es `k` para ellos), y otro lenguaje podría plegar distinto. El plegado solo de `A`–`Z` es el mismo en cualquier implementación |
 
 ## Consecuencias
 

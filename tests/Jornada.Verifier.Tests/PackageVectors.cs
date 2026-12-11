@@ -275,7 +275,22 @@ internal static class PackageVectors
         void Malformed(string name, Action<JsonObject> change) => Change(name, ManifestError.Malformed, change);
         void Unsorted(string name, Action<JsonObject> change) => Change(name, ManifestError.NotSorted, change);
         void Inconsistent(string name, Action<JsonObject> change) => Change(name, ManifestError.Inconsistent, change);
-        static JsonNode File(JsonObject manifest, int index) => manifest["files"]![index]!;
+        const string Csv = "datos/jornadas.csv";
+        const string Marcajes = "datos/marcajes.csv";
+        const string Json = "anclajes/2027-01-14.json";
+        var jsonl = $"ledger/{Worker3}.jsonl";
+        static int At(JsonObject manifest, string path) =>
+            manifest["files"]!.AsArray().Select(static file => file!["path"]!.GetValue<string>()).ToList().IndexOf(path);
+        static JsonNode File(JsonObject manifest, string path) => manifest["files"]![At(manifest, path)]!;
+
+        // A file inserted where the ordinal order of its path puts it, so that only the rule of the case breaks.
+        static void Listed(JsonObject manifest, JsonObject file)
+        {
+            var files = manifest["files"]!.AsArray();
+            var path = file["path"]!.GetValue<string>();
+            var index = files.Count(item => string.CompareOrdinal(item!["path"]!.GetValue<string>(), path) < 0);
+            files.Insert(index, file);
+        }
         static JsonNode Segment(JsonObject manifest, int chain, int index) => manifest["ledger"]![chain]!["segments"]![index]!;
 
         // The bytes.
@@ -333,7 +348,8 @@ internal static class PackageVectors
         Malformed("template version 0", node => node["template"]!["version"] = 0);
         Malformed("template version 2^31", node => node["template"]!["version"] = 2_147_483_648L);
         Malformed("template version as a string", node => node["template"]!["version"] = "1");
-        Malformed("template path in uppercase", node => node["template"]!["path"] = "plantilla/JORNADA-PROPIA-v1.json");
+        Malformed("template path with an accent", node => node["template"]!["path"] = "plantilla/jornada-propia-a\u00f1o.json");
+        Malformed("template path with a space", node => node["template"]!["path"] = "plantilla/jornada propia.json");
         Malformed("template path absolute", node => node["template"]!["path"] = "/plantilla/jornada-propia-v1.json");
         Malformed("template path with ..", node => node["template"]!["path"] = "plantilla/../jornada-propia-v1.json");
         Malformed("template path ending in /", node => node["template"]!["path"] = "plantilla/");
@@ -362,17 +378,21 @@ internal static class PackageVectors
         Malformed("anchors without to", node => node["anchors"]!.AsObject().Remove("to"));
         Malformed("anchors as a string", node => node["anchors"] = "2027-01-14");
         Malformed("anchors as an empty object", node => node["anchors"] = new JsonObject());
-        Malformed("file manifest.json listed", node => node["files"]!.AsArray().Insert(8, FileNode("manifest.json", null)));
-        Malformed("file manifest.jws listed", node => node["files"]!.AsArray().Insert(8, FileNode("manifest.jws", null)));
-        Malformed("file with a sha256 of 31 bytes", node => File(node, 0)["sha256"] = Hex(SHA256.HashData([]))[..62]);
-        Malformed("file of -1 bytes", node => File(node, 0)["bytes"] = -1);
-        Malformed("file with -1 rows", node => File(node, 4)["rows"] = -1);
-        Malformed("file with rows as a string", node => File(node, 4)["rows"] = "3");
-        Malformed("file LEEME.txt in uppercase", node => node["files"]!.AsArray().Insert(0, FileNode("LEEME.txt", null)));
-        Malformed("file path with a space", node => node["files"]!.AsArray().Insert(6, FileNode("datos/mis jornadas.csv", 1)));
-        Malformed("file path with a backslash", node => node["files"]!.AsArray().Insert(6, FileNode("datos\\otras.csv", 1)));
-        Malformed("file path with an accent", node => node["files"]!.AsArray().Insert(4, FileNode("datos/año.csv", 1)));
-        Malformed("file with an extra key", node => File(node, 0)["contentType"] = "application/json");
+        Malformed("file manifest.json listed", node => Listed(node, FileNode("manifest.json", null)));
+        Malformed("file manifest.jws listed", node => Listed(node, FileNode("manifest.jws", null)));
+        Malformed("file MANIFEST.json listed (manifest.json in another case)", node => Listed(node, FileNode("MANIFEST.json", null)));
+        Malformed("file Manifest.JWS listed (manifest.jws in another case)", node => Listed(node, FileNode("Manifest.JWS", null)));
+        Malformed("file manifest.JSON listed (manifest.json in another case)", node => Listed(node, FileNode("manifest.JSON", null)));
+        Malformed("file with a sha256 of 31 bytes", node => File(node, Json)["sha256"] = Hex(SHA256.HashData([]))[..62]);
+        Malformed("file of -1 bytes", node => File(node, Json)["bytes"] = -1);
+        Malformed("file with -1 rows", node => File(node, Csv)["rows"] = -1);
+        Malformed("file with rows as a string", node => File(node, Csv)["rows"] = "3");
+        Malformed("file path with a space", node => Listed(node, FileNode("datos/mis jornadas.csv", 1)));
+        Malformed("file path with a backslash", node => Listed(node, FileNode("datos\\otras.csv", 1)));
+        Malformed("file path with an accent", node => Listed(node, FileNode("datos/a\u00f1o.csv", 1)));
+        Malformed("file path with an uppercase letter outside ASCII", node => Listed(node, FileNode("datos/\u00d1.txt", null)));
+        Malformed("file path that starts with a dot", node => Listed(node, FileNode(".LEEME.txt", null)));
+        Malformed("file with an extra key", node => File(node, Json)["contentType"] = "application/json");
 
         // Phase 2: each list in its order, without repeating an item.
         Unsorted("registrations out of order", node => Reverse(node["employer"]!["registrations"]!));
@@ -402,9 +422,18 @@ internal static class PackageVectors
             Segment(node, 0, 0)["toSeq"] = 2;
             Segment(node, 0, 0)["baseDate"] = "2027-01-13";
         });
-        Unsorted("files out of order", node => Swap(node["files"]!, 4, 5));
-        Unsorted("file repeated", node => node["files"]![5] = File(node, 4).DeepClone());
-        Unsorted("files sorted by directory and not by UTF-16 code units", node => node["files"]!.AsArray().Insert(6, FileNode("datos-extra.txt", null)));
+        Unsorted("files out of order", node => Swap(node["files"]!, At(node, Csv), At(node, Marcajes)));
+        Unsorted("file repeated", node => node["files"]![At(node, Marcajes)] = File(node, Csv).DeepClone());
+        Unsorted("files sorted by directory and not by UTF-16 code units", node => node["files"]!.AsArray().Insert(At(node, Marcajes) + 1, FileNode("datos-extra.txt", null)));
+        Unsorted("files sorted without case and not by UTF-16 code units", node =>
+        {
+            var leeme = File(node, "LEEME.txt").DeepClone();
+            node["files"]!.AsArray().RemoveAt(At(node, "LEEME.txt"));
+            node["files"]!.AsArray().Insert(At(node, jsonl) + 2, leeme);
+        });
+        Unsorted("file that differs from another only in case (leeme.txt and LEEME.txt)", node => Listed(node, FileNode("leeme.txt", null)));
+        Unsorted("directory that differs from another only in case (Datos/ and datos/)", node => Listed(node, FileNode("Datos/jornadas.csv", 3)));
+        Unsorted("extension that differs from another only in case (.CSV and .csv)", node => Listed(node, FileNode("datos/jornadas.CSV", null)));
 
         // Phase 3: the values that must agree with each other.
         Inconsistent("scope that ends before it starts", node => node["scope"]!["to"] = "2027-01-14");
@@ -415,9 +444,10 @@ internal static class PackageVectors
         Inconsistent("ledger chain without its cutoff", node => node["cutoff"]!["chains"]!.AsArray().RemoveAt(2));
         Inconsistent("segment past the cutoff", node => Segment(node, 0, 1)["toSeq"] = 41);
         Inconsistent("chain without entries with a segment", node => node["cutoff"]!["chains"]![2]!["seq"] = 0);
-        Inconsistent("csv without rows", node => File(node, 4)["rows"] = null);
-        Inconsistent("jsonl without rows", node => File(node, 6)["rows"] = null);
-        Inconsistent("json with rows", node => File(node, 0)["rows"] = 1);
+        Inconsistent("csv without rows", node => File(node, Csv)["rows"] = null);
+        Inconsistent("jsonl without rows", node => File(node, jsonl)["rows"] = null);
+        Inconsistent("json with rows", node => File(node, Json)["rows"] = 1);
+        Inconsistent("txt with rows", node => File(node, "LEEME.txt")["rows"] = 0);
 
         // Faults in two phases: the first phase is the verdict.
         Change("malformed and out of order", ManifestError.Malformed, node =>
@@ -435,6 +465,16 @@ internal static class PackageVectors
             Reverse(node["ruleSetVersions"]!);
             node["anchors"]!["to"] = "2027-01-13";
         });
+        Change("manifest.json in another case and a file in two cases", ManifestError.Malformed, node =>
+        {
+            Listed(node, FileNode("Manifest.json", null));
+            Listed(node, FileNode("leeme.txt", null));
+        });
+        Change("a file in two cases and a csv without rows", ManifestError.NotSorted, node =>
+        {
+            Listed(node, FileNode("leeme.txt", null));
+            File(node, Csv)["rows"] = null;
+        });
         Add("not canonical and malformed", Pretty(Mutate(full, node => node["v"] = 2)), ManifestError.NotCanonical);
 
         return new JsonObject
@@ -445,7 +485,8 @@ internal static class PackageVectors
                 + "objeto sin canonizar ('fields'). 'cases': bytes que no son un manifiesto v1, con la primera fase que los rechaza: NotCanonical "
                 + "(bytes que no son su forma canónica), Malformed (cada valor en su forma), NotSorted (cada lista en su orden, sin repetir) e "
                 + "Inconsistent (valores que deben concordar). Cada caso cambia uno o dos valores del manifiesto 'full'. Los largos de legalName y "
-                + "reference se cuentan en unidades UTF-16. Los hashes de 'files' son el SHA-256 del texto de la ruta: el manifiesto no se compara "
+                + "reference se cuentan en unidades UTF-16. Las rutas admiten mayúsculas ASCII (LEEME.txt), pero ninguna es manifest.json ni "
+                + "manifest.jws en ninguna combinación de mayúsculas (Malformed), y no hay dos iguales sin distinguir A-Z de a-z (NotSorted). Los hashes de 'files' son el SHA-256 del texto de la ruta: el manifiesto no se compara "
                 + "aquí con archivos (eso es files.json).",
             ["valid"] = valid,
             ["cases"] = cases,
@@ -478,12 +519,12 @@ internal static class PackageVectors
     {
         string[] paths =
         [
-            "anclajes/2027-01-14.json", "anclajes/2027-01-15.json", "anclajes/2027-01-16.json", "anclajes/2027-01-17.json", "datos/jornadas.csv",
+            "LEEME.txt", "anclajes/2027-01-14.json", "anclajes/2027-01-15.json", "anclajes/2027-01-16.json", "anclajes/2027-01-17.json", "datos/jornadas.csv",
             "datos/marcajes.csv", $"ledger/{Worker3}.jsonl", $"ledger/{Worker5}.jsonl", "plantilla/jornada-propia-v1.json",
             $"pruebas/2027-01-14/{Worker3}.json", $"pruebas/2027-01-14/{Worker5}.json", $"pruebas/2027-01-15/{Worker3}.json",
             $"pruebas/2027-01-15/{Worker5}.json", $"pruebas/2027-01-17/{Worker3}.json",
         ];
-        long?[] rows = [null, null, null, null, 3, 7, 20, 3, null, null, null, null, null, null];
+        long?[] rows = [null, null, null, null, null, 3, 7, 20, 3, null, null, null, null, null, null];
         var files = paths.Select((path, index) => new ManifestFileV1(path, SHA256.HashData(Bytes(path)), 97L * path.Length + (index * 13), rows[index])).ToList();
         return new ManifestV1(
             Guid.Parse("0193f300-0000-7000-8000-000000000030"),
@@ -529,7 +570,7 @@ internal static class PackageVectors
         new ManifestCutoffV1("2027-07-01T00:00:00.000Z", []),
         [],
         null,
-        [new ManifestFileV1("plantilla/stps-2027-v3.json", SHA256.HashData([]), 0, null)]);
+        [new ManifestFileV1("LEEME.txt", SHA256.HashData([0]), 1, null), new ManifestFileV1("plantilla/stps-2027-v3.json", SHA256.HashData([]), 0, null)]);
 
     private static ManifestV1 BoundsManifest()
     {
@@ -552,6 +593,7 @@ internal static class PackageVectors
             [new ManifestLedgerV1(Guid.Parse(Worker3), [new ManifestSegmentV1(Jcs.MaxSafeInteger, Jcs.MaxSafeInteger, day.AddDays(-1))])],
             new ManifestAnchorsV1(day, day),
             [
+                new ManifestFileV1("LEEME.txt", SHA256.HashData([0]), 0, null),
                 new ManifestFileV1(csv, SHA256.HashData(Bytes(csv)), Jcs.MaxSafeInteger, 0),
                 new ManifestFileV1($"ledger/{Worker3}.jsonl", SHA256.HashData([]), 0, Jcs.MaxSafeInteger),
                 new ManifestFileV1("plantilla/s.json", SHA256.HashData([]), 0, null),
@@ -569,6 +611,8 @@ internal static class PackageVectors
         RuleSetVersions = ["Z", "a"],
         Files =
         [
+            new ManifestFileV1("LEEME.txt", SHA256.HashData([0]), 1, null),
+            new ManifestFileV1("Zeta.txt", SHA256.HashData([5]), 1, null),
             new ManifestFileV1("datos-extra.txt", SHA256.HashData([1]), 1, null),
             new ManifestFileV1("datos.txt", SHA256.HashData([2]), 1, null),
             new ManifestFileV1("datos/jornadas.csv", SHA256.HashData([3]), 1, 0),
@@ -588,16 +632,18 @@ internal static class PackageVectors
         var entries = ledgerChain["entries"]!.AsArray();
         var lines = entries.Select(static entry => (ReadOnlyMemory<byte>)Bytes(entry!["canonical"]!.GetValue<string>())).ToList();
         var ledger = PackageV1.LedgerLines(lines);
-        var jornadas = Bytes("﻿fecha,trabajador,inicio,fin\r\n2027-01-15,0003,2027-01-15T09:00:00.000-06:00,2027-01-15T17:00:00.000-06:00\r\n"
+        var jornadas = Bytes("\ufefffecha,trabajador,inicio,fin\r\n2027-01-15,0003,2027-01-15T09:00:00.000-06:00,2027-01-15T17:00:00.000-06:00\r\n"
             + "2027-01-17,000a,2027-01-17T08:58:00.000-06:00,2027-01-17T17:03:00.000-06:00\r\n");
-        var marcajes = Bytes("﻿folio,tipo,hora,entryHash\r\nM-0001,Entrada,2027-01-15T15:00:00.000Z,152327bf\r\nM-0002,Salida,2027-01-15T23:00:00.000Z,81e00105\r\n"
+        var marcajes = Bytes("\ufefffolio,tipo,hora,entryHash\r\nM-0001,Entrada,2027-01-15T15:00:00.000Z,152327bf\r\nM-0002,Salida,2027-01-15T23:00:00.000Z,81e00105\r\n"
             + "M-0003,Entrada,2027-01-17T14:58:00.000Z,97380f43\r\n");
+        var leeme = Bytes("Paquete probatorio de jornada. Verifique cada archivo contra manifest.json con jornada-verify.\r\n");
         var template = Bytes("{\"files\":[{\"dataset\":\"workdays\",\"format\":\"Csv\",\"name\":\"jornadas\"},{\"dataset\":\"punches\",\"format\":\"Csv\",\"name\":\"marcajes\"}]}");
         var days = anchorChain["days"]!.AsArray();
 
         // The order of the entries of a ZIP is not the order of the manifest.
         var package = new List<(string Path, byte[] Content, long? Rows)>
         {
+            ("LEEME.txt", leeme, null),
             ("plantilla/jornada-propia-v1.json", template, null),
             ("datos/jornadas.csv", jornadas, 2),
             ("datos/marcajes.csv", marcajes, 3),
@@ -646,24 +692,29 @@ internal static class PackageVectors
 
         Add("intact", null, package.Count, null);
         Add("intact, with the manifest and its signature", null, package.Count, null, add: [(PackageV1.ManifestPath, Bytes(manifestText)), (PackageV1.SignaturePath, Bytes("eyJhbGciOiJFUzI1NiJ9..c2lnbmF0dXJl"))]);
-        Add("one byte of marcajes.csv changed (TST-045)", FileBreak.Sha256Mismatch, 4, marcajesPath, replace: [(marcajesPath, marcajesAltered)]);
-        Add("a file missing", FileBreak.MissingFile, 3, jornadasPath, remove: [jornadasPath]);
-        Add("a file extra", FileBreak.ExtraFile, 3, "datos/extra.csv", add: [("datos/extra.csv", Bytes("a\r\n"))]);
-        Add("a file with one byte more", FileBreak.SizeMismatch, 5, ledgerPath, replace: [(ledgerPath, [.. ledger, (byte)'\n'])]);
-        Add("a file with one byte less", FileBreak.SizeMismatch, 7, proofPath, replace: [(proofPath, Bytes(proofs[$"{Day1} {EmployerA} {Worker3}"])[..^1])]);
-        Add("a file emptied", FileBreak.SizeMismatch, 1, "anclajes/2027-01-16.json", replace: [("anclajes/2027-01-16.json", [])]);
-        Add("an anchor replaced by another day's", FileBreak.SizeMismatch, 0, "anclajes/2027-01-15.json", replace: [("anclajes/2027-01-15.json", Bytes(days[2]!["anchor"]!.GetValue<string>()))]);
-        Add("a listed file twice", FileBreak.ExtraFile, 3, jornadasPath, add: [(jornadasPath, jornadas)]);
-        Add("the manifest twice", FileBreak.ExtraFile, 6, PackageV1.ManifestPath, add: [(PackageV1.ManifestPath, Bytes(manifestText)), (PackageV1.ManifestPath, Bytes(manifestText))]);
-        Add("the signature twice", FileBreak.ExtraFile, 6, PackageV1.SignaturePath, add: [(PackageV1.SignaturePath, Bytes("a")), (PackageV1.SignaturePath, Bytes("b"))]);
+        Add("one byte of marcajes.csv changed (TST-045)", FileBreak.Sha256Mismatch, 5, marcajesPath, replace: [(marcajesPath, marcajesAltered)]);
+        Add("a file missing", FileBreak.MissingFile, 4, jornadasPath, remove: [jornadasPath]);
+        Add("LEEME.txt missing", FileBreak.MissingFile, 0, "LEEME.txt", remove: ["LEEME.txt"]);
+        Add("a file extra", FileBreak.ExtraFile, 4, "datos/extra.csv", add: [("datos/extra.csv", Bytes("a\r\n"))]);
+        Add("a file with one byte more", FileBreak.SizeMismatch, 6, ledgerPath, replace: [(ledgerPath, [.. ledger, (byte)'\n'])]);
+        Add("a file with one byte less", FileBreak.SizeMismatch, 8, proofPath, replace: [(proofPath, Bytes(proofs[$"{Day1} {EmployerA} {Worker3}"])[..^1])]);
+        Add("a file emptied", FileBreak.SizeMismatch, 2, "anclajes/2027-01-16.json", replace: [("anclajes/2027-01-16.json", [])]);
+        Add("an anchor replaced by another day's", FileBreak.SizeMismatch, 1, "anclajes/2027-01-15.json", replace: [("anclajes/2027-01-15.json", Bytes(days[2]!["anchor"]!.GetValue<string>()))]);
+        Add("a listed file twice", FileBreak.ExtraFile, 4, jornadasPath, add: [(jornadasPath, jornadas)]);
+        Add("the manifest twice", FileBreak.ExtraFile, 7, PackageV1.ManifestPath, add: [(PackageV1.ManifestPath, Bytes(manifestText)), (PackageV1.ManifestPath, Bytes(manifestText))]);
+        Add("the signature twice", FileBreak.ExtraFile, 7, PackageV1.SignaturePath, add: [(PackageV1.SignaturePath, Bytes("a")), (PackageV1.SignaturePath, Bytes("b"))]);
+        Add("the manifest in another case (Manifest.json)", FileBreak.ExtraFile, 1, "Manifest.json", add: [("Manifest.json", Bytes(manifestText))]);
+        Add("the signature in another case (MANIFEST.JWS)", FileBreak.ExtraFile, 1, "MANIFEST.JWS", add: [("MANIFEST.JWS", Bytes("eyJhbGciOiJFUzI1NiJ9..c2lnbmF0dXJl"))]);
+        Add("leeme.txt next to the listed LEEME.txt", FileBreak.ExtraFile, 7, "leeme.txt", add: [("leeme.txt", leeme)]);
+        Add("LEEME.txt in another case instead of the listed one", FileBreak.MissingFile, 0, "LEEME.txt", remove: ["LEEME.txt"], add: [("Leeme.txt", leeme)]);
         Add("a file extra that differs only in case", FileBreak.ExtraFile, 0, "Datos/jornadas.csv", add: [("Datos/jornadas.csv", jornadas)]);
-        Add("a directory entry", FileBreak.ExtraFile, 3, "datos/", add: [("datos/", [])]);
-        Add("a file extra with an accent", FileBreak.ExtraFile, 3, "datos/año.csv", add: [("datos/año.csv", Bytes("a\r\n"))]);
+        Add("a directory entry", FileBreak.ExtraFile, 4, "datos/", add: [("datos/", [])]);
+        Add("a file extra with an accent", FileBreak.ExtraFile, 4, "datos/a\u00f1o.csv", add: [("datos/a\u00f1o.csv", Bytes("a\r\n"))]);
         Add("a file extra outside the package", FileBreak.ExtraFile, 0, "../datos/jornadas.csv", add: [("../datos/jornadas.csv", jornadas)]);
-        Add("extra files ordered by UTF-16 code units", FileBreak.ExtraFile, package.Count, Emoji + ".txt", add: [("�.txt", Bytes("a")), (Emoji + ".txt", Bytes("b"))]);
-        Add("a file missing before one changed", FileBreak.MissingFile, 1, "anclajes/2027-01-16.json", remove: ["anclajes/2027-01-16.json"], replace: [(marcajesPath, marcajesAltered)]);
-        Add("a file changed before one extra", FileBreak.Sha256Mismatch, 4, marcajesPath, add: [("zz.txt", Bytes("z"))], replace: [(marcajesPath, marcajesAltered)]);
-        Add("an empty package", FileBreak.MissingFile, 0, "anclajes/2027-01-15.json", remove: [.. package.Select(static file => file.Path)]);
+        Add("extra files ordered by UTF-16 code units", FileBreak.ExtraFile, package.Count, Emoji + ".txt", add: [("\ufffd.txt", Bytes("a")), (Emoji + ".txt", Bytes("b"))]);
+        Add("a file missing before one changed", FileBreak.MissingFile, 2, "anclajes/2027-01-16.json", remove: ["anclajes/2027-01-16.json"], replace: [(marcajesPath, marcajesAltered)]);
+        Add("a file changed before one extra", FileBreak.Sha256Mismatch, 5, marcajesPath, add: [("zz.txt", Bytes("z"))], replace: [(marcajesPath, marcajesAltered)]);
+        Add("an empty package", FileBreak.MissingFile, 0, "LEEME.txt", remove: [.. package.Select(static file => file.Path)]);
 
         var ledgerFiles = new JsonArray();
         void Lines(string name, byte[] file, int? count) => ledgerFiles.Add(LedgerFileCase(name, file, count));
@@ -689,7 +740,8 @@ internal static class PackageVectors
                 + "(ruta y bytes en base64url sin relleno), en su orden; 'manifest': su manifest.json. Cada caso quita ('remove', todas las entradas "
                 + "de esa ruta), agrega ('add', una entrada más aunque la ruta exista) o reemplaza ('replace') entradas, y da el primer archivo, en "
                 + "orden ordinal de unidades UTF-16 sobre las rutas del manifiesto y del paquete, que falta, sobra (o está dos veces) o no coincide "
-                + "en tamaño o en SHA-256, con cuántos archivos coincidieron antes ('count'). manifest.json y manifest.jws no se comparan. Los "
+                + "en tamaño o en SHA-256, con cuántos archivos coincidieron antes ('count'). manifest.json y manifest.jws no se comparan; en otra "
+                + "combinación de mayúsculas (Manifest.json) sobran, como cualquier ruta que no está listada exactamente (leeme.txt junto a LEEME.txt). Los "
                 + "archivos solo se comparan con el manifiesto: no son un paquete coherente (la cadena es la de vectors/v1, de otro tenant). "
                 + "'ledgerFiles': archivos ledger/{employeeId}.jsonl con su número de líneas, o null si el lector estricto los rechaza.",
             ["manifest"] = manifestText,

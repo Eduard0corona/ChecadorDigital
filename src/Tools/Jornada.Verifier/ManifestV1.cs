@@ -45,7 +45,8 @@ namespace Jornada.Verifier;
 /// <param name="Cutoff">The <c>seq</c> of the chain of each employee fixed when the generation started (REP-028).</param>
 /// <param name="Ledger">The segments of each chain in <c>ledger/</c>, sorted by employee (<see cref="AnchorV1.CompareIds"/>) without repeating any.</param>
 /// <param name="Anchors">The contiguous range of days with <c>anclajes/{date}.json</c> in the package, or null when no day is anchored yet.</param>
-/// <param name="Files">Each file of the package but <c>manifest.json</c> and <c>manifest.jws</c>, sorted by ordinal path without repeating any.</param>
+/// <param name="Files">Each file of the package but <c>manifest.json</c> and <c>manifest.jws</c>, sorted by ordinal path without repeating any, not even
+/// under ASCII case folding (<see cref="PackageV1.FoldCase"/>).</param>
 public sealed partial record ManifestV1(
     Guid Folio,
     string VerificationCode,
@@ -358,10 +359,11 @@ public sealed partial record ManifestV1(
             return ("Each chain of the ledger has at least one segment, and each segment goes from a seq of 1 or more to a seq of 1 or more.", nameof(Ledger));
         }
 
-        if (Files is null || Files.Any(static file => file is null || !PackageV1.IsPath(file.Path) || file.Path is PackageV1.ManifestPath or PackageV1.SignaturePath
+        if (Files is null || Files.Any(static file => file is null || !PackageV1.IsPath(file.Path)
+                || PackageV1.FoldCase(file.Path) is PackageV1.ManifestPath or PackageV1.SignaturePath
                 || file.Sha256.Length != LedgerV1.HashLength || file.Bytes is < 0 or > Jcs.MaxSafeInteger || file.Rows is < 0 or > Jcs.MaxSafeInteger))
         {
-            return ("Each file has a path of the package other than manifest.json and manifest.jws, a SHA-256 of 32 bytes, a size of 0 or more bytes and rows that are null or 0 or more.", nameof(Files));
+            return ("Each file has a path of the package that is not manifest.json or manifest.jws in any case, a SHA-256 of 32 bytes, a size of 0 or more bytes and rows that are null or 0 or more.", nameof(Files));
         }
 
         return null;
@@ -408,9 +410,10 @@ public sealed partial record ManifestV1(
             }
         }
 
-        if (!Ascending(Files, static (left, right) => string.CompareOrdinal(left.Path, right.Path)))
+        if (!Ascending(Files, static (left, right) => string.CompareOrdinal(left.Path, right.Path))
+            || Files.Select(static file => PackageV1.FoldCase(file.Path)).Distinct(StringComparer.Ordinal).Count() != Files.Count)
         {
-            return ("The files are sorted by ordinal path, without repeating any.", nameof(Files));
+            return ("The files are sorted by ordinal path, without repeating any, not even in another case (LEEME.txt and leeme.txt).", nameof(Files));
         }
 
         return null;
@@ -811,7 +814,7 @@ public sealed record ManifestAnchorsV1(DateOnly From, DateOnly To)
 }
 
 /// <summary>A file of the package: <c>{"path","sha256","bytes","rows"}</c>.</summary>
-/// <param name="Path">Its path in the package (<see cref="PackageV1.IsPath"/>), never <c>manifest.json</c> or <c>manifest.jws</c>.</param>
+/// <param name="Path">Its path in the package (<see cref="PackageV1.IsPath"/>), never <c>manifest.json</c> or <c>manifest.jws</c> in any case.</param>
 /// <param name="Sha256">The SHA-256 of its bytes (32 bytes).</param>
 /// <param name="Bytes">Its length in bytes (0 to 2⁵³−1).</param>
 /// <param name="Rows">The data rows of a <c>.csv</c> (without its header) or the lines of a <c>.jsonl</c> (0 to 2⁵³−1); null for any other file.</param>

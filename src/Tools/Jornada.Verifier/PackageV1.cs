@@ -30,11 +30,33 @@ public static partial class PackageV1
     public static string AnchorPath(DateOnly date) => "anclajes/" + AnchorDocumentV1.FormatDate(date) + ".json";
 
     /// <summary>
-    /// Whether a text can be the path of a file of the package: segments of lowercase ASCII letters, digits, <c>.</c>, <c>_</c> and <c>-</c> separated by
-    /// <c>/</c>, each one starting with a letter or a digit (so no segment is <c>.</c> or <c>..</c>, and no path is absolute or ends with <c>/</c>), of at
-    /// most <see cref="MaxPathLength"/> characters. Lowercase only, so that two paths never name the same file on a file system that ignores case.
+    /// Whether a text can be the path of a file of the package: <c>^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$</c>, that is, segments of
+    /// ASCII letters, digits, <c>.</c>, <c>_</c> and <c>-</c> separated by <c>/</c>, each one starting with a letter or a digit (so no segment is
+    /// <c>.</c> or <c>..</c>, and no path is absolute, has <c>\</c> or ends with <c>/</c>), of at most <see cref="MaxPathLength"/> characters.
     /// </summary>
+    /// <remarks>
+    /// Uppercase is admitted because the normative name of the notes for the reader is <c>LEEME.txt</c> (05 §5.7, 04 REP-028). So that a file system
+    /// that ignores case never sees two paths of a manifest as one file, the manifest lists no two paths that are equal under ASCII case folding
+    /// (<see cref="FoldCase"/>), and none of them folds to <see cref="ManifestPath"/> or <see cref="SignaturePath"/>.
+    /// </remarks>
     public static bool IsPath(string? path) => path is { Length: > 0 and <= MaxPathLength } && PathText().IsMatch(path);
+
+    /// <summary>
+    /// A path with its ASCII uppercase letters (A–Z) turned into lowercase (a–z), and nothing else changed: the fold under which two paths of a manifest
+    /// would name the same file on a file system that ignores case. Never culture-dependent, so every verifier folds the same way.
+    /// </summary>
+    public static string FoldCase(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return string.Create(path.Length, path, static (span, text) =>
+        {
+            for (var index = 0; index < text.Length; index++)
+            {
+                var character = text[index];
+                span[index] = character is >= 'A' and <= 'Z' ? (char)(character + ('a' - 'A')) : character;
+            }
+        });
+    }
 
     /// <summary>
     /// The bytes of <c>ledger/{employeeId}.jsonl</c>: the canonical bytes of each entry of <c>jornada-ledger/v1</c>, in the order given (the order of
@@ -95,6 +117,6 @@ public static partial class PackageV1
     }
 
     // \z and never $, as in the other specifications: the same verdict as the reference verifier (re.fullmatch) on the same text.
-    [GeneratedRegex(@"^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*\z", RegexOptions.CultureInvariant)]
     private static partial Regex PathText();
 }

@@ -81,12 +81,16 @@ public sealed class ManifestSpecificationTests
             (Manifest with { Cutoff = Manifest.Cutoff with { Chains = [new ManifestChainV1(First, 12, SHA256.HashData([1]).AsMemory(0, 31))] } }, nameof(ManifestV1.Cutoff), ManifestError.Malformed),
             (Manifest with { Ledger = [new ManifestLedgerV1(First, [])] }, nameof(ManifestV1.Ledger), ManifestError.Malformed),
             (Manifest with { Files = [.. Manifest.Files, ManifestFileV1.Create(PackageV1.SignaturePath, [], null)] }, nameof(ManifestV1.Files), ManifestError.Malformed),
+            (Manifest with { Files = [ManifestFileV1.Create("MANIFEST.json", [], null), .. Manifest.Files] }, nameof(ManifestV1.Files), ManifestError.Malformed),
+            (Manifest with { Files = [.. Manifest.Files, ManifestFileV1.Create("plantilla/x\u00f1.json", [], null)] }, nameof(ManifestV1.Files), ManifestError.Malformed),
+            (Manifest with { Template = Manifest.Template with { Path = "plantilla/../x.json" } }, nameof(ManifestV1.Template), ManifestError.Malformed),
             (Manifest with { Files = [Manifest.Files[0] with { Bytes = Jcs.MaxSafeInteger + 1 }] }, nameof(ManifestV1.Files), ManifestError.Malformed),
             (Manifest with { RuleSetVersions = ["b", "a"] }, nameof(ManifestV1.RuleSetVersions), ManifestError.NotSorted),
             (Manifest with { Scope = Manifest.Scope with { Employees = [Second, First] } }, nameof(ManifestV1.Scope), ManifestError.NotSorted),
             (Manifest with { Cutoff = Manifest.Cutoff with { Chains = [.. Manifest.Cutoff.Chains.Reverse()] } }, nameof(ManifestV1.Cutoff), ManifestError.NotSorted),
             (Manifest with { Ledger = [new ManifestLedgerV1(First, [segment, Manifest.Ledger[0].Segments[0]])] }, nameof(ManifestV1.Ledger), ManifestError.NotSorted),
             (Manifest with { Files = [.. Manifest.Files.Reverse()] }, nameof(ManifestV1.Files), ManifestError.NotSorted),
+            (Manifest with { Files = [ManifestFileV1.Create("LEEME.txt", [], null), .. Manifest.Files, ManifestFileV1.Create("leeme.txt", [], null)] }, nameof(ManifestV1.Files), ManifestError.NotSorted),
             (Manifest with { Scope = Manifest.Scope with { To = Day.AddDays(-1) } }, nameof(ManifestV1.Scope), ManifestError.Inconsistent),
             (Manifest with { Anchors = new ManifestAnchorsV1(Day, Day.AddDays(-1)) }, nameof(ManifestV1.Anchors), ManifestError.Inconsistent),
             (Manifest with { Ledger = [new ManifestLedgerV1(First, [Manifest.Ledger[0].Segments[0], segment with { ToSeq = 13 }])] }, nameof(ManifestV1.Ledger), ManifestError.Inconsistent),
@@ -131,26 +135,40 @@ public sealed class ManifestSpecificationTests
     }
 
     [Fact]
-    public void The_paths_of_a_package_are_lowercase_ascii_segments_of_up_to_200_characters()
+    public void The_paths_of_a_package_are_ascii_segments_of_up_to_200_characters_and_fold_case_only_from_A_to_Z()
     {
         PackageV1.LedgerPath(First).ShouldBe("ledger/0193c1d0-0001-7000-8000-000000000001.jsonl");
         PackageV1.ProofPath(Day, First).ShouldBe("pruebas/2027-01-15/0193c1d0-0001-7000-8000-000000000001.json");
         PackageV1.AnchorPath(Day).ShouldBe("anclajes/2027-01-15.json");
         (PackageV1.ManifestPath, PackageV1.SignaturePath, PackageV1.MaxPathLength).ShouldBe(("manifest.json", "manifest.jws", 200));
 
-        foreach (var path in new[] { "a", "datos/marcajes.csv", "a/b/c", "0.x_y-z", "datos/" + new string('a', 194), PackageV1.ManifestPath, "a..b" })
+        foreach (var path in new[]
+        {
+            "a", "datos/marcajes.csv", "a/b/c", "0.x_y-z", "datos/" + new string('a', 194), PackageV1.ManifestPath, "a..b", "LEEME.txt", "Datos/A.CSV", "Z",
+        })
         {
             PackageV1.IsPath(path).ShouldBeTrue(path);
         }
 
         foreach (var path in new[]
         {
-            null, "", "LEEME.txt", "Datos/a.csv", "/a", "a/", "a//b", "./a", "../a", "a/../b", ".a", "-a", "_a", "a b", "a\\b", "año.csv", "a\n",
-            "datos/" + new string('a', 195), "aı",
+            null, "", "/a", "a/", "a//b", "./a", "../a", "a/../b", ".a", ".LEEME.txt", "-a", "_a", "a b", "a\\b", "año.csv", "a\n",
+            "datos/" + new string('a', 195), "a\u0131", "\u00d1.txt", "\u212A.txt",
         })
         {
             PackageV1.IsPath(path).ShouldBeFalse(path ?? "null");
         }
+
+        // Only A-Z fold: never the Turkish dotted I, the Kelvin sign or any other letter that a culture would fold.
+        PackageV1.FoldCase("LEEME.txt").ShouldBe("leeme.txt");
+        PackageV1.FoldCase("Datos/A-Z_0.CSV").ShouldBe("datos/a-z_0.csv");
+        PackageV1.FoldCase("I\u0130\u212A\u00c9\u00d1").ShouldBe("i\u0130\u212A\u00c9\u00d1");
+        PackageV1.FoldCase("").ShouldBe("");
+
+        // LEEME.txt, its normative name, is listed in the order of its UTF-16 code units: before every lowercase path.
+        var withNotes = Manifest with { Files = [ManifestFileV1.Create("LEEME.txt", Csv, null), ManifestFileV1.Create("Zeta.txt", [], null), .. Manifest.Files] };
+        ManifestV1.Read(withNotes.Canonicalize()).IsValid.ShouldBeTrue();
+        Should.Throw<ArgumentNullException>(() => PackageV1.FoldCase(null!));
     }
 
     [Fact]
