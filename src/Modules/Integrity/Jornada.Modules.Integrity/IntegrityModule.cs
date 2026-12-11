@@ -50,9 +50,9 @@ public static class IntegrityModule
 
     /// <summary>
     /// Registers what only the worker host runs (05 §9.2; BLK-F1-015 parts 15d and 15e): the recurring <c>AnchorDailyRootsJob</c> of 00:10 UTC, which writes
-    /// the <c>anchor.json</c> of every tenant in operation for the UTC day before, and the recurring <c>VerifyIntegrityJob</c> of 01:00 UTC, which verifies
+    /// the <c>anchor.json</c> of every tenant with a ledger for the UTC day before, and the recurring <c>VerifyIntegrityJob</c> of 01:00 UTC, which verifies
     /// the anchors still <c>Pending</c> against WORM and the ledger. Called after <see cref="AddIntegrityModule"/>, after
-    /// <c>AddJornadaAnchorStore</c> and after the host registered its <see cref="Application.IOperatingTenants"/>.
+    /// <c>AddJornadaAnchorStore</c> and after the host registered its <see cref="Application.ILedgerTenants"/>.
     /// </summary>
     /// <remarks>
     /// Without the WORM store (<c>Anchors:ContainerUri</c> unset: Development, the tests) it registers nothing: there is nowhere to write an anchor nor to

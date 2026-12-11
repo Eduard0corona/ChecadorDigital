@@ -77,12 +77,13 @@ public sealed class TzdbBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : ICl
             .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Azurite Blob service successfully listens on", static wait => wait.WithTimeout(TimeSpan.FromMinutes(2))))
             .Build();
 
-        /// <summary>A new empty container of the emulator.</summary>
-        public async Task<BlobContainerClient> NewContainerAsync()
+        /// <summary>A new empty container of the emulator, with the options of its client (a policy that records the requests, for instance).</summary>
+        public async Task<BlobContainerClient> NewContainerAsync(BlobClientOptions? options = null)
         {
             var service = new BlobServiceClient(
                 new Uri($"http://{_container.Hostname}:{_container.GetMappedPublicPort(BlobPort)}/{Account}"),
-                new StorageSharedKeyCredential(Account, EmulatorKey));
+                new StorageSharedKeyCredential(Account, EmulatorKey),
+                options);
             var container = service.GetBlobContainerClient("tzdb-" + Guid.NewGuid().ToString("N"));
             await container.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
             return container;

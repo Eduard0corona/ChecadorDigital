@@ -75,6 +75,9 @@ public sealed class ExpiredExportsTests
 
         public Task<IReadOnlyList<OperatingTenant>> ListOperatingWithZonesAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("The cleanup needs no zones.");
+
+        public Task<IReadOnlyList<TenantId>> ListWithLedgerAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The cleanup runs for the tenants in operation.");
     }
 
     private sealed class RecordingClient : IBackgroundJobClient

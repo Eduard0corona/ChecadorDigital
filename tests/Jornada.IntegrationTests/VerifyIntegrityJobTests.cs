@@ -342,7 +342,7 @@ public sealed partial class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBl
     }
 
     [Fact]
-    public async Task The_fan_out_enqueues_the_job_of_each_tenant_in_operation_in_the_queue_critical_at_01_00_UTC()
+    public async Task The_fan_out_enqueues_the_job_of_each_tenant_with_a_ledger_in_the_queue_critical_at_01_00_UTC()
     {
         var client = new RecordingClient();
         await new VerifyIntegrityFanOut(new Tenants([TestDatabase.TenantA, TestDatabase.TenantB]), client).RunAsync(Token);
