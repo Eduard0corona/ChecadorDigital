@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-11-21",
+  "date": "2026-12-11",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 5744,
-      "sha256": "2d380f8a92f5564247405fe27578b452148768b1384f45d9633806f314b3d8a9"
+      "bytes": 6232,
+      "sha256": "a2667e473eb05331704d3b66c222113458d3dd3ee137918a8f828bf3c16389de"
     },
     {
       "path": "README.md",
@@ -43,13 +43,13 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 142647,
-      "sha256": "fb9ab796bad9cafb1cd248d05046fc7e692f569502e802940a5df4c4da4e1919"
+      "bytes": 143510,
+      "sha256": "43fb94aba43582193d5be55099b325c19d4c0b856b1614f69436636423d2b4f4"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 188409,
-      "sha256": "40774c2c8a8509bf8da4fff6f9bcb66a8f1768ffd568dc474c9d08232dfff7b8"
+      "bytes": 188589,
+      "sha256": "330aa79bdfeeb724ed75fd2e5bdd1162d306545239f475ba4eea727ed08cfc13"
     },
     {
       "path": "decision-log.md",
@@ -98,8 +98,8 @@
     },
     {
       "path": "docs/adr/ADR-009-hosting-app-service-waf.md",
-      "bytes": 4537,
-      "sha256": "fe09aec0f4d106ff3499a3bc3761c9bca2395eda3ec084976dc4715e5a98cd99"
+      "bytes": 4811,
+      "sha256": "b973f57415f3000d919536a03c2eefbe69b1dc3540f3316abc1011721c84b8ce"
     },
     {
       "path": "docs/adr/ADR-010-azure-sql-hyperscale.md",
@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 159886,
-      "sha256": "52314df3e7dde2543f105092d27d3ce48079ddaf26a060cbd72ba534217fea6c"
+      "bytes": 160581,
+      "sha256": "d331c55bcf128aec024e773a1b5ea9d880aa5c49e50ea1d8e02d12aa36faeacb"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",

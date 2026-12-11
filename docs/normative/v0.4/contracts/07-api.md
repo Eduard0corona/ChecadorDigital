@@ -32,7 +32,7 @@
 | Registro probatorio | **No existen** `PUT`/`PATCH`/`DELETE` sobre `/punches/{id}`: responden **405** `PunchEditNotAllowed` y el intento va a bitácora (RF-MAR-017 CA1) |
 | JSON | Propiedades *camelCase*; enumeraciones como string en inglés (los mismos valores que 06); `null` explícito para ausencias; IDs UUID en minúsculas; duraciones en **minutos enteros** (sufijo `Minutes`) |
 | DTOs | Explícitos por operación (sin *mass assignment*, SEC-043); validación de forma con anotaciones (validación integrada de Minimal APIs .NET 10), reglas de negocio en handlers → Problem Details |
-| Tamaños | Cuerpo JSON ≤ 256 KB (lote de sincronización ≤ 512 KB); selfie ≤ 2 MB; adjuntos ≤ 10 MB por SAS; CSV ≤ 20,000 filas / 20 MB por SAS |
+| Tamaños | Cuerpo JSON ≤ 256 KB (lote de sincronización ≤ 512 KB); selfie ≤ 2 MB; adjuntos ≤ 10 MB por SAS; CSV ≤ 20,000 filas / 20 MB por la API con *streaming* (transporte ≤ 25 MB, D57) |
 
 ### 1.2 Contrato OpenAPI 3.1
 
@@ -190,7 +190,8 @@ El WAF limita por IP antes (SEC-055). Planes Empresarial pueden ampliar `tenant-
 ### 1.11 Archivos
 
 - **Selfie-evidencia:** `PUT /punches/{clientPunchId}/selfie` directo a la API (05 §6.4, §7.5): la API verifica tipo real, EXIF y hash, cifra con CEK por objeto y escribe en Blob. **No** se emiten URL SAS para selfies (el contenido se cifra en la aplicación; cumple la intención de SEC-035).
-- **Adjuntos e importaciones:** flujo de 3 pasos con **SAS de delegación de usuario** (Entra; las cuentas no tienen claves compartidas): `POST /attachments` o `POST /imports` → `{uploadUrl, expiresAt}` (≤ 5 min, solo `create`/`write`, contenedor `staging`, un blob) → el cliente sube → `POST …/{id}/complete` (la API valida tipo, tamaño, hash, cifra y mueve). Lo que no se completa en 15 min lo borra una regla de ciclo de vida.
+- **Importaciones CSV (D57):** **por la API, sin SAS**. `POST /imports` recibe el archivo en *streaming* (≤ 20 MB de CSV y ≤ 25 MB de cuerpo; el gateway aplica a esa ruta una política WAF propia, sin desactivar la inspección, ADR-009), calcula su SHA-256 mientras lo escribe en un contenedor Blob **privado** con prefijo `{tenantId}/`, crea el `ImportJob` en `Uploaded` y encola la validación (Outbox + Hangfire). La validación y la confirmación trabajan sobre esa versión exacta (`FileSha256`); el archivo temporal se borra al confirmar o al expirar, por un job y no por la caducidad de un enlace. Límites de concurrencia por tenant y globales; el CSV de errores se protege contra fórmulas.
+- **Adjuntos:** flujo de 3 pasos con **SAS de delegación de usuario** (Entra; las cuentas no tienen claves compartidas): `POST /attachments` → `{uploadUrl, expiresAt}` (≤ 5 min, solo `create`/`write`, contenedor `staging`, un blob) → el cliente sube → `POST …/{id}/complete` (la API valida tipo, tamaño, hash, cifra y mueve). Lo que no se completa en 15 min lo borra una regla de ciclo de vida.
 - **Descargas** (exportaciones, constancias, adjuntos, selfies): siempre *stream* por la API autenticada, con bitácora (`SensitiveDataAccessed` o `ExportDownloaded`) y `Cache-Control: no-store`. Los **enlaces de descarga** de exportaciones (`downloadUrl`) llevan un token firmado ligado a usuario, tenant y archivo que **caduca en ≤ 24 h** y se regenera bajo demanda mientras el archivo exista (7 días) (D39, SEC-054); el token se suma a la sesión, no la reemplaza.
 
 ---
@@ -687,10 +688,9 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
 | GET | `/employees/{employeeId}/effective-policy?date=` | Política efectiva por clave con su origen | HR, ADM | — | RN-220, RF-ADM-012 |
 | POST | `/employees/{employeeId}/invitations` · POST `/invitations/resend` | Invitación (correo, SMS, código impreso/QR); reenvío masivo | HR, ADM | K | RF-ADM-008 |
 | GET | `/invitations?status=Sent&olderThanDays=3` | Sin activar | HR, ADM | — | RF-ADM-008 CA2 |
-| POST | `/imports` | Crea importación (`kind`) y devuelve SAS de subida | HR, ADM | K | RF-ADM-007 |
-| POST | `/imports/{id}/complete` | Archivo subido → validación asíncrona | HR, ADM | — | RF-ADM-007 |
+| POST | `/imports` | Sube el CSV por la API (*streaming*, `kind` + archivo; §1.11, D57) y crea la importación → `202` con `Location`; la validación es asíncrona. `413` si excede el tamaño | HR, ADM | K | RF-ADM-007 |
 | GET | `/imports/{id}` · `/imports/{id}/errors?cursor=` | Estado, conteos y errores por fila/columna | HR, ADM | — | RF-ADM-007 CA1 |
-| POST | `/imports/{id}/commit` | `{mode: ValidOnly\|AllOrNothing}`; idempotente por hash del archivo | HR, ADM | K | RF-ADM-007 CA2 |
+| POST | `/imports/{id}/commit` | `{mode: ValidOnly\|AllOrNothing}`; idempotente por hash del archivo; confirma sobre la versión validada (`FileSha256`) y responde `409` si la importación no está `Validated` o ya se confirmó (D57) | HR, ADM | K | RF-ADM-007 CA2 |
 | GET | `/onboarding/checklist` | "Listo para operar" del asistente | ADM | — | RF-ADM-001 |
 
 ### API-Admin-Policies — políticas, reglas, horarios, modalidades y catálogos
