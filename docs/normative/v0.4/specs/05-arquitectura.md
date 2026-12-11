@@ -2,7 +2,7 @@
 
 > **Dueño de los IDs** `ADR-###` (junto con `docs/adr/`).
 > **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Corte de verificación de servicios Azure/Expo:** 13-nov-2026.
-> **Vinculante:** decisiones D1–D53 del `README.md` (D23 fija el nivel de base de datos, ADR-019; D25–D41 se reflejan en §6.6, §7, §9.2, §10, §11 y §23). Este documento las implementa; cambiar una de ellas exige ADR.
+> **Vinculante:** decisiones D1–D63 del `README.md` (D23 fija el nivel de base de datos, ADR-019; D25–D41 se reflejan en §6.6, §7, §9.2, §10, §11 y §23). Este documento las implementa; cambiar una de ellas exige ADR.
 > **Relación:** `02` (glosario, RF, RNF), `08` (PRV/SEC), `01` (§4.B, §4.K, §5), `03` (reglas de cálculo y estados; en paralelo), `09` (UX; en paralelo), `06` (modelo de datos) y `07` (API) siguen los principios de §13 y §14.
 > **Convención:** `SUPUESTO:` y `PREGUNTA ABIERTA:` como en el README. Los nombres de código siguen el glosario de `02` §7.
 
