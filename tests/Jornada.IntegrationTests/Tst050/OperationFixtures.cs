@@ -561,6 +561,14 @@ internal static class OperationFixtures
         // API-Integrity (BLK-F1-015 part 15f-1): the daily anchors of the tenant; a tenant without anchors reads an empty page (200).
         ["IntegrityAnchors_List"] = new(),
 
+        // API-Integrity (BLK-F1-015 part 15f-2): the proof of a worker whose only entry is on a day anchored with it, a day of its own per seed so that the
+        // entries of the other fixtures never change its roots (200).
+        ["IntegrityProofs_Get"] = new()
+        {
+            Seed = static (database, tenant) => AnchoredChainAsync(database, tenant),
+            Query = static ids => new Dictionary<string, string>(StringComparer.Ordinal) { ["date"] = ids["date"] },
+        },
+
         // API-Admin-Policies (BLK-F1-003 part 3c-3c): the audit log, filtered by a person of the tenant and an entity with an entry.
         ["AuditEntries_List"] = new() { Seed = static (database, tenant) => AuditedActionAsync(database, tenant) },
 
@@ -961,6 +969,9 @@ internal static class OperationFixtures
 
     /// <summary>The first day of the next work mode of the fixture: each call one day later, so each one starts after the last mode of the worker.</summary>
     private static int workModeDays;
+
+    /// <summary>The day of the next anchored chain of the fixture: each call one day later, so each one has its own anchor and only its own leaf.</summary>
+    private static int anchoredDays;
 
     /// <summary>The day of the next calendar of the fixture: each call one day later, so no calendar of the team overlaps the one before it.</summary>
     private static int hybridPatternDays;
@@ -1773,6 +1784,16 @@ internal static class OperationFixtures
     /// A worker with a chain of one entry (integ, 05 §5.5), written as the ledger writes it: the head with the genesis and an entry whose hash the library
     /// computes. The owner inserts them (an insert is what the append-only tables allow), so the fixture needs no command of a module.
     /// </summary>
+    /// <summary>A worker whose first entry is on a day of its own, anchored in SQL with it as the only leaf; the day goes as <c>date</c>.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> AnchoredChainAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await EmployeeAsync(database, tenant), StringComparer.Ordinal);
+        var day = new DateOnly(2027, 3, 1).AddDays(Interlocked.Increment(ref anchoredDays));
+        await TestDatabase.AddAnchoredChainAsync(database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["employment.employerId"]), day);
+        ids["date"] = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        return ids;
+    }
+
     private static async Task<IReadOnlyDictionary<string, string>> ChainAsync(TestDatabase database, TenantId tenant)
     {
         var ids = await EmployeeAsync(database, tenant);
