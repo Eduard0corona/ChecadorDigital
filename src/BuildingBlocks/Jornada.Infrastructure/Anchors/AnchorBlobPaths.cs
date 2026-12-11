@@ -57,12 +57,33 @@ internal static class AnchorBlobPaths
             return path == Anchor(tenant, day);
         }
 
+        // A file of leaves.
+
         var file = parts[7];
         return file.EndsWith(LeavesExtension, StringComparison.Ordinal)
             && Guid.TryParseExact(file[..^LeavesExtension.Length], "D", out var employerId)
             && employerId != Guid.Empty
             && path == Leaves(tenant, day, employerId);
     }
+
+    /// <summary>Whether <paramref name="path"/> is the path of an <c>anchor.json</c> of <paramref name="tenant"/>, exactly in the form of <see cref="Anchor"/>, and its day.</summary>
+    public static bool TryAnchorDay(string? path, TenantId tenant, out DateOnly day)
+    {
+        day = default;
+        var parts = path?.Split('/');
+        if (parts is not { Length: 7 }
+            || !DateOnly.TryParseExact($"{parts[3]}-{parts[4]}-{parts[5]}", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            || path != Anchor(tenant, parsed))
+        {
+            return false;
+        }
+
+        day = parsed;
+        return true;
+    }
+
+    /// <summary>The folder of every anchor of <paramref name="tenant"/>, ending in a slash: <c>anchors/v1/{tenantId}/</c>.</summary>
+    public static string TenantPrefix(TenantId tenant) => $"{Container}/{Version}/{Canonical(tenant.Value)}/";
 
     /// <summary>The name of the blob of <paramref name="path"/> in the container: the path without its first segment.</summary>
     public static string BlobName(string path) => path[(Container.Length + 1)..];
@@ -72,7 +93,7 @@ internal static class AnchorBlobPaths
         path.EndsWith(AnchorFile, StringComparison.Ordinal) ? "application/json" : "application/gzip";
 
     private static string DayPrefix(TenantId tenant, DateOnly day) =>
-        $"{Container}/{Version}/{Canonical(tenant.Value)}/{day.ToString("yyyy'/'MM'/'dd", CultureInfo.InvariantCulture)}";
+        $"{TenantPrefix(tenant)}{day.ToString("yyyy'/'MM'/'dd", CultureInfo.InvariantCulture)}";
 
     private static string Canonical(Guid id) => id.ToString("D");
 }

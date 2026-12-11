@@ -1,3 +1,4 @@
+using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Modules.Attendance;
 using Jornada.Modules.Compliance;
@@ -13,6 +14,7 @@ using Jornada.ServiceDefaults;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jornada.Worker;
 
@@ -101,8 +103,11 @@ public static class WorkerHost
         builder.Services.AddJornadaExportFiles(builder.Configuration);
         builder.Services.AddReportingWorker();
 
-        // With the container anchors of the WORM account (Anchors:ContainerUri), where the daily anchors are written once (05 §5.6, BLK-F1-015 part 15c).
+        // With the container anchors of the WORM account (Anchors:ContainerUri), where the daily anchors are written once (05 §5.6, BLK-F1-015 part 15c),
+        // the job of 00:10 UTC that writes them (part 15d), over the tenants with a ledger (all but the purged) that this host reads from Platform for it.
         builder.Services.AddJornadaAnchorStore(builder.Configuration);
+        builder.Services.TryAddScoped<ILedgerTenants, LedgerTenants>();
+        builder.Services.AddIntegrityWorker();
         return builder;
     }
 
