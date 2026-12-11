@@ -85,6 +85,8 @@ public sealed class HostsSmokeTests
         // Registered and validated with the container (its contexts need a database to be created, which this test has not).
         host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IAuditTrail)).ShouldBeTrue("the audit log of Compliance over the chain of Integrity");
         host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(ILedgerTenants)).ShouldBeTrue("the tenants of the jobs of Integrity (BLK-F1-015)");
+        host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(Jornada.Infrastructure.Exports.IManifestSigner))
+            .ShouldBeTrue("the signature of the manifests of the evidence packages (BLK-F1-030 part 30b)");
 
         await host.StopAsync(TestContext.Current.CancellationToken);
     }

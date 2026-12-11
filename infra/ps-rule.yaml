@@ -47,11 +47,19 @@ rule:
     # Las únicas propiedades administratorLogin son las del módulo de AVM de Azure SQL, que aquí no se usan: el servidor es
     # solo Entra ID (Azure.SQL.AADOnly lo verifica) y no hay máquinas virtuales ni otro recurso con usuario administrador.
     - Azure.Deployment.AdminUsername
+    # Las únicas llaves de la plantilla son las de firma de los manifiestos (export-signing-v{n}, BLK-F1-030 parte 30b), y no
+    # deben rotar solas: una versión nueva cambiaría la llave pública de un kid ya publicado en /.well-known/jwks.json y los
+    # paquetes que firmó dejarían de verificar (jornada-signature/v1, ADR-IMP-011). Se rotan con un nombre nuevo
+    # (docs/development/blk-f1-030-paquete-probatorio.md §3). Las KEK por tenant (ADR-004) no las crea la plantilla, sino el alta
+    # del tenant (BLK-F1-002 parte 2f).
+    - Azure.KeyVault.AutoRotationPolicy
 
 suppression:
   # Falso positivo de los módulos de Azure Verified Modules: sus parámetros `secrets` y `keys` (Key Vault y Azure SQL) y
-  # `tokens` (Container Registry) no son secureString, aunque no se usan aquí. Los parámetros propios de infra/ los vigila el
-  # linter de Bicep (secure-secrets-in-params como error, infra/bicepconfig.json).
+  # `tokens` (Container Registry) no son secureString. Ninguno lleva un secreto aquí: `secrets` y `tokens` no se usan, y el
+  # `keys` de Key Vault solo describe las llaves de firma (nombre, tipo y operaciones; Key Vault genera la parte privada y nunca
+  # sale). Los parámetros propios de infra/ los vigila el linter de Bicep (secure-secrets-in-params como error,
+  # infra/bicepconfig.json).
   Azure.Deployment.SecureParameter:
     - kv-jornada-dev
     - kv-jornada-staging
