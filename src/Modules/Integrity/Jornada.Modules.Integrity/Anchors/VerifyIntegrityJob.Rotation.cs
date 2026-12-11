@@ -115,17 +115,21 @@ internal sealed partial class VerifyIntegrityJob
     }
 
     // The whole chain of a worker, from its genesis to the head it declares, a page at a time; the first entry that breaks it, or whose columns do not say
-    // what its bytes say, is the finding, on the UTC day of that entry (of the head when the chain ends before it).
+    // what its bytes say, is the finding, on the UTC day of that entry (of the head when the chain ends before it). Only up to the seq of that head: the heads
+    // were read before the chains, and a punch chained since then moves its head and adds its entry in one transaction (05 §5.5), so an entry after the head
+    // read here is a later punch, verified in a later run. A head behind its entries outside that race is caught by the next append of the worker, whose
+    // seq is taken (ChainHeadMismatchException, SEC-006).
     private async Task<IntegrityMismatchDetectedV1?> VerifyChainAsync(
         TenantId tenant, EmployeeId employee, ChainHeadDeclaration head, DateTime headRecordedAtUtc, CancellationToken cancellationToken)
     {
         long after = 0;
+        var lastSeq = head.LastSeq;
         ReadOnlyMemory<byte> previous = LedgerV1.Genesis(tenant.Value, employee.Value);
         while (true)
         {
             var page = await context.LedgerEntries
                 .AsNoTracking()
-                .Where(entry => entry.EmployeeId == employee && entry.Seq > after)
+                .Where(entry => entry.EmployeeId == employee && entry.Seq > after && entry.Seq <= lastSeq)
                 .OrderBy(static entry => entry.Seq)
                 .Take(ChainPageSize)
                 .Select(static entry => new LedgerRow(
