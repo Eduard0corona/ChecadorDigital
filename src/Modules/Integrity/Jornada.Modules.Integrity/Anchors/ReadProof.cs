@@ -38,7 +38,7 @@ internal sealed class ReadProofValidator : IValidator<ReadProofQuery>
         }
         else if (ListAnchorsHandler.Day(instance.Date) is null)
         {
-            errors.Add(Invalid("date", "La fecha debe tener la forma aaaa-mm-dd."));
+            errors.Add(Invalid("date", "La fecha debe tener la forma aaaa-mm-dd, entre los años 1900 y 9998."));
         }
 
         return errors;

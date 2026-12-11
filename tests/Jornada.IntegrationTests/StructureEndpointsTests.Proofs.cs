@@ -100,6 +100,8 @@ public sealed partial class StructureEndpointsTests
             ("", ["employeeId", "date"]),
             ($"?employeeId={ana}", ["date"]),
             ($"?employeeId={ana}&date=03/12/2026", ["date"]),
+            ($"?employeeId={ana}&date=0000-01-01", ["date"]),
+            ($"?employeeId={ana}&date=9999-12-31", ["date"]),
             ($"?employeeId={Guid.Empty}&date={date}", ["employeeId"]),
         })
         {
