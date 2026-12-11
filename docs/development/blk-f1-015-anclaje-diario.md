@@ -1,6 +1,6 @@
 # BLK-F1-015 — Raíz Merkle diaria, anclaje WORM y verificación diaria
 
-> **Estado (11-dic-2026):** en curso. 15a, 15b, 15c, 15d y 15f-1 en `main`; 15e y 15f-2 en revisión.
+> **Estado (11-dic-2026):** 15a a 15f en `main`; 15g (§9) cierra el bloque. TST-043 con la política de inmutabilidad real queda para `staging`.
 >
 > **Por qué ahora:** la resolución del dueño del 10 de diciembre de 2026 pide construir el anclaje de inmediato conforme a ADR-003 (D61, propuesta para el paquete en [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333); todavía no está en README §1.3 ni en el registro de aprobaciones). D61 solo adelanta el orden: el bloque ya está en el plan (10 BLK-F1-015) y en la especificación vigente (05 §5.6–§5.7), así que nada de lo que construye depende de que D54–D63 se incorporen al paquete.
 >
@@ -20,7 +20,7 @@
 >    - **15e-1**: cada día anclado que sigue `Pending`. Compara SQL contra WORM, el *ledger* contra el anclaje y recalcula las entradas del día desde la cabeza anclada el día anterior.
 >    - **15e-2**: la rotación semanal. Recalcula por completo 1/7 de los trabajadores y vuelve a comparar 1/7 de los días ya verificados.
 > 6. **15f**: `GET /integrity/anchors` (15f-1, §7) y `GET /integrity/proofs` (15f-2, §8) (07 API-Integrity).
-> 7. **15g**: cierre del bloque. TST-043 con la cuenta WORM real se corre en `staging` cuando exista el ambiente (pendiente de cuentas del dueño).
+> 7. **15g** (§9): cierre del bloque. TST-043 con la cuenta WORM real se corre en `staging` cuando exista el ambiente (pendiente de cuentas del dueño).
 
 ## 1. La especificación `jornada-anchor/v1` (parte 15a)
 
@@ -210,7 +210,7 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 | Autocomprobación | `ReadProofHandler` | Antes de responder recalcula la raíz de la razón social y el `tenantRoot` y los compara con el índice. Si el *ledger* ya no da las raíces ancladas (por ejemplo, una entrada válida insertada en un día ya anclado), responde 409 `AnchorMismatch` en vez de una prueba que no verifica. |
 | 404 | `ReadProofHandler` | Trabajador fuera del alcance, sin entradas ese día, día sin anclar o de otro tenant: la misma respuesta. |
 | Contrato | `openapi/v1.json`, `packages/api-client/src/generated/**` | Regenerados. |
-| Pruebas | `tests/Jornada.IntegrationTests/InclusionProofTests.cs` (SQL Server 2022 y Azurite), `StructureEndpointsTests.Proofs.cs` | Con el job real: cada trabajador del día tiene una prueba que verifica con `MerkleTree.VerifyInclusion` contra el `anchor.json` leído de Azurite, incluido el que cambió de razón social durante el día (la prueba es de su última entrada, que está en el archivo de hojas de WORM). Fuera del alcance, sin entradas, día sin anclar y otro tenant dan 404; una entrada insertada en el día anclado deja sin prueba a su razón social (409) y no a la otra; validación. Por HTTP: la forma del JSON, la verificación contra las raíces del día, HR y auditor de un centro de trabajo (200 a su alcance, 404 fuera), nómina 403 y cuatro consultas inválidas. |
+| Pruebas | `tests/Jornada.IntegrationTests/InclusionProofTests.cs` (SQL Server 2022 y Azurite), `StructureEndpointsTests.Proofs.cs` | Con el job real: cada trabajador del día tiene una prueba que verifica con `MerkleTree.VerifyInclusion` contra el `anchor.json` leído de Azurite, incluido el que cambió de razón social durante el día (la prueba es de su última entrada, que está en el archivo de hojas de WORM). Fuera del alcance, sin entradas y día sin anclar dan 404. El tenant B tiene ese día el mismo id de trabajador bajo el mismo id de razón social, con su propio anclaje: su prueba es la de su única entrada (una hoja, sin raíces de A), y un trabajador que solo existe en A da 404 en B aunque B tenga el día anclado (RLS y el filtro de EF sobre el *ledger* y las raíces, no solo sobre el anclaje); una entrada insertada en el día anclado de A deja sin prueba a su razón social (409), no a la otra razón social ni al tenant B; validación. Por HTTP: la forma del JSON, la verificación contra las raíces del día, HR y auditor de un centro de trabajo (200 a su alcance, 404 fuera), nómina 403 y seis consultas inválidas, entre ellas los años 0000 y 9999: `date` acepta los años 1900 a 9998, como `from` y `to` de §7. |
 
 ### `SUPUESTO:` (con `PREGUNTA ABIERTA` en el PR)
 
@@ -224,3 +224,36 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 
 - 07 API-Integrity: los campos `leafIndex`, `leafCount`, `employerIndex` y `tenantLeafCount` en el ejemplo de `GET /integrity/proofs`, y sus respuestas 404 y 409 `AnchorMismatch`.
 - 07 §1.3: el código `AnchorMismatch`.
+
+## 9. Cierre del bloque (parte 15g)
+
+Esta parte revisa contra 10 BLK-F1-015 lo que el bloque deja terminado y lo que espera a otros bloques o a `staging`, y actualiza los registros de los gates. No cambia código de producción. Atiende además los dos MINOR de la revisión de 15f-2: la prueba de aislamiento de la prueba de inclusión ahora pasa por el *ledger* y las raíces del tenant B, y la fila de pruebas de §8 dice las seis consultas inválidas.
+
+### Revisión de "Terminado cuando" (10 BLK-F1-015)
+
+| Criterio | Estado | Dónde, o qué falta |
+|---|---|---|
+| TST-041 (detección ≤ 24 h + alerta) | Cubierto en integración, con el plazo del supuesto de §6 | Un DBA cambia el cuerpo de una entrada de un día anclado: la corrida siguiente (01:00) deja el día `Mismatch` con el trabajador y el `seq` en `IntegrityMismatchDetectedV1` y registra el log `Critical` sin trabajadores (`VerifyIntegrityJobTests.An_entry_of_the_day_changed_by_a_DBA_after_the_anchor_leaves_the_day_Mismatch_with_the_worker_and_the_seq_in_the_event`). Si el día ya estaba verificado, lo encuentra la rotación en la ranura del trabajador, en a lo más 7 días (`…Rotation.The_chain_of_a_worker_is_recomputed_from_its_genesis_in_its_slot_…`). Con un marcaje real, la fila de `time.Punch` y su entrada cambiadas rompen la cadena en esa entrada (`PunchPipelineTests.RF_MAR_017_CA2_…`). Faltan: la regla de alerta P1 de Azure Monitor sobre ese log y su *runbook* (05 §16, BLK-F1-034); `jornada-verify` sobre una exportación (BLK-F1-031); la parte S en `staging`. |
+| TST-042 (historia reescrita) | Cubierto en integración | Una entrada válida insertada y una eliminada en un día ya anclado dan `LedgerRoot` con su trabajador (`VerifyIntegrityJobTests.An_entry_inserted_…`, `…An_entry_removed_…`), también cuando el día ya estaba verificado (`…Rotation.A_verified_day_is_verified_again_in_its_slot_…`). Una historia reescrita con hashes válidos antes del anclaje siguiente se detecta por la cabeza anclada (`…A_history_rewritten_with_valid_hashes_…`). El encadenamiento de los documentos (`prevAnchorSha256`) lo revisa `Indexed` en cada día. |
+| TST-043 (WORM inmutable) | Parcial: falta `staging` | Sin almacenamiento, los vectores dorados y el verificador Python (15a). En Azurite: un día sin actividad genera anclaje (`AnchorDailyRootsJobTests.The_days_behind_are_anchored_in_order_with_the_days_without_activity_…`), `jornada-verify` recalcula la cadena desde los blobs (`…A_day_is_anchored_in_the_worm_container_…`), una segunda escritura nunca sobrescribe (`AnchorBlobStoreTests.TST_107_a_second_write_…`) y un día faltante o un blob ausente se detecta (`VerifyIntegrityJobTests.A_worm_blob_missing_or_not_the_one_the_index_keeps_…`). Que la identidad del Worker y un *Owner* no puedan borrar ni sobrescribir un `anchor.json` necesita la política de inmutabilidad real, que Azurite no emula (11 §2): se corre en `staging` cuando existan las cuentas del dueño. |
+| TST-107 (parte: re-ejecución tras matar el Worker) | Cubierto | `AnchorDailyRootsJobTests.A_run_that_died_between_the_blobs_and_the_rows_is_completed_by_the_retry_with_the_blobs_it_left` y `…A_first_run_that_died_before_its_rows_starts_the_chain_…`. |
+
+### Registros de los gates
+
+- **RF-MAR-017** entra a `tools/gates/implemented-rf.txt`. CA1: `PunchReadTests.RF_MAR_017_CA1_no_role_edits_or_deletes_a_punch_the_api_answers_405_and_the_attempt_stays_in_the_audit_log`. CA2: `PunchPipelineTests.RF_MAR_017_CA2_a_punch_altered_in_the_database_breaks_the_chain_of_its_worker_at_its_entry_the_first_inconsistent_punch` (el verificador interno, como dice 10 BLK-F1-003), y en este bloque el job que lo corre cada día (TST-041, arriba).
+- **SEC-006** entra a `tools/gates/implemented-sec.txt` con el bloque que lo implementó (BLK-F1-003), que no lo había registrado: sus pruebas existen desde entonces (`LedgerTests.SEC_006_with_ten_thousand_entries_in_the_database_one_byte_changed_by_the_owner_breaks_the_chain_at_its_exact_seq`, el CA de 08; `GoldenVectorTests.TST_044_SEC_006_…`; `StructureEndpointsTests.SEC_006_…`).
+- **SEC-007** no se registra: su CA es que borrar el blob inmutable falle, que es TST-043 en `staging`.
+- **SEC-009** no se registra: este bloque hace la parte interna; su CA (un tercero corre la CLI con un paquete exportado, sin acceso a la base) llega con BLK-F1-031.
+
+### `SUPUESTO:` (con `PREGUNTA ABIERTA` en el PR)
+
+- `SUPUESTO:` `VerifyIntegrityJob` verifica la cadena y el anclaje, no compara cada fila de origen con su entrada. Un cambio que el dueño de la base haga solo en `time.Punch`, sin tocar su entrada, deja la cadena íntegra y el job no lo ve. 06 (después del *trigger* de `time.Punch`) dice que `VerifyIntegrityJob` y `jornada-verify` detectan "cualquier alteración" que eluda los *triggers*. Hoy ese cambio solo lo registran la auditoría de Azure SQL (SEC-005) y el *trigger* deshabilitado. CA2 de RF-MAR-017 y TST-041 cambian la fila y su entrada, y eso sí se detecta. Para cubrir el caso de la fila sola, TimeTracking tendría que comparar sus filas con los cuerpos de sus entradas, que lee por `Integrity.Contracts`, en un job propio o como paso de la verificación diaria. Es un componente nuevo que 05 §9.2 no lista.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 10 BLK-F1-015 "Terminado cuando": TST-043 se cierra en `staging`, y la alerta P1 depende de las reglas de alerta de BLK-F1-034.
+- 06, el párrafo después del *trigger* de `time.Punch`: precisar qué compara `VerifyIntegrityJob` (la cadena y el anclaje) y quién compara las filas de origen con sus entradas, según la respuesta a la pregunta de arriba.
+
+### Rollback
+
+Revertir el PR. Solo cambia la nota, los dos registros de los gates y una prueba.
