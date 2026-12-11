@@ -182,7 +182,15 @@ internal sealed class ListAuditEntriesHandler(ComplianceDbContext context, IEmpl
             filtered = filtered.Where(row => row.OccurredAtUtc < end);
         }
 
-        var rows = await filtered.OrderByDescending(static row => row.Seq).Take(limit + 1).ToListAsync(cancellationToken).ConfigureAwait(false);
+        // The page is chosen by seq alone, and only its entries are then read whole (RNF-023). The index of a narrower scope carries the seq and the
+        // columns of the filters, so choosing never leaves it. Chosen from whole entries, the page of a scope of 2,500 workers read 150,000 of them for
+        // one: SQL Server expects a few dozen ids from OPENJSON whatever it holds, so it reads them whole before the sort (469,000 pages against 12,000).
+        var page = filtered.OrderByDescending(static row => row.Seq).Take(limit + 1).Select(static row => row.Seq);
+        var rows = await context.AuditEntries.AsNoTracking()
+            .Where(row => page.Contains(row.Seq))
+            .OrderByDescending(static row => row.Seq)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
         var items = rows.Take(limit).Select(Entry).ToList();
         var next = rows.Count > limit ? new NameCursor(items[^1].Seq.ToString(CultureInfo.InvariantCulture), Guid.Empty).Encode(Filters(query)) : null;
         return new AuditEntryPage(items, next);

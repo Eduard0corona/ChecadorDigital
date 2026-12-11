@@ -14,8 +14,9 @@ using NodaTime;
 namespace Jornada.Modules.Integrity.Anchors;
 
 /// <summary>
-/// <c>VerifyIntegrityJob</c> (05 §5.7, §9.2: 01:00 UTC, queue <c>critical</c>, one per tenant; RNF-026, SEC-009; BLK-F1-015 part 15e-1): verifies every
-/// anchored day of its tenant that is still <c>Pending</c>, in order, and leaves it <c>Ok</c> or <c>Mismatch</c>. For each day it checks three things:
+/// <c>VerifyIntegrityJob</c> (05 §5.7, §9.2: 01:00 UTC, queue <c>critical</c>, one per tenant; RNF-026, SEC-009; BLK-F1-015 parts 15e-1 and 15e-2): verifies
+/// every anchored day of its tenant that is still <c>Pending</c>, in order, and leaves it <c>Ok</c> or <c>Mismatch</c>; then the weekly rotation. For each day
+/// it checks three things:
 /// </summary>
 /// <remarks>
 /// <list type="number">
@@ -38,8 +39,12 @@ namespace Jornada.Modules.Integrity.Anchors;
 /// once publish nothing twice. <c>SUPUESTO:</c> a day marked <c>Mismatch</c> is never set back to <c>Ok</c> by a later run: the discrepancy waits for someone.
 /// </para>
 /// <para>
-/// <c>SUPUESTO:</c> this part verifies the days as they are anchored (normally yesterday). The weekly part of 05 §5.7, the full recomputation of 1/7 of the
-/// workers and of the anchors already verified, is part 15e-2.
+/// <b>The weekly rotation</b> (05 §5.7, "muestra rotatoria de 1/7 de los trabajadores con recálculo completo"): the run of a day takes the slot of its date
+/// (<see cref="Slot"/>). The anchors <c>Ok</c> of the days of that slot go through checks 1 and 2 again, and the chain of every worker of that slot
+/// (<see cref="Bucket"/>) is recomputed from its genesis to the head of <c>integ.ChainHead</c>, with its columns. So every anchor and every chain is verified
+/// again once a week. A finding on a day <c>Ok</c> makes it <c>Mismatch</c> with its events, as above; on a day already <c>Mismatch</c> it adds nothing; on a
+/// day not verified yet there is no row to mark, so it is only the alert (the daily part verifies that day once it is anchored).
+/// <c>SUPUESTO:</c> the rotation has no cap per run: a slot is a seventh of the history of the tenant, and a cap would leave part of it unverified.
 /// </para>
 /// </remarks>
 internal sealed partial class VerifyIntegrityJob(
@@ -63,8 +68,8 @@ internal sealed partial class VerifyIntegrityJob(
     /// <summary>One run over the tenant.</summary>
     /// <param name="tenant">The tenant (the argument that <c>TenantJobFilter</c> opens its scope with).</param>
     /// <param name="cancellationToken">Cancels the run.</param>
-    /// <returns>How many days it marked.</returns>
-    /// <remarks>Retried by Hangfire: a retry starts again from the first day still <c>Pending</c>.</remarks>
+    /// <returns>How many days it marked: the days <c>Pending</c> it verified, and the days <c>Ok</c> the rotation made <c>Mismatch</c>.</returns>
+    /// <remarks>Retried by Hangfire: a retry starts again from the first day still <c>Pending</c>, and runs the rotation of the day again.</remarks>
     [AutomaticRetry(Attempts = 3)]
     public async Task<int> RunAsync(TenantId tenant, CancellationToken cancellationToken)
     {
@@ -78,12 +83,14 @@ internal sealed partial class VerifyIntegrityJob(
             .ConfigureAwait(false);
 
         var marked = 0;
+        var markedNow = new HashSet<DateOnly>();
         foreach (var day in pending.Take(MaxDaysPerRun))
         {
             var findings = await VerifyAsync(tenant, day, cancellationToken).ConfigureAwait(false);
-            if (await MarkAsync(day, findings, cancellationToken).ConfigureAwait(false))
+            if (await MarkAsync(day, AnchorVerificationStatuses.Pending, findings, cancellationToken).ConfigureAwait(false))
             {
                 marked++;
+                markedNow.Add(day);
                 var date = AnchorDocumentV1.FormatDate(day);
                 foreach (var (kind, count) in findings.CountBy(static finding => finding.Kind).OrderBy(static pair => pair.Key))
                 {
@@ -98,7 +105,7 @@ internal sealed partial class VerifyIntegrityJob(
             LogBehind(logger, marked, next);
         }
 
-        return marked;
+        return marked + await RotateAsync(tenant, markedNow, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -462,8 +469,8 @@ internal sealed partial class VerifyIntegrityJob(
         return _documents[day];
     }
 
-    // Marks the day and publishes its findings in one transaction; false when another run marked it first.
-    private async Task<bool> MarkAsync(DateOnly day, List<IntegrityMismatchDetectedV1> findings, CancellationToken cancellationToken)
+    // Marks the day that has the status expected and publishes its findings in one transaction; false when another run marked it first.
+    private async Task<bool> MarkAsync(DateOnly day, string expected, List<IntegrityMismatchDetectedV1> findings, CancellationToken cancellationToken)
     {
         var status = findings.Count == 0 ? AnchorVerificationStatuses.Ok : AnchorVerificationStatuses.Mismatch;
         var verifiedAtUtc = clock.GetCurrentInstant().ToDateTimeUtc();
@@ -471,7 +478,7 @@ internal sealed partial class VerifyIntegrityJob(
             async token =>
             {
                 var updated = await context.DailyAnchors
-                    .Where(anchor => anchor.AnchorDate == day && anchor.VerificationStatus == AnchorVerificationStatuses.Pending)
+                    .Where(anchor => anchor.AnchorDate == day && anchor.VerificationStatus == expected)
                     .ExecuteUpdateAsync(
                         setters => setters
                             .SetProperty(static anchor => anchor.VerificationStatus, status)
