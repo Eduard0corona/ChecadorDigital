@@ -123,10 +123,17 @@ public sealed class ManifestSigningTests
         await keys.GetAsync(Cancellation);
         vault.Reads.ShouldBe(2, "read again once the cache expired");
 
-        // Concurrent requests after the expiry read the vault once.
+        // Concurrent requests after the expiry read the vault once: the vault holds the first read open until every request is waiting, so without the
+        // single reader each of them would read it too, and without the second look at the cache each would read it again once the first is done.
         clock.Now += KeyVaultManifestKeys.CacheLifetime;
-        await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => keys.GetAsync(Cancellation)));
-        vault.Reads.ShouldBe(3);
+        vault.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = Enumerable.Range(0, 16).Select(_ => keys.GetAsync(Cancellation)).ToList();
+        vault.Reads.ShouldBe(3, "one request reads the vault while the others wait");
+        pending.ShouldAllBe(request => !request.IsCompleted);
+        vault.Gate.SetResult();
+        var published = await Task.WhenAll(pending);
+        vault.Reads.ShouldBe(3, "the waiting requests take the set that the first one read");
+        published.ShouldAllBe(jwks => ReferenceEquals(jwks, published[0]));
     }
 
     [Fact]
@@ -371,9 +378,17 @@ public sealed class ManifestSigningTests
 
         public JsonWebKey PublicKey(string name) => _keys[name][^1].Public;
 
-        public override Task<Response<KeyVaultKey>> GetKeyAsync(string name, string? version = null, CancellationToken cancellationToken = default)
+        /// <summary>When set, each read of a key waits for it: the test sees which reads overlap.</summary>
+        public TaskCompletionSource? Gate { get; set; }
+
+        public override async Task<Response<KeyVaultKey>> GetKeyAsync(string name, string? version = null, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _reads);
+            if (Gate is { } gate)
+            {
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+
             if (!_keys.TryGetValue(name, out var versions))
             {
                 throw new RequestFailedException(404, "KeyNotFound");
@@ -382,7 +397,7 @@ public sealed class ManifestSigningTests
             var (current, _, key, exportable) = version is null ? versions[^1] : versions.Single(entry => entry.Version == version);
             var properties = KeyModelFactory.KeyProperties(new Uri(Uri, $"keys/{name}/{current}"), Uri, name, current, managed: false, null, null, "Recoverable+Purgeable", 90);
             properties.Exportable = exportable;
-            return Task.FromResult(Response.FromValue(KeyModelFactory.KeyVaultKey(properties, key), new StubResponse()));
+            return Response.FromValue(KeyModelFactory.KeyVaultKey(properties, key), new StubResponse());
         }
 
         public override AsyncPageable<KeyProperties> GetPropertiesOfKeyVersionsAsync(string name, CancellationToken cancellationToken = default)

@@ -35,7 +35,7 @@ type roleAssignmentType = {
 param roleAssignments roleAssignmentType[]
 
 @description('Los nombres de las llaves que firman los manifiestos de los paquetes probatorios (jornada-signature/v1, ADR-IMP-011): cada nombre es un kid (export-signing-v{n}).')
-param exportSigningKeys string[]
+param exportSigningKids string[]
 
 @description('Etiquetas de los recursos.')
 param tags object
@@ -65,7 +65,7 @@ module vault 'br/public:avm/res/key-vault/vault:0.14.3' = {
     // de firma con más de una versión). Rotar es agregar export-signing-v{n+1}, nunca una versión nueva. Azure solo crea la primera
     // versión: un despliegue posterior no cambia una llave que ya existe.
     keys: [
-      for keyName in exportSigningKeys: {
+      for keyName in exportSigningKids: {
         name: keyName
         kty: 'EC'
         curveName: 'P-256'

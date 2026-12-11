@@ -56,11 +56,13 @@ param workspaceResourceId string
 @description('El URI del Key Vault que guarda la KEK de cada tenant (cifrado de sobre, ADR-004).')
 param keyVaultUri string
 
+// "Kids" y no "Keys": son nombres de llaves, no material, y PSRule (Azure.Deployment.SecureParameter) toma por secreto
+// un parámetro de módulo cuyo nombre termina en "key" o "keys".
 @description('Los kid de las llaves de Key Vault que firman los manifiestos de los paquetes probatorios (jornada-signature/v1, BLK-F1-030 parte 30b): la Api las publica todas en /.well-known/jwks.json.')
-param exportSigningKeys string[]
+param exportSigningKids string[]
 
-@description('El kid con el que el Worker firma los manifiestos nuevos: uno de exportSigningKeys.')
-param exportSigningActiveKey string
+@description('El kid con el que el Worker firma los manifiestos nuevos: uno de exportSigningKids.')
+param exportSigningActiveKid string
 
 @description('El URI del contenedor tzdb de la cuenta de Storage (05 §12): el Worker publica ahí cada versión validada y cada app carga la más nueva al iniciar.')
 param tzdbContainerUri string
@@ -208,9 +210,9 @@ var tenantKeySettings = {
 var exportSigningSettings = union(
   {
     Exports__Signing__KeyVaultUri: keyVaultUri
-    Exports__Signing__ActiveKey: exportSigningActiveKey
+    Exports__Signing__ActiveKey: exportSigningActiveKid
   },
-  toObject(range(0, length(exportSigningKeys)), i => 'Exports__Signing__PublishedKeys__${i}', i => exportSigningKeys[i])
+  toObject(range(0, length(exportSigningKids)), i => 'Exports__Signing__PublishedKeys__${i}', i => exportSigningKids[i])
 )
 
 // Quién llama (ADR-IMP-001, SEC-020): el front-end de App Service es el único camino al contenedor y agrega al final de

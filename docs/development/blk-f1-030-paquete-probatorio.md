@@ -206,9 +206,9 @@ Los puertos viven en `Jornada.Infrastructure.Exports`, que ahora referencia `Jor
 
 ### Rotación
 
-1. Agregar `export-signing-v{n+1}` a `exportSigningKeys` en `infra/main.bicep` y desplegar. Key Vault la crea y las dos apps la publican.
+1. Agregar `export-signing-v{n+1}` a `exportSigningKids` en `infra/main.bicep` y desplegar. Key Vault la crea y las dos apps la publican.
 2. Esperar al menos 10 minutos: los 5 de la caché de la Api más los 5 de `max-age`. Así, quien lea el JWKS ya tiene la llave nueva cuando aparece el primer paquete firmado con ella.
-3. Cambiar `exportSigningActiveKey` y desplegar. El Worker firma los paquetes nuevos con ella.
+3. Cambiar `exportSigningActiveKid` y desplegar. El Worker firma los paquetes nuevos con ella.
 4. Nunca quitar de la lista ni borrar una llave que firmó, ni crearle una versión nueva desde el portal (la app la rechaza y deja de publicar el JWKS). Por eso la llave no tiene `rotationPolicy` y `infra/ps-rule.yaml` excluye `Azure.KeyVault.AutoRotationPolicy`.
 
 Azure solo crea la primera versión de una llave: un despliegue posterior no la cambia. La infraestructura se despliega antes que la imagen de 30b, porque sin `Exports__Signing__KeyVaultUri` ni la Api ni el Worker arrancan.
@@ -222,7 +222,7 @@ Azure solo crea la primera versión de una llave: un despliegue posterior no la 
 
 ### Infraestructura
 
-- `infra/modules/keyvault.bicep` crea las llaves de `exportSigningKeys` (EC, P-256, `sign` y `verify`, sin *release policy*, así que no son exportables).
+- `infra/modules/keyvault.bicep` crea las llaves de `exportSigningKids` (EC, P-256, `sign` y `verify`, sin *release policy*, así que no son exportables).
 - `infra/modules/appservice.bicep` da `Exports__Signing__KeyVaultUri`, `Exports__Signing__ActiveKey` y `Exports__Signing__PublishedKeys__{i}` a la Api (`publishesSigningKeys`) y al Worker (`signsManifests`). Identity no los recibe.
 - **Roles: ninguno nuevo.** Las dos apps ya son *Key Vault Crypto User* del vault por las KEK. Ese rol cubre `keys/read` (la parte pública y la lista de versiones) y `keys/sign/action`, y no da `keys/create` ni `keys/delete`. La llave no es exportable para nadie.
   - El rol cubre todo el vault: la Api también podría firmar. No hay un rol más estrecho que le sirva, porque la Api necesita *Crypto User* para las KEK.

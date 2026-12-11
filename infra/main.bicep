@@ -176,11 +176,11 @@ module gatewayIdentity 'br/public:avm/res/managed-identity/user-assigned-identit
 // /.well-known/jwks.json. Rotar (docs/development/blk-f1-030-paquete-probatorio.md §3): agregar export-signing-v{n+1} a la lista y
 // desplegar; después, en otro despliegue, hacerla la activa. Ninguna sale de la lista ni se borra: los paquetes que firmó se siguen
 // verificando con ella.
-var exportSigningKeys = [
+var exportSigningKids = [
   'export-signing-v1'
 ]
 
-var exportSigningActiveKey = 'export-signing-v1'
+var exportSigningActiveKid = 'export-signing-v1'
 
 module keyVault 'modules/keyvault.bicep' = {
   name: 'keyvault-${environmentName}'
@@ -191,7 +191,7 @@ module keyVault 'modules/keyvault.bicep' = {
     privateDnsZoneResourceId: network.outputs.privateDnsZoneResourceIds.vault
     workspaceResourceId: monitoring.outputs.workspaceResourceId
     protectFromDeletion: protectFromDeletion
-    exportSigningKeys: exportSigningKeys
+    exportSigningKids: exportSigningKids
     // Las tres apps leen secretos (referencias de configuración); Api y Worker usan las KEK por tenant sin exportarlas (08);
     // Identity lee sus certificados de OpenIddict; Application Gateway lee el certificado TLS. Key Vault Crypto User también
     // cubre las llaves de firma de los manifiestos: el Worker firma (keys/sign) y la Api solo lee su parte pública (keys/read)
@@ -422,8 +422,8 @@ module appService 'modules/appservice.bicep' = {
     applicationInsightsResourceId: monitoring.outputs.appInsightsResourceId
     workspaceResourceId: monitoring.outputs.workspaceResourceId
     keyVaultUri: keyVault.outputs.uri
-    exportSigningKeys: exportSigningKeys
-    exportSigningActiveKey: exportSigningActiveKey
+    exportSigningKids: exportSigningKids
+    exportSigningActiveKid: exportSigningActiveKid
     tzdbContainerUri: '${storage.outputs.blobEndpoint}tzdb'
     basemapsContainerUri: '${storage.outputs.blobEndpoint}basemaps'
     exportsContainerUri: '${storage.outputs.blobEndpoint}exports'
