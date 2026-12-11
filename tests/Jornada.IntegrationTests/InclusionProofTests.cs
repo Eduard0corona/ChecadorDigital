@@ -93,18 +93,28 @@ public sealed class InclusionProofTests(SqlServerFixture sql, TzdbBlobStoreTests
     {
         var world = await WorldAsync();
         await DayOneAsync(world);
+
+        // Tenant B has the same worker id that day, under the same employer id, and its own anchor of the day: so a proof asked in B reads the ledger and
+        // the roots of B, and only row-level security and the filter of EF keep those of A out (invariant 1).
+        world.Clock.Now = At(Day, 12, 0);
+        var inB = await AppendAsync(world, TestDatabase.TenantB, WorkerOne, EmployerOne, "ClockIn");
         world.Clock.Now = At(Day.AddDays(1), 8, 0);
         await AppendAsync(world, TestDatabase.TenantA, WorkerOne, EmployerOne, "ClockIn");
         world.Clock.Now = At(Day.AddDays(1), 9, 0);
         (await AnchorAsync(world, TestDatabase.TenantA)).ShouldBe(1, "the day after is not over");
+        (await AnchorAsync(world, TestDatabase.TenantB)).ShouldBe(1);
 
         var scoped = EmployeeScope.OwnRecordsOf(WorkerTwo);
         (await ProofAsync(world, TestDatabase.TenantA, scoped, WorkerOne.Value, DayText)).Error.ShouldNotBeNull().Code.ShouldBe(ErrorCodes.NotFound, "outside the scope");
         (await ProofAsync(world, TestDatabase.TenantA, EmployeeScope.WholeTenant, WorkerFive.Value, DayText)).Error.ShouldNotBeNull().Code.ShouldBe(ErrorCodes.NotFound, "no entry that day");
         (await ProofAsync(world, TestDatabase.TenantA, EmployeeScope.WholeTenant, WorkerOne.Value, "2027-01-15")).Error.ShouldNotBeNull().Code
             .ShouldBe(ErrorCodes.NotFound, "a day not anchored yet");
-        (await ProofAsync(world, TestDatabase.TenantB, EmployeeScope.WholeTenant, WorkerOne.Value, DayText)).Error.ShouldNotBeNull().Code
-            .ShouldBe(ErrorCodes.NotFound, "row-level security: the anchor and the ledger of A are not in B");
+        var proofInB = (await ProofAsync(world, TestDatabase.TenantB, EmployeeScope.WholeTenant, WorkerOne.Value, DayText)).Value;
+        proofInB.Leaf.ShouldBe(new ProofLeafView(WorkerOne.Value, inB.Seq, Convert.ToHexStringLower(inB.EntryHash.Span)), "the entry of B, not the last one of A");
+        proofInB.LeafCount.ShouldBe(1, "no leaf of A under the same employer id");
+        proofInB.TenantLeafCount.ShouldBe(2, "the one employer of B and its audit head: no root of A");
+        (await ProofAsync(world, TestDatabase.TenantB, EmployeeScope.WholeTenant, WorkerTwo.Value, DayText)).Error.ShouldNotBeNull().Code
+            .ShouldBe(ErrorCodes.NotFound, "B has its anchor of the day, and the entries of A are not in its ledger");
 
         // A valid entry recorded in the day already anchored (a clock moved back): the tree of its employer no longer gives the anchored root, so no proof
         // of that employer verifies; the other employer and its proofs are untouched.
@@ -119,6 +129,7 @@ public sealed class InclusionProofTests(SqlServerFixture sql, TzdbBlobStoreTests
         }
 
         (await ProofAsync(world, TestDatabase.TenantA, EmployeeScope.WholeTenant, WorkerThree.Value, DayText)).IsSuccess.ShouldBeTrue();
+        (await ProofAsync(world, TestDatabase.TenantB, EmployeeScope.WholeTenant, WorkerOne.Value, DayText)).IsSuccess.ShouldBeTrue("the entry of A moves no root of B");
     }
 
     [Fact]

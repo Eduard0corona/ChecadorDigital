@@ -210,7 +210,7 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 | Autocomprobación | `ReadProofHandler` | Antes de responder recalcula la raíz de la razón social y el `tenantRoot` y los compara con el índice. Si el *ledger* ya no da las raíces ancladas (por ejemplo, una entrada válida insertada en un día ya anclado), responde 409 `AnchorMismatch` en vez de una prueba que no verifica. |
 | 404 | `ReadProofHandler` | Trabajador fuera del alcance, sin entradas ese día, día sin anclar o de otro tenant: la misma respuesta. |
 | Contrato | `openapi/v1.json`, `packages/api-client/src/generated/**` | Regenerados. |
-| Pruebas | `tests/Jornada.IntegrationTests/InclusionProofTests.cs` (SQL Server 2022 y Azurite), `StructureEndpointsTests.Proofs.cs` | Con el job real: cada trabajador del día tiene una prueba que verifica con `MerkleTree.VerifyInclusion` contra el `anchor.json` leído de Azurite, incluido el que cambió de razón social durante el día (la prueba es de su última entrada, que está en el archivo de hojas de WORM). Fuera del alcance, sin entradas, día sin anclar y otro tenant dan 404; una entrada insertada en el día anclado deja sin prueba a su razón social (409) y no a la otra; validación. Por HTTP: la forma del JSON, la verificación contra las raíces del día, HR y auditor de un centro de trabajo (200 a su alcance, 404 fuera), nómina 403 y cuatro consultas inválidas. |
+| Pruebas | `tests/Jornada.IntegrationTests/InclusionProofTests.cs` (SQL Server 2022 y Azurite), `StructureEndpointsTests.Proofs.cs` | Con el job real: cada trabajador del día tiene una prueba que verifica con `MerkleTree.VerifyInclusion` contra el `anchor.json` leído de Azurite, incluido el que cambió de razón social durante el día (la prueba es de su última entrada, que está en el archivo de hojas de WORM). Fuera del alcance, sin entradas y día sin anclar dan 404. El tenant B tiene ese día el mismo id de trabajador bajo el mismo id de razón social, con su propio anclaje: su prueba es la de su única entrada (una hoja, sin raíces de A), y un trabajador que solo existe en A da 404 en B aunque B tenga el día anclado (RLS y el filtro de EF sobre el *ledger* y las raíces, no solo sobre el anclaje); una entrada insertada en el día anclado de A deja sin prueba a su razón social (409), no a la otra razón social ni al tenant B; validación. Por HTTP: la forma del JSON, la verificación contra las raíces del día, HR y auditor de un centro de trabajo (200 a su alcance, 404 fuera), nómina 403 y seis consultas inválidas, entre ellas los años 0000 y 9999: `date` acepta los años 1900 a 9998, como `from` y `to` de §7. |
 
 ### `SUPUESTO:` (con `PREGUNTA ABIERTA` en el PR)
 
@@ -227,7 +227,7 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 
 ## 9. Cierre del bloque (parte 15g)
 
-Esta parte revisa contra 10 BLK-F1-015 lo que el bloque deja terminado y lo que espera a otros bloques o a `staging`, y actualiza los registros de los gates. No cambia código de producción ni pruebas.
+Esta parte revisa contra 10 BLK-F1-015 lo que el bloque deja terminado y lo que espera a otros bloques o a `staging`, y actualiza los registros de los gates. No cambia código de producción. Atiende además los dos MINOR de la revisión de 15f-2: la prueba de aislamiento de la prueba de inclusión ahora pasa por el *ledger* y las raíces del tenant B, y la fila de pruebas de §8 dice las seis consultas inválidas.
 
 ### Revisión de "Terminado cuando" (10 BLK-F1-015)
 
@@ -256,4 +256,4 @@ Esta parte revisa contra 10 BLK-F1-015 lo que el bloque deja terminado y lo que 
 
 ### Rollback
 
-Revertir el PR. Solo cambia la nota y los dos registros de los gates.
+Revertir el PR. Solo cambia la nota, los dos registros de los gates y una prueba.
