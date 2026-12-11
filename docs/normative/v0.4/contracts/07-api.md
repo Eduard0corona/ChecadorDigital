@@ -541,7 +541,7 @@ La aprobación de una corrección **solicitada por el trabajador** se hace desde
 | GET | `/me/timesheets/{timesheetId}` | Contenido por día, `contentSha256`, versión y plazo (`responseDueAt` = entrega + 5 días naturales, D37) | EMP | — | RN-169 |
 | POST | `/me/timesheets/{timesheetId}/acknowledge` | "Estoy de acuerdo" `{contentSha256}` | EMP | K | RN-188, D21 |
 | POST | `/me/timesheets/{timesheetId}/object` | Objeción por días → **un solo caso** para RH con los días objetados (no crea correcciones; RH las propone después) | EMP | K | D29, D37, RN-169 |
-| GET | `/timesheets?weekStart=&status=&workSiteId=` | Avance de conformidad | MGR (R), HR, ADM, PAY (R), AUD (R) | — | RF-REP-010 |
+| GET | `/timesheets?weekStart=&status=&workSiteId=` | Avance de conformidad (BLK-F1-028, D54 DD-4; alimenta el reporte de calidad del registro) | MGR (R), HR, ADM, PAY (R), AUD (R) | — | RF-COR-009, NRM-016 |
 | GET | `/timesheet-objection-cases?status=` · GET `/{caseId}` | Casos de objeción (D29) | HR, ADM | — | D29 |
 | POST | `/timesheet-objection-cases/{caseId}/assign` · `/resolve` | Asignar y cerrar el caso; se resuelve con correcciones creadas con `POST /corrections` y `objectionCaseId` (el trabajador las acepta o rechaza, D14) o con `resolutionCode = NoChangeNeeded` y explicación | HR, ADM | K | D29 |
 
@@ -769,7 +769,7 @@ Los reportes en pantalla leen `rep.DailyEmployeeFact`/`rep.WeeklyEmployeeFact`/`
 |---|---|---|---|---|---|
 | POST | `/exports/authority` | Paquete probatorio para inspección o juicio (ZIP + manifiesto JWS) | HR, ADM, AUD (si se otorga) — reauth | K | RF-AUT-001..006, SEC-054 |
 | POST | `/exports/payroll` | Exportación de nómina con layout (incluye ajustes y marcas de disputa) | PAY, HR | K | RF-INT-002/003 |
-| POST | `/exports/reports` | Reporte en CSV (UTF-8 con BOM), XLSX o PDF | MGR, HR, ADM, PAY, AUD | K | RF-REP-012 |
+| POST | `/exports/reports` | Reporte en CSV (UTF-8 con BOM), XLSX o PDF. Asíncrono (D54): `202` con `Location`, cola `exports`, archivo en Blob privado y aviso web al terminar; el alcance se revalida al generar y al descargar | MGR, HR, ADM, PAY, AUD | K | RF-REP-012, D54 |
 | POST | `/employees/{employeeId}/certificates` | Constancia para un (ex)trabajador | HR | K | RF-MAR-014 |
 | GET | `/exports?kind=&status=` · GET `/exports/{exportId}` | Estado, progreso, archivos con SHA-256, manifiesto, código de verificación, corte | Solicitante, ADM | — | RF-AUT-005 |
 | POST | `/exports/{exportId}/files/{fileId}/download-links` | Emite (o regenera) el enlace de descarga: `{downloadUrl, expiresAt}` con `expiresAt` ≤ 24 h (D39); `409` si el archivo ya venció (7 días) | Solicitante, ADM (reauth para autoridad) | — | D39, SEC-054 |
