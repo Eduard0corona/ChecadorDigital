@@ -6,6 +6,7 @@ using System.Net;
 using DbMigrator::Jornada.DbMigrator;
 using Jornada.Application;
 using Jornada.Application.Auditing;
+using Jornada.Modules.Integrity.Contracts.Evidence;
 using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.SharedKernel;
 using Worker::Jornada.Worker;
@@ -89,6 +90,29 @@ public sealed class HostsSmokeTests
             .ShouldBeTrue("the signature of the manifests of the evidence packages (BLK-F1-030 part 30b)");
 
         await host.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task The_worker_with_the_container_of_the_exports_composes_the_job_that_writes_the_evidence_packages()
+    {
+        // With Exports:ContainerUri the worker registers the generation of the exports (BLK-F1-029 part 29g-3), which writes the evidence package of each
+        // one with the evidence of Integrity and the signer of the manifests (BLK-F1-030 part 30d-2). Development validates the whole graph when the host
+        // is built, so a dependency of the writer the worker does not register fails here; the host is not started (its container is not reachable).
+        var builder = WorkerHost.CreateBuilder(
+            ["--environment", "Development", "--Exports:ContainerUri", "https://stjornadatest.blob.core.windows.net/exports"]);
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseTestServer();
+        await using var host = WorkerHost.Build(builder);
+
+        var services = host.Services.GetRequiredService<IServiceProviderIsService>();
+        var reporting = typeof(Jornada.Modules.Reporting.ReportingModule).Assembly;
+        foreach (var name in new[] { "Jornada.Modules.Reporting.Exports.GenerateExportJob", "Jornada.Modules.Reporting.Exports.EvidencePackageWriter" })
+        {
+            services.IsService(reporting.GetType(name, throwOnError: true)!).ShouldBeTrue(name);
+        }
+
+        services.IsService(typeof(IIntegrityEvidence)).ShouldBeTrue("the chains, proofs and anchors of the package (BLK-F1-030 part 30c)");
+        services.IsService(typeof(Jornada.Infrastructure.Exports.IManifestSigner)).ShouldBeTrue("the signature of its manifest (part 30b)");
     }
 
     [Fact]

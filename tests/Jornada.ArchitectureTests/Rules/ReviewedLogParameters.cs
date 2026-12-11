@@ -146,6 +146,11 @@ internal static class ReviewedLogParameters
             "A code of the closed catalog ExportGenerationErrors (ExportTemplateNotFound, ExportFiltersUnreadable…) written by the code, not text typed by a user; the export and its workers are not logged."),
         new(
             "Jornada.Modules.Reporting",
+            "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogEvidenceDoesNotVerify",
+            "day",
+            "A UTC day as LocalDatePattern.Iso writes it (yyyy-MM-dd), or null, from the EvidenceIntegrityException of Integrity: the day of an anchor or of the evidence of the tenant, of no person (the worker of the finding is never logged, and the seq is an integer)."),
+        new(
+            "Jornada.Modules.Reporting",
             "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogFailed",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core, of Azure.Storage or of the code); the message, which may carry the name of the server or of a blob, is not logged."),
