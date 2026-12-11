@@ -18,6 +18,8 @@ using Jornada.Modules.Integrity;
 using Jornada.Modules.Integrity.Anchors;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Integrity.Persistence;
+using Jornada.Modules.Platform;
+using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.SharedKernel;
 using Jornada.Verifier;
 using Microsoft.Data.SqlClient;
@@ -50,6 +52,9 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
 
     private static readonly EmployeeId WorkerThree = EmployeeId.From(Guid.Parse("0199d000-0000-7000-8000-000000000003"));
 
+    // A worker of tenant B under the same employer id as the workers of A: a leaf of B among those of A would show in the leaves of EmployerOne.
+    private static readonly EmployeeId WorkerOfB = EmployeeId.From(Guid.Parse("0199d000-0000-7000-8000-0000000000b1"));
+
     private static readonly DateOnly Day = new(2027, 1, 14);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -68,7 +73,7 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
         world.Clock.Now = At(Day, 17, 0);
         var lastOfWorkerOne = await AppendAsync(world, TestDatabase.TenantA, WorkerOne, EmployerOne, "ClockOut");
         world.Clock.Now = At(Day, 23, 59) + Duration.FromMilliseconds(59_999);
-        await AppendAsync(world, TestDatabase.TenantB, WorkerOne, EmployerOne, "ClockIn");
+        var lastOfB = await AppendAsync(world, TestDatabase.TenantB, WorkerOfB, EmployerOne, "ClockIn");
 
         // An entry of today belongs to the anchor of tomorrow.
         world.Clock.Now = At(Day.AddDays(1), 0, 5);
@@ -107,8 +112,9 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
 
         // The leaf of a worker is its last entry of the day under that employer.
         var leaves = AnchorV1.ParseLeavesFile(leavesOne);
-        leaves.Select(static leaf => (leaf.Employee, leaf.Seq)).ShouldBe([(WorkerOne.Value, 2L), (WorkerTwo.Value, 1L)]);
+        leaves.Select(static leaf => (leaf.Employee, leaf.Seq)).ShouldBe([(WorkerOne.Value, 2L), (WorkerTwo.Value, 1L)], "nothing of tenant B");
         leaves[0].EntryHash.ToArray().ShouldBe(lastOfWorkerOne.EntryHash.ToArray());
+        AnchorV1.ParseLeavesFile(leavesTwo).Select(static leaf => leaf.Employee).ShouldBe([WorkerThree.Value]);
 
         var rows = await IndexAsync(world, TestDatabase.TenantA);
         var row = rows.Anchors.ShouldHaveSingleItem();
@@ -142,6 +148,22 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
         (await BlobsAsync(world.Container)).Count.ShouldBe(3);
         (await EventsAsync(world, TestDatabase.TenantA)).Count.ShouldBe(1);
         (await IndexAsync(world, TestDatabase.TenantB)).Anchors.ShouldBeEmpty("row-level security: the job of A never indexes B");
+
+        // The job of B anchors its own day: its entry of 23:59:59.999 is still of that day, and only its own.
+        (await RunAsync(world, TestDatabase.TenantB)).ShouldBe(1);
+        var tenantB = TestDatabase.TenantB.Value;
+        var anchorOfB = AnchorDocumentV1.Parse(await ContentAsync(world.Container, TestDatabase.AnchorBlobPath(tenantB, Day)));
+        (anchorOfB.Tenant, anchorOfB.Date).ShouldBe((tenantB, Day));
+        anchorOfB.PrevAnchorSha256.ToArray().ShouldBe(AnchorV1.Genesis(tenantB));
+        anchorOfB.Employers.Select(static employer => (employer.Employer, employer.LeafCount)).ShouldBe([(EmployerOne, 1)]);
+        var leavesOfB = AnchorV1.ParseLeavesFile(Gunzip(await ContentAsync(world.Container, TestDatabase.LeavesBlobPath(tenantB, Day, EmployerOne))));
+        var leafOfB = leavesOfB.ShouldHaveSingleItem("nothing of tenant A");
+        (leafOfB.Employee, leafOfB.Seq).ShouldBe((WorkerOfB.Value, 1L));
+        leafOfB.EntryHash.ToArray().ShouldBe(lastOfB.EntryHash.ToArray());
+        (await IndexAsync(world, TestDatabase.TenantB)).Anchors.ShouldHaveSingleItem().AnchorDate.ShouldBe(Day);
+        (await IndexAsync(world, TestDatabase.TenantA)).Anchors.ShouldHaveSingleItem("the job of B never indexes A").AnchorSha256.ShouldBe(row.AnchorSha256);
+        (await EventsAsync(world, TestDatabase.TenantA)).Count.ShouldBe(1);
+        (await EventsAsync(world, TestDatabase.TenantB)).ShouldBe(["""{"anchorDate":"2027-01-14"}"""]);
     }
 
     [Fact]
@@ -267,13 +289,38 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
         world.Clock.Now = At(Day, 9, 0);
         await AppendAsync(world, TestDatabase.TenantA, WorkerOne, EmployerOne, "ClockIn");
 
+        // Both runs read that the day is not indexed and write or adopt the blobs before either opens its transaction: one inserts the rows, the other
+        // collides on the primary key and accepts the row of the first, which has its anchorSha256.
         world.Clock.Now = At(Day.AddDays(1), 0, 10);
-        var runs = await Task.WhenAll(RunAsync(world, TestDatabase.TenantA), RunAsync(world, TestDatabase.TenantA));
+        var barrier = new Barrier(2);
+        var runs = await Task.WhenAll(
+            Task.Run(() => RunWithUnitOfWorkAsync(world, TestDatabase.TenantA, inner => new BarrierUnitOfWork(inner, barrier))),
+            Task.Run(() => RunWithUnitOfWorkAsync(world, TestDatabase.TenantA, inner => new BarrierUnitOfWork(inner, barrier))));
 
-        runs.Sum().ShouldBeInRange(1, 2, "the second run anchors nothing, or loses on the key and adopts the row of the first");
+        runs.ShouldBe([1, 1], "each run anchored the day: the one that lost on the key adopted the row of the other");
         (await IndexAsync(world, TestDatabase.TenantA)).Anchors.ShouldHaveSingleItem();
+        (await IndexAsync(world, TestDatabase.TenantA)).Roots.ShouldHaveSingleItem();
         (await BlobsAsync(world.Container)).Count.ShouldBe(2);
-        (await EventsAsync(world, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (await EventsAsync(world, TestDatabase.TenantA)).ShouldHaveSingleItem("the transaction that lost rolled back its event");
+        world.Logs.Snapshot().ShouldNotContain(static log => log.Level == LogLevel.Critical);
+    }
+
+    [Fact]
+    public async Task The_tenants_with_a_ledger_are_every_one_but_the_purged()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true, configure: static services => services.AddLogging().AddPlatformModule());
+        Guid[] tenants = [.. Enumerable.Range(1, 7).Select(static n => Guid.Parse($"0199c000-0000-7000-8000-00000000080{n}"))];
+        string[] statuses = ["Trial", "Active", "Grace", "Suspended", "Cancelled", "Offboarding", "Purged"];
+        foreach (var (tenant, status) in tenants.Zip(statuses))
+        {
+            await TestDatabase.AddTenantAsync(database.ConnectionString, tenant, status);
+            await SetStatusAsync(database.ConnectionString, tenant, status);
+        }
+
+        await using var scope = database.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<ITenantDirectory>();
+        (await directory.ListWithLedgerAsync(Token)).ShouldBe([.. tenants[..6].Select(TenantId.From)], "a suspended or closing tenant keeps its ledger");
+        (await directory.ListOperatingAsync(Token)).ShouldBe([.. tenants[..3].Select(TenantId.From)], "the other jobs keep the tenants in operation");
     }
 
     [Fact]
@@ -310,7 +357,7 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
     }
 
     [Fact]
-    public async Task The_fan_out_enqueues_the_job_of_each_tenant_in_operation_in_the_queue_critical()
+    public async Task The_fan_out_enqueues_the_job_of_each_tenant_with_a_ledger_in_the_queue_critical()
     {
         var client = new RecordingClient();
         await new AnchorDailyRootsFanOut(new Tenants([TestDatabase.TenantA, TestDatabase.TenantB]), client).RunAsync(Token);
@@ -405,6 +452,33 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
         return await job.RunAsync(tenant, Token);
     }
 
+    // A run whose unit of work wraps the one of its own scope.
+    private static async Task<int> RunWithUnitOfWorkAsync(World world, TenantId tenant, Func<IUnitOfWork, IUnitOfWork> unitOfWork)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = world.Database.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var job = new AnchorDailyRootsJob(
+            services.GetRequiredService<IntegrityDbContext>(),
+            services.GetRequiredService<IAnchorBlobStore>(),
+            unitOfWork(services.GetRequiredService<IUnitOfWork>()),
+            services.GetRequiredService<IOutbox>(),
+            services.GetRequiredService<IClock>(),
+            services.GetRequiredService<ILogger<AnchorDailyRootsJob>>());
+        return await job.RunAsync(tenant, Token);
+    }
+
+    private static async Task SetStatusAsync(string connectionString, Guid tenant, string status)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE plat.Tenant SET Status = @status WHERE Id = @id;";
+        command.Parameters.AddWithValue("@status", status);
+        command.Parameters.AddWithValue("@id", tenant);
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+    }
+
     private static async Task WriteAsync(World world, TenantId tenant, Func<IAnchorBlobStore, string> path, byte[] content)
     {
         using var tenantScope = TenantScope.Begin(tenant);
@@ -426,15 +500,17 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
         return (anchors, roots);
     }
 
-    // The payloads of the DailyAnchorCreatedV1 of a tenant in the outbox, as the owner of the database through row-level security.
+    // The payloads of the DailyAnchorCreatedV1 of a tenant in the outbox, as the owner of the database. The schema outbox has no row-level security (the
+    // dispatcher reads every tenant), so the rows are filtered by their TenantId.
     private static async Task<List<string>> EventsAsync(World world, TenantId tenant)
     {
         await using var connection = new SqlConnection(world.Database.ConnectionString);
         await connection.OpenAsync(Token);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
-            SELECT PayloadJson FROM outbox.OutboxMessage WHERE Type = N'DailyAnchorCreatedV1' ORDER BY OccurredAtUtc, MessageId;
+            SELECT PayloadJson FROM outbox.OutboxMessage
+            WHERE Type = N'DailyAnchorCreatedV1' AND TenantId = @tenant
+            ORDER BY OccurredAtUtc, MessageId;
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         var payloads = new List<string>();
@@ -509,7 +585,20 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
             throw new IOException("The worker died before the transaction.");
     }
 
-    private sealed class Tenants(IReadOnlyList<TenantId> tenants) : IOperatingTenants
+    /// <summary>
+    /// A unit of work that holds its run until the other run reaches its transaction too, so that both have read the day as not indexed and written or
+    /// adopted the blobs before either inserts the rows.
+    /// </summary>
+    private sealed class BarrierUnitOfWork(IUnitOfWork inner, Barrier barrier) : IUnitOfWork
+    {
+        public Task<Result<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<Result<T>>> action, CancellationToken cancellationToken)
+        {
+            barrier.SignalAndWait(TimeSpan.FromSeconds(30), cancellationToken).ShouldBeTrue("the other run never reached its transaction");
+            return inner.ExecuteInTransactionAsync(action, cancellationToken);
+        }
+    }
+
+    private sealed class Tenants(IReadOnlyList<TenantId> tenants) : ILedgerTenants
     {
         public Task<IReadOnlyList<TenantId>> ListAsync(CancellationToken cancellationToken) => Task.FromResult(tenants);
     }

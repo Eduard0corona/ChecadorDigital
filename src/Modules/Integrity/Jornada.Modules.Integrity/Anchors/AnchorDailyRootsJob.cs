@@ -31,7 +31,7 @@ namespace Jornada.Modules.Integrity.Anchors;
 /// </para>
 /// <para>
 /// <c>SUPUESTO:</c> the chain of a tenant starts on the UTC day of its first ledger entry, or yesterday when it has none, and from there every day is
-/// anchored; a run that finds days behind (the worker was down, or the tenant was not in operation) anchors them in order, at most
+/// anchored; a run that finds days behind (the worker was down, or it had no WORM store yet) anchors them in order, at most
 /// <see cref="MaxDaysPerRun"/>, and the next run goes on.
 /// </para>
 /// <para>
