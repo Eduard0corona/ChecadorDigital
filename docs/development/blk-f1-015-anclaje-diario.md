@@ -1,6 +1,6 @@
 # BLK-F1-015 — Raíz Merkle diaria, anclaje WORM y verificación diaria
 
-> **Estado (11-dic-2026):** en curso. Partes 15a y 15b en revisión.
+> **Estado (11-dic-2026):** en curso. 15a y 15b en `main`; 15c en revisión.
 >
 > **Por qué ahora:** la resolución del dueño del 10 de diciembre de 2026 pide construir el anclaje de inmediato conforme a ADR-003 (D61, propuesta para el paquete en [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333); todavía no está en README §1.3 ni en el registro de aprobaciones). D61 solo adelanta el orden: el bloque ya está en el plan (10 BLK-F1-015) y en la especificación vigente (05 §5.6–§5.7), así que nada de lo que construye depende de que D54–D63 se incorporen al paquete.
 >
@@ -10,7 +10,7 @@
 >
 > 1. **15a** (§1): la especificación `jornada-anchor/v1` en `Jornada.Verifier`: árbol de Merkle de RFC 6962, hoja, elemento de la razón social, árbol del tenant, documento `anchor.json`, archivo de hojas y verificador de la cadena de documentos. Incluye sus vectores dorados y el verificador Python de referencia en CI (TST-043 sin almacenamiento, TST-044), y [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md) (propuesto).
 > 2. **15b** (§2): esquema `integ.DailyMerkleRoot` e `integ.DailyAnchor` (06 §10.3). Lleva RLS, append-only (TST-046) y la migración expand.
-> 3. **15c**: puerto del almacén WORM y su adaptador de Blob Storage. Escribe solo si no existe (`If-None-Match: *`), lee con su ETag y su versión, y se prueba con Azurite. La cuenta `stjornadaanchor<env>` ya existe (`infra/anchor/main.bicep`).
+> 3. **15c** (§3): puerto del almacén WORM y su adaptador de Blob Storage. Escribe solo si no existe (`If-None-Match: *`), lee con su ETag y su versión, y se prueba con Azurite. La cuenta `stjornadaanchor<env>` ya existe (`infra/anchor/main.bicep`).
 > 4. **15d**: `AnchorDailyRootsJob` (00:10 UTC, cola `critical`, un job por tenant). Hace lo siguiente:
 >    - toma las hojas de `integ.LedgerEntry` por día UTC de `recordedAt` y la cabeza de la bitácora al cierre del día;
 >    - encadena con el anclaje anterior y escribe aunque no haya actividad;
@@ -70,3 +70,27 @@ Cada uno está en [ADR-IMP-009](../adr/ADR-IMP-009-forma-del-anclaje-diario.md).
 
 - 06 §5.1: agregar `integ.DailyAnchor` a ContentImmutable (mutables: `VerifiedAtUtc`, `VerificationStatus`).
 - 06 §10.3: agregar al DDL las cinco restricciones anteriores.
+
+## 3. El almacén WORM (parte 15c)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Puerto | `src/BuildingBlocks/Jornada.Infrastructure/Anchors/IAnchorBlobStore.cs` | Siempre del tenant del scope. `AnchorPath(day)` y `LeavesPath(day, employerId)` dan las rutas de 05 §5.6, las mismas que exigen `CK_DailyAnchor_BlobPath` y `CK_DailyMerkleRoot_LeavesBlobPath` (§2). `WriteOnceAsync` escribe solo si no hay blob; si ya lo hay, no lo toca y lo devuelve con su ETag para que quien llama compare. `ReadAsync` da los bytes, el ETag y la versión, o `null`. |
+| Rutas | `AnchorBlobPaths.cs` | Rechaza, antes de cualquier solicitud, la ruta de otro tenant aunque sea exacta y cualquier otra forma: mayúsculas, sin guiones, un día que no existe, otra carpeta, `v2` o `..`. |
+| Adaptador | `BlobAnchorStore.cs` | El nombre del blob es la ruta sin su primer segmento, que es el contenedor. Escribe con `If-None-Match: *` y `Content-MD5`, como `application/json` o `application/gzip` y sin metadatos. Acepta 64 MiB como máximo al escribir y al leer. `409 BlobAlreadyExists` y `409 BlobImmutableDueToPolicy` cuentan como "ya existe". |
+| Registro | `AnchorsServiceCollectionExtensions.cs`, `WorkerHost.cs`, `Program.cs` de la Api | `AddJornadaAnchorStore` con `Anchors:ContainerUri` y la identidad administrada. Exige el contenedor `anchors` y rechaza SAS y `http`. Sin la llave no hay almacén. El Worker escribe (Contributor) y la Api lee (Reader). |
+| Bicep | `infra/main.bicep`, `infra/modules/appservice.bicep` | `Anchors__ContainerUri` para el Worker y la Api, con la cuenta de `infra/anchor/main.bicep`. Identity no lo recibe. |
+| Pruebas | `tests/Jornada.IntegrationTests/AnchorBlobStoreTests.cs` (Azurite) | Rutas y largos; escribir y leer el anclaje y las hojas con su ETag; una segunda escritura no sobrescribe; ocho escrituras simultáneas dejan un solo blob; límites de tamaño; 22 rutas rechazadas sin llegar al servicio; el registro. TST-043 con la política de inmutabilidad real queda para `staging` (15g): Azurite no la emula (11 §2). |
+
+### `SUPUESTO:` (con `PREGUNTA ABIERTA` en el PR)
+
+- `SUPUESTO:` el primer segmento de la ruta de 05 §5.6 es el contenedor: `anchors/v1/…/anchor.json` se guarda como `v1/…/anchor.json` en el contenedor `anchors`.
+- `SUPUESTO:` `BlobVersionId` queda `NULL`: la cuenta WORM no guarda versiones (`isVersioningEnabled: false`) y la inmutabilidad es por contenedor.
+- `SUPUESTO:` el almacén no compara contenidos: compara quien escribe (el job de 15d), el archivo de hojas sin comprimir y no los bytes del gzip, que pueden cambiar con la versión de .NET.
+- `SUPUESTO:` `application/json` y `application/gzip`, sin metadatos ni etiquetas de índice; `Content-MD5` y 64 MiB como máximo.
+- `SUPUESTO:` la Api registra el almacén de lectura desde ahora, para las pruebas de inclusión de 15f.
+
+### Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- 05 §5.6: el primer segmento de la ruta es el contenedor, y la cuenta no guarda versiones.
+- 06 ENT-DailyAnchor: `BlobVersionId` es `NULL` mientras la cuenta no tenga versionado.
