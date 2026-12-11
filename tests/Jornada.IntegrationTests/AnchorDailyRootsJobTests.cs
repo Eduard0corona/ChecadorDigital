@@ -64,9 +64,9 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
         world.Clock.Now = At(Day, 23, 59) + Duration.FromMilliseconds(59_999);
         var lastOfB = await AppendAsync(world, TestDatabase.TenantB, WorkerOfB, EmployerOne, "ClockIn");
 
-        // An entry of today belongs to the anchor of tomorrow.
-        world.Clock.Now = At(Day.AddDays(1), 0, 5);
-        await AppendAsync(world, TestDatabase.TenantA, WorkerTwo, EmployerOne, "ClockOut");
+        // An entry of midnight exactly (the end of the day, not included) belongs to the anchor of the day it starts, never to the one that ends there.
+        world.Clock.Now = At(Day.AddDays(1), 0, 0);
+        var midnight = await AppendAsync(world, TestDatabase.TenantA, WorkerTwo, EmployerOne, "ClockOut");
 
         world.Clock.Now = At(Day.AddDays(1), 0, 10) + Duration.FromMilliseconds(123);
         (await AnchorAsync(world, TestDatabase.TenantA)).ShouldBe(1, "the chain of the tenant starts on the day of its first entry, which is yesterday");
@@ -153,6 +153,14 @@ public sealed class AnchorDailyRootsJobTests(SqlServerFixture sql, TzdbBlobStore
         (await IndexAsync(world, TestDatabase.TenantA)).Anchors.ShouldHaveSingleItem("the job of B never indexes A").AnchorSha256.ShouldBe(row.AnchorSha256);
         (await EventsAsync(world, TestDatabase.TenantA)).Count.ShouldBe(1);
         (await EventsAsync(world, TestDatabase.TenantB)).ShouldBe(["""{"anchorDate":"2027-01-14"}"""]);
+
+        // The next night anchors the day that starts at midnight, with the entry of midnight as its only leaf.
+        world.Clock.Now = At(Day.AddDays(2), 0, 10);
+        (await AnchorAsync(world, TestDatabase.TenantA)).ShouldBe(1);
+        var leavesOfNextDay = AnchorV1.ParseLeavesFile(Gunzip(await ContentAsync(world.Container, TestDatabase.LeavesBlobPath(tenant, Day.AddDays(1), EmployerOne))));
+        var leafOfMidnight = leavesOfNextDay.ShouldHaveSingleItem();
+        (leafOfMidnight.Employee, leafOfMidnight.Seq).ShouldBe((WorkerTwo.Value, 2L));
+        leafOfMidnight.EntryHash.ToArray().ShouldBe(midnight.EntryHash.ToArray());
     }
 
     [Fact]
