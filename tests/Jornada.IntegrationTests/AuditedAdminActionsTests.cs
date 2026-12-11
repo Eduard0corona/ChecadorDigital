@@ -124,7 +124,7 @@ public sealed partial class AuditedAdminActionsTests(SqlServerFixture sql)
         createdChanges.Single(static change => (string)change!["field"]! == "taxRegime")!.ToJsonString().ShouldBe("""{"after":"601","before":null,"field":"taxRegime"}""");
         foreach (var clear in new[] { PersonRfc, Representative, "Pacífico", "Pac\\u00edfico", "Insurgentes", "06600" })
         {
-            rows.ShouldAllBe(row => row.ChangesJson == null || !WithoutDigests(row.ChangesJson).Contains(clear, StringComparison.Ordinal), clear);
+            rows.ShouldAllBe(row => row.ChangesJson == null || !WithoutRandomHex(row.ChangesJson).Contains(clear, StringComparison.Ordinal), clear);
         }
 
         rows[1].ChangesJson.ShouldBe("""[{"after":"612","before":"601","field":"taxRegime"}]""", "only what changed");
@@ -201,7 +201,7 @@ public sealed partial class AuditedAdminActionsTests(SqlServerFixture sql)
         rows.ShouldAllBe(row => row.ActorUserId == hrId && row.ActorRole == "HrGeneralist" && row.ActorKind == "User");
         foreach (var clear in new[] { "Gloria", "Hern", "García", "gloria", WorkerPhone[3..], "2040-05-01", "2042-05-01", "E-001", "E-002", WorkerCurp, OtherCurp, WorkerRfc, WorkerNss })
         {
-            rows.ShouldAllBe(row => !WithoutDigests(row.ChangesJson!).Contains(clear, StringComparison.Ordinal), clear);
+            rows.ShouldAllBe(row => !WithoutRandomHex(row.ChangesJson!).Contains(clear, StringComparison.Ordinal), clear);
         }
 
         // Her identifiers go as the digest of their value, the one before only as whether it changed.
@@ -340,13 +340,14 @@ public sealed partial class AuditedAdminActionsTests(SqlServerFixture sql)
     };
 
     /// <summary>
-    /// <paramref name="changesJson"/> with each digest emptied, to look for values in clear outside them: a digest is hex, and a value of digits can be in it
-    /// by chance (the postal code 06600 in <c>…4120660046bb…</c>). A digest is the blind index of <c>field|value</c>, never the value.
+    /// <paramref name="changesJson"/> with each value drawn at random in the run emptied, to look for values in clear outside them: a digest and a GUID are
+    /// hex, and a value of digits can be in them by chance (the postal code 06600 in the digest <c>…4120660046bb…</c>). A digest is the blind index of
+    /// <c>field|value</c> and a GUID an id, never a personal value; the instants of the run never have five digits in a row.
     /// </summary>
-    private static string WithoutDigests(string changesJson) => Digest().Replace(changesJson, "\"digest\":\"\"");
+    private static string WithoutRandomHex(string changesJson) => RandomHex().Replace(changesJson, "\"\"");
 
-    [GeneratedRegex("\"digest\":\"[0-9a-f]+\"")]
-    private static partial Regex Digest();
+    [GeneratedRegex("(?<=\"digest\":)\"[0-9a-f]+\"|\"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\"")]
+    private static partial Regex RandomHex();
 
     /// <summary>The digest a personal field of the audit log keeps: the blind index of tenant A with the keys of the API host (Development).</summary>
     private static async Task<string> DigestAsync(ApiServer api, string message)
