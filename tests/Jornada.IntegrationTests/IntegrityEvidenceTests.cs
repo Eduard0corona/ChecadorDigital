@@ -208,6 +208,57 @@ public sealed class IntegrityEvidenceTests(SqlServerFixture sql, TzdbBlobStoreTe
         }
     }
 
+    [Fact]
+    [Trait("SEC", "SEC-006")]
+    public async Task A_cut_whose_hash_is_not_the_one_of_its_entry_stops_the_ledger_without_naming_the_worker_in_the_message()
+    {
+        var (world, chains) = await WorldAsync();
+
+        // The head the export read says entry 7 of Main has the hash of entry 6: the segment 5..7 verifies line by line, but it does not end at the cut.
+        var wrong = new ChainEvidenceRequest(Main, new ChainCut(7, chains[(TestDatabase.TenantA, Main)][5].EntryHash), []);
+        var exception = await Should.ThrowAsync<EvidenceIntegrityException>(() => EvidenceAsync(world, TestDatabase.TenantA, 2, 4, wrong));
+        exception.Employee.ShouldBe(Main);
+        exception.Seq.ShouldBe(7);
+        exception.Day.ShouldBeNull();
+        exception.Message.ShouldNotContain(Main.Value.ToString());
+
+        // The right head gives the same segment.
+        var right = await EvidenceAsync(world, TestDatabase.TenantA, 2, 4, Request(chains, Main, 7));
+        right.Chains.ShouldHaveSingleItem().Segments.ShouldBe([Segment(5, 7, 1)]);
+    }
+
+    [Fact]
+    [Trait("SEC", "SEC-006")]
+    public async Task A_stored_entry_that_no_longer_chains_stops_the_ledger_without_naming_the_worker_in_the_message()
+    {
+        var (world, chains) = await WorldAsync();
+
+        // Entry 6 of Main (D3, 17:00) rewritten by the owner of the database, the append-only trigger disabled for the statement: its bytes no longer give
+        // its EntryHash, so ChainVerifier stops the page at it (the DENY UPDATE of the application role is not weakened).
+        await using (var connection = await world.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            var changed = await AppendOnlyTests.ExecuteAsync(connection, $"""
+                DISABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
+                UPDATE integ.LedgerEntry
+                SET CanonicalBytes = CAST(REPLACE(CAST(CanonicalBytes AS varchar(4000)) COLLATE Latin1_General_100_BIN2, '"ClockOut"', '"ClockOff"') AS varbinary(4000))
+                WHERE TenantId = @tenant AND EmployeeId = '{Main.Value}' AND Seq = 6;
+                ENABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
+                """);
+            changed.ShouldBe(1);
+        }
+
+        var exception = await Should.ThrowAsync<EvidenceIntegrityException>(() => EvidenceAsync(world, TestDatabase.TenantA, 2, 4, Request(chains, Main, 7)));
+        exception.Employee.ShouldBe(Main);
+        exception.Seq.ShouldBe(6);
+        exception.Day.ShouldBeNull();
+        exception.Message.ShouldNotContain(Main.Value.ToString());
+
+        // A segment that does not reach entry 6 still verifies: the failure is the entry, not the chain as a whole.
+        var before = await EvidenceAsync(world, TestDatabase.TenantA, 0, 1, Request(chains, Main, 4));
+        before.Chains.ShouldHaveSingleItem().Segments.ShouldBe([Segment(1, 4, null)]);
+        VerifyWithTheVerifierAlone(TestDatabase.TenantA, before);
+    }
+
     // Builds the world of the remarks and returns the receipts of each chain (index i is seq i + 1), with those of B under the key (B, Main).
     private async Task<(AnchorWorld World, Dictionary<(TenantId, EmployeeId), List<LedgerReceipt>> Chains)> WorldAsync()
     {
