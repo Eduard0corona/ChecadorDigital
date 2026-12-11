@@ -254,20 +254,24 @@ internal static class PackageVectors
 
     // --- jornada-manifest/v1 ------------------------------------------------------------------------------------------------------------------------
 
+    /// <summary>The valid manifests of <c>manifest.json</c>, by name, in their order: the first is <c>full</c>. The vectors of the signature sign them.</summary>
+    internal static IReadOnlyList<(string Name, string Manifest)> ValidManifests() =>
+    [
+        ("full", Text(FullManifest().Canonicalize())),
+        ("minimal", Text(MinimalManifest().Canonicalize())),
+        ("bounds", Text(BoundsManifest().Canonicalize())),
+        ("ordinal order", Text(OrdinalManifest().Canonicalize())),
+        ("named employees", Text((FullManifest() with
+        {
+            Scope = new ManifestScopeV1(new DateOnly(2027, 1, 15), new DateOnly(2027, 1, 17), [], [Guid.Parse(Worker3), Guid.Parse(Worker5)]),
+        }).Canonicalize())),
+    ];
+
     private static JsonObject Manifests()
     {
-        var full = Text(FullManifest().Canonicalize());
-        var valid = new JsonArray
-        {
-            ValidManifest("full", full),
-            ValidManifest("minimal", Text(MinimalManifest().Canonicalize())),
-            ValidManifest("bounds", Text(BoundsManifest().Canonicalize())),
-            ValidManifest("ordinal order", Text(OrdinalManifest().Canonicalize())),
-            ValidManifest("named employees", Text((FullManifest() with
-            {
-                Scope = new ManifestScopeV1(new DateOnly(2027, 1, 15), new DateOnly(2027, 1, 17), [], [Guid.Parse(Worker3), Guid.Parse(Worker5)]),
-            }).Canonicalize())),
-        };
+        var manifests = ValidManifests();
+        var full = manifests[0].Manifest;
+        var valid = new JsonArray([.. manifests.Select(static manifest => (JsonNode)ValidManifest(manifest.Name, manifest.Manifest))]);
 
         var cases = new JsonArray();
         void Add(string name, string manifest, ManifestError expected) => cases.Add(ManifestCase(name, manifest, expected));
