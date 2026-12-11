@@ -185,12 +185,13 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 | 1 | Regularización normativa | PR de documentación (D54–D63, H-006, este plan, 07 y ADR) | Los fusiona el dueño; ratifican las decisiones |
 | 2 | Cierre parcial de reportes | BLK-F1-032 (D54) | Sin acreditar RF-REP-001, 006 y 012 CA1 |
 | 3 | Privacidad y retención | BLK-F1-033 (D56) | Entrega parcial por almacén; ejecución definitiva tras resolver el PR #48 |
-| 4 | Motor laboral | BLK-F2-003, BLK-F1-021 (núcleo web, adelantado del paso 6), BLK-F2-004, BLK-F2-011 adelantado (H-002), BLK-F2-005, BLK-F2-010, BLK-F1-028, en ese orden | Respeta los «Depende de»: BLK-F2-004 y BLK-F1-028 requieren BLK-F1-021, y BLK-F2-005, BLK-F2-010 y BLK-F2-011 requieren BLK-F2-003 y BLK-F2-004. Reglas de RN-026, RN-027 y RN-071 según el dictamen (README §4.1 pregunta 11) |
+| 4 | Motor laboral | BLK-F2-003, BLK-F1-021 (núcleo web, adelantado del paso 6), BLK-F2-004, BLK-F2-011 adelantado (H-002), BLK-F2-005, BLK-F2-010, BLK-F1-028, en ese orden | Respeta los «Depende de»: BLK-F2-004 y BLK-F1-028 requieren BLK-F1-021, BLK-F2-005 y BLK-F2-011 requieren BLK-F2-003 y BLK-F2-004, y BLK-F2-010 requiere BLK-F2-004 y BLK-F2-005. Reglas de RN-026, RN-027 y RN-071 según el dictamen (README §4.1 pregunta 11) |
 | 5 | Importación | BLK-F1-009 (D57) | Carga por la API y política WAF por ruta |
 | 6 | Notificaciones web | El escalamiento de BLK-F1-017 (D59): `MissingPunchEscalatedV1`, su consumidor en BLK-F1-021 y la conciliación histórica | Sin push ni app; el núcleo de BLK-F1-021 ya llegó en el paso 4 |
-| 7 | Exportaciones y evidencia | BLK-F1-032 (exportación asíncrona), BLK-F1-015 (D61), BLK-F1-030, BLK-F1-031 | Se pueden adelantar los independientes |
-| 8 | Integraciones externas | Correo y SMS (D58), BLK-F1-011…014, 023, 025 (D60) | En paralelo desde que existan cuentas; no bloquean web ni backend |
-| 9 | Validación en staging | BLK-F0-009 (despliegue), BLK-F1-034 | La infraestructura se inicia en paralelo; los gates definitivos van antes del piloto |
+| 7 | Web y backend sin la app (D60) | BLK-F1-022, BLK-F1-026 (sin la selfie del `EvidencePanel`), BLK-F1-027 (sin la caché offline de la app; constancia PDF condicionada a D62), núcleo de backend de BLK-F1-024 (sin la app kiosco) | BLK-F1-022 requiere BLK-F1-021 (paso 4); BLK-F1-024, 026 y 027 solo dependen de bloques ya terminados (BLK-F1-017, 018 y 019), así que se pueden adelantar |
+| 8 | Exportaciones y evidencia | BLK-F1-032 (exportación asíncrona), BLK-F1-015 (D61), BLK-F1-030, BLK-F1-031 | Se pueden adelantar los independientes |
+| 9 | Integraciones externas | Correo y SMS (D58), BLK-F1-011…014, 023, 025 y la app kiosco de BLK-F1-024 (D60); con ellas se acreditan las partes móviles de BLK-F1-021, 026 y 027 | En paralelo desde que existan cuentas; no bloquean web ni backend |
+| 10 | Validación en staging | BLK-F0-009 (despliegue), BLK-F1-034 | La infraestructura se inicia en paralelo; los gates definitivos van antes del piloto. BLK-F1-034 exige todos los bloques F1, incluidos los del paso 7 |
 
 **Dependencias que se relajan (D60):** BLK-F1-021 ya no espera a BLK-F1-011 (solo el push); BLK-F1-026 ya no espera a BLK-F1-023 (solo la selfie del `EvidencePanel`); BLK-F1-027 ya no espera a BLK-F1-014 (solo la caché offline de la app); el núcleo de backend de BLK-F1-024 no espera a BLK-F1-012 (la app kiosco sí). En cada bloque, la parte móvil se acredita cuando exista la app; la parte web y de backend, al terminarla. Ninguna parte se da por terminada sin su evidencia: lo validado solo en CI (Azurite, Testcontainers) no acredita lo que exige staging (D56, D61).
 
@@ -828,13 +829,13 @@ Generada con `python3 tools/build_matrix.py --blk-table` (13-nov-2026) a partir 
 | BLK-F1-025 | — | — |
 | BLK-F1-026 | ENT-PunchEvidence, ENT-PunchLocation, ENT-PunchView | API-PunchReviews, API-Punches |
 | BLK-F1-027 | ENT-ExportJob, ENT-PublicVerificationRecord | API-Exports, API-Me, API-Punches, API-Reports |
-| BLK-F1-028 | ENT-Timesheet, ENT-TimesheetAcknowledgement, ENT-TimesheetObjectionCase | API-Timesheets |
+| BLK-F1-028 | ENT-Timesheet, ENT-TimesheetAcknowledgement, ENT-TimesheetObjectionCase | API-Reports, API-Timesheets |
 | BLK-F1-029 | ENT-AuditEntry, ENT-ExportJob, ENT-RegulatoryParameterSet | API-Admin-Policies, API-Exports, API-Platform |
 | BLK-F1-030 | ENT-DailyAnchor, ENT-DailyMerkleRoot, ENT-ExportFile, ENT-ExportJob, ENT-LedgerEntry | API-Exports, API-Integrity |
 | BLK-F1-031 | ENT-PublicVerificationRecord | API-Exports, API-Integrity, API-Me, API-PublicVerify |
 | BLK-F1-032 | ENT-DailyEmployeeFact, ENT-ExportFile, ENT-ExportJob, ENT-WorkdayRecord | API-Exports, API-Reports, API-Team |
 | BLK-F1-034 | — | — |
-| BLK-F1-033 | ENT-ArcoRequest, ENT-AuditEntry, ENT-LegalHold | API-Privacy-Admin |
+| BLK-F1-033 | ENT-ArcoRequest, ENT-AuditEntry, ENT-LegalHold, ENT-PurgeLogEntry | API-Privacy-Admin |
 | BLK-F2-001 | ENT-LegalHold, ENT-PurgeLogEntry, ENT-RetentionPolicy, ENT-RetentionRun | API-Admin-Policies, API-Privacy-Admin |
 | BLK-F2-002 | ENT-Kiosk, ENT-KioskCredential | API-Kiosks, API-Punches, API-Sync |
 | BLK-F2-003 | ENT-ShiftOverride, ENT-ShiftRotation, ENT-WorkScheduleVersion, ENT-WorkWeekDistribution | API-Admin-Policies |
