@@ -15,9 +15,16 @@ Its vectors hold, besides the chain, the RFC 6962 roots and audit paths of merkl
 
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/anchor-v1
 
-The names of the errors and of the breaks are those of the vectors and of the C# enums CanonicalJsonError, ChainBreak and AnchorBreak.
+And it recomputes the evidence package of BLK-F1-030 (ADR-IMP-010): the proofs of jornada-proof/v1 over the anchors of anchor-v1, the three phases
+of the reader of jornada-manifest/v1, the files of a package against its manifest and the strict reader of ledger/{employeeId}.jsonl:
+
+    python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/package-v1
+
+The names of the errors and of the breaks are those of the vectors and of the C# enums CanonicalJsonError, ChainBreak, AnchorBreak, ProofBreak,
+ManifestError and FileBreak.
 """
 
+import base64
 import datetime
 import hashlib
 import json
@@ -52,6 +59,40 @@ EMPLOYER_KEYS = sorted(["employer", "leafCount", "root"])
 AUDIT_HEAD_KEYS = sorted(["seq", "entryHash"])
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 GENERATOR = re.compile(r"[!-~]{1,48}")
+
+PROOF_SPEC = "jornada-proof/v1"
+PROOF_KEYS = sorted(["v", "tenant", "date", "employer", "leaf", "leafIndex", "leafCount", "auditPath", "employerIndex", "tenantLeafCount", "tenantPath", "anchorSha256"])
+
+MANIFEST_SPEC = "jornada-manifest/v1"
+MANIFEST_KEYS = sorted([
+    "v", "kind", "folio", "verificationCode", "tenant", "employer", "scope", "reason", "sensitive", "template", "ruleSetVersions", "generatedAt",
+    "generatedBy", "generator", "cutoff", "ledger", "anchors", "files",
+])
+MANIFEST_EMPLOYER_KEYS = sorted(["id", "legalName", "rfc", "registrations"])
+SCOPE_KEYS = sorted(["from", "to", "workSites", "employees"])
+REASON_KEYS = sorted(["code", "reference"])
+SENSITIVE_KEYS = sorted(["coordinates", "selfies"])
+TEMPLATE_KEYS = sorted(["code", "version", "path"])
+CUTOFF_KEYS = sorted(["basis", "takenAt", "chains"])
+CHAIN_KEYS = sorted(["employee", "seq", "entryHash"])
+LEDGER_KEYS = sorted(["employee", "segments"])
+SEGMENT_KEYS = sorted(["fromSeq", "toSeq", "baseDate"])
+RANGE_KEYS = sorted(["from", "to"])
+FILE_KEYS = sorted(["path", "sha256", "bytes", "rows"])
+VERIFICATION_CODE = re.compile(r"[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){2}")
+RFC = re.compile("[A-Z\u00d1&]{3,4}[0-9]{6}[A-Z0-9]{3}")
+REGISTRATION = re.compile(r"[A-Z0-9][0-9]{10}")
+REASON_CODE = re.compile(r"[A-Za-z]{1,32}")
+TEMPLATE_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
+RULE_SET_VERSION = re.compile(r"[!-~]{1,32}")
+PACKAGE_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
+# Only A-Z fold to a-z: str.lower() and casefold() also fold letters outside ASCII (the Kelvin sign is k for them).
+ASCII_FOLD = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+MAX_PATH = 200
+MAX_LEGAL_NAME = 254
+MAX_REFERENCE = 500
+MANIFEST_PATH = "manifest.json"
+SIGNATURE_PATH = "manifest.jws"
 MAX_INT32 = 2**31 - 1
 
 
@@ -526,6 +567,256 @@ def verify_anchors(tenant, anchors, from_date=None, previous=None, through=None)
     return count, None, None
 
 
+
+def _utf16_length(text):
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _text(value, maximum):
+    """A string of 1 to maximum UTF-16 code units (the length C# and SQL Server count). The canonical form has no lone surrogate."""
+    return isinstance(value, str) and 1 <= _utf16_length(value) <= maximum
+
+
+def _int(value, low, high=MAX_SAFE):
+    return type(value) is int and low <= value <= high
+
+
+def _path(value):
+    """A path of the package: ASCII segments (uppercase too, for LEEME.txt) of at most 200 characters."""
+    return _matches(value, PACKAGE_PATH) and len(value) <= MAX_PATH
+
+
+def _fold(path):
+    return path.translate(ASCII_FOLD)
+
+
+def _canonical(data):
+    try:
+        return canonicalize(data) == data
+    except CanonicalError:
+        return False
+
+
+def _hashes(value):
+    return isinstance(value, list) and all(_hash_text(node) for node in value)
+
+
+def parse_proof(canonical):
+    """The proof pruebas/{date}/{employeeId}.json of jornada-proof/v1 (BLK-F1-030, ADR-IMP-010), or None if it is not one."""
+    proof = json.loads(canonical.decode("utf-8"))
+    if not _keys(proof, PROOF_KEYS):
+        return None
+    leaf = proof["leaf"]
+    ok = (
+        type(proof["v"]) is int and proof["v"] == 1
+        and _matches(proof["tenant"], UUID)
+        and _date(proof["date"]) is not None
+        and _matches(proof["employer"], UUID)
+        and _keys(leaf, LEAF_KEYS) and _matches(leaf["employee"], UUID) and _int(leaf["seq"], 1) and _hash_text(leaf["entryHash"])
+        and _int(proof["leafIndex"], 0, MAX_INT32) and _int(proof["leafCount"], 1, MAX_INT32) and _hashes(proof["auditPath"])
+        and _int(proof["employerIndex"], 0, MAX_INT32) and _int(proof["tenantLeafCount"], 1, MAX_INT32) and _hashes(proof["tenantPath"])
+        and _hash_text(proof["anchorSha256"])
+    )
+    return proof if ok else None
+
+
+def verify_proof(proof_bytes, anchor_bytes):
+    """The first break of a proof against the bytes of the anchor.json of its day, or None if it proves its leaf. The order is that of BLK-F1-030 §1."""
+    if not _canonical(proof_bytes):
+        return "NotCanonical"
+    proof = parse_proof(proof_bytes)
+    if proof is None:
+        return "MalformedProof"
+    if hashlib.sha256(anchor_bytes).hexdigest() != proof["anchorSha256"]:
+        return "AnchorSha256Mismatch"
+    if not _canonical(anchor_bytes):
+        return "AnchorNotCanonical"
+    try:
+        anchor = parse_anchor(anchor_bytes)
+    except AnchorFormatError:
+        return "MalformedAnchor"
+    if anchor["tenant"] != proof["tenant"]:
+        return "WrongTenant"
+    if anchor["date"] != proof["date"]:
+        return "WrongDate"
+    employers = anchor["employers"]
+    if proof["employerIndex"] >= len(employers) or employers[proof["employerIndex"]]["employer"] != proof["employer"]:
+        return "WrongEmployer"
+    element = employers[proof["employerIndex"]]
+    if element["leafCount"] != proof["leafCount"]:
+        return "LeafCountMismatch"
+    if proof["tenantLeafCount"] != len(employers) + 1:
+        return "TenantLeafCountMismatch"
+    leaf = proof["leaf"]
+    leaf_hash = merkle_leaf(leaf_data(leaf["employee"], leaf["seq"], bytes.fromhex(leaf["entryHash"])))
+    if not verify_inclusion(leaf_hash, proof["leafIndex"], proof["leafCount"], [bytes.fromhex(node) for node in proof["auditPath"]], bytes.fromhex(element["root"])):
+        return "LeafPathMismatch"
+    element_hash = merkle_leaf(_dumps(element))
+    if not verify_inclusion(element_hash, proof["employerIndex"], proof["tenantLeafCount"], [bytes.fromhex(node) for node in proof["tenantPath"]], bytes.fromhex(anchor["tenantRoot"])):
+        return "TenantPathMismatch"
+    return None
+
+
+def _ids(value):
+    return isinstance(value, list) and all(_matches(item, UUID) for item in value)
+
+
+def _range(value):
+    return _keys(value, RANGE_KEYS) and _date(value["from"]) is not None and _date(value["to"]) is not None
+
+
+def _manifest_well_formed(manifest):
+    """Phase 1: each value in its form, on its own."""
+    if not _keys(manifest, MANIFEST_KEYS):
+        return False
+    employer, scope, reason, sensitive, template, cutoff = (manifest[key] for key in ("employer", "scope", "reason", "sensitive", "template", "cutoff"))
+    if not (
+        type(manifest["v"]) is int and manifest["v"] == 1 and manifest["kind"] == "AuthorityExport"
+        and _matches(manifest["folio"], UUID) and _matches(manifest["tenant"], UUID) and _matches(manifest["generatedBy"], UUID)
+        and _matches(manifest["verificationCode"], VERIFICATION_CODE)
+        and _keys(employer, MANIFEST_EMPLOYER_KEYS) and _matches(employer["id"], UUID) and _text(employer["legalName"], MAX_LEGAL_NAME)
+        and _matches(employer["rfc"], RFC)
+        and isinstance(employer["registrations"], list) and all(_matches(item, REGISTRATION) for item in employer["registrations"])
+        and _keys(scope, SCOPE_KEYS) and _date(scope["from"]) is not None and _date(scope["to"]) is not None and _ids(scope["workSites"])
+        and (scope["employees"] is None or (_ids(scope["employees"]) and len(scope["employees"]) > 0))
+        and _keys(reason, REASON_KEYS) and _matches(reason["code"], REASON_CODE) and _text(reason["reference"], MAX_REFERENCE)
+        and _keys(sensitive, SENSITIVE_KEYS) and type(sensitive["coordinates"]) is bool and type(sensitive["selfies"]) is bool
+        and _keys(template, TEMPLATE_KEYS) and _matches(template["code"], TEMPLATE_CODE) and _int(template["version"], 1, MAX_INT32) and _path(template["path"])
+        and isinstance(manifest["ruleSetVersions"], list) and all(_matches(item, RULE_SET_VERSION) for item in manifest["ruleSetVersions"])
+        and _instant(manifest["generatedAt"]) and _matches(manifest["generator"], GENERATOR)
+        and _keys(cutoff, CUTOFF_KEYS) and cutoff["basis"] == "ChainHeadSeq" and _instant(cutoff["takenAt"]) and isinstance(cutoff["chains"], list)
+        and isinstance(manifest["ledger"], list) and isinstance(manifest["files"], list)
+        and (manifest["anchors"] is None or _range(manifest["anchors"]))
+    ):
+        return False
+    for chain in cutoff["chains"]:
+        if not (_keys(chain, CHAIN_KEYS) and _matches(chain["employee"], UUID) and _int(chain["seq"], 0) and _hash_text(chain["entryHash"])):
+            return False
+    for chain in manifest["ledger"]:
+        if not (_keys(chain, LEDGER_KEYS) and _matches(chain["employee"], UUID) and isinstance(chain["segments"], list) and chain["segments"]):
+            return False
+        for segment in chain["segments"]:
+            if not (_keys(segment, SEGMENT_KEYS) and _int(segment["fromSeq"], 1) and _int(segment["toSeq"], 1)
+                    and (segment["baseDate"] is None or _date(segment["baseDate"]) is not None)):
+                return False
+    for item in manifest["files"]:
+        if not (_keys(item, FILE_KEYS) and _path(item["path"]) and _fold(item["path"]) not in (MANIFEST_PATH, SIGNATURE_PATH) and _hash_text(item["sha256"])
+                and _int(item["bytes"], 0) and (item["rows"] is None or _int(item["rows"], 0))):
+            return False
+    return True
+
+
+def _ascending(items, key=lambda item: item):
+    """Strictly ascending: sorted without repeating an item. The texts compared here are ASCII, where str order is the ordinal order of C#."""
+    return all(key(items[index - 1]) < key(items[index]) for index in range(1, len(items)))
+
+
+def _manifest_sorted(manifest):
+    """Phase 2: each list in its order, without repeating an item."""
+    employee = lambda item: item["employee"]  # noqa: E731
+    if not (
+        _ascending(manifest["employer"]["registrations"]) and _ascending(manifest["ruleSetVersions"])
+        and _ascending(manifest["scope"]["workSites"]) and (manifest["scope"]["employees"] is None or _ascending(manifest["scope"]["employees"]))
+        and _ascending(manifest["cutoff"]["chains"], employee) and _ascending(manifest["ledger"], employee)
+        and _ascending(manifest["files"], lambda item: item["path"])
+        # Not even in another case: a file system that ignores case would see LEEME.txt and leeme.txt as one file.
+        and len({_fold(item["path"]) for item in manifest["files"]}) == len(manifest["files"])
+    ):
+        return False
+    for chain in manifest["ledger"]:
+        segments = chain["segments"]
+        for index in range(1, len(segments)):
+            if segments[index]["fromSeq"] <= segments[index - 1]["fromSeq"] or segments[index]["fromSeq"] <= segments[index - 1]["toSeq"]:
+                return False
+    return True
+
+
+def _manifest_consistent(manifest):
+    """Phase 3: the values that must agree with each other."""
+    if _date(manifest["scope"]["from"]) > _date(manifest["scope"]["to"]):
+        return False
+    anchors = manifest["anchors"]
+    if anchors is not None and _date(anchors["from"]) > _date(anchors["to"]):
+        return False
+    heads = {chain["employee"]: chain["seq"] for chain in manifest["cutoff"]["chains"]}
+    for chain in manifest["ledger"]:
+        if chain["employee"] not in heads:
+            return False
+        for segment in chain["segments"]:
+            if segment["toSeq"] < segment["fromSeq"] or (segment["fromSeq"] == 1) != (segment["baseDate"] is None) or segment["toSeq"] > heads[chain["employee"]]:
+                return False
+    for item in manifest["files"]:
+        if item["path"].endswith((".csv", ".jsonl")) != (item["rows"] is not None):
+            return False
+    return True
+
+
+def read_manifest(data):
+    """(manifest, None) for the bytes of a manifest.json of jornada-manifest/v1, or (None, the first phase that refuses them)."""
+    if not _canonical(data):
+        return None, "NotCanonical"
+    manifest = json.loads(data.decode("utf-8"))
+    if not _manifest_well_formed(manifest):
+        return None, "Malformed"
+    if not _manifest_sorted(manifest):
+        return None, "NotSorted"
+    if not _manifest_consistent(manifest):
+        return None, "Inconsistent"
+    return manifest, None
+
+
+def _utf16_order(path):
+    # C# compares strings by UTF-16 code units (string.CompareOrdinal); Python by code points, which differ above U+FFFF.
+    return path.encode("utf-16-be", "surrogatepass")
+
+
+def verify_files(manifest, entries):
+    """(count, path, break) of the entries (path, bytes) of a package against its manifest: the first path, in ordinal order of UTF-16 code units over
+    both lists, that is missing, extra (or present twice), or of another size or SHA-256. manifest.json and manifest.jws are not compared, once."""
+    listed = {item["path"]: item for item in manifest["files"]}
+    copies = {}
+    contents = {}
+    for path, content in entries:
+        copies[path] = copies.get(path, 0) + 1
+        contents.setdefault(path, content)
+    count = 0
+    for path in sorted(set(listed) | set(copies), key=_utf16_order):
+        present = copies.get(path, 0)
+        if path not in listed:
+            if present > 1 or path not in (MANIFEST_PATH, SIGNATURE_PATH):
+                return count, path, "ExtraFile"
+            continue
+        if present == 0:
+            return count, path, "MissingFile"
+        if present > 1:
+            return count, path, "ExtraFile"
+        if len(contents[path]) != listed[path]["bytes"]:
+            return count, path, "SizeMismatch"
+        if hashlib.sha256(contents[path]).hexdigest() != listed[path]["sha256"]:
+            return count, path, "Sha256Mismatch"
+        count += 1
+    return count, None, None
+
+
+def parse_ledger_lines(data):
+    """The lines of ledger/{employeeId}.jsonl: each one the canonical bytes of an entry, ended by a line feed, never empty; None if it is not that."""
+    lines = []
+    rest = data
+    while rest:
+        end = rest.find(b"\n")
+        if end < 0:
+            return None
+        line, rest = rest[:end], rest[end + 1:]
+        if not line or not _canonical(line):
+            return None
+        lines.append(line)
+    return lines
+
+
+def _base64url(text):
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
 def _stored(entry):
     return {
         "seq": entry["seq"],
@@ -540,6 +831,8 @@ def _head(head):
 
 
 def check_vectors(directory):
+    if not (directory / "chain.json").exists() and (directory / "proof.json").exists():
+        return _check_package_vectors(directory)
     spec = json.loads((directory / "chain.json").read_text(encoding="utf-8"))["spec"]
     if spec == SPEC:
         return _check_ledger_vectors(directory)
@@ -725,15 +1018,115 @@ def _check_anchor_vectors(directory):
     return failures
 
 
+
+def _proof_of(anchor_text, employer, leaves, employee):
+    """The proof of the leaf of employee under employer, recomputed here from the anchor and the leaves (the dict of _dumps)."""
+    anchor = json.loads(anchor_text)
+    employers = anchor["employers"]
+    employer_index = next(index for index, element in enumerate(employers) if element["employer"] == employer)
+    ordered = sorted(leaves, key=lambda leaf: leaf["employee"])
+    hashes = [merkle_leaf(leaf_data(leaf["employee"], leaf["seq"], bytes.fromhex(leaf["entryHash"]))) for leaf in ordered]
+    if merkle_root(hashes).hex() != employers[employer_index]["root"] or len(ordered) != employers[employer_index]["leafCount"]:
+        raise ValueError("the leaves are not those of the employer")
+    leaf_index = next(index for index, leaf in enumerate(ordered) if leaf["employee"] == employee)
+    tenant_hashes = tenant_leaf_hashes(employers, anchor["audit"])
+    return {
+        "v": 1, "tenant": anchor["tenant"], "date": anchor["date"], "employer": employer,
+        "leaf": {"employee": employee, "entryHash": ordered[leaf_index]["entryHash"], "seq": ordered[leaf_index]["seq"]},
+        "leafIndex": leaf_index, "leafCount": len(ordered), "auditPath": [node.hex() for node in audit_path(leaf_index, hashes)],
+        "employerIndex": employer_index, "tenantLeafCount": len(tenant_hashes), "tenantPath": [node.hex() for node in audit_path(employer_index, tenant_hashes)],
+        "anchorSha256": hashlib.sha256(anchor_text.encode("utf-8")).hexdigest(),
+    }
+
+
+def _check_package_vectors(directory):
+    failures = []
+    anchor_days = json.loads((directory.parent / "anchor-v1" / "chain.json").read_text(encoding="utf-8"))["days"]
+    anchored = {day["date"]: day["anchor"] for day in anchor_days}
+
+    proofs = json.loads((directory / "proof.json").read_text(encoding="utf-8"))
+    if proofs["spec"] != PROOF_SPEC:
+        failures.append(f"proof: spec {proofs['spec']}")
+    if proofs["anchors"] != anchored:
+        failures.append("proof: the anchors are not those of anchor-v1")
+    for vector in proofs["proofs"]:
+        recomputed = _dumps(_proof_of(proofs["anchors"][vector["date"]], vector["employer"], vector["leaves"], vector["employee"])).decode("utf-8")
+        if recomputed != vector["proof"]:
+            failures.append(f"proof {vector['name']}: recomputed")
+        if verify_proof(vector["proof"].encode("utf-8"), proofs["anchors"][vector["date"]].encode("utf-8")) is not None:
+            failures.append(f"proof {vector['name']}: does not prove its leaf")
+    for case in proofs["cases"]:
+        got = verify_proof(case["proof"].encode("utf-8"), case["anchor"].encode("utf-8"))
+        if got != case["expected"]["break"]:
+            failures.append(f"proof case {case['name']}: {got} != {case['expected']['break']}")
+
+    manifests = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    if manifests["spec"] != MANIFEST_SPEC:
+        failures.append(f"manifest: spec {manifests['spec']}")
+    for vector in manifests["valid"]:
+        if _dumps(vector["fields"]).decode("utf-8") != vector["manifest"]:
+            failures.append(f"manifest {vector['name']}: canonical form")
+        manifest, error = read_manifest(vector["manifest"].encode("utf-8"))
+        if error is not None:
+            failures.append(f"manifest {vector['name']}: {error}")
+    for case in manifests["cases"]:
+        _, error = read_manifest(case["manifest"].encode("utf-8"))
+        if error != case["expected"]["error"]:
+            failures.append(f"manifest case {case['name']}: {error} != {case['expected']['error']}")
+
+    files = json.loads((directory / "files.json").read_text(encoding="utf-8"))
+    manifest_text = files["manifest"].encode("utf-8")
+    manifest, error = read_manifest(manifest_text)
+    if error is not None:
+        failures.append(f"files: the manifest is {error}")
+        return failures
+    package = [(path, _base64url(content)) for path, content in files["package"]]
+    contents = dict(package)
+    for day, text in anchored.items():
+        if contents.get(f"anclajes/{day}.json") != text.encode("utf-8"):
+            failures.append(f"files: anclajes/{day}.json is not the anchor of anchor-v1")
+    for path, content in package:
+        if path.startswith("pruebas/"):
+            day = path.split("/")[1]
+            if verify_proof(content, contents[f"anclajes/{day}.json"]) is not None:
+                failures.append(f"files: {path} does not prove its leaf")
+    for chain in manifest["ledger"]:
+        lines = parse_ledger_lines(contents[f"ledger/{chain['employee']}.jsonl"])
+        head = next(item for item in manifest["cutoff"]["chains"] if item["employee"] == chain["employee"])
+        previous = genesis(json.loads(lines[0])["tenant"], chain["employee"])
+        for line in lines:
+            previous = entry_hash(previous, line)
+        if len(lines) != head["seq"] or previous.hex() != head["entryHash"]:
+            failures.append(f"files: the chain of {chain['employee']} does not end at its cutoff")
+        rows = next(item["rows"] for item in manifest["files"] if item["path"] == f"ledger/{chain['employee']}.jsonl")
+        if rows != len(lines):
+            failures.append(f"files: rows of the chain of {chain['employee']}")
+    for case in files["cases"]:
+        replace = {path: _base64url(content) for path, content in case["replace"]}
+        entries = [(path, replace.get(path, content)) for path, content in package if path not in case["remove"]]
+        entries += [(path, _base64url(content)) for path, content in case["add"]]
+        count, path, reason = verify_files(manifest, entries)
+        got = {"count": count, "path": path, "break": reason}
+        if got != case["expected"]:
+            failures.append(f"files case {case['name']}: {got} != {case['expected']}")
+    for case in files["ledgerFiles"]:
+        lines = parse_ledger_lines(_base64url(case["file"]))
+        got = None if lines is None else len(lines)
+        if got != case["lines"]:
+            failures.append(f"ledger file {case['name']}: {got} != {case['lines']}")
+    return failures
+
+
 def main(arguments):
     if len(arguments) != 2 or arguments[0] != "check-vectors":
-        print("usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1 | vectors/anchor-v1>", file=sys.stderr)
+        print("usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1 | vectors/anchor-v1 | vectors/package-v1>", file=sys.stderr)
         return 2
     directory = Path(arguments[1])
     failures = check_vectors(directory)
     for failure in failures:
         print(f"FAIL {failure}")
-    spec = json.loads((directory / "chain.json").read_text(encoding="utf-8"))["spec"]
+    chain = directory / "chain.json"
+    spec = json.loads(chain.read_text(encoding="utf-8"))["spec"] if chain.exists() else f"{PROOF_SPEC} y {MANIFEST_SPEC}"
     print(f"OK: los vectores de {spec} coinciden." if not failures else f"{len(failures)} vector(es) no coinciden.")
     return 1 if failures else 0
 

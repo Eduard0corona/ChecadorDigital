@@ -189,8 +189,8 @@ public sealed partial record AnchorDocumentV1(
 
     // \z and never $, as in the other envelopes: the same verdict as the reference verifier on the same bytes.
     [GeneratedRegex(@"^[0-9]{4}-[0-9]{2}-[0-9]{2}\z", RegexOptions.CultureInvariant)]
-    private static partial Regex DateText();
+    internal static partial Regex DateText();
 
     [GeneratedRegex(@"^[!-~]{1,48}\z", RegexOptions.CultureInvariant)]
-    private static partial Regex GeneratorText();
+    internal static partial Regex GeneratorText();
 }
