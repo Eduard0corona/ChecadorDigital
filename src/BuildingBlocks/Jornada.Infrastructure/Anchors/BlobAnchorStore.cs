@@ -79,6 +79,22 @@ internal sealed class BlobAnchorStore(BlobContainerClient container, ITenantCont
         }
     }
 
+    /// <inheritdoc />
+    public async Task<DateOnly?> FirstAnchorDayAsync(CancellationToken cancellationToken)
+    {
+        var tenant = Tenant;
+        var options = new GetBlobsOptions { Prefix = AnchorBlobPaths.BlobName(AnchorBlobPaths.TenantPrefix(tenant)) };
+        await foreach (var item in container.GetBlobsAsync(options, cancellationToken).ConfigureAwait(false))
+        {
+            if (AnchorBlobPaths.TryAnchorDay($"{AnchorBlobPaths.Container}/{item.Name}", tenant, out var day))
+            {
+                return day;
+            }
+        }
+
+        return null;
+    }
+
     private TenantId Tenant =>
         tenantContext.TenantId ?? throw new InvalidOperationException("The anchors are written and read in the scope of their tenant.");
 

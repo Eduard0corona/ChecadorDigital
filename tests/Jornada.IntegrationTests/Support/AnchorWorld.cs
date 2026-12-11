@@ -102,6 +102,24 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
         return await job.RunAsync(tenant, Token);
     }
 
+    /// <summary>One run of <see cref="AnchorDailyRootsJob"/> over the tenant whose unit of work or store wraps the one of its own scope.</summary>
+    public static async Task<int> AnchorWrappedAsync(
+        AnchorWorld world, TenantId tenant, Func<IUnitOfWork, IUnitOfWork>? unitOfWork = null, Func<IAnchorBlobStore, IAnchorBlobStore>? store = null)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = world.Database.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var job = new AnchorDailyRootsJob(
+            services.GetRequiredService<IntegrityDbContext>(),
+            (store ?? (static inner => inner))(services.GetRequiredService<IAnchorBlobStore>()),
+            (unitOfWork ?? (static inner => inner))(services.GetRequiredService<IUnitOfWork>()),
+            services.GetRequiredService<IOutbox>(),
+            services.GetRequiredService<IClock>(),
+            services.GetRequiredService<ILogger<AnchorDailyRootsJob>>());
+        return await job.RunAsync(tenant, Token);
+    }
+
     /// <summary>One run of <see cref="VerifyIntegrityJob"/> over the tenant.</summary>
     public static async Task<int> VerifyAsync(AnchorWorld world, TenantId tenant, int maxDaysPerRun = 62)
     {
@@ -158,7 +176,7 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
         return (anchors, roots);
     }
 
-    /// <summary>The payloads of the events of a type of a tenant in the outbox, as the owner of the database through row-level security.</summary>
+    /// <summary>The payloads of the events of a type of a tenant in the outbox. The outbox has no row-level security (05 §3.4), so the query filters by tenant.</summary>
     public static async Task<List<string>> EventsAsync(AnchorWorld world, TenantId tenant, string type = "DailyAnchorCreatedV1")
     {
         ArgumentNullException.ThrowIfNull(world);
@@ -167,7 +185,7 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
         await using var command = connection.CreateCommand();
         command.CommandText = """
             EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
-            SELECT PayloadJson FROM outbox.OutboxMessage WHERE Type = @type ORDER BY OccurredAtUtc, MessageId;
+            SELECT PayloadJson FROM outbox.OutboxMessage WHERE Type = @type AND TenantId = @tenant ORDER BY OccurredAtUtc, MessageId;
             """;
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@type", type);
@@ -249,7 +267,43 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
     }
 
     /// <summary>The tenants in operation, as the test says.</summary>
-    internal sealed class Tenants(IReadOnlyList<TenantId> tenants) : IOperatingTenants
+    /// <summary>
+    /// A unit of work that holds its run until the other run reaches its transaction too, so that both have read the day as not indexed and written or
+    /// adopted the blobs before either inserts the rows.
+    /// </summary>
+    internal sealed class BarrierUnitOfWork(IUnitOfWork inner, Barrier barrier) : IUnitOfWork
+    {
+        public Task<Result<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<Result<T>>> action, CancellationToken cancellationToken)
+        {
+            barrier.SignalAndWait(TimeSpan.FromSeconds(30), cancellationToken).ShouldBeTrue("the other run never reached its transaction");
+            return inner.ExecuteInTransactionAsync(action, cancellationToken);
+        }
+    }
+
+    /// <summary>A store that stops its run before it writes the document <c>anchor.json</c>, until the test releases it.</summary>
+    internal sealed class GatedAnchorStore(IAnchorBlobStore inner, TaskCompletionSource reached, Task release) : IAnchorBlobStore
+    {
+        public string AnchorPath(DateOnly day) => inner.AnchorPath(day);
+
+        public string LeavesPath(DateOnly day, Guid employerId) => inner.LeavesPath(day, employerId);
+
+        public async Task<AnchorBlobWrite> WriteOnceAsync(string path, ReadOnlyMemory<byte> content, CancellationToken cancellationToken)
+        {
+            if (path.EndsWith("/anchor.json", StringComparison.Ordinal))
+            {
+                reached.TrySetResult();
+                await release.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            }
+
+            return await inner.WriteOnceAsync(path, content, cancellationToken);
+        }
+
+        public Task<AnchorBlob?> ReadAsync(string path, CancellationToken cancellationToken) => inner.ReadAsync(path, cancellationToken);
+
+        public Task<DateOnly?> FirstAnchorDayAsync(CancellationToken cancellationToken) => inner.FirstAnchorDayAsync(cancellationToken);
+    }
+
+    internal sealed class Tenants(IReadOnlyList<TenantId> tenants) : ILedgerTenants
     {
         public Task<IReadOnlyList<TenantId>> ListAsync(CancellationToken cancellationToken) => Task.FromResult(tenants);
     }
