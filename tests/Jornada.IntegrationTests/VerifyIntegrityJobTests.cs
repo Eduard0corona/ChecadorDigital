@@ -219,7 +219,7 @@ public sealed partial class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBl
 
     [Fact]
     [Trait("SEC", "SEC-009")]
-    public async Task An_empty_leaves_file_in_worm_is_a_finding_of_the_day_and_not_a_failure_of_the_run()
+    public async Task An_empty_leaves_file_in_worm_is_a_finding_of_the_day_without_a_worker_and_not_a_failure_of_the_run()
     {
         var world = await WorldAsync();
         await DayOneAsync(world);
@@ -236,7 +236,9 @@ public sealed partial class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBl
         (await VerifyAsync(world, TestDatabase.TenantA)).ShouldBe(1);
         (await StatusesAsync(world, TestDatabase.TenantA)).ShouldBe([(Day, AnchorVerificationStatuses.Mismatch)]);
         (await EventsAsync(world, TestDatabase.TenantA, Mismatches)).ShouldBe(
-            [Event(4, Day, WorkerOne, 2)], "without anchored leaves to compare, the first leaf of the ledger");
+            [Event(4, Day, null, null), Event(3, Day, null, null)],
+            ignoreOrder: true,
+            customMessage: "nothing tells which leaf changed, so no worker is named; and the leaves file itself is a finding");
     }
 
     [Fact]

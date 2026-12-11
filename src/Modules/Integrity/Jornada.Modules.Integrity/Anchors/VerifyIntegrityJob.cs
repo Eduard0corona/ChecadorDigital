@@ -24,9 +24,10 @@ namespace Jornada.Modules.Integrity.Anchors;
 /// the day that chains to the anchor of the day before (or the genesis) and whose <c>tenantRoot</c> holds, and says what <c>integ.DailyAnchor</c> and its
 /// <c>integ.DailyMerkleRoot</c> rows say.</item>
 /// <item><b>The ledger vs the anchor.</b> The leaves that <c>integ.LedgerEntry</c> gives for the day now are the ones anchored: an entry inserted, removed or
-/// rewritten after the anchor changes the root of its employer (TST-042). The first leaf that differs comes from the leaves file in WORM. For each employer
-/// whose leaves give the root of the document, its leaves file in WORM, uncompressed, must also be the file of those leaves, with the <c>LeavesSha256</c> the
-/// index keeps; otherwise the finding is <c>Anchor</c>.</item>
+/// rewritten after the anchor changes the root of its employer (TST-042). The first leaf that differs comes from the leaves file in WORM; when that file
+/// does not give the root of the document, the finding names no worker and the file is an <c>Anchor</c> finding too. For each employer whose leaves give the
+/// root of the document, its leaves file in WORM, uncompressed, must also be the file of those leaves, with the <c>LeavesSha256</c> the index keeps; otherwise
+/// the finding is <c>Anchor</c>.</item>
 /// <item><b>The entries of the day.</b> The chain of every worker with entries that day is recomputed from the entry before its first one of the day, which
 /// must be pinned by the leaf anchored in WORM for the worker on the day of that entry ("su enlace con las cabezas del anclaje previo"): the leaf is that
 /// entry, or a later entry of the same day when the clocks of two hosts left the instants out of the order of <c>seq</c>, and the chain is then verified up to
@@ -294,8 +295,24 @@ internal sealed partial class VerifyIntegrityJob(
                 continue;
             }
 
-            var differing = anchored is null ? (leaves.Count > 0 ? leaves[0] : null)
-                : FirstDifference(await AnchoredLeavesAsync(tenant, day, employer, cancellationToken).ConfigureAwait(false) ?? [], leaves);
+            AnchorLeafV1? differing;
+            if (anchored is null)
+            {
+                // An employer the document does not have: every leaf the ledger gives for it is new, and the first one names it.
+                differing = leaves.Count > 0 ? leaves[0] : null;
+            }
+            else if (await AnchoredLeavesAsync(tenant, day, employer, cancellationToken).ConfigureAwait(false) is { } anchoredLeaves)
+            {
+                differing = FirstDifference(anchoredLeaves, leaves);
+            }
+            else
+            {
+                // The leaves file in WORM does not give the root of the document: nothing tells which leaf changed, so the finding names no worker, and
+                // the file itself is a finding.
+                differing = null;
+                indexMismatch = true;
+            }
+
             findings.Add(Finding(IntegrityMismatchKind.LedgerRoot, day, differing?.Employee, differing?.Seq));
         }
 
