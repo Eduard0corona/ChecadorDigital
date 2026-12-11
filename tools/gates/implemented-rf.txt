@@ -34,10 +34,15 @@ RF-VER-010 BLK-F1-005
 # verificación fallida queda en revisión con su motivo, la web lo dice y RH la encuentra entre los marcajes en revisión (CA2); sin relación laboral
 # vigente se guarda el intento (CA3). Los 2 s del CA1 no se miden en una prueba. RF-MAR-005: la misma llave y el mismo sobre responden el original
 # con su folio, y cualquier diferencia da 409 sin sus datos (CA1; el dispositivo entra con la app, BLK-F1-013); la web no envía otro del mismo tipo
-# dentro de la ventana de la política (CA2). RF-MAR-017 no se registra todavía: su CA1 (405 y bitácora) ya tiene prueba, pero su CA2 pide detectar un
-# marcaje alterado solo en su fila, y eso llega con VerifyIntegrityJob (TST-041, BLK-F1-015), que lo registra con esa prueba.
+# dentro de la ventana de la política (CA2).
 RF-MAR-001 BLK-F1-006
 RF-MAR-005 BLK-F1-006
+
+# BLK-F1-006 parte 6f y BLK-F1-003 (registrado en el cierre de BLK-F1-015, 15g): la inmutabilidad del marcaje. Editarlo o borrarlo por la API no
+# existe (405) y el intento queda en la bitácora (CA1). Un marcaje cambiado en la base, en su fila y en su entrada, rompe la cadena del trabajador en
+# esa entrada, la primera inconsistente (CA2, el verificador interno de BLK-F1-003); VerifyIntegrityJob (BLK-F1-015) lo corre cada día y da la alerta
+# (TST-041). Un cambio solo en la fila, sin tocar su entrada, no rompe la cadena: es una pregunta abierta de 15g.
+RF-MAR-017 BLK-F1-006
 
 # BLK-F1-007 (partes 7c-1 y 7e): el marcaje desde la web. Una regla que permite la web sin restricción registra el marcaje con canal Web, la IP y el
 # user-agent (CA1); una regla sin la web no ofrece el botón y dice dónde marcar (CA2, el portal /mi).
