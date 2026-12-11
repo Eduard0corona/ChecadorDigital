@@ -100,10 +100,12 @@ jobs:
       #   contra el cual comparar. La regeneración y comparación de `packages/api-client` llega con BLK-F0-010.
 
       # TST-044 (05 §5.3, §18.4; BLK-F1-003): el verificador Python de referencia, solo con la biblioteca estándar, recalcula los vectores
-      # dorados de jornada-ledger/v1 y de jornada-audit/v1 (la bitácora por tenant, SEC-045). La implementación C# los comprueba en el paso
-      # "Pruebas" (Jornada.Verifier.Tests): dos implementaciones que no comparten código dan los mismos bytes, hashes y rupturas. -I aísla al
+      # dorados de jornada-ledger/v1, de jornada-audit/v1 (la bitácora por tenant, SEC-045) y de jornada-anchor/v1 (el anclaje diario con su
+      # árbol de Merkle de RFC 6962, BLK-F1-015, TST-043 sin almacenamiento). La implementación C# los comprueba en el paso "Pruebas"
+      # (Jornada.Verifier.Tests): dos implementaciones que no comparten código dan los mismos bytes, hashes y rupturas. -I aísla al
       # intérprete del directorio de trabajo.
-      - name: Verificador Python de jornada-ledger/v1 y jornada-audit/v1
+      - name: Verificador Python de jornada-ledger/v1, jornada-audit/v1 y jornada-anchor/v1
         run: |
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/v1
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/audit-v1
+          python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/anchor-v1
