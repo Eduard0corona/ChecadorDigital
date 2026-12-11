@@ -104,9 +104,9 @@ public static class WorkerHost
         builder.Services.AddReportingWorker();
 
         // With the container anchors of the WORM account (Anchors:ContainerUri), where the daily anchors are written once (05 §5.6, BLK-F1-015 part 15c),
-        // the job of 00:10 UTC that writes them (part 15d), over the tenants in operation that this host reads from Platform for it.
+        // the job of 00:10 UTC that writes them (part 15d), over the tenants with a ledger (all but the purged) that this host reads from Platform for it.
         builder.Services.AddJornadaAnchorStore(builder.Configuration);
-        builder.Services.TryAddScoped<IOperatingTenants, OperatingTenants>();
+        builder.Services.TryAddScoped<ILedgerTenants, LedgerTenants>();
         builder.Services.AddIntegrityWorker();
         return builder;
     }

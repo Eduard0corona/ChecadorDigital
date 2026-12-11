@@ -44,6 +44,18 @@ public interface IAnchorBlobStore
     /// <exception cref="InvalidDataException">The blob is larger than <see cref="AnchorBlob.MaxSize"/>.</exception>
     /// <exception cref="InvalidOperationException">The scope has no tenant.</exception>
     Task<AnchorBlob?> ReadAsync(string path, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The UTC day of the first <c>anchor.json</c> of the tenant of the scope in the container, or null when it has none. The blobs are listed in the order of
+    /// their names, which is the order of their days (<c>{yyyy}/{MM}/{dd}</c>), and the listing stops at the first document.
+    /// </summary>
+    /// <remarks>
+    /// Where the chain of a tenant starts when none of its anchors is indexed yet: a run that died between the blobs and the rows of the first day (06 §10.3)
+    /// left that document in WORM, and the next run, maybe on another day, goes on from it instead of starting a second chain at the genesis.
+    /// </remarks>
+    /// <param name="cancellationToken">Cancels the listing.</param>
+    /// <exception cref="InvalidOperationException">The scope has no tenant.</exception>
+    Task<DateOnly?> FirstAnchorDayAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>A blob of an anchor, as the service keeps it.</summary>

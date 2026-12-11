@@ -6,6 +6,8 @@ using System.Net;
 using DbMigrator::Jornada.DbMigrator;
 using Jornada.Application;
 using Jornada.Application.Auditing;
+using Jornada.Modules.Platform.Contracts.Tenants;
+using Jornada.SharedKernel;
 using Worker::Jornada.Worker;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -82,8 +84,18 @@ public sealed class HostsSmokeTests
         scope.ServiceProvider.GetService(typeof(IAuditActorAccessor)).ShouldBeOfType<SystemAuditActorAccessor>("what the worker records names the system (BLK-F1-003)");
         // Registered and validated with the container (its contexts need a database to be created, which this test has not).
         host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IAuditTrail)).ShouldBeTrue("the audit log of Compliance over the chain of Integrity");
+        host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(ILedgerTenants)).ShouldBeTrue("the tenants of the jobs of Integrity (BLK-F1-015)");
 
         await host.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task The_jobs_of_integrity_in_the_worker_run_for_the_tenants_with_a_ledger_not_only_for_the_ones_in_operation()
+    {
+        TenantId[] withLedger = [TenantId.From(Guid.Parse("0199c000-0000-7000-8000-000000000901")), TenantId.From(Guid.Parse("0199c000-0000-7000-8000-000000000902"))];
+        var tenants = new LedgerTenants(new Directory(withLedger));
+
+        (await tenants.ListAsync(TestContext.Current.CancellationToken)).ShouldBe(withLedger);
     }
 
     [Fact]
@@ -140,5 +152,16 @@ public sealed class HostsSmokeTests
         timeout.IsCancellationRequested.ShouldBeFalse("the migrator must end by itself, not because the test gave up waiting");
         logs.Entries.ShouldContain(static e => e.Message == "La migración falló; el despliegue no debe continuar.");
         outcome.ExitCode.ShouldBe(1, "the process ends with a non-zero exit code");
+    }
+
+    private sealed class Directory(IReadOnlyList<TenantId> withLedger) : ITenantDirectory
+    {
+        public Task<IReadOnlyList<TenantId>> ListOperatingAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Integrity anchors every tenant with a ledger, not only the ones in operation.");
+
+        public Task<IReadOnlyList<OperatingTenant>> ListOperatingWithZonesAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Integrity needs no zones.");
+
+        public Task<IReadOnlyList<TenantId>> ListWithLedgerAsync(CancellationToken cancellationToken) => Task.FromResult(withLedger);
     }
 }
