@@ -21,10 +21,11 @@ namespace Jornada.IntegrationTests;
 /// <c>VerifyIntegrityJob</c> (05 §5.7, §9.2; RNF-026, SEC-009; BLK-F1-015 part 15e) on real SQL Server 2022 with the migrator and a real Blob service
 /// (Azurite): every anchored day still <c>Pending</c> is compared with its blobs in WORM and with the ledger, its entries are recomputed from the head
 /// anchored the day before, and the day ends <c>Ok</c> or <c>Mismatch</c> with one <c>IntegrityMismatchDetectedV1</c> per finding and a log at
-/// <c>Critical</c> without identifiers. The tampering is done as the owner of the database (a DBA in an emergency, TST-041) or straight on the container
-/// of Azurite, which has no immutability policy. Each test has its own database and container.
+/// <c>Critical</c> without identifiers (the weekly rotation is in <c>VerifyIntegrityJobTests.Rotation.cs</c>). The tampering is done as the owner of the
+/// database (a DBA in an emergency, TST-041) or straight on the container of Azurite, which has no immutability policy. Each test has its own database
+/// and container.
 /// </summary>
-public sealed class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBlobStoreTests.Azurite azurite) : IClassFixture<TzdbBlobStoreTests.Azurite>
+public sealed partial class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBlobStoreTests.Azurite azurite) : IClassFixture<TzdbBlobStoreTests.Azurite>
 {
     private const string Mismatches = "IntegrityMismatchDetectedV1";
 
@@ -151,7 +152,7 @@ public sealed class VerifyIntegrityJobTests(SqlServerFixture sql, TzdbBlobStoreT
         [
             (Day, AnchorVerificationStatuses.Ok),
             (Day.AddDays(1), AnchorVerificationStatuses.Mismatch),
-        ], "the first day is not verified again by the daily run (its weekly recomputation is part 15e-2)");
+        ], "the first day is not verified again by the daily run, and the run of the 16th is not in its slot of the rotation");
         (await EventsAsync(world, TestDatabase.TenantA, Mismatches)).ShouldBe(
             [Event(2, Day, WorkerOne, 2)], "the day of the anchored head and the entry before the first one of the day");
     }

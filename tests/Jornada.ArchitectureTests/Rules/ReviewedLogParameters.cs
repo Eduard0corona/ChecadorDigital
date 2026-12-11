@@ -221,6 +221,11 @@ internal static class ReviewedLogParameters
             "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the next day to verify, of no person."),
         new(
             "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.VerifyIntegrityJob.LogUnverified",
+            "date",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the day of an entry of a chain, of no person (the worker and the seq are not logged)."),
+        new(
+            "Jornada.Modules.Integrity",
             "Jornada.Modules.Integrity.Anchors.VerifyIntegritySchedule.LogNotRegistered",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),

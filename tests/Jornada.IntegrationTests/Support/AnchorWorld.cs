@@ -103,7 +103,7 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
     }
 
     /// <summary>One run of <see cref="VerifyIntegrityJob"/> over the tenant.</summary>
-    public static async Task<int> VerifyAsync(AnchorWorld world, TenantId tenant, int maxDaysPerRun = 62)
+    public static async Task<int> VerifyAsync(AnchorWorld world, TenantId tenant, int maxDaysPerRun = 62, int chainPageSize = 1000)
     {
         ArgumentNullException.ThrowIfNull(world);
         using var tenantScope = TenantScope.Begin(tenant);
@@ -118,6 +118,7 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
             services.GetRequiredService<ILogger<VerifyIntegrityJob>>())
         {
             MaxDaysPerRun = maxDaysPerRun,
+            ChainPageSize = chainPageSize,
         };
         return await job.RunAsync(tenant, Token);
     }
