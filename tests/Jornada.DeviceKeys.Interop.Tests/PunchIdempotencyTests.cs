@@ -102,10 +102,13 @@ public class PunchIdempotencyTests
     public void A_non_strict_DER_re_encoding_of_a_valid_signature_is_rejected_and_never_reaches_idempotency()
     {
         // The same (r, s) with a redundant leading zero is valid BER but not strict DER: it is rejected outright, so it can
-        // neither create a second punch nor be mistaken for a retry.
+        // neither create a second punch nor be mistaken for a retry. The nonce is random, so sign until r has no sign byte
+        // (only then can a redundant leading zero be added).
         using var key = new TestKey();
         var ledger = new PunchIdempotencyReference();
-        var original = SignDer(key, Envelope);
+        var original = key.SignDerUntil(
+            RestrictedJcs.ToUtf8(RestrictedJcs.Canonicalize(Envelope)),
+            candidate => SignatureForge.Split(candidate).R.ToByteArray(isUnsigned: true, isBigEndian: true)[0] < 0x80);
         Receive(ledger, key, Envelope, original, TenantA, Employee, Device);
 
         var nonStrict = Receive(ledger, key, Envelope, SignatureForge.WithNonMinimalR(original), TenantA, Employee, Device);
