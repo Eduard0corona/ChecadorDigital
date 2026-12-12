@@ -202,9 +202,9 @@ public sealed class ReportTests
     }
 
     [Fact]
-    public void RF_REP_006_CA1_adapted_46_hours_scheduled_and_47_and_a_half_worked_give_a_difference_of_plus_1_and_a_half()
+    public void RF_REP_006_D54_interim_46_hours_scheduled_and_47_and_a_half_worked_give_a_difference_of_plus_1_and_a_half()
     {
-        // Six working days of 460 scheduled minutes (46 h) worked 475 minutes each (47.5 h). The "1 h autorizada" of the CA arrives with BLK-F2-011 (DD-3).
+        // Six working days of 460 scheduled minutes (46 h) worked 475 minutes each (47.5 h). CA1 is not credited (D54): its "1 h autorizada" arrives with BLK-F2-011.
         var rows = Enumerable.Range(0, 6).Select(day => Worked(0, March1.PlusDays(day)) with { ScheduledMinutes = 460, EffectiveMinutes = 475 }).ToList();
 
         var figures = ReportBuilder.Figures(ReportKind.WorkedVsScheduled, rows, closing: null, AfterMarch);
