@@ -35,6 +35,8 @@
     <!-- Alias: el Program del host está en el espacio global (como el del DbMigrator). -->
     <ProjectReference Include="..\..\src\Hosts\Jornada.Identity\Jornada.Identity.csproj" Aliases="Identity" />
     <ProjectReference Include="..\..\src\Hosts\Jornada.Api\Jornada.Api.csproj" Aliases="Api" />
+    <!-- La CLI jornada-verify (BLK-F1-031 parte 31b-2): sus archivos llegan a la salida de las pruebas, que la corren como proceso con el host dotnet (TST-045, TST-041). -->
+    <ProjectReference Include="..\..\src\Tools\Jornada.Verifier.Cli\Jornada.Verifier.Cli.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -42,6 +44,8 @@
     <Compile Include="..\Jornada.Modules.Reporting.Tests\Exports\ExportSources.cs" Link="Exports\ExportSources.cs" />
     <!-- Un flujo que solo avanza, como la subida a Blob, para escribir el paquete probatorio sin posicionarse (BLK-F1-030 parte 30d-1). -->
     <Compile Include="..\Jornada.Modules.Reporting.Tests\Exports\ForwardOnlyStream.cs" Link="Exports\ForwardOnlyStream.cs" />
+    <!-- La firma determinista (RFC 6979) con las llaves de prueba de los vectores, para los paquetes dorados de verify-v1 (BLK-F1-031 parte 31b-2). -->
+    <Compile Include="..\Jornada.Verifier.Tests\DeterministicEcdsa.cs" Link="Verifier\DeterministicEcdsa.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -168,7 +168,7 @@
     |---|---|---|
     | 0 | `Intact` | Los seis pasos pasaron |
     | 1 | `Mismatch` | Al menos un paso falló. La CLI también da 1, sin reporte, si el archivo no es un ZIP que se pueda leer (punto 14) |
-    | 2 | — | Uso: argumentos inválidos, o un JWKS o una ruta del paquete que no existe o no se puede leer. Es solo de la CLI |
+    | 2 | — | Uso: argumentos inválidos, o un JWKS o una ruta del paquete que no existe o no se puede leer, o un paquete que no es un archivo en el que se pueda hacer `Seek` (una tubería; desde 31b-2). Es solo de la CLI |
     | 3 | `Incomplete` | Ningún paso falló, pero alguno quedó sin evaluar: `NoKeys`, `NoManifest`, `UnsupportedVersion`, `NotImplemented` o `NoAnchors` |
 
     - Gana el peor veredicto: `Mismatch` sobre `Incomplete` sobre `Intact`.
@@ -215,7 +215,10 @@
       - una lectura que falla después de los `bytes` más uno de un archivo de `ledger/` da `SizeMismatch` en el paso 1 y `UnreadableEntry` en el 3, y dentro de esa ventana `UnreadableEntry` en los dos (punto 12; también en Python);
       - el reporte rechaza escribirse fuera de su forma, también una ruptura de cadena sin todos sus campos o con `fromSeq` fuera de `1…seq`.
     - **Memoria** (`PackageVerifierMemoryTests`, SEC-009; punto 12): un paquete de seis cadenas, seis pruebas y tres anclajes de 4 MiB cada uno, cuyos bytes la fuente genera mientras se leen, se verifica midiendo el montículo administrado alcanzable cada vez que el verificador abre una entrada. Antes de una cadena o un anclaje no guarda los bytes de ninguna entrada, y antes de una prueba solo los del anclaje de su día; con un límite menor que esas entradas (todas `TooLarge`), ninguna. Cada entrada se abre una vez. La prueba corre sola, en su propia colección, y primero verifica el paquete una vez para que los búferes que el runtime guarda en su *pool* compartido no se cuenten como del verificador. Con la caché de bytes anterior falla.
-    - **Integración:** `EvidencePackageTests` corre `PackageVerifierV1` sobre cada ZIP del escritor real y exige los pasos 1 a 5 aprobados, además de su propia verificación, que queda como segundo testigo.
+    - **Paquetes dorados del escritor real** (desde 31b-2; `SUPUESTO` 55 y 56 de la nota del bloque). `vectors/verify-v1/packages/` guarda tres ZIP que escribe `EvidencePackageWriter` sobre SQL Server y Azurite, con ids fijos, un reloj fijo y la firma determinista de la llave v1: dos tramos de una cadena (desde el génesis y desde la hoja de un día base), días sin anclaje con un tramo que termina antes del corte, y dos razones sociales. Su prueba de integración los regenera con `JORNADA_WRITE_VECTORS=1` y, en una corrida normal, compara sus entradas (no los bytes del ZIP). `packages.json` (de `PackageCaseVectors.cs`) tiene 21 casos sobre ellos, con su código y los bytes de su reporte, que C# (`PackageCaseGoldenVectorTests`) y Python (`check-vectors`) dan igual leyendo cada ZIP con su propio lector; la CLI da el de cada paquete íntegro con su `tool`, el mismo que Python.
+    - **Integración:** `EvidencePackageTests` corre `PackageVerifierV1` sobre cada ZIP del escritor real y exige los pasos 1 a 5 aprobados, además de su propia verificación, que queda como segundo testigo. Desde 31b-2 corre la CLI (`dotnet Jornada.Verifier.Cli.dll`) y `python3 -I jornada_ledger_ref.py verify --json` como **procesos**, que deben dar el mismo reporte salvo `tool` (`SUPUESTO` 57):
+      - TST-045: el ZIP que guarda el job, íntegro (3 hasta 31c-2) y con un byte cambiado en `datos/marcajes.csv` (1, `Sha256Mismatch` en esa ruta);
+      - TST-041: treinta días anclados en los que el DBA cambia `occurredAt` de una entrada y de su marcaje. La exportación honesta se niega (`ExportEvidenceIntegrity`); el paquete de un generador comprometido (la evidencia sin comprobar y una llave de prueba) da 1 con `chainBreak` en el trabajador, el `seq` y el tramo; y el paquete de antes del cambio sigue sin ruptura.
 
 14. **Cómo se lee un ZIP o una carpeta** (31b-1; `SUPUESTO` 41 a 44 y 47 de la nota del bloque). C# (`PackageZip`, detrás de `PackageSource.FromZip`) y Python (`zip_source`) leen la estructura del ZIP por su cuenta, con las mismas reglas, y solo usan el *inflate* de su biblioteca base. `ZipArchive` (.NET 10) no revisa el CRC-32, da los bytes cifrados de una entrada cifrada, no compara el nombre local, decodifica en UTF-8 un nombre sin la marca y acepta Deflate64; `zipfile` decodifica ese nombre en cp437, usa el campo 0x7075 y acepta bzip2 y LZMA. Con ellos, el mismo ZIP daría reportes distintos.
     - **El archivo.** Si rompe una de estas reglas, no es un ZIP: la CLI y `verify` dan 1, sin reporte, porque no hay paquete que nombrar.
@@ -231,6 +234,7 @@
       - Solo se infla lo que se pide: una bomba de descompresión no pasa del límite del punto 12.
     - **Una carpeta** (`PackageSource.FromDirectory`, `directory_source`): todos los archivos, también los ocultos, en orden ordinal de unidades UTF-16; un enlace simbólico es una entrada que no se puede abrir y nunca se sigue; una carpeta que no se puede listar es un error de la fuente, y la CLI da 2.
     - **La CLI** solo da formato: lee los argumentos, el JWKS (embebido o `--jwks`) y el paquete, corre `PackageVerifierV1` y escribe el reporte canónico (`--json`) o el texto en es-MX, en UTF-8 y con LF. Su `tool` es `jornada-verify/{versión}`. `--online` da 3 hasta 31h.
+    - **Una tubería no es un paquete** (desde 31b-2, por la revisión de #361; `SUPUESTO` 51). El ZIP se lee desde su final, así que la CLI solo lee un archivo en el que se pueda hacer `Seek`. .NET no distingue un FIFO de un archivo antes de abrirlo, y abrirlo espera a un escritor: la CLI lo abre en un hilo propio, espera hasta 10 s y cierra lo que se abra después. Un FIFO sin escritor (al plazo) y un *stream* sin `Seek` (`<(…)`, `/dev/stdin` desde una tubería) dan 2, sin reporte. Python no abre un FIFO ni un *socket* y revisa `seekable()`: también 2. Un dispositivo en el que se puede hacer `Seek` (`/dev/null`) se lee como archivo.
 
 ## `PREGUNTA ABIERTA`
 
@@ -269,6 +273,12 @@ Desde 31b-1 (`SUPUESTO` 41 a 50 de la nota del bloque):
 25. **`FromZip` y `FromDirectory` son públicas en la biblioteca** (puntos 1 y 14). ¿Se aprueba, o la lectura debe vivir solo en la CLI?
 26. **Las opciones de la CLI**: cada una va una vez, `--version` y `--ayuda` van solas y `--` termina las opciones. ¿Se aprueba?
 27. **El `tool` de la CLI** es `jornada-verify/{versión}` con la versión del ensamblado (hoy 1.0.0). ¿Debe ser la de la publicación (31i)?
+
+Desde 31b-2 (`SUPUESTO` 51, 56 y 57 de la nota del bloque):
+
+28. **Una tubería da 2** (puntos 10 y 14), con 10 s de plazo para abrirla. ¿Se aprueba, o la CLI debe copiar una tubería a memoria, hasta un límite, para aceptar `jornada-verify <(…)`? Un FIFO dentro de una carpeta sigue en la pregunta 21.
+29. **21 casos sobre los paquetes dorados** (punto 13), no los 95 de `verify.json`: los de forma se quedan en el paquete sintético. ¿Se aprueba, o deben repetirse sobre los dorados todos los que apliquen?
+30. **La CLI como proceso es el ensamblado compilado** (punto 13), no el *dotnet tool* ni un binario de un solo archivo, que son de 31i. ¿Debe la integración instalar también el *dotnet tool* desde un `.nupkg` local, sin publicarlo?
 
 ## Alternativas consideradas
 
@@ -309,7 +319,7 @@ Desde 31b-1 (`SUPUESTO` 41 a 50 de la nota del bloque):
 
 ## Estado
 
-Propuesto, 2026-12-12 (BLK-F1-031 parte 31a-1; los pasos 3 a 5, `anchorStart` y los campos de una ruptura de cadena, parte 31a-2; la memoria acotada del punto 12 y la regla de `chainBreak` del punto 2, revisión de 31a-2; la lectura del ZIP y de la carpeta del punto 14 y la falla después de la ventana del punto 12, parte 31b-1). Lo decide el dueño (`PREGUNTA ABIERTA` en el PR y en la nota del bloque).
+Propuesto, 2026-12-12 (BLK-F1-031 parte 31a-1; los pasos 3 a 5, `anchorStart` y los campos de una ruptura de cadena, parte 31a-2; la memoria acotada del punto 12 y la regla de `chainBreak` del punto 2, revisión de 31a-2; la lectura del ZIP y de la carpeta del punto 14 y la falla después de la ventana del punto 12, parte 31b-1; una tubería en los puntos 10 y 14, y los paquetes dorados y las pruebas de integración del punto 13, parte 31b-2). Lo decide el dueño (`PREGUNTA ABIERTA` en el PR y en la nota del bloque).
 
 ## Trazabilidad
 

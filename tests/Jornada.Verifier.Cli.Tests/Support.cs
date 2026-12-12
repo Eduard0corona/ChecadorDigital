@@ -70,6 +70,13 @@ internal static class Vectors
 
     internal static string Jwks(string name) => All["jwks"]![name]!.GetValue<string>();
 
+    /// <summary>A case of <c>packages.json</c>, over the golden packages of the real writer (BLK-F1-031 part 31b-2).</summary>
+    internal static JsonObject PackageCase(string name) => PackageCases.Value["cases"]!.AsArray()
+        .Single(vector => vector!["name"]!.GetValue<string>() == name)!.AsObject();
+
+    private static readonly Lazy<JsonObject> PackageCases = new(static () =>
+        JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "vectors", "verify-v1", "packages.json")))!.AsObject());
+
     /// <summary>The entries of a case, as <c>VerifyVectors.Entries</c> of Jornada.Verifier.Tests gives them.</summary>
     internal static List<(string Path, byte[] Content)> Entries(JsonObject vector)
     {
@@ -187,4 +194,39 @@ internal static class Python
 
         throw new InvalidOperationException("The repository root (Jornada.slnx) is not above the test output.");
     }
+}
+
+/// <summary>A named pipe of Unix (<c>mkfifo</c>): it has the attributes of a file and opening it for reading waits for a writer.</summary>
+internal static class Fifo
+{
+    /// <summary>Creates the pipe in the folder; skips the test where there is no <c>mkfifo</c> (Windows).</summary>
+    internal static async Task<string> CreateAsync(TempFolder folder, string name)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Named pipes of Unix (mkfifo).");
+        }
+
+        var path = folder.Combine(name);
+        var start = new ProcessStartInfo("mkfifo") { UseShellExecute = false };
+        start.ArgumentList.Add(path);
+        try
+        {
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("mkfifo did not start.");
+            await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+            if (process.ExitCode != 0)
+            {
+                Assert.Skip("mkfifo could not create the pipe.");
+            }
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            Assert.Skip("mkfifo is not on the PATH.");
+        }
+
+        return path;
+    }
+
+    /// <summary>Opens the pipe to write: it opens when a reader opens it (or one waits already).</summary>
+    internal static FileStream Writer(string path) => new(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, bufferSize: 0);
 }

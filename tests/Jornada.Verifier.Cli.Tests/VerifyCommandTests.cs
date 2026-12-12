@@ -158,6 +158,73 @@ public sealed class VerifyCommandTests
         Cli.Run(package).Code.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task A_pipe_with_a_writer_is_exit_code_2_without_a_report_since_a_ZIP_is_read_from_its_end()
+    {
+        // Review of #361: the pipe opened, one cannot seek in it and the reader of ZIP threw (exit 134). Now it is usage (SUPUESTO 51 of the plan).
+        using var folder = new TempFolder();
+        var fifo = await Fifo.CreateAsync(folder, "paquete.zip");
+        var writer = Task.Run(
+            () =>
+            {
+                using var stream = Fifo.Writer(fifo);
+            },
+            TestContext.Current.CancellationToken);
+
+        var (code, output, error) = Cli.Run(fifo, "--json");
+
+        await writer.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        (code, output.Length).ShouldBe((2, 0));
+        error.ShouldContain("el paquete debe ser un archivo, no una tubería");
+    }
+
+    [Fact]
+    public async Task A_pipe_without_a_writer_does_not_block_the_command_it_is_exit_code_2_at_the_deadline_and_a_late_stream_is_closed()
+    {
+        using var folder = new TempFolder();
+        var fifo = await Fifo.CreateAsync(folder, "paquete.zip");
+        using var output = new MemoryStream();
+        using var error = new MemoryStream();
+
+        var code = VerifyCommand.Run([fifo], output, error, TimeSpan.FromMilliseconds(200));
+
+        (code, output.Length).ShouldBe((2, 0L));
+        Encoding.UTF8.GetString(error.ToArray()).ShouldContain("el paquete debe ser un archivo, no una tubería");
+
+        // The thread that still waits to open the pipe gets a writer now; the command closes the stream that opens late, so writing breaks the pipe.
+        await using var writer = Fifo.Writer(fifo);
+        var closed = false;
+        for (var attempt = 0; attempt < 500 && !closed; attempt++)
+        {
+            try
+            {
+                await writer.WriteAsync(new byte[] { 0x50 }, TestContext.Current.CancellationToken);
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+            }
+            catch (IOException)
+            {
+                closed = true;
+            }
+        }
+
+        closed.ShouldBeTrue("the stream that opened after the deadline was not closed");
+    }
+
+    [Fact]
+    public void A_device_one_can_seek_in_is_read_as_a_file_and_it_is_not_a_ZIP()
+    {
+        // /dev/null opens at once and one can seek in it: it is an empty file for the reader of ZIP, as for jornada_ledger_ref.py (exit 1, no report).
+        if (!OperatingSystem.IsLinux() || !File.Exists("/dev/null"))
+        {
+            Assert.Skip("/dev/null of Linux.");
+        }
+
+        var (code, output, error) = Cli.Run("/dev/null");
+
+        (code, output.Length).ShouldBe((1, 0));
+        error.ShouldContain("el archivo no es un ZIP que se pueda leer");
+    }
+
     private static bool CanRead(string path)
     {
         try

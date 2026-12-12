@@ -1023,6 +1023,12 @@
       "jornada.verifier": {
         "type": "Project"
       },
+      "jornada.verifier.cli": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Verifier": "[1.0.0, )"
+        }
+      },
       "Azure.Core": {
         "type": "CentralTransitive",
         "requested": "[1.60.0, )",
