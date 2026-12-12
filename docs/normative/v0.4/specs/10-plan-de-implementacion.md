@@ -176,6 +176,25 @@ flowchart LR
 - **Punto de control obligatorio (al publicarse las disposiciones):** en ≤ 5 días hábiles desde la publicación en el DOF, el dueño revisa con este documento y con 01: (a) quién queda obligado y desde cuándo (por tamaño, sector o régimen); (b) si cambia el alcance de F1 (p. ej. un formato oficial, un plazo de entrega o un medio de verificación exigido); (c) si conviene adelantar o recortar bloques o cambiar segmentos; (d) el calendario. El resultado se registra como fila `D##` en el README y, si cambia el alcance, activa BLK-F3-012 (§6) con prioridad.
 - **Escenarios previstos:** si la STPS da a las pymes plazo hasta 2028 o después → se confirma el calendario y se refuerza el segmento pyme; si exige formato o medio concreto desde enero a todos → se evalúa una versión recortada (registro + correcciones + exportación) solo si el abogado confirma que es defendible, sin saltarse el pentest ni el anclaje WORM.
 
+### 2.9 Reordenamiento por la resolución del 10-dic-2026 (D54–D63)
+
+La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) reordena el trabajo restante sin saltarse dependencias técnicas ni compuertas normativas. Los «Depende de» del catálogo (§3) mandan sobre este orden: si un bloque de un paso depende de otro de un paso posterior, ese otro se adelanta, como BLK-F1-021 en el paso 4.
+
+| Orden | Entrega | Bloques | Condición |
+|---:|---|---|---|
+| 1 | Regularización normativa | PR de documentación (D54–D63, H-006, este plan, 07 y ADR) | Los fusiona el dueño; ratifican las decisiones |
+| 2 | Cierre parcial de reportes | BLK-F1-032 (D54) | Sin acreditar RF-REP-001, 006 y 012 CA1 |
+| 3 | Privacidad y retención | BLK-F1-033 (D56) | Entrega parcial por almacén; ejecución definitiva tras resolver el PR #48 |
+| 4 | Motor laboral | BLK-F2-003, BLK-F1-021 (núcleo web, adelantado del paso 6), BLK-F2-004, BLK-F2-011 adelantado (H-002), BLK-F2-005, BLK-F2-010, BLK-F1-028, en ese orden | Respeta los «Depende de»: BLK-F2-004 y BLK-F1-028 requieren BLK-F1-021, BLK-F2-005 y BLK-F2-011 requieren BLK-F2-003 y BLK-F2-004, y BLK-F2-010 requiere BLK-F2-004 y BLK-F2-005. Reglas de RN-026, RN-027 y RN-071 según el dictamen (README §4.1 pregunta 11) |
+| 5 | Importación | BLK-F1-009 (D57) | Carga por la API y política WAF por ruta |
+| 6 | Notificaciones web | El escalamiento de BLK-F1-017 (D59): `MissingPunchEscalatedV1`, su consumidor en BLK-F1-021 y la conciliación histórica | Sin push ni app; el núcleo de BLK-F1-021 ya llegó en el paso 4 |
+| 7 | Web y backend sin la app (D60) | BLK-F1-022, BLK-F1-026 (sin la selfie del `EvidencePanel`), BLK-F1-027 (sin la caché offline de la app; constancia PDF condicionada a D62), núcleo de backend de BLK-F1-024 (sin la app kiosco) | BLK-F1-022 requiere BLK-F1-021 (paso 4); BLK-F1-024, 026 y 027 solo dependen de bloques ya terminados (BLK-F1-017, 018 y 019), así que se pueden adelantar |
+| 8 | Exportaciones y evidencia | BLK-F1-032 (exportación asíncrona), BLK-F1-015 (D61), BLK-F1-030, BLK-F1-031 | Se pueden adelantar los independientes |
+| 9 | Integraciones externas | Correo y SMS (D58), BLK-F1-011…014, 023, 025 y la app kiosco de BLK-F1-024 (D60); con ellas se acreditan las partes móviles de BLK-F1-021, 026 y 027 | En paralelo desde que existan cuentas; no bloquean web ni backend |
+| 10 | Validación en staging | BLK-F0-009 (despliegue), BLK-F1-034 | La infraestructura se inicia en paralelo; los gates definitivos van antes del piloto. BLK-F1-034 exige todos los bloques F1, incluidos los del paso 7 |
+
+**Dependencias que se relajan (D60):** BLK-F1-021 ya no espera a BLK-F1-011 (solo el push); BLK-F1-026 ya no espera a BLK-F1-023 (solo la selfie del `EvidencePanel`); BLK-F1-027 ya no espera a BLK-F1-014 (solo la caché offline de la app); el núcleo de backend de BLK-F1-024 no espera a BLK-F1-012 (la app kiosco sí). En cada bloque, la parte móvil se acredita cuando exista la app; la parte web y de backend, al terminarla. Ninguna parte se da por terminada sin su evidencia: lo validado solo en CI (Azurite, Testcontainers) no acredita lo que exige staging (D56, D61).
+
 ## 3. Catálogo de bloques
 
 ### 3.0 Convenciones del catálogo
@@ -403,6 +422,7 @@ flowchart LR
 - **Terminado cuando:** TST-058, TST-059; 50 pendientes enviados en ≤ 60 s (RF-MAR-007 CA2); capacidad de 1,000 marcajes o 14 días probada; Maestro en modo avión (Android) y prueba manual en iPhone.
 
 #### BLK-F1-015 · Raíz Merkle diaria, anclaje WORM y verificación diaria · `L` · back (CODEOWNERS)
+- **Resolución del 10-dic-2026 (D61):** se construye ya, según ADR-003 y sin algoritmo alternativo; las pruebas con Azurite sirven para desarrollar y la validación definitiva de inmutabilidad (política bloqueada, denegación de modificar y borrar, permisos, recuperación y verificación independiente) es en staging de Azure.
 - **Objetivo:** fecha cierta e inmutabilidad fuera del alcance del DBA.
 - **Alcance:** `AnchorDailyRootsJob` (00:10 UTC, cola `critical`, un job por tenant); Merkle RFC 6962 con hojas por razón social–trabajador; `anchor.json` canónico con `prevAnchorSha256` y cabeza de la bitácora; escritura en la cuenta WORM (rutas de 05 §5.6); `integ.DailyAnchor`; anclaje también sin actividad; `VerifyIntegrityJob` (01:00 UTC: entradas del día + 1/7 de trabajadores con recálculo completo + comparación SQL vs WORM) con alerta **P1**.
 - **Implementa:** D13; ADR-003; 05 §5.6–§5.7; NRM-012; SEC-007, SEC-009 (interno); RNF-026; `ENT-DailyAnchor`, `ENT-DailyMerkleRoot`, `ENT-AuditChainHead`; API-Integrity.
@@ -450,9 +470,10 @@ flowchart LR
 #### BLK-F1-021 · Notificaciones núcleo · `M` · back
 - **Objetivo:** que el trabajador y RH se enteren de lo que requiere acción, sin datos personales fuera de México (D22, D26).
 - **Alcance:** módulo `Notifications`: `Notification` in-app (centro mínimo), `NotificationDelivery`, `DeviceToken`; push directo FCM HTTP v1 y APNs (.p8) desde el Worker; correo ACS; plantillas Fluid es-MX con **clasificación de variables** y prueba de contrato (push **y correo** sin `Personal`/`Sensitive`, D22, D26); eventos: corrección propuesta y resuelta, resultado de revisión, faltante, convenio pendiente; caída a in-app + correo ante token inválido.
-- **No incluye:** preferencias, desconexión, escalamientos, resumen diario (BLK-F2-007).
+- **No incluye:** preferencias, desconexión, escalamientos (salvo el de faltantes de D59), resumen diario (BLK-F2-007).
+- **Sin la app (D60):** el centro in-app web, el correo (deshabilitado por bandera hasta aprovisionar ACS, D58) y el consumidor de `MissingPunchEscalatedV1` con aviso web al jefe o a RH (D59) no esperan a BLK-F1-011; el push FCM/APNs y `DeviceToken` se agregan cuando existan BLK-F1-011 y las cuentas.
 - **Implementa:** RF-NOT-001, 002, 003 (subconjunto); PRV-029; D22, D26; ADR-013; RNF-021 (instrumentación); `ENT-Notification`, `ENT-NotificationDelivery`, `ENT-DeviceToken`; API-Notifications.
-- **Depende de:** BLK-F1-019, BLK-F1-011.
+- **Depende de:** BLK-F1-019 (el push, también de BLK-F1-011; D60).
 - **Terminado cuando:** TST-075; RF-NOT-001 (caída de canal); métricas de entrega publicadas.
 
 #### BLK-F1-022 · Jornada y correcciones: pantallas · `L` · mixto
@@ -461,6 +482,7 @@ flowchart LR
 - **Implementa:** RF-COR-002…005, 007 (UI); UX-021, 022, 023, 055, 072; API-Corrections, API-Me (`/me/workdays`), API-Team (`/employees/{employeeId}/workdays`).
 - **Depende de:** BLK-F1-019, BLK-F1-021.
 - **Terminado cuando:** TST-026 (E2E: rechazo → `EmployerResolved` → "en disputa" visible en app y web); Maestro "aceptar corrección desde la notificación en ≤ 2 toques"; axe; capturas.
+- **Sin la app (D60):** las pantallas web (UX-021, 022, 023 web, 055, 072) se construyen y acreditan sin esperar a la app; la parte de app de TST-026 y la prueba Maestro se acreditan cuando exista.
 
 #### BLK-F1-023 · Selfie-evidencia · `L` · mixto
 - **Objetivo:** foto como evidencia sin biometría (D11), con retención corta y acceso controlado.
@@ -476,6 +498,7 @@ flowchart LR
 - **Implementa:** RF-ADM-016, RF-VER-004; RN-142 (QR), RN-151 (parcial); SEC-017, SEC-018; ADR-006; UX-060, 061, 093; `ENT-Kiosk`, `ENT-KioskStatus`, `ENT-KioskPairingCode`; API-Kiosks.
 - **Depende de:** BLK-F1-012, BLK-F1-018.
 - **Terminado cuando:** RF-VER-004 CA1–CA3, RF-ADM-016 CA1–CA3; TST-062, TST-063; kiosco 24 h continuas sin reinicio (resistencia de 30 días en BLK-F3-009).
+- **Núcleo de backend sin la app (D60):** el emparejamiento (`POST /api/v1/kiosks/pair`), `RotatingQrEvaluator`, `QrTokenReplayed`, el latido con `KioskHeartbeatMonitorJob` y UX-093 en web dependen solo de BLK-F1-018; la app kiosco y las pruebas de dispositivo siguen dependiendo de BLK-F1-012.
 
 #### BLK-F1-025 · Distribución móvil para piloto · `M` · móvil
 - **Objetivo:** apps aprobadas en tiendas con tiempo para corregir rechazos antes del piloto.
@@ -488,20 +511,21 @@ flowchart LR
 - **Objetivo:** que RH valide marcajes dudosos en segundos con la evidencia a la vista.
 - **Alcance:** UX-071 con `EvidencePanel` (punto, geocerca y círculo de precisión; selfie bajo demanda con reautenticación y registro de acceso; señales en lenguaje claro; historial reciente), filtros, validación en lote, "proponer invalidación" (crea corrección), indicador de SLA; alternativa tabular accesible al mapa. Mapas y fotos solo en web (D31).
 - **Implementa:** RF-VER-014; RN-170; PRV-032; D31; UX-071; `ENT-PunchView`, `ENT-PunchEvidence`, `ENT-PunchLocation`; API-PunchReviews, API-Punches (evidencia).
-- **Depende de:** BLK-F1-018, BLK-F1-019, BLK-F1-023.
-- **Terminado cuando:** RF-VER-014 CA1/CA2 extremo a extremo; axe; acceso a selfie registrado y visible en bitácora.
+- **Depende de:** BLK-F1-018, BLK-F1-019 (la selfie del `EvidencePanel`, también de BLK-F1-023; D60).
+- **Terminado cuando:** RF-VER-014 CA1/CA2 extremo a extremo; axe; acceso a selfie registrado y visible en bitácora (esta última parte, cuando exista BLK-F1-023).
 
 #### BLK-F1-027 · Historial, comprobante y constancia PDF · `L` · mixto
 - **Objetivo:** que el trabajador tenga acceso y prueba de su registro (NRM-008, PRV-017).
 - **Alcance:** UX-020 (día/semana/mes con caché offline de 31 días), UX-042 (mis documentos), UX-043 (privacidad y mis datos: lo registrado, descarga); RF-MAR-012 completo (estado actualizado, búsqueda por folio para RH); constancia PDF ≤ 12 meses con código de verificación (QuestPDF; licencia Community, 05 A-07), también generable por RH para extrabajadores.
 - **Implementa:** RF-MAR-012, 013, 014; NRM-008; PRV-017; UX-020, 042, 043; `ENT-ExportJob` (`EmployeeCertificate`), `ENT-PublicVerificationRecord`; API-Me, API-Punches, API-Exports.
-- **Depende de:** BLK-F1-017, BLK-F1-019, BLK-F1-014.
+- **Depende de:** BLK-F1-017, BLK-F1-019 (la caché offline de la app, también de BLK-F1-014; D60). La constancia PDF queda condicionada a la licencia de QuestPDF (D62).
 - **Terminado cuando:** RF-MAR-012 CA1/CA2, 013 CA1/CA2, 014 CA1/CA2; descarga de 12 meses en < 10 s (PRV-017 CA).
 
 #### BLK-F1-028 · Resumen semanal y conformidad · `M` · mixto
 - **Objetivo:** refuerzo semanal del registro acordado, activo por defecto (D21).
 - **Alcance:** `IssueTimesheetsJob` semanal, dentro de las **24 h** posteriores al cierre de la semana laboral (D37); `TimesheetDeadlineJob` con plazo de **5 días naturales** desde la entrega y `NoResponse` al vencer (D37); `Timesheet` con hash canónico ligado a las cabezas de cadena; respuestas `Acknowledged`/`Objected`/`NoResponse` (sin aceptación tácita); la objeción genera **un solo caso para RH** con los días objetados (D29), que se resuelve con correcciones; versiones nuevas ante cambios posteriores; entrada de ledger `TimesheetAcknowledged`; no se genera para exentos; UX-024.
-- **Implementa:** RF-COR-009; NRM-016; RN-169, RN-188; D21, D29, D37; UX-024; `ENT-Timesheet`, `ENT-TimesheetAcknowledgement`, `ENT-TimesheetObjectionCase`; API-Timesheets.
+- **Implementa:** RF-COR-009; RF-REP-010 (parcial: porcentaje de resúmenes confirmados, objetados y sin respuesta del reporte de calidad del registro, D54 DD-4); NRM-016; RN-169, RN-188; D21, D29, D37; UX-024; `ENT-Timesheet`, `ENT-TimesheetAcknowledgement`, `ENT-TimesheetObjectionCase`; API-Timesheets.
+- **Resolución del 10-dic-2026 (D54 DD-4, D63):** API-Timesheets completa vive aquí, incluido `GET /timesheets` (avance de conformidad para jefes y RH) y el porcentaje de resúmenes confirmados, objetados y sin respuesta del reporte de calidad del registro; todo en web, sin depender de la app. Conformidad, objeción y correcciones trazables, sin aceptación por silencio (D14).
 - **Depende de:** BLK-F1-019, BLK-F1-021.
 - **Terminado cuando:** TST-070, TST-084; RF-COR-009 CA1 y CA2 adaptado a D29.
 
@@ -530,14 +554,18 @@ flowchart LR
 - **Objetivo:** lo mínimo para operar y para demostrar la calidad del registro.
 - **Alcance:** UX-070 básico (presentes, sin marcaje, en revisión, faltantes, sin convenio), tablero del día del jefe en web (UX-050 web; móvil en BLK-F2-004), UX-111 básicos: asistencia, horas trabajadas vs. programadas, calidad y defendibilidad del registro (% en revisión, % corregido, % en disputa, % sin convenio), filtros por alcance y por estructura vigente a la fecha del dato, exportación Excel/CSV síncrona ≤ 10,000 filas; caché de 30 s; métricas según 04 (`MET` incluidos); **sin réplica de lectura** (D23): desde `WorkdayRecord` y `DailyEmployeeFact`.
 - **Implementa:** RF-REP-001, 003, 006, 010, 011, 012 (parcial); D23; UX-050 (web), UX-070, UX-111.
-- **Depende de:** BLK-F1-017, BLK-F1-020.
+- **No incluye (D54, D55):** el rol `ExecutiveViewer` (BLK-F3-003; mientras, alcance vacío y denegación por defecto); el resumen semanal y su avance de conformidad, con el porcentaje de resúmenes del reporte de calidad (BLK-F1-028, DD-4).
+- **Depende de:** BLK-F1-017, BLK-F1-020; la exportación asíncrona pendiente (RF-REP-012 CA1, D54), también de BLK-F1-021 (aviso web al terminar) y BLK-F1-029 (`ExportJob`, `GenerateExportJob`, Blob privado y descarga).
 - **Terminado cuando:** CA de los RF listados; tablero del día p95 ≤ 2 s con 2,000 trabajadores sintéticos (RNF-011, escala piloto); fórmulas de 04 probadas con *fixtures*.
+- **Cierre parcial (D54):** el bloque se entrega sin acreditar RF-REP-001 CA1 (retardo avisado; se acredita con BLK-F2-005), RF-REP-006 CA1 (horas extra autorizadas; con BLK-F2-011) ni RF-REP-012 CA1 (exportación asíncrona). Mientras: 35 presentes y 5 sin registrar en el caso de RF-REP-001; horas programadas, trabajadas y su diferencia, sin declarar autorizadas horas que no lo están; y CSV síncrono ≤ 10,000 filas. Los reportes llevan la leyenda "las ausencias autorizadas aún no se registran" hasta BLK-F2-010 (DD-2) y un día sin marcajes se muestra "Sin registro", nunca "Falta" (D63). En días pasados, tras un traslado o un cambio de jefe, se ve la intersección del alcance actual y el de esa fecha (DD-1). RNF-011 sigue pendiente sin evidencia.
+- **Exportación asíncrona de reportes (D54, pendiente de este bloque):** `POST /exports/reports` → `202` con `Location` → cola `exports` (Outbox + Hangfire) → Blob privado → centro de descargas → aviso web; reutiliza `ExportJob`, `ExportFile`, `GenerateExportJob` y `ExportRequestedV1` con una estrategia de reportes junto a la de autoridad. Revalida el alcance al generar y al descargar. Se acredita con RF-REP-012 CA1 (50,000 filas con aviso), errores, cancelación, reintentos, duplicados, accesos revocados y aislamiento de tenants.
 
 #### BLK-F1-033 · Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo · `L` · mixto
 - **Objetivo:** que los derechos ARCO y el congelamiento de supresión existan **desde el primer dato personal real**, no desde GA (auditoría A-03 y A-04). F2/F3 automatizan lo que aquí se crea.
 - **Alcance:** (1) **ARCO manual:** canal de solicitud (formulario web autenticado y correo de privacidad publicado en el aviso), roles definidos (empleador = responsable que resuelve; Jornada = encargado que asiste y reenvía en ≤ 3 días hábiles lo que reciba, PRV-021), verificación de identidad documentada, registro en `ENT-ArcoRequest` con temporizadores de **20 días hábiles para responder y 15 para hacer efectivo** (PRV-018), bloqueo cuando aplica (PRV-020), pantalla mínima de bandeja para RH, runbook `docs/privacy/arco-manual.md` con plantillas de respuesta y **los cuatro derechos** (acceso, rectificación, cancelación y oposición) según la **matriz por tipo de dato y almacén de 08 §4.10**, con fundamento de improcedencia y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>` que exigen la resolución firmada, reutilizan los *handlers* de dominio (incluido `IsHeld()`) y dejan `AuditEntry`/`PurgeLogEntry` (auditoría V2-02); (2) **legal hold mínimo:** `ENT-LegalHold` (por trabajador, centro, razón social o periodo, con referencia de expediente), endpoints de alta y levantamiento en API-Privacy-Admin con bitácora en `AuditEntry`, y la verificación `IsHeld()` que **todo** proceso de supresión debe invocar; **ningún job de supresión se habilita en producción sin este bloque**.
 - **Fuera de alcance:** búsqueda automática en todos los almacenes, supresión verificable con constancia y "eliminar mi cuenta" en la app (BLK-F3-006); UI completa de retención y legal hold y `RetentionJob` (BLK-F2-001).
 - **Implementa:** PRV-018…021 (manual), PRV-020, PRV-025; RF-AUT-008 (mínimo); D28; auditoría A-03/A-04; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin.
+- **Resolución del 10-dic-2026 (D56):** se inicia ya, con entrega parcial para los almacenes que existen (los criterios de selfies, dispositivos y ausencias quedan pendientes en sus bloques); la herramienta `jornada-admin` corre en un contenedor privado con identidad administrada sobre los procedimientos firmados del PR #48, que debe resolverse antes de la ejecución definitiva; contrato por categoría de datos (nombre propuesto `IPersonalDataHandler`) con un gate de CI que lo contrasta con el inventario; los simulacros de TST-098 corren primero en CI con datos sintéticos y se repiten en staging real antes del piloto. Plazos operativos de D56 sujetos a dictamen.
 - **Depende de:** BLK-F1-002, BLK-F1-020.
 - **Terminado cuando:** TST-073 (con un job de supresión de prueba) y TST-098 (simulacros ARCO de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); se ejecuta **antes** de BLK-F1-034 y el gate F1 lo exige.
 
@@ -648,13 +676,13 @@ flowchart LR
 - **Terminado cuando:** RF-INT-002 CA1/CA2, RF-INT-003 CA1 con un archivo importado con éxito en la nómina de un piloto; nómina 5,000 × quincena ≤ 2 min en `perf` (TST-104).
 
 #### BLK-F3-003 · Hechos diarios completos y tablero de periodo · `L` · mixto
-- **Alcance:** `DailyEmployeeFact` y `WeeklyEmployeeFact` con todas las columnas de 04 §2.2–§2.3 (`AbsenceCategory`, `LegalOverflowMinutes`), hechos de casos (04 §2.4), índice columnstore, **`PeriodUnitFact` obligatorio** con `AggregateRefreshJob` (04 S-09, D23), snapshots de cierre, puentes de equipo (D38); tablero de dirección para `ExecutiveViewer` con supresión de celdas < 5 (10 en salud, D40) y las dos métricas de ausentismo (D41, MET-007); UX-110 con comparativos y recorrido hasta la evidencia (09 §6.1–§6.3); estructura vigente a la fecha del dato; sin réplica de lectura (D23).
+- **Alcance:** `DailyEmployeeFact` y `WeeklyEmployeeFact` con todas las columnas de 04 §2.2–§2.3 (`AbsenceCategory`, `LegalOverflowMinutes`), hechos de casos (04 §2.4), índice columnstore, **`PeriodUnitFact` obligatorio** con `AggregateRefreshJob` (04 S-09, D23), snapshots de cierre, puentes de equipo (D38); tablero de dirección para `ExecutiveViewer` con supresión de celdas < 5 (10 en salud, D40), umbrales `max(5, Reports.min_cell_size)` y `max(10, Reports.min_cell_size)` y supresión complementaria por fila, columna y totales (D55); el rol no se libera sin pruebas de que no expone individuos ni permite inferirlos y las dos métricas de ausentismo (D41, MET-007); UX-110 con comparativos y recorrido hasta la evidencia (09 §6.1–§6.3); estructura vigente a la fecha del dato; sin réplica de lectura (D23).
 - **Implementa:** RF-REP-002, 011; ADR-014; D23, D38, D40, D41; MET-001…057; UX-110; `ENT-DailyEmployeeFact`, `ENT-WeeklyEmployeeFact`, `ENT-PeriodUnitFact`, `ENT-FactSnapshot`, `ENT-ReportDimension`, `ENT-RequestFact`, `ENT-CorrectionFact`, `ENT-DailySignalFact`, `ENT-AlertFact`, `ENT-VacationPeriodFact`; API-Reports, API-Metrics.
 - **Depende de:** BLK-F2-011, BLK-F2-010, BLK-F2-008.
 - **Terminado cuando:** TST-103 (RNF-011: ≤ 2 s con 2,000 y ≤ 5 s con 25,000 trabajadores); fórmulas `MET` de 04 con *fixtures*; TST-081 (agregación mínima de `ExecutiveViewer`), TST-087 (dos métricas de ausentismo).
 
 #### BLK-F3-004 · Catálogo de reportes y exportación Excel/CSV/PDF · `L` · mixto
-- **Alcance:** los `REP` de 04 no cubiertos en F1 (puntualidad, ausentismo, horas vs. programadas, extra, vacaciones, cumplimiento de jornada máxima y descansos), exportación asíncrona > 10,000 filas, UX-111 completo.
+- **Alcance:** los `REP` de 04 no cubiertos en F1 (puntualidad, ausentismo, horas vs. programadas, extra, vacaciones, cumplimiento de jornada máxima y descansos), exportación asíncrona > 10,000 filas (la base se adelanta a BLK-F1-032 por D54; aquí se extiende a los `REP` de F3), UX-111 completo.
 - **Implementa:** RF-REP-004, 005, 007, 008, 009, 012; REP-004…016, REP-021…033 no cubiertos en F1 (04 §4); API-Reports, API-Exports.
 - **Depende de:** BLK-F3-003.
 - **Terminado cuando:** cada `REP` de 04 con *fixture* y prueba; RF-REP-012 CA.
@@ -801,13 +829,13 @@ Generada con `python3 tools/build_matrix.py --blk-table` (13-nov-2026) a partir 
 | BLK-F1-025 | — | — |
 | BLK-F1-026 | ENT-PunchEvidence, ENT-PunchLocation, ENT-PunchView | API-PunchReviews, API-Punches |
 | BLK-F1-027 | ENT-ExportJob, ENT-PublicVerificationRecord | API-Exports, API-Me, API-Punches, API-Reports |
-| BLK-F1-028 | ENT-Timesheet, ENT-TimesheetAcknowledgement, ENT-TimesheetObjectionCase | API-Timesheets |
+| BLK-F1-028 | ENT-Timesheet, ENT-TimesheetAcknowledgement, ENT-TimesheetObjectionCase | API-Reports, API-Timesheets |
 | BLK-F1-029 | ENT-AuditEntry, ENT-ExportJob, ENT-RegulatoryParameterSet | API-Admin-Policies, API-Exports, API-Platform |
 | BLK-F1-030 | ENT-DailyAnchor, ENT-DailyMerkleRoot, ENT-ExportFile, ENT-ExportJob, ENT-LedgerEntry | API-Exports, API-Integrity |
 | BLK-F1-031 | ENT-PublicVerificationRecord | API-Exports, API-Integrity, API-Me, API-PublicVerify |
-| BLK-F1-032 | ENT-DailyEmployeeFact, ENT-WorkdayRecord | API-Exports, API-Reports, API-Team, API-Timesheets |
+| BLK-F1-032 | ENT-DailyEmployeeFact, ENT-ExportFile, ENT-ExportJob, ENT-WorkdayRecord | API-Exports, API-Reports, API-Team |
 | BLK-F1-034 | — | — |
-| BLK-F1-033 | ENT-ArcoRequest, ENT-AuditEntry, ENT-LegalHold | API-Privacy-Admin |
+| BLK-F1-033 | ENT-ArcoRequest, ENT-AuditEntry, ENT-LegalHold, ENT-PurgeLogEntry | API-Privacy-Admin |
 | BLK-F2-001 | ENT-LegalHold, ENT-PurgeLogEntry, ENT-RetentionPolicy, ENT-RetentionRun | API-Admin-Policies, API-Privacy-Admin |
 | BLK-F2-002 | ENT-Kiosk, ENT-KioskCredential | API-Kiosks, API-Punches, API-Sync |
 | BLK-F2-003 | ENT-ShiftOverride, ENT-ShiftRotation, ENT-WorkScheduleVersion, ENT-WorkWeekDistribution | API-Admin-Policies |
@@ -823,7 +851,7 @@ Generada con `python3 tools/build_matrix.py --blk-table` (13-nov-2026) a partir 
 | BLK-F3-001 | ENT-ExtemporaneousAdjustment, ENT-FactSnapshot, ENT-PayPeriod, ENT-PayPeriodClose | API-Admin-Policies, API-PayPeriods |
 | BLK-F3-002 | ENT-ExportJob, ENT-PayrollExportLayout | API-Admin-Policies, API-Exports |
 | BLK-F3-003 | ENT-AlertFact, ENT-CorrectionFact, ENT-DailyEmployeeFact, ENT-DailySignalFact, ENT-FactSnapshot, ENT-PeriodUnitFact, ENT-ReportDimension, ENT-RequestFact, ENT-VacationPeriodFact, ENT-WeeklyEmployeeFact | API-Metrics, API-Reports |
-| BLK-F3-004 | — | API-Exports, API-Reports |
+| BLK-F3-004 | — | API-Exports, API-Reports, API-Team |
 | BLK-F3-005 | ENT-AlertFact, ENT-ComplianceAlert | API-Reports |
 | BLK-F3-006 | ENT-ArcoRequest, ENT-PurgeLogEntry, ENT-RetentionRun, ENT-Tenant | API-Platform, API-Privacy-Admin |
 | BLK-F3-007 | ENT-FeatureFlag, ENT-Plan, ENT-SupportAccessGrant | API-Platform, API-SupportAccess |
