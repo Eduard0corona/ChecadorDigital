@@ -26,4 +26,11 @@ public static class RateLimitPolicies
     /// the other reads of 07 join it as they are touched.
     /// </summary>
     public const string Read = "read";
+
+    /// <summary>
+    /// The sensitive anonymous operations (07 §1.7: by IP and account, 10 per 15 minutes; OTP, activation, pairing and <c>/verify</c>). Jornada.Identity
+    /// counts its activation per IP and code itself (ActivationAttemptLimiter); the API counts the public verification of <c>/verify</c> (BLK-F1-031 part
+    /// 31e) per address, since it has no account.
+    /// </summary>
+    public const string AuthSensitive = "auth-sensitive";
 }

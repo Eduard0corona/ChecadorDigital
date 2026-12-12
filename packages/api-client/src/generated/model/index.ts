@@ -216,6 +216,8 @@ export * from './problemDetailsErrors';
 export * from './proofLeafView';
 export * from './proposedLocalTime';
 export * from './proposedValues';
+export * from './publicManifestUpload';
+export * from './publicVerificationView';
 export * from './publishAgreementDraft';
 export * from './publishPrivacyNoticeDraft';
 export * from './punchAnnotationList';

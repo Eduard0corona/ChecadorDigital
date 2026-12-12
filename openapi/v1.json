@@ -22946,6 +22946,206 @@
         ],
         "x-reauth": true
       }
+    },
+    "/verify/manifests": {
+      "post": {
+        "tags": [
+          "API-PublicVerify"
+        ],
+        "summary": "Verifica el manifest.json y el manifest.jws de un paquete probatorio, sin sesión",
+        "description": "Verificación pública de un paquete probatorio (RF-AUT-004) por sus dos archivos de firma: manifestJson son los bytes exactos de manifest.json y manifestJws los de manifest.jws, cada uno en base64 (RFC 4648 §4, con relleno). Nunca el paquete: sus demás archivos se comparan con el manifiesto en el verificador (jornada-verify). El servidor calcula el SHA-256 de manifest.json, lo busca en el registro público y verifica la firma con las llaves públicas que publica la plataforma (el JWKS de SEC-054, jornada-signature/v1). La respuesta es la de GET /verify/{code}: Authentic con kind, generatedOn, employerName y recordCount cuando el manifiesto está registrado y vigente y su firma es válida; si no, NoMatch con esos campos en null, sin decir qué falló. Un archivo que falta o no es base64, o un manifest.jws de más de 1 KB, también es NoMatch, sin consultar nada. El cuerpo es de a lo más 256 KB (413 PayloadTooLarge); un cuerpo que no es JSON, 400 o 415. Cache-Control: no-store. Cuota auth-sensitive por dirección, compartida con GET /verify/{code}; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "PublicVerify_CheckManifest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicManifestUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicVerificationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-rf": [
+          "RF-AUT-004"
+        ],
+        "x-sec": [
+          "SEC-009",
+          "SEC-027",
+          "SEC-054",
+          "SEC-055"
+        ],
+        "x-roles": [ ],
+        "x-rate-limit-policy": "auth-sensitive"
+      }
+    },
+    "/verify/{code}": {
+      "get": {
+        "tags": [
+          "API-PublicVerify"
+        ],
+        "summary": "Verifica un documento por su código de verificación o su folio, sin sesión (JSON o página por Accept)",
+        "description": "Verificación pública (RF-AUT-004). code es el código de verificación que imprime el documento (V7Q2-K9M4-XP3D) o su folio (un UUID). El código se normaliza antes de buscarlo: mayúsculas o minúsculas, sin espacios ni guiones, y I o L como 1 y O como 0 (Crockford). result es Authentic cuando el registro existe y está vigente (ni revocado ni vencido), con kind (el tipo de documento), generatedOn (la fecha de generación, aaaa-mm-dd, en la zona America/Mexico_City), employerName (la razón social, o \"Patrón registrado\" si el patrón es persona física) y recordCount (los registros). Si no, result es NoMatch, también con 200 y con esos campos en null: la respuesta no distingue un código que no existe, revocado, vencido o mal escrito. Nunca lleva el tenant, el folio, el código ni ningún id, ni datos personales. Por Accept: JSON cuando la solicitud lo acepta y no prefiere HTML (sin Accept, */* o application/json); si no, una página HTML mínima en es-MX con el mismo resultado (\"Auténtico — generado el 03-feb-2027 por …\" o \"No coincide\"); nunca 406. Cache-Control: no-store y Vary: Accept. Cuota auth-sensitive por dirección: 10 solicitudes cada 15 minutos, compartida con POST /verify/manifests; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "PublicVerify_Get",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicVerificationView"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-rf": [
+          "RF-AUT-004"
+        ],
+        "x-sec": [
+          "SEC-009",
+          "SEC-027",
+          "SEC-055"
+        ],
+        "x-roles": [ ],
+        "x-rate-limit-policy": "auth-sensitive"
+      }
     }
   },
   "components": {
@@ -29549,6 +29749,69 @@
         },
         "additionalProperties": false
       },
+      "PublicManifestUpload": {
+        "required": [
+          "manifestJson",
+          "manifestJws"
+        ],
+        "type": "object",
+        "properties": {
+          "manifestJson": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "manifestJws": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PublicVerificationView": {
+        "required": [
+          "result",
+          "kind",
+          "generatedOn",
+          "employerName",
+          "recordCount"
+        ],
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "generatedOn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "employerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "PublishAgreementDraft": {
         "required": [
           "isSubstantial"
@@ -34197,6 +34460,9 @@
     },
     {
       "name": "API-Privacy"
+    },
+    {
+      "name": "API-PublicVerify"
     },
     {
       "name": "API-PunchReviews"
