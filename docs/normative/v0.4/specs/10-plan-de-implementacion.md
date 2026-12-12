@@ -540,6 +540,7 @@ flowchart LR
 - **Implementa:** PRV-018…021 (manual), PRV-020, PRV-025; RF-AUT-008 (mínimo); D28; auditoría A-03/A-04; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin.
 - **Depende de:** BLK-F1-002, BLK-F1-020.
 - **Terminado cuando:** TST-073 (con un job de supresión de prueba) y TST-098 (simulacros ARCO de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); se ejecuta **antes** de BLK-F1-034 y el gate F1 lo exige.
+- **Procedimientos de `retention` (mecanismo ratificado por el dueño el 12-dic-2026 en el PR #48; 06 §8, `registro-de-aprobaciones.md` §3):** los que este bloque use se firman con las condiciones de 06 §8 (tenant y alcance, legal hold, autorización y folio, auditoría; `Jornada.PurgeMode` no es autorización) y se acreditan también con TST-119 (pruebas negativas del rol de retención). La ratificación del mecanismo no acredita los requisitos de ARCO y legal hold de D56 ni la prueba en staging real, no habilita purgas reales ni acredita el piloto.
 
 #### BLK-F1-034 · Producción, rendimiento y endurecimiento pre-piloto · `L` · infra (dueño + proveedor de pentest)
 - **Objetivo:** pasar el gate F1 (§5.3) y operar el piloto con seguridad.
@@ -807,8 +808,8 @@ Generada con `python3 tools/build_matrix.py --blk-table` (13-nov-2026) a partir 
 | BLK-F1-030 | ENT-DailyAnchor, ENT-DailyMerkleRoot, ENT-ExportFile, ENT-ExportJob, ENT-LedgerEntry | API-Exports, API-Integrity |
 | BLK-F1-031 | ENT-PublicVerificationRecord | API-Exports, API-Integrity, API-Me, API-PublicVerify |
 | BLK-F1-032 | ENT-DailyEmployeeFact, ENT-WorkdayRecord | API-Exports, API-Reports, API-Team, API-Timesheets |
+| BLK-F1-033 | ENT-ArcoRequest, ENT-AuditEntry, ENT-LegalHold, ENT-PurgeLogEntry | API-Privacy-Admin |
 | BLK-F1-034 | — | — |
-| BLK-F1-033 | ENT-ArcoRequest, ENT-AuditEntry, ENT-LegalHold | API-Privacy-Admin |
 | BLK-F2-001 | ENT-LegalHold, ENT-PurgeLogEntry, ENT-RetentionPolicy, ENT-RetentionRun | API-Admin-Policies, API-Privacy-Admin |
 | BLK-F2-002 | ENT-Kiosk, ENT-KioskCredential | API-Kiosks, API-Punches, API-Sync |
 | BLK-F2-003 | ENT-ShiftOverride, ENT-ShiftRotation, ENT-WorkScheduleVersion, ENT-WorkWeekDistribution | API-Admin-Policies |
