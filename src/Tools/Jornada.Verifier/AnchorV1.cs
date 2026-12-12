@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -171,26 +172,61 @@ public static class AnchorV1
         }
     }
 
-    internal static long Integer(JsonElement element, string name, string message) =>
-        element.GetProperty(name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var number)
-            ? number
-            : throw new AnchorFormatException(message);
+    internal static long Integer(JsonElement element, string name, string message) => IntegerValue(element.GetProperty(name), message);
 
-    internal static string Text(JsonElement element, string name, string message) =>
-        element.GetProperty(name) is { ValueKind: JsonValueKind.String } value ? value.GetString()! : throw new AnchorFormatException(message);
+    internal static string Text(JsonElement element, string name, string message) => TextValue(element.GetProperty(name), message);
 
-    internal static Guid Id(JsonElement element, string name, string message)
+    internal static Guid Id(JsonElement element, string name, string message) => IdValue(element.GetProperty(name), message);
+
+    internal static byte[] HashText(JsonElement element, string name, string message) => HashValue(element.GetProperty(name), message);
+
+    // The same readers for a value that is not a member (an item of an array, or a member that may be null), shared by jornada-proof/v1 and
+    // jornada-manifest/v1, whose readers turn the AnchorFormatException into their own.
+    internal static long IntegerValue(JsonElement value, string message) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) ? number : throw new AnchorFormatException(message);
+
+    internal static string TextValue(JsonElement value, string message) =>
+        value.ValueKind == JsonValueKind.String ? value.GetString()! : throw new AnchorFormatException(message);
+
+    internal static Guid IdValue(JsonElement value, string message)
     {
-        var text = Text(element, name, message);
+        var text = TextValue(value, message);
         return LedgerEntryV1.LowercaseUuid().IsMatch(text) ? Guid.ParseExact(text, "D") : throw new AnchorFormatException(message);
     }
 
-    internal static byte[] HashText(JsonElement element, string name, string message)
+    internal static byte[] HashValue(JsonElement value, string message)
     {
-        var text = Text(element, name, message);
+        var text = TextValue(value, message);
         return text.Length == 2 * LedgerV1.HashLength && text.All(static character => character is >= '0' and <= '9' or >= 'a' and <= 'f')
             ? Convert.FromHexString(text)
             : throw new AnchorFormatException(message);
+    }
+
+    internal static DateOnly DayValue(JsonElement value, string message)
+    {
+        var text = TextValue(value, message);
+        return AnchorDocumentV1.DateText().IsMatch(text)
+            && DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+                ? day
+                : throw new AnchorFormatException(message);
+    }
+
+    internal static bool BooleanValue(JsonElement value, string message) =>
+        value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw new AnchorFormatException(message),
+        };
+
+    internal static IReadOnlyList<T> Items<T>(JsonElement value, string message, Func<JsonElement, T> read)
+    {
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            throw new AnchorFormatException(message);
+        }
+
+        return value.EnumerateArray().Select(read).ToList();
     }
 
     internal static JsonDocument ParseJson(ReadOnlyMemory<byte> bytes, string what)
@@ -220,17 +256,19 @@ public sealed record AnchorLeafV1(Guid Employee, long Seq, ReadOnlyMemory<byte> 
     /// <summary>The data of the leaf: the canonical bytes of <c>{"employee","entryHash","seq"}</c>, with the hash in lowercase hex.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><see cref="Seq"/> is below 1 or above <see cref="Jcs.MaxSafeInteger"/>.</exception>
     /// <exception cref="ArgumentException"><see cref="EntryHash"/> is not 32 bytes long.</exception>
-    public byte[] CanonicalBytes()
+    public byte[] CanonicalBytes() => Jcs.Canonicalize(ToJson());
+
+    internal JsonObject ToJson()
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(Seq, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(Seq, Jcs.MaxSafeInteger);
         AnchorV1.RequireHash(EntryHash.Span, "The entryHash of a leaf has 32 bytes.", nameof(EntryHash));
-        return Jcs.Canonicalize(new JsonObject
+        return new JsonObject
         {
             ["employee"] = LedgerV1.FormatId(Employee),
             ["entryHash"] = AnchorV1.Hex(EntryHash.Span),
             ["seq"] = Seq,
-        });
+        };
     }
 
     /// <summary>The hash of the leaf in the tree: <c>SHA-256(0x00 ‖ data)</c>.</summary>
@@ -242,18 +280,23 @@ public sealed record AnchorLeafV1(Guid Employee, long Seq, ReadOnlyMemory<byte> 
     public static AnchorLeafV1 Parse(ReadOnlyMemory<byte> canonicalBytes)
     {
         using var document = AnchorV1.ParseJson(canonicalBytes, "leaf");
-        var root = document.RootElement;
-        AnchorV1.RequireKeys(root, Keys, "A leaf has exactly the keys employee, entryHash and seq.");
-        var seq = AnchorV1.Integer(root, "seq", "The seq of a leaf is an integer.");
+        return Read(document.RootElement);
+    }
+
+    // A leaf as an object inside another document (the leaf of a jornada-proof/v1 proof), with the checks of Parse.
+    internal static AnchorLeafV1 Read(JsonElement element)
+    {
+        AnchorV1.RequireKeys(element, Keys, "A leaf has exactly the keys employee, entryHash and seq.");
+        var seq = AnchorV1.Integer(element, "seq", "The seq of a leaf is an integer.");
         if (seq < 1)
         {
             throw new AnchorFormatException("The seq of a leaf starts at 1.");
         }
 
         return new AnchorLeafV1(
-            AnchorV1.Id(root, "employee", "The employee of a leaf is a UUID in lowercase."),
+            AnchorV1.Id(element, "employee", "The employee of a leaf is a UUID in lowercase."),
             seq,
-            AnchorV1.HashText(root, "entryHash", "The entryHash of a leaf is 64 lowercase hex digits."));
+            AnchorV1.HashText(element, "entryHash", "The entryHash of a leaf is 64 lowercase hex digits."));
     }
 }
 

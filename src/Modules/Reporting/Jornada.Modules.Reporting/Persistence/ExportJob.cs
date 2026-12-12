@@ -113,7 +113,7 @@ internal sealed class ExportFile : ITenantOwned
 
     public Guid ExportJobId { get; set; }
 
-    /// <summary>The name of the file in the export (the name of the template's file and its extension, say <c>jornadas.csv</c>).</summary>
+    /// <summary>The name of the file in the export: the evidence package of an authority export, <c>paquete-probatorio-{folio}.zip</c> (BLK-F1-030 part 30d-2).</summary>
     public string FileName { get; set; } = string.Empty;
 
     /// <summary>

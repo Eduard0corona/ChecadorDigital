@@ -14,6 +14,8 @@ internal static class TenantVocabulary
 
     public const string Grace = "Grace";
 
+    public const string Purged = "Purged";
+
     public const string KekActive = "Active";
 
     public const string MexicoCentral = "mexicocentral";

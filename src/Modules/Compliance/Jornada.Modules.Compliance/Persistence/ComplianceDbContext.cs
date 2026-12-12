@@ -110,9 +110,13 @@ internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> 
             // would let the network of one tenant hang from an entry of another, and block the retention of that entry with a row its tenant cannot see.
             entity.HasAlternateKey(static entry => new { entry.TenantId, entry.Id }).HasName("UQ_AuditEntry_TenantId_Id");
 
-            // RNF-023: the query of 30 days; and the history of one entity.
+            // RNF-023: the query of 30 days; and the history of one entity, which also serves the scope of a person narrower than the tenant (the workers
+            // they reach). That one carries the seq and the columns of the filters, so the page of such a scope is chosen from the index alone: without
+            // them, each entry of thousands of workers was read whole before the sort, 150,000 lookups for a page of one.
             entity.HasIndex(static entry => new { entry.TenantId, entry.OccurredAtUtc }).HasDatabaseName("IX_AuditEntry_TenantId_OccurredAtUtc");
-            entity.HasIndex(static entry => new { entry.TenantId, entry.EntityType, entry.EntityId }).HasDatabaseName("IX_AuditEntry_TenantId_EntityType_EntityId");
+            entity.HasIndex(static entry => new { entry.TenantId, entry.EntityType, entry.EntityId })
+                .HasDatabaseName("IX_AuditEntry_TenantId_EntityType_EntityId")
+                .IncludeProperties(static entry => new { entry.Seq, entry.OccurredAtUtc, entry.ActorUserId, entry.Action });
 
             entity.Property(static entry => entry.Seq).ValueGeneratedNever();
             entity.Property(static entry => entry.OccurredAtUtc).HasColumnType("datetime2(3)");

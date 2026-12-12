@@ -288,6 +288,9 @@
           "NodaTime": "[3.3.7, )"
         }
       },
+      "jornada.verifier": {
+        "type": "Project"
+      },
       "Azure.Core": {
         "type": "CentralTransitive",
         "requested": "[1.60.0, )",

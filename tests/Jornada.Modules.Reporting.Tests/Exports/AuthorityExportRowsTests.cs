@@ -48,6 +48,22 @@ public sealed class AuthorityExportRowsTests
     }
 
     [Fact]
+    public void A_reference_to_the_chain_is_the_entryHash_the_row_was_given_and_fails_when_it_was_given_none_instead_of_being_written_empty()
+    {
+        var hash = SHA256.HashData("entry 3"u8);
+        var workday = ExportFacts.Workday(new LocalDate(2027, 3, 3), Employer.EmployerId, Site, "America/Monterrey", null, null);
+        var punch = ExportFacts.Punch(Employer.EmployerId, Site, Instant.FromUtc(2027, 3, 3, 15, 0), "America/Monterrey", "America/Monterrey");
+
+        ((ReadOnlyMemory<byte>)new PunchExportRow(Party, punch, workday.Date, hash).Value(ExportVocabulary.PunchEntryHash)!).ToArray().ShouldBe(hash);
+        ((IReadOnlyList<ReadOnlyMemory<byte>>)new WorkdayExportRow(Party, workday, DateTimeZone.Utc, DateTimeZone.Utc, []).Value(ExportVocabulary.WorkdayEntryHashes)!)
+            .ShouldBeEmpty("a workday without punches references no entry");
+        Should.Throw<InvalidOperationException>(() => new PunchExportRow(Party, punch, workday.Date).Value(ExportVocabulary.PunchEntryHash))
+            .Message.ShouldContain(ExportVocabulary.PunchEntryHash);
+        Should.Throw<InvalidOperationException>(() => new WorkdayExportRow(Party, workday, DateTimeZone.Utc, DateTimeZone.Utc).Value(ExportVocabulary.WorkdayEntryHashes))
+            .Message.ShouldContain(ExportVocabulary.WorkdayEntryHashes);
+    }
+
+    [Fact]
     public void The_shared_fields_are_the_employer_with_the_registration_of_the_work_site_the_work_site_and_the_worker()
     {
         var row = Row(ExportVocabulary.Employees);
@@ -120,7 +136,8 @@ public sealed class AuthorityExportRowsTests
             ExportFacts.Workday(
                 new LocalDate(2027, 3, 3), Employer.EmployerId, Site, "America/Monterrey", Instant.FromUtc(2027, 3, 3, 15, 0), Instant.FromUtc(2027, 3, 4, 0, 0)),
             DateTimeZone.Utc,
-            DateTimeZone.Utc),
+            DateTimeZone.Utc,
+            [SHA256.HashData("entry 3"u8), SHA256.HashData("entry 4"u8)]),
         ExportVocabulary.Punches => new PunchExportRow(
             Party,
             ExportFacts.Punch(Employer.EmployerId, Site, Instant.FromUtc(2027, 3, 3, 15, 0), "America/Tijuana", "America/Monterrey") with
@@ -128,7 +145,8 @@ public sealed class AuthorityExportRowsTests
                 DeviceClock = new LocalDateTime(2027, 3, 3, 7, 0).WithOffset(Offset.FromHours(-8)),
                 Coordinates = new PunchCoordinates(25.6866m, -100.3161m, 12, false, false),
             },
-            new LocalDate(2027, 3, 3)),
+            new LocalDate(2027, 3, 3),
+            SHA256.HashData("entry 3"u8)),
         ExportVocabulary.Employees => new EmployeeExportRow(
             Party, Employment(), new AdscriptionPeriod(Site, "America/Monterrey", new LocalDate(2020, 1, 1), null)),
         _ => throw new ArgumentOutOfRangeException(nameof(dataset), dataset, "Not a data set of the vocabulary."),

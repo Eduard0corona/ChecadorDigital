@@ -2,7 +2,7 @@
 
 > **Dueño de los IDs** `API-<recurso>`.
 > **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha:** 13-nov-2026.
-> **Vinculante:** README D1–D53 (en especial D14, D15, D18, D21, D22, D25–D31 y D33–D41), 05 §6 (offline), §7 (verificación), §8 (identidad), §12 (tiempo) y **§14 (principios de API)**, ADR-005/006/008/015/017.
+> **Vinculante:** README D1–D63 (en especial D14, D15, D18, D21, D22, D25–D31 y D33–D41), 05 §6 (offline), §7 (verificación), §8 (identidad), §12 (tiempo) y **§14 (principios de API)**, ADR-005/006/008/015/017.
 > **Relación:** `06` (modelo de datos; los recursos exponen sus entidades `ENT-*`), `04` (códigos `REP-###`/`MET-###` de API-Reports y API-Metrics), `03` (estados y transiciones que la API permite), `02` (RF), `08` (PRV/SEC), `09` (pantallas `UX-*` que consumen la API).
 > **Convenciones:** `SUPUESTO:` y `PREGUNTA ABIERTA:` como en el README. Rutas, propiedades JSON y códigos de error en inglés; mensajes para mostrar en es-MX.
 

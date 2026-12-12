@@ -86,6 +86,10 @@ public class BannedSymbolsEnforcementTests
         // JornadaTzdb: el único lugar de src/ que lee la tzdb embebida en NodaTime, como respaldo de la tzdb del proceso (05 §12, TST-116).
         ("src/BuildingBlocks/Jornada.SharedKernel/JornadaTzdb.cs", "TzdbDateTimeZoneSource.Default"),
         ("src/BuildingBlocks/Jornada.SharedKernel/JornadaTzdb.cs", "DateTimeZoneProviders.Tzdb"),
+
+        // jornada-verify (BLK-F1-031 parte 31b-1): una herramienta de línea de comandos escribe en su propia salida estándar y de error; es el
+        // único archivo de la CLI que toca la consola, y no es un log de la plataforma.
+        ("src/Tools/Jornada.Verifier.Cli/Program.cs", "Console"),
     ];
 
     [Fact]
