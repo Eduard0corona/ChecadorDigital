@@ -43,6 +43,9 @@ public static class TimeTrackingModule
         // 05 §3.4: the queries of other modules (BLK-F1-017: the punches in force for the calculation of the workday).
         services.AddScoped<ITimeTrackingQueries, TimeTrackingQueries>();
 
+        // The corrections the package of an authority export writes (04 REP-028 datos/correcciones.csv; BLK-F1-030 part 30e).
+        services.AddScoped<ICorrectionExportQueries, CorrectionExportQueries>();
+
         // ADR-020: the card of a correction that the module of approvals stores with its step (BLK-F1-019 part 19h-1).
         services.AddScoped<IApprovalSubjectProvider, CorrectionApprovalSubject>();
         services.AddScoped<IApprovalSubjectValidator, CorrectionApprovalValidator>();

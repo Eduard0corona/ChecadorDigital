@@ -13,16 +13,25 @@ internal static partial class ArchitectureRules
     /// ones the verifier reads (05 §5.3, §5.7). SUPUESTO (ADR-IMP-002, propuesto): 05 §3.4 rule 1 lists only the building blocks; the library references nothing
     /// but the framework (<c>LedgerSpecificationTests</c>), so the exception adds no path to another module. Every other module, and every contracts project,
     /// still may not reference it.
+    /// <para>
+    /// Reporting writes the evidence package of the authority export (BLK-F1-030 part 30d-1) with the same library: the manifest
+    /// (<c>jornada-manifest/v1</c>), the paths and the ledger lines of the package (<c>PackageV1</c>) and the signature that <c>IManifestSigner</c> gives
+    /// (<c>jornada-signature/v1</c>), so the package it writes is, by construction, the one <c>jornada-verify</c> reads. SUPUESTO (as ADR-IMP-002, plan note
+    /// BLK-F1-030 §3: "un módulo que nombre ManifestSignatureV1 o JwksV1 necesitará su excepción en ModuleLibraries"): the same argument, the library
+    /// reaches no module; what Reporting reads of Integrity still goes through <c>Integrity.Contracts.Ledger</c> and <c>Integrity.Contracts.Evidence</c>
+    /// only (<see cref="ContractWhitelist"/>).
+    /// </para>
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, string[]> ModuleLibraries = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
         ["Integrity"] = ["Jornada.Verifier"],
+        ["Reporting"] = ["Jornada.Verifier"],
     };
 
     /// <summary>
     /// Rule 1 (05 §3.4): a module references only <c>SharedKernel</c>, <c>Application</c>, <c>Infrastructure</c> (it does not exist yet, but
     /// the name is allowed) and the <c>*.Contracts</c> projects of other modules; never the internal project of another module. The one exception is
-    /// <see cref="ModuleLibraries"/> (Integrity and the library of jornada-ledger/v1). It is
+    /// <see cref="ModuleLibraries"/> (Integrity and Reporting, and the library of jornada-ledger/v1 and of the package). It is
     /// checked on four levels because each one catches what the others miss: the <c>ProjectReference</c> items of the project file
     /// (an unused reference is elided by the compiler), the references MSBuild resolved (what no literal item shows), the assembly references in the metadata, and the
     /// type dependencies.

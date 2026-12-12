@@ -1,0 +1,179 @@
+# Verificador publicable (BLK-F1-031 parte 31i; 05 §5.7; RF-AUT-004; ADR-IMP-012). Arma, sin publicarlos, los binarios de
+# jornada-verify para que un tercero verifique un paquete probatorio sin instalar .NET, y la herramienta .nupkg (dotnet tool).
+#
+# Solo a mano (workflow_dispatch): no corre en los PR ni en main y no es un check requerido. El CI de cada PR ya compila y
+# prueba la CLI en linux-x64 (CI Backend, dependiente del runtime); aquí se agregan los seis binarios autocontenidos
+# (SUPUESTO 111 y 113 de la nota del bloque, §16).
+#
+# No publica nada: sin secretos, sin release, sin etiquetas, sin nuget.org y sin firma de código. Firmar y publicar los binarios
+# y el dominio de verificación son decisiones del dueño (§5 y §16 de la nota del bloque). El resultado es un artefacto del run,
+# visible solo para quien ve el repositorio, con los seis binarios, la herramienta .nupkg y SHA256SUMS.
+name: Verificador publicable
+
+on:
+  workflow_dispatch:
+
+# Mínimo privilegio: solo lectura. Subir y bajar el artefacto del mismo run no necesita más permisos.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
+
+jobs:
+  build:
+    name: Binarios (6 RID), herramienta .nupkg y SHA256SUMS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # El SDK sale de global.json (10.0.x), como en CI Backend.
+      - name: .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      # Sin caché de NuGet a propósito: cada binario baja el runtime de su RID (cientos de MB) y no debe entrar en la caché que
+      # restaura CI Backend en cada PR.
+
+      # Modo bloqueado (SEC-053), como en CI Backend: falla si la resolución difiere de packages.lock.json.
+      - name: Restore (modo bloqueado)
+        run: dotnet restore src/Tools/Jornada.Verifier.Cli --locked-mode
+
+      # La herramienta (dotnet tool, PackAsTool): dependiente del runtime de .NET 10, para quien ya lo tiene.
+      - name: Herramienta .nupkg
+        run: dotnet pack src/Tools/Jornada.Verifier.Cli -c Release --no-restore -o "$RUNNER_TEMP/dist"
+
+      # Un archivo autocontenido por RID: sin recortar (PublishTrimmed) ni AOT, para que el binario ejecute el mismo código que
+      # prueba el CI. El restore por RID no admite --locked-mode (NU1004: los lockfiles no declaran RID), así que se restaura
+      # aparte y, ANTES de compilar, se exige que cada lockfile sea el versionado más la sección vacía de su RID (SUPUESTO 112).
+      # EnableSingleFileAnalyzer=false: el analizador de archivo único agregaría Microsoft.NET.ILLink.Tasks al grafo.
+      - name: Binarios autocontenidos de un solo archivo
+        run: |
+          dist="$RUNNER_TEMP/dist"
+          locks=(src/Tools/Jornada.Verifier.Cli/packages.lock.json src/Tools/Jornada.Verifier/packages.lock.json)
+          for rid in win-x64 win-arm64 osx-x64 osx-arm64 linux-x64 linux-arm64; do
+            props=(-p:RuntimeIdentifier="$rid" -p:SelfContained=true -p:PublishSingleFile=true -p:PublishTrimmed=false
+              -p:PublishAot=false -p:EnableSingleFileAnalyzer=false)
+            dotnet restore src/Tools/Jornada.Verifier.Cli "${props[@]}"
+            for lock in "${locks[@]}"; do
+              test "$(jq -c --arg k "net10.0/$rid" '.dependencies[$k]' "$lock")" = '{}'
+              diff <(git show "HEAD:$lock" | jq -S .) <(jq -S --arg k "net10.0/$rid" 'del(.dependencies[$k])' "$lock")
+            done
+            git checkout -- "${locks[@]}"
+            dotnet publish src/Tools/Jornada.Verifier.Cli -c Release --no-restore "${props[@]}" -o "$RUNNER_TEMP/publish/$rid"
+            ext=''
+            if [[ "$rid" == win-* ]]; then ext='.exe'; fi
+            # Un solo archivo de verdad: junto al ejecutable solo quedan los .pdb, que no se distribuyen.
+            test -z "$(ls "$RUNNER_TEMP/publish/$rid" | grep -v -x -e "Jornada.Verifier.Cli$ext" -e '.*\.pdb' || true)"
+            cp "$RUNNER_TEMP/publish/$rid/Jornada.Verifier.Cli$ext" "$dist/jornada-verify-$rid$ext"
+          done
+          git diff --exit-code -- src/Tools
+          ls -l "$dist"
+
+      # Formato de GNU coreutils: `sha256sum -c SHA256SUMS` en Linux y Windows (Git Bash), `shasum -a 256 -c SHA256SUMS` en macOS.
+      - name: SHA256SUMS
+        working-directory: ${{ runner.temp }}/dist
+        run: |
+          # LC_ALL=C antes del comodín: bash ordena lo que expande según su locale, y así el orden es el de los bytes.
+          export LC_ALL=C
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+          cat SHA256SUMS
+          sha256sum -c SHA256SUMS
+
+      # Humo del binario de este runner y de la herramienta instalada desde el .nupkg (solo con su carpeta como fuente, fuera del
+      # repositorio para que no aplique su nuget.config), sobre los paquetes dorados.
+      - name: Humo (linux-x64 y la herramienta)
+        run: |
+          python3 -I .github/scripts/verifier-smoke.py "$RUNNER_TEMP/dist/jornada-verify-linux-x64"
+          cat > "$RUNNER_TEMP/nuget.local.config" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="local" value="$RUNNER_TEMP/dist" />
+            </packageSources>
+          </configuration>
+          EOF
+          (cd "$RUNNER_TEMP" && dotnet tool install Jornada.Verifier.Cli --tool-path "$RUNNER_TEMP/tool" --configfile "$RUNNER_TEMP/nuget.local.config")
+          python3 -I .github/scripts/verifier-smoke.py "$RUNNER_TEMP/tool/jornada-verify"
+
+      - name: Artefacto
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: jornada-verify
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Cada binario en su sistema: el artefacto se baja, se comprueba con SHA256SUMS y el binario del runner (su sistema y su
+  # arquitectura) verifica los paquetes dorados con el mismo código de salida y los mismos bytes de --json que el repositorio
+  # espera, salvo "tool". macos-latest es arm64; win-arm64, osx-x64 y linux-arm64 no tienen runner aquí (SUPUESTO 116).
+  smoke:
+    name: Humo (${{ matrix.os }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Bajar el artefacto
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: jornada-verify
+          path: dist
+
+      - name: SHA256SUMS
+        working-directory: dist
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then shasum -a 256 -c SHA256SUMS; else sha256sum -c SHA256SUMS; fi
+
+      # El artefacto no conserva el permiso de ejecución: se restaura fuera de Windows.
+      - name: Humo del binario de este runner
+        run: |
+          case "$RUNNER_OS" in
+            Windows) os=win ext=.exe ;;
+            macOS) os=osx ext='' ;;
+            Linux) os=linux ext='' ;;
+            *) echo "::error::Sistema sin binario: $RUNNER_OS"; exit 1 ;;
+          esac
+          case "$RUNNER_ARCH" in
+            X64) arch=x64 ;;
+            ARM64) arch=arm64 ;;
+            *) echo "::error::Arquitectura sin binario: $RUNNER_ARCH"; exit 1 ;;
+          esac
+          binary="dist/jornada-verify-$os-$arch$ext"
+          if [ "$RUNNER_OS" != Windows ]; then chmod +x "$binary"; fi
+          python -I .github/scripts/verifier-smoke.py "$binary"

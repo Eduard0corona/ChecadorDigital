@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using Jornada.Modules.Platform.Contracts.Exports;
 using Jornada.Modules.Reporting.Domain.Exports;
 using NodaTime;
@@ -20,6 +21,8 @@ public sealed class ExportCellFormatterTests
     private static readonly ExportField At = new("workday.start", ExportFieldType.Instant);
     private static readonly ExportField Yes = new("workday.noAgreement", ExportFieldType.Boolean);
     private static readonly ExportField Flags = new("workday.flags", ExportFieldType.Flags);
+    private static readonly ExportField Hash = new(ExportVocabulary.PunchEntryHash, ExportFieldType.EntryHash);
+    private static readonly ExportField Hashes = new(ExportVocabulary.WorkdayEntryHashes, ExportFieldType.EntryHashes);
 
     [Fact]
     public void An_instant_is_iso_8601_with_the_offset_of_its_zone_always_signed_and_with_milliseconds_only_when_it_has_them()
@@ -72,6 +75,34 @@ public sealed class ExportCellFormatterTests
     }
 
     [Fact]
+    public void An_entryHash_is_its_32_bytes_in_lowercase_hexadecimal_and_several_go_in_the_order_given_joined_with_a_vertical_bar()
+    {
+        var first = SHA256.HashData("entry 3"u8);
+        var second = SHA256.HashData("entry 4"u8);
+
+        // As the *_entry_hash of datos/correcciones.csv (BLK-F1-030 part 30e): lowercase hexadecimal, never formula-guarded.
+        Format(Hash, (ReadOnlyMemory<byte>)first).ShouldBe(Convert.ToHexStringLower(first));
+        Format(Hash, (ReadOnlyMemory<byte>)first).ShouldBe(Format(Hash, (ReadOnlyMemory<byte>)first).ToLowerInvariant());
+
+        // SUPUESTO 60 of the BLK-F1-031 note: the separator of the flags, in the order of their seq, which the row gives; none is empty.
+        ExportCellFormatter.EntryHashSeparator.ShouldBe(ExportCellFormatter.FlagSeparator);
+        Format(Hashes, (IReadOnlyList<ReadOnlyMemory<byte>>)[second, first])
+            .ShouldBe($"{Convert.ToHexStringLower(second)}|{Convert.ToHexStringLower(first)}", "the formatter does not reorder them: the row gives them by seq");
+        Format(Hashes, (IReadOnlyList<ReadOnlyMemory<byte>>)[]).ShouldBe(string.Empty);
+        ExportVocabulary.Admits(ExportFieldType.EntryHash, ExportColumnFormat.Default).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void An_entryHash_that_is_not_of_32_bytes_or_not_bytes_fails_instead_of_being_written()
+    {
+        Should.Throw<InvalidOperationException>(() => Format(Hash, (ReadOnlyMemory<byte>)new byte[31])).Message.ShouldContain(ExportVocabulary.PunchEntryHash);
+        Should.Throw<InvalidOperationException>(() => Format(Hashes, (IReadOnlyList<ReadOnlyMemory<byte>>)[new byte[32], new byte[33]]));
+        Should.Throw<InvalidOperationException>(() => Format(Hash, Convert.ToHexStringLower(new byte[32])));
+        Should.Throw<InvalidOperationException>(() => Format(Hash, new byte[32]));
+        Should.Throw<InvalidOperationException>(() => Format(Hashes, (ReadOnlyMemory<byte>)new byte[32]));
+    }
+
+    [Fact]
     public void Numbers_use_the_invariant_culture_whatever_the_culture_of_the_server()
     {
         var culture = CultureInfo.CurrentCulture;
@@ -94,7 +125,7 @@ public sealed class ExportCellFormatterTests
     public void A_text_is_written_as_it_is_and_no_value_is_empty()
     {
         Format(Text, "Ana María Pérez").ShouldBe("Ana María Pérez");
-        foreach (var field in new[] { Text, Whole, Coordinate, Minutes, Date, At, Yes, Flags })
+        foreach (var field in new[] { Text, Whole, Coordinate, Minutes, Date, At, Yes, Flags, Hash, Hashes })
         {
             Format(field, null).ShouldBe(string.Empty);
         }

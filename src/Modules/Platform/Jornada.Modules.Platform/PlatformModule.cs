@@ -5,12 +5,14 @@ using Jornada.Modules.Platform.Anonymizers;
 using Jornada.Modules.Platform.Contracts.Exports;
 using Jornada.Modules.Platform.Contracts.Geography;
 using Jornada.Modules.Platform.Contracts.Network;
+using Jornada.Modules.Platform.Contracts.PublicVerification;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.Platform.Exports;
 using Jornada.Modules.Platform.Geography;
 using Jornada.Modules.Platform.Maps;
 using Jornada.Modules.Platform.Persistence;
+using Jornada.Modules.Platform.PublicVerification;
 using Jornada.Modules.Platform.Regulatory;
 using Jornada.Modules.Platform.Tenants;
 using Microsoft.AspNetCore.Routing;
@@ -37,8 +39,9 @@ public static class PlatformModule
     /// Registers the module in the container: the regulatory catalogue (<see cref="ILegalParameters"/>, one per host, read from SQL with the connection
     /// of <c>AddJornadaPersistence</c>), the source of the short codes of new tenants, the lookup of the local base of the networks of anonymizers
     /// (<see cref="IAnonymizerNetworks"/>, over the context of the scope), the tenants in operation for the jobs that run per tenant
-    /// (<see cref="ITenantDirectory"/>), the catalogue of authority export templates (<see cref="IAuthorityExportTemplates"/>) and the command and query
-    /// handlers and validators of this assembly.
+    /// (<see cref="ITenantDirectory"/>), the catalogue of authority export templates (<see cref="IAuthorityExportTemplates"/>), the reads of the public
+    /// registry of verification (<see cref="IPublicVerificationRecords"/>, BLK-F1-031 part 31d) and the command and query handlers and validators of this
+    /// assembly.
     /// </summary>
     public static IServiceCollection AddPlatformModule(this IServiceCollection services)
     {
@@ -61,14 +64,16 @@ public static class PlatformModule
         services.TryAddScoped<IMunicipalityLocator, SqlMunicipalityLocator>();
         services.TryAddScoped<ITenantDirectory, TenantDirectory>();
         services.TryAddScoped<IAuthorityExportTemplates, SqlAuthorityExportTemplates>();
+        services.TryAddScoped<IPublicVerificationRecords, PublicVerificationRecords>();
         return services.AddJornadaApplication(typeof(PlatformModule).Assembly);
     }
 
     /// <summary>
     /// Registers what only the worker runs of the module: the monthly <c>AnonymizerNetworksJob</c> (05 §7.6, BLK-F1-007 part 7d) with its client of
     /// iptoasn.com (no redirects, a timeout, no automatic decompression) and the hosted service that schedules it; and, when the host has the store of the
-    /// base maps (<c>AddJornadaBasemaps</c>, before this call), the monthly <c>MunicipalitiesJob</c> (05 §7.2, BLK-F1-010 part 10c-3) and its schedule.
-    /// After <see cref="AddPlatformModule"/> and <c>AddJornadaJobServer</c>.
+    /// base maps (<c>AddJornadaBasemaps</c>, before this call), the monthly <c>MunicipalitiesJob</c> (05 §7.2, BLK-F1-010 part 10c-3) and its schedule;
+    /// and the consumer of <see cref="RegisterPublicVerificationV1"/>, the command with which Reporting registers the code of a completed export in the
+    /// public registry of verification (07 §5.2, BLK-F1-031 part 31d). After <see cref="AddPlatformModule"/> and <c>AddJornadaJobServer</c>.
     /// </summary>
     /// <param name="services">The service collection of the worker.</param>
     /// <returns>The same collection.</returns>
@@ -88,6 +93,7 @@ public static class PlatformModule
                 AutomaticDecompression = DecompressionMethods.None,
             });
         services.AddHostedService<AnonymizerNetworksSchedule>();
+        services.AddIntegrationEventConsumer<RegisterPublicVerificationV1, RegisterPublicVerificationConsumer>();
 
         // Without the container of the base maps (Development, the tests) there is nothing to read: the locator keeps the base it has, empty or not.
         if (services.Any(static descriptor => descriptor.ServiceType == typeof(IBasemapStore)))
@@ -113,13 +119,15 @@ public static class PlatformModule
 
     /// <summary>
     /// Maps the endpoints of the module: the regulatory catalogue of API-Platform and <c>GET /legal-parameters</c> (BLK-F1-001), the authority export
-    /// templates of API-Platform (BLK-F1-029 part 29c-2), the tenants of API-Platform (BLK-F1-002 part 2f) and the base map of the web (<c>/map</c>,
-    /// ADR-022, BLK-F1-010 part 10f-1). Returns the same builder to allow chaining.
+    /// templates of API-Platform (BLK-F1-029 part 29c-2), the tenants of API-Platform (BLK-F1-002 part 2f), the base map of the web (<c>/map</c>,
+    /// ADR-022, BLK-F1-010 part 10f-1) and the public verification of API-PublicVerify (<c>/verify</c>, anonymous, BLK-F1-031 part 31e). Returns the
+    /// same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapPlatformEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapRegulatoryEndpoints().MapAuthorityExportTemplateEndpoints().MapTenantEndpoints().MapBasemapEndpoints();
+        return endpoints.MapRegulatoryEndpoints().MapAuthorityExportTemplateEndpoints().MapTenantEndpoints().MapBasemapEndpoints()
+            .MapPublicVerificationEndpoints();
     }
 }
