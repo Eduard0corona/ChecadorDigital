@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 9684,
-      "sha256": "39e66836652fd3b54a1773eab15ef4836625eee6988d81d71b2583cb74be8760"
+      "bytes": 9944,
+      "sha256": "b810d56e6f42004eecb8240ed676cb73805f06cd4eabc9231305a4b480d1d320"
     },
     {
       "path": "README.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 14704,
-      "sha256": "59b66cdb76d5d80257d1fedd03775f9ead791ee13dd8ee0c179242154782ec19"
+      "bytes": 14741,
+      "sha256": "6e5318735650d496a653b653ef3c857141382a9636824de0fe459fdb18976df1"
     },
     {
       "path": "specs/01-marco-normativo.md",
