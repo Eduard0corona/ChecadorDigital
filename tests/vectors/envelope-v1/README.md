@@ -12,7 +12,7 @@ Vectores de prueba de BLK-F0-002 (spike de llaves de dispositivo). Cada archivo 
 
 | Decisión | Valor | Dónde se prueba |
 |---|---|---|
-| Algoritmo | ECDSA P-256 con SHA-256 (`ES256`) sobre `UTF-8(JCS(envelope))`. La firma de producción es `sign(mensaje)`: el módulo calcula el SHA-256 por dentro y firma esos bytes; `signDigest(digest)` es solo experimental (mide la variante *prehash* del plan) y no genera vectores | `Es256VerifierTests` |
+| Algoritmo | ECDSA P-256 con SHA-256 (`ES256`) sobre `UTF-8(JCS(envelope))`. La única función de firma es `sign(mensaje)`: el módulo aplica SHA-256 una sola vez, por dentro, y firma esos bytes (la variante experimental con digest ya calculado se retiró de la API por resolución del dueño, PR #3 punto 2) | `Es256VerifierTests` |
 | Formato de firma | **DER (ASN.1 X9.62 / RFC 3279)**, `SEQUENCE { INTEGER r, INTEGER s }`, en **base64url sin relleno**. **No** se adopta IEEE P1363 | `Es256VerifierTests`, vectores `signature-p1363` |
 | Evidencia del formato | Android Keystore (`SHA256withECDSA`) y CryptoKit (`derRepresentation`) producen DER de forma nativa; .NET verifica con `DSASignatureFormat.Rfc3279DerSequence` sin convertir. Lo de Android y iOS **se confirma con los vectores `source = "device"`**, no con este archivo sintético | README y ADR-021 |
 | Firma estricta | Se rechaza P1363 de 64 bytes, bytes sobrantes tras la secuencia, longitud BER (forma larga o indefinida), enteros no mínimos o negativos, `r` o `s` fuera de `[1, n-1]`, relleno `=`, alfabeto estándar de base64, espacios y texto no canónico | `Es256VerifierTests` |

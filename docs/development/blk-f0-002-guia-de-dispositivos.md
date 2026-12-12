@@ -6,6 +6,8 @@ Spike de llaves de dispositivo, reloj monotónico, cola cifrada y atestación (`
 
 > **Estado honesto.** El código de este bloque se escribió y se probó en un entorno de nube Linux **sin teléfonos, sin emuladores con hardware seguro y sin Xcode**. Lo que depende de hardware real (StrongBox, TEE, Secure Enclave, Key Attestation real, Play Integrity, App Attest, el reposo de 2 h, un reinicio real) **no está verificado**: está implementado y listo para correr, y esta guía dice cómo correrlo. La sección 1 separa lo verificado de lo que no. Hasta que los dispositivos corran las pruebas, el criterio "100 firmas verificadas" **no se cumple** y el ADR-021 no puede decir _go_.
 
+> **Actualización del 12-dic-2026 (resolución del dueño sobre el PR #3).** La fecha del 4-dic pasó sin ejecución: el veredicto vigente es **NO-GO por falta de ejecución, no un fallo técnico demostrado**; la prueba se reprograma sin bloquear los carriles web y backend (D60) y la fecha nueva la fija el dueño. `signDigest` **se retiró** (la única firma es `sign(mensaje)`), la regla _go/no-go_ de la sección 10 lleva las precisiones del dueño, y los identificadores y cuentas siguen la sección 2.4. Ninguna evidencia de hardware se declara sin artefactos reales.
+
 ## Contenido
 
 1. [Qué se verificó ya y qué falta](#1-qué-se-verificó-ya-y-qué-falta)
@@ -37,7 +39,7 @@ Spike de llaves de dispositivo, reloj monotónico, cola cifrada y atestación (`
 
 ### NO verificado (requiere los teléfonos)
 
-Llaves en StrongBox, TEE y Secure Enclave y el nivel real que reporta cada modelo · que `sign` devuelva DER en dispositivo y que .NET verifique las 100 firmas de un teléfono · `signDigest` por nivel · Key Attestation real contra la raíz de Google · Play Integrity (token, cuota, vinculación) · App Attest · el reloj monotónico tras 2 h de reposo profundo y un reinicio real · SQLCipher compilado por EAS y el archivo cifrado en un teléfono · que la app arranque. **El módulo Swift no se compiló** (no hay Xcode; la parte independiente de la plataforma se verificó con `swiftc` en Linux: véase `packages/device-keys/docs/ios-notes.md` sección 2): la primera compilación de iOS ocurre en EAS y puede traer errores de compilación que hay que corregir.
+Llaves en StrongBox, TEE y Secure Enclave y el nivel real que reporta cada modelo · que `sign` devuelva DER en dispositivo y que .NET verifique las 100 firmas de un teléfono · Key Attestation real contra la raíz de Google · Play Integrity (token, cuota, vinculación) · App Attest · el reloj monotónico tras 2 h de reposo profundo y un reinicio real · SQLCipher compilado por EAS y el archivo cifrado en un teléfono · que la app arranque. **El módulo Swift no se compiló** (no hay Xcode; la parte independiente de la plataforma se verificó con `swiftc` en Linux: véase `packages/device-keys/docs/ios-notes.md` sección 2): la primera compilación de iOS ocurre en EAS y puede traer errores de compilación que hay que corregir.
 
 ## 2. Prerrequisitos
 
@@ -54,7 +56,7 @@ pnpm install --frozen-lockfile
 
 ### 2.2 Cuenta de Expo y EAS
 
-1. Crea una cuenta gratuita en <https://expo.dev>. El plan gratuito tiene una cuota mensual de compilaciones y una cola más lenta (`PREGUNTA ABIERTA:` verifica la cuota vigente en <https://expo.dev/pricing>; este spike necesita pocas compilaciones: una por plataforma y alguna repetición).
+1. Crea una cuenta gratuita en <https://expo.dev>. El plan gratuito tiene una cuota mensual de compilaciones y una cola más lenta (verifica la cuota real vigente en <https://expo.dev/pricing> antes de empezar; este spike necesita pocas compilaciones: una por plataforma y alguna repetición). **Solo el plan gratuito:** no hay ningún plan de pago autorizado (resolución del dueño, punto 7).
 2. Instala el CLI de EAS **fuera del repositorio**, una sola vez (versión mínima que pide `eas.json`: 16; al 2026-11-14 la última publicada es 27.10.0):
 
 ```bash
@@ -74,10 +76,10 @@ eas --version
 - **Al menos 1 iPhone físico** (el Secure Enclave y App Attest no existen en el simulador).
 - **Cuenta de Apple Developer de pago** (verifica el precio vigente en <https://developer.apple.com/programs/>). Se necesita para firmar una compilación de distribución interna (_ad hoc_) y para el App ID con la capacidad App Attest.
 - El iPhone **registrado** en la cuenta (se hace con `eas device:create`, sección 3.3).
-- **App Attest:** el App ID `mx.jornada.devicekeys.spike` debe tener la capacidad _App Attest_. EAS sincroniza muchas capacidades al compilar; `SUPUESTO:` no se verificó que sincronice esta. Si T5c falla con un error de _entitlement_, entra a <https://developer.apple.com/account> > _Certificates, Identifiers & Profiles_ > _Identifiers_ > el App ID > _Capabilities_, activa **App Attest** y vuelve a compilar.
+- **App Attest:** el App ID `mx.jornada.devicekeys.spike` debe tener la capacidad _App Attest_. EAS sincroniza muchas capacidades al compilar; `SUPUESTO:` no se verificó que sincronice esta. Verifícalo; si T5c falla con un error de _entitlement_, entra a <https://developer.apple.com/account> > _Certificates, Identifiers & Profiles_ > _Identifiers_ > el App ID > _Capabilities_, activa **App Attest** y vuelve a compilar.
 - Modo desarrollador del iPhone (iOS 16 o posterior): _Ajustes > Privacidad y seguridad > Modo desarrollador_. Si la opción no aparece, instala primero la app por el enlace de EAS y vuelve a mirar.
 - `SUPUESTO:` el arnés usa a propósito un identificador **distinto** de los de producto (`mx.jornada.devicekeys.spike`, el mismo para iOS y Android) para no confundir una compilación del spike con una de producto. Los definitivos ya están fijados en `05-arquitectura.md` §15.1: `mx.jornada.app` y `mx.jornada.kiosk`. Si prefieres otro identificador para el spike, cámbialo en `packages/device-keys/example/app.config.ts` (una sola constante, `IDENTIFIER`).
-- `PREGUNTA ABIERTA:` ¿App Attest y Play Integrity del spike deben probarse con el identificador **definitivo** y las cuentas del dueño? El App ID de Apple (con la capacidad App Attest) y la vinculación del proyecto de Google Cloud en Play Console dependen del identificador, así que lo que se aprenda con el identificador del spike no se transfiere automáticamente al de producto.
+- **Identificadores y cuentas (resuelto por el dueño el 12-dic-2026):** primero se prueba con este arnés separado (`mx.jornada.devicekeys.spike`) y después, de forma **obligatoria**, con los identificadores definitivos `mx.jornada.app` / `mx.jornada.kiosk` que correspondan, en cuentas de la organización (Google Play, Google Cloud, Apple Developer y EAS) que aprovisiona el dueño, en entornos de prueba. No reutilices credenciales de producción ni expongas secretos. Lo aprendido con el identificador del spike no se transfiere solo al de producto: el App ID (con App Attest) y la vinculación del proyecto de Google Cloud en Play Console dependen del identificador.
 
 ### 2.5 Play Integrity (opcional en el spike, obligatorio antes del piloto)
 
@@ -167,9 +169,9 @@ Cada prueba termina con un estado y una línea de resumen. `pass` y `fail` dicen
 ### T2: 100 firmas y exportación de vectores
 
 1. Pulsa **Firmar 100 sobres y exportar** (si no escribiste el modelo, el botón está apagado).
-2. La app firma 100 sobres **ficticios** por el camino de producción (`signEnvelope`: JCS, UTF-8, ES256 nativo, DER), arma ≥ 5 negativos (sobre alterado, firma alterada, otra llave, P1363, truncada, vacía...) y prueba `signDigest`, que es **experimental**: el camino de producción es `sign`.
+2. La app firma 100 sobres **ficticios** por el camino de producción (`signEnvelope`: JCS, UTF-8, ES256 nativo, DER), y arma ≥ 5 negativos (sobre alterado, firma alterada, otra llave, P1363, truncada, vacía...). `sign` es la única función de firma.
 3. Estado esperado: **`info`**. Es a propósito: el teléfono **no** verifica sus propias firmas (no sería evidencia independiente). El criterio se cumple cuando la sección 7 pasa en la computadora.
-4. Anota los tiempos p50 y p95 de la firma y si `signDigest` se admite (la sección 7 verifica además que su firma sea válida).
+4. Anota los tiempos p50 y p95 de la firma.
 5. **Evidencia de hardware de la llave que firma (Android):** la llave de T2 se crea con un _challenge_ de atestación y, al terminar, el arnés exporta su cadena de Key Attestation en `artifacts.t2KeyAttestation` (con el _challenge_ y la llave pública) y deja `tests.t2.data.keyAttestation` (`chainLength`, `leafContainsChallenge`, `leafContainsPublicKey`). **No** va dentro del archivo de vectores: ese archivo se sube al repositorio y el material de atestación no (sección T5). El servidor de BLK-F1 comprobará que la hoja atesta exactamente la `publicKeyJwk` del archivo de vectores y leerá el nivel de seguridad; mientras no exista, `device.keyStorageLevel` del archivo es un autoinforme del módulo. En iOS no hay Key Attestation (App Attest, T5c, es por instalación): el resultado lo deja escrito (`available: false`).
 6. Pulsa **Compartir archivo de vectores** y mándalo a tu computadora (AirDrop, Drive, correo a ti mismo). **No lo edites.**
 
@@ -212,10 +214,10 @@ openssl x509 -inform der -in cert0.der -noout -subject -issuer
 Al terminar cada teléfono: **Copiar resultados (JSON)** (y pégalo en un archivo `resultados-<modelo>-<fecha>.json` **fuera del repositorio**) o **Compartir resultados (archivo)**. Con ese archivo, y con el de vectores, obtén las filas de las tablas de la sección 8:
 
 ```bash
-node packages/device-keys/example/scripts/summarize-results.mjs resultados.json tests/vectors/envelope-v1/device-android-pixel-8-20261201.json
+node packages/device-keys/example/scripts/summarize-results.mjs resultados.json
 ```
 
-El script imprime el estado de cada prueba, **verifica en la computadora la firma de `signDigest`** (si el teléfono dijo que la admite) y escribe las filas para las tablas A y B. No escribe nada ni envía nada.
+El script imprime el estado de cada prueba y escribe las filas para las tablas A y B (la columna de las 100 firmas queda `PENDIENTE` hasta correr `dotnet test`, sección 7). No escribe nada ni envía nada.
 
 ## 6. Reposo de 2 h, reinicio y reloj manipulado
 
@@ -262,7 +264,7 @@ pnpm --filter @jornada/device-keys test
 
    Esperado: 0 fallas y la omisión de "al menos 100 firmas de dispositivo" desaparece.
 4. Opcional, el JCS con la biblioteca estándar de Python: `python3 -I tests/vectors/envelope-v1/check_jcs_with_python.py`.
-5. Verifica `signDigest` y obtén las filas de la tabla (sección 5, "Exportar los resultados").
+5. Obtén las filas de la tabla (sección 5, "Exportar los resultados").
 6. Un archivo por teléfono físico. Súbelos en una rama de bloque con el commit `test(BLK-F0-002): add device signature vectors for <modelo>` (los _commits_ llevan el ID del bloque, `convenciones.md` §2; `/tests/vectors/` tiene al dueño como `CODEOWNER`).
 7. Si .NET **rechaza** una firma de un teléfono real: **no borres el vector.** Es el resultado más importante del spike (formato DER o P1363, coordenadas del JWK de 31 o 33 bytes, JCS distinto en Hermes). Guarda el archivo, anota qué `id` falló y con qué estado, y repórtalo: decide el formato de firma de ADR-021.
 
@@ -272,9 +274,9 @@ Una fila por teléfono. Los valores salen del JSON de resultados (el script de l
 
 ### Tabla A: llaves y firma
 
-| Modelo | Sistema | Nivel de la llave (`generateKey`) | Nivel sin StrongBox | `generateKey` (ms) | `sign` p50 / p95 (ms) | `requireHardware: true` | 100 firmas verificadas (.NET y TypeScript) | `signDigest` | Observaciones |
-| ------ | ------- | --------------------------------- | ------------------- | ------------------ | --------------------- | ----------------------- | ------------------------------------------ | ------------ | ------------- |
-|        |         |                                   |                     |                    |                       |                         | sí / no (cuántas)                          |              |               |
+| Modelo | Sistema | Nivel de la llave (`generateKey`) | Nivel sin StrongBox | `generateKey` (ms) | `sign` p50 / p95 (ms) | `requireHardware: true` | 100 firmas verificadas (.NET y TypeScript) | Observaciones |
+| ------ | ------- | --------------------------------- | ------------------- | ------------------ | --------------------- | ----------------------- | ------------------------------------------ | ------------- |
+|        |         |                                   |                     |                    |                       |                         | sí / no (cuántas)                          |               |
 
 ### Tabla B: reloj, SQLCipher y atestación
 
@@ -289,7 +291,7 @@ Una fila por teléfono. Los valores salen del JSON de resultados (el script de l
 | Nivel de la llave, tiempo, nivel sin StrongBox      | `tests.t1.data.default.keyStorageLevel`, `.generateKeyMs`, `tests.t1.data.withoutStrongBox.keyStorageLevel`; `tests.t1.data.consistency.levelUnderstated` (Android 9 a 11) |
 | `requireHardware: true` y ruta sin hardware seguro  | `tests.t1.data.requireHardware` (`outcome`, `code`, `keyLeftBehind`), `tests.t1.data.weakKeyStoragePath`     |
 | Llave que sobrevive a la reinstalación             | `tests.t1b.data` (`t1KeyExists`, `t2KeyExists`)                                                              |
-| Latencia de la firma, `signDigest`                  | `tests.t2.data.signLatencyMs` (`p50Ms`, `p95Ms`), `tests.t2.data.signDigest`                                 |
+| Latencia de la firma                                | `tests.t2.data.signLatencyMs` (`p50Ms`, `p95Ms`)                                                             |
 | 100 firmas verificadas                              | **No** está en el JSON: es el resultado de la sección 7                                                      |
 | Delta monotónico, reinicio                          | `tests.t3.data.comparisons[]` (`differenceMs`, `elapsedWallMinutes`, `verdict`), `tests.t3.data.rebootDetectedEver` |
 | SQLCipher                                           | `tests.t4.data` (`cipherVersion`, `file`, `openWithoutKey`, `openWithWrongKey`, `openWithRightKey`)          |
@@ -306,18 +308,17 @@ Registra en el ADR: el tiempo de la primera solicitud (_warm-up_) y de las sigui
 | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | StrongBox lento o inestable en algunos fabricantes (RT-05)                                                                               | Marcaje lento o falla al generar                                                            | El módulo cae a TEE ante cualquier falla de StrongBox; se mide `generateKey` y `sign` (p50/p95) por nivel (T1, T2)               |
 | `sign` devuelve algo que no es DER, o el JWK trae coordenadas de 31 o 33 bytes                                                           | .NET rechaza las firmas                                                                     | La capa TypeScript y `DerEcdsa` rechazan antes de enviar; .NET es el juez (sección 7)                                            |
-| `signDigest` no se admite en algún nivel                                                                                                 | Ninguno: es experimental                                                                    | Solo se reporta por nivel; el camino de producción es `sign`. En Android, mientras se mide `signDigest` las llaves se crean con `DIGEST_NONE` además de `DIGEST_SHA256`, lo que amplía lo que la llave y su atestación autorizan: **antes de BLK-F1 se apaga** (`ENABLE_PREHASH_SIGNING = false`) salvo que el ADR-021 adopte `signDigest` (privilegio mínimo) |
 | El reloj monotónico no cuenta el reposo profundo en algún fabricante, o `bootId` falla                                                   | Estimación de hora errónea (RN-007, SEC-014)                                                | T3 con 2 h de reposo real; la regresión del contador detecta el reinicio aunque `bootId` falle (05 §6.1)                         |
 | iOS: `bootId` se deriva del reloj de pared                                                                                               | Mover el reloj puede parecer reinicio                                                       | 6.3 lo mide; la regla "contador actual < guardado" no se engaña moviendo el reloj                                                |
-| iOS: la llave del Secure Enclave o del Keychain sobrevive a la reinstalación (`ios-notes.md` sección 6 y sección 12 punto 3)                                        | Llaves huérfanas tras reinstalar                                                            | T1b (sección 5): `hasKey` tras reinstalar; el arnés llama a `deleteKey` antes de `generateKey`                                   |
-| iOS: la lectura del reloj podría tratarse como "API de razón requerida" (`ios-notes.md` sección 12 punto 1)                                                 | Riesgo de revisión de App Store                                                             | Confirmar con TestFlight antes de BLK-F1 (fuera de este spike)                                                                   |
+| iOS: la llave del Secure Enclave o del Keychain sobrevive a la reinstalación (`ios-notes.md` sección 6 y sección 12 punto 3) | Llaves huérfanas tras reinstalar | T1b (sección 5): `hasKey` tras reinstalar; el arnés llama a `deleteKey` antes de `generateKey`. Resolución del dueño: **no** se reasocian solas; la instalación nueva se vuelve a enrolar, y reinstalación, baja, rotación y pérdida se prueban con verificación del servidor (BLK-F1) |
+| iOS: la lectura del reloj podría tratarse como "API de razón requerida" (`ios-notes.md` sección 12 punto 1) | Riesgo de revisión de App Store | Validar con App Review y TestFlight; revisar el _Privacy Manifest_ y las API de razón requerida, **incluidas las transitivas**; `monotonicNs`/`bootId` minimizados al uso antifraude; no inventar declaraciones (resolución del dueño, punto 5) |
 | SQLCipher no queda compilado en el build de EAS                                                                                          | La cola quedaría **sin cifrar**                                                             | T4 falla cerrado (`PRAGMA cipher_version` y archivo en disco)                                                                    |
-| Key Attestation: raíces de Google, longitud de la cadena y nivel de seguridad cambian por fabricante                                     | El servidor no podría validar algunos teléfonos                                             | T5a exporta la cadena; la validación es de BLK-F1. `PREGUNTA ABIERTA:` confirmar las raíces vigentes en la documentación de Android |
+| Key Attestation: raíces de Google, longitud de la cadena y nivel de seguridad cambian por fabricante | El servidor no podría validar algunos teléfonos | T5a exporta la cadena; la validación es de BLK-F1 con raíces de fuentes oficiales vigentes, plan de rotación y revocación, _challenge_ y vínculo al dispositivo y al tenant, **sin** suponer una longitud fija de cadena (resolución del dueño, punto 7) |
 | Play Integrity: cuota de 10,000 al día por proyecto, vinculación, veredictos malos en instalaciones fuera de Google Play                 | Vinculación o marcaje con señal de integridad degradada, o bloqueos si no se diseña con cuidado | T5b; política en `android-notes.md` §9.3: el marcaje **nunca** se bloquea por la atestación (SEC-015)                            |
 | App Attest: la llave es por instalación y el `keyId` no se recupera; el entorno `development` no valida contra producción                | Vinculación fallida si el servidor mezcla entornos                                          | `ios-notes.md` §9; el servidor debe distinguir `appattestsandbox`                                                                |
-| Cumplimiento de exportación: SQLCipher y ECDSA son criptografía                                                                          | Preguntas de cumplimiento en TestFlight y App Store                                         | `PREGUNTA ABIERTA:` el dueño responde el cuestionario de cifrado de Apple y la declaración de exportación antes del piloto       |
+| Cumplimiento de exportación: SQLCipher y ECDSA son criptografía | Preguntas de cumplimiento en TestFlight y App Store | El cuestionario de cifrado y la declaración de exportación los revisa el responsable legal o comercial antes del piloto; no se afirman exenciones (resolución del dueño, punto 5) |
 | El _build_ `preview` (JavaScript incluido, Hermes) se comporta distinto del de desarrollo                                                | Resultados no transferibles                                                                 | Repetir T2 y T4 en el de desarrollo si algo sorprende                                                                            |
-| Plan gratuito de EAS: cuota y cola                                                                                                       | Retraso                                                                                     | Pocas compilaciones; reservar días de colchón antes del 4-dic                                                                    |
+| Plan gratuito de EAS: cuota y cola | Retraso | Solo el plan gratuito (ningún plan de pago autorizado); verificar la cuota real; pocas compilaciones y días de colchón antes de la fecha reprogramada |
 | `@noble/hashes` en Hermes (SHA-256 en JavaScript, `BigInt`)                                                                              | Lentitud o falla                                                                            | T2 mide el tiempo; se compila con Metro (verificado), no se ejecutó en teléfono                                                  |
 | El módulo Swift nunca se compiló con Xcode                                                                                               | Errores de compilación en el primer build de iOS                                            | Corregirlos en `packages/device-keys/ios/` y repetir; revisar el registro de EAS                                                 |
 
@@ -325,11 +326,11 @@ Registra en el ADR: el tiempo de la primera solicitud (_warm-up_) y de las sigui
 
 ## 10. Regla de decisión _go/no-go_
 
-El plan fija la fecha y las salidas (`10-plan-de-implementacion.md`, BLK-F0-002, "Riesgos y notas"): _si es **no-go** al **4-dic**: (a) evaluar módulos OSS existentes con licencia permisiva para llaves en hardware, (b) contratar ≤ 40 h de un especialista nativo, (c) último recurso: llave de software con `WeakKeyStorage` y ventana offline de 24 h para todos (degradación aceptada por ADR)_. Los criterios salen de "Terminado cuando" del mismo bloque.
+El plan fija las salidas (`10-plan-de-implementacion.md`, BLK-F0-002, "Riesgos y notas"): _(a) evaluar módulos OSS existentes con licencia permisiva para llaves en hardware, (b) contratar ≤ 40 h de un especialista nativo, (c) último recurso: llave de software con `WeakKeyStorage` y ventana offline de 24 h para todos (degradación aceptada por ADR)_. Los criterios salen de "Terminado cuando" del mismo bloque.
 
-`SUPUESTO:` el plan no define con precisión qué cuenta como _go_; esta es la regla propuesta, por confirmar por el dueño al aceptar el ADR-021.
+El dueño aprobó el 12-dic-2026 los criterios C1 a C7 y la matriz mínima **con las precisiones de abajo**. Quedan como propuesta en el ADR-021 (sección 6) hasta que se acepte.
 
-**Matriz mínima de dispositivos** (plan): ≥ 2 Android, uno de gama baja **sin** StrongBox, y ≥ 1 iPhone, todos físicos.
+**Matriz mínima de dispositivos:** ≥ 2 Android físicos, uno de gama baja **sin** StrongBox, y ≥ 1 iPhone físico.
 
 | ID | Criterio (por dispositivo salvo que se diga otra cosa)                                                                                        | Cómo se mide                      |
 | -- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
@@ -337,17 +338,17 @@ El plan fija la fecha y las salidas (`10-plan-de-implementacion.md`, BLK-F0-002,
 | C2 | Un reinicio real se detecta (`bootId` o regresión del contador)                                                                               | T3, sección 6.2                   |
 | C3 | .NET verifica las 100 firmas del dispositivo (formato DER) y rechaza las alteradas; TypeScript coincide                                       | Sección 7                         |
 | C4 | El archivo SQLCipher no se abre sin llave ni con llave equivocada, no tiene la cabecera SQLite ni texto en claro                              | T4                                |
-| C5 | El camino sin hardware seguro (`WeakKeyStorage`) queda documentado con evidencia (`Software` y/o `E_NO_SECURE_HARDWARE`, sin llave residual)  | T1 en el gama baja, o en emulador |
-| C6 | Hay al menos un Android y un iPhone con llave **de hardware** (`StrongBox`/`TEE` y `SecureEnclave`) que firma DER                             | T1 y T2                           |
-| C7 | Informativo: Key Attestation, Play Integrity y App Attest producen artefactos que BLK-F1 podrá validar                                         | T5                                |
+| C5 | El camino sin hardware seguro (`WeakKeyStorage`) queda documentado con evidencia (`Software` y/o `E_NO_SECURE_HARDWARE`, sin llave residual), **acreditado en un dispositivo o clase sin hardware seguro** | T1 en el dispositivo o clase sin hardware seguro |
+| C6 | **Al menos un Android y un iPhone** con llave **de hardware** (`StrongBox`/`TEE` y `SecureEnclave`) que firma DER                             | T1 y T2                           |
+| C7 | Key Attestation, Play Integrity y App Attest producen artefactos que BLK-F1 podrá validar. **Informativo para el spike; obligatorio antes de producto donde lo exija un SEC** (SEC-015) | T5 |
 
-| Resultado                  | Condición                                                                                                                                                            | Qué sigue                                                                                                                                              |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **GO**                     | C1 a C6 se cumplen en todos los dispositivos de la matriz mínima                                                                                                     | ADR-021 con el formato de firma confirmado (DER), la tabla y las decisiones de Play Integrity; el código del spike se reutiliza (véase `../../packages/device-keys/README.md`) |
-| **GO con degradación**     | C1 a C4 se cumplen en todos y C6 se cumple en al menos un Android y un iPhone, pero **algún** dispositivo de gama baja solo tiene llave `Software` (C5 documentado)   | ADR-021 acepta `WeakKeyStorage` para esa clase de dispositivos (ventana offline de 24 h con llave de software: `05-arquitectura.md` §6.6 y `08` RR-12; D25 fija la ventana general)                                                    |
-| **NO-GO**                  | Falla C1, C3 o C4 en cualquier plataforma; o C6 falla en **todos** los dispositivos de una plataforma; o al 4-dic no hay evidencia de C1 a C6 en la matriz mínima     | Opciones **a**, **b**, **c** del plan, en ese orden. (a) Criterio de aceptación de un módulo OSS: licencia permisiva (`tools/licenses/policy.json`), mantenimiento activo y que pase **este mismo arnés y los mismos vectores**. (b) Hasta 40 h de un especialista nativo con este arnés como prueba de aceptación. (c) Último recurso, con ADR |
+| Resultado              | Condición | Qué sigue |
+| ---------------------- | --------- | --------- |
+| **GO**                 | C1 a C4 en todos los dispositivos de la matriz; C6 en todos (cada uno con llave de hardware); C5 acreditado en un dispositivo o clase sin hardware seguro | ADR-021 con el formato de firma confirmado (DER), la tabla y las decisiones de Play Integrity; el código del spike se reutiliza (véase `../../packages/device-keys/README.md`) |
+| **GO con degradación** | Solo con C1 a C4 aprobados en todos, C6 acreditado por plataforma (≥ 1 Android y ≥ 1 iPhone con llave de hardware) y C5 documentado; la clase que solo tiene llave `Software` opera con `WeakKeyStorage` | ADR-021 acepta `WeakKeyStorage` para esa clase con la ventana offline de 24 h conforme a ADR y política (`05-arquitectura.md` §6.6, `08` RR-12; D25 fija la ventana general). **Nunca** se simula una atestación exitosa (D60) |
+| **NO-GO**              | Cualquier C1 a C4 no cumplido, **incluido C2 (reinicio)**, en cualquier dispositivo; o C6 sin acreditar en una plataforma; o falta de ejecución | (a) Primero, módulos OSS con licencia permisiva (lista de `05` §3.4.1, revisada por dependencia en el PR según D52), mantenimiento activo y que pasen **este mismo arnés y los mismos vectores**. (b) Contratar hasta 40 h de un especialista nativo y (c) la degradación general **requieren autorización específica del dueño o un ADR**; no hay gasto autorizado |
 
-La falta de evidencia cuenta como _no-go_ hasta completar la matriz: un _go_ sin teléfonos sería afirmar algo que no se verificó.
+**Estado al 12-dic-2026:** la fecha del 4-dic pasó sin ejecutar esta guía, así que el resultado vigente es **NO-GO por falta de ejecución, no un fallo técnico demostrado**. Las salidas (a) a (c) se activan solo ante un _no-go_ técnico, es decir, cuando la guía se ejecute y un criterio falle. La prueba se reprograma sin bloquear los carriles web y backend (D60); la fecha la fija el dueño. Un _go_ sin teléfonos sería afirmar algo que no se verificó.
 
 ## 11. Metro y pnpm: lo que se validó
 
@@ -385,14 +386,14 @@ Alcance del bloque: _pnpm + Metro en monorepo_ (ADR-017 dice "`node-linker=hoist
 
 ## 13. Supuestos y preguntas abiertas
 
-- `SUPUESTO:` el arnés usa el identificador `mx.jornada.devicekeys.spike` (distinto de los de producto a propósito, para no confundir compilaciones); los definitivos son `mx.jornada.app` y `mx.jornada.kiosk` (`05-arquitectura.md` §15.1). La `PREGUNTA ABIERTA:` sobre probar App Attest y Play Integrity con el identificador definitivo está en la sección 2.4.
+- `SUPUESTO:` el arnés usa el identificador `mx.jornada.devicekeys.spike` (distinto de los de producto a propósito, para no confundir compilaciones); los definitivos son `mx.jornada.app` y `mx.jornada.kiosk` (`05-arquitectura.md` §15.1). La prueba con los definitivos es obligatoria después (sección 2.4, resuelto por el dueño).
 - `SUPUESTO:` Ciudad de México en UTC-6 todo el año (sin horario de verano desde 2022) para los sobres ficticios; solo afecta al texto de `deviceWallClock` de los vectores.
-- `SUPUESTO:` **la firma de producción es `sign(mensaje)`**, no `sign(sha256)` como dice el plan (10 §3.1, 05 §6.1): el módulo calcula el SHA-256 adentro y firma ES256 sobre los bytes UTF-8 de `JCS(envelope)` (07-api.md §4.3, firma DER). `signDigest(digest)` es **experimental** y solo mide la variante con digest ya calculado que menciona el plan; si el ADR-021 no la adopta, se retira. Las firmas con `s` alta se aceptan.
+- **La única firma es `sign(mensaje)`** (aprobado técnicamente por el dueño el 12-dic-2026; ADR-021 §2): el módulo aplica SHA-256 una sola vez adentro y firma ES256 sobre los bytes UTF-8 de `JCS(envelope)` (07-api.md §4.3, DER estricto, base64url sin relleno). El plan dice `sign(sha256)` (10 §3.1, 05 §6.1); su redacción se alinea en un PR de documentación. `signDigest` se retiró. Las firmas con `s` alta se aceptan y la identidad del marcaje no depende de los bytes de la firma.
 - `SUPUESTO:` **SEC-012, SEC-014, SEC-015 y SEC-039 NO se registran en `tools/gates/implemented-sec.txt`** hasta que haya evidencia de dispositivo: este spike es prueba de concepto (el plan dice "prueba de concepto" y no hay teléfonos en el entorno de desarrollo), y registrarlos haría que la compuerta TST-093 diera por implementado algo que no está verificado. Se registran (con evidencia fechada en `docs/security/evidence/`) cuando las pruebas de dispositivo de este documento se corran.
 - `SUPUESTO:` en Android 9 a 11, `getKeyStorageLevel` puede decir `TEE` para una llave creada en StrongBox (sección T1, limitación conocida); no se persiste estado para corregirlo y la fuente de verdad es el `attestationSecurityLevel` de la atestación.
 - `SUPUESTO:` el perfil `preview` (JavaScript incluido) se comporta igual que el de desarrollo; no se verificó.
 - `SUPUESTO:` EAS usa su versión de Node por omisión y la de pnpm del campo `packageManager`; `eas.json` no fija `node`. Si la compilación falla por la versión de Node, fija `"node": "<versión 24.x>"` en el perfil.
-- `SUPUESTO:` la regla _go/no-go_ de la sección 10 es una propuesta.
-- `PREGUNTA ABIERTA:` ¿se acepta el modelo en iOS escrito a mano? Se descartó `expo-device` porque arrastra `ua-parser-js@0.7.41`, que falla la política `trustPolicy: no-downgrade` de `pnpm-workspace.yaml`; relajarla (`trustPolicyExclude`) es decisión del dueño.
-- `PREGUNTA ABIERTA:` ¿el cuestionario de cifrado de Apple y la declaración de exportación para SQLCipher/ECDSA? (sección 9).
-- `PREGUNTA ABIERTA:` ¿la regla de `s` alta de ECDSA (se acepta: README de los vectores, tabla "Decisiones que estos vectores fijan") se confirma en ADR-021 con las firmas de los teléfonos? Android y el Secure Enclave no normalizan `s`; los vectores reales muestran cuántas firmas tienen `s` alta.
+- La regla _go/no-go_ de la sección 10 lleva las precisiones del dueño del 12-dic-2026; sigue siendo propuesta hasta aceptar el ADR-021.
+- **`expo-device` no se usa** (resuelto por el dueño, punto 6): arrastra `ua-parser-js`, cuya versión 0.7.41 falla `trustPolicy: no-downgrade`, y no se autoriza un `trustPolicyExclude` genérico. El modelo de iOS se escribe a mano en la pantalla del arnés.
+- El cuestionario de cifrado de Apple y la declaración de exportación para SQLCipher/ECDSA los revisa el responsable legal o comercial antes del piloto (resolución del dueño, punto 5; sección 9). No se inventan declaraciones.
+- La regla de `s` alta de ECDSA quedó aprobada técnicamente por el dueño (se acepta si la verificación criptográfica y el DER estricto son válidos; la identidad no depende de los bytes de la firma). Los vectores reales mostrarán cuántas firmas tienen `s` alta.
