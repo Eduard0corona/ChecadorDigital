@@ -224,7 +224,7 @@
   ```
   Gross_d       = Σ (tramo.End − tramo.Start)               sobre tramos cerrados
   NonComp_d     = Σ pausas no computables dentro de tramos + pausas programadas descontadas (RN-026)
-  Imputed_d     = Σ pausas programadas descontadas sin marcaje (RN-026); ya está dentro de NonComp_d y no se resta otra vez
+  Imputed_d     = floor(segundos de la unión de las pausas programadas descontadas sin marcaje / 60), una sola vez sobre el total (§0.1; RN-026); ya está dentro de NonComp_d y no se resta otra vez
   EarlyExcl_d   = si P.Attendance.early_arrival_counts == false: |tramos ∩ [primer ClockIn, ExpectedStart)| no cubierto por extra preautorizada; si no, 0
   W_d           = Gross_d − NonComp_d − EarlyExcl_d
   ```

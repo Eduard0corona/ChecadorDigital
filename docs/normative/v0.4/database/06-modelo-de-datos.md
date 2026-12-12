@@ -795,7 +795,7 @@ Registro de jornada del día (glosario `WorkdayRecord`; RN-002..005, RN-020..031
 **`ImputedBreakMinutes` (H-001; resolución delegada del dueño del 12-dic-2026 en el PR #337):**
 - Columna aditiva de una migración *expand*; las demás columnas no cambian.
 - Es un subconjunto de `NonComputableBreakMinutes` (`ImputedBreakMinutes ≤ NonComputableBreakMinutes`): `W_d` no la resta dos veces (RN-027).
-- Se deriva de los tramos imputados (`deductedBreaks` de `SegmentsJson`) y es reproducible con `CalculationVersion`, `RuleSetVersion` y `PolicyVersionsJson` (RN-222).
+- La calcula el recálculo a partir de los marcajes (RN-223): es `floor` de los segundos de la unión de los intervalos imputados entre 60, una sola vez sobre el total (03 §0.1, 04 §2), los mismos intervalos que lista `deductedBreaks` de `SegmentsJson`. **No** es la suma de los `deductedMinutes` de ese JSON, que ya vienen truncados por pausa y perderían minutos frente a `NonComputableBreakMinutes`. Es reproducible con `CalculationVersion`, `RuleSetVersion` y `PolicyVersionsJson` (RN-222).
 - Las filas existentes se completan con un recálculo idempotente (RN-223). `NULL` significa "no calculado": una fila sin evidencia histórica para derivarla queda en `NULL`, nunca en `0`, porque `0` afirmaría que no hubo pausa imputada.
 - El recálculo sube `Revision` con su `LastRecalcReason` y no altera lo que conserva la historia de la jornada (marcajes, correcciones y sus eventos; S-06 de §11), los snapshots de cierre (RN-224), los resúmenes semanales ya respondidos ni la auditoría. Si cambia el contenido de un resumen semanal emitido, se emite una versión nueva con su notificación (RN-169).
 

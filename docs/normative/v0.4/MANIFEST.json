@@ -48,8 +48,8 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 189797,
-      "sha256": "b888ade9632ad9dbb494074ecb643c303c925c4fb56cb1517368019a23fadd1c"
+      "bytes": 190127,
+      "sha256": "59276276e33c80eb028d82ce931aabd1793535d2d8ae6f30371bb8719c0c6b6b"
     },
     {
       "path": "decision-log.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 157320,
-      "sha256": "86e619b59b408b7c4be9eb4b2efe81ba2ba1a2eaed6ca6007b840b9b3bf4409a"
+      "bytes": 157394,
+      "sha256": "0f1e7ec5ae2ec12568cffd37f72cb7bdc5aca3be05df20e302b62ad7739e1944"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
