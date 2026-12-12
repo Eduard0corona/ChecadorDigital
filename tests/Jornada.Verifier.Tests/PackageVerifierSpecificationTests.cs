@@ -210,7 +210,7 @@ public sealed class PackageVerifierSpecificationTests
         JsonNode.Parse(failed.Canonicalize())!["steps"]![0]!["reason"].ShouldBeNull();
         new VerifyReportV1("t", package, [steps[0], steps[1] with { Reason = VerifyReason.NoKeys }, .. steps.Skip(2)]).ExitCode.ShouldBe(3);
 
-        // The chain break is the first finding of step 3, else of step 4.
+        // The chain break is the first finding of step 3 that names a worker, else the first finding of step 3, else of step 4.
         var chains = new VerifyReportV1("t", package, [steps[0] with { Findings = [finding] }, steps[1], steps[2], steps[3] with { Findings = [finding] }, .. steps.Skip(4)]);
         chains.FirstBreak!.Step.ShouldBe(VerifyStep.Files);
         chains.ChainBreak!.Step.ShouldBe(VerifyStep.Proofs);
@@ -221,6 +221,11 @@ public sealed class PackageVerifierSpecificationTests
         var written = JsonNode.Parse(new VerifyReportV1("t", package, [steps[0], steps[1], steps[2] with { Findings = [broken] }, .. steps.Skip(3)]).Canonicalize())!;
         written["chainBreak"]!.ToJsonString().ShouldBe(
             "{\"code\":\"LeafMismatch\",\"employee\":\"0193c1d0-0003-7000-8000-000000000003\",\"fromSeq\":3,\"path\":\"ledger/0193c1d0-0003-7000-8000-000000000003.jsonl\",\"seq\":6,\"step\":3}");
+        var unexpected = new VerifyFindingV1(VerifyFindingCode.UnexpectedFile, "ledger/0.txt");
+        new VerifyReportV1("t", package, [steps[0], steps[1], steps[2] with { Findings = [unexpected, broken] }, .. steps.Skip(3)]).ChainBreak
+            .ShouldBe(new VerifyBreakV1(VerifyStep.Chains, broken));
+        new VerifyReportV1("t", package, [steps[0], steps[1], steps[2] with { Findings = [unexpected] }, steps[3] with { Findings = [finding] }, .. steps.Skip(4)]).ChainBreak
+            .ShouldBe(new VerifyBreakV1(VerifyStep.Chains, unexpected));
         foreach (var wrong in new[]
         {
             broken with { Seq = null }, broken with { FromSeq = null }, broken with { Employee = null }, finding with { Seq = 1, FromSeq = 1 },

@@ -21,12 +21,23 @@ namespace Jornada.Verifier;
 /// anchors.
 /// </para>
 /// <para>
-/// Step 1, in this order of work (the findings are then sorted, so the order of work does not show): the entries alone (<see cref="VerifyFindingCode.DuplicateEntry"/>,
+/// Step 1 (its findings are sorted, so the order of work does not show): the entries alone (<see cref="VerifyFindingCode.DuplicateEntry"/>,
 /// <see cref="VerifyFindingCode.CaseCollision"/>); <c>manifest.json</c> with <see cref="ManifestV1.Read"/>; each file against the manifest, the walk
 /// of <see cref="ManifestV1.VerifyFiles"/> (a repeated path is <see cref="VerifyFindingCode.DuplicateEntry"/> instead of
 /// <see cref="FileBreak.ExtraFile"/>), and the lines of each <c>.jsonl</c> that matches against its <c>rows</c>; and the references of the manifest to
 /// files it must list (ADR-IMP-010 §10): its template, the file of each chain, the proof of each <c>baseDate</c> and the anchor of each day of its
 /// range. The rows of a <c>.csv</c> are of step 6 (31c-2), which needs a reader of RFC 4180.
+/// </para>
+/// <para>
+/// Memory (SEC-009): the bytes of an entry are dropped as soon as they have been used, never kept for a later step, so the memory of a verification
+/// does not grow with the entries of the package: one with thousands of chains of up to <see cref="PackageVerifierOptions.MaxEntryBytes"/> that
+/// compress to a few KB each needs what two of them need. Each entry is opened once, in this order: <c>manifest.json</c> and <c>manifest.jws</c>; the
+/// anchors of the range by day, each one with the proofs of its day, which are checked against it while it is at hand (of a proof only its leaf, for
+/// step 3, and its finding are kept); the file of each chain, which step 1 compares and step 3 walks in the same reading; and every other file, which
+/// step 1 hashes as it reads it (a <c>.jsonl</c> with <c>rows</c> is kept, up to the limit, only while its lines are counted). At any time the verifier
+/// holds the bytes of at most two entries (<c>manifest.json</c> and <c>manifest.jws</c>, or an anchor and one proof of its day), the buffers of reading
+/// and parsing the entry it is using (a few times its size), the manifest it read, and a few values for each path of the manifest and of the package.
+/// The lines of a chain are counted and walked without a list of them.
 /// </para>
 /// <para>
 /// Step 2: <c>manifest.jws</c> with <see cref="ManifestSignatureV1.Verify(ReadOnlyMemory{byte}, ReadOnlyMemory{byte}, JwksV1)"/>. Its form is checked
@@ -36,7 +47,9 @@ namespace Jornada.Verifier;
 /// <para>
 /// Steps 3 to 5 read what the package holds, whether its bytes match the manifest or not (step 1 says whether they do): so a chain whose file was
 /// changed is still walked, and the report names its worker and its <c>seq</c> (<see cref="VerifyReportV1.ChainBreak"/>, TST-041). Each entry they
-/// use (the file of each chain, each proof, each anchor of the range) is read whole, up to <see cref="PackageVerifierOptions.MaxEntryBytes"/>.
+/// use (the file of each chain, each proof, each anchor of the range) is read whole, up to <see cref="PackageVerifierOptions.MaxEntryBytes"/>, and
+/// step 1 compares it in that same reading, up to one byte past the size the manifest lists: no entry is read twice, so steps 1 and 3 to 5 judge the
+/// same bytes.
 /// </para>
 /// <para>
 /// Step 3 walks each chain of <c>manifest.ledger</c>, by employee, segment by segment: from the genesis, or from the leaf of the proof of its
@@ -226,19 +239,104 @@ public static partial class PackageVerifierV1
     [GeneratedRegex(@"^anclajes/([0-9]{4}-[0-9]{2}-[0-9]{2})\.json\z", RegexOptions.CultureInvariant)]
     private static partial Regex AnchorPathText();
 
+    private static VerifyFindingV1 Finding(VerifyFindingCode code, string path) => new(code, Printable(path));
+
+    private static void AddFinding(List<VerifyFindingV1> findings, VerifyFindingCode? code, string path)
+    {
+        if (code is { } found)
+        {
+            findings.Add(Finding(found, path));
+        }
+    }
+
+    // The number of lines of a ledger file as PackageV1.ParseLedgerLines reads them, or -1 when it refuses them; without a list of them.
+    private static long CountLines(byte[] content)
+    {
+        try
+        {
+            return PackageV1.ReadLedgerLines(content).LongCount();
+        }
+        catch (LedgerFormatException)
+        {
+            return -1;
+        }
+    }
+
     // An entry of the package as steps 3 to 5 read it: its whole bytes, or why they are not at hand (MissingFile, DuplicateEntry, UnreadableEntry or
-    // TooLarge).
-    private sealed record Content(byte[]? Bytes, VerifyFindingCode? Problem);
+    // TooLarge); and, for a listed .jsonl whose lines step 1 counted in the same reading, how many it has (-1 when the strict reader refuses them).
+    private sealed record Content(byte[]? Bytes, VerifyFindingCode? Problem, long? Lines = null);
 
     // A proof of step 4: its path, the day and the employee of its path.
     private sealed record ProofFile(string Path, DateOnly Date, Guid Employee);
+
+    // Step 5, one document at a time: the chain of the anchors of the range from the prevAnchorSha256 of its first document (the start, accepted as it
+    // is), to its first break. Each document is checked as AnchorVerifier checks the chain of a range, against the SHA-256 of the one before, and only
+    // its own SHA-256 is kept.
+    private sealed class AnchorChain(Guid tenant, ManifestAnchorsV1 range)
+    {
+        private ReadOnlyMemory<byte> previous = new byte[LedgerV1.HashLength];
+
+        internal VerifyAnchorStartV1? Start { get; private set; }
+
+        internal VerifyFindingV1? Break { get; private set; }
+
+        // Whether the chain broke or reached the last day of the range: no later day is linked.
+        internal bool Done { get; private set; }
+
+        internal void Link(DateOnly day, Content anchor)
+        {
+            if (anchor.Bytes is not { } bytes)
+            {
+                // The chain ends before the range: a document missing is a DayGap there, one repeated, unreadable or too large is its own finding there.
+                Stop(anchor.Problem is VerifyFindingCode.MissingFile ? VerifyFindingCode.DayGap : anchor.Problem!.Value, day);
+                return;
+            }
+
+            if (day == range.From && Jcs.IsCanonical(bytes))
+            {
+                try
+                {
+                    previous = AnchorDocumentV1.Parse(bytes).PrevAnchorSha256;
+                    Start = new VerifyAnchorStartV1(day, previous);
+                }
+                catch (AnchorFormatException)
+                {
+                    // The chain breaks at its first document (MalformedAnchor), before any link is compared.
+                }
+            }
+
+            var verdict = AnchorVerifier.Verify(tenant, [new StoredAnchor(bytes)], day, previous);
+            if (verdict.Break is { } @break)
+            {
+                Stop(CodeOf(@break), verdict.BrokenAt ?? day);
+                return;
+            }
+
+            previous = verdict.LastAnchorSha256;
+            Done = day == range.To;
+        }
+
+        private void Stop(VerifyFindingCode code, DateOnly day)
+        {
+            Break = Finding(code, PackageV1.AnchorPath(day));
+            Done = true;
+        }
+    }
 
     private sealed class Run(PackageSource source, long maxEntryBytes)
     {
         private readonly Dictionary<string, int> copies = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> indexes = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, Content> contents = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, ProofV1?> proofs = new(StringComparer.Ordinal);
+
+        // The findings of step 1, to which the reading of each entry of steps 3 to 5 adds its own.
+        private readonly List<VerifyFindingV1> files = [];
+
+        // The files the manifest lists, by path, and those step 1 compared while steps 3 to 5 read them.
+        private readonly Dictionary<string, ManifestFileV1> listed = new(StringComparer.Ordinal);
+        private readonly HashSet<string> compared = new(StringComparer.Ordinal);
+
+        // What step 3 keeps of each proof once step 4 has read it: its leaf when its bytes are a canonical proof of version 1, else null. Never its bytes.
+        private readonly Dictionary<string, AnchorLeafV1?> leaves = new(StringComparer.Ordinal);
 
         internal VerifyReportV1 Verify(JwksV1? jwks, string tool)
         {
@@ -249,7 +347,6 @@ public static partial class PackageVerifierV1
                 indexes.TryAdd(path, index);
             }
 
-            var files = new List<VerifyFindingV1>();
             foreach (var (path, count) in copies)
             {
                 if (count > 1)
@@ -263,42 +360,48 @@ public static partial class PackageVerifierV1
                 files.AddRange(group.Select(static path => Finding(VerifyFindingCode.CaseCollision, path)));
             }
 
-            var (manifestBytes, manifest, otherVersion) = ReadManifest(files);
+            var (manifest, otherVersion, manifestSha256, signature, kid) = ReadHead(jwks);
             long uncounted = 0;
-            List<ProofFile> proofFiles = [];
-            if (manifest is not null)
-            {
-                proofFiles = ProofFiles(manifest);
-                CompareFiles(manifest, files, Wanted(manifest, proofFiles));
-                uncounted = CheckReferences(manifest, files);
-            }
-
-            var (signature, kid) = CheckSignature(manifestBytes, jwks);
             VerifyAnchorStartV1? anchorStart = null;
-            List<VerifyStepReportV1> steps = [Step(VerifyStep.Files, files, uncounted, otherVersion ? VerifyReason.UnsupportedVersion : null), signature];
+            List<VerifyStepReportV1> checks;
             if (manifest is not null)
             {
-                steps.Add(Step(VerifyStep.Chains, Chains(manifest, proofFiles)));
-                steps.Add(Step(VerifyStep.Proofs, Proofs(manifest, proofFiles)));
-                var (anchors, start) = Anchors(manifest);
+                foreach (var file in manifest.Files)
+                {
+                    listed.TryAdd(file.Path, file);
+                }
+
+                // Each entry steps 3 to 5 use is read once, and step 1 compares it in that reading: the anchors by day with the proofs of each day,
+                // then the chains. Then every other file.
+                var proofFiles = ProofFiles(manifest);
+                var (proofs, anchors, start) = ProofsAndAnchors(manifest, proofFiles);
+                var chains = Chains(manifest, proofFiles);
+                CompareFiles(manifest);
+                uncounted = CheckReferences(manifest, files);
                 anchorStart = start;
-                steps.Add(Step(VerifyStep.Anchors, anchors, reason: manifest.Anchors is null ? VerifyReason.NoAnchors : null));
+                checks =
+                [
+                    Step(VerifyStep.Chains, chains),
+                    Step(VerifyStep.Proofs, proofs),
+                    Step(VerifyStep.Anchors, anchors, reason: manifest.Anchors is null ? VerifyReason.NoAnchors : null),
+                ];
             }
             else
             {
                 var reason = otherVersion ? VerifyReason.UnsupportedVersion : VerifyReason.NoManifest;
-                steps.AddRange(new[] { VerifyStep.Chains, VerifyStep.Proofs, VerifyStep.Anchors }.Select(step => Step(step, [], reason: reason)));
+                checks = [.. new[] { VerifyStep.Chains, VerifyStep.Proofs, VerifyStep.Anchors }.Select(step => Step(step, [], reason: reason))];
             }
 
-            steps.Add(Step(VerifyStep.Data, [], reason: VerifyReason.NotImplemented));
-
-            // Typed as nullable: a bare null would become an empty ReadOnlyMemory through the implicit conversion of a null byte[].
-            ReadOnlyMemory<byte>? manifestSha256 = manifestBytes is null ? null : (ReadOnlyMemory<byte>?)SHA256.HashData(manifestBytes);
+            List<VerifyStepReportV1> steps =
+            [
+                Step(VerifyStep.Files, files, uncounted, otherVersion ? VerifyReason.UnsupportedVersion : null),
+                signature,
+                .. checks,
+                Step(VerifyStep.Data, [], reason: VerifyReason.NotImplemented),
+            ];
             var package = new VerifyPackageV1(manifest?.Folio, manifest?.VerificationCode, manifestSha256, kid);
             return new VerifyReportV1(tool, package, steps) { AnchorStart = anchorStart };
         }
-
-        private static VerifyFindingV1 Finding(VerifyFindingCode code, string path) => new(code, Printable(path));
 
         private static VerifyFindingV1 Break(VerifyFindingCode code, Guid employee, long seq, long fromSeq) =>
             new(code, PackageV1.LedgerPath(employee), Employee: employee, Seq: seq, FromSeq: fromSeq);
@@ -333,17 +436,20 @@ public static partial class PackageVerifierV1
             return ordered;
         }
 
-        // The listed files whose whole bytes steps 3 to 5 read: the file of each chain, each proof and each anchor of the range.
-        private static HashSet<string> Wanted(ManifestV1 manifest, List<ProofFile> proofFiles)
+        // manifest.json and step 2: the manifest when it is one of version 1, whether it is of another version, the SHA-256 of its bytes and the
+        // signature. Its bytes are not kept past here.
+        private (ManifestV1? Manifest, bool OtherVersion, ReadOnlyMemory<byte>? Sha256, VerifyStepReportV1 Signature, string? Kid) ReadHead(JwksV1? jwks)
         {
-            var wanted = manifest.Ledger.Select(static chain => PackageV1.LedgerPath(chain.Employee)).ToHashSet(StringComparer.Ordinal);
-            wanted.UnionWith(proofFiles.Select(static proof => proof.Path));
-            wanted.UnionWith(manifest.Files.Select(static file => file.Path).Where(path => AnchorOfPath(path) is { } day && InRange(manifest.Anchors, day)));
-            return wanted;
+            var (bytes, manifest, otherVersion) = ReadManifest();
+            var (signature, kid) = CheckSignature(bytes, jwks);
+
+            // Typed as nullable: a bare null would become an empty ReadOnlyMemory through the implicit conversion of a null byte[].
+            ReadOnlyMemory<byte>? sha256 = bytes is null ? null : (ReadOnlyMemory<byte>?)SHA256.HashData(bytes);
+            return (manifest, otherVersion, sha256, signature, kid);
         }
 
         // manifest.json: its bytes when the package has exactly one that can be read, and the manifest when they are one of version 1.
-        private (byte[]? Bytes, ManifestV1? Manifest, bool OtherVersion) ReadManifest(List<VerifyFindingV1> files)
+        private (byte[]? Bytes, ManifestV1? Manifest, bool OtherVersion) ReadManifest()
         {
             if (!copies.TryGetValue(PackageV1.ManifestPath, out var count))
             {
@@ -379,10 +485,10 @@ public static partial class PackageVerifierV1
             return (bytes, null, false);
         }
 
-        // Each file against the manifest, as ManifestV1.VerifyFiles walks them but to the end, and the lines of each .jsonl that matches. A file steps 3
-        // to 5 read (wanted) is read whole once, up to maxEntryBytes, and compared from memory; any other one, and one longer than that limit, is read
-        // up to one byte past its size, as 31a-1 did.
-        private void CompareFiles(ManifestV1 manifest, List<VerifyFindingV1> files, HashSet<string> wanted)
+        // Each listed file that steps 3 to 5 did not read against the manifest, as ManifestV1.VerifyFiles walks them but to the end, and the lines of
+        // each .jsonl that matches: read up to one byte past its size, and kept up to maxEntryBytes while its lines are counted. A file that steps 3 to
+        // 5 read was compared in that reading.
+        private void CompareFiles(ManifestV1 manifest)
         {
             foreach (var (path, file, count) in ManifestV1.FileUnion(manifest, source.Paths))
             {
@@ -397,79 +503,43 @@ public static partial class PackageVerifierV1
                     continue;
                 }
 
-                if (file is null)
+                if (file is null || compared.Contains(path))
                 {
                     continue;
                 }
 
                 var lines = file.Rows is not null && path.EndsWith(".jsonl", StringComparison.Ordinal);
-                var entry = wanted.Contains(path) ? Read(path) : null;
-                FileBreak? mismatch;
-                byte[]? content;
-                if (entry?.Problem is VerifyFindingCode.UnreadableEntry)
+                var (mismatch, unreadable, content) = Compare(indexes[path], file, lines && file.Bytes <= maxEntryBytes);
+                if (unreadable)
                 {
                     files.Add(Finding(VerifyFindingCode.UnreadableEntry, path));
-                    continue;
                 }
-
-                if (entry?.Bytes is { } whole)
-                {
-                    content = whole;
-                    mismatch = content.Length != file.Bytes ? FileBreak.SizeMismatch
-                        : !SHA256.HashData(content).AsSpan().SequenceEqual(file.Sha256.Span) ? FileBreak.Sha256Mismatch
-                        : null;
-                }
-                else
-                {
-                    var (compared, unreadable, kept) = Compare(indexes[path], file, lines && file.Bytes <= maxEntryBytes);
-                    if (unreadable)
-                    {
-                        files.Add(Finding(VerifyFindingCode.UnreadableEntry, path));
-                        continue;
-                    }
-
-                    (mismatch, content) = (compared, kept);
-                }
-
-                if (mismatch is { } @break)
+                else if (mismatch is { } @break)
                 {
                     files.Add(Finding(CodeOf(@break), path));
                 }
                 else if (lines)
                 {
-                    files.AddRange(CheckRows(path, file, content));
+                    files.AddRange(CheckRows(path, file, content is null ? null : CountLines(content)));
                 }
             }
         }
 
-        private static IEnumerable<VerifyFindingV1> CheckRows(string path, ManifestFileV1 file, byte[]? content)
+        // The lines of a .jsonl that matches against its rows: TooLarge when its bytes are not at hand (null), MalformedLines when the strict reader
+        // refuses them (-1), RowsMismatch when they are another number.
+        private static IEnumerable<VerifyFindingV1> CheckRows(string path, ManifestFileV1 file, long? lines)
         {
-            if (content is null)
+            if (lines is null)
             {
                 yield return Finding(VerifyFindingCode.TooLarge, path);
-                yield break;
             }
-
-            var lines = Lines(content)?.Count ?? -1;
-            if (lines < 0)
+            else if (lines < 0)
             {
                 yield return Finding(VerifyFindingCode.MalformedLines, path);
             }
             else if (lines != file.Rows)
             {
                 yield return new VerifyFindingV1(VerifyFindingCode.RowsMismatch, Printable(path), file.Rows, lines);
-            }
-        }
-
-        private static IReadOnlyList<ReadOnlyMemory<byte>>? Lines(byte[] content)
-        {
-            try
-            {
-                return PackageV1.ParseLedgerLines(content);
-            }
-            catch (LedgerFormatException)
-            {
-                return null;
             }
         }
 
@@ -531,7 +601,153 @@ public static partial class PackageVerifierV1
             return uncounted;
         }
 
-        // Step 3: each chain of the ledger, by employee, to its first break; and the files under ledger/ of no chain.
+        // Steps 4 and 5, and the leaf of each proof for step 3: the anchors of the range by day, each one read once with the proofs of its day, which
+        // are checked against it before it is dropped. Step 5 links the days from the first one of the range to its first break; then the days it did
+        // not reach that have a proof or a listed anchor are read; a proof of a day outside the range has no anchor. Also the files under pruebas/ that
+        // are not the proof of a day and an employee, and those under anclajes/ outside the range.
+        private (List<VerifyFindingV1> Proofs, List<VerifyFindingV1> Anchors, VerifyAnchorStartV1? Start) ProofsAndAnchors(ManifestV1 manifest, List<ProofFile> proofFiles)
+        {
+            var range = manifest.Anchors;
+            var proofs = manifest.Files
+                .Where(static file => file.Path.StartsWith("pruebas/", StringComparison.Ordinal) && ProofOfPath(file.Path) is null)
+                .Select(static file => Finding(VerifyFindingCode.UnexpectedFile, file.Path))
+                .ToList();
+            var anchors = manifest.Files
+                .Where(file => file.Path.StartsWith("anclajes/", StringComparison.Ordinal) && (AnchorOfPath(file.Path) is not { } day || !InRange(range, day)))
+                .Select(static file => Finding(VerifyFindingCode.UnexpectedFile, file.Path))
+                .ToList();
+
+            // The days of the range whose anchor is read, each one with the proofs of that day in the order of their paths.
+            var days = new SortedDictionary<DateOnly, List<ProofFile>>();
+            foreach (var file in proofFiles)
+            {
+                if (!InRange(range, file.Date))
+                {
+                    AddFinding(proofs, CheckProof(manifest, file, anchor: null), file.Path);
+                }
+                else if (days.TryGetValue(file.Date, out var ofDay))
+                {
+                    ofDay.Add(file);
+                }
+                else
+                {
+                    days[file.Date] = [file];
+                }
+            }
+
+            if (range is null)
+            {
+                return (proofs, anchors, null);
+            }
+
+            foreach (var file in manifest.Files)
+            {
+                if (AnchorOfPath(file.Path) is { } day && InRange(range, day))
+                {
+                    days.TryAdd(day, []);
+                }
+            }
+
+            var chain = new AnchorChain(manifest.Tenant, range);
+            for (var day = range.From; ; day = day.AddDays(1))
+            {
+                if (days.TryGetValue(day, out var ofDay))
+                {
+                    days.Remove(day);
+                }
+
+                ReadAnchor(manifest, day, ofDay ?? [], proofs, chain);
+                if (chain.Done)
+                {
+                    break;
+                }
+            }
+
+            if (chain.Break is { } broken)
+            {
+                anchors.Add(broken);
+            }
+
+            foreach (var (day, ofDay) in days)
+            {
+                ReadAnchor(manifest, day, ofDay, proofs, chain: null);
+            }
+
+            return (proofs, anchors, chain.Start);
+        }
+
+        // The anchor of a day, read once: step 1 compares it when the manifest lists it, the proofs of its day are checked against it, and step 5 links it
+        // when it walks that day. Its bytes are dropped when this returns.
+        private void ReadAnchor(ManifestV1 manifest, DateOnly day, List<ProofFile> ofDay, List<VerifyFindingV1> proofs, AnchorChain? chain)
+        {
+            var anchor = Load(PackageV1.AnchorPath(day));
+            foreach (var file in ofDay)
+            {
+                AddFinding(proofs, CheckProof(manifest, file, anchor.Bytes), file.Path);
+            }
+
+            chain?.Link(day, anchor);
+        }
+
+        // A proof, read once: its first break against the bytes of the anchor of its day (null when that day is outside the range or the package does not
+        // hold its anchor once and readable), and its leaf, kept for step 3.
+        private VerifyFindingCode? CheckProof(ManifestV1 manifest, ProofFile file, byte[]? anchor)
+        {
+            var entry = Load(file.Path);
+            var canonical = entry.Bytes is { } bytes && Jcs.IsCanonical(bytes);
+            ProofV1? proof = null;
+            if (canonical)
+            {
+                try
+                {
+                    proof = ProofV1.Parse(entry.Bytes!);
+                }
+                catch (ProofFormatException)
+                {
+                    proof = null;
+                }
+            }
+
+            leaves[file.Path] = proof?.Leaf;
+            if (entry.Bytes is null)
+            {
+                return entry.Problem;
+            }
+
+            if (!canonical)
+            {
+                return VerifyFindingCode.ProofNotCanonical;
+            }
+
+            if (proof is null)
+            {
+                return VerifyFindingCode.MalformedProof;
+            }
+
+            if (proof.Tenant != manifest.Tenant)
+            {
+                return VerifyFindingCode.WrongTenant;
+            }
+
+            if (proof.Date != file.Date)
+            {
+                return VerifyFindingCode.WrongDate;
+            }
+
+            if (proof.Leaf.Employee != file.Employee)
+            {
+                return VerifyFindingCode.WrongEmployee;
+            }
+
+            if (anchor is null)
+            {
+                return VerifyFindingCode.MissingAnchor;
+            }
+
+            return ProofV1.Verify(proof, anchor).Break is { } @break ? CodeOf(@break) : null;
+        }
+
+        // Step 3: each chain of the ledger, by employee, to its first break, each one read once after the proofs; and the files under ledger/ of no chain.
         private List<VerifyFindingV1> Chains(ManifestV1 manifest, List<ProofFile> proofFiles)
         {
             var paths = manifest.Ledger.Select(static chain => PackageV1.LedgerPath(chain.Employee)).ToHashSet(StringComparer.Ordinal);
@@ -539,25 +755,32 @@ public static partial class PackageVerifierV1
                 .Where(file => file.Path.StartsWith("ledger/", StringComparison.Ordinal) && !paths.Contains(file.Path))
                 .Select(static file => Finding(VerifyFindingCode.UnexpectedFile, file.Path))
                 .ToList();
+
+            // The leaf of every proof of an employee is a checkpoint of his chain, by seq.
+            var checkpoints = new Dictionary<Guid, Dictionary<long, List<ReadOnlyMemory<byte>>>>();
+            foreach (var file in proofFiles)
+            {
+                if (leaves.GetValueOrDefault(file.Path) is { } leaf && leaf.Employee == file.Employee)
+                {
+                    if (!checkpoints.TryGetValue(file.Employee, out var bySeq))
+                    {
+                        checkpoints[file.Employee] = bySeq = [];
+                    }
+
+                    if (!bySeq.TryGetValue(leaf.Seq, out var hashes))
+                    {
+                        bySeq[leaf.Seq] = hashes = [];
+                    }
+
+                    hashes.Add(leaf.EntryHash);
+                }
+            }
+
             var cut = manifest.Cutoff.Chains.ToDictionary(static chain => chain.Employee);
             foreach (var chain in manifest.Ledger)
             {
-                // The leaf of every proof of the employee is a checkpoint, by seq.
-                var leaves = new Dictionary<long, List<ReadOnlyMemory<byte>>>();
-                foreach (var file in proofFiles.Where(file => file.Employee == chain.Employee))
-                {
-                    if (Proof(file.Path) is { } proof && proof.Leaf.Employee == chain.Employee)
-                    {
-                        if (!leaves.TryGetValue(proof.Leaf.Seq, out var hashes))
-                        {
-                            leaves[proof.Leaf.Seq] = hashes = [];
-                        }
-
-                        hashes.Add(proof.Leaf.EntryHash);
-                    }
-                }
-
-                if (Walk(manifest.Tenant, chain, cut[chain.Employee], leaves) is { } found)
+                var ofEmployee = checkpoints.GetValueOrDefault(chain.Employee) ?? new Dictionary<long, List<ReadOnlyMemory<byte>>>();
+                if (Walk(manifest.Tenant, chain, cut[chain.Employee], ofEmployee) is { } found)
                 {
                     findings.Add(found);
                 }
@@ -566,39 +789,40 @@ public static partial class PackageVerifierV1
             return findings;
         }
 
-        // The first break of a chain: its file, then segment by segment its start, each line in its place and each checkpoint.
-        private VerifyFindingV1? Walk(Guid tenant, ManifestLedgerV1 chain, ManifestChainV1 cut, Dictionary<long, List<ReadOnlyMemory<byte>>> leaves)
+        // The first break of a chain: its file, then segment by segment its start, each line in its place and each checkpoint. Its bytes are dropped
+        // when this returns.
+        private VerifyFindingV1? Walk(Guid tenant, ManifestLedgerV1 chain, ManifestChainV1 cut, Dictionary<long, List<ReadOnlyMemory<byte>>> checkpoints)
         {
             var employee = chain.Employee;
             var first = chain.Segments[0].FromSeq;
-            var entry = Read(PackageV1.LedgerPath(employee));
-            if (entry.Bytes is null)
+            var entry = Load(PackageV1.LedgerPath(employee));
+            if (entry.Bytes is not { } bytes)
             {
                 return Break(entry.Problem!.Value, employee, first, first);
             }
 
-            if (Lines(entry.Bytes) is not { } lines)
+            if ((entry.Lines ?? CountLines(bytes)) < 0)
             {
                 return Break(VerifyFindingCode.MalformedLines, employee, first, first);
             }
 
-            var index = 0;
+            using var lines = PackageV1.ReadLedgerLines(bytes).GetEnumerator();
             foreach (var segment in chain.Segments)
             {
                 ReadOnlyMemory<byte> previous;
                 if (segment.BaseDate is { } baseDate)
                 {
-                    if (Proof(PackageV1.ProofPath(baseDate, employee)) is not { } proof)
+                    if (leaves.GetValueOrDefault(PackageV1.ProofPath(baseDate, employee)) is not { } leaf)
                     {
                         return Break(VerifyFindingCode.MissingBase, employee, segment.FromSeq, segment.FromSeq);
                     }
 
-                    if (proof.Leaf.Employee != employee || proof.Leaf.Seq != segment.FromSeq - 1)
+                    if (leaf.Employee != employee || leaf.Seq != segment.FromSeq - 1)
                     {
                         return Break(VerifyFindingCode.BaseNotLeaf, employee, segment.FromSeq, segment.FromSeq);
                     }
 
-                    previous = proof.Leaf.EntryHash;
+                    previous = leaf.EntryHash;
                 }
                 else
                 {
@@ -609,12 +833,12 @@ public static partial class PackageVerifierV1
                 var proven = segment.FromSeq - 1;
                 for (var seq = segment.FromSeq; seq <= segment.ToSeq; seq++)
                 {
-                    if (index == lines.Count)
+                    if (!lines.MoveNext())
                     {
                         return Break(VerifyFindingCode.MissingEntries, employee, seq, seq);
                     }
 
-                    var line = lines[index++];
+                    var line = lines.Current;
                     LedgerEntryV1 envelope;
                     try
                     {
@@ -637,7 +861,7 @@ public static partial class PackageVerifierV1
 
                     previous = LedgerV1.EntryHash(previous.Span, line.Span);
                     var checkpoint = false;
-                    if (leaves.TryGetValue(seq, out var hashes))
+                    if (checkpoints.TryGetValue(seq, out var hashes))
                     {
                         foreach (var hash in hashes)
                         {
@@ -668,182 +892,52 @@ public static partial class PackageVerifierV1
             }
 
             var last = chain.Segments[^1].ToSeq;
-            return index < lines.Count ? Break(VerifyFindingCode.ExtraEntries, employee, last, last) : null;
+            return lines.MoveNext() ? Break(VerifyFindingCode.ExtraEntries, employee, last, last) : null;
         }
 
-        // Step 4: each proof, by day, to its first break; and the files under pruebas/ that are not the proof of a day and an employee.
-        private List<VerifyFindingV1> Proofs(ManifestV1 manifest, List<ProofFile> proofFiles)
+        // The whole bytes of the entry of a path, read once and kept by the caller only while it uses them: MissingFile when the package does not have
+        // it, DuplicateEntry when it has it more than once. When the manifest lists it, step 1 compares it in the same reading and, for a .jsonl with
+        // rows, counts its lines.
+        private Content Load(string path)
         {
-            var findings = manifest.Files
-                .Where(static file => file.Path.StartsWith("pruebas/", StringComparison.Ordinal) && ProofOfPath(file.Path) is null)
-                .Select(static file => Finding(VerifyFindingCode.UnexpectedFile, file.Path))
-                .ToList();
-            foreach (var file in proofFiles)
-            {
-                if (CheckProof(manifest, file) is { } code)
-                {
-                    findings.Add(Finding(code, file.Path));
-                }
-            }
-
-            return findings;
-        }
-
-        private VerifyFindingCode? CheckProof(ManifestV1 manifest, ProofFile file)
-        {
-            var entry = Read(file.Path);
-            if (entry.Bytes is null)
-            {
-                return entry.Problem;
-            }
-
-            if (!Jcs.IsCanonical(entry.Bytes))
-            {
-                return VerifyFindingCode.ProofNotCanonical;
-            }
-
-            if (Proof(file.Path) is not { } proof)
-            {
-                return VerifyFindingCode.MalformedProof;
-            }
-
-            if (proof.Tenant != manifest.Tenant)
-            {
-                return VerifyFindingCode.WrongTenant;
-            }
-
-            if (proof.Date != file.Date)
-            {
-                return VerifyFindingCode.WrongDate;
-            }
-
-            if (proof.Leaf.Employee != file.Employee)
-            {
-                return VerifyFindingCode.WrongEmployee;
-            }
-
-            if (!InRange(manifest.Anchors, file.Date) || Read(PackageV1.AnchorPath(file.Date)).Bytes is not { } anchor)
-            {
-                return VerifyFindingCode.MissingAnchor;
-            }
-
-            return ProofV1.Verify(entry.Bytes, anchor).Break is { } @break ? CodeOf(@break) : null;
-        }
-
-        // Step 5: the chain of the anchors of the range from the prevAnchorSha256 of its first document, to its first break; and the files under
-        // anclajes/ outside the range. Also the start it accepted, when that document can be read.
-        private (List<VerifyFindingV1> Findings, VerifyAnchorStartV1? Start) Anchors(ManifestV1 manifest)
-        {
-            var range = manifest.Anchors;
-            var findings = manifest.Files
-                .Where(file => file.Path.StartsWith("anclajes/", StringComparison.Ordinal) && (AnchorOfPath(file.Path) is not { } day || !InRange(range, day)))
-                .Select(static file => Finding(VerifyFindingCode.UnexpectedFile, file.Path))
-                .ToList();
-            if (range is null)
-            {
-                return (findings, null);
-            }
-
-            VerifyAnchorStartV1? start = null;
-            ReadOnlyMemory<byte> previous = new byte[LedgerV1.HashLength];
-            if (Read(PackageV1.AnchorPath(range.From)).Bytes is { } first && Jcs.IsCanonical(first))
-            {
-                try
-                {
-                    previous = AnchorDocumentV1.Parse(first).PrevAnchorSha256;
-                    start = new VerifyAnchorStartV1(range.From, previous);
-                }
-                catch (AnchorFormatException)
-                {
-                    // The chain breaks at its first document (MalformedAnchor), before any link is compared.
-                }
-            }
-
-            // The documents of the range in order, up to the first day the package does not hold once and readable: one missing is a DayGap there (the
-            // chain ends before the range), one repeated, unreadable or too large is its own finding there.
-            (DateOnly Day, VerifyFindingCode Code)? stop = null;
-            IEnumerable<StoredAnchor> Documents()
-            {
-                for (var day = range.From; ; day = day.AddDays(1))
-                {
-                    var entry = Read(PackageV1.AnchorPath(day));
-                    if (entry.Bytes is null)
-                    {
-                        stop = entry.Problem is VerifyFindingCode.MissingFile ? null : (day, entry.Problem!.Value);
-                        yield break;
-                    }
-
-                    yield return new StoredAnchor(entry.Bytes);
-                    if (day == range.To)
-                    {
-                        yield break;
-                    }
-                }
-            }
-
-            var verdict = AnchorVerifier.Verify(manifest.Tenant, Documents(), range.From, previous, range.To);
-            if (stop is { } halt && verdict.Break is AnchorBreak.DayGap && verdict.BrokenAt == halt.Day)
-            {
-                findings.Add(Finding(halt.Code, PackageV1.AnchorPath(halt.Day)));
-            }
-            else if (verdict.Break is { } @break)
-            {
-                findings.Add(Finding(CodeOf(@break), PackageV1.AnchorPath(verdict.BrokenAt ?? range.From)));
-            }
-
-            return (findings, start);
-        }
-
-        // The proof of a path when the package holds it once and readable and its bytes are a proof of version 1, or null.
-        private ProofV1? Proof(string path)
-        {
-            if (proofs.TryGetValue(path, out var known))
-            {
-                return known;
-            }
-
-            ProofV1? proof = null;
-            if (Read(path).Bytes is { } bytes && Jcs.IsCanonical(bytes))
-            {
-                try
-                {
-                    proof = ProofV1.Parse(bytes);
-                }
-                catch (ProofFormatException)
-                {
-                    proof = null;
-                }
-            }
-
-            proofs[path] = proof;
-            return proof;
-        }
-
-        // The whole bytes of the entry of a path, read once: MissingFile when the package does not have it, DuplicateEntry when it has it more than once.
-        private Content Read(string path)
-        {
-            if (contents.TryGetValue(path, out var known))
-            {
-                return known;
-            }
-
-            Content content;
             switch (copies.GetValueOrDefault(path))
             {
                 case 0:
-                    content = new Content(null, VerifyFindingCode.MissingFile);
-                    break;
+                    return new Content(null, VerifyFindingCode.MissingFile);
                 case > 1:
-                    content = new Content(null, VerifyFindingCode.DuplicateEntry);
-                    break;
-                default:
-                    var (bytes, problem) = ReadAll(indexes[path]);
-                    content = new Content(bytes, problem);
-                    break;
+                    return new Content(null, VerifyFindingCode.DuplicateEntry);
             }
 
-            contents[path] = content;
-            return content;
+            var file = listed.GetValueOrDefault(path);
+            var (bytes, problem, mismatch, unreadable) = ReadWhole(indexes[path], file);
+            var content = new Content(bytes, problem);
+            if (file is null)
+            {
+                return content;
+            }
+
+            // Step 1, as CompareFiles judges any other file: an entry that cannot be read whole is not compared either.
+            compared.Add(path);
+            if (problem is VerifyFindingCode.UnreadableEntry || unreadable)
+            {
+                files.Add(Finding(VerifyFindingCode.UnreadableEntry, path));
+                return content;
+            }
+
+            if (mismatch is { } @break)
+            {
+                files.Add(Finding(CodeOf(@break), path));
+                return content;
+            }
+
+            if (file.Rows is null || !path.EndsWith(".jsonl", StringComparison.Ordinal))
+            {
+                return content;
+            }
+
+            long? lines = bytes is null ? null : CountLines(bytes);
+            files.AddRange(CheckRows(path, file, lines));
+            return content with { Lines = lines };
         }
 
         // manifest.jws: its form first (even without keys or without a manifest), then the manifest, then the keys, then the signature.
@@ -891,28 +985,68 @@ public static partial class PackageVerifierV1
         // The whole entry, up to maxEntryBytes: its bytes, or UnreadableEntry or TooLarge.
         private (byte[]? Bytes, VerifyFindingCode? Problem) ReadAll(int index)
         {
+            var (bytes, problem, _, _) = ReadWhole(index, file: null);
+            return (bytes, problem);
+        }
+
+        // The whole entry up to maxEntryBytes (its bytes, or UnreadableEntry or TooLarge) and, when the manifest lists it, its comparison of step 1, in one
+        // reading of the stream as far as the farther of the two needs: one byte past the limit, one byte past the listed size, or its end. A failure of
+        // the stream spoils only the readings that had not ended, so each one gives what reading the entry on its own would give.
+        private (byte[]? Bytes, VerifyFindingCode? Problem, FileBreak? Mismatch, bool Unreadable) ReadWhole(int index, ManifestFileV1? file)
+        {
+            var whole = maxEntryBytes + 1;
+            var compare = file is null ? 0 : file.Bytes + 1;
+            var end = Math.Max(whole, compare);
+            using var buffer = new MemoryStream();
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long position = 0;
+            var tooLarge = false;
             try
             {
                 using var stream = source.Open(index);
                 if (stream is null)
                 {
-                    return (null, VerifyFindingCode.UnreadableEntry);
+                    return (null, VerifyFindingCode.UnreadableEntry, null, file is not null);
                 }
 
-                using var buffer = new MemoryStream();
                 var chunk = new byte[81_920];
                 int read;
-                while ((read = stream.Read(chunk, 0, (int)Math.Min(chunk.Length, maxEntryBytes + 1 - buffer.Length))) > 0)
+                while (position < end && (read = stream.Read(chunk, 0, (int)Math.Min(chunk.Length, end - position))) > 0)
                 {
-                    buffer.Write(chunk, 0, read);
-                }
+                    if (!tooLarge && position + read >= whole)
+                    {
+                        // Larger than the limit: its bytes are not kept, while step 1 may still read on.
+                        tooLarge = true;
+                        buffer.SetLength(0);
+                        buffer.Capacity = 0;
+                    }
+                    else if (!tooLarge)
+                    {
+                        buffer.Write(chunk, 0, read);
+                    }
 
-                return buffer.Length > maxEntryBytes ? (null, VerifyFindingCode.TooLarge) : (buffer.ToArray(), null);
+                    if (position < compare)
+                    {
+                        hash.AppendData(chunk, 0, (int)Math.Min(read, compare - position));
+                    }
+
+                    position += read;
+                }
             }
             catch (Exception exception) when (IsUnreadable(exception))
             {
-                return (null, VerifyFindingCode.UnreadableEntry);
+                return (null, tooLarge ? VerifyFindingCode.TooLarge : VerifyFindingCode.UnreadableEntry, null, file is not null && position < compare);
             }
+
+            FileBreak? mismatch = null;
+            if (file is not null)
+            {
+                mismatch = Math.Min(position, compare) != file.Bytes ? FileBreak.SizeMismatch
+                    : !hash.GetHashAndReset().AsSpan().SequenceEqual(file.Sha256.Span) ? FileBreak.Sha256Mismatch
+                    : null;
+            }
+
+            return tooLarge ? (null, VerifyFindingCode.TooLarge, mismatch, false) : (buffer.ToArray(), null, mismatch, false);
         }
 
         // A listed file present once against its entry: the break, whether it could not be read, and its bytes when asked for and it matches.
@@ -941,7 +1075,8 @@ public static partial class PackageVerifierV1
 /// <summary>
 /// The entries of a package for <see cref="PackageVerifierV1"/>: the path of each entry, in the order of the entries (a repeated path is repeated), and
 /// a function that opens the bytes of an entry by its index. Whoever lists the entries leaves out the entries of directories of a ZIP: they are not
-/// files. The verifier opens an entry at most once and reads each stream at most to its end.
+/// files. The verifier opens an entry at most once, also one larger than <see cref="PackageVerifierOptions.MaxEntryBytes"/>, and reads each stream at
+/// most to its end; it does not keep the bytes of an entry once it has used them (see the remarks of <see cref="PackageVerifierV1"/>).
 /// </summary>
 /// <remarks>
 /// An <see cref="IOException"/>, <see cref="InvalidDataException"/>, <see cref="NotSupportedException"/> or <see cref="UnauthorizedAccessException"/>
@@ -986,9 +1121,11 @@ public sealed record PackageVerifierOptions
     public string Tool { get; init; } = DefaultTool;
 
     /// <summary>
-    /// The most bytes the verifier reads into memory from one entry: <c>manifest.json</c>, <c>manifest.jws</c> and each <c>.jsonl</c> whose lines it
-    /// counts (<see cref="PackageVerifierV1.DefaultMaxEntryBytes"/> by default). A larger one is <see cref="VerifyFindingCode.TooLarge"/>. Every other file
-    /// is hashed as it is read, up to one byte past the size the manifest lists.
+    /// The most bytes the verifier reads into memory from one entry (<see cref="PackageVerifierV1.DefaultMaxEntryBytes"/> by default):
+    /// <c>manifest.json</c>, <c>manifest.jws</c>, each <c>.jsonl</c> whose lines it counts, and the file of each chain, each proof and each anchor of the
+    /// range. A larger one is <see cref="VerifyFindingCode.TooLarge"/>. Every other file is hashed as it is read, up to one byte past the size the
+    /// manifest lists. It bounds each entry; their sum needs no bound of its own, since the verifier holds the bytes of at most two entries at a time
+    /// (see the remarks of <see cref="PackageVerifierV1"/>).
     /// </summary>
     public long MaxEntryBytes { get; init; } = PackageVerifierV1.DefaultMaxEntryBytes;
 }

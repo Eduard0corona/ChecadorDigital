@@ -86,9 +86,15 @@ public static partial class PackageV1
     /// JSON: whether it is an entry of the chain, and the chain itself, is for <see cref="ChainVerifier"/>.
     /// </summary>
     /// <exception cref="LedgerFormatException">A line is empty, is not its own canonical form, or the last one does not end with a line feed.</exception>
-    public static IReadOnlyList<ReadOnlyMemory<byte>> ParseLedgerLines(ReadOnlyMemory<byte> bytes)
+    public static IReadOnlyList<ReadOnlyMemory<byte>> ParseLedgerLines(ReadOnlyMemory<byte> bytes) => [.. ReadLedgerLines(bytes)];
+
+    /// <summary>
+    /// The lines of <see cref="ParseLedgerLines"/> one at a time, without a list of them: <see cref="PackageVerifierV1"/> counts and walks a file of up to
+    /// its limit of memory, and a list of its lines would take several times its size (16 bytes for each line, of as little as two bytes).
+    /// </summary>
+    /// <exception cref="LedgerFormatException">When the enumeration reaches a line that <see cref="ParseLedgerLines"/> refuses.</exception>
+    internal static IEnumerable<ReadOnlyMemory<byte>> ReadLedgerLines(ReadOnlyMemory<byte> bytes)
     {
-        var lines = new List<ReadOnlyMemory<byte>>();
         var rest = bytes;
         while (!rest.IsEmpty)
         {
@@ -109,11 +115,9 @@ public static partial class PackageV1
                 throw new LedgerFormatException("Each line of a ledger file is the canonical form of an entry.");
             }
 
-            lines.Add(line);
+            yield return line;
             rest = rest[(end + 1)..];
         }
-
-        return lines;
     }
 
     // \z and never $, as in the other specifications: the same verdict as the reference verifier (re.fullmatch) on the same text.

@@ -1,6 +1,6 @@
 # BLK-F1-031 — Verificador `jornada-verify` y página pública
 
-> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en revisión (§7). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en revisión, apilada sobre 31a-1 (§8). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
+> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en revisión (§8). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
 >
 > **Qué es:** la verificación independiente del paquete probatorio (10 BLK-F1-031; 05 §5.7; RF-AUT-004; SEC-009; NRM-012; UX-132). Incluye:
 > - la CLI `jornada-verify` con los 6 pasos de 05 §5.7, salida en es-MX y en JSON, código de salida ≠ 0 con la primera ruptura y modo `--online`;
@@ -205,7 +205,7 @@
   - `seq` es donde se detecta la ruptura.
   - `desdeSeq` es el primer `seq` después del último punto de control que coincidió.
   - En las rupturas de forma, y desde 31c-2 en las entradas con referencia en `datos/`, `desdeSeq = seq`.
-- **El reporte lleva dos rupturas:** `primeraRuptura` (la del primer paso que falla) y `cadenaRota` (la primera del paso 3 o 4). Así se cumple TST-041 aunque el paso 1 también falle.
+- **El reporte lleva dos rupturas:** `primeraRuptura` (la del primer paso que falla) y `cadenaRota` (la primera ruptura de una cadena del paso 3; si no hay ninguna, el primer hallazgo del paso 3 o del 4). Así se cumple TST-041 aunque el paso 1 también falle.
 
 ## 4. `SUPUESTO:` y `PREGUNTA ABIERTA`
 
@@ -357,17 +357,18 @@ Amplía [ADR-IMP-012](../adr/ADR-IMP-012-reporte-de-verificacion.md) (puntos 2, 
   - del paso 4: `ProofNotCanonical`, `MalformedProof`, `WrongEmployee`, `MissingAnchor`, y los de `ProofV1.Verify`: `AnchorSha256Mismatch`, `AnchorNotCanonical`, `MalformedAnchor`, `WrongTenant`, `WrongDate`, `WrongEmployer`, `LeafCountMismatch`, `TenantLeafCountMismatch`, `LeafPathMismatch` y `TenantPathMismatch`;
   - del paso 5: `DayGap`, `PrevAnchorMismatch` y `TenantRootMismatch`, además de `AnchorNotCanonical`, `MalformedAnchor` y `WrongTenant`.
 - **Razón nueva:** `NoAnchors`.
-- **El reporte** (`VerifyReportV1.cs`) agrega `anchorStart` en el nivel superior, y `employee`, `seq` y `fromSeq` en una ruptura de cadena. `Canonicalize` rechaza una ruptura con solo parte de esos campos o con `fromSeq` fuera de `1…seq`. `chainBreak` ya no es siempre `null`.
+- **El reporte** (`VerifyReportV1.cs`) agrega `anchorStart` en el nivel superior, y `employee`, `seq` y `fromSeq` en una ruptura de cadena. `Canonicalize` rechaza una ruptura con solo parte de esos campos o con `fromSeq` fuera de `1…seq`. `chainBreak` ya no es siempre `null`: es la primera ruptura de una cadena del paso 3, aunque un `UnexpectedFile` de `ledger/` vaya antes (revisión).
 - **Lectura:** los pasos 3 a 5 leen lo que trae el paquete, coincida o no con el manifiesto.
-  - El archivo de cada cadena, cada prueba y cada anclaje del rango se lee completo una sola vez, hasta 256 MiB, y el paso 1 lo compara desde memoria.
-  - Uno más grande es `TooLarge` en su paso. Solo en ese caso el paso 1 lo vuelve a leer hasta sus `bytes` más uno.
+  - El archivo de cada cadena, cada prueba y cada anclaje del rango se abre una sola vez y se lee completo, hasta 256 MiB. En esa misma lectura el paso 1 lo compara, hasta sus `bytes` más uno: los dos pasos juzgan los mismos bytes.
+  - Uno más grande es `TooLarge` en su paso, y tampoco se vuelve a abrir.
+  - **Memoria** (revisión, ADR-IMP-012 punto 12): ningún paso guarda los bytes de una entrada para otro. Se leen los anclajes por día, cada uno con las pruebas de su día (de una prueba solo queda su hoja), y después cada cadena. El verificador guarda a la vez los bytes de a lo más dos entradas, así que la memoria no crece con el número de entradas.
 - **Python** (`jornada_ledger_ref.py`): `verify_package` hace lo mismo y da los mismos bytes. El recorrido vive en la clase `_Run`, como `Run` en C#.
 - **El comando `verify` de Python** (MINOR de la revisión de #358). Antes, un `--jwks` que no existe daba un *traceback* y 1, y una ruta del paquete que no existe daba 1. Ahora, como dice la tabla de ADR-IMP-012:
   - un JWKS que no existe o no se puede leer da 2, con un mensaje en stderr;
   - una ruta del paquete que no existe o no se puede leer, o una carpeta que no se puede listar, da 2;
   - un archivo que no es un ZIP da 1;
   - una entrada que no se puede leer **dentro** del paquete sigue siendo el hallazgo `UnreadableEntry` del reporte.
-- **Documentación:** ADR-IMP-012, el comentario del paso del verificador Python en `ci-backend.yml` y el `README.md` dicen ahora "pasos 1 a 5". La línea de CI de `verify-v1` no cambia.
+- **Documentación:** ADR-IMP-012, el comentario del paso del verificador Python en `ci-backend.yml`, el `README.md` y el comentario de `Jornada.Verifier.csproj` (este, desde la revisión) dicen ahora "pasos 1 a 5". La línea de CI de `verify-v1` no cambia.
 
 ### Pruebas
 
@@ -377,7 +378,7 @@ Amplía [ADR-IMP-012](../adr/ADR-IMP-012-reporte-de-verificacion.md) (puntos 2, 
     - la cadena de B, de `seq` 3 a 5 desde la hoja (`seq` 2) de su día base, el 14, con pruebas del 15 y del 16; su corte es el `seq` 6, que el paquete no trae;
     - C, solo con su corte;
     - cuatro anclajes, del 14 al 17, con hojas de otros trabajadores y de una segunda razón social. El primero sigue a un documento del 13 que el paquete no trae.
-  - **93 casos** (53 antes): 84 dan 1 y 9 dan 3; ninguno da 0 todavía.
+  - **95 casos** (53 antes): 85 dan 1 y 10 dan 3; ninguno da 0 todavía. Dos los agregó la revisión (abajo).
   - El generador comprueba, escritos a mano, el código de salida, `firstBreak` y `chainBreak` con su `seq` y su `fromSeq`.
   - **Casos nuevos:**
     - íntegro con la cadena de A en dos tramos, e íntegro sin anclajes todavía (`NoAnchors`);
@@ -392,12 +393,24 @@ Amplía [ADR-IMP-012](../adr/ADR-IMP-012-reporte-de-verificacion.md) (puntos 2, 
     - archivos inesperados en `ledger/`, `pruebas/` y `anclajes/` (`UnexpectedFile`);
     - el archivo de una cadena, una prueba y un anclaje ilegibles.
   - Los casos de 31a-1 siguen, ahora sobre este paquete, y algunos agregan su `chainBreak` (por ejemplo, un anclaje que falta da `MissingAnchor` en la prueba de su día).
-- **C#** (`Jornada.Verifier.Tests`, de 99 a 100 pruebas):
+- **C#** (`Jornada.Verifier.Tests`, de 99 a 102 pruebas):
   - `VerifyGoldenVectorTests` (7): el paquete está firmado con la llave v1 y lista exactamente sus archivos (reemplaza a "es el de `package-v1`"), y el paquete íntegro pasa los pasos 1 a 5 con su `anchorStart`;
-  - `PackageVerifierSpecificationTests` (8): un paquete íntegro pasa los pasos 1 a 5 y da 3 por el paso 6; el reporte rechaza una ruptura de cadena sin todos sus campos y un `anchorStart` que no tiene 32 bytes.
-- **Python:** `check-vectors vectors/verify-v1` da los 93 reportes byte a byte desde memoria y desde un ZIP, y el íntegro desde una carpeta. También comprueba por su cuenta que el paquete íntegro pase los pasos 1 a 5, y corre el comando `verify`: un ZIP íntegro (3, con el reporte), un JWKS que no existe (2), un paquete que no existe (2, con y sin `--jwks`), un archivo que no es un ZIP (1) y `--jwks` sin archivo (2).
+  - `PackageVerifierSpecificationTests` (8): un paquete íntegro pasa los pasos 1 a 5 y da 3 por el paso 6; el reporte rechaza una ruptura de cadena sin todos sus campos y un `anchorStart` que no tiene 32 bytes;
+  - `PackageVerifierMemoryTests` (2, de la revisión): la memoria acotada, con y sin entradas `TooLarge`.
+- **Python:** `check-vectors vectors/verify-v1` da los 95 reportes byte a byte desde memoria y desde un ZIP, y el íntegro desde una carpeta. También comprueba por su cuenta que el paquete íntegro pase los pasos 1 a 5, y corre el comando `verify`: un ZIP íntegro (3, con el reporte), un JWKS que no existe (2), un paquete que no existe (2, con y sin `--jwks`), un archivo que no es un ZIP (1) y `--jwks` sin archivo (2).
 - **Integración:** `EvidencePackageTests` (17, Testcontainers) corre `PackageVerifierV1` sobre cada ZIP del escritor real con el JWKS publicado. Exige los pasos 1 a 5 aprobados, el paso 6 `NotImplemented`, `Incomplete`, sin `firstBreak` ni `chainBreak`, y `anchorStart` en el primer día de `anchors`. Su propia verificación sigue como segundo testigo.
 - **Sin cambios:** `Jornada.ArchitectureTests` (224) y `Jornada.Modules.Reporting.Tests` (453) siguen en verde.
+
+### Correcciones de la revisión (#360)
+
+1. **Memoria acotada** (MAJOR, SEC-009). La versión anterior guardaba los bytes de cada cadena, prueba y anclaje durante toda la corrida. Un paquete hostil, con miles de cadenas de 256 MiB que se comprimen a unos KB, agotaba la memoria.
+   - Ahora cada entrada se abre una vez, en el orden del punto 12 de ADR-IMP-012: el manifiesto y la firma; los anclajes por día con las pruebas de su día (de una prueba solo queda su hoja y su hallazgo); cada cadena, que el paso 1 compara y el paso 3 recorre en la misma lectura; y el resto.
+   - Las líneas de una cadena se cuentan y se recorren sin hacer una lista. Un archivo `TooLarge` de los pasos 3 a 5 ya no se abre dos veces.
+   - Los 93 reportes de antes no cambian ni un byte. Python sigue el mismo orden; su memoria no se prueba, solo sus bytes.
+   - `PackageVerifierMemoryTests` mide el montículo cada vez que el verificador abre una entrada: antes de una cadena o un anclaje no guarda los bytes de ninguna, y antes de una prueba solo los del anclaje de su día. Con la caché anterior falla.
+2. **`chainBreak` con un `UnexpectedFile` de `ledger/`** (MINOR, TST-041). Antes era el primer hallazgo del paso 3, que podía ser un archivo de `ledger/` ordenado antes que la cadena rota. Ahora es el primer hallazgo del paso 3 que nombra a un trabajador; sin ninguno, el de antes. Se prefirió a mover ese `UnexpectedFile` al paso 1: los de `ledger/`, `pruebas/` y `anclajes/` siguen en su paso y ningún reporte anterior cambia. Igual en Python. Caso nuevo: un archivo `ledger/0.txt` y una entrada de A cambiada dan `UnexpectedFile` como `firstBreak` y `LeafMismatch` en `chainBreak`.
+3. **El tramo sin comprobar** (MINOR, `SUPUESTO` 35, `PREGUNTA ABIERTA` 12 de ADR-IMP-012). Caso nuevo en C# y Python: B con el tramo 3 a 6, la hoja del `seq` 5 probada, el corte en el `seq` 7 (fuera del paquete) y el `seq` 6 cambiado y firmado de nuevo da 3, sin `chainBreak`.
+4. **Estado de la nota** (MINOR): 31a-1 está en `main` (#358), y los conteos de esta sección son los de ahora.
 
 ### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
 
@@ -406,10 +419,10 @@ Se suman a los de §4 y §7. Cada uno es una `PREGUNTA ABIERTA` de ADR-IMP-012 (
 32. **Una ruptura por cadena, por prueba y en la cadena de anclajes.** `SUPUESTO:` cada paso da la primera ruptura de cada cadena, de cada prueba y de la cadena de anclajes, y no revisa lo que sigue: una línea quitada desplaza todas las siguientes. `PREGUNTA ABIERTA:` ¿se aprueba, o se intenta seguir después de la ruptura?
 33. **Puntos de control.** `SUPUESTO:` cuenta la hoja de toda prueba del trabajador que está en el paquete, listada o de un `baseDate`, canónica y con una hoja del mismo trabajador, aunque el paso 4 la rechace por otra causa. Una hoja fuera de los tramos no se compara. `PREGUNTA ABIERTA:` ¿una prueba que el paso 4 rechaza debe dejar de contar?
 34. **Nombres de las rupturas del paso 3.** `SUPUESTO:` `MissingEntries`, `ExtraEntries`, `MissingBase`, `BaseNotLeaf`, `LeafMismatch` y `CutoffMismatch`, además de los de `ChainBreak`. Un problema del archivo de la cadena (falta, repetido, ilegible, demasiado grande o `MalformedLines`) es la ruptura en su primer `seq`. `PREGUNTA ABIERTA:` ¿se aprueban?
-35. **El corte solo se compara si un tramo llega a él.** `SUPUESTO:` una cadena del corte sin cadena en `ledger` no se recorre. En un tramo que termina antes del corte, las entradas después de su último punto de control no se comprueban: solo las protege la firma del manifiesto (pasos 1 y 2). El escritor honesto produce ese caso: un periodo que termina en un día aún no anclado, con el corte después (`UnprovenDays`, y `LEEME.txt` lo dice). Hoy no cambia el veredicto, que es 3 mientras falte el paso 6. `PREGUNTA ABIERTA:` antes de que 31c-2 permita el 0, ¿cómo se informa ese tramo sin comprobar? Opciones: (a) el reporte lo nombra (trabajador y `seq` desde…hasta) sin cambiar el veredicto; (b) da 3 (Incompleto), aunque el paquete honesto de un periodo reciente nunca daría 0; (c) se exige que cada tramo termine en un punto de control, una revisión de ADR-IMP-010 §10 y del escritor.
-36. **Los pasos 3 a 5 leen lo que trae el paquete.** `SUPUESTO:` coincida o no con el manifiesto, para que el reporte nombre el trabajador y el `seq` aunque el archivo cambiado no se firme de nuevo (TST-041). Sus archivos se leen completos hasta 256 MiB. `PREGUNTA ABIERTA:` ¿se aprueba, o un archivo que no coincide no se recorre?
+35. **El corte solo se compara si un tramo llega a él.** `SUPUESTO:` una cadena del corte sin cadena en `ledger` no se recorre. En un tramo que termina antes del corte, las entradas después de su último punto de control no se comprueban: solo las protege la firma del manifiesto (pasos 1 y 2). El escritor honesto produce ese caso: un periodo que termina en un día aún no anclado, con el corte después (`UnprovenDays`, y `LEEME.txt` lo dice). Hoy no cambia el veredicto, que es 3 mientras falte el paso 6. Un caso de `verify-v1` lo fija: B con el tramo 3 a 6, la hoja de su `seq` 5 probada, el corte en el `seq` 7 (que el paquete no trae) y el `seq` 6 cambiado y firmado de nuevo da 3, sin `chainBreak`. La decisión regenera ese caso. `PREGUNTA ABIERTA:` antes de que 31c-2 permita el 0, ¿cómo se informa ese tramo sin comprobar? Opciones: (a) el reporte lo nombra (trabajador y `seq` desde…hasta) sin cambiar el veredicto; (b) da 3 (Incompleto), aunque el paquete honesto de un periodo reciente nunca daría 0; (c) se exige que cada tramo termine en un punto de control, una revisión de ADR-IMP-010 §10 y del escritor.
+36. **Los pasos 3 a 5 leen lo que trae el paquete.** `SUPUESTO:` coincida o no con el manifiesto, para que el reporte nombre el trabajador y el `seq` aunque el archivo cambiado no se firme de nuevo (TST-041). Sus archivos se leen completos hasta 256 MiB, una sola vez y sin guardarlos para otro paso. `PREGUNTA ABIERTA:` ¿se aprueba, o un archivo que no coincide no se recorre?
 37. **`anchors: null`.** `SUPUESTO:` sin rango y sin archivos en `anclajes/`, el paso 5 queda `NoAnchors` y la salida es 3, nunca 0: nada liga las cadenas a un anclaje. Con `anchors: null`, una prueba es `MissingAnchor` (1). `PREGUNTA ABIERTA:` ¿un paquete exportado antes de su primer anclaje debe poder dar 0?
-38. **El anclaje de una prueba está en el rango, y `UnexpectedFile`.** `SUPUESTO:` una prueba de un día fuera de `anchors` es `MissingAnchor` aunque el archivo exista. Un archivo listado en `anclajes/` fuera del rango, o en `ledger/` o `pruebas/` sin la ruta de una cadena o de un día y un trabajador, es `UnexpectedFile` en su paso. `PREGUNTA ABIERTA:` ¿se aprueba?
+38. **El anclaje de una prueba está en el rango, y `UnexpectedFile`.** `SUPUESTO:` una prueba de un día fuera de `anchors` es `MissingAnchor` aunque el archivo exista. Un archivo listado en `anclajes/` fuera del rango, o en `ledger/` o `pruebas/` sin la ruta de una cadena o de un día y un trabajador, es `UnexpectedFile` en su paso. En `ledger/` no tapa la ruptura de una cadena en `chainBreak` (revisión). `PREGUNTA ABIERTA:` ¿se aprueba?
 39. **`anchorStart`.** `SUPUESTO:` va en el nivel superior del reporte, `{"date","prevAnchorSha256"}` del primer documento del rango, o `null` si no hay rango o ese documento no es un anclaje. El paso 5 lo acepta sin comprobarlo (`SUPUESTO` 6). `PREGUNTA ABIERTA:` ¿la CLI debe decirlo en su texto aunque el paso 5 pase?
 40. **Una prueba por día.** `SUPUESTO:` el paso 4 revisa las pruebas que el manifiesto lista y las de cada `baseDate`, y no exige una por cada día anclado con entradas del trabajador. Una línea cambiada en un día sin prueba se ve en el siguiente punto de control, con un `fromSeq…seq` más largo. `PREGUNTA ABIERTA:` ¿se exige una prueba por día con entradas?
 

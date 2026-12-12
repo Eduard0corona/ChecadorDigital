@@ -34,7 +34,7 @@
 ## Decisión
 
 1. **Una pieza nueva en `Jornada.Verifier`: `PackageVerifierV1.Verify(fuente, jwks, opciones)`, que devuelve un `VerifyReportV1`.**
-   - **La fuente (`PackageSource`)** es abstracta: las rutas en el orden de las entradas (una ruta repetida aparece repetida) y una función que abre cada entrada por su índice. La CLI (31b) la arma desde un ZIP o una carpeta, sin las entradas de directorio del ZIP. El verificador abre cada entrada a lo más una vez. La única excepción es un archivo de los pasos 3 a 5 más grande que el límite de memoria: el paso 1 lo vuelve a leer, hasta sus `bytes` más uno (punto 12).
+   - **La fuente (`PackageSource`)** es abstracta: las rutas en el orden de las entradas (una ruta repetida aparece repetida) y una función que abre cada entrada por su índice. La CLI (31b) la arma desde un ZIP o una carpeta, sin las entradas de directorio del ZIP. El verificador abre cada entrada a lo más una vez, también una más grande que el límite de memoria, y no guarda sus bytes después de usarlos (punto 12).
    - **Nunca lanza una excepción por lo que trae el paquete.** Una entrada que falta, sobra, está repetida, no se puede leer o no coincide es un hallazgo. Unos bytes que no son un manifiesto o una firma también.
      - Un error de lectura de la fuente (`IOException`, `InvalidDataException`, `NotSupportedException` o `UnauthorizedAccessException`; en Python `OSError`, `RuntimeError` de una entrada cifrada, `NotImplementedError`, `BadZipFile`, `zlib.error` y `EOFError`) o un *stream* nulo son el hallazgo `UnreadableEntry`.
      - Cualquier otra excepción es una falla de la fuente y se propaga.
@@ -77,7 +77,9 @@
    - **`verdict`** es `Intact`, `Mismatch` o `Incomplete` (punto 10).
    - **`anchorStart`** es el punto de partida que el paso 5 acepta sin comprobarlo (`SUPUESTO` 6 del plan): `{"date","prevAnchorSha256"}`, el primer día de `anchors` y el `prevAnchorSha256` de su documento. Es `null` si el manifiesto no tiene rango o ese documento no se puede leer como un anclaje de `jornada-anchor/v1`. Solo `--online` (31h) lo liga al testigo público.
    - **`firstBreak`** es el primer hallazgo del primer paso que falló, con su `step`, o `null`.
-   - **`chainBreak`** es el primer hallazgo del paso 3, o si ese paso no falló, del paso 4, o `null`. Va aparte para que el trabajador, el `seq` y el `fromSeq` de una cadena rota (TST-041) estén en el reporte aunque el paso 1 falle antes.
+   - **`chainBreak`** es el primer hallazgo del paso 3 que nombra a un trabajador (la ruptura de una cadena, con `employee`, `seq` y `fromSeq`). Si el paso 3 no tiene ninguno, es su primer hallazgo (un `UnexpectedFile` de `ledger/`); si ese paso no falló, el primero del paso 4; si no, `null`.
+     - Va aparte para que el trabajador, el `seq` y el `fromSeq` de una cadena rota (TST-041) estén en el reporte aunque el paso 1 falle antes, y aunque un archivo de `ledger/` que no es de ninguna cadena se ordene antes que ella en el paso 3 (desde la revisión de 31a-2).
+     - Solo cuentan los hallazgos listados: si más de 1000 de esos archivos se ordenan antes de toda cadena rota, la ruptura queda entre los `omitted`.
    - **La especificación sigue abierta hasta la primera versión publicada de la CLI (31i).** 31a-2 agregó los hallazgos de las cadenas (`employee`, `seq`, `fromSeq`) y `anchorStart`; 31c-2 agrega los del paso 6. Después de 31i, un cambio incompatible es `v2`, con vectores nuevos y otro ADR.
 3. **Todos los pasos corren. Un paso solo queda sin evaluar si le falta su insumo** (`SUPUESTO` 2 del plan).
    - El paso 1 corre siempre. Las revisiones de las entradas no necesitan manifiesto; sin un `manifest.json` legible de versión 1, no hay archivos que comparar.
@@ -100,7 +102,7 @@
      - una fase de `ManifestV1.Read`: `ManifestNotCanonical`, `ManifestMalformed`, `ManifestNotSorted` o `ManifestInconsistent`.
 
      `SUPUESTO:` un manifiesto que es JSON canónico y un objeto cuyo `v` es un entero distinto de 1 no es una ruptura. Es de una versión que este verificador no conoce: el paso queda `notEvaluated` con `UnsupportedVersion`, y la salida es 3 (`SUPUESTO` 3 del plan). Un `v` que no es entero es `ManifestMalformed`.
-   - **De cada archivo**, con el recorrido de `VerifyFiles` en orden ordinal, pero hasta el final y no solo hasta el primero: `MissingFile`, `ExtraFile`, `SizeMismatch`, `Sha256Mismatch` y `UnreadableEntry`. Cada archivo se lee hasta sus `bytes` más uno, nunca más.
+   - **De cada archivo**, con el recorrido de `VerifyFiles` en orden ordinal, pero hasta el final y no solo hasta el primero: `MissingFile`, `ExtraFile`, `SizeMismatch`, `Sha256Mismatch` y `UnreadableEntry`. Cada archivo se compara hasta sus `bytes` más uno, nunca más; el de una cadena, una prueba o un anclaje, en la misma lectura que lo lee completo para los pasos 3 a 5 (punto 12).
    - **De cada `.jsonl` con `rows` cuyos bytes coinciden:**
      - `MalformedLines`: el lector estricto de `ledger/{employeeId}.jsonl` lo rechaza;
      - `RowsMismatch`: tiene otro número de líneas;
@@ -176,18 +178,27 @@
     - La biblioteca recibe un `JwksV1` o `null`, y nunca lee llaves del paquete: una firma que trae su propia llave no prueba nada.
     - La CLI usa el JWKS embebido, que está vacío hasta producción y se actualiza por PR después de publicar cada llave, o el que se le da con `--jwks`. `--online` (31h) baja el publicado.
     - Sin llaves (`null` o un conjunto sin entradas), el paso 2 queda `NoKeys` y la salida es 3.
-12. **Límite de memoria.** `SUPUESTO:` el verificador lee completos en memoria, hasta `MaxEntryBytes` (256 MiB por omisión), solo:
+12. **Límite de memoria y una sola lectura** (SEC-009). `SUPUESTO:` el verificador lee completos en memoria, hasta `MaxEntryBytes` (256 MiB por omisión), solo:
     - `manifest.json` y `manifest.jws`;
     - cada `.jsonl` cuyas líneas cuenta;
-    - los archivos de los pasos 3 a 5: el de cada cadena, cada prueba y cada anclaje del rango. Cada uno se lee una vez, y el paso 1 lo compara desde memoria.
+    - los archivos de los pasos 3 a 5: el de cada cadena, cada prueba y cada anclaje del rango.
 
-    Uno más grande es el hallazgo `TooLarge` en su paso, que es una ruptura. El paso 1 vuelve a leer un archivo de los pasos 3 a 5 que es más grande que el límite, hasta sus `bytes` más uno, para decir si coincide. Todo otro archivo se resume mientras se lee, hasta sus `bytes` más uno.
+    Uno más grande es el hallazgo `TooLarge` en su paso, que es una ruptura. Cada entrada se abre una sola vez, también una más grande que el límite: el archivo de una cadena, una prueba o un anclaje se compara (paso 1, hasta sus `bytes` más uno) en la misma lectura que lo lee completo, así que los pasos 1 y 3 a 5 juzgan los mismos bytes. Todo otro archivo se resume mientras se lee, hasta sus `bytes` más uno.
+
+    **La memoria no crece con el número de entradas** (desde la revisión de 31a-2). Ningún paso guarda los bytes de una entrada para otro: se sueltan en cuanto se usan. El orden de lectura lo permite:
+    1. `manifest.json` y `manifest.jws`;
+    2. los anclajes del rango, día por día, cada uno con las pruebas de su día, que se comprueban contra él mientras está en memoria. De una prueba solo se guardan su hoja (un punto de control del paso 3) y su hallazgo. Después, los días que el paso 5 no alcanzó y tienen pruebas o un anclaje listado;
+    3. el archivo de cada cadena, que el paso 1 compara y el paso 3 recorre en la misma lectura. Sus líneas se cuentan y se recorren sin hacer una lista de ellas;
+    4. todo otro archivo. Un `.jsonl` con `rows` se guarda, hasta el límite, solo mientras se cuentan sus líneas.
+
+    En todo momento el verificador guarda los bytes de a lo más dos entradas (`manifest.json` y `manifest.jws`, o un anclaje y una prueba de su día), los búferes de leer y analizar la entrada en curso (unas cuantas veces su tamaño), el manifiesto analizado y unos pocos valores por ruta (la hoja de cada prueba y los hallazgos). El pico queda acotado por un múltiplo pequeño de `MaxEntryBytes`, más lo proporcional al manifiesto, sin importar cuántas entradas traiga el paquete. Un paquete hostil con miles de cadenas de 256 MiB que se comprimen a unos KB cada una ya no agota la memoria. Lo prueba `PackageVerifierMemoryTests` (punto 13). El verificador Python sigue el mismo orden y la misma lectura única, pero su memoria no se prueba: solo sus bytes.
+
 13. **Las mismas pruebas que las otras especificaciones (TST-045).**
     - **Vectores dorados** en `tests/Jornada.Verifier.Tests/vectors/verify-v1/verify.json`. Los genera `VerifyVectors.cs`; la prueba exige que el archivo sea exactamente lo que genera, y se regenera con `JORNADA_WRITE_VECTORS=1`.
       - El paquete es coherente y de un solo tenant (`VerifyPackage.cs`, desde 31a-2): una cadena desde su génesis, otra desde la hoja de su día base, una cadena solo del corte, sus pruebas y cuatro anclajes con hojas de otros trabajadores y de otra razón social. Lleva su `manifest.json` y un `manifest.jws` firmado con la llave de prueba v1 de `signature-v1`.
-      - 93 casos quitan, agregan, reemplazan o vuelven ilegibles entradas, y dan el código de salida y los bytes exactos del reporte. El generador comprueba el código de salida, `firstBreak` y `chainBreak` (con su `seq` y su `fromSeq`) de cada caso, escritos a mano.
-      - Los casos cubren cada código de hallazgo y cada razón, el tope de 1000 con `omitted`, y casos de dos fallas que fijan el orden.
-      - Hoy ningún caso da 0: los casos íntegros dan 3 (punto 10), y los demás dan 1 o 3 (84 y 9). `Intact` se prueba con un reporte armado con los seis pasos aprobados, hasta que 31c-2 regenere los vectores.
+      - 95 casos quitan, agregan, reemplazan o vuelven ilegibles entradas, y dan el código de salida y los bytes exactos del reporte. El generador comprueba el código de salida, `firstBreak` y `chainBreak` (con su `seq` y su `fromSeq`) de cada caso, escritos a mano.
+      - Los casos cubren cada código de hallazgo y cada razón, el tope de 1000 con `omitted`, y casos de dos fallas que fijan el orden. Uno fija `chainBreak` con un `UnexpectedFile` de `ledger/` ordenado antes de la cadena rota (punto 2); otro, lo que hoy da la cola de un tramo después de su último día probado (`PREGUNTA ABIERTA` 12).
+      - Hoy ningún caso da 0: los casos íntegros dan 3 (punto 10), y los demás dan 1 o 3 (85 y 10). `Intact` se prueba con un reporte armado con los seis pasos aprobados, hasta que 31c-2 regenere los vectores.
     - **C#** da cada reporte byte a byte desde memoria y desde un ZIP de `System.IO.Compression`.
     - **Python** da cada reporte desde memoria y desde un ZIP de `zipfile`, y el del paquete íntegro también desde una carpeta. Los dos escriben con `"tool":"jornada-verify-vectors"`, así que comparan bytes exactos. `check-vectors` también corre el comando `verify` sobre un ZIP íntegro (3), un JWKS o un paquete que no existe (2) y un archivo que no es un ZIP (1).
     - **Pruebas de especificación:**
@@ -195,8 +206,10 @@
       - el verificador coincide con `VerifyFiles` en cada caso de `files.json`;
       - un sustituto suelto se escribe como U+FFFD;
       - cada entrada se abre una vez y un archivo se lee hasta sus `bytes` más uno;
+      - `chainBreak` es la ruptura de una cadena aunque un `UnexpectedFile` de `ledger/` vaya antes en el paso 3, y ese `UnexpectedFile` si no hay ruptura;
       - un paquete íntegro pasa los pasos 1 a 5 y da 3 mientras el paso 6 sea `NotImplemented`;
       - el reporte rechaza escribirse fuera de su forma, también una ruptura de cadena sin todos sus campos o con `fromSeq` fuera de `1…seq`.
+    - **Memoria** (`PackageVerifierMemoryTests`, SEC-009; punto 12): un paquete de seis cadenas, seis pruebas y tres anclajes de 4 MiB cada uno, cuyos bytes la fuente genera mientras se leen, se verifica midiendo el montículo administrado alcanzable cada vez que el verificador abre una entrada. Antes de una cadena o un anclaje no guarda los bytes de ninguna entrada, y antes de una prueba solo los del anclaje de su día; con un límite menor que esas entradas (todas `TooLarge`), ninguna. Cada entrada se abre una vez. La prueba corre sola, en su propia colección, y primero verifica el paquete una vez para que los búferes que el runtime guarda en su *pool* compartido no se cuenten como del verificador. Con la caché de bytes anterior falla.
     - **Integración:** `EvidencePackageTests` corre `PackageVerifierV1` sobre cada ZIP del escritor real y exige los pasos 1 a 5 aprobados, además de su propia verificación, que queda como segundo testigo.
 
 ## `PREGUNTA ABIERTA`
@@ -217,7 +230,7 @@ Desde 31a-2 (`SUPUESTO` 32 a 40 de la nota del bloque):
 9. **Una ruptura por cadena, por prueba y en la cadena de anclajes** (puntos 6 a 8). Lo que sigue a la primera ruptura no se revisa. ¿Se aprueba?
 10. **Los puntos de control** (punto 6). La hoja de toda prueba del trabajador que está en el paquete cuenta, aunque el paso 4 la rechace. ¿Se aprueba?
 11. **Los nombres de las rupturas del paso 3** (punto 6): `MissingEntries`, `ExtraEntries`, `MissingBase`, `BaseNotLeaf`, `LeafMismatch` y `CutoffMismatch`. ¿Se aprueban?
-12. **El corte solo se compara si un tramo llega a él** (punto 6). Las entradas después del último punto de control de un tramo que termina antes del corte no se comprueban; solo las protege la firma. El escritor honesto produce ese caso (un periodo que termina en un día aún no anclado). Antes de que el paso 6 permita el 0: ¿el reporte nombra ese tramo sin cambiar el veredicto, da 3, o se exige que cada tramo termine en un punto de control?
+12. **El corte solo se compara si un tramo llega a él** (punto 6). Las entradas después del último punto de control de un tramo que termina antes del corte no se comprueban; solo las protege la firma. El escritor honesto produce ese caso (un periodo que termina en un día aún no anclado). Antes de que el paso 6 permita el 0: ¿el reporte nombra ese tramo sin cambiar el veredicto, da 3, o se exige que cada tramo termine en un punto de control? Un caso de `verify-v1` fija lo que pasa hoy: B con el tramo 3 a 6, la hoja de su `seq` 5 probada, el corte en el `seq` 7 (fuera del paquete) y el `seq` 6 cambiado y firmado de nuevo da 3, sin `chainBreak`. La decisión lo regenera.
 13. **Los pasos 3 a 5 leen lo que trae el paquete** (puntos 6 y 12), coincida o no con el manifiesto, y leen completos sus archivos. ¿Se aprueba?
 14. **`NoAnchors`** (punto 3). Un paquete sin anclajes todavía da 3, nunca 0. ¿Se aprueba?
 15. **El anclaje de una prueba debe estar en el rango, y `UnexpectedFile`** (puntos 6 a 8). ¿Se aprueba?
@@ -241,6 +254,9 @@ Desde 31a-2 (`SUPUESTO` 32 a 40 de la nota del bloque):
 | Sin tope de hallazgos | Un manifiesto con un rango de anclajes de 3.6 millones de días daría un reporte de cientos de MB |
 | `ExtraFile` para una ruta repetida, como `VerifyFiles` | `DuplicateEntry` dice la causa. `ExtraFile` queda para una ruta que el manifiesto no lista |
 | Salida 1 para una versión desconocida | Un paquete más nuevo no es un paquete roto: 3 dice "actualice el verificador" |
+| Guardar los bytes de cada cadena, prueba y anclaje toda la corrida, para que cada paso los tome cuando los necesite (31a-2 antes de su revisión) | Un paquete hostil, con miles de cadenas de 256 MiB que se comprimen a unos KB, agotaría la memoria. Leer en el orden del punto 12 da los mismos reportes con los bytes de a lo más dos entradas |
+| Volver a leer una entrada cuando otro paso la necesita | Entre dos lecturas la fuente puede dar otros bytes (una carpeta que cambia), y los pasos juzgarían bytes distintos |
+| Mover el `UnexpectedFile` de `ledger/` al paso 1, para que `chainBreak` siga siendo el primer hallazgo del paso 3 | Separaría ese archivo de los de `pruebas/` y `anclajes/`, que son de su paso (puntos 6 a 8), y cambiaría reportes ya fijados. Basta que `chainBreak` busque el primer hallazgo que nombra a un trabajador |
 
 ## Consecuencias
 
@@ -251,13 +267,13 @@ Desde 31a-2 (`SUPUESTO` 32 a 40 de la nota del bloque):
 - **Negativas:**
   - es una especificación más que congelar con la primera versión publicada de la CLI;
   - hasta 31c-2 ningún paquete da 0. La CLI de 31b y su prueba de integración de TST-045 verán un 3 con el paquete íntegro;
-  - las dos implementaciones repiten las reglas de orden (unidades UTF-16 y el orden de los códigos), de lectura (hasta `bytes` + 1, o completo para los pasos 3 a 5) y del recorrido de las cadenas;
+  - las dos implementaciones repiten las reglas de orden (unidades UTF-16 y el orden de los códigos), de lectura (hasta `bytes` + 1, o completo para los pasos 3 a 5, en el orden del punto 12) y del recorrido de las cadenas;
   - los pasos 3 a 5 leen completos el archivo de cada cadena, cada prueba y cada anclaje: un paquete con una cadena de más de 256 MiB da `TooLarge`;
   - un ZIP no se lee igual en todas partes. Python decodifica en cp437 un nombre sin la marca UTF-8, y .NET, por omisión, en UTF-8. 31b debe fijar cómo se lee (punto 7 del plan).
 
 ## Estado
 
-Propuesto, 2026-12-12 (BLK-F1-031 parte 31a-1; los pasos 3 a 5, `anchorStart` y los campos de una ruptura de cadena, parte 31a-2). Lo decide el dueño (`PREGUNTA ABIERTA` en el PR y en la nota del bloque).
+Propuesto, 2026-12-12 (BLK-F1-031 parte 31a-1; los pasos 3 a 5, `anchorStart` y los campos de una ruptura de cadena, parte 31a-2; la memoria acotada del punto 12 y la regla de `chainBreak` del punto 2, revisión de 31a-2). Lo decide el dueño (`PREGUNTA ABIERTA` en el PR y en la nota del bloque).
 
 ## Trazabilidad
 

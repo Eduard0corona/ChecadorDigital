@@ -336,8 +336,26 @@ internal static class VerifyVectors
             change: Edit([(pb0, null)]), chainBreak: new(Chains, VerifyFindingCode.MissingBase, ledgerB, 3, 3));
         Add("the cutoff of A with the hash of seq 11, signed", Mismatch, new(Chains, VerifyFindingCode.CutoffMismatch, ledgerA, 12, 11),
             change: Edit([], m => m with { Cutoff = m.Cutoff with { Chains = [new ManifestChainV1(a, 12, world.EntryHash(a, 11)), m.Cutoff.Chains[1], m.Cutoff.Chains[2]] } }));
+
+        // SUPUESTO 35 of the plan (PREGUNTA ABIERTA 12 of ADR-IMP-012): a segment that ends after its last checkpoint and before the cutoff, as the
+        // honest writer makes it when the period ends on a day not yet anchored, is not checked after that checkpoint; only the signature protects it.
+        // Today it gives 3 without a chain break, as an intact package: the decision of that question, before 31c-2 allows 0, regenerates this case.
+        var hashOfB7 = LedgerV1.EntryHash(world.EntryHash(b, 6), VerifyPackage.Entry(VerifyPackage.Tenant, b, 7));
+        Add("a segment of B from 3 to 6, past its last proven day (seq 5) and before its cutoff (seq 7, not in the package), seq 6 changed and signed: "
+            + "not seen (SUPUESTO 35)", Incomplete, null,
+            change: Edit(
+                [(ledgerB, VerifyPackage.Ledger([world.Line(b, 3), world.Line(b, 4), world.Line(b, 5), VerifyPackage.Entry(VerifyPackage.Tenant, b, 6, variant: 1)]))],
+                m => m with
+                {
+                    Cutoff = m.Cutoff with { Chains = [m.Cutoff.Chains[0], m.Cutoff.Chains[1], new ManifestChainV1(b, 7, hashOfB7)] },
+                    Ledger = [m.Ledger[0], new ManifestLedgerV1(b, [new ManifestSegmentV1(3, 6, VerifyPackage.Day0)])],
+                }));
         Add("a file under ledger/ of no chain, listed and signed", Mismatch, new(Chains, VerifyFindingCode.UnexpectedFile, "ledger/notas.txt"),
             change: Edit([("ledger/notas.txt", Bytes("notas\n"))]));
+        Add("a file under ledger/ of no chain that sorts before the chains, and an entry of A changed (seq 4), listed and signed: the chain break is A's",
+            Mismatch, new(Chains, VerifyFindingCode.UnexpectedFile, "ledger/0.txt"),
+            change: Edit([("ledger/0.txt", Bytes("notas\n")), (ledgerA, LedgerOfA(seq => seq == 4 ? VerifyPackage.Entry(VerifyPackage.Tenant, a, 4, variant: 1) : world.Line(a, seq)))]),
+            chainBreak: new(Chains, VerifyFindingCode.LeafMismatch, ledgerA, 6, 3));
         Add("the ledger file of A, a proof and an anchor unreadable", Mismatch, new(Files, VerifyFindingCode.UnreadableEntry, an1),
             unreadable: [ledgerA, pa1, an1], chainBreak: new(Chains, VerifyFindingCode.UnreadableEntry, ledgerA, 1, 1));
 

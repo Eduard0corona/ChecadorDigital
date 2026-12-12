@@ -70,10 +70,20 @@ public sealed partial record VerifyReportV1(string Tool, VerifyPackageV1 Package
     public VerifyBreakV1? FirstBreak => FirstOf(Steps);
 
     /// <summary>
-    /// The first break of the chains (<c>chainBreak</c>, <c>cadenaRota</c>): the first finding of step 3 or, if it did not fail, of step 4, or null. It
-    /// is reported apart so that the worker, the <c>seq</c> and the <c>fromSeq</c> of a broken chain (TST-041) are there even when step 1 fails first.
+    /// The first break of the chains (<c>chainBreak</c>, <c>cadenaRota</c>): the first finding of step 3 that names a worker (the break of a chain,
+    /// with its <see cref="VerifyFindingV1.Employee"/>, <c>seq</c> and <c>fromSeq</c>); when step 3 lists none, its first finding (an
+    /// <see cref="VerifyFindingCode.UnexpectedFile"/> under <c>ledger/</c>) or, if it did not fail, the first finding of step 4; or null. It is reported
+    /// apart so that the worker, the <c>seq</c> and the <c>fromSeq</c> of a broken chain (TST-041) are there even when step 1 fails first, and even when
+    /// a file under <c>ledger/</c> of no chain sorts before it in step 3.
     /// </summary>
-    public VerifyBreakV1? ChainBreak => FirstOf(Steps.Where(static step => step.Step is VerifyStep.Chains or VerifyStep.Proofs));
+    /// <remarks>
+    /// Only the findings the step lists count: in a step 3 with more than <see cref="PackageVerifierV1.MaxFindings"/> files under <c>ledger/</c> of no
+    /// chain sorted before every broken chain, the break is among those <see cref="VerifyStepReportV1.Omitted"/>.
+    /// </remarks>
+    public VerifyBreakV1? ChainBreak =>
+        Steps.FirstOrDefault(static step => step.Step == VerifyStep.Chains)?.Findings.FirstOrDefault(static finding => finding.Employee is not null) is { } broken
+            ? new VerifyBreakV1(VerifyStep.Chains, broken)
+            : FirstOf(Steps.Where(static step => step.Step is VerifyStep.Chains or VerifyStep.Proofs));
 
     /// <summary>
     /// The starting point of the chain of anchors (<c>anchorStart</c>): the first day of the range of the manifest and the <c>prevAnchorSha256</c> of its
