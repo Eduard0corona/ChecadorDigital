@@ -1,6 +1,6 @@
 # BLK-F1-031 — Verificador `jornada-verify` y página pública
 
-> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en revisión en #362 (§10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en revisión (§11). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
+> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en revisión en #363 (§11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en revisión (§12). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
 >
 > **Qué es:** la verificación independiente del paquete probatorio (10 BLK-F1-031; 05 §5.7; RF-AUT-004; SEC-009; NRM-012; UX-132). Incluye:
 > - la CLI `jornada-verify` con los 6 pasos de 05 §5.7, salida en es-MX y en JSON, código de salida ≠ 0 con la primera ruptura y modo `--online`;
@@ -279,6 +279,15 @@
   - que la referencia es el hash que la entrada guarda;
   - el separador `|` de la lista (`SUPUESTO` 58 a 61).
 - **06 ENT-AuthorityExportTemplate y 02 RF-AUT-006:** el vocabulario de `jornada-export-template/v1` crece sin cambiar de nombre (`SUPUESTO` 58).
+- **Desde 31d (§12):**
+  - **07 §5.2:** el comando se llama `RegisterPublicVerificationV1`, versionado como los demás comandos, y vive en `Platform.Contracts.PublicVerification`. El tenant va en el sobre del outbox, no en el cuerpo (`SUPUESTO` 75).
+  - **06 ENT-PublicVerificationRecord:**
+    - con un patrón persona física, `EmployerLegalName` queda nulo; no se guarda el nombre para ocultarlo después (`SUPUESTO` 67);
+    - `Kind` `AuthorityExport` corresponde al `Kind` `Authority` de `ExportJob` (`SUPUESTO` 70);
+    - `GeneratedAtUtc` es el `generatedAt` del manifiesto (`SUPUESTO` 71);
+    - `Code` tiene la forma del código impreso (`SUPUESTO` 72);
+    - un registro por `ExportJob`, como dice el diagrama (`SUPUESTO` 73).
+  - **05 §4.4:** los permisos de la tabla: `SELECT` para el Api y `INSERT` para el Worker (`SUPUESTO` 74).
 
 ## 7. Parte 31a-1: el reporte y los pasos 1 y 2
 
@@ -716,3 +725,90 @@ Se suman a los de §4 y §7 a §10. El 60 y el 65 son también las `PREGUNTA ABI
 - El lector de `plantilla/{id}.json` busca las columnas por su campo (`punch.entryHash`, `workday.entryHashes`), no por su encabezado, que la plantilla elige. Lee la celda con RFC 4180 y la parte con `|` (`SUPUESTO` 60). Una celda vacía de `workday.entryHashes` es una jornada sin marcajes, no una ruptura.
 - El mundo de `EvidencePackageTests.References.cs` ya tiene un paquete con referencias fuera del periodo y su caso del DBA: el paso 6 puede exigir allí `UnknownEntryHash` en la fila del folio `J-00010-00000`.
 - `IntactToday` y los íntegros de `PackageCaseVectors` pasan a 0 como dice §10.
+
+## 12. Parte 31d: registro de verificación pública
+
+Agrega `plat.PublicVerificationRecord` (06 ENT-PublicVerificationRecord), el registro público del que leerá `/verify` en 31e. Cuando una exportación se completa, Reporting escribe en el outbox, en la misma transacción, el comando `RegisterPublicVerificationV1`, como dice la nota de 07 §5.2. Platform lo aplica de forma idempotente por `Code`. Las consultas por código, por folio y por hash del manifiesto quedan en `Platform.Contracts` para 31e; esta parte no agrega endpoints. Trae además la corrección MINOR de la revisión de #363. No agrega paquetes NuGet ni de Python, y no cambia el manifiesto, el paquete, la CLI ni los paquetes dorados.
+
+### Qué se construyó
+
+- **Contratos** (`Platform.Contracts`, espacio de nombres `PublicVerification`):
+  - `RegisterPublicVerificationV1(Code, ExportJobId, Kind, ManifestSha256, EmployerLegalName, RecordCount, GeneratedAt)`. El tenant va en el sobre del outbox, como en todo comando. No vive en `IntegrationEvents` porque lleva un texto y bytes, que la regla R7 no admite ahí; es un comando como `OpenApprovalV1` (`SUPUESTO` 75).
+  - `PublicVerificationKind`: los cuatro valores de 06. Solo se usa `AuthorityExport` (`SUPUESTO` 70).
+  - `PublicVerifications`: la forma de un código (`IsCode`, la misma expresión que `VerificationCodes` de Reporting y `ManifestV1` del verificador) y `EmployerLegalName(legalName, rfc)`, que da la razón social solo con un RFC de 12 caracteres (persona moral) y nulo con cualquier otro (`SUPUESTO` 67).
+  - `IPublicVerificationRecords` con `FindByCodeAsync`, `FindByFolioAsync` y `FindByManifestAsync`, que dan un `PublicVerificationEntry` sin el tenant: código, folio, tipo, hash del manifiesto, razón social o nulo, filas, `GeneratedAt`, `ExpiresAt`, `RevokedAt` e `IsInForceAt(now)`.
+- **La tabla** (`PlatformDbContext`, migración *expand* `20261212051015_AddPublicVerificationRecord`):
+  - las columnas y los tipos de 06: `Code` varchar(16) con intercalación binaria como llave (`PK_PublicVerificationRecord`), `TenantId`, `ExportJobId`, `Kind` varchar(24), `ManifestSha256` binary(32), `EmployerLegalName` nvarchar(254) nulo, `RecordCount` int, y `GeneratedAtUtc`, `ExpiresAtUtc` y `RevokedAtUtc` en datetime2(3);
+  - `UQ_PublicVerificationRecord_ManifestSha256` (único) e `IX_PublicVerificationRecord_ExportJobId` (no único, como dice el alcance; `SUPUESTO` 73);
+  - las restricciones `CK_PublicVerificationRecord_Code` (la forma impresa, con `DATALENGTH` porque `LIKE` ignora los blancos finales), `_Kind`, `_EmployerLegalName` (no vacío), `_RecordCount` (≥ 0) y `_Validity` (`ExpiresAtUtc` después de `GeneratedAtUtc`).
+- **Exención de RLS:** la tabla tiene `TenantId`, está en `plat` y ya estaba en la lista de 06 §4.2 que lee el *gate* (`RlsCoverageReader.ListedExemptTables`), así que no se tocó el *gate*. Solo sus permisos la limitan (`db/security/060_platform.sql`):
+  - `jornada_app_role`: `SELECT`, para la lectura de `/verify` en 31e; el Worker lo hereda para la idempotencia;
+  - `jornada_worker_role`: además `INSERT`, para el consumidor;
+  - nadie tiene `UPDATE` ni `DELETE`, y los demás roles no tienen nada (`SUPUESTO` 74).
+- **Reporting:**
+  - `EvidencePackageWriter` calcula, con el patrón del manifiesto, el nombre que el registro puede mostrar (`WrittenEvidencePackage.EmployerLegalName`). El manifiesto sigue declarando la razón social y el RFC del patrón, sea cual sea: es el paquete para la autoridad.
+  - `CompleteExportGenerationCommand` suma `GeneratedAt` (el `generatedAt` del manifiesto) y `EmployerLegalName`, que `GenerateExportJob` toma del paquete escrito.
+  - `CompleteExportGenerationHandler` agrega `RegisterPublicVerificationV1` al outbox después de `ExportCompletedV1`, en la misma transacción. Si la transacción se revierte, el búfer del outbox se descarta y no se registra nada. `RecordCount` es el `RowCount` del `ExportJob`: las filas de `datos/`, `correcciones.csv` incluido.
+- **Platform** (`RegisterPublicVerificationConsumer`, registrado en `AddPlatformWorker`; `PublicVerificationRecords`, registrado en `AddPlatformModule`):
+  - un comando que el registro no puede guardar (código fuera de forma, folio vacío, tipo desconocido, hash que no mide 32 bytes, nombre vacío o de más de 254 caracteres, filas negativas) se descarta con un aviso (`Warning`);
+  - un código sin registro, cuyo hash y folio tampoco tienen uno, se agrega con su tenant, la hora al milisegundo, sin vencimiento y sin revocación;
+  - el mismo código con los mismos datos no agrega nada: es la idempotencia;
+  - el mismo código con otros datos, o un hash o un folio que ya tienen otro código, es un conflicto. El registro que ya está no cambia, no se agrega nada y el comando se descarta con un `Critical`, sin reintento (`SUPUESTO` 66);
+  - los registros de log llevan solo la razón, como enumeración (`OutOfForm`, `CodeTaken`, `ManifestTaken`, `FolioTaken`); nunca el código, el folio, el hash ni el nombre;
+  - las consultas no necesitan un tenant. Un texto que no es un código y un hash que no mide 32 bytes dan nulo sin leer. Un folio da nulo si no tiene exactamente un registro.
+
+### Pruebas
+
+- **`Jornada.Modules.Platform.Tests`** (420, 24 nuevas en `PublicVerificationsTests`): la forma del código (minúsculas, las letras I, L, O y U, sin guiones, con un salto de línea o un blanco); la razón social solo de una persona moral (RFC de 13, de 11 o nulo, nombre en blanco o de 255 caracteres dan nulo); la fila que guarda el consumidor (tenant, hora al milisegundo, sin vencimiento ni revocación); cada comando fuera de forma; y `IsInForceAt` con revocación y vencimiento.
+- **`Jornada.Modules.Reporting.Tests`** (467, una nueva): la paginación de las referencias (corrección de #363, abajo).
+- **`Jornada.IntegrationTests`**, con Testcontainers:
+  - `PublicVerificationRecordTests` (6, nueva):
+    - el mismo comando dos veces por el outbox, entregado por `OutboxDispatcher`, deja un registro con sus datos y el tenant del sobre; una entrega repetida fuera del *inbox* tampoco agrega nada, y no hay avisos;
+    - los conflictos (el mismo código con otras filas, sin nombre, con otro milisegundo, con otro hash o de otro tenant; otro código con el mismo hash; otro código con el mismo folio) dejan el primer registro igual y escriben un `Critical` con su razón y sin datos;
+    - tres comandos fuera de forma no agregan nada y dan tres avisos;
+    - las consultas, con el *login* del Api y sin tenant, encuentran el registro por código, por folio y por hash, en cualquier tenant y sin el tenant en la respuesta; un código inexistente, en minúsculas o con inyección, un folio inexistente y un hash inexistente, de 31 bytes o vacío dan nulo;
+    - la exención de RLS (SEC-002): la tabla tiene `TenantId` y ningún predicado, la lista de 06 §4.2 la incluye, y `FindUnlistedExemptAsync` y `FindUncoveredAsync` quedan vacías. Los permisos: el Api lee y no escribe (229); el Worker lee e inserta, pero no actualiza ni borra (229); Identity, la retención y el lector de reportes no leen ni insertan (229);
+    - la llave (2627), el índice único del hash (2601) y cada restricción.
+  - `ExportGenerationTests` (de 17 a 18):
+    - la exportación completa deja un solo `RegisterPublicVerificationV1` en su tenant, con el código, el folio, el hash del manifiesto, 6 filas, el instante del corte y la razón social, sin el RFC; volver a correr el job no agrega otro;
+    - una generación que otra retomó no registra nada; una completación cuya respuesta se pierde registra una vez si confirmó y nada si no;
+    - una prueba nueva: una completación que SQL Server rechaza (un archivo fuera de `CK_ExportFile_BlobPath`) se revierte sin `RegisterPublicVerificationV1` ni `ExportCompletedV1`, y la misma generación con su archivo en forma registra su propio código una vez.
+  - `EvidencePackageTests` (de 24 a 25):
+    - la primera prueba revisa que el paquete de la persona moral da su razón social al registro;
+    - una prueba nueva corre el job real con Platform. El comando del outbox llega al consumidor como lo entrega el Worker, y el registro queda con el código y el folio que imprime el paquete, el hash de su `manifest.json`, 9 filas (las de `datos/` que declara el manifiesto) y el instante del corte. Las tres consultas lo encuentran. Con el mismo patrón como persona física, la siguiente exportación registra el nombre nulo, el comando no lleva su nombre ni su RFC, y el manifiesto los sigue declarando.
+  - `LedgerTests` (12): corrección de #363, abajo.
+  - Sin cambios: `RlsCoverageTests` (9), `MigrationsModelTests` (13) y `DatabasePermissionsTests` (2).
+- **`Jornada.Api.Tests`**, `WorkerIntegrationEventsTests` (5): el Worker consume el comando nuevo, así que no hace falta declararlo sin consumidor.
+- **`Jornada.ArchitectureTests`** (225): sin pruebas nuevas. El consumidor registra solo enumeraciones en sus logs, y el comando no está en `IntegrationEvents`.
+
+### Correcciones de la revisión de #363
+
+Una MINOR (hilo 4896943991); no hubo BLOCKER ni MAJOR.
+
+1. **El límite de `GetEntryHashesAsync` contaba los repetidos.** `IntegrityLedger` comparaba `seqs.Count` con `MaxEntryHashes` antes de quitar los repetidos, aunque el contrato dice que un `seq` repetido cuenta una vez. Ahora quita los repetidos primero y compara los distintos; la revisión de nulo, la respuesta vacía y el mensaje no cambian.
+   - `LedgerTests`: 1000 `seq` distintos, cada uno dos veces (2000 elementos), se aceptan y dan el hash de cada recibo. 1001 distintos, cada uno dos veces, siguen dando `ArgumentException`.
+   - `AuthorityExportGeneratorTests`: una prueba nueva ejercita la paginación de `EntryHashesAsync` con 2505 referencias de Ana. El doble del ledger recibe tres lecturas de 1000, 1000 y 505 `seq` distintos, en orden ascendente, y cada fila de `marcajes.csv` lleva el hash de su `seq`, también en la segunda y la tercera página.
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4 y §7 a §11; el 13, el 14 y el 22 de §4 siguen vigentes.
+
+66. **Un conflicto en el registro.** `SUPUESTO:` el registro nunca cambia. El mismo código con otros datos (otro tenant, otro hash, otras filas, otro nombre u otro instante), o un hash o un folio que ya tienen otro código, deja el registro que ya está. El comando se descarta con un `Critical` sin datos, sin reintento, porque no se arregla solo. El documento del comando no verifica por su código, y eso se investiga como incidente. Con 60 bits al azar, que dos paquetes saquen el mismo código es prácticamente imposible; un conflicto indica más bien un defecto o una manipulación. `PREGUNTA ABIERTA:` ¿debe Reporting consultar el registro antes de firmar el manifiesto y sacar otro código si ya existe, o basta el `Critical`?
+67. **Persona física por la longitud del RFC.** `SUPUESTO:` Reporting decide el nombre público con el RFC del patrón del paquete: 12 caracteres es persona moral y se muestra su razón social; 13 es persona física y se guarda nulo. Cualquier otra longitud también da nulo, por precaución. `CK_Employer_Rfc` liga la longitud con `PersonType`, y `EmployerProfile` no trae `PersonType`. El nombre de una persona física y el RFC nunca viajan en el comando ni llegan a la tabla. 06 dice que se muestra "Patrón registrado"; aquí ni siquiera se guarda. `PREGUNTA ABIERTA:` ¿se agrega `PersonType` a `EmployerProfile` para no depender de la longitud del RFC?
+68. **Vencimiento y retención** (sigue el 13). `SUPUESTO:` `ExpiresAtUtc` queda nulo: el registro dura lo que el `ExportJob`, no los 7 días de su archivo, y un paquete cuyos archivos ya vencieron sigue verificando. Nadie tiene `DELETE`. La baja del registro llega con la retención del `ExportJob` y con la purga del tenant, cada una con su permiso. `PREGUNTA ABIERTA:` ¿qué retención tiene un `ExportJob` completado y quién borra su registro?
+69. **Revocación** (sigue el 22). `SUPUESTO:` nada revoca hoy una exportación completada. La cancelación solo aplica a una exportación en cola, que no tiene registro, y `Expired` es el fin de la vida de los archivos, no una revocación. Así que `RevokedAtUtc` nunca se llena y nadie tiene `UPDATE`; no se construyó un flujo nuevo. `PREGUNTA ABIERTA:` la 7 de ADR-IMP-011: ¿quién revoca un paquete y con qué permiso de columna?
+70. **El tipo.** `SUPUESTO:` el `Kind` `Authority` de `ExportJob` es `AuthorityExport`, el único que se registra. `EmployeeCertificate`, `VacationStatement` y `PayrollExport` están definidos y sin uso. Otro tipo que llegara a completarse sería una falla de despliegue (`InvalidOperationException`), nunca un paquete sin registro; hoy no puede pasar, porque `GenerateExportJob` rechaza los demás tipos. `PREGUNTA ABIERTA:` ¿`Payroll` corresponde a `PayrollExport`, y la constancia de RF-MAR-014 a `EmployeeCertificate`, cuando lleguen sus bloques?
+71. **La fecha del registro.** `SUPUESTO:` `GeneratedAtUtc` es el `generatedAt` del manifiesto (el instante del corte, al milisegundo), no `CompletedAtUtc`, para que `/verify` diga la misma fecha que el documento. `PREGUNTA ABIERTA:` ¿"generado el" de RF-AUT-004 es el corte o la completación? (La 17 decide el formato.)
+72. **La forma del código.** `SUPUESTO:` el registro guarda el código como lo imprime el documento (14 caracteres, mayúsculas y guiones), aunque la columna admite 16. La restricción y `IsCode` rechazan cualquier otra forma. Normalizar lo que escribe una persona (minúsculas, los alias de Crockford, espacios) le toca a 31e. `PREGUNTA ABIERTA:` ¿se acepta, o la columna debe admitir otra forma para tipos futuros?
+73. **Un registro por folio.** `SUPUESTO:` el índice de `ExportJobId` no es único, como dice el alcance, pero el consumidor rechaza un segundo código del mismo folio, y `FindByFolioAsync` da nulo si no hay exactamente uno. El diagrama de 06 (`ExportJob ||..o| PublicVerificationRecord`) dice cero o uno. `PREGUNTA ABIERTA:` ¿se hace único el índice en una migración *expand* posterior?
+74. **Permisos.** `SUPUESTO:` el Api lee (31e) y el Worker inserta. Nadie actualiza ni borra, y el rol de reportes (`jornada_reader_role`) no lee la tabla. `PREGUNTA ABIERTA:` ¿se agrega la fila a la tabla de principales de 05 §4.4?
+75. **El nombre y el lugar del comando.** `SUPUESTO:` 07 §5.2 lo llama `RegisterPublicVerification`. Aquí es `RegisterPublicVerificationV1`, versionado como `OpenApprovalV1` y `AddRiskSignalV1`, en `Platform.Contracts.PublicVerification`. El tenant va en el sobre y no en el cuerpo, como en todo mensaje del outbox. `PREGUNTA ABIERTA:` ¿se aprueba el nombre?
+
+### Para 31e
+
+- `/verify` lee con `IPublicVerificationRecords`, sin tenant, con el *login* del Api, que ya tiene `SELECT`.
+- 31e normaliza lo que escribe la persona antes de `FindByCodeAsync`: mayúsculas, los alias de Crockford (I y L → 1, O → 0) y los guiones (`SUPUESTO` 72). Sin eso, un código en minúsculas da `NoMatch`.
+- Un folio se distingue de un código por su forma (UUID frente a `XXXX-XXXX-XXXX`) y se busca con `FindByFolioAsync`.
+- `Authentic` exige `IsInForceAt(now)`. Un registro revocado o vencido responde `NoMatch` con la misma forma (la 22); hoy ninguno lo está.
+- La respuesta usa `GeneratedAt` en la zona del Centro (la 17), `EmployerLegalName` o "Patrón registrado" si es nulo, `RecordCount` y `Kind`. Nunca el tenant ni el folio, salvo el que la persona escribió.
+- `POST /verify/manifests` compara el hash con `FindByManifestAsync`. Un hash que no mide 32 bytes es nulo, sin leer.

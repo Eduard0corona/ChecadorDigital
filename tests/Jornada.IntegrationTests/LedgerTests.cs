@@ -164,6 +164,20 @@ public sealed class LedgerTests(SqlServerFixture sql)
         await Should.ThrowAsync<ArgumentException>(() => EntryHashesAsync(
             services, TestDatabase.TenantA, employee, [.. Enumerable.Range(1, IIntegrityLedger.MaxEntryHashes + 1).Select(static seq => (long)seq)]));
 
+        // A repeated seq counts once (the contract; MINOR of the review of #363): 1000 distinct seqs, each one twice, are 2000 elements and one read; 1001
+        // distinct seqs, each one twice, are still too many.
+        var twice = await EntryHashesAsync(
+            services, TestDatabase.TenantA, employee, [.. Enumerable.Range(1, IIntegrityLedger.MaxEntryHashes).SelectMany(static seq => new long[] { seq, seq })]);
+        twice.Keys.ShouldBe([1L, 2L, 3L], ignoreOrder: true, "the seqs the chain has, each once");
+        twice[1].ToArray().ShouldBe(receipts[0].EntryHash.ToArray());
+        twice[2].ToArray().ShouldBe(receipts[1].EntryHash.ToArray());
+        twice[3].ToArray().ShouldBe(receipts[2].EntryHash.ToArray());
+        await Should.ThrowAsync<ArgumentException>(() => EntryHashesAsync(
+            services,
+            TestDatabase.TenantA,
+            employee,
+            [.. Enumerable.Range(1, IIntegrityLedger.MaxEntryHashes + 1).SelectMany(static seq => new long[] { seq, seq })]));
+
         // The DBA changes the bytes of the entry 2 and not its stored hash: the read gives the stored hash, never one recomputed from the bytes it holds now
         // (SUPUESTO 61 of the BLK-F1-031 note). The read of the ledger of a package compares the two and refuses it; a package that wrote it anyway breaks
         // at that entry in step 3 of jornada-verify.

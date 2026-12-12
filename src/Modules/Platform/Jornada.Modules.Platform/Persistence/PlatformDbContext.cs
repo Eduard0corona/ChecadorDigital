@@ -7,9 +7,11 @@ namespace Jornada.Modules.Platform.Persistence;
 /// <summary>
 /// The context of the <c>plat</c> schema (06 §3.1). The schema has no tenant, so it is a plain context, exempt from row-level security (06 §4.2): the
 /// catalogue of roles (06 ENT-Role) and the regulatory catalogue (06 ENT-RegulatoryParameterSet, -Parameter, -StatutoryHoliday, -AuthorityExportTemplate,
-/// BLK-F1-001), the tenants (06 ENT-Tenant, BLK-F1-002 part 2f), the local base of the networks of anonymizers (05 §7.6, BLK-F1-007 part 7d) and the
-/// municipalities of the local reverse geocoding (06 ENT-Municipality, BLK-F1-010 part 10c-2); the plans join with their block. Its migrations live with it and the DbMigrator applies them first (06 §9.1). The legal catalogue is never seeded with
-/// <c>HasData</c>: it changes by validity, so <c>db/seed/plat</c> merges it (06 §9.1).
+/// BLK-F1-001), the tenants (06 ENT-Tenant, BLK-F1-002 part 2f), the local base of the networks of anonymizers (05 §7.6, BLK-F1-007 part 7d), the
+/// municipalities of the local reverse geocoding (06 ENT-Municipality, BLK-F1-010 part 10c-2) and the public registry of verification
+/// (06 ENT-PublicVerificationRecord, BLK-F1-031 part 31d), which has a tenant but no row-level security; the plans join with their block. Its migrations
+/// live with it and the DbMigrator applies them first (06 §9.1). The legal catalogue is never seeded with <c>HasData</c>: it changes by validity, so
+/// <c>db/seed/plat</c> merges it (06 §9.1).
 /// </summary>
 internal sealed class PlatformDbContext : DbContext
 {
@@ -42,6 +44,8 @@ internal sealed class PlatformDbContext : DbContext
     internal DbSet<AnonymizerNetworkRecord> AnonymizerNetworks => Set<AnonymizerNetworkRecord>();
 
     internal DbSet<MunicipalityRecord> Municipalities => Set<MunicipalityRecord>();
+
+    internal DbSet<PublicVerificationRow> PublicVerificationRecords => Set<PublicVerificationRow>();
 
     /// <summary>
     /// The options with the <c>geography</c> type of SQL Server (NetTopologySuite, BLK-F1-010 part 10c-2: <c>plat.Municipality.Boundary</c>), wherever the
@@ -80,7 +84,37 @@ internal sealed class PlatformDbContext : DbContext
         ConfigureTenants(modelBuilder);
         ConfigureAnonymizerNetworks(modelBuilder);
         ConfigureMunicipalities(modelBuilder);
+        ConfigurePublicVerificationRecords(modelBuilder);
     }
+
+    // 06 ENT-PublicVerificationRecord (BLK-F1-031 part 31d): the public registry of the codes of verification, one row per code, written once by
+    // RegisterPublicVerificationConsumer and never changed (no role has UPDATE or DELETE, db/security/060_platform.sql). The code and the kind are compared
+    // exactly (binary collation); a code has the form of today (PublicVerifications.IsCode: DATALENGTH, since LIKE on varchar ignores trailing blanks), and
+    // the SHA-256 of a manifest belongs to one record only. The folio has an index, not a unique one (06): the consumer refuses a second code of a folio.
+    private static void ConfigurePublicVerificationRecords(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PublicVerificationRow>(entity =>
+        {
+            entity.ToTable("PublicVerificationRecord", static table =>
+            {
+                const string Group = "[0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]";
+                table.HasCheckConstraint("CK_PublicVerificationRecord_Code", $"DATALENGTH([Code]) = 14 AND [Code] LIKE '{Group}-{Group}-{Group}'");
+                table.HasCheckConstraint(
+                    "CK_PublicVerificationRecord_Kind", "[Kind] IN ('AuthorityExport', 'EmployeeCertificate', 'VacationStatement', 'PayrollExport')");
+                table.HasCheckConstraint("CK_PublicVerificationRecord_EmployerLegalName", "[EmployerLegalName] IS NULL OR LEN([EmployerLegalName]) > 0");
+                table.HasCheckConstraint("CK_PublicVerificationRecord_RecordCount", "[RecordCount] >= 0");
+                table.HasCheckConstraint("CK_PublicVerificationRecord_Validity", "[ExpiresAtUtc] IS NULL OR [ExpiresAtUtc] > [GeneratedAtUtc]");
+            });
+            entity.HasKey(static record => record.Code).HasName("PK_PublicVerificationRecord");
+            entity.Property(static record => record.Code).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static record => record.Kind).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static record => record.ManifestSha256).HasMaxLength(32).IsFixedLength();
+            entity.Property(static record => record.EmployerLegalName).HasMaxLength(254);
+            entity.Property(static record => record.GeneratedAtUtc).HasPrecision(3);
+            entity.Property(static record => record.ExpiresAtUtc).HasPrecision(3);
+            entity.Property(static record => record.RevokedAtUtc).HasPrecision(3);
+            entity.HasIndex(static record => record.ManifestSha256).IsUnique().HasDatabaseName("UQ_PublicVerificationRecord_ManifestSha256");
+            entity.HasIndex(static record => record.ExportJobId).HasDatabaseName("IX_PublicVerificationRecord_ExportJobId");
+        });
 
     // 06 ENT-Municipality (05 §7.2, BLK-F1-010 part 10c-2): the municipalities of the Marco Geoestadístico of INEGI with their boundary. The code holds the
     // state, so the state is its first two digits; the spatial index of the boundary (06: "índice espacial") is in the migration, because EF Core does

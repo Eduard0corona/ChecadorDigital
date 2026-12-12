@@ -4,6 +4,7 @@ using Jornada.Infrastructure.Exports;
 using Jornada.Modules.Integrity.Contracts.Evidence;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Platform.Contracts.Exports;
+using Jornada.Modules.Platform.Contracts.PublicVerification;
 using Jornada.Modules.Reporting.Domain.Exports;
 using Jornada.Modules.Reporting.Persistence;
 using Jornada.Modules.TimeTracking.Contracts;
@@ -56,6 +57,10 @@ internal sealed record EvidencePackageRequest(
 /// <param name="Sha256">The SHA-256 of the ZIP (06 ENT-ExportFile <c>Sha256</c>).</param>
 /// <param name="SizeBytes">The size of the ZIP (06 ENT-ExportFile <c>SizeBytes</c>).</param>
 /// <param name="Entries">The files of the ZIP, <c>manifest.json</c> and <c>manifest.jws</c> included.</param>
+/// <param name="EmployerLegalName">
+/// The name of the employer of the manifest that the public registry of verification may show (<see cref="PublicVerifications.EmployerLegalName"/>,
+/// BLK-F1-031 part 31d): its legal name when it is a persona moral, null for a persona física.
+/// </param>
 internal sealed record WrittenEvidencePackage(
     Instant TakenAt,
     IReadOnlyDictionary<EmployeeId, ChainCut> Cut,
@@ -65,7 +70,8 @@ internal sealed record WrittenEvidencePackage(
     string VerificationCode,
     byte[] Sha256,
     long SizeBytes,
-    int Entries);
+    int Entries,
+    string? EmployerLegalName);
 
 /// <summary>
 /// Writes the evidence package of an authority export (05 §5.7, 04 REP-028, RF-AUT-002, RF-AUT-003; BLK-F1-030 parts 30d-1 and 30e) as one ZIP to a
@@ -195,7 +201,8 @@ internal sealed class EvidencePackageWriter(
                 request.VerificationCode,
                 zip.Sha256,
                 zip.SizeBytes,
-                zip.Entries);
+                zip.Entries,
+                PublicVerifications.EmployerLegalName(read.Generated.Employer.LegalName, read.Generated.Employer.Rfc));
         }
     }
 

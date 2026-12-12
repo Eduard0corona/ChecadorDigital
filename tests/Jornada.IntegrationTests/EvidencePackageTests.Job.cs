@@ -8,6 +8,8 @@ using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Exports;
+using Jornada.Modules.Platform.Contracts.PublicVerification;
+using Jornada.Modules.Platform.Persistence;
 using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.Reporting;
 using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
@@ -32,8 +34,9 @@ namespace Jornada.IntegrationTests;
 /// over the world of the remarks of this class, with Reporting and its worker, the real evidence of Integrity and the signer of the platform
 /// (<see cref="LocalManifestKeys"/>): the export completes with one file, the package, in a container of its own, and keeps the SHA-256 of its manifest,
 /// the key that signed it and its code of verification; the package read back from the container verifies with <c>Jornada.Verifier</c> alone
-/// (RF-AUT-003 CA1 and CA2); two exports of the same request differ only in what their generation names (TST-080); and evidence that does not verify fails
-/// the export at once, with no file and no worker named.
+/// (RF-AUT-003 CA1 and CA2); two exports of the same request differ only in what their generation names (TST-080); evidence that does not verify fails
+/// the export at once, with no file and no worker named; and the code of a completed export reaches the public registry of verification of the platform
+/// with its folio, the SHA-256 of its manifest and its rows, and the name of its employer only when it is a persona moral (BLK-F1-031 part 31d).
 /// </summary>
 public sealed partial class EvidencePackageTests
 {
@@ -246,6 +249,65 @@ public sealed partial class EvidencePackageTests
         {
             logs.ShouldAllBe(log => !log.Message.Contains(employee.Value.ToString("D"), StringComparison.OrdinalIgnoreCase));
         }
+    }
+
+    [Fact]
+    [Trait("PRV", "PRV-002")]
+    public async Task The_code_of_a_completed_export_reaches_the_public_registry_with_its_folio_its_manifest_and_its_rows_and_no_name_of_a_persona_fisica()
+    {
+        await using var world = await WorldAsync(withJob: true, withRegistry: true);
+        var job = await QueueAsync(world);
+
+        await RunJobAsync(world, job);
+
+        // The command of the completion, in the outbox of its tenant, delivered to the consumer of Platform as the worker delivers it.
+        var (export, _, zip) = await StoredAsync(world, job);
+        var manifest = VerifyWithTheVerifierAlone(zip, await PublishedAsync(world.Keys));
+        var record = await RegisteredAsync(world, job);
+        (record.Code, record.TenantId, record.ExportJobId, record.Kind, record.EmployerLegalName, record.GeneratedAtUtc, record.ExpiresAtUtc, record.RevokedAtUtc)
+            .ShouldBe((export.VerificationCode, TestDatabase.TenantA.Value, job, "AuthorityExport", "Comercial del Norte, S.A. de C.V.", NowInRow, null, null));
+        (record.Code, record.ExportJobId).ShouldBe((manifest.Manifest.VerificationCode, manifest.Manifest.Folio), "the code and the folio the package prints");
+        Convert.ToHexString(record.ManifestSha256).ShouldBe(Convert.ToHexString(SHA256.HashData(manifest.Content[PackageV1.ManifestPath])));
+        Convert.ToHexString(record.ManifestSha256).ShouldBe(Convert.ToHexString(export.ManifestSha256.ShouldNotBeNull()));
+        record.RecordCount.ShouldBe(export.RowCount.ShouldNotBeNull());
+        record.RecordCount.ShouldBe(
+            (int)manifest.Manifest.Files.Where(static file => file.Path.StartsWith("datos/", StringComparison.Ordinal)).Sum(static file => file.Rows ?? 0),
+            "the rows of the files of datos/ the manifest declares, correcciones.csv included");
+
+        // The reads of /verify (part 31e), without a tenant, find it by each key the package gives.
+        await using (var scope = world.Anchors.Database.Services.CreateAsyncScope())
+        {
+            var records = scope.ServiceProvider.GetRequiredService<IPublicVerificationRecords>();
+            (await records.FindByCodeAsync(record.Code, Token)).ShouldNotBeNull().Folio.ShouldBe(job);
+            (await records.FindByFolioAsync(job, Token)).ShouldNotBeNull().Code.ShouldBe(record.Code);
+            (await records.FindByManifestAsync(record.ManifestSha256, Token)).ShouldNotBeNull().Code.ShouldBe(record.Code);
+        }
+
+        // The same employer as a persona física (an RFC of 13 characters): its next export registers no name, and its name and RFC never travel in the
+        // command; the package for the authority still declares them.
+        world.Sources.Organization.Profile = world.Sources.Organization.Profile.ShouldNotBeNull() with { LegalName = "Ana Torres López", Rfc = "TOLA800101AB1" };
+        var second = await QueueAsync(world);
+        await RunJobAsync(world, second);
+        var (secondExport, _, secondZip) = await StoredAsync(world, second);
+        var secondRecord = await RegisteredAsync(world, second);
+        (secondRecord.Code, secondRecord.EmployerLegalName, secondRecord.RecordCount).ShouldBe((secondExport.VerificationCode, null, 9));
+        var employer = VerifyWithTheVerifierAlone(secondZip, await PublishedAsync(world.Keys)).Manifest.Employer;
+        (employer.LegalName, employer.Rfc).ShouldBe(("Ana Torres López", "TOLA800101AB1"));
+        (await PunchPipelineTests.EventsAsync(world.Anchors.Database))
+            .Where(static message => message.Type == nameof(RegisterPublicVerificationV1))
+            .ShouldAllBe(static message => !message.PayloadJson.Contains("Ana Torres", StringComparison.Ordinal) && !message.PayloadJson.Contains("TOLA800101AB1", StringComparison.Ordinal));
+    }
+
+    // Delivers the command that registers the code of the export (its only one in the outbox) and reads the record it leaves in the public registry.
+    private static async Task<PublicVerificationRow> RegisteredAsync(World world, Guid job)
+    {
+        var message = (await PunchPipelineTests.EventsAsync(world.Anchors.Database))
+            .Where(static message => message.Type == nameof(RegisterPublicVerificationV1))
+            .Single(message => PunchPipelineTests.Read<RegisterPublicVerificationV1>(message).ExportJobId == job);
+        message.TenantId.ShouldBe(TestDatabase.TenantA.Value);
+        await PublicVerificationRecordTests.DeliverAsync(world.Anchors.Database.Services, message);
+        var code = PunchPipelineTests.Read<RegisterPublicVerificationV1>(message).Code;
+        return (await PublicVerificationRecordTests.RecordAsync(world.Anchors.Database, code)).ShouldNotBeNull();
     }
 
     // What the job of the queue exports needs besides the world: Reporting and its worker over the doubles of the facts of datos/ (part 29f), the real

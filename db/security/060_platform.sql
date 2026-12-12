@@ -177,3 +177,17 @@ BEGIN
     GRANT SELECT ON plat.Municipality TO jornada_app_role;
     GRANT DELETE, INSERT ON plat.Municipality TO jornada_worker_role;
 END;
+
+-- plat.PublicVerificationRecord (06 ENT-PublicVerificationRecord; BLK-F1-031 parte 31d): el registro público de los códigos de verificación de los
+-- documentos firmados, que /verify lee sin sesión. Tiene TenantId pero está exenta de RLS (06 §4.2: la página de verificación lee entre tenants), así que
+-- solo estos permisos la limitan; no guarda datos personales (la razón social solo de una persona moral).
+--   jornada_app_role: SELECT, lo que leerá la verificación pública del Api (IPublicVerificationRecords, parte 31e); el worker lo hereda para la
+--   idempotencia de su consumidor.
+--   jornada_worker_role: además INSERT, lo que pide el consumidor de RegisterPublicVerificationV1 (el comando que Reporting escribe en el outbox al
+--   completar una exportación, 07 §5.2). Sin UPDATE ni DELETE: un registro nunca cambia ni se borra. SUPUESTO: la revocación (RevokedAtUtc) llega con su
+--   flujo y su permiso de columna, y la baja del registro con la retención del ExportJob (nota de BLK-F1-031, §12).
+IF OBJECT_ID(N'plat.PublicVerificationRecord', N'U') IS NOT NULL
+BEGIN
+    GRANT SELECT ON plat.PublicVerificationRecord TO jornada_app_role;
+    GRANT INSERT ON plat.PublicVerificationRecord TO jornada_worker_role;
+END;

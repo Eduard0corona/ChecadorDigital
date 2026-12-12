@@ -409,6 +409,46 @@ public sealed class AuthorityExportGeneratorTests
     }
 
     [Fact]
+    public async Task More_references_than_a_read_takes_are_read_in_ascending_pages_of_at_most_1000_distinct_seqs_and_merged()
+    {
+        // Ana's 2,500 more punches of March (seqs 100 to 2599, one each 15 minutes from the 5th): with her 5 of the world in the period, 2,505 references,
+        // more than two reads of IIntegrityLedger.MaxEntryHashes (MINOR of the review of #363).
+        var start = Instant.FromUtc(2027, 3, 5, 15, 0);
+        var many = Enumerable.Range(0, 2500)
+            .Select(index => ExportFacts.Punch(Employer, Monterrey, start + Duration.FromMinutes(15 * index), Mty, Mty, seq: 100 + index))
+            .ToList();
+        foreach (var each in many)
+        {
+            sources.TimeTracking.Add(Ana, each);
+        }
+
+        sources.Ledger.Chain(Ana, [1, 2, 4, 5, 7, .. many.Select(static each => each.LedgerSeq)]);
+        sources.Ledger.Chain(Carla, 2);
+        sources.Ledger.Heads[Ana] = new ChainCut(2599, new byte[32]);
+        var plan = Plan(workSites: [Monterrey]) with
+        {
+            Template = new ExportTemplateDefinition([ExportSources.File("marcajes", ExportVocabulary.Punches, withReferences: true)]),
+        };
+
+        var (export, files) = await GenerateAsync(plan);
+
+        long[] expected = [1, 2, 4, 5, 7, .. Enumerable.Range(100, 2500).Select(static seq => (long)seq)];
+        var pages = sources.Ledger.AskedHashes.Where(asked => asked.Employee == Ana).Select(static asked => asked.Seqs).ToList();
+        pages.Select(static page => page.Length).ShouldBe([1000, 1000, 505], "three reads, none of more than 1000 seqs");
+        pages.ShouldAllBe(page => page.Distinct().Count() == page.Length, "each read asks a seq once");
+        pages.SelectMany(static page => page).ShouldBe(expected, "the pages are the seqs in ascending order, each in one page");
+        export.References[Ana].ShouldBe(expected);
+
+        // Every row has the hash of its own seq, whichever page read it.
+        var rows = files.Rows("marcajes.csv").Where(static row => row["employee.number"] == "001").ToList();
+        rows.Count.ShouldBe(expected.Length);
+        rows.Select(static row => row["punch.entryHash"]).Order(StringComparer.Ordinal)
+            .ShouldBe(expected.Select(seq => Hex(Ana, seq)).Order(StringComparer.Ordinal));
+        rows.Single(row => row["punch.folio"] == many[1000].Folio)["punch.entryHash"].ShouldBe(Hex(Ana, 1100), "a seq of the second page");
+        rows.Single(row => row["punch.folio"] == many[^1].Folio)["punch.entryHash"].ShouldBe(Hex(Ana, 2599), "the last seq, of the third page");
+    }
+
+    [Fact]
     public async Task A_punch_whose_entry_the_chain_does_not_have_fails_as_an_integrity_incident_instead_of_writing_an_empty_reference()
     {
         sources.Ledger.Chain(Ana, 1, 2, 4, 5, 7);
