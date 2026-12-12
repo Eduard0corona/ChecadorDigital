@@ -216,9 +216,11 @@ public sealed class PublicVerificationRecordTests(SqlServerFixture sql)
         await DeliverAsync(database.Services, TestDatabase.TenantA, Command);
         await using var owner = await database.OpenAsync();
         var manifest = "0x" + Convert.ToHexString(Manifest);
-        string Insert(string code, string kind = "AuthorityExport", string sha256 = "CRYPT_GEN_RANDOM(32)", int count = 0, string name = "NULL") => $"""
-            INSERT INTO plat.PublicVerificationRecord (Code, TenantId, ExportJobId, Kind, ManifestSha256, EmployerLegalName, RecordCount, GeneratedAtUtc)
-            VALUES ('{code}', NEWID(), NEWID(), '{kind}', {sha256}, {name}, {count}, SYSUTCDATETIME());
+        const string Generated = "'2027-03-09T18:00:06.123'";
+        string Insert(
+            string code, string kind = "AuthorityExport", string sha256 = "CRYPT_GEN_RANDOM(32)", int count = 0, string name = "NULL", string expires = "NULL") => $"""
+            INSERT INTO plat.PublicVerificationRecord (Code, TenantId, ExportJobId, Kind, ManifestSha256, EmployerLegalName, RecordCount, GeneratedAtUtc, ExpiresAtUtc)
+            VALUES ('{code}', NEWID(), NEWID(), '{kind}', {sha256}, {name}, {count}, {Generated}, {expires});
             """;
 
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(owner, Insert(Command.Code)))).Number.ShouldBe(2627, "PK_PublicVerificationRecord");
@@ -233,12 +235,17 @@ public sealed class PublicVerificationRecordTests(SqlServerFixture sql)
                      (Insert("0000-0000-0003", kind: "Authority"), "CK_PublicVerificationRecord_Kind"),
                      (Insert("0000-0000-0004", count: -1), "CK_PublicVerificationRecord_RecordCount"),
                      (Insert("0000-0000-0005", name: "N''"), "CK_PublicVerificationRecord_EmployerLegalName"),
+
+                     // A record vouches for its document until it expires, strictly after it was generated (review of #364).
+                     (Insert("0000-0000-0007", expires: Generated), "CK_PublicVerificationRecord_Validity"),
+                     (Insert("0000-0000-0008", expires: "'2027-03-09T18:00:06.122'"), "CK_PublicVerificationRecord_Validity"),
                  })
         {
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(owner, insert))).Message.ShouldContain(constraint, Case.Sensitive, insert);
         }
 
         (await AppendOnlyTests.ExecuteAsync(owner, Insert("ZZZZ-ZZZZ-ZZZZ", count: 0))).ShouldBe(1, "control: a record in form");
+        (await AppendOnlyTests.ExecuteAsync(owner, Insert("ZZZZ-ZZZZ-ZZZY", expires: "'2027-03-09T18:00:06.124'"))).ShouldBe(1, "control: it expires after it was generated");
     }
 
     /// <summary>

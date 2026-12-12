@@ -11,7 +11,7 @@ public static class RateLimitingSetup
 {
     /// <summary>
     /// Registers the policies of 07 §1.7 that exist: <c>punch-online</c> (BLK-F1-006 part 6g-2), <c>exports</c> (BLK-F1-029 part 29e-3), <c>reports</c>
-    /// (BLK-F1-032 part 32c-1) and <c>read</c> (part 32c-2).
+    /// (BLK-F1-032 part 32c-1), <c>read</c> (part 32c-2) and <c>auth-sensitive</c> (the public verification of <c>/verify</c>, BLK-F1-031 part 31e).
     /// </summary>
     public static IServiceCollection AddJornadaRateLimiting(this IServiceCollection services)
     {
@@ -34,6 +34,10 @@ public static class RateLimitingSetup
             .BindConfiguration(ReadLimits.Section)
             .Validate(static limits => limits.IsValid, "RateLimiting:Read: RequestsPerMinute va de 1 a 100000.")
             .ValidateOnStart();
+        services.AddOptions<AuthSensitiveLimits>()
+            .BindConfiguration(AuthSensitiveLimits.Section)
+            .Validate(static limits => limits.IsValid, "RateLimiting:AuthSensitive: Requests va de 1 a 100000 y WindowMinutes de 1 a 1440.")
+            .ValidateOnStart();
         services.AddRateLimiter(static options =>
         {
             // The body of the 429 is the Problem Details RateLimited of the status code pages (07 §1.3); each policy writes its headers.
@@ -42,13 +46,15 @@ public static class RateLimitingSetup
             options.AddPolicy<string, ExportsPolicy>(RateLimitPolicies.Exports);
             options.AddPolicy<string, ReportsPolicy>(RateLimitPolicies.Reports);
             options.AddPolicy<string, ReadPolicy>(RateLimitPolicies.Read);
+            options.AddPolicy<string, AuthSensitivePolicy>(RateLimitPolicies.AuthSensitive);
         });
         return services;
     }
 
     /// <summary>
     /// Counts the requests of the endpoints that name a policy. It goes after the authorization, so the partition is the person of the session and a
-    /// request without one gets its 401 without spending anything.
+    /// request without one gets its 401 without spending anything. The anonymous operations of <c>auth-sensitive</c> count by the address of the client,
+    /// which <c>UseJornadaForwardedRequest</c> resolved before.
     /// </summary>
     public static IApplicationBuilder UseJornadaRateLimiting(this IApplicationBuilder app)
     {

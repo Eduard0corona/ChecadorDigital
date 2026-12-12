@@ -1,6 +1,6 @@
 # BLK-F1-031 — Verificador `jornada-verify` y página pública
 
-> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en revisión en #363 (§11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en revisión (§12). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
+> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en `main` (#363, §11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en `main` (#364, §12). 31e (los endpoints públicos `/verify`, con las correcciones de la revisión de #364) está en revisión (§13). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
 >
 > **Qué es:** la verificación independiente del paquete probatorio (10 BLK-F1-031; 05 §5.7; RF-AUT-004; SEC-009; NRM-012; UX-132). Incluye:
 > - la CLI `jornada-verify` con los 6 pasos de 05 §5.7, salida en es-MX y en JSON, código de salida ≠ 0 con la primera ruptura y modo `--online`;
@@ -130,7 +130,7 @@
 ### 31e · Endpoints públicos `/verify`
 - **Alcance:**
   - `GET /verify/{código o folio}`: JSON con `Accept: application/json`; si no, la página.
-  - `POST /verify/manifests` con `{"manifestSha256"}`.
+  - `POST /verify/manifests` con `manifest.json` + `manifest.jws`, como dice 07 (cambio vinculante del dueño; §13). La variante con solo el hash queda como propuesta (`SUPUESTO` 80).
   - La respuesta es `Authentic` o `NoMatch`, con fecha, razón social (o "Patrón registrado"), número de registros y tipo; nunca el tenant ni los ids.
   - La política `auth-sensitive` en `RateLimitPolicies`: por IP, 10 por 15 min, configurable.
   - Las operaciones van en OpenAPI con `x-rf`, `x-sec`, `x-roles` y su 429.
@@ -229,9 +229,9 @@
 12. **`entryHash` en `datos/`.** `SUPUESTO:` va solo si la plantilla lo pide; sin la columna, el paso 6 informa "sin referencias" y no es ruptura. `PREGUNTA ABIERTA:` ¿agregarlo siempre, como lista REP-028, aunque la plantilla de la autoridad no lo pida?
 13. **Registro público.** `SUPUESTO:` comando por el outbox, idempotente por `Code`. Con un RFC de 13 caracteres (persona física) no se guarda el nombre y se muestra "Patrón registrado". `RecordCount` son las filas de `datos/`. `ExpiresAtUtc` es nulo: el registro dura lo que el `ExportJob`, no los 7 días del archivo. Sin *backfill*, porque no hay producción. `PREGUNTA ABIERTA:` ¿se aprueba?
 14. **Búsqueda.** `SUPUESTO:` por código o por folio, como promete `LEEME.txt`. `PREGUNTA ABIERTA:` ¿también por folio?
-15. **`POST /verify/manifests`.** `SUPUESTO:` recibe solo el SHA-256 del manifiesto (SUPUESTO-UX-14), no `manifest.json` + `manifest.jws` como dice 07. `PREGUNTA ABIERTA:` ¿se aprueba el cambio de contrato?
+15. **`POST /verify/manifests`.** `SUPUESTO:` recibe solo el SHA-256 del manifiesto (SUPUESTO-UX-14), no `manifest.json` + `manifest.jws` como dice 07. `PREGUNTA ABIERTA:` ¿se aprueba el cambio de contrato? **Sustituido en 31e:** se construyó lo que dice 07, y la variante con el hash queda como propuesta (§13, `SUPUESTO` 76 y 80).
 16. **`GET /verify/{código}`.** `SUPUESTO:` JSON o la página según `Accept`; responde en todos los hosts de la Api y está en el documento OpenAPI. `PREGUNTA ABIERTA:` ¿solo en `verify.`?
-17. **Fecha.** `SUPUESTO:` "generado el" en la zona del Centro, con el formato de UX-132 (03/02/2027), no el de RF-AUT-004 CA1 (03-feb-2027). `PREGUNTA ABIERTA:` ¿cuál formato se usa?
+17. **Fecha.** `SUPUESTO:` "generado el" en la zona del Centro, con el formato de UX-132 (03/02/2027), no el de RF-AUT-004 CA1 (03-feb-2027). `PREGUNTA ABIERTA:` ¿cuál formato se usa? **Cambia en 31e:** la página del servidor usa el de RF-AUT-004 CA1 (§13, `SUPUESTO` 85); la pregunta sigue abierta.
 18. **Límite.** `SUPUESTO:` `auth-sensitive` por IP, 10 por 15 min; los anclajes de plataforma y el JWKS no tienen política propia (los protegen la caché y el WAF). `PREGUNTA ABIERTA:` ¿alcanza para un inspector detrás de una red compartida?
 19. **La página no verifica la firma.** `SUPUESTO:` compara los archivos y envía el hash del manifiesto; el registro hace de prueba de origen. El lector ZIP es propio, sin paquete npm. `PREGUNTA ABIERTA:` ¿se acepta así?
 20. **Forma de la raíz de plataforma.** `SUPUESTO:`
@@ -266,9 +266,9 @@
 ## 6. Cambios a docs propuestos (para un PR de documentación del dueño)
 
 - **07 API-PublicVerify:**
-  - `POST /verify/manifests` recibe el hash;
+  - una variante de `POST /verify/manifests` que reciba solo el hash; 31e construyó la de 07, con los dos archivos (`SUPUESTO` 80);
   - la ruta nueva `GET /anchors/platform/{fecha}/tenants/{hash}`;
-  - la forma JSON de `/verify`.
+  - la forma JSON de `/verify` (`SUPUESTO` 82).
 - **05 §5.7:** la ruptura con `desdeSeq`, el primer anclaje del rango, de dónde sale el JWKS y los códigos de salida.
 - **05 §5.6:** la forma de la raíz de plataforma (ADR-IMP-013).
 - **11 TST-041:** como la exportación honesta se niega ante una cadena rota, la parte de la CLI usa un paquete de un generador comprometido.
@@ -288,6 +288,16 @@
     - `Code` tiene la forma del código impreso (`SUPUESTO` 72);
     - un registro por `ExportJob`, como dice el diagrama (`SUPUESTO` 73).
   - **05 §4.4:** los permisos de la tabla: `SELECT` para el Api y `INSERT` para el Worker (`SUPUESTO` 74).
+- **Desde 31e (§13):**
+  - **07 API-PublicVerify:**
+    - `{code}` de `GET /verify/{code}` también acepta el folio, y lo que escribe la persona se normaliza (`SUPUESTO` 81);
+    - `NoMatch` responde 200 con la misma forma que `Authentic` (`SUPUESTO` 82);
+    - la regla de `Accept` entre el JSON y la página, sin 406 (`SUPUESTO` 83);
+    - la forma del cuerpo de `POST /verify/manifests`, `{"manifestJson","manifestJws"}` en base64, y sus límites (`SUPUESTO` 76 y 77);
+    - que la fila de `POST /verify/manifests` diga `auth-sensitive`, como la del GET y §1.7 (`SUPUESTO` 87).
+  - **07 §1.1:** con el límite de 256 KB de un cuerpo JSON, el manifiesto de un paquete real con más de unos 1,100 archivos de prueba no cabe (`SUPUESTO` 77).
+  - **07 §1.7:** `auth-sensitive` sin cuenta cuenta solo por la dirección, y una dirección IPv6 por su /64 (`SUPUESTO` 86).
+  - **09 SUPUESTO-UX-14 y el plan de 31f (§2):** "solo envía el SHA-256 del manifiesto" y "ninguna petición lleva contenido del paquete" chocan con el POST de 07, que recibe `manifest.json` (`SUPUESTO` 80).
 
 ## 7. Parte 31a-1: el reporte y los pasos 1 y 2
 
@@ -812,3 +822,138 @@ Se suman a los de §4 y §7 a §11; el 13, el 14 y el 22 de §4 siguen vigentes.
 - `Authentic` exige `IsInForceAt(now)`. Un registro revocado o vencido responde `NoMatch` con la misma forma (la 22); hoy ninguno lo está.
 - La respuesta usa `GeneratedAt` en la zona del Centro (la 17), `EmployerLegalName` o "Patrón registrado" si es nulo, `RecordCount` y `Kind`. Nunca el tenant ni el folio, salvo el que la persona escribió.
 - `POST /verify/manifests` compara el hash con `FindByManifestAsync`. Un hash que no mide 32 bytes es nulo, sin leer.
+
+## 13. Parte 31e: endpoints públicos `/verify`
+
+Agrega las dos operaciones anónimas de 07 API-PublicVerify, que leen el registro de 31d. `GET /verify/{code}` busca por el código o el folio que imprime el documento y responde JSON o una página mínima según `Accept`. `POST /verify/manifests` recibe el `manifest.json` y el `manifest.jws` de un paquete, calcula el SHA-256 del manifiesto, lo busca en el registro y verifica la firma con las llaves que publica la plataforma. Las dos responden `Authentic` o `NoMatch` con la misma forma, con la cuota `auth-sensitive` de cada dirección. Trae además las dos correcciones MINOR de la revisión de #364. No agrega paquetes NuGet ni npm ni migraciones, y no cambia el manifiesto, el paquete, la CLI ni los paquetes dorados.
+
+**Cambio vinculante del dueño.** Ningún PR de código implementa algo que contradiga la normativa vigente mientras no se fusione el PR normativo que lo cambie; si el plan de esta nota difiere de `docs/normative/v0.4`, gana la normativa. Por eso:
+
+- el POST sigue a 07 (los dos archivos), y no se construyó la variante con solo el hash que preveía el `SUPUESTO` 15 de §4. La variante queda como propuesta (`SUPUESTO` 80 y §6);
+- el GET responde HTML o JSON por `Accept`, como dice 07, nunca 406. La página es mínima, del servidor; la página completa de UX-132 sigue siendo de 31f;
+- lo demás que se aparta de 07, 06, 02 u 08 se dejó como cambio propuesto a docs en §6, sin construirlo.
+
+**Cobertura.** Esta parte cubre, del lado del servidor, RF-AUT-004 CA1 ("Auténtico — generado el 03-feb-2027 por Empresa X") y, de CA2, la parte del manifiesto y su firma: un manifiesto alterado o una firma ajena dan "No coincide" sin decir qué falló. CA2 completo (la página nombra el archivo alterado del paquete) necesita 31f, así que RF-AUT-004 no se agrega a `tools/gates/implemented-rf.txt` y la prueba de CA2 del servidor no lleva el nombre del criterio.
+
+### Qué se construyó
+
+- **Dónde viven.** En el módulo Platform (`PublicVerification/PublicVerificationEndpoints.cs` y `PublicVerificationLookup.cs`), que los mapea en `MapPlatformEndpoints`. Un host no puede referenciar un ensamblado `*.Contracts` (05 §3.4, `The_Api_references_no_Contracts_assembly_directly`), y la lectura es de `Platform.Contracts`. Las rutas están fuera de `/api/v1`, como `/.well-known/jwks.json`, en el grupo `API-PublicVerify`; los `operationId` son `PublicVerify_Get` y `PublicVerify_CheckManifest`. Llevan `x-rf` RF-AUT-004, `x-sec` SEC-009, SEC-027 y SEC-055 (el POST, también SEC-054), `x-roles` vacío (anónimo), `x-rate-limit-policy` `auth-sensitive` y su 429.
+- **`GET /verify/{code}`:**
+  - Lo escrito se interpreta así (`PublicVerificationKey`; `SUPUESTO` 81):
+    - un texto de más de 64 caracteres no se mira;
+    - un UUID es un folio (`FindByFolioAsync`);
+    - si no, sin espacios ni guiones, en mayúsculas y con los alias de Crockford (I y L → 1, O → 0), 12 símbolos de base32 de Crockford son un código, que se busca en su forma impresa `XXXX-XXXX-XXXX` (`FindByCodeAsync`);
+    - cualquier otro texto es `NoMatch` sin leer.
+  - `Authentic` exige un registro con `IsInForceAt(now)`, con el `IClock` de NodaTime inyectado; un registro revocado o vencido es `NoMatch`.
+  - El JSON es `PublicVerificationView`: `{result, kind, generatedOn, employerName, recordCount}`, con `generatedOn` en aaaa-mm-dd en `America/Mexico_City`, `employerName` o "Patrón registrado" si es nulo, y los cuatro en `null` con `NoMatch`. Ambos responden 200 (`SUPUESTO` 82).
+  - La negociación (`PublicVerificationRepresentation.PrefersJson`; `SUPUESTO` 83): JSON sin `Accept`, con `*/*` o cuando `application/json` pesa al menos lo que `text/html`; si no, la página; nunca 406. El GET dice `Vary: Accept`.
+  - La página (`PublicVerificationPage`; `SUPUESTO` 84 y 85):
+    - HTML es-MX del servidor, `text/html; charset=utf-8`;
+    - el texto es "Auténtico — generado el 03-feb-2027 por …" con "Número de registros: 1,240", o "No coincide" con una indicación;
+    - la razón social va codificada como texto;
+    - no lleva scripts, estilos, imágenes, formularios ni enlaces (la CSP del host la admite tal cual);
+    - lleva `<meta name="robots" content="noindex">`.
+- **`POST /verify/manifests`:**
+  - El cuerpo es `PublicManifestUpload`: `{"manifestJson","manifestJws"}`, los bytes exactos de cada archivo en base64 (RFC 4648 §4; `SUPUESTO` 76).
+  - El endpoint lo lee con su propio límite de 256 KB (07 §1.1), aunque el servidor no aplique `RequestSizeLimit`. El 413 es `PayloadTooLarge`; un cuerpo que no es JSON, 415; un JSON roto, 400. Además lleva `RequestSizeLimit` de 256 KB para Kestrel (`SUPUESTO` 77).
+  - Un archivo que falta, que no es base64 o que está vacío, o un `manifest.jws` de más de 1 KB, es `NoMatch` sin leer nada.
+  - Si no, el servidor calcula `SHA256.HashData` de los bytes de `manifest.json`, lo busca con `FindByManifestAsync` y verifica el JWS con `ManifestKeySetVerification.SignsAsync`. Es nuevo en `Infrastructure.Exports` y solo llama a `ManifestSignatureV1.Verify` (`jornada-signature/v1`, de `Jornada.Verifier`) con el conjunto de `IManifestKeySet`, el mismo que publica `/.well-known/jwks.json`. No hay criptografía nueva. Va en Infrastructure porque un módulo que no sea Integrity ni Reporting no puede referenciar `Jornada.Verifier`.
+  - Las dos comprobaciones corren siempre. `Authentic` exige las dos (`SUPUESTO` 78).
+- **Sin oráculo, sin estado, sin datos (SEC-027, SEC-047, PRV-002):**
+  - las respuestas son `no-store`;
+  - nada abre una sesión ni escribe una cookie;
+  - la respuesta nunca lleva el tenant, el folio, el código ni un id;
+  - nada registra en logs lo que llega: la telemetría solo ve la plantilla de la ruta.
+- **CSRF y CORS:**
+  - el POST es anónimo y, sin cookie, no pide `X-CSRF`. Con la cookie de la sesión web lo pide, como todo método no seguro (`CsrfProtection`, 07 §2);
+  - el host no admite otros orígenes, así que otro sitio solo puede mandarlo como solicitud simple, cuyo cuerpo no es JSON (415), y nunca lee la respuesta.
+- **La cuota `auth-sensitive`** (07 §1.7; `SUPUESTO` 86 y 87):
+  - `RateLimitPolicies.AuthSensitive`. La activación de Identity usa ahora esa constante en lugar del literal; su política sigue siendo la de Identity.
+  - En el Api, `AuthSensitiveLimits` (sección `RateLimiting:AuthSensitive`): `Requests` 10 y `WindowMinutes` 15. Un valor fuera de rango (1 a 100000 y 1 a 1440) detiene el host al arrancar.
+  - `AuthSensitivePolicy`: una cubeta de 10 fichas por dirección que recupera una cada 90 s, sin cola. La partición es la dirección IPv4, el /64 de una IPv6, o `unknown`.
+  - El GET, la página y el POST comparten la cubeta. El 429 es `RateLimited` con `Retry-After`.
+- **OpenAPI y cliente:**
+  - El 200 del GET declara `application/json` y `text/html`. Para eso, `HtmlPageMetadata` y `AnswersHtmlPage()` (Infrastructure.Http) y `HtmlPageOperationTransformer` (Api): la metadata de una API mínima guarda un solo tipo por código.
+  - `openapi/v1.json` se regeneró: solo agrega las dos rutas, los dos esquemas y el grupo.
+  - `packages/api-client` se regeneró con Orval: `publicVerifyGet` (tipo `PublicVerificationView | string`), `publicVerifyCheckManifest` y sus esquemas zod.
+- **Soporte de integración:**
+  - `ApiServer` sube `RateLimiting:AuthSensitive:Requests` a 100000, porque todas las solicitudes de un servidor de prueba llegan sin dirección; el 429 lo prueban las pruebas del host.
+  - `OperationFixtures` (TST-050) agrega las dos operaciones: un código y un manifiesto que el registro no tiene.
+
+### Pruebas
+
+- **`Jornada.Api.Tests`** (298; 52 nuevas en `PublicVerificationEndpointsTests`, sobre el host real con el registro en memoria, un reloj fijo y las llaves de Development, que firman los manifiestos):
+  - `RF_AUT_004_CA1_…`: el JSON exacto de un código válido, y la página para un navegador, "Auténtico — generado el 03-feb-2027 por Empresa X, S.A. de C.V.";
+  - `NoMatch` idéntico (estado, cabeceras y miembros) para un código inexistente, uno revocado y uno vencido, en JSON y en la página;
+  - un texto que no es código ni folio no lee nada;
+  - la normalización (minúsculas, espacios, sin guiones, I, L y O), el folio sin id en la respuesta, y la persona física con "Patrón registrado";
+  - por `Accept`: el JSON para el cliente web, curl y `fetch`; la página para lo demás, nunca 406;
+  - el manifiesto firmado y vigente es `Authentic`, con una sola lectura por el SHA-256 que calculó el servidor. Un manifiesto alterado, la firma de otro manifiesto y un texto que no es firma dan `NoMatch` sin decir cuál;
+  - un manifiesto firmado que el registro no tiene, o con su registro revocado o vencido, da `NoMatch`;
+  - sin `NoMatch` y sin lectura: un archivo que falta, que no está en base64, una firma de más de 1 KB, y el cuerpo con solo el hash;
+  - 400, 415 y 413 `PayloadTooLarge`, sin leer; un manifiesto de 190 KB, que llena el cuerpo, se lee;
+  - el 429 con `Retry-After` después de 10 solicitudes, compartido entre el GET y el POST, sin tocar otra dirección; las direcciones de un mismo /64 comparten cubeta; los límites por omisión; un límite fuera de rango detiene el host; la partición de cada forma de dirección;
+  - anónimo: sin `Set-Cookie`, con una cookie que no es sesión, nada del tenant ni ids en la respuesta, y nada en los logs (código, folio, hash, manifiesto ni nombre);
+  - con la cookie de la sesión web, el POST sin `X-CSRF` es 400 sin leer, y con la cabecera responde;
+  - la metadata (anónimo, `auth-sensitive`, fuera de `/api/v1`, la página HTML, el límite de 256 KB) y el contrato OpenAPI (`x-rf`, `x-sec`, `x-roles`, el 429, `text/html`, el parámetro `code`, el cuerpo).
+- **`Jornada.Modules.Platform.Tests`** (477; 57 nuevas en `PublicVerificationLookupTests`): la interpretación de lo escrito, el límite de 64 caracteres, la decodificación del cuerpo y sus casos vacíos, la firma de más de 1 KB, la regla de `Accept`, la vista vigente o no, la persona física, la fecha en la zona del Centro, la página `RF_AUT_004_CA1_…`, la página de `NoMatch` igual para toda razón, la razón social codificada (`<script>`, `&`, comillas, Ñ) y la página sin scripts, estilos, imágenes, formularios ni enlaces.
+- **`Jornada.IntegrationTests`**, con Testcontainers:
+  - `PublicVerificationEndpointsTests` (2, nueva): Identity y el Api reales, con el *login* del Api leyendo `plat.PublicVerificationRecord` sin sesión ni tenant. Hay cuatro registros en dos tenants (uno vigente con su manifiesto firmado, una persona física, uno revocado y uno vencido):
+    - `RF_AUT_004_CA1_…` encuentra el registro por código, por lo que escribe una persona y por folio, en JSON y en la página, y por su manifiesto firmado, sin el tenant ni ids; la persona física dice "Patrón registrado";
+    - lo revocado, lo vencido, un código que no existe y una firma alterada dan `NoMatch` con los mismos miembros.
+  - `PublicVerificationRecordTests` (6): las restricciones, con los casos de `CK_PublicVerificationRecord_Validity` (corrección de #364, abajo).
+  - `Tst050.Tst050Tests` (3): con las dos operaciones nuevas en sus *fixtures*.
+- **`Jornada.ArchitectureTests`** (225): sin pruebas nuevas; los endpoints en Platform cumplen la regla de los contratos y la de `Jornada.Verifier`.
+- **`packages/api-client`** (Vitest 61, sin pruebas nuevas): `typecheck` y `lint` sobre el cliente regenerado; `apps/web` compila con él.
+- **`oasdiff`:** el CI todavía no lo corre (el TODO de `ci-backend.yml`), y agregarlo es una herramienta nueva, así que esta parte no lo agrega. Una comparación por script contra la base confirma que `openapi/v1.json` solo agrega.
+
+### Correcciones de la revisión de #364
+
+Dos MINOR; no hubo BLOCKER ni MAJOR.
+
+1. **El estado de la nota** (hilo 4897110518). La línea de estado seguía diciendo que 31c-1 estaba en revisión en #363. Ahora dice que 31c-1 (#363, §11) y 31d (#364, §12) están en `main`, y que 31e está en revisión (§13).
+2. **Ninguna prueba cubría `CK_PublicVerificationRecord_Validity`** (hilo 4897112649), es decir, `ExpiresAtUtc IS NULL OR ExpiresAtUtc > GeneratedAtUtc`. En `PublicVerificationRecordTests`, la prueba de las restricciones inserta ahora con un `GeneratedAtUtc` fijo y un `ExpiresAtUtc` opcional. Hay dos casos rechazados con esa restricción (el vencimiento igual a la generación, y un milisegundo antes) y un control válido (un milisegundo después).
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4 y §7 a §12. El 15 de §4 queda sustituido por el 76 y el 80, y el 17 cambia con el 85. El 16, el 18, el 19 y el 22 siguen vigentes (el 19 con el matiz del 80).
+
+76. **La forma del POST.** `SUPUESTO:` 07 pide `manifest.json` + `manifest.jws` y no dice cómo. Van en un cuerpo JSON, `{"manifestJson","manifestJws"}`, con los bytes exactos de cada archivo en base64, y no en `multipart/form-data`. Las razones:
+    - es el tipo de contenido del resto de la API (07 §1.1);
+    - una sola lectura acotada;
+    - sin el *antiforgery* que una API mínima exige para un formulario;
+    - el cliente generado (Orval) y su esquema zod.
+
+    `PREGUNTA ABIERTA:` ¿se prefiere `multipart/form-data`, para que un formulario sin JavaScript pueda subir los dos archivos? Así no le aplicaría el límite de un cuerpo JSON (el 77).
+77. **Los límites del POST.** `SUPUESTO:` el cuerpo es de a lo más 256 KB (07 §1.1, cuerpo JSON) y la firma de a lo más 1 KB (la de los paquetes dorados mide 143 bytes). Con base64, el manifiesto cabe hasta unos 190 KB. Pero el manifiesto lista un archivo `pruebas/{día}/{trabajador}.json` por trabajador y día anclado, de unos 172 bytes cada uno: a partir de unos 1,100 (por ejemplo, 40 trabajadores en un mes) el paquete real no cabe y el POST responde 413. `PREGUNTA ABIERTA:` ¿se sube el límite de esta ruta (07 §1.1), se pasa a `multipart` con un límite propio (el 76), o la página usa la variante con el hash (el 80)? Mientras tanto, el GET con el código y `jornada-verify` verifican cualquier paquete.
+78. **Firma y registro.** `SUPUESTO:` `Authentic` exige las dos cosas: el SHA-256 del `manifest.json` recibido está en un registro vigente y el JWS lo firma una llave del conjunto publicado (`IManifestKeySet`, el de `/.well-known/jwks.json`). Las dos comprobaciones corren siempre, y `NoMatch` no dice cuál falló. Una llave que deje de publicarse deja de verificar sus manifiestos. `PREGUNTA ABIERTA:` ¿una llave retirada debe seguir verificando lo que firmó antes de retirarse? Depende de cómo se publique el JWKS (31i).
+79. **Lo que el POST no ve.** `SUPUESTO:` el POST solo recibe el manifiesto y su firma, nunca el paquete. Un paquete con `datos/marcajes.csv` alterado y el manifiesto íntegro responde `Authentic` por el manifiesto. Comparar los archivos con el manifiesto es de `jornada-verify` y de la página de 31f. Por eso esta parte no da por cumplido RF-AUT-004 CA2. `PREGUNTA ABIERTA:` ¿debe la respuesta del POST decir que verificó el manifiesto y no los archivos, para quien lo llame sin la página?
+80. **La variante con el hash (propuesta, no construida).** `SUPUESTO:` 09 (SUPUESTO-UX-14) y el plan de 31f (§2) dicen que el navegador calcula el SHA-256 del manifiesto y solo envía ese hash, y que ninguna petición lleva contenido del paquete. 07 dice que se suben los dos archivos, y eso se construyó. Por qué 31f podría quererla:
+    - el tamaño: un hash cabe siempre, y un manifiesto real puede pasar del límite (el 77);
+    - la privacidad: el manifiesto lleva la razón social, el RFC, el periodo y los nombres de los archivos, que el servidor no necesita para buscar el hash;
+    - la página ya lee el ZIP en el navegador para comparar los archivos.
+
+    Sin los bytes, el servidor no puede verificar la firma, y la prueba de origen sería solo el registro (el 19 de §4). `PREGUNTA ABIERTA:` ¿se agrega a 07 una operación con solo `{"manifestSha256"}` (o se cambia la de ahora)? ¿Y se corrige el plan de 31f o SUPUESTO-UX-14 para que la página envíe `manifest.json` + `manifest.jws`?
+81. **Código o folio.** `SUPUESTO:` 07 llama `{code}` al parámetro. También acepta el folio (un UUID), como dicen RF-AUT-004 ("se captura el folio o código") y `LEEME.txt` (sigue el 14 de §4). Lo escrito se normaliza (mayúsculas, sin espacios ni guiones, I y L → 1, O → 0) y se busca en la forma impresa (el 72). Un texto fuera de forma responde sin leer, y la persona ya sabe que no es un código. `PREGUNTA ABIERTA:` ¿se documenta en 07 que `{code}` acepta el folio, o el folio lleva su propia ruta?
+82. **La forma JSON.** `SUPUESTO:` 07 no la define. Es `{result, kind, generatedOn, employerName, recordCount}`, con `result` `Authentic` o `NoMatch`, `kind` el de 06 (`AuthorityExport`) y `generatedOn` la fecha local en aaaa-mm-dd (el 71). Con `NoMatch` los cuatro van en `null`, y los dos resultados responden 200. `PREGUNTA ABIERTA:` ¿se aprueba para 07? ¿Se muestra `kind`, que RF-AUT-004 no pide?
+83. **JSON o página.** `SUPUESTO:` JSON sin `Accept`, con `*/*` o cuando `application/json` pesa al menos lo que `text/html`; la página en cualquier otro caso, también con un `Accept` que no nombra ninguno de los dos; nunca 406. Un navegador recibe la página; curl, `fetch` y el cliente generado, el JSON. `PREGUNTA ABIERTA:` ¿se aprueba la regla, en particular que `*/*` dé JSON?
+84. **La página mínima.** `SUPUESTO:` hasta 31f, el GET responde una página del servidor con el resultado y nada más: sin scripts, estilos, imágenes, formularios ni enlaces, con `noindex`. La página de UX-132 (la captura del folio o código, la zona para el ZIP, `aria-live` y "Cómo verificar por tu cuenta") es de 31f. `PREGUNTA ABIERTA:` ¿31f reemplaza esta página por la ruta de la web en `verify.`, o la extiende en el servidor? Las dos responderían en `/verify/{code}`.
+85. **La fecha de la página.** `SUPUESTO:` la página usa el formato de RF-AUT-004 CA1 (03-feb-2027, el mes abreviado en minúsculas), no el de UX-132 (03/02/2027) que preveía el 17 de §4: es el que comprueba la prueba `RF_AUT_004_CA1_…`. El JSON lleva la fecha ISO. `PREGUNTA ABIERTA:` la 17: ¿cuál formato se usa?
+86. **La cuota por dirección.** `SUPUESTO:`
+    - 07 §1.7 dice "IP + cuenta", y `/verify` no tiene cuenta, así que cuenta solo la dirección;
+    - una IPv6 cuenta por su /64; una IPv4 dentro de IPv6 es la IPv4; una solicitud sin dirección comparte la cubeta `unknown`;
+    - es una cubeta de 10 que recupera una ficha cada 90 s, sin cola;
+    - cada solicitud cuenta, también un `NoMatch`, un 400 o un 413;
+    - la cubeta vive en la memoria de cada instancia (05 §14.7), así que con N instancias el límite real es N × 10.
+
+    `PREGUNTA ABIERTA:` el valor de producción y la regla del WAF para `verify.` son del dueño (§5). ¿Basta el /64? ¿Y una planta detrás de una sola dirección (la 18)?
+87. **El POST también tiene cuota.** `SUPUESTO:` la fila del POST en 07 dice solo "Anónimo", pero §1.7 pone `/verify` en `auth-sensitive`, y la fila del GET la nombra. Se aplica a las dos operaciones, con la misma cubeta, para que el manifiesto no sea una vía de adivinar sin cuota. `PREGUNTA ABIERTA:` ¿se corrige la fila del POST en 07?
+
+### Para 31f
+
+- La página de UX-132 sustituye o extiende la página mínima del servidor (el 84). Si la web toma `/verify/{code}` en `verify.`, el GET con `Accept: application/json` sigue siendo la fuente.
+- `publicVerifyGet` del cliente generado tiene el tipo `PublicVerificationView | string`. La página debe pedir JSON (`Accept: application/json`) y leer `result`.
+- Para usar el POST de 07, la página envía `manifest.json` y `manifest.jws` en base64 (`publicVerifyCheckManifest`), y no solo el hash como dice el plan de §2. Un manifiesto de más de unos 190 KB da 413 (el 77). Si el dueño aprueba la variante con el hash (el 80), llega en su propio PR después del PR normativo.
+- Comparar cada archivo del paquete con el manifiesto sigue siendo de la página; con eso se completa RF-AUT-004 CA2 (el 79).
+- En `verify.` la cookie `__Host-` de `app.` no viaja. Si la página corre en el mismo host que la sesión, el POST necesita `X-CSRF: 1` o `fetch` con `credentials: 'omit'`.
+- Las dos operaciones comparten la cuota de 10 cada 15 minutos por dirección: la página no debe reintentar sola ante un 429, sino mostrar `Retry-After`.

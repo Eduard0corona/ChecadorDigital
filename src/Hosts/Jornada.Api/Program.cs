@@ -74,7 +74,8 @@ builder.Services.AddJornadaAuditActor();
 // Authorization by permission (05 §8.5): the roles from SQL with a cache of 60 seconds, the matrix, and the denial of whatever declares nothing.
 builder.Services.AddJornadaPermissions();
 
-// The rate limiting of 07 §1.7 (partitioned token buckets in the memory of each instance, 05 §14.7): punch-online and exports.
+// The rate limiting of 07 §1.7 (partitioned token buckets in the memory of each instance, 05 §14.7): punch-online, exports, reports, read and
+// auth-sensitive.
 builder.Services.AddJornadaRateLimiting();
 builder.Services.AddJornadaSessionEndpoints(builder.Configuration);
 builder.Services.AddJornadaBffEndpoints();
@@ -103,8 +104,8 @@ app.UseJornadaWebApp();
 // Who calls and in which tenant (from the token only, TST-053), before anything that touches data of a tenant.
 app.UseJornadaApiAuthentication();
 
-// The quotas of 07 §1.7 on the endpoints that name a policy, after the authorization (the partition is the person; a request without a session gets
-// its 401 first) and before the idempotency: a 429 is never stored as the answer of a key.
+// The quotas of 07 §1.7 on the endpoints that name a policy, after the authorization (the partition is the person, and a request without a session gets
+// its 401 first; the anonymous ones of auth-sensitive, by address) and before the idempotency: a 429 is never stored as the answer of a key.
 app.UseJornadaRateLimiting();
 
 // A recent authentication on the operations that declare it (05 §8.3), after the authorization and before the idempotency: its 401 is never stored.

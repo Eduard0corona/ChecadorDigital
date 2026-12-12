@@ -265,6 +265,10 @@ internal static class OperationFixtures
         ["Map_GetGlyphs"] = new() { Seed = static (_, _) => PathOf(("fontstack", "Noto Sans Regular"), ("range", "0-255")) },
         ["Map_GetSprite"] = new() { Seed = static (_, _) => PathOf(("file", "light.json")) },
 
+        // API-PublicVerify (BLK-F1-031 part 31e): anonymous, no tenant and no ids. A code and a manifest the registry does not have: NoMatch.
+        ["PublicVerify_Get"] = new() { Seed = static (_, _) => PathOf(("code", "V7Q2-K9M4-XP3D")) },
+        ["PublicVerify_CheckManifest"] = new() { Body = static (_, _) => new { manifestJson = "e30=", manifestJws = "e30=" } },
+
         // API-Platform, the regulatory catalogue (BLK-F1-001): global data of the platform, no tenant (PlatformData). No tenant role reaches them.
         ["RegulatoryParameterSets_List"] = new(),
         ["RegulatoryParameterSets_Get"] = new() { Seed = static (database, _) => DraftSetAsync(database), PlatformData = true },

@@ -97,6 +97,10 @@ internal sealed class ApiServer : IAsyncDisposable
 
             // And for the reads of a person (07 §1.7: 600 a minute by user): TST-050 calls every operation with one person per role.
             host.UseSetting("RateLimiting:Read:RequestsPerMinute", "100000");
+
+            // And for the public verification (07 §1.7: 10 every 15 minutes by address): every request of a test server comes from the same address (none).
+            // The tests of the host (PublicVerificationEndpointsTests of Jornada.Api.Tests) see the 429.
+            host.UseSetting("RateLimiting:AuthSensitive:Requests", "100000");
             host.ConfigureServices(services =>
             {
                 services.AddHttpClient(Api::Jornada.Api.Auth.IdentityProviderDocumentRetriever.ClientName)

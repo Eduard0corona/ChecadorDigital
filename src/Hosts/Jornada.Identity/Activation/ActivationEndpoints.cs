@@ -1,4 +1,5 @@
 using Jornada.Identity.Security;
+using Jornada.Infrastructure.Http;
 
 namespace Jornada.Identity.Activation;
 
@@ -32,7 +33,7 @@ internal sealed record VerifyActivationOtpResponse(string ActivationId);
 internal static class ActivationEndpoints
 {
     /// <summary>The policy <c>auth-sensitive</c> of 07 §1.7 for the activation: 10 requests per 15 minutes per IP and code, on each endpoint.</summary>
-    public const string AttemptsPolicy = "auth-sensitive";
+    public const string AttemptsPolicy = RateLimitPolicies.AuthSensitive;
 
     /// <summary>07 §1.7: 10 per 15 minutes.</summary>
     public const int PermitsPerWindow = 10;
