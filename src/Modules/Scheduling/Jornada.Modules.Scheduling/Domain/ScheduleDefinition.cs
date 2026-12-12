@@ -28,19 +28,12 @@ internal sealed record ScheduleDefinition(FrozenDictionary<IsoDayOfWeek, DayDefi
     /// </summary>
     public IReadOnlyList<IsoDayOfWeek> RestDays(IsoDayOfWeek weekStart, int restDaysPerWeek)
     {
-        if (weekStart is < IsoDayOfWeek.Monday or > IsoDayOfWeek.Sunday)
-        {
-            throw new ArgumentOutOfRangeException(nameof(weekStart), weekStart, "The week starts on a day of the week.");
-        }
-
+        WeeklyRest.CheckWeekStart(weekStart);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(restDaysPerWeek);
         var free = Enumerable.Range(0, 7)
             .Select(day => (IsoDayOfWeek)((((int)weekStart - 1 + day) % 7) + 1))
             .Where(day => !Days.ContainsKey(day))
             .ToList();
-        IEnumerable<IsoDayOfWeek> designated = free.Contains(IsoDayOfWeek.Sunday)
-            ? [IsoDayOfWeek.Sunday, .. free.Where(static day => day != IsoDayOfWeek.Sunday)]
-            : free;
-        return [.. designated.Take(restDaysPerWeek)];
+        return WeeklyRest.Designate(free, static day => day, restDaysPerWeek);
     }
 }

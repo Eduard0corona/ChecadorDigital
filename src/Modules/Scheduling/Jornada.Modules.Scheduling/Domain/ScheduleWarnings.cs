@@ -50,7 +50,8 @@ internal sealed record ScheduleWarning(string Code, string LegalBasis, string? D
 /// The validation of a version when it is saved (RN-047, RF-TUR-002, RF-TUR-005 and RF-TUR-006): the daily maximum of art. 61 by the type of each day, the
 /// weekly maximum of art. 59, the rest of a continuous workday of art. 63 and the rest day of art. 69, with each set of legal values in force over the
 /// days evaluated. SUPUESTO: in BLK-F1-004 every rule warns (<c>P.Attendance.schedule_excess_action</c> = <c>warn</c>, its default, until the policies of
-/// BLK-F1-005); the rules of minors (art. 177 and 178) need the worker and go with the assignment (4d).
+/// BLK-F1-005); the rules of minors (art. 177 and 178) need the worker and block in BLK-F2-003 (parts 3b and 3i of its note); a rotation is checked by
+/// <see cref="OfRotation"/>.
 /// </summary>
 internal static class ScheduleWarnings
 {
@@ -138,6 +139,43 @@ internal static class ScheduleWarnings
         return warnings;
     }
 
+    /// <summary>
+    /// What a rotation exceeds of art. 69 under each set of <paramref name="periods"/> (RN-047: "&gt; 6 días programados consecutivos o semana sin
+    /// <c>RestDay</c>"; RF-TUR-008 CA1), the first one first; a warning repeated by a later set is kept once, with the first day it applies.
+    /// <list type="bullet">
+    /// <item>Every seven days in a row of the cycle, from any position and across its end, hold at least <c>weekly_rest_days_per_6_worked</c> rest
+    /// positions (<see cref="ShiftRotationCycle.WindowsShortOfRest"/>). With the one rest day of the law, that is exactly "no more than six days
+    /// programmed in a row"; it also means that no calendar week of any crew lacks its rest day.</item>
+    /// <item><c>SUPUESTO:</c> the windows start at every position, whatever the anchor, the crews and the first day of the week: the cycle is evaluated
+    /// once for every crew it may ever have (a crew is added later, and <c>week_start_day</c> is a versioned parameter that can change). With a cycle
+    /// of a multiple of seven days, a crew sees only some of those windows, so the rotation may warn of a week that no crew of today works.</item>
+    /// <item>One warning per run of windows that fall short, naming its first position as RN-042 counts them (position 1 is index 0).</item>
+    /// </list>
+    /// The daily maximum of art. 61, the rest of art. 63 and the weekly maximum of art. 59 of a rotation need the shifts of its positions, read from their
+    /// versions: part 3b.
+    /// </summary>
+    public static IReadOnlyList<ScheduleWarning> OfRotation(ShiftRotationCycle rotation, IReadOnlyList<ScheduleLimits> periods)
+    {
+        ArgumentNullException.ThrowIfNull(rotation);
+        ArgumentNullException.ThrowIfNull(periods);
+        List<ScheduleWarning> warnings = [];
+        foreach (var limits in periods)
+        {
+            foreach (var (start, restDays) in rotation.WindowsShortOfRest(limits.WeeklyRestDays))
+            {
+                Add(warnings, new ScheduleWarning(
+                    NoWeeklyRestDay,
+                    "LFT 69",
+                    null,
+                    limits.From,
+                    $"Los 7 días seguidos desde el día {(start + 1).ToString(CultureInfo.InvariantCulture)} del ciclo tienen {Days(restDays)} de descanso: "
+                    + $"no cumple {Days(limits.WeeklyRestDays)} de descanso por cada 6 trabajados (art. 69)."));
+            }
+        }
+
+        return warnings;
+    }
+
     /// <summary>Adds a warning unless an earlier set already gave the same one.</summary>
     private static void Add(List<ScheduleWarning> warnings, ScheduleWarning warning)
     {
@@ -149,6 +187,9 @@ internal static class ScheduleWarnings
 
     /// <summary>Hours with at most two decimals and a point (<c>7.5</c>, <c>48</c>).</summary>
     private static string Hours(Duration duration) => decimal.Round((decimal)duration.TotalMinutes / 60m, 2).ToString("0.##", CultureInfo.InvariantCulture);
+
+    /// <summary>A number of days in Spanish (<c>0 días</c>, <c>1 día</c>, <c>2 días</c>).</summary>
+    private static string Days(int days) => days.ToString(CultureInfo.InvariantCulture) + (days == 1 ? " día" : " días");
 
     private static string Code(IsoDayOfWeek weekday) => DayCodes[(int)weekday - 1];
 
