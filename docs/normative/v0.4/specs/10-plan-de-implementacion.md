@@ -424,12 +424,12 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Terminado cuando:** TST-058, TST-059; 50 pendientes enviados en ≤ 60 s (RF-MAR-007 CA2); capacidad de 1,000 marcajes o 14 días probada; Maestro en modo avión (Android) y prueba manual en iPhone.
 
 #### BLK-F1-015 · Raíz Merkle diaria, anclaje WORM y verificación diaria · `L` · back (CODEOWNERS)
-- **Resolución del 10-dic-2026 (D61):** se construye ya, según ADR-003 y sin algoritmo alternativo; las pruebas con Azurite sirven para desarrollar y la validación definitiva de inmutabilidad (política bloqueada, denegación de modificar y borrar, permisos, recuperación y verificación independiente) es en staging de Azure.
+- **Resolución del 10-dic-2026 (D61):** se construye ya, según ADR-003 y sin algoritmo alternativo; `VerifyIntegrityJob` es diario más el recorrido completo periódico, con alertas (aquí, la rotación de 1/7 de trabajadores con recálculo completo, que los cubre a todos cada semana); las pruebas con Azurite sirven para desarrollar y no acreditan inmutabilidad: la validación definitiva (política bloqueada, denegación de modificar y borrar, reintentos, discrepancias, permisos, recuperación y verificación independiente) es en staging de Azure.
 - **Objetivo:** fecha cierta e inmutabilidad fuera del alcance del DBA.
 - **Alcance:** `AnchorDailyRootsJob` (00:10 UTC, cola `critical`, un job por tenant); Merkle RFC 6962 con hojas por razón social–trabajador; `anchor.json` canónico con `prevAnchorSha256` y cabeza de la bitácora; escritura en la cuenta WORM (rutas de 05 §5.6); `integ.DailyAnchor`; anclaje también sin actividad; `VerifyIntegrityJob` (01:00 UTC: entradas del día + 1/7 de trabajadores con recálculo completo + comparación SQL vs WORM) con alerta **P1**.
 - **Implementa:** D13; ADR-003; 05 §5.6–§5.7; NRM-012; SEC-007, SEC-009 (interno); RNF-026; `ENT-DailyAnchor`, `ENT-DailyMerkleRoot`, `ENT-AuditChainHead`; API-Integrity.
 - **Depende de:** BLK-F1-003, BLK-F0-008.
-- **Terminado cuando:** TST-041 (detección ≤ 24 h + alerta), TST-042, TST-043 (en `staging` con cuenta WORM real); re-ejecución idempotente tras matar el Worker a mitad (TST-107, parte).
+- **Terminado cuando:** TST-041 (detección ≤ 24 h + alerta), TST-042, TST-043 (en `staging` con cuenta WORM real); re-ejecución idempotente tras matar el Worker a mitad (TST-107, parte); y la validación de D61 en staging de Azure: política bloqueada, denegación de modificar y borrar, reintentos (un reintento de `AnchorDailyRootsJob` sobre un blob inmutable ya escrito es idempotente), discrepancias (una diferencia entre SQL y WORM dispara la alerta P1), permisos, recuperación y verificación independiente.
 
 #### BLK-F1-016 · Cálculo de jornada diaria: motor puro · `L` · back
 - **Objetivo:** convertir marcajes vigentes en jornadas correctas y reproducibles.
