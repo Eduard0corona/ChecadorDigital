@@ -1,0 +1,814 @@
+# BLK-F1-031 — Verificador `jornada-verify` y página pública
+
+> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en revisión en #363 (§11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en revisión (§12). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
+>
+> **Qué es:** la verificación independiente del paquete probatorio (10 BLK-F1-031; 05 §5.7; RF-AUT-004; SEC-009; NRM-012; UX-132). Incluye:
+> - la CLI `jornada-verify` con los 6 pasos de 05 §5.7, salida en es-MX y en JSON, código de salida ≠ 0 con la primera ruptura y modo `--online`;
+> - el verificador Python de referencia, con el mismo veredicto (TST-045);
+> - `plat.PublicVerificationRecord`, la página pública `/verify` con *rate limit* y el endpoint de anclajes de plataforma.
+>
+> **Por qué ahora:** D61 (resolución del dueño del 10-dic-2026, propuesta en #333) pide construir ya el anclaje, el paquete y el verificador. Como en BLK-F1-015 y BLK-F1-030, D61 solo adelanta el orden. Nada de este plan depende de D54–D60 ni de D62–D63.
+>
+> **Bloque mixto de CODEOWNERS.** El dueño revisa `src/Tools/`, `tests/Jornada.Verifier.Tests/`, `src/Modules/Integrity/`, `.github/`, `Jornada.slnx`, los *lockfiles* y `docs/`. Firmar y publicar binarios, el repositorio abierto (MIT) y el dominio público son decisiones suyas: lo que las necesita va marcado **[dueño]**. Todo lo demás se construye y se prueba sin publicar nada. Ninguna parte agrega paquetes NuGet ni npm.
+
+## 1. Brecha: lo que ya hay y lo que falta
+
+| Pieza | Ya existe (`src/Tools/Jornada.Verifier` salvo que se diga otra ruta) | Falta |
+|---|---|---|
+| (1) SHA-256 de cada archivo vs `manifest.json` | `ManifestV1.Read` (fases `NotCanonical` → `Inconsistent`). `ManifestV1.VerifyFiles` (`MissingFile`, `ExtraFile`, `SizeMismatch`, `Sha256Mismatch`) nombra el archivo | Leer el ZIP o la carpeta: entradas de directorio, repetidas o cifradas, y límites de tamaño. Comprobar `rows`, que `VerifyFiles` no mira. Hacer las revisiones entre archivos de ADR-IMP-010 §10 |
+| (2) Firma JWS | `ManifestSignatureV1.Verify`, `JwksV1.Read` y `P256`, con los vectores `signature-v1` | Decidir de dónde sale el JWKS (embebido, `--jwks` o `--online`) y qué se dice si no hay llaves |
+| (3) Recálculo de cada cadena | `LedgerV1.Genesis`/`EntryHash`, `LedgerEntryV1.Parse` y `PackageV1.ParseLedgerLines`. `ChainVerifier` recorre entradas **guardadas** (con `PrevHash` y `EntryHash`), no las líneas del paquete, que no llevan hashes | Recorrer `ledger/*.jsonl` por `manifest.ledger[].segments`, desde la génesis o desde la hoja de la prueba base. Revisar el sobre, el `seq`, el número de líneas y los puntos de control (la hoja de cada día probado y el hash del corte). Hoy esto solo existe como código de prueba con aserciones: `VerifyWithTheVerifierAlone`, en `tests/Jornada.IntegrationTests/EvidencePackageTests.cs` |
+| (4) Pruebas de inclusión | `ProofV1.Verify(prueba, anclaje)` (8 rupturas) y `MerkleTree.VerifyInclusion` | Comprobar que cada `baseDate` y cada día probado tenga su prueba en `PackageV1.ProofPath`, con el tenant del manifiesto y su anclaje en el paquete |
+| (5) Cadena de anclajes | `AnchorVerifier.Verify` (la sobrecarga de rango recibe `fromDate` y `previousAnchorSha256`) y `AnchorDocumentV1` | Comprobar que `anclajes/` sea exactamente el rango `manifest.anchors`. El enlace del primer documento solo se puede comprobar en línea |
+| (6) CSV ↔ entradas | Nada | Un lector RFC 4180 en C# y Python y la comparación de filas contra `rows`. Faltan las columnas de referencia: `ExportVocabulary.cs` (Platform.Contracts) **no tiene** el `entryHash` de marcajes ni de jornadas, aunque REP-028 lo pide. `entry_hash` de `correcciones.csv` llega con 30e y el de `convenios.csv` con 30f |
+| `--online` | `JwksEndpoint.cs` (Api). La Api ya lee el contenedor WORM | La raíz de plataforma (05 §5.6, "opcional"): especificación, job, blob y endpoint. También el registro público para consultar el manifiesto |
+| Salida es-MX, JSON y códigos de salida | Nada: no hay proyecto de CLI y `src/Tools/` solo tiene la biblioteca | El formato del reporte, los textos, `--json` y la tabla de códigos |
+| Primera ruptura (trabajador, `seq`) | `ChainVerification.BrokenAtSeq`, solo para cadenas guardadas | Una regla para el paquete. Como las líneas no llevan hash, una línea alterada se detecta en el siguiente punto de control (la hoja del día o el corte), no en su propio `seq` (ver §3) |
+| Verificador Python | `jornada_ledger_ref.py` solo tiene `check-vectors`, pero ya trae `read_manifest`, `verify_files`, `verify_signature`, `read_jwks`, `verify_proof`, `verify_anchors` y `parse_ledger_lines` | Un comando `verify <paquete>` que lea el ZIP con `zipfile` y dé el mismo reporte |
+| `/verify` y su registro | `plat.PublicVerificationRecord` solo aparece en la lista de exentos de RLS (`RlsCoverageReader.cs`). `rep.ExportJob` ya guarda `VerificationCode`, `ManifestSha256` y `ManifestKid`. Toda la web está dentro del `Shell`, que exige sesión | La tabla, el registro al completar la exportación y los endpoints anónimos con `auth-sensitive` (hoy esa política solo existe en Identity). Una ruta pública en la web |
+
+## 2. Partes (un PR en Draft cada una, rama `blk/f1-031-<slug>`, en este orden)
+
+### 31a-1 · Reporte `jornada-verify-report/v1` y pasos 1 y 2
+- **Alcance:**
+  - `PackageVerifierV1.Verify(fuente, jwks, opciones)` sobre una fuente abstracta (las rutas en el orden de las entradas y una función que abre cada una). Nunca lanza una excepción.
+  - Paso 1: el manifiesto, los archivos, `rows` de cada `.jsonl` y las revisiones entre archivos de ADR-IMP-010 §10.
+  - Paso 2: la firma; sin llaves, el paso queda "no evaluado".
+  - El reporte en forma canónica (JCS) y la función que pasa de reporte a código de salida.
+  - El mismo `verify_package` en Python.
+  - ADR-IMP-012 (propuesto), que fija el reporte, el orden de los pasos, la primera ruptura y los códigos (§3).
+- **Archivos:** `src/Tools/Jornada.Verifier/PackageVerifierV1.cs` y `VerifyReportV1.cs`; `tests/Jornada.Verifier.Tests/VerifyVectors.cs` y `vectors/verify-v1/`; `python/jornada_ledger_ref.py`; un `check-vectors` más en `ci-backend.yml`.
+- **Pruebas** (sobre los paquetes sintéticos de `PackageVectors`):
+  - un byte cambiado en `datos/marcajes.csv`: falla y nombra el archivo;
+  - un archivo que falta, uno que sobra, uno repetido y `leeme.txt` junto a `LEEME.txt`;
+  - `rows` alterado;
+  - una firma de otra llave y un `kid` desconocido;
+  - sin JWKS, el veredicto es `Incompleto`.
+  - C# y Python dan **los mismos bytes** de reporte (TST-045, parte C).
+- **Depende de:** nada nuevo. **Dueño:** revisión y decisión sobre ADR-IMP-012.
+- **Terminado cuando:** las dos implementaciones pasan `verify-v1` en CI.
+
+### 31a-2 · Pasos 3 a 5 y la primera ruptura
+- **Alcance:**
+  - Paso 3: recorrer cada tramo desde la génesis o desde la hoja de su prueba base. Revisar el sobre (`MalformedEntry`, `WrongChain`, `SeqMismatch`), los `seq` faltantes y los puntos de control: la hoja de cada día probado y el hash del corte de `cutoff.chains`.
+  - Paso 4: cada `baseDate` y cada día probado tienen su prueba y su anclaje, y `ProofV1.Verify` pasa.
+  - Paso 5: el rango exacto de anclajes y `AnchorVerifier` de rango.
+  - La regla de primera ruptura de §3, también en Python.
+- **Pruebas:**
+  - una línea alterada: ruptura en la hoja de su día, con el rango sin comprobar;
+  - una entrada de otro tenant o de otro trabajador, una línea quitada y un `seq` repetido;
+  - una prueba de otro día y un anclaje reescrito (`PrevAnchorMismatch`);
+  - un día faltante, una base que no es la hoja, un corte que no coincide y `anchors: null`.
+  - `EvidencePackageTests` agrega la aserción del motor y conserva su propia verificación como segundo testigo.
+- **Depende de:** 31a-1. **Dueño:** revisión.
+
+### 31b-1 · La CLI `jornada-verify`, sin red
+- **Alcance:**
+  - Proyecto `src/Tools/Jornada.Verifier.Cli`, que solo referencia `Jornada.Verifier`.
+  - Uso: `jornada-verify <paquete.zip|carpeta> [--json] [--jwks archivo] [--online] [--servidor url] [--version] [--ayuda]`.
+  - Las opciones se leen con un *parser* propio: System.CommandLine pediría un ADR, y seis opciones no lo justifican.
+  - El ZIP se lee sin extraerlo a disco, con un lector propio que aplica las mismas reglas en C# y en Python (ADR-IMP-012, punto 14): `ZipArchive` y `zipfile` deciden distinto los nombres, el CRC y las entradas cifradas. La carpeta se lee como `directory_source` de Python. Las dos fuentes son `PackageSource.FromZip` y `PackageSource.FromDirectory` de la biblioteca.
+  - Texto en es-MX, un paso por línea y la primera ruptura; con `--json`, el reporte en stdout.
+  - El JWKS va embebido (vacío hasta producción) o llega con `--jwks`.
+  - Se empaqueta como *dotnet tool* (`PackAsTool`, `ToolCommandName`), sin publicar.
+  - Entradas en `Jornada.slnx` y en `.github/CODEOWNERS`, y una regla de arquitectura: la CLI no llega a ningún módulo.
+  - `--online` responde código 3 ("aún no disponible") hasta 31h.
+- **Pruebas:**
+  - `tests/Jornada.Verifier.Cli.Tests`: argumentos, códigos de salida, y ZIP con entradas repetidas, de directorio, cifradas, con `..`, Zip64 y una bomba de descompresión.
+  - Las mismas reglas del ZIP en Python, con los mismos casos.
+  - **TST-045 (parte C, en proceso):** la CLI con `--json` y `python3 -I jornada_ledger_ref.py verify --json` dan el mismo reporte, salvo `tool`, sobre los vectores de `verify-v1` y sobre cada caso de las reglas del ZIP.
+- **Depende de:** 31a-2. **Dueño:** revisión (`CODEOWNERS`, `slnx`, *lockfiles*). No se publica nada.
+
+### 31b-2 · Paquetes dorados del escritor real
+- **Alcance:**
+  - Un generador en `tests/Jornada.IntegrationTests` usa SQL Server y Azurite, ids fijos, `FakeTimeProvider` y la firma determinista de `DeterministicEcdsa.cs` (enlazado como fuente).
+  - Con `JORNADA_WRITE_VECTORS=1` escribe `vectors/verify-v1/packages/*.zip`: tramos, días sin prueba y dos razones sociales.
+  - Una corrida normal compara las entradas recién escritas con las guardadas, no los bytes del ZIP, que dependen de zlib.
+  - Los casos de `cases.json` también se aplican a estos paquetes, en C# y en Python.
+- **Pruebas:**
+  - **TST-045 (integración):** el job real genera el ZIP. La CLI y `python3 -I jornada_ledger_ref.py verify --json`, corridos como procesos, dan el mismo JSON con el paquete íntegro (código 3 mientras falte el paso 6; código 0 desde 31c-2) y con un byte cambiado en `datos/marcajes.csv` (código 1, nombra el archivo).
+  - **TST-041 (integración):** 30 días anclados; el DBA cambia `occurredAt` de un `Punch` y su `LedgerEntry`.
+    - La exportación honesta se niega (`ExportEvidenceIntegrity`, 30d-2).
+    - Un paquete armado por un generador comprometido (la evidencia sin comprobaciones y una llave de prueba) da código ≠ 0, con el trabajador y el `seq`.
+    - El paquete generado antes del cambio sigue dando 0.
+- **Depende de:** 31b-1. **Dueño:** revisión. No se publica nada.
+
+### 31c-1 · Referencias `entryHash` en `datos/`
+- **Alcance:**
+  - Los campos `punch.entryHash` y `workday.entryHashes` en `ExportVocabulary`.
+  - `IIntegrityLedger.GetEntryHashesAsync(employee, seqs)`, que da el hash **guardado** dentro de la lectura `SNAPSHOT`.
+  - El generador los escribe, y los `seq` fuera del periodo pasan a `ReferencedSeqs`.
+- **Pruebas:**
+  - una plantilla con esas columnas, cuyo hash es el de la entrada;
+  - RF-AUT-006 CA1 no cambia para "STPS-prueba".
+- **Depende de:** 30e. **Dueño:** la pregunta 12 de §4.
+
+### 31c-2 · Paso 6: CSV ↔ entradas
+- **Alcance:**
+  - Un lector RFC 4180 con BOM en C# y en Python, y las filas de cada `.csv` contra su `rows`.
+  - La lectura mínima de `plantilla/{id}.json` (`jornada-export-template/v1`: archivo, columna y campo) para hallar las columnas de referencia.
+  - `entry_hash` de `correcciones.csv` y, cuando llegue, de `convenios.csv`.
+  - Cada referencia debe ser una entrada recalculada del paquete; si no, `UnknownEntryHash` con archivo, fila y columna.
+  - Las referencias pasan a ser puntos de control del paso 3, y así la ruptura cae en su `seq` exacto.
+- **Pruebas:**
+  - vectores con comillas, saltos de línea dentro de un campo, BOM, CRLF, una referencia ajena y una fila quitada;
+  - el paquete dorado regenerado con las columnas;
+  - TST-041 con el `seq` exacto.
+- **Depende de:** 31a-2, 31c-1 y 30e en `main`.
+
+### 31d · Registro de verificación pública
+- **Alcance:**
+  - `plat.PublicVerificationRecord` (06) en Platform, con migración *expand*, índice único en `ManifestSha256` e índice en `ExportJobId`.
+  - El comando `RegisterPublicVerificationV1` de `Platform.Contracts`: Reporting lo envía por el outbox en la transacción de `CompleteExportGenerationCommand`, como dice la nota de 07 §5.2, y Platform lo aplica de forma idempotente por `Code`.
+  - Consultas por código, por folio y por hash del manifiesto.
+- **Pruebas:**
+  - la idempotencia;
+  - sin datos personales: con un patrón persona física, el nombre queda nulo;
+  - la tabla está en la lista de exentos de RLS y solo se lee por llave.
+- **Depende de:** 30d-2.
+
+### 31e · Endpoints públicos `/verify`
+- **Alcance:**
+  - `GET /verify/{código o folio}`: JSON con `Accept: application/json`; si no, la página.
+  - `POST /verify/manifests` con `{"manifestSha256"}`.
+  - La respuesta es `Authentic` o `NoMatch`, con fecha, razón social (o "Patrón registrado"), número de registros y tipo; nunca el tenant ni los ids.
+  - La política `auth-sensitive` en `RateLimitPolicies`: por IP, 10 por 15 min, configurable.
+  - Las operaciones van en OpenAPI con `x-rf`, `x-sec`, `x-roles` y su 429.
+- **Pruebas:**
+  - `RF_AUT_004_CA1_…`;
+  - un código inexistente o revocado da `NoMatch` con la misma forma;
+  - un 429 con `Retry-After`;
+  - sin `Set-Cookie`;
+  - `oasdiff` sin cambios incompatibles.
+- **Depende de:** 31d. **[dueño]** El límite en producción y la regla del WAF para `verify.`.
+
+### 31f · Página UX-132
+- **Alcance:**
+  - Una ruta pública fuera del `Shell`, sin sesión, con folio o código y una zona para subir el manifiesto o el ZIP.
+  - El navegador lee el ZIP con código propio (`DecompressionStream('deflate-raw')` y Web Crypto), compara cada archivo con el manifiesto, nombra el que no coincide y solo envía el SHA-256 del manifiesto.
+  - El resultado se anuncia en una región `aria-live`, con un enlace a "Cómo verificar por tu cuenta".
+- **Pruebas:**
+  - Vitest con los paquetes dorados: señala los mismos archivos que la CLI.
+  - Playwright + axe: el paquete íntegro da "Auténtico…" y un byte cambiado en `datos/marcajes.csv` da "No coincide · datos/marcajes.csv" (TST-045 en la página, RF-AUT-004 CA2).
+  - Ninguna petición lleva contenido del paquete.
+- **Depende de:** 31e y 31b-1. **Dueño:** G3 visual en 360 y 1280 px.
+
+### 31g-1 · Especificación `jornada-platform-anchor/v1`
+- **Alcance:** la hoja, el árbol RFC 6962, el documento diario encadenado y la prueba por tenant (pregunta 20 de §4), en `Jornada.Verifier` y en Python, con los vectores `platform-anchor-v1/` y ADR-IMP-013 (propuesto).
+- **Dueño:** decisión sobre el ADR.
+
+### 31g-2 · Job y endpoints de anclajes de plataforma
+- **Alcance:**
+  - `PlatformAnchorJob` (`[PlatformJob]`, 00:40 UTC, cola `critical`). Lee de WORM el `anchor.json` de cada tenant de `ILedgerTenants`, así que no hay SQL entre tenants.
+  - Escribe una sola vez `anchors/v1/platform/{yyyy}/{MM}/{dd}/platform.json` y sus hojas.
+  - `GET /anchors/platform/{fecha}` y `GET /anchors/platform/{fecha}/tenants/{hash}`, anónimos y con caché.
+- **Pruebas** (Azurite):
+  - una re-ejecución es idempotente;
+  - un tenant sin anclaje ese día;
+  - la prueba verifica con la biblioteca.
+- **Depende de:** 31g-1 y BLK-F1-015. No toca infraestructura: el Worker ya escribe y la Api ya lee ese contenedor.
+
+### 31h · `--online`
+- **Alcance:**
+  - La CLI baja el JWKS publicado y repite el paso 2.
+  - Consulta `POST /verify/manifests`: el manifiesto debe estar registrado y no revocado.
+  - Paso 7: comprueba cada día de `anclajes/` contra la raíz de plataforma.
+  - Solo HTTPS, sin redirecciones, con *timeouts*; solo envía hashes y fechas. Sin red, código 3.
+- **Pruebas:** la Api en proceso con Azurite:
+  - un paquete íntegro;
+  - un anclaje reescrito con la cadena interna coherente (solo el modo en línea lo detecta);
+  - un manifiesto no registrado;
+  - sin red.
+- **Depende de:** 31b-1, 31e y 31g-2. **[dueño]** El servidor por omisión es el dominio, que hoy es un marcador (05 A-01).
+
+### 31i · Material publicable, sin publicar **[dueño para firmar y publicar]**
+- **Alcance:**
+  - Un workflow manual (`workflow_dispatch`, sin secretos) que compila los binarios autocontenidos de un solo archivo para 6 RID, el *dotnet tool* y `SHA256SUMS`, y corre la CLI sobre un paquete dorado en Windows, macOS y Linux.
+  - Las especificaciones `jornada-*/v1` y `jornada-verify-report/v1` en `docs/verificacion/`.
+  - La guía "Cómo verificar por tu cuenta", con `sha256sum` y OpenSSL.
+  - El verificador Python con su ayuda de uso, listo para copiarse al repositorio abierto.
+
+### 31j · Cierre
+- Revisar "Terminado cuando".
+- Registrar RF-AUT-004 en `implemented-rf.txt` y SEC-009 en `implemented-sec.txt`: su CA es que un tercero corra la CLI sin acceso a la base.
+- Confirmar TST-041 y TST-045, actualizar la trazabilidad y listar lo que queda en espera.
+
+## 3. Reglas de ADR-IMP-012
+
+| Código | Significado |
+|---|---|
+| 0 | Íntegro: pasan todos los pasos, y el paso en línea si se pidió |
+| 1 | No coincide: al menos una ruptura. Incluye un ZIP ilegible y una entrada cifrada |
+| 2 | Uso: argumentos inválidos, o una ruta que no existe o no se puede leer |
+| 3 | Incompleto: sin rupturas, pero algo no se pudo evaluar (sin JWKS, `--online` sin red, o un `v` de especificación desconocido) |
+
+- **Todos los pasos corren.** Uno solo queda "no evaluado" si le falta su insumo: sin un manifiesto legible no hay pasos 3 a 6. El veredicto es el peor: No coincide > Incompleto > Íntegro.
+- **Orden dentro de cada paso:**
+  - archivos en orden ordinal, como `VerifyFiles`;
+  - cadenas por trabajador (`AnchorV1.CompareIds`) y luego por `seq`;
+  - días en orden ascendente.
+- **Ruptura de una cadena:** `{trabajador, seq, desdeSeq, causa}`.
+  - `seq` es donde se detecta la ruptura.
+  - `desdeSeq` es el primer `seq` después del último punto de control que coincidió.
+  - En las rupturas de forma, y desde 31c-2 en las entradas con referencia en `datos/`, `desdeSeq = seq`.
+- **El reporte lleva dos rupturas:** `primeraRuptura` (la del primer paso que falla) y `cadenaRota` (la primera ruptura de una cadena del paso 3; si no hay ninguna, el primer hallazgo del paso 3 o del 4). Así se cumple TST-041 aunque el paso 1 también falle.
+
+## 4. `SUPUESTO:` y `PREGUNTA ABIERTA`
+
+1. **Reporte.** `SUPUESTO:` JCS, claves en inglés y sin hora ni rutas locales; C# y Python dan los mismos bytes salvo `tool`. `PREGUNTA ABIERTA:` ¿claves en español para el perito?
+2. **Todos los pasos corren.** `SUPUESTO:` se corren todos y gana el peor veredicto. `PREGUNTA ABIERTA:` ¿detenerse en el primer paso que falla?
+3. **Códigos de salida.** `SUPUESTO:` 0/1/2/3 de §3; un ZIP ilegible es 1 (no es el paquete firmado) y un `v` desconocido es 3. `PREGUNTA ABIERTA:` ¿se aprueba la tabla?
+4. **Primera ruptura con rango.** `SUPUESTO:` sin referencia por entrada, se informa el tramo `desdeSeq…seq`. `PREGUNTA ABIERTA:` ¿basta el tramo para TST-041, o se exige 31c-1?
+5. **De dónde sale el JWKS.** `SUPUESTO:` embebido en la CLI (un archivo del repositorio que se actualiza por PR después de publicar cada llave) o con `--jwks`; nunca dentro del paquete; sin llaves, el paso 2 es "no evaluado" y la salida es 3. `PREGUNTA ABIERTA:` ¿se aprueba?
+6. **Primer anclaje del rango.** `SUPUESTO:` sin red se acepta su `prevAnchorSha256` como punto de partida y el reporte lo dice; solo `--online` lo liga al testigo público. `PREGUNTA ABIERTA:` ¿agregar al paquete el anclaje del día anterior? Sería un cambio a ADR-IMP-010, antes de producción.
+7. **Entrada.** `SUPUESTO:` un ZIP o la carpeta extraída; nada se extrae a disco; cada entrada se lee hasta sus `bytes` más 1; solo Deflate y Stored. `PREGUNTA ABIERTA:` ¿aceptar la carpeta, para que el perito verifique justo los archivos que abre?
+8. **Opciones.** `SUPUESTO:` *parser* propio, sin System.CommandLine; las opciones en español salvo `--online` y `--json`. `PREGUNTA ABIERTA:` ¿prefiere el dueño aprobar System.CommandLine con un ADR?
+9. **Binarios.** `SUPUESTO:` autocontenidos y de un solo archivo, sin recorte ni AOT, con `InvariantGlobalization` (fechas ISO 8601 en el texto, sin ICU); 6 RID, y en el CI de un PR solo `linux-x64`. `PREGUNTA ABIERTA:` ¿se aprueba?
+10. **Python.** `SUPUESTO:` la misma verificación sin red, con Python 3.10 o posterior; `--online` solo en la CLI .NET en la v1. `PREGUNTA ABIERTA:` ¿se aprueba?
+11. **Alcance del paso 6.** `SUPUESTO:` solo referencias y filas; no compara los valores de una fila con el cuerpo de su entrada (la biblioteca no lee cuerpos). Un cambio hecho solo en `time.Punch` sigue sin verse (el `SUPUESTO` de 15g). `PREGUNTA ABIERTA:` ¿se acepta ese límite?
+12. **`entryHash` en `datos/`.** `SUPUESTO:` va solo si la plantilla lo pide; sin la columna, el paso 6 informa "sin referencias" y no es ruptura. `PREGUNTA ABIERTA:` ¿agregarlo siempre, como lista REP-028, aunque la plantilla de la autoridad no lo pida?
+13. **Registro público.** `SUPUESTO:` comando por el outbox, idempotente por `Code`. Con un RFC de 13 caracteres (persona física) no se guarda el nombre y se muestra "Patrón registrado". `RecordCount` son las filas de `datos/`. `ExpiresAtUtc` es nulo: el registro dura lo que el `ExportJob`, no los 7 días del archivo. Sin *backfill*, porque no hay producción. `PREGUNTA ABIERTA:` ¿se aprueba?
+14. **Búsqueda.** `SUPUESTO:` por código o por folio, como promete `LEEME.txt`. `PREGUNTA ABIERTA:` ¿también por folio?
+15. **`POST /verify/manifests`.** `SUPUESTO:` recibe solo el SHA-256 del manifiesto (SUPUESTO-UX-14), no `manifest.json` + `manifest.jws` como dice 07. `PREGUNTA ABIERTA:` ¿se aprueba el cambio de contrato?
+16. **`GET /verify/{código}`.** `SUPUESTO:` JSON o la página según `Accept`; responde en todos los hosts de la Api y está en el documento OpenAPI. `PREGUNTA ABIERTA:` ¿solo en `verify.`?
+17. **Fecha.** `SUPUESTO:` "generado el" en la zona del Centro, con el formato de UX-132 (03/02/2027), no el de RF-AUT-004 CA1 (03-feb-2027). `PREGUNTA ABIERTA:` ¿cuál formato se usa?
+18. **Límite.** `SUPUESTO:` `auth-sensitive` por IP, 10 por 15 min; los anclajes de plataforma y el JWKS no tienen política propia (los protegen la caché y el WAF). `PREGUNTA ABIERTA:` ¿alcanza para un inspector detrás de una red compartida?
+19. **La página no verifica la firma.** `SUPUESTO:` compara los archivos y envía el hash del manifiesto; el registro hace de prueba de origen. El lector ZIP es propio, sin paquete npm. `PREGUNTA ABIERTA:` ¿se acepta así?
+20. **Forma de la raíz de plataforma.** `SUPUESTO:`
+    - la hoja es `{"anchorSha256","tenant"}`, con `tenant = SHA-256("jornada-platform-anchor/v1|tenant|" + tenantId)`;
+    - las hojas se ordenan por ese hash;
+    - el documento se encadena por `prevPlatformSha256` y se escribe aunque no haya tenants;
+    - un tenant sin anclaje ese día no entra.
+
+    `PREGUNTA ABIERTA:` ¿esperar a que todos los tenants tengan su anclaje?
+21. **Qué se publica de la raíz.** `SUPUESTO:` la prueba por tenant, no la lista de hojas, para no revelar cuántos clientes hay. `PREGUNTA ABIERTA:` ¿se aprueba?
+22. **Revocación.** `SUPUESTO:` queda fuera de la v1; un registro con `RevokedAtUtc` responde `NoMatch`, pero no hay flujo para revocarlo. `PREGUNTA ABIERTA:` la 7 de ADR-IMP-011.
+23. **`POST /integrity/verifications`.** `SUPUESTO:` no entra en este plan. SEC-009 pide un "reporte firmado" y la tabla de 10 asigna API-Integrity al bloque, pero el alcance escrito del bloque no lo lista. `PREGUNTA ABIERTA:` ¿se agrega como 31k?
+
+## 5. En espera, y por qué
+
+- **`convenios.csv` (30f):** su fuente está por decidir. El paso 6 lo verificará cuando exista; mientras no esté en el manifiesto, no hay nada que comprobar.
+- **PDF (`reporte.pdf`, `integridad.pdf`, `convenios/*.pdf`) y la constancia del trabajador (RF-MAR-014, BLK-F1-027):** esperan la revisión G2b de la licencia de QuestPDF (29h, 05 A-07). Hasta entonces la CLI solo los compara por hash (paso 1). `integridad.pdf`, con el resultado de la autoverificación, llegará con ellos.
+- **Binarios firmados [dueño]:** Authenticode o Trusted Signing, Developer ID con notarización de Apple y firma para Linux. Necesitan certificados y cuentas del dueño.
+- **Publicación [dueño]:**
+  - el repositorio abierto MIT;
+  - GitHub Releases y nuget.org (con la reserva del id);
+  - la copia del verificador Python y de las especificaciones.
+- **Dominio público [dueño]:**
+  - `verify.`, que hoy es un marcador (05 A-01, 07 S-01), con su DNS y su certificado TLS;
+  - el límite y la regla del WAF en producción;
+  - el JWKS de producción embebido, que necesita las llaves de producción.
+- **TST-056 y TST-096 (e), en su parte de `jornada-verify`:** esperan BLK-F1-013.
+- **El ciclo de integridad nocturno:** espera `staging`.
+- **El sello RFC 3161 o NOM-151 de la raíz de plataforma:** es Fase 2 (05 §5.10).
+- **`datos/resumenes.csv`:** espera BLK-F1-028.
+
+## 6. Cambios a docs propuestos (para un PR de documentación del dueño)
+
+- **07 API-PublicVerify:**
+  - `POST /verify/manifests` recibe el hash;
+  - la ruta nueva `GET /anchors/platform/{fecha}/tenants/{hash}`;
+  - la forma JSON de `/verify`.
+- **05 §5.7:** la ruptura con `desdeSeq`, el primer anclaje del rango, de dónde sale el JWKS y los códigos de salida.
+- **05 §5.6:** la forma de la raíz de plataforma (ADR-IMP-013).
+- **11 TST-041:** como la exportación honesta se niega ante una cadena rota, la parte de la CLI usa un paquete de un generador comprometido.
+- **02 RF-AUT-004 CA1 frente a 09 UX-132:** el formato de la fecha.
+- **04 REP-028:** si `entryHash` va siempre o solo cuando la plantilla lo pide. Desde 31c-1 (§11), además:
+  - los nombres de los campos (`punch.entryHash`, `workday.entryHashes`);
+  - que una jornada referencia todos sus marcajes, también los invalidados, en `seq` ascendente;
+  - que la referencia es el hash que la entrada guarda;
+  - el separador `|` de la lista (`SUPUESTO` 58 a 61).
+- **06 ENT-AuthorityExportTemplate y 02 RF-AUT-006:** el vocabulario de `jornada-export-template/v1` crece sin cambiar de nombre (`SUPUESTO` 58).
+- **Desde 31d (§12):**
+  - **07 §5.2:** el comando se llama `RegisterPublicVerificationV1`, versionado como los demás comandos, y vive en `Platform.Contracts.PublicVerification`. El tenant va en el sobre del outbox, no en el cuerpo (`SUPUESTO` 75).
+  - **06 ENT-PublicVerificationRecord:**
+    - con un patrón persona física, `EmployerLegalName` queda nulo; no se guarda el nombre para ocultarlo después (`SUPUESTO` 67);
+    - `Kind` `AuthorityExport` corresponde al `Kind` `Authority` de `ExportJob` (`SUPUESTO` 70);
+    - `GeneratedAtUtc` es el `generatedAt` del manifiesto (`SUPUESTO` 71);
+    - `Code` tiene la forma del código impreso (`SUPUESTO` 72);
+    - un registro por `ExportJob`, como dice el diagrama (`SUPUESTO` 73).
+  - **05 §4.4:** los permisos de la tabla: `SELECT` para el Api y `INSERT` para el Worker (`SUPUESTO` 74).
+
+## 7. Parte 31a-1: el reporte y los pasos 1 y 2
+
+Lo fija [ADR-IMP-012](../adr/ADR-IMP-012-reporte-de-verificacion.md) (propuesto). No agrega paquetes NuGet ni de Python.
+
+### Qué se construyó
+
+- **`PackageVerifierV1.Verify(fuente, jwks, opciones)`** (`src/Tools/Jornada.Verifier/PackageVerifierV1.cs`):
+  - corre sobre una `PackageSource` (las rutas en el orden de las entradas y una función que abre cada una);
+  - evalúa el paso 1 (las entradas, `manifest.json`, cada archivo, las líneas de cada `.jsonl` contra `rows` y las referencias de ADR-IMP-010 §10) y el paso 2 (`manifest.jws` contra el JWKS que recibe);
+  - deja los pasos 3 a 6 en `notEvaluated` con `NotImplemented`;
+  - nunca lanza una excepción por lo que trae el paquete. Las opciones son el `tool` del reporte y el límite de memoria por entrada (256 MiB).
+- **`VerifyReportV1`** (`VerifyReportV1.cs`): el reporte, sus bytes canónicos (`Canonicalize`, que rechaza un reporte fuera de su forma), el veredicto, el código de salida (0, 1 o 3), `FirstBreak` y `ChainBreak`. Lleva códigos (`VerifyFindingCode`, `VerifyReason`), nunca texto para personas: el texto es de 31b.
+- **El veredicto es `Incomplete` mientras algún paso sea `NotImplemented`** (ADR-IMP-012, punto 10; era el 7 antes de 31a-2).
+  - Un paso que esta versión todavía no implementa cuenta como cualquier paso sin evaluar. Un verificador de integridad nunca da `Intact` (0) a un paquete cuyas cadenas, pruebas y anclajes no revisó: un perito podría tomar el 0 de una versión temprana como prueba.
+  - Hasta 31a-2 y 31c-2, un paquete íntegro da 3, y uno con una ruptura en los pasos 1 o 2 da 1.
+  - La primera parte que implemente el último paso que falta regenera `verify-v1` (`JORNADA_WRITE_VECTORS=1`), para que los casos íntegros den 0. También cambia su código de salida esperado en `VerifyVectors.cs` y la prueba que hoy exige que ningún caso sea `Intact`.
+- **`ManifestV1.VerifyFiles`** da los mismos veredictos que antes. Ahora comparte su recorrido con el verificador (`FileUnion`, `Presence` y `CompareBytes`, internos) y lee cada archivo hasta sus `bytes` más uno, no hasta el final.
+- **Python** (`jornada_ledger_ref.py`):
+  - `verify_package` da los mismos bytes desde una `PackageSource`, un ZIP (`zipfile`) o una carpeta. En la carpeta, un enlace simbólico es una entrada que no se puede leer;
+  - `check-vectors vectors/verify-v1`;
+  - el comando `verify <paquete> [--jwks <archivo>]`, que imprime el reporte y sale con su código.
+- **CI:** una línea más en el paso del verificador Python de `ci-backend.yml`.
+
+### Pruebas
+
+- **Vectores** `tests/Jornada.Verifier.Tests/vectors/verify-v1/verify.json`, generados por `VerifyVectors.cs`:
+  - el paquete de `package-v1/files.json` con su manifiesto y una firma de la llave de prueba v1;
+  - 53 casos con su código de salida y los bytes exactos del reporte;
+  - el código de salida y la primera ruptura de cada caso están escritos a mano, y el generador los comprueba.
+
+  Entre los casos están los de §2: íntegro (3, con JWKS, sin JWKS o con uno vacío: los pasos 3 a 6 aún no se evalúan), un byte cambiado en `datos/marcajes.csv`, un archivo que falta, uno que sobra, uno repetido, `leeme.txt` junto a `LEEME.txt`, `rows` alterado y firmado de nuevo, una firma de otra llave y un `kid` desconocido. Además cubren cada código de hallazgo y cada razón, el tope de 1000 hallazgos y casos de dos fallas. De los 53 casos, 46 dan 1 y 7 dan 3; ninguno da 0 todavía.
+- **C#** (`Jornada.Verifier.Tests`, de 85 a 99 pruebas):
+  - `VerifyGoldenVectorTests` (6): el archivo es lo que genera `VerifyVectors`, cada reporte byte a byte desde memoria y desde un ZIP de `System.IO.Compression`, y la cobertura de códigos y razones;
+  - `PackageVerifierSpecificationTests` (8):
+    - ningún byte cambiado, quitado o agregado lanza una excepción, y todos dan 1;
+    - el verificador coincide con `VerifyFiles` en los 25 casos de `files.json`;
+    - un sustituto suelto se escribe como U+FFFD;
+    - cada entrada se abre una vez y se lee hasta sus `bytes` más uno;
+    - un paquete íntegro da 3 mientras los pasos 3 a 6 sean `NotImplemented`, y solo un reporte con los seis pasos aprobados es `Intact`;
+    - las opciones y el reporte rechazan lo que está fuera de su forma.
+- **Python:** `check-vectors` da cada reporte byte a byte desde memoria y desde un ZIP, y el íntegro también desde una carpeta.
+- **Sin cambios:** `Jornada.ArchitectureTests` (224), `Jornada.Modules.Reporting.Tests` (431) y `EvidencePackageTests` (13, Testcontainers) siguen en verde con `VerifyFiles` reescrito.
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4 (esta parte fija los `SUPUESTO` 1, 2, 3 y 5). Cada uno es una `PREGUNTA ABIERTA` de ADR-IMP-012:
+
+24. **`UnknownKid` y `MalformedKey` son rupturas.** `SUPUESTO:` dan 1, como en ADR-IMP-011. `PREGUNTA ABIERTA:` un JWKS embebido desactualizado también da `UnknownKid`; ¿debe dar 3?
+25. **Todos los hallazgos de un paso, con tope.** `SUPUESTO:` se listan ordenados por ruta y código, hasta 1000 por paso, y `omitted` cuenta el resto. `PREGUNTA ABIERTA:` ¿se aprueba, o basta el primero de cada paso?
+26. **`DuplicateEntry` y `CaseCollision`.** `SUPUESTO:` son códigos propios. Una ruta repetida no se compara, y `CaseCollision` marca cada ruta del grupo. `PREGUNTA ABIERTA:` ¿se aprueban?
+27. **Límite de memoria.** `SUPUESTO:` `manifest.json`, `manifest.jws` y cada `.jsonl` que se cuenta se leen completos hasta 256 MiB; uno más grande es `TooLarge` y da 1. `PREGUNTA ABIERTA:` ¿se aprueba el límite, y debe dar 1 o 3?
+28. **La forma de la firma sin llaves.** `SUPUESTO:` un `manifest.jws` mal formado da 1 aunque no haya JWKS. `PREGUNTA ABIERTA:` ¿se aprueba?
+29. **Versión desconocida.** `SUPUESTO:` solo un manifiesto canónico con un `v` entero distinto de 1 da `UnsupportedVersion` (3); cualquier otro manifiesto ilegible es una ruptura. `PREGUNTA ABIERTA:` ¿se aprueba?
+30. **Rutas con sustitutos sueltos.** `SUPUESTO:` se escriben con U+FFFD, porque JCS no los admite. `PREGUNTA ABIERTA:` ¿se aprueba?
+31. **`manifestSha256` de cualquier contenido.** `SUPUESTO:` va siempre que haya una sola entrada `manifest.json` legible, aunque no sea un manifiesto. `PREGUNTA ABIERTA:` ¿se aprueba?
+
+### Para 31b
+
+- **Nombres del ZIP.** `zipfile` decodifica en cp437 un nombre sin la marca UTF-8, y `ZipArchive`, por omisión, en UTF-8. Los vectores solo usan nombres ASCII o con la marca. 31b debe fijar la lectura (por ejemplo, que un nombre no ASCII sin la marca sea `UnreadableEntry`) y probarla en las dos implementaciones.
+- **CRC.** `zipfile` revisa el CRC al llegar al final de una entrada, y el verificador lee cada archivo hasta sus `bytes` más uno, así que llega al final de los que coinciden. 31b debe confirmar que `ZipArchive` también lo revisa, o revisarlo por su cuenta, y agregar casos de un ZIP dañado y de una entrada cifrada (salida 1).
+- **Código 0.** Hasta 31c-2 el paso 6 es `NotImplemented`, así que la prueba de integración de TST-045 de 31b-2 (§2) da 3 con el paquete íntegro, no 0. El 0 llega con 31c-2.
+- **Carpeta.** En Python, `directory_source` toma los archivos regulares, ordena las rutas por unidades UTF-16 y nunca sigue un enlace simbólico. La fuente de carpeta de la CLI .NET debe hacer lo mismo (`SUPUESTO` 7).
+
+## 8. Parte 31a-2: los pasos 3 a 5 y la primera ruptura
+
+Amplía [ADR-IMP-012](../adr/ADR-IMP-012-reporte-de-verificacion.md) (puntos 2, 3 y 6 a 13; sus puntos 6 a 9 de antes ahora son 9 a 12). No cambia ningún formato congelado y no agrega paquetes NuGet ni de Python.
+
+### Qué se construyó
+
+- **Paso 3** (`PackageVerifierV1.cs`): cada cadena de `manifest.ledger`, por trabajador, hasta su primera ruptura.
+  - Cada tramo empieza en la génesis o en la hoja de la prueba de su `baseDate`, que debe ser la entrada `fromSeq − 1`.
+  - Cada línea debe ser una entrada del tenant y de la cadena, con el `seq` de su lugar. Su hash se recalcula con `LedgerV1.EntryHash`, porque la línea no lo trae.
+  - Los puntos de control son la hoja de cada prueba del trabajador que está en el paquete y, en el `seq` del corte, el `entryHash` de `cutoff.chains`.
+- **La primera ruptura** es `{employee, seq, fromSeq, code}` en el hallazgo (§3):
+  - `seq` es donde se detecta;
+  - `fromSeq` es el primer `seq` después del último punto de control que coincidió; al empezar, el primero del tramo;
+  - en una ruptura de forma o de lugar (`MalformedEntry`, `WrongChain`, `SeqMismatch`, `MissingEntries`, `ExtraEntries`, `MissingBase`, `BaseNotLeaf` o un problema del archivo), `fromSeq = seq`.
+- **Cómo se implementa `fromSeq`:** al recorrer un tramo se guarda `proven`, el último `seq` que un punto de control confirmó (al inicio, `fromSeq − 1` del tramo). Si una hoja o el corte no coincide en `seq`, la ruptura va de `proven + 1` a `seq`. Si coinciden, `proven = seq`.
+- **Paso 4:** cada prueba listada en `pruebas/{fecha}/{employeeId}.json` y la de cada `baseDate`, por ruta. Se revisa que sea del tenant del manifiesto, del día y del trabajador de su ruta, que su día esté en `anchors` con su anclaje en el paquete, y `ProofV1.Verify`.
+- **Paso 5:** `AnchorVerifier.Verify` de rango sobre `anchors`, desde el `prevAnchorSha256` del primer documento.
+  - Ese punto de partida va en el reporte como `anchorStart` (`SUPUESTO` 6).
+  - Sin rango ni archivos en `anclajes/`, el paso queda `NoAnchors` (3).
+- **Hallazgos nuevos** (`VerifyFindingCode`, en este orden después de `BadSignature`):
+  - `UnexpectedFile` (pasos 3 a 5);
+  - del paso 3: `MissingEntries`, `ExtraEntries`, `MalformedEntry`, `WrongChain`, `SeqMismatch`, `MissingBase`, `BaseNotLeaf`, `LeafMismatch` y `CutoffMismatch`;
+  - del paso 4: `ProofNotCanonical`, `MalformedProof`, `WrongEmployee`, `MissingAnchor`, y los de `ProofV1.Verify`: `AnchorSha256Mismatch`, `AnchorNotCanonical`, `MalformedAnchor`, `WrongTenant`, `WrongDate`, `WrongEmployer`, `LeafCountMismatch`, `TenantLeafCountMismatch`, `LeafPathMismatch` y `TenantPathMismatch`;
+  - del paso 5: `DayGap`, `PrevAnchorMismatch` y `TenantRootMismatch`, además de `AnchorNotCanonical`, `MalformedAnchor` y `WrongTenant`.
+- **Razón nueva:** `NoAnchors`.
+- **El reporte** (`VerifyReportV1.cs`) agrega `anchorStart` en el nivel superior, y `employee`, `seq` y `fromSeq` en una ruptura de cadena. `Canonicalize` rechaza una ruptura con solo parte de esos campos o con `fromSeq` fuera de `1…seq`. `chainBreak` ya no es siempre `null`: es la primera ruptura de una cadena del paso 3, aunque un `UnexpectedFile` de `ledger/` vaya antes (revisión).
+- **Lectura:** los pasos 3 a 5 leen lo que trae el paquete, coincida o no con el manifiesto.
+  - El archivo de cada cadena, cada prueba y cada anclaje del rango se abre una sola vez y se lee completo, hasta 256 MiB. En esa misma lectura el paso 1 lo compara, hasta sus `bytes` más uno: los dos pasos juzgan los mismos bytes.
+  - Uno más grande es `TooLarge` en su paso, y tampoco se vuelve a abrir.
+  - **Memoria** (revisión, ADR-IMP-012 punto 12): ningún paso guarda los bytes de una entrada para otro. Se leen los anclajes por día, cada uno con las pruebas de su día (de una prueba solo queda su hoja), y después cada cadena. El verificador guarda a la vez los bytes de a lo más dos entradas, así que la memoria no crece con el número de entradas.
+- **Python** (`jornada_ledger_ref.py`): `verify_package` hace lo mismo y da los mismos bytes. El recorrido vive en la clase `_Run`, como `Run` en C#.
+- **El comando `verify` de Python** (MINOR de la revisión de #358). Antes, un `--jwks` que no existe daba un *traceback* y 1, y una ruta del paquete que no existe daba 1. Ahora, como dice la tabla de ADR-IMP-012:
+  - un JWKS que no existe o no se puede leer da 2, con un mensaje en stderr;
+  - una ruta del paquete que no existe o no se puede leer, o una carpeta que no se puede listar, da 2;
+  - un archivo que no es un ZIP da 1;
+  - una entrada que no se puede leer **dentro** del paquete sigue siendo el hallazgo `UnreadableEntry` del reporte.
+- **Documentación:** ADR-IMP-012, el comentario del paso del verificador Python en `ci-backend.yml`, el `README.md` y el comentario de `Jornada.Verifier.csproj` (este, desde la revisión) dicen ahora "pasos 1 a 5". La línea de CI de `verify-v1` no cambia.
+
+### Pruebas
+
+- **Vectores** `verify-v1`, regenerados con `JORNADA_WRITE_VECTORS=1`:
+  - El paquete ya no es el de `package-v1`, que no es coherente (su cadena es de otro tenant). Lo arma `tests/Jornada.Verifier.Tests/VerifyPackage.cs` con los formatos del verificador:
+    - la cadena de A, de `seq` 1 a 12 desde su génesis, con pruebas del 14, 15 y 17 de enero de 2027; sus `seq` 11 y 12 son del 18, después del último día anclado, y solo el corte los prueba;
+    - la cadena de B, de `seq` 3 a 5 desde la hoja (`seq` 2) de su día base, el 14, con pruebas del 15 y del 16; su corte es el `seq` 6, que el paquete no trae;
+    - C, solo con su corte;
+    - cuatro anclajes, del 14 al 17, con hojas de otros trabajadores y de una segunda razón social. El primero sigue a un documento del 13 que el paquete no trae.
+  - **95 casos** (53 antes): 85 dan 1 y 10 dan 3; ninguno da 0 todavía. Dos los agregó la revisión (abajo).
+  - El generador comprueba, escritos a mano, el código de salida, `firstBreak` y `chainBreak` con su `seq` y su `fromSeq`.
+  - **Casos nuevos:**
+    - íntegro con la cadena de A en dos tramos, e íntegro sin anclajes todavía (`NoAnchors`);
+    - una entrada de A cambiada (`seq` 4): `LeafMismatch` en el 6 desde el 3, firmada de nuevo y sin firmar (paso 1 `Sha256Mismatch` y, en `chainBreak`, la cadena);
+    - una entrada cambiada después del último día probado: `CutoffMismatch` en el 12 desde el 11;
+    - una entrada de B cambiada: `LeafMismatch` en el 4 desde el 3, el inicio de su tramo;
+    - entradas de otro tenant y de otro trabajador (`WrongChain`), una línea quitada y una repetida (`SeqMismatch`), la última línea quitada (`MissingEntries`), una línea de más (`ExtraEntries`) y una línea que no es una entrada (`MalformedEntry`);
+    - una base que no es la hoja (`BaseNotLeaf`), la prueba base quitada (`MissingBase`) y un corte con otro hash (`CutoffMismatch`);
+    - una prueba de otro día (`WrongDate`), de otro trabajador (`WrongEmployee`) y de otro tenant (`WrongTenant`); indentada, de versión 2, y con otro `employer`, `leafCount`, `tenantLeafCount`, `leafIndex` o `tenantPath`;
+    - el rango sin el último día, `anchors: null` con los archivos aún listados, un anclaje que falta (`DayGap`) y uno repetido;
+    - un anclaje reescrito con su prueba hecha de nuevo (`PrevAnchorMismatch`) y sin ella (`AnchorSha256Mismatch`); indentado (`AnchorNotCanonical`), de versión 2 (`MalformedAnchor`, sin `anchorStart`), de otro tenant y con otro `tenantRoot`;
+    - archivos inesperados en `ledger/`, `pruebas/` y `anclajes/` (`UnexpectedFile`);
+    - el archivo de una cadena, una prueba y un anclaje ilegibles.
+  - Los casos de 31a-1 siguen, ahora sobre este paquete, y algunos agregan su `chainBreak` (por ejemplo, un anclaje que falta da `MissingAnchor` en la prueba de su día).
+- **C#** (`Jornada.Verifier.Tests`, de 99 a 102 pruebas):
+  - `VerifyGoldenVectorTests` (7): el paquete está firmado con la llave v1 y lista exactamente sus archivos (reemplaza a "es el de `package-v1`"), y el paquete íntegro pasa los pasos 1 a 5 con su `anchorStart`;
+  - `PackageVerifierSpecificationTests` (8): un paquete íntegro pasa los pasos 1 a 5 y da 3 por el paso 6; el reporte rechaza una ruptura de cadena sin todos sus campos y un `anchorStart` que no tiene 32 bytes;
+  - `PackageVerifierMemoryTests` (2, de la revisión): la memoria acotada, con y sin entradas `TooLarge`.
+- **Python:** `check-vectors vectors/verify-v1` da los 95 reportes byte a byte desde memoria y desde un ZIP, y el íntegro desde una carpeta. También comprueba por su cuenta que el paquete íntegro pase los pasos 1 a 5, y corre el comando `verify`: un ZIP íntegro (3, con el reporte), un JWKS que no existe (2), un paquete que no existe (2, con y sin `--jwks`), un archivo que no es un ZIP (1) y `--jwks` sin archivo (2).
+- **Integración:** `EvidencePackageTests` (17, Testcontainers) corre `PackageVerifierV1` sobre cada ZIP del escritor real con el JWKS publicado. Exige los pasos 1 a 5 aprobados, el paso 6 `NotImplemented`, `Incomplete`, sin `firstBreak` ni `chainBreak`, y `anchorStart` en el primer día de `anchors`. Su propia verificación sigue como segundo testigo.
+- **Sin cambios:** `Jornada.ArchitectureTests` (224) y `Jornada.Modules.Reporting.Tests` (453) siguen en verde.
+
+### Correcciones de la revisión (#360)
+
+1. **Memoria acotada** (MAJOR, SEC-009). La versión anterior guardaba los bytes de cada cadena, prueba y anclaje durante toda la corrida. Un paquete hostil, con miles de cadenas de 256 MiB que se comprimen a unos KB, agotaba la memoria.
+   - Ahora cada entrada se abre una vez, en el orden del punto 12 de ADR-IMP-012: el manifiesto y la firma; los anclajes por día con las pruebas de su día (de una prueba solo queda su hoja y su hallazgo); cada cadena, que el paso 1 compara y el paso 3 recorre en la misma lectura; y el resto.
+   - Las líneas de una cadena se cuentan y se recorren sin hacer una lista. Un archivo `TooLarge` de los pasos 3 a 5 ya no se abre dos veces.
+   - Los 93 reportes de antes no cambian ni un byte. Python sigue el mismo orden; su memoria no se prueba, solo sus bytes.
+   - `PackageVerifierMemoryTests` mide el montículo cada vez que el verificador abre una entrada: antes de una cadena o un anclaje no guarda los bytes de ninguna, y antes de una prueba solo los del anclaje de su día. Con la caché anterior falla.
+2. **`chainBreak` con un `UnexpectedFile` de `ledger/`** (MINOR, TST-041). Antes era el primer hallazgo del paso 3, que podía ser un archivo de `ledger/` ordenado antes que la cadena rota. Ahora es el primer hallazgo del paso 3 que nombra a un trabajador; sin ninguno, el de antes. Se prefirió a mover ese `UnexpectedFile` al paso 1: los de `ledger/`, `pruebas/` y `anclajes/` siguen en su paso y ningún reporte anterior cambia. Igual en Python. Caso nuevo: un archivo `ledger/0.txt` y una entrada de A cambiada dan `UnexpectedFile` como `firstBreak` y `LeafMismatch` en `chainBreak`.
+3. **El tramo sin comprobar** (MINOR, `SUPUESTO` 35, `PREGUNTA ABIERTA` 12 de ADR-IMP-012). Caso nuevo en C# y Python: B con el tramo 3 a 6, la hoja del `seq` 5 probada, el corte en el `seq` 7 (fuera del paquete) y el `seq` 6 cambiado y firmado de nuevo da 3, sin `chainBreak`.
+4. **Estado de la nota** (MINOR): 31a-1 está en `main` (#358), y los conteos de esta sección son los de ahora.
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4 y §7. Cada uno es una `PREGUNTA ABIERTA` de ADR-IMP-012 (de la 9 a la 17):
+
+32. **Una ruptura por cadena, por prueba y en la cadena de anclajes.** `SUPUESTO:` cada paso da la primera ruptura de cada cadena, de cada prueba y de la cadena de anclajes, y no revisa lo que sigue: una línea quitada desplaza todas las siguientes. `PREGUNTA ABIERTA:` ¿se aprueba, o se intenta seguir después de la ruptura?
+33. **Puntos de control.** `SUPUESTO:` cuenta la hoja de toda prueba del trabajador que está en el paquete, listada o de un `baseDate`, canónica y con una hoja del mismo trabajador, aunque el paso 4 la rechace por otra causa. Una hoja fuera de los tramos no se compara. `PREGUNTA ABIERTA:` ¿una prueba que el paso 4 rechaza debe dejar de contar?
+34. **Nombres de las rupturas del paso 3.** `SUPUESTO:` `MissingEntries`, `ExtraEntries`, `MissingBase`, `BaseNotLeaf`, `LeafMismatch` y `CutoffMismatch`, además de los de `ChainBreak`. Un problema del archivo de la cadena (falta, repetido, ilegible, demasiado grande o `MalformedLines`) es la ruptura en su primer `seq`. `PREGUNTA ABIERTA:` ¿se aprueban?
+35. **El corte solo se compara si un tramo llega a él.** `SUPUESTO:` una cadena del corte sin cadena en `ledger` no se recorre. En un tramo que termina antes del corte, las entradas después de su último punto de control no se comprueban: solo las protege la firma del manifiesto (pasos 1 y 2). El escritor honesto produce ese caso: un periodo que termina en un día aún no anclado, con el corte después (`UnprovenDays`, y `LEEME.txt` lo dice). Hoy no cambia el veredicto, que es 3 mientras falte el paso 6. Un caso de `verify-v1` lo fija: B con el tramo 3 a 6, la hoja de su `seq` 5 probada, el corte en el `seq` 7 (que el paquete no trae) y el `seq` 6 cambiado y firmado de nuevo da 3, sin `chainBreak`. La decisión regenera ese caso. `PREGUNTA ABIERTA:` antes de que 31c-2 permita el 0, ¿cómo se informa ese tramo sin comprobar? Opciones: (a) el reporte lo nombra (trabajador y `seq` desde…hasta) sin cambiar el veredicto; (b) da 3 (Incompleto), aunque el paquete honesto de un periodo reciente nunca daría 0; (c) se exige que cada tramo termine en un punto de control, una revisión de ADR-IMP-010 §10 y del escritor.
+36. **Los pasos 3 a 5 leen lo que trae el paquete.** `SUPUESTO:` coincida o no con el manifiesto, para que el reporte nombre el trabajador y el `seq` aunque el archivo cambiado no se firme de nuevo (TST-041). Sus archivos se leen completos hasta 256 MiB, una sola vez y sin guardarlos para otro paso. `PREGUNTA ABIERTA:` ¿se aprueba, o un archivo que no coincide no se recorre?
+37. **`anchors: null`.** `SUPUESTO:` sin rango y sin archivos en `anclajes/`, el paso 5 queda `NoAnchors` y la salida es 3, nunca 0: nada liga las cadenas a un anclaje. Con `anchors: null`, una prueba es `MissingAnchor` (1). `PREGUNTA ABIERTA:` ¿un paquete exportado antes de su primer anclaje debe poder dar 0?
+38. **El anclaje de una prueba está en el rango, y `UnexpectedFile`.** `SUPUESTO:` una prueba de un día fuera de `anchors` es `MissingAnchor` aunque el archivo exista. Un archivo listado en `anclajes/` fuera del rango, o en `ledger/` o `pruebas/` sin la ruta de una cadena o de un día y un trabajador, es `UnexpectedFile` en su paso. En `ledger/` no tapa la ruptura de una cadena en `chainBreak` (revisión). `PREGUNTA ABIERTA:` ¿se aprueba?
+39. **`anchorStart`.** `SUPUESTO:` va en el nivel superior del reporte, `{"date","prevAnchorSha256"}` del primer documento del rango, o `null` si no hay rango o ese documento no es un anclaje. El paso 5 lo acepta sin comprobarlo (`SUPUESTO` 6). `PREGUNTA ABIERTA:` ¿la CLI debe decirlo en su texto aunque el paso 5 pase?
+40. **Una prueba por día.** `SUPUESTO:` el paso 4 revisa las pruebas que el manifiesto lista y las de cada `baseDate`, y no exige una por cada día anclado con entradas del trabajador. Una línea cambiada en un día sin prueba se ve en el siguiente punto de control, con un `fromSeq…seq` más largo. `PREGUNTA ABIERTA:` ¿se exige una prueba por día con entradas?
+
+### Para 31b y después
+
+- **Códigos de salida de la CLI .NET.** `tests/Jornada.Verifier.Cli.Tests` debe probar lo mismo que el comando de Python:
+  - un `--jwks` que no existe da 2;
+  - un paquete que no existe da 2;
+  - un archivo que no es un ZIP da 1;
+  - una entrada ilegible dentro del ZIP sigue siendo un hallazgo del reporte.
+- **`anchorStart` en el texto.** La CLI debe decir que el primer enlace se aceptó sin red (`SUPUESTO` 6 y 39), con su día y su hash.
+- **Paquetes del escritor real (31b-2).** Los casos de `cases.json` deben incluir los de las cadenas: tramos, días sin prueba y dos razones sociales. Hoy solo `EvidencePackageTests` corre el motor sobre el escritor real.
+- **31c-1 y 31c-2.** Con referencias por entrada en `datos/`, una ruptura en una entrada con referencia da `fromSeq = seq` (§3). Cuando 31c-2 implemente el paso 6:
+  - regenera `verify-v1` para que los casos íntegros den 0;
+  - cambia su código de salida esperado en `VerifyVectors.cs` (los que quedan en 3 son los de `NoKeys`, `NoAnchors` y `UnsupportedVersion`);
+  - cambia la prueba que hoy exige que ningún caso sea `Intact`.
+- **Antes de permitir el 0 (31c-2): el tramo sin comprobar.** Resolver la pregunta del `SUPUESTO` 35. Un paquete no debe dar 0 en silencio con entradas que ningún punto de control cubre.
+
+## 9. Parte 31b-1: la CLI
+
+Amplía [ADR-IMP-012](../adr/ADR-IMP-012-reporte-de-verificacion.md) con el punto 14 (cómo se lee un ZIP o una carpeta) y ajusta sus puntos 1, 10, 12 y 13. No cambia ningún formato congelado ni la forma del reporte. No agrega paquetes NuGet ni de Python. Los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041 son de 31b-2 (§2).
+
+### Qué se construyó
+
+- **La CLI** `src/Tools/Jornada.Verifier.Cli` (*dotnet tool* `jornada-verify`, `PackAsTool`, sin publicar). Solo referencia `Jornada.Verifier`; lo exige una regla nueva de `RealSolutionTests` (las referencias del proyecto, de `project.assets.json` y del ensamblado).
+  - `Program.cs` es el único archivo que toca la consola (`Console` está prohibido en `src/`; la excepción está en la lista cerrada de `BannedSymbolsEnforcementTests`). `VerifyCommand.Run(argumentos, salida, error)` escribe bytes en dos *streams*: UTF-8 sin BOM y LF en todo sistema.
+  - `CommandLine.Parse`, un *parser* propio (`SUPUESTO` 8 y 49). `--version` y `--ayuda` dan 0; un error de uso da 2, con el motivo y el uso en stderr.
+  - `--online` da 3 con "aún no está disponible" y no lee el paquete, hasta 31h (`SUPUESTO` 45).
+  - El JWKS embebido es `jwks.json` (`{"keys":[]}` hasta producción), un recurso del ensamblado: sin `--jwks`, el paso 2 queda `NoKeys` y la salida es 3. Un `--jwks` que no existe, no se puede leer o no es un JWKS válido da 2.
+  - El paquete es una carpeta (`PackageSource.FromDirectory`) o un archivo (`PackageSource.FromZip`). Uno que no existe o no se puede abrir, o una carpeta que no se puede listar, da 2. Un archivo que no es un ZIP que se pueda leer da 1, sin reporte (`SUPUESTO` 47). Una entrada que no se puede leer **dentro** del paquete sigue siendo `UnreadableEntry` en el reporte.
+  - `--json` escribe los bytes canónicos del reporte y un fin de línea: los de `verify --json` de Python, salvo `tool` (`jornada-verify/1.0.0`, `SUPUESTO` 50).
+  - Sin `--json`, `ReportText` escribe el texto en es-MX: el folio, el código de verificación, el SHA-256 del manifiesto y el `kid`; una línea por paso ("aprobado", "NO COINCIDE (n hallazgos)" o "no evaluado" con su razón); hasta 20 hallazgos por paso, con el trabajador, el `seq` y el tramo `fromSeq…seq` de una cadena rota; `anchorStart`; la primera ruptura, y la de una cadena si es otra; y el resultado con su código. Cada código, razón y paso tiene su texto. Una ruta del paquete no puede escribir caracteres de control en la terminal (`SUPUESTO` 46).
+  - **`anchorStart` siempre se dice.** Mientras el dueño no decida la `PREGUNTA ABIERTA` del `SUPUESTO` 39, el texto dice el día y el `prevAnchorSha256` que se aceptaron sin comprobar, aunque el paso 5 pase, y que solo `--online` los compara con el testigo público.
+
+  Así se ve el paquete íntegro de `verify-v1` con su JWKS:
+
+  ```text
+  jornada-verify 1.0.0 · verificación sin red · llaves: las de --jwks
+  Folio: 0193f300-0000-7000-8000-000000000045
+  Código de verificación: K9M4-XP3D-V7Q2
+  SHA-256 de manifest.json: 5c1502f498f80793de7c1758c249038002e8a6cae43ac42585b04907c7cdaf93
+  Llave de la firma (kid): export-signing-v1
+
+  Paso 1 · Archivos contra manifest.json: aprobado
+  Paso 2 · Firma de manifest.jws: aprobado
+  Paso 3 · Cadenas de registros (ledger/): aprobado
+  Paso 4 · Pruebas de inclusión (pruebas/): aprobado
+  Paso 5 · Cadena de anclajes (anclajes/): aprobado
+  Paso 6 · Datos contra las entradas (datos/): no evaluado: esta versión de la herramienta aún no evalúa este paso
+
+  Inicio de la cadena de anclajes: sin red se aceptó, sin poder comprobarlo, el enlace del anclaje del 2027-01-14 con el del día
+  anterior (prevAnchorSha256 c327a0870848d2967926044586fbd13c455c8053e965afe01ca43d5d0d17b987). Nada en el paquete prueba ese anclaje anterior;
+  solo la verificación en línea (--online) lo compara con el testigo público.
+
+  Resultado: INCOMPLETO (código 3): no hay rupturas, pero algo no se pudo evaluar.
+  ```
+- **La lectura del ZIP** (`src/Tools/Jornada.Verifier/PackageZip.cs`; ADR-IMP-012, punto 14). Ni `ZipArchive` ni `zipfile`: en .NET 10 (*runtime* 10.0.15), probado con ZIP hechos byte a byte, `ZipArchive`:
+  - no revisa el CRC-32;
+  - abre una entrada cifrada (`IsEncrypted`) y da sus bytes cifrados;
+  - no compara el nombre del encabezado local con el del directorio central e ignora los bits 5 y 6;
+  - decodifica en UTF-8 (con U+FFFD) un nombre sin la marca UTF-8;
+  - acepta Deflate64 (método 9) y lanza con los métodos 12, 14 y 99;
+  - lista las rutas repetidas, y su API no expone las marcas, el método ni los campos extra.
+
+  `zipfile` (Python 3.13) decodifica en cp437 un nombre sin la marca, exige UTF-8 con ella, usa el campo 0x7075, compara el nombre local, lanza con los bits 5 y 6 y con una entrada cifrada, revisa el CRC al final y acepta bzip2 y LZMA. Por eso las dos implementaciones leen la estructura por su cuenta, con las mismas reglas, y solo usan el *inflate* de su biblioteca base (`DeflateStream` y `zlib`) y un CRC-32 propio (`Crc32`) o `zlib.crc32` (`SUPUESTO` 41 a 43):
+  - **del archivo** (si se rompe, no es un ZIP: 1, sin reporte): el registro final termina exactamente al final del archivo; un solo disco; Zip64 con su localizador y su registro, sin marcadores huérfanos; el directorio central llega exactamente al registro final, con los registros que anuncia; cada campo extra se llena exactamente, y el de Zip64 aparece a lo más una vez; el nombre con la marca es UTF-8 estricto y, sin ella, cp437. Las entradas cuyo nombre termina en `/` son directorios y no se listan;
+  - **de una entrada** (si se rompe, `UnreadableEntry` al abrirla o leerla): sin cifrado ni bits 5 y 6; Stored o Deflate, el mismo método en el encabezado local, y Stored con el mismo tamaño comprimido y sin comprimir; sin el campo 0x7075; el encabezado local con su firma y exactamente los bytes del nombre; los datos antes del directorio central; y nunca más bytes que su tamaño sin comprimir.
+  - **El final de una entrada se revisa en la lectura después de su último byte:** que no haya más datos y que el CRC-32 coincida. Así el error llega cuando ya se dieron todos los bytes, con cualquier tamaño de lectura, y C# y Python dan el mismo hallazgo. En el paso 1, una entrada más larga que lo listado da `SizeMismatch` aunque su final esté dañado, porque ese paso deja de leer en sus `bytes` más uno; el paso que la lee completa (3 a 5) da `UnreadableEntry` (la corrección de #360, abajo). Los bytes comprimidos que sobran después del bloque final se ignoran.
+  - **Una bomba de descompresión** solo se infla lo que se lee: el verificador nunca pide más que el límite de memoria o los `bytes` del manifiesto, más uno.
+  - Python (`zip_source`) aplica cada regla igual y `verify` la usa. `zipfile` queda solo para escribir ZIP en `check-vectors`.
+- **La carpeta** (`PackageFolder.cs`), como `directory_source` de Python: todos los archivos, también los ocultos, recorriendo las subcarpetas a mano y en orden ordinal de unidades UTF-16; un enlace simbólico (a un archivo, a una carpeta o roto) es una entrada que no se puede abrir y nunca se sigue; una carpeta que no se puede listar lanza, y la CLI da 2 (`SUPUESTO` 44). Python ahora también lanza en ese caso (`os.walk` con `onerror`).
+- **`PackageSource.FromZip(stream)` y `PackageSource.FromDirectory(ruta)`** son públicas en la biblioteca (`SUPUESTO` 48). La biblioteca sigue sin red.
+- **El comando `verify` de Python** acepta `--json` (que no cambia nada: siempre escribe el reporte) y `--`, y lee el ZIP con `zip_source`. Las mismas salidas que la CLI: 2 de uso, de un JWKS o de una ruta que no se puede leer; 1 sin reporte de un archivo que no es un ZIP.
+- **Corrección de la revisión de #360 (MINOR, comentario sobre `ReadWhole`).** El archivo de una cadena, una prueba o un anclaje se lee completo para los pasos 3 a 5, más allá de sus `bytes` más uno. Si el *stream* fallaba después de esa ventana (por ejemplo, una entrada de ZIP más larga que lo listado y dañada al final), el paso 1 daba `UnreadableEntry`, y el mismo archivo en `datos/` daba `SizeMismatch`. Ahora, si la falla llega después de esa ventana, el paso 1 da su comparación (`SizeMismatch`) como en cualquier carpeta, y el paso que lo lee completo da `UnreadableEntry` (o `TooLarge`), como dice ADR-IMP-012 (puntos 6 y 12). Una falla dentro de la ventana sigue siendo `UnreadableEntry` en los dos pasos. Igual en Python (`_read_whole`). No es un caso de `verify-v1`: el formato del vector solo expresa una entrada que no se puede abrir (`unreadable`), no un *stream* que falla después de ciertos bytes. Lo fijan una prueba de especificación en C# y una autoverificación de Python (abajo).
+- **Repositorio:** `Jornada.slnx`, `.github/CODEOWNERS` (las dos rutas, del dueño), los *lockfiles* de la CLI y de sus pruebas, y el de `Jornada.ArchitectureTests`, que ahora la referencia. El comentario de `Jornada.Verifier.csproj` y el del paso del verificador Python de `ci-backend.yml` dicen cómo se lee el ZIP. Las líneas de CI no cambian: `dotnet test --solution` ya corre el proyecto nuevo, y `check-vectors vectors/verify-v1` corre las reglas del ZIP de Python.
+
+### Pruebas
+
+- **`tests/Jornada.Verifier.Cli.Tests`** (nuevo; 45 pruebas, 174 casos). Corren la CLI en proceso sobre los vectores de `verify-v1`:
+  - `CommandLineTests` (8): cada forma de los argumentos, `--version`, `--ayuda`, `--online` y `--servidor`, y el uso en es-MX;
+  - `VerifyCommandTests` (9): el reporte de un ZIP y de una carpeta íntegros es el de los vectores con el `tool` de la CLI (3); el JWKS embebido está vacío (`NoKeys`, 3); una ruptura da 1; un JWKS que no existe, no se puede leer o no es válido, un paquete que no existe o no se puede abrir dan 2; un archivo que no es un ZIP y el ZIP cortado a la mitad dan 1 sin reporte;
+  - `ReportTextTests` (10): el texto de cada caso de los vectores termina en su código; cada código, razón y paso tiene su texto; la cadena rota nombra al trabajador, el `seq` y el tramo (TST-041 en su parte de texto); el tope de 20 hallazgos; `anchorStart`; y el escape de los nombres;
+  - `ZipRuleTests` (7): los 41 casos de las reglas del ZIP sobre archivos hechos byte a byte (`ZipBuilder`), con los mismos nombres y en el mismo orden que en Python; una entrada con otro CRC y una cifrada son `UnreadableEntry` dentro del reporte; el error del final llega después del último byte con lecturas de 1, 7, todo y 64 KiB; una bomba de 128 MiB se infla solo lo que se lee, también si el manifiesto la lista; y cada caso de los vectores leído desde un ZIP de `System.IO.Compression` da su reporte;
+  - `FolderSourceTests` (5): el orden, los archivos ocultos, los enlaces simbólicos (y uno listado da `UnreadableEntry` y 1), una carpeta que no se puede listar (2) y una que no existe;
+  - `PythonParityTests` (6, TST-045 parte C): la CLI con `--json` y `python3 -I jornada_ledger_ref.py verify --json` dan el mismo reporte salvo `tool`, el mismo código y el mismo stderr vacío o no, sobre 11 casos de los vectores, la carpeta con un enlace simbólico, entradas ilegibles (también en Zip64), cada uno de los 41 casos de las reglas del ZIP y un final dañado; y el lector de C# da, sobre los bytes que arma Python, lo que Python espera. Sin `python3`, se saltan en local y fallan en CI.
+
+  Dos pruebas (una carpeta y un paquete que no se pueden leer) se saltan si corren como `root`, que todo lo puede leer; como otro usuario pasan.
+- **`Jornada.Verifier.Tests`** (de 102 a 103): `PackageVerifierSpecificationTests` agrega la corrección de #360. Un *stream* de `ledger/` que falla después de sus `bytes` más uno da `SizeMismatch` en el paso 1 y `UnreadableEntry` en el `seq` 1 en el paso 3; uno que falla dentro da `UnreadableEntry` en los dos; `datos/marcajes.csv` más largo y con la misma falla da `SizeMismatch`.
+- **`Jornada.ArchitectureTests`** (de 224 a 225): la CLI solo llega a `Jornada.Verifier`.
+- **Python** (`check-vectors vectors/verify-v1`): los 95 reportes desde memoria, desde un ZIP leído con `zip_source` y el íntegro desde una carpeta, como antes; además, los 41 casos de las reglas del ZIP y una bomba de 64 MiB; 14 formas del comando `verify` (`--json`, una carpeta, `--`, un manifiesto con otro CRC que da su hallazgo y 1, dos paquetes, una opción desconocida y sin argumentos, además de las de antes); y la corrección de #360 (`_check_late_failure`, que falla con la lógica anterior).
+- **Sin cambios:** los otros cinco `check-vectors`; `EvidencePackageTests` (18, Testcontainers), que corre `PackageVerifierV1` sobre el escritor real, sigue en verde con la corrección de #360; y la prueba de `BannedSymbolsEnforcementTests`, que compila cada proyecto, acepta la única excepción nueva de `Console`.
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4, §7 y §8. Cada uno es una `PREGUNTA ABIERTA` de ADR-IMP-012 (de la 18 a la 27):
+
+41. **Un lector de ZIP propio, igual en C# y Python.** `SUPUESTO:` `ZipArchive` y `zipfile` deciden distinto el CRC, una entrada cifrada, el nombre local, los métodos y los nombres sin la marca UTF-8; con ellos, C# y Python darían reportes distintos de un mismo ZIP raro, y .NET daría los bytes cifrados de una entrada como si fueran los del archivo. Cada implementación aplica las reglas del punto 14 con su biblioteca base. `PREGUNTA ABIERTA:` ¿se aprueba mantener dos lectores, o basta `ZipArchive` en la CLI y que el reporte de un ZIP raro difiera?
+42. **Nombres.** `SUPUESTO:` con la marca UTF-8 (bit 11), UTF-8 estricto: si no lo es, el archivo no es un ZIP (1, sin reporte). Sin la marca, cp437, como `zipfile`. El escritor solo escribe nombres ASCII o con la marca, así que un nombre no ASCII sin la marca nunca coincide con el manifiesto: es `ExtraFile`, y el archivo listado, `MissingFile`. El campo 0x7075 hace ilegible la entrada. `PREGUNTA ABIERTA:` ¿un nombre no ASCII sin la marca debe ser `UnreadableEntry`, como proponía §7?
+43. **Entradas que no se pueden leer.** `SUPUESTO:` cifrada, con los bits 5 o 6, con otro método que Stored o Deflate (también Deflate64), con el campo 0x7075, con un encabezado local que no coincide, con datos dañados o más cortos, o con otro CRC-32 da `UnreadableEntry` en esa entrada (1). El CRC se revisa en la lectura después del último byte; los bytes comprimidos que sobran se ignoran y un Deflate sin bloque final se acepta si el tamaño y el CRC coinciden. Queda una diferencia: dentro de un Deflate dañado, el punto exacto donde `DeflateStream` y `zlib` ven el daño puede variar; las dos dan 1. `PREGUNTA ABIERTA:` ¿se aprueba?
+44. **Carpeta.** `SUPUESTO:` todos los archivos, también los ocultos; un enlace simbólico nunca se sigue y es una entrada que no se puede leer; la carpeta raíz sí puede ser un enlace; un archivo especial (FIFO, *socket*) se abre como archivo, y un FIFO sin escritor detiene la lectura; una carpeta que no se puede listar da 2. `PREGUNTA ABIERTA:` ¿un archivo especial debe ser `UnreadableEntry` sin abrirse?
+45. **`--online`.** `SUPUESTO:` hasta 31h da 3 sin leer el paquete. `--servidor` solo va con `--online` y es una dirección `https` absoluta sin usuario. `PREGUNTA ABIERTA:` ¿debe verificar sin red y dar 3, o ser un error de uso (2)?
+46. **Texto.** `SUPUESTO:` UTF-8 sin BOM y LF en todo sistema, también en Windows. En una ruta o un código de verificación del paquete, la barra invertida y los caracteres de control, de formato, separadores, sustitutos, de uso privado o sin asignar se escriben como `\u{XXXX}`. Se listan los primeros 20 hallazgos de cada paso; `--json` los da todos. `PREGUNTA ABIERTA:` ¿se aprueba? ¿En Windows debe escribir CRLF?
+47. **Un archivo que no es un ZIP.** `SUPUESTO:` da 1 sin reporte, también con `--json` (stdout vacío y el motivo en stderr): no hay paquete que nombrar. Es una falla del archivo completo; la de una entrada es un hallazgo. `PREGUNTA ABIERTA:` ¿debe haber un reporte con un hallazgo del archivo? Cambiaría `jornada-verify-report/v1`.
+48. **`FromZip` y `FromDirectory` en la biblioteca.** `SUPUESTO:` son públicas, para que la CLI solo dé formato y para que 31b-2 y la Api lean igual; la biblioteca sigue sin red, y solo lee disco si se le da una carpeta. `PREGUNTA ABIERTA:` ¿se aprueba, o la lectura debe vivir solo en la CLI?
+49. **Opciones.** `SUPUESTO:` cada opción va una vez; `--version` y `--ayuda` van solas; `--` termina las opciones, para un paquete cuyo nombre empieza con `-`. `PREGUNTA ABIERTA:` ¿se aprueba?
+50. **`tool` de la CLI.** `SUPUESTO:` `jornada-verify/{versión}` con la versión del ensamblado (hoy 1.0.0), como la biblioteca escribe `Jornada.Verifier/1.0.0`. `PREGUNTA ABIERTA:` ¿la versión debe ser la de la publicación (31i)?
+
+### Para 31b-2 y después
+
+- **Paquetes dorados del escritor real (31b-2).** El generador de `tests/Jornada.IntegrationTests` y las pruebas de integración de TST-045 (la CLI y Python como procesos) y de TST-041 (§2). La CLI ya da los mismos bytes que Python sobre los vectores y sobre las reglas del ZIP; falta hacerlo sobre ZIP del job real y con procesos.
+- **Los ZIP del escritor.** `PackageZipWriter` (Reporting) escribe nombres ASCII, Deflate con descriptor de datos (bit 3), sin cifrar y con Zip64 solo donde hace falta: debe cumplir las reglas del punto 14. Se comprobó a mano, sin dejar la prueba para no tocar Reporting en esta parte: `FromZip` lee los ZIP de dos pruebas de `PackageZipWriterTests`, uno con más de 65 534 entradas (Zip64), con las mismas rutas y bytes que `ZipArchive`. 31b-2 lo fija sobre sus paquetes dorados.
+- **31h.** `--online` deja de dar 3 fijo: baja el JWKS, consulta el registro y compara `anchorStart` con el testigo público. `CommandLine` ya lee `--servidor`.
+- **31i.** El *dotnet tool* y los binarios de un solo archivo usan este proyecto; la versión de `tool` se decide con la `PREGUNTA ABIERTA` 27 de ADR-IMP-012.
+
+## 10. Parte 31b-2: paquetes dorados y pruebas de integración
+
+Fija sobre ZIP del escritor real lo que §7 a §9 fijaron sobre un paquete armado para los vectores, y corre la CLI y el verificador Python como procesos sobre el ZIP que guarda el job (TST-045) y sobre treinta días anclados que el DBA altera (TST-041). Ajusta los puntos 10, 13 y 14 de [ADR-IMP-012](../adr/ADR-IMP-012-reporte-de-verificacion.md) (una tubería da 2; las pruebas nuevas). No cambia ningún formato congelado, la forma del reporte, Reporting ni el escritor. No agrega paquetes NuGet ni de Python.
+
+### Qué se construyó
+
+- **El mundo dorado** (`tests/Jornada.IntegrationTests/EvidencePackageTests.Golden.cs`). SQL Server y Azurite con Testcontainers, ids fijos (`0199e000-…`), un reloj fijo (el `IClock` de NodaTime de `AnchorWorld`, que leen el ledger, el anclaje y el escritor, en lugar del `FakeTimeProvider` que decía §2) y la firma determinista de la llave de prueba v1 (`DeterministicEcdsa.cs`, enlazado como fuente desde `Jornada.Verifier.Tests`, RFC 6979). Las entradas del ledger son de verdad (`IIntegrityLedger`, con su cadena y `AnchorDailyRootsJob`); los datos de `datos/` salen de los dobles de cada razón social (`ExportSources`), como en el resto de `EvidencePackageTests`. Un tenant, del 2027-03-01 (D0) al D8:
+  - **Comercial del Norte** (Monterrey): Ana con entradas en D0, D1, D3, D4, D6, D7 y D8 (13), y Beto en D4, D5 y D6 (5);
+  - **Servicios del Centro** (Ciudad de México): Dora en D3 y D4 (4), y Elsa en D4: su entrada `seq` 1 todavía bajo Comercial del Norte y la 2 bajo Servicios del Centro, que la contrata ese día;
+  - el anclaje corre el D6 a las 00:10 (D0 a D5); el corte es el D8 a las 18:00, así que D6 y D7 no tienen anclaje;
+  - una corrección rechazada de Ana del D3, con eventos que referencian sus `seq` 1 y 6, como la arman las pruebas de 30e.
+- **Tres paquetes dorados** en `tests/Jornada.Verifier.Tests/vectors/verify-v1/packages/`, escritos por `EvidencePackageWriter` (Reporting) con su plantilla, `LEEME.txt`, `correcciones.csv`, pruebas, anclajes, manifiesto y firma:
+
+  | Paquete | Razón social y periodo | Qué fija | Entradas | Bytes |
+  |---|---|---|---|---|
+  | `tramos.zip` | Comercial del Norte, D3 a D4 | Ana en dos tramos: el del génesis (`seq` 1 a 2, por la corrección) y el que empieza en la hoja del D1 (`seq` 5 a 8); Beto desde su génesis | 22 | 15 036 |
+  | `sin-prueba.zip` | Comercial del Norte, D5 a D6 | Días sin anclaje: el tramo de Ana (`seq` 7 a 12) termina después de su última prueba y antes del corte (`seq` 13, fuera); el de Beto (`seq` 1 a 5) llega al corte | 17 | 11 971 |
+  | `segunda-razon-social.zip` | Servicios del Centro, D3 a D4 | Dos razones sociales en los anclajes; la hoja del D4 de Elsa es su `seq` 2, bajo la segunda | 17 | 11 747 |
+
+  Los ZIP son los del escritor tal cual (Deflate con descriptor de datos, nombres ASCII): cumplen el punto 14 de ADR-IMP-012 y `PackageSource.FromZip` los lee, lo que §9 había comprobado a mano.
+- **Cómo se regeneran** (`SUPUESTO` 55). `JORNADA_WRITE_VECTORS=1` con `TST_045_the_golden_packages_of_verify_v1_are_what_the_real_writer_writes_and_the_reader_of_ZIP_reads_them` (Docker) escribe los ZIP; después, la misma variable con `Jornada.Verifier.Tests` (sin SQL) regenera `packages.json`. Una corrida normal escribe los paquetes en memoria y compara sus **entradas** (rutas y bytes, leídas con `FromZip`) con las de los ZIP guardados, no los bytes del ZIP, que dependen de zlib. La misma prueba exige que el motor apruebe los pasos 1 a 5 (3, sin ruptura), que la verificación propia de `EvidencePackageTests` también lo haga, y los tramos, los cortes, los rangos de anclaje y la razón social de cada paquete.
+- **Casos sobre los paquetes dorados** (`vectors/verify-v1/packages.json`, de `PackageCaseVectors.cs`; `SUPUESTO` 56). §2 los llamaba "los casos de `cases.json`"; el archivo de los vectores es `verify.json`, y estos casos van aparte porque sus paquetes son ZIP, no entradas en base64. Cada paquete lleva su SHA-256. Cada caso quita, agrega o reemplaza entradas de un paquete, y después cambia el bit menor de un byte (`flip`: ruta y posición); un cambio "listado y firmado" actualiza `manifest.json` y vuelve a firmar con la llave v1. 21 casos, con su código de salida y los bytes de su reporte:
+  - los tres íntegros (3), un byte de `datos/marcajes.csv` en cada uno (1, `Sha256Mismatch` en esa ruta) y `tramos` sin llaves (3);
+  - `tramos`: el `seq` 6 de Ana una hora antes, firmado (`LeafMismatch` en la hoja del D3, `seq` 6, `fromSeq` 5) y sin firmar (primero su archivo, y la cadena también); el `seq` 1 del tramo del génesis (`LeafMismatch` 2, `fromSeq` 1); la prueba del día base del segundo tramo quitada (`BaseProofNotListed` y `MissingBase`); el anclaje del D2, un día sin entradas, con un byte de `generatedAt` cambiado (`PrevAnchorMismatch` en el siguiente); `correcciones.csv` que falta y un archivo de más;
+  - `sin-prueba`: el `seq` 10 de Ana (D6, después de su última prueba y antes del corte) cambiado da 3 sin ruptura, lo que hoy dice el `SUPUESTO` 35; su `seq` 8, la hoja del D4, da `LeafMismatch`; el `seq` 5 de Beto, que llega al corte, da `CutoffMismatch`;
+  - `segunda-razon-social`: la prueba del D4 de Elsa reemplazada por la de Dora (`WrongEmployee`) o con la otra razón social (`WrongEmployer`), su `seq` 1 bajo la primera razón social (`LeafMismatch` en la hoja del D4) y el anclaje del D4 quitado (`AnchorNotListed`, y `MissingAnchor` en las pruebas de ese día).
+
+  Como en `VerifyVectors.cs`, `firstBreak` y `chainBreak` de cada caso están escritos a mano y el generador los comprueba antes de guardar el reporte.
+- **C# y Python dan los mismos bytes.** `PackageCaseGoldenVectorTests` (C#) y `_check_package_cases` de `check-vectors vectors/verify-v1` (Python) leen cada ZIP con su propio lector, aplican el caso y comparan el reporte byte a byte y el código; un caso sin cambios también se verifica desde el ZIP. Los dos exigen que el JWKS publicado sea el de `verify.json`, que cada ZIP sea el de su SHA-256, al menos 20 casos y un caso por paquete. La CLI (`PythonParityTests`) da con `--json` el reporte de cada paquete íntegro, y el mismo que `verify --json` de Python.
+- **La CLI y Python como procesos** (`tests/Jornada.IntegrationTests/Support/VerifierProcesses.cs`; `SUPUESTO` 57). `Jornada.IntegrationTests` referencia el proyecto de la CLI: su `Jornada.Verifier.Cli.dll`, `.runtimeconfig.json` y `.deps.json` se copian a la salida de las pruebas, y el mismo `dotnet` que corre las pruebas la corre (`dotnet Jornada.Verifier.Cli.dll …`). No hace falta empaquetar ni instalar la herramienta. Python corre con `python3 -I jornada_ledger_ref.py verify`; sin `python3` la prueba se salta en local y falla en CI (`CI=true`). Cada proceso tiene dos minutos. `SameReport` exige el mismo código, stderr vacío y el mismo JSON con `tool` reemplazado.
+- **TST-045 (integración)** (`EvidencePackageTests.Processes.cs`). El job de la cola `exports` genera y guarda el ZIP; las llaves que publica la plataforma se escriben en un archivo para `--jwks`. El paquete íntegro da el mismo reporte en los dos, código 3, sin ruptura y con el folio del job. Con un byte cambiado en `datos/marcajes.csv` (y el ZIP armado de nuevo), los dos dan 1 y `firstBreak` es `Sha256Mismatch` en `datos/marcajes.csv`; el texto en es-MX de la CLI nombra el archivo. **El código del paquete íntegro es una línea** (`IntactToday = VerifyReportV1.IncompleteExitCode`): 31c-2 la cambia a `IntactExitCode`.
+- **TST-041 (integración)**, en la misma clase (`SUPUESTO` 53 y 54):
+  - treinta días anclados: Ana entra a las 14:00 y sale a las 23:00 UTC del D0 al D29 (`seq` 1 a 60), y una corrida de `AnchorDailyRootsJob` los ancla todos (30);
+  - antes del cambio, el job guarda el paquete del D1 al D28;
+  - el DBA, con una conexión que desactiva el *trigger* de solo-agregar, cambia `occurredAt` en los bytes canónicos de la entrada `seq` 31 (la entrada del D15) una hora antes, sin tocar el hash guardado, y la misma hora en el marcaje del doble de TimeTracking;
+  - la exportación honesta se niega: el job falla con `ExportEvidenceIntegrity`, no guarda archivos y registra un solo `Critical` con el `seq` 31 y sin datos personales (30d-2);
+  - un generador comprometido (el mismo escritor, pero la evidencia lee el ledger tal como está, sin recalcular un hash, y firma con una llave de prueba `export-signing-v9`) arma el paquete; con el JWKS del atacante, la CLI y Python dan el mismo reporte, código 1, y `chainBreak` (también `firstBreak`) es `LeafMismatch` de Ana en el `seq` 32 (la hoja del D15) con `fromSeq` 31: el trabajador y el tramo. Con las llaves de la plataforma, ese paquete ni siquiera pasa la firma: la CLI y Python dan el mismo reporte, 1, con `firstBreak` `UnknownKid` en `manifest.jws` (paso 2) y la misma `chainBreak` (revisión de #362, §11);
+  - el paquete de antes del cambio sigue dando 3 sin ruptura en los dos (0 desde 31c-2, con la misma línea), con sus anclajes del D0 al D29.
+
+  **Costo:** dos entradas por día y una sola corrida de anclaje mantienen la prueba en unos 3 s dentro de la clase (unos 12 s sola, con el arranque). Treinta días es lo que pide TST-041; con más trabajadores o más entradas por día no se prueba nada más.
+- **Una tubería no es un paquete** (corrección 4 de abajo; `SUPUESTO` 51). `VerifyCommand.OpenFile` abre el archivo en un hilo propio, espera hasta 10 s y solo usa un *stream* en el que se pueda hacer `Seek`.
+- **Repositorio:** el *lockfile* de `Jornada.IntegrationTests` (la referencia al proyecto de la CLI); `Jornada.Verifier.Tests.csproj` y `Jornada.Verifier.Cli.Tests.csproj` copian `packages.json` y los ZIP a su salida; el comentario del paso del verificador Python de `ci-backend.yml` nombra los casos sobre los paquetes dorados. Las líneas de CI no cambian: `dotnet test --solution` corre las pruebas nuevas y `check-vectors vectors/verify-v1` corre `_check_package_cases`.
+
+### Pruebas
+
+- **`Jornada.IntegrationTests`** (`EvidencePackageTests`, de 18 a 21, Testcontainers): los paquetes dorados, TST-045 con procesos y TST-041. La clase completa corre en unos 42 s con el arranque de los contenedores; dentro de ella, las tres nuevas toman 2.1, 1.5 y 3.1 s.
+- **`Jornada.Verifier.Tests`** (de 103 a 106): `PackageCaseGoldenVectorTests` exige que `packages.json` sea exactamente lo que genera `PackageCaseVectors` (y lo regenera con `JORNADA_WRITE_VECTORS=1`); que cada ZIP sea el de su SHA-256, pese menos de 32 KiB, esté firmado con la llave v1 y lo haya escrito `Jornada.Worker`; y que cada caso dé su reporte byte a byte y su código (los íntegros, 3).
+- **`tests/Jornada.Verifier.Cli.Tests`** (de 45 pruebas y 174 casos a 49 y 180): la tubería con escritor y sin él, y un dispositivo en el que se puede hacer `Seek` (`/dev/null`: 1, no es un ZIP), en `VerifyCommandTests`; y la CLI contra los paquetes dorados y contra Python en `PythonParityTests`.
+- **`Jornada.ArchitectureTests`** (225): la regla de la CLI, más estricta (corrección 2).
+- **Python** (`check-vectors vectors/verify-v1`): los 21 casos de `packages.json` y, en el comando `verify`, un FIFO (2); desde la revisión de #362 (§11), también `/dev/null` (1, sin reporte) y un *stream* sin `Seek` (2).
+
+### Correcciones de la revisión de #361
+
+Las cuatro son MINOR:
+
+1. **El estado de la nota** decía que 31a-2 estaba en revisión. Ahora dice que 31a-2 (#360) y 31b-1 (#361) están en `main`, y que 31b-2 está en revisión (§10).
+2. **La regla de la CLI en `RealSolutionTests`** solo miraba las referencias del ensamblado que empiezan con `Jornada.`. Ahora también exige que **todas** sean `Jornada.Verifier` o de la biblioteca base de .NET (`System`, `System.*`, `netstandard`), que el *lockfile* de la CLI solo tenga el proyecto `Jornada.Verifier` y el analizador que `Directory.Build.props` da a todo proyecto, y que ese sea el único paquete de `Directory.Build.props`.
+3. **`FolderSourceTests`** escribía U+E000 como un carácter invisible dentro de la cadena; ahora es el escape `"z.txt"`.
+4. **Una tubería como paquete** (`mkfifo`, `<(…)`, `/dev/stdin` desde una tubería) colgaba la CLI (un FIFO sin escritor) o terminaba en una `ArgumentException` sin controlar (con escritor: `FromZip` exige un *stream* en el que se pueda hacer `Seek`). Ahora da 2 con "el paquete debe ser un archivo, no una tubería", sin reporte y sin excepciones: .NET no distingue un FIFO de un archivo antes de abrirlo y abrirlo espera a un escritor, así que se abre en un hilo propio con un plazo de 10 s; lo que se abre tarde se cierra en cuanto se abre. Lo que abre a tiempo y no permite `Seek` también da 2: un ZIP se lee desde su final. Python no abre un FIFO ni un *socket* (`os.stat`) y revisa `seekable()`. Las pruebas, cada caso solo donde la plataforma tiene lo que usa:
+   - en C# (`VerifyCommandTests`), un FIFO sin escritor (2 al plazo, y lo que se abre tarde se cierra), un FIFO con escritor (2: no permite `Seek`) y `/dev/null` (1, no es un ZIP);
+   - en Python (`check-vectors vectors/verify-v1`), un FIFO (2, sin abrirlo), `/dev/null` (1, sin reporte) y un *stream* sin `Seek` que el comando recibe en lugar del archivo (2, cerrado y sin reporte). Como Python no abre un FIFO, no tiene el caso con escritor: el *stream* sin `Seek` es lo que ese caso daría. `/dev/null` y el *stream* llegaron con la revisión de #362 (§11).
+
+   Cambia los puntos 10 y 14 de ADR-IMP-012.
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4 y §7 a §9. El 51, el 56 y el 57 son también las `PREGUNTA ABIERTA` 28 a 30 de ADR-IMP-012; los demás son de cómo se prueba y quedan aquí.
+
+51. **Una tubería da 2.** `SUPUESTO:` un paquete que no es un archivo en el que se pueda hacer `Seek` es un error de uso, como una ruta que no se puede abrir: el lector del punto 14 empieza por el final del ZIP, y leer una tubería exigiría copiarla completa. La CLI espera 10 s a que se abra; un FIFO sin escritor da 2 al plazo ("No se abrió a tiempo"), y Python da 2 sin abrirlo. Un dispositivo en el que se puede hacer `Seek` (`/dev/null`) se lee como archivo. Un FIFO **dentro de una carpeta** sigue como dice el `SUPUESTO` 44: se abre y, sin escritor, detiene la lectura. `PREGUNTA ABIERTA:` ¿se aprueba 2, o la CLI debe copiar una tubería a memoria (hasta un límite) para aceptar `jornada-verify <(…)`? ¿Son correctos los 10 s?
+52. **El cuerpo de las entradas doradas.** `SUPUESTO:` el mundo dorado escribe `PunchRecorded` con los campos que leen las pruebas (tipo, canal, `occurredAt`, `receivedAt`, `offline` y las dos zonas), no con todos los de `PunchLedger.PunchRecordedBody`: ningún paso del verificador lee el cuerpo y el ledger lo guarda tal como llega. Las entradas son de verdad en todo lo demás (su cadena, su hash, sus pruebas y sus anclajes). `PREGUNTA ABIERTA:` ¿deben salir de `RecordPunch` de TimeTracking, a costa de montar ese módulo en el generador, antes de que 31c-2 compare `datos/` con las entradas?
+53. **Lo que cambia el DBA en TST-041.** `SUPUESTO:` el DBA cambia los bytes canónicos de `integ.LedgerEntry` con el *trigger* de solo-agregar desactivado, sin tocar el hash guardado, y el marcaje en el doble de TimeTracking: la base de estas pruebas no tiene `time.Punch`, y `datos/` sale de los dobles en toda la clase. Un DBA que también recalculara los hashes y los `prevHash` siguientes daría la misma ruptura: la hoja del D15 es la del anclaje, que está en WORM. Esa variante no se prueba. `PREGUNTA ABIERTA:` ¿debe TST-041 correr también contra `time.Punch` y con la variante que recalcula la cadena, cuando haya un mundo de integración con TimeTracking y Reporting juntos?
+54. **El generador comprometido.** `SUPUESTO:` es el escritor real con dos cambios: la evidencia lee el ledger tal como está, sin recalcular un hash, y firma con una llave de prueba (`export-signing-v9`) que publica un JWKS del atacante. Así pasan los pasos 1 y 2, y la ruptura es del paso 3. No cubre a un generador que además reescriba pruebas y anclajes: sin red, el primer enlace de la cadena de anclajes se acepta sin comprobarlo (`SUPUESTO` 39), y solo `--online` (31h) lo compara con el testigo público. `PREGUNTA ABIERTA:` ¿basta este modelo para TST-041, o la prueba debe esperar a 31h y cubrir también ese generador?
+55. **La regeneración de los paquetes dorados.** `SUPUESTO:` se regeneran en dos pasos (los ZIP con Docker y `packages.json` sin SQL), y la corrida normal compara entradas. Cualquier cambio del escritor que cambie un byte de una entrada (la plantilla, `LEEME.txt`, un CSV o la versión de `generator`, que es la del ensamblado, hoy `Jornada.Worker/1.0.0`) hace fallar la prueba hasta regenerar los dos y revisar el diff de `packages.json`. Una compilación con otra versión de ensamblado también la haría fallar; CI no la cambia. `PREGUNTA ABIERTA:` ¿se aprueba que los dorados fallen con cada cambio del escritor, o la comparación debe ignorar `generator`?
+56. **Qué casos van sobre los paquetes dorados.** `SUPUESTO:` 21 casos, no los 95 de `verify.json`: los códigos de forma (un manifiesto, un JWS, una prueba o un anclaje fuera de su forma, los límites y una entrada que no se puede leer) ya se fijan sobre el paquete sintético. Sobre los dorados van el paquete íntegro, `marcajes.csv` (TST-045), sin llaves y lo que solo tiene sentido con lo que escribe el escritor real: tramos desde una hoja base y desde el génesis, la cola de un tramo antes del corte, el corte, días sin entradas o sin anclaje y dos razones sociales. `PREGUNTA ABIERTA:` ¿se aprueba este subconjunto, o deben repetirse sobre los dorados todos los casos de `verify.json` que apliquen?
+57. **La CLI como proceso.** `SUPUESTO:` en la integración, la CLI es el ensamblado compilado que corre `dotnet`, no el *dotnet tool* empaquetado ni un binario de un solo archivo: la prueba es de su comportamiento, y empaquetar y publicar son de 31i. `PREGUNTA ABIERTA:` ¿debe la integración correr también el *dotnet tool* instalado desde un `.nupkg` local, sin publicarlo?
+
+### Para 31c-1 y después
+
+- **31c-1** (§11). Los paquetes dorados no cambiaron: su plantilla no nombra las columnas de referencia, que solo van si la plantilla las pide (`SUPUESTO` 58). 31c-2 las agrega a la plantilla de los dorados y los regenera con `packages.json` (dos pasos, `SUPUESTO` 55); los casos revisan que los reportes solo cambien en lo esperado.
+- **31c-2.** Cuando el paso 6 permita el 0:
+  - `IntactToday` de `EvidencePackageTests.Processes.cs` pasa a `VerifyReportV1.IntactExitCode` (una línea), para TST-045 y para el paquete de antes del cambio de TST-041;
+  - `PackageCaseVectors` regenera los íntegros con 0, y cambia la prueba que hoy exige 3;
+  - TST-041 puede exigir además lo que el paso 6 diga del marcaje del D15 en `datos/` (si el DBA solo cambiara `time.Punch`, sin tocar el ledger, el paso 6 es el que lo ve).
+- **31h.** Un caso de TST-041 con un generador que reescribe pruebas y anclajes, si la `PREGUNTA ABIERTA` del `SUPUESTO` 54 lo pide.
+- **31j.** Al confirmar TST-041 y TST-045 y actualizar la trazabilidad (§2), sus pruebas de integración son las de `EvidencePackageTests` con el rasgo `TST`: los paquetes dorados, TST-045 con procesos y TST-041. El repositorio no tiene un registro de TST como `implemented-rf.txt`; hoy la trazabilidad es el rasgo y esta nota.
+
+## 11. Parte 31c-1: referencias `entryHash` en `datos/`
+
+Agrega a `datos/` la referencia de cada fila a la cadena del trabajador que pide 04 REP-028: `punch.entryHash` en los marcajes y `workday.entryHashes` en las jornadas, cuando la plantilla los nombra. Cada referencia es el hash que la entrada **guarda**, leído en la misma lectura `SNAPSHOT` del paquete, y el paquete lleva en `ledger/` el día UTC completo de cada entrada referenciada, también fuera del periodo, como 30e con `correcciones.csv`. Trae además las tres correcciones MINOR de la revisión de #362. No cambia la forma de `jornada-export-template/v1`, el manifiesto, el reporte, la CLI ni los paquetes dorados. No agrega migraciones ni paquetes NuGet o de Python.
+
+### Qué se construyó
+
+- **Vocabulario** (`ExportVocabulary`, Platform.Contracts):
+  - dos tipos nuevos: `EntryHash` (32 bytes en hexadecimal en minúsculas, como `*_entry_hash` de `correcciones.csv`) y `EntryHashes` (varios, en `seq` ascendente y sin repetir, unidos como las banderas);
+  - dos campos, cada uno el último de su conjunto: `punch.entryHash` (marcajes) y `workday.entryHashes` (jornadas). No son sensibles, solo aceptan el formato por omisión y ningún otro conjunto los tiene.
+
+  El encargo pedía detenerse si cambiaba la forma de la plantilla o del vocabulario. No cambia: una plantilla sigue siendo archivos con columnas (campo, encabezado y formato), y una plantilla guardada sigue siendo válida. Como dice la nota de BLK-F1-029, el vocabulario solo crece, así que `jornada-export-template/v1` no cambia de nombre (`SUPUESTO` 58).
+- **`IIntegrityLedger.GetEntryHashesAsync(employee, seqs)`** (Integrity):
+  - da el `EntryHash` **guardado** de cada `seq`, nunca recalculado de los bytes canónicos (`SUPUESTO` 61);
+  - lee en el tenant de la solicitud (RLS y el filtro de EF) y no bloquea nada; dentro de la transacción `SNAPSHOT` del paquete es del momento del corte;
+  - un `seq` que la cadena no tiene no está en la respuesta, como en `GetFingerprintsAsync`: decide quien llama;
+  - lee a lo más `MaxEntryHashes` (1000) a la vez (`ArgumentException` si son más). Un `seq` repetido cuenta una vez.
+- **El generador** (`AuthorityExportGenerator`, Reporting):
+  - lee los hashes solo para un archivo cuya plantilla tiene la columna;
+  - un marcaje referencia la entrada que lo registró (`PunchForExport.LedgerSeq`), y una jornada las de todos los marcajes que el cálculo puso en ella, también los invalidados (`WorkdayForExport.PunchIds`), en `seq` ascendente y sin repetir (`SUPUESTO` 59);
+  - para las referencias de una jornada lee sus marcajes, como ya hacía para `workday.startLocal` y `workday.endLocal`;
+  - lee por páginas de `MaxEntryHashes` y guarda cada `seq` que escribió en `GeneratedAuthorityExport.References`, por trabajador y en orden;
+  - una entrada que la cadena no tiene es una `EvidenceIntegrityException` con el trabajador y el `seq` (SEC-006), nunca una celda vacía (`SUPUESTO` 62);
+  - un marcaje de una jornada que no está en la lectura de los marcajes es una `InvalidOperationException` (`SUPUESTO` 63).
+- **Las celdas** (`ExportCellFormatter`, `AuthorityExportRows`):
+  - un hash va en hexadecimal en minúsculas (`Convert.ToHexStringLower`), y uno que no mide 32 bytes es una `InvalidOperationException`;
+  - una lista va unida con `|` (`EntryHashSeparator`, el mismo carácter que `FlagSeparator`; `SUPUESTO` 60), en el orden en que llegó, y vacía si no tiene ninguno;
+  - una fila a la que el generador no le dio sus referencias falla en lugar de escribir la columna vacía;
+  - el escritor de CSV no protege estas celdas (el hexadecimal no puede empezar una fórmula) y entrecomilla una lista cuando el separador del archivo es `|`.
+- **El escritor del paquete** (`EvidencePackageWriter`). Las referencias de `datos/` se suman a las de las correcciones en `ChainEvidenceRequest.ReferencedSeqs` y pasan las mismas revisiones: a lo más el corte, y cada una dentro de un tramo (`SUPUESTO` 64). Así `ledger/` lleva el día UTC completo de cada una, y la lectura del ledger (`IIntegrityEvidence.ReadLedgerAsync`, que compara el hash guardado de cada entrada con el de sus bytes) falla si alguno no coincide: el ZIP queda sin su registro final. El escritor solo guarda los `seq`; los hashes recalculados de `ledger/` siguen siendo solo para `correcciones.csv`, que se escribe después.
+- **Lo que no cambia** (RF-AUT-006 CA1 y `SUPUESTO` 12): JORNADA-PROPIA v1 no tiene las columnas, "STPS-prueba" escribe las mismas columnas y los paquetes dorados de 31b-2 son los mismos bytes por entrada (`TST_045_the_golden_packages…` pasa sin regenerar).
+
+### Pruebas
+
+- **`Jornada.Modules.Reporting.Tests`** (466, 9 nuevas):
+  - el generador escribe el hash guardado de cada marcaje y de los marcajes de cada jornada, y da `References`;
+  - sin la columna no lee ningún hash ni referencia nada;
+  - una jornada referencia todos sus marcajes, también los invalidados, en `seq` ascendente y una vez cada uno;
+  - una entrada que la cadena no tiene es una `EvidenceIntegrityException` sin datos personales en el mensaje;
+  - un marcaje de una jornada fuera de la lectura falla;
+  - las celdas (hexadecimal, orden, `|`, vacía, longitud o tipo equivocados) y el CSV con separador `|`;
+  - una fila sin sus referencias falla.
+- **`Jornada.Modules.Platform.Tests`** (396, 4 nuevas): los dos campos son los últimos de su conjunto y ningún otro conjunto los tiene; el *parser* los acepta como cualquier columna con el formato por omisión y rechaza otro formato o el campo en otro conjunto; JORNADA-PROPIA v1 no los tiene.
+- **`Jornada.IntegrationTests`**, con Testcontainers:
+  - `LedgerTests` (12, una nueva, SEC-006). `GetEntryHashesAsync` da por `seq` el hash del recibo de cada `AppendAsync`, sin los `seq` que la cadena no tiene (0 y 7) ni repetidos. Da vacío para una solicitud vacía y para un trabajador sin cadena. Otro tenant, con el mismo id de trabajador, solo ve su propia entrada. Más de 1000 es `ArgumentException`. Después de que el DBA cambia los bytes canónicos del `seq` 2 sin tocar su hash, sigue dando el hash guardado, que ya no es el que dan los bytes.
+  - `EvidencePackageTests` (de 21 a 24, `EvidencePackageTests.References.cs`). El mundo: Ana con una pausa de su jornada del D4 capturada sin conexión y sincronizada el D8 (`seq` 10), y Beto con la salida de su jornada del D4 sincronizada el D6 (`seq` 3).
+    - Con la plantilla de las referencias, cada hash de `marcajes.csv` y `jornadas.csv` es el guardado y el que el verificador recalcula de `ledger/`. Ana lleva dos tramos (`seq` 3 a 8 desde la hoja del D0, y el `seq` 10 desde la hoja del D6) y Beto uno (`seq` 2 a 3, desde la hoja del D0). Los cortes son esas entradas, el paquete lleva las pruebas del D6 y del D8, y los anclajes van del D0 al D8.
+    - Sin la plantilla, el mismo mundo no lleva ninguna entrada fuera del periodo y no tiene las columnas.
+    - El DBA cambia los bytes del `seq` 10 sin tocar su hash. La exportación honesta se niega (`EvidenceIntegrityException` de Ana en el `seq` 10, sin ZIP válido). El paquete de un escritor sin comprobaciones nombra en `datos/` el hash guardado, y el paso 3 rompe en ese `seq`: `LeafMismatch`, con `fromSeq` 10 y `seq` 10, porque es la hoja del D8 (`SUPUESTO` 61).
+  - `StructureEndpointsTests` (143, RF-AUT-006 CA1), `ExportGenerationTests` (17), `AuditChainTests` (9) y `PunchPipelineTests` (7): sin cambios.
+- **`Jornada.Verifier.Tests`** (106), **`Jornada.Verifier.Cli.Tests`** (180, 2 omitidas por la plataforma: corren como `root`) y **`Jornada.ArchitectureTests`** (225): sin pruebas nuevas; `packages.json` cambia solo el nombre de un caso (corrección 2).
+
+### Correcciones de la revisión de #362
+
+Las tres son MINOR; no hubo BLOCKER ni MAJOR.
+
+1. **TST-041 con las llaves de la plataforma** (`EvidencePackageTests.Processes.cs`) solo revisaba el código de la CLI. Ahora la CLI y Python dan el mismo reporte (`SameReport`), código 1, con el `kid` del atacante, `firstBreak` `{"code":"UnknownKid","path":"manifest.jws","step":2}` y la misma `chainBreak` que con el JWKS del atacante.
+2. **El nombre de un caso de `packages.json`** decía que el `seq` 5 de Beto se movía una hora después. El cambio de bit (`XOR 0x01` en la hora) lleva las 15:00 a las 14:00: es una hora **antes**. Se revisaron los demás: el `seq` 1 de Ana (14:00 → 15:00) y el de Elsa (16:00 → 17:00) van después, y los `seq` 6, 8 y 10 de Ana (23:00 → 22:00) van antes. El comentario de `Hour()` en `PackageCaseVectors.cs` dice ahora cada dirección. Se regeneró `packages.json`: solo cambia ese nombre, y los ZIP no cambian.
+3. **El comando `verify` de Python** (`check-vectors vectors/verify-v1`) ahora también prueba:
+   - `/dev/null`: 1, sin reporte (solo donde existe);
+   - un *stream* que se abre y no permite `Seek`: 2, sin reporte, con un mensaje en stderr y el *stream* cerrado. Corre igual en toda plataforma porque `_verify_command` recibe el `opener` que usa en lugar de `open`.
+
+   Quitar la revisión de `seekable()` hace fallar el caso nuevo. La frase de la corrección 4 de §10 dice ahora exactamente qué prueba cada lenguaje.
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4 y §7 a §10. El 60 y el 65 son también las `PREGUNTA ABIERTA` 31 y 32 de ADR-IMP-012, porque fijan lo que leerá el paso 6. Los demás son del generador y quedan aquí.
+
+58. **Las columnas van solo si la plantilla las nombra** (sigue el 12). `SUPUESTO:` `punch.entryHash` y `workday.entryHashes` son campos como los demás, al final de su conjunto. JORNADA-PROPIA v1, "STPS-prueba" (RF-AUT-006 CA1) y los paquetes dorados no cambian. Agregar campos no cambia la forma de `jornada-export-template/v1`, así que el esquema no cambia de nombre. `PREGUNTA ABIERTA:` ¿se publica una versión 2 de JORNADA-PROPIA con las dos columnas, o van siempre, como lista REP-028 (la 12)?
+59. **Qué entradas referencia cada fila.** `SUPUESTO:` un marcaje, la entrada `PunchRecorded` que lo registró (también la del marcaje que agrega una corrección). Una jornada, las de todos sus marcajes, también los invalidados, en `seq` ascendente y sin repetir. Cuando el valor de una fila es el vigente después de una corrección, la referencia sigue siendo la entrada que registró el marcaje; las entradas de la corrección están en `correcciones.csv`. `PREGUNTA ABIERTA:` ¿una jornada debe referenciar solo sus marcajes vigentes, o también las entradas de las correcciones que la cambiaron?
+60. **El separador de la lista.** `SUPUESTO:` `|`, el de las banderas: un hash en hexadecimal no lo contiene, así que partir la celda es inequívoco, y una jornada sin marcajes deja la celda vacía. Un CSV cuyo separador es `|` entrecomilla la celda (RFC 4180), así que 31c-2 primero lee la celda y después la parte. `PREGUNTA ABIERTA:` ¿se aprueba `|`, o se prefiere `;` o un espacio?
+61. **El hash guardado, no el recalculado** (el caso del DBA). `SUPUESTO:` los archivos de la plantilla se escriben antes que `ledger/`, así que el generador escribe el hash que guarda la entrada. La lectura del ledger lo compara después con el de sus bytes y niega el paquete si no coinciden (`ExportEvidenceIntegrity`, sin reintento). Un paquete escrito sin esa comprobación rompe en el paso 3, y desde 31c-2 también en el paso 6. `PREGUNTA ABIERTA:` ¿deben escribirse los archivos de la plantilla después de `ledger/`, como `correcciones.csv`, para escribir el hash recalculado? Cambiaría el orden de las entradas del ZIP y los paquetes dorados.
+62. **Una entrada que falta.** `SUPUESTO:` una fila cuya entrada no está en la cadena es un incidente de integridad (`EvidenceIntegrityException` con el trabajador y el `seq`; el job falla con `ExportEvidenceIntegrity`, sin reintento y con un solo `Critical` sin datos personales, 30d-2), nunca una celda vacía. Un marcaje sin `seq` no llega al generador: la lectura de TimeTracking lo rechaza, porque un marcaje canónico siempre tiene su `seq`. `PREGUNTA ABIERTA:` ¿se niega el paquete completo, o se escribe la fila sin referencia y el paquete lo declara?
+63. **Un marcaje de una jornada fuera de la lectura.** `SUPUESTO:` las referencias de una jornada salen de los marcajes que lee el generador (el periodo con 2 días de margen). Si un marcaje de la jornada no está en esa lectura, Attendance y TimeTracking no coinciden, y la generación falla con una `InvalidOperationException`, como un error inesperado y no como un incidente de integridad. No escribe la lista sin ese marcaje. `PREGUNTA ABIERTA:` ¿debe ampliarse la lectura hasta encontrarlo?
+64. **Qué lleva el paquete por una referencia.** `SUPUESTO:` cada `seq` referenciado entra en `ReferencedSeqs`, y el paquete lleva el día UTC completo de su entrada con sus pruebas, también fuera del periodo, como 30e. Una marca sincronizada días después puede traer otras entradas del trabajador de ese día (PRV-035: en `ledger/` van los cuerpos de esas entradas). `PREGUNTA ABIERTA:` ¿se acepta para la minimización, o se debe recortar ese día a la entrada referenciada, con un tramo que empiece en ella y una prueba que no sea de la hoja?
+65. **Solo el hash en la celda.** `SUPUESTO:` la celda lleva solo el hash, como pide REP-028, sin el `seq` (que `correcciones.csv` sí lleva en `*_seq`). En 31c-2, una referencia que coincide con un hash recalculado se vuelve un punto de control en su `seq`. Una que no coincide con ninguno da `UnknownEntryHash` con archivo, fila y columna, pero sin `seq`, así que la ruptura de la cadena sigue cayendo en el siguiente punto de control (en la prueba del DBA, la hoja del D8 es la misma entrada). `PREGUNTA ABIERTA:` ¿agregar `punch.ledgerSeq` y `workday.ledgerSeqs` al vocabulario para que 31c-2 ponga la ruptura en el `seq` exacto de una referencia que no coincide?
+
+### Para 31c-2
+
+- La plantilla de los paquetes dorados agrega `punch.entryHash` y `workday.entryHashes`. Se regeneran los ZIP y `packages.json` en dos pasos (`SUPUESTO` 55), y los casos que cambian un byte de `datos/marcajes.csv` revisan que los reportes solo cambien en lo esperado.
+- El lector de `plantilla/{id}.json` busca las columnas por su campo (`punch.entryHash`, `workday.entryHashes`), no por su encabezado, que la plantilla elige. Lee la celda con RFC 4180 y la parte con `|` (`SUPUESTO` 60). Una celda vacía de `workday.entryHashes` es una jornada sin marcajes, no una ruptura.
+- El mundo de `EvidencePackageTests.References.cs` ya tiene un paquete con referencias fuera del periodo y su caso del DBA: el paso 6 puede exigir allí `UnknownEntryHash` en la fila del folio `J-00010-00000`.
+- `IntactToday` y los íntegros de `PackageCaseVectors` pasan a 0 como dice §10.
+
+## 12. Parte 31d: registro de verificación pública
+
+Agrega `plat.PublicVerificationRecord` (06 ENT-PublicVerificationRecord), el registro público del que leerá `/verify` en 31e. Cuando una exportación se completa, Reporting escribe en el outbox, en la misma transacción, el comando `RegisterPublicVerificationV1`, como dice la nota de 07 §5.2. Platform lo aplica de forma idempotente por `Code`. Las consultas por código, por folio y por hash del manifiesto quedan en `Platform.Contracts` para 31e; esta parte no agrega endpoints. Trae además la corrección MINOR de la revisión de #363. No agrega paquetes NuGet ni de Python, y no cambia el manifiesto, el paquete, la CLI ni los paquetes dorados.
+
+### Qué se construyó
+
+- **Contratos** (`Platform.Contracts`, espacio de nombres `PublicVerification`):
+  - `RegisterPublicVerificationV1(Code, ExportJobId, Kind, ManifestSha256, EmployerLegalName, RecordCount, GeneratedAt)`. El tenant va en el sobre del outbox, como en todo comando. No vive en `IntegrationEvents` porque lleva un texto y bytes, que la regla R7 no admite ahí; es un comando como `OpenApprovalV1` (`SUPUESTO` 75).
+  - `PublicVerificationKind`: los cuatro valores de 06. Solo se usa `AuthorityExport` (`SUPUESTO` 70).
+  - `PublicVerifications`: la forma de un código (`IsCode`, la misma expresión que `VerificationCodes` de Reporting y `ManifestV1` del verificador) y `EmployerLegalName(legalName, rfc)`, que da la razón social solo con un RFC de 12 caracteres (persona moral) y nulo con cualquier otro (`SUPUESTO` 67).
+  - `IPublicVerificationRecords` con `FindByCodeAsync`, `FindByFolioAsync` y `FindByManifestAsync`, que dan un `PublicVerificationEntry` sin el tenant: código, folio, tipo, hash del manifiesto, razón social o nulo, filas, `GeneratedAt`, `ExpiresAt`, `RevokedAt` e `IsInForceAt(now)`.
+- **La tabla** (`PlatformDbContext`, migración *expand* `20261212051015_AddPublicVerificationRecord`):
+  - las columnas y los tipos de 06: `Code` varchar(16) con intercalación binaria como llave (`PK_PublicVerificationRecord`), `TenantId`, `ExportJobId`, `Kind` varchar(24), `ManifestSha256` binary(32), `EmployerLegalName` nvarchar(254) nulo, `RecordCount` int, y `GeneratedAtUtc`, `ExpiresAtUtc` y `RevokedAtUtc` en datetime2(3);
+  - `UQ_PublicVerificationRecord_ManifestSha256` (único) e `IX_PublicVerificationRecord_ExportJobId` (no único, como dice el alcance; `SUPUESTO` 73);
+  - las restricciones `CK_PublicVerificationRecord_Code` (la forma impresa, con `DATALENGTH` porque `LIKE` ignora los blancos finales), `_Kind`, `_EmployerLegalName` (no vacío), `_RecordCount` (≥ 0) y `_Validity` (`ExpiresAtUtc` después de `GeneratedAtUtc`).
+- **Exención de RLS:** la tabla tiene `TenantId`, está en `plat` y ya estaba en la lista de 06 §4.2 que lee el *gate* (`RlsCoverageReader.ListedExemptTables`), así que no se tocó el *gate*. Solo sus permisos la limitan (`db/security/060_platform.sql`):
+  - `jornada_app_role`: `SELECT`, para la lectura de `/verify` en 31e; el Worker lo hereda para la idempotencia;
+  - `jornada_worker_role`: además `INSERT`, para el consumidor;
+  - nadie tiene `UPDATE` ni `DELETE`, y los demás roles no tienen nada (`SUPUESTO` 74).
+- **Reporting:**
+  - `EvidencePackageWriter` calcula, con el patrón del manifiesto, el nombre que el registro puede mostrar (`WrittenEvidencePackage.EmployerLegalName`). El manifiesto sigue declarando la razón social y el RFC del patrón, sea cual sea: es el paquete para la autoridad.
+  - `CompleteExportGenerationCommand` suma `GeneratedAt` (el `generatedAt` del manifiesto) y `EmployerLegalName`, que `GenerateExportJob` toma del paquete escrito.
+  - `CompleteExportGenerationHandler` agrega `RegisterPublicVerificationV1` al outbox después de `ExportCompletedV1`, en la misma transacción. Si la transacción se revierte, el búfer del outbox se descarta y no se registra nada. `RecordCount` es el `RowCount` del `ExportJob`: las filas de `datos/`, `correcciones.csv` incluido.
+- **Platform** (`RegisterPublicVerificationConsumer`, registrado en `AddPlatformWorker`; `PublicVerificationRecords`, registrado en `AddPlatformModule`):
+  - un comando que el registro no puede guardar (código fuera de forma, folio vacío, tipo desconocido, hash que no mide 32 bytes, nombre vacío o de más de 254 caracteres, filas negativas) se descarta con un aviso (`Warning`);
+  - un código sin registro, cuyo hash y folio tampoco tienen uno, se agrega con su tenant, la hora al milisegundo, sin vencimiento y sin revocación;
+  - el mismo código con los mismos datos no agrega nada: es la idempotencia;
+  - el mismo código con otros datos, o un hash o un folio que ya tienen otro código, es un conflicto. El registro que ya está no cambia, no se agrega nada y el comando se descarta con un `Critical`, sin reintento (`SUPUESTO` 66);
+  - los registros de log llevan solo la razón, como enumeración (`OutOfForm`, `CodeTaken`, `ManifestTaken`, `FolioTaken`); nunca el código, el folio, el hash ni el nombre;
+  - las consultas no necesitan un tenant. Un texto que no es un código y un hash que no mide 32 bytes dan nulo sin leer. Un folio da nulo si no tiene exactamente un registro.
+
+### Pruebas
+
+- **`Jornada.Modules.Platform.Tests`** (420, 24 nuevas en `PublicVerificationsTests`): la forma del código (minúsculas, las letras I, L, O y U, sin guiones, con un salto de línea o un blanco); la razón social solo de una persona moral (RFC de 13, de 11 o nulo, nombre en blanco o de 255 caracteres dan nulo); la fila que guarda el consumidor (tenant, hora al milisegundo, sin vencimiento ni revocación); cada comando fuera de forma; y `IsInForceAt` con revocación y vencimiento.
+- **`Jornada.Modules.Reporting.Tests`** (467, una nueva): la paginación de las referencias (corrección de #363, abajo).
+- **`Jornada.IntegrationTests`**, con Testcontainers:
+  - `PublicVerificationRecordTests` (6, nueva):
+    - el mismo comando dos veces por el outbox, entregado por `OutboxDispatcher`, deja un registro con sus datos y el tenant del sobre; una entrega repetida fuera del *inbox* tampoco agrega nada, y no hay avisos;
+    - los conflictos (el mismo código con otras filas, sin nombre, con otro milisegundo, con otro hash o de otro tenant; otro código con el mismo hash; otro código con el mismo folio) dejan el primer registro igual y escriben un `Critical` con su razón y sin datos;
+    - tres comandos fuera de forma no agregan nada y dan tres avisos;
+    - las consultas, con el *login* del Api y sin tenant, encuentran el registro por código, por folio y por hash, en cualquier tenant y sin el tenant en la respuesta; un código inexistente, en minúsculas o con inyección, un folio inexistente y un hash inexistente, de 31 bytes o vacío dan nulo;
+    - la exención de RLS (SEC-002): la tabla tiene `TenantId` y ningún predicado, la lista de 06 §4.2 la incluye, y `FindUnlistedExemptAsync` y `FindUncoveredAsync` quedan vacías. Los permisos: el Api lee y no escribe (229); el Worker lee e inserta, pero no actualiza ni borra (229); Identity, la retención y el lector de reportes no leen ni insertan (229);
+    - la llave (2627), el índice único del hash (2601) y cada restricción.
+  - `ExportGenerationTests` (de 17 a 18):
+    - la exportación completa deja un solo `RegisterPublicVerificationV1` en su tenant, con el código, el folio, el hash del manifiesto, 6 filas, el instante del corte y la razón social, sin el RFC; volver a correr el job no agrega otro;
+    - una generación que otra retomó no registra nada; una completación cuya respuesta se pierde registra una vez si confirmó y nada si no;
+    - una prueba nueva: una completación que SQL Server rechaza (un archivo fuera de `CK_ExportFile_BlobPath`) se revierte sin `RegisterPublicVerificationV1` ni `ExportCompletedV1`, y la misma generación con su archivo en forma registra su propio código una vez.
+  - `EvidencePackageTests` (de 24 a 25):
+    - la primera prueba revisa que el paquete de la persona moral da su razón social al registro;
+    - una prueba nueva corre el job real con Platform. El comando del outbox llega al consumidor como lo entrega el Worker, y el registro queda con el código y el folio que imprime el paquete, el hash de su `manifest.json`, 9 filas (las de `datos/` que declara el manifiesto) y el instante del corte. Las tres consultas lo encuentran. Con el mismo patrón como persona física, la siguiente exportación registra el nombre nulo, el comando no lleva su nombre ni su RFC, y el manifiesto los sigue declarando.
+  - `LedgerTests` (12): corrección de #363, abajo.
+  - Sin cambios: `RlsCoverageTests` (9), `MigrationsModelTests` (13) y `DatabasePermissionsTests` (2).
+- **`Jornada.Api.Tests`**, `WorkerIntegrationEventsTests` (5): el Worker consume el comando nuevo, así que no hace falta declararlo sin consumidor.
+- **`Jornada.ArchitectureTests`** (225): sin pruebas nuevas. El consumidor registra solo enumeraciones en sus logs, y el comando no está en `IntegrationEvents`.
+
+### Correcciones de la revisión de #363
+
+Una MINOR (hilo 4896943991); no hubo BLOCKER ni MAJOR.
+
+1. **El límite de `GetEntryHashesAsync` contaba los repetidos.** `IntegrityLedger` comparaba `seqs.Count` con `MaxEntryHashes` antes de quitar los repetidos, aunque el contrato dice que un `seq` repetido cuenta una vez. Ahora quita los repetidos primero y compara los distintos; la revisión de nulo, la respuesta vacía y el mensaje no cambian.
+   - `LedgerTests`: 1000 `seq` distintos, cada uno dos veces (2000 elementos), se aceptan y dan el hash de cada recibo. 1001 distintos, cada uno dos veces, siguen dando `ArgumentException`.
+   - `AuthorityExportGeneratorTests`: una prueba nueva ejercita la paginación de `EntryHashesAsync` con 2505 referencias de Ana. El doble del ledger recibe tres lecturas de 1000, 1000 y 505 `seq` distintos, en orden ascendente, y cada fila de `marcajes.csv` lleva el hash de su `seq`, también en la segunda y la tercera página.
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4 y §7 a §11; el 13, el 14 y el 22 de §4 siguen vigentes.
+
+66. **Un conflicto en el registro.** `SUPUESTO:` el registro nunca cambia. El mismo código con otros datos (otro tenant, otro hash, otras filas, otro nombre u otro instante), o un hash o un folio que ya tienen otro código, deja el registro que ya está. El comando se descarta con un `Critical` sin datos, sin reintento, porque no se arregla solo. El documento del comando no verifica por su código, y eso se investiga como incidente. Con 60 bits al azar, que dos paquetes saquen el mismo código es prácticamente imposible; un conflicto indica más bien un defecto o una manipulación. `PREGUNTA ABIERTA:` ¿debe Reporting consultar el registro antes de firmar el manifiesto y sacar otro código si ya existe, o basta el `Critical`?
+67. **Persona física por la longitud del RFC.** `SUPUESTO:` Reporting decide el nombre público con el RFC del patrón del paquete: 12 caracteres es persona moral y se muestra su razón social; 13 es persona física y se guarda nulo. Cualquier otra longitud también da nulo, por precaución. `CK_Employer_Rfc` liga la longitud con `PersonType`, y `EmployerProfile` no trae `PersonType`. El nombre de una persona física y el RFC nunca viajan en el comando ni llegan a la tabla. 06 dice que se muestra "Patrón registrado"; aquí ni siquiera se guarda. `PREGUNTA ABIERTA:` ¿se agrega `PersonType` a `EmployerProfile` para no depender de la longitud del RFC?
+68. **Vencimiento y retención** (sigue el 13). `SUPUESTO:` `ExpiresAtUtc` queda nulo: el registro dura lo que el `ExportJob`, no los 7 días de su archivo, y un paquete cuyos archivos ya vencieron sigue verificando. Nadie tiene `DELETE`. La baja del registro llega con la retención del `ExportJob` y con la purga del tenant, cada una con su permiso. `PREGUNTA ABIERTA:` ¿qué retención tiene un `ExportJob` completado y quién borra su registro?
+69. **Revocación** (sigue el 22). `SUPUESTO:` nada revoca hoy una exportación completada. La cancelación solo aplica a una exportación en cola, que no tiene registro, y `Expired` es el fin de la vida de los archivos, no una revocación. Así que `RevokedAtUtc` nunca se llena y nadie tiene `UPDATE`; no se construyó un flujo nuevo. `PREGUNTA ABIERTA:` la 7 de ADR-IMP-011: ¿quién revoca un paquete y con qué permiso de columna?
+70. **El tipo.** `SUPUESTO:` el `Kind` `Authority` de `ExportJob` es `AuthorityExport`, el único que se registra. `EmployeeCertificate`, `VacationStatement` y `PayrollExport` están definidos y sin uso. Otro tipo que llegara a completarse sería una falla de despliegue (`InvalidOperationException`), nunca un paquete sin registro; hoy no puede pasar, porque `GenerateExportJob` rechaza los demás tipos. `PREGUNTA ABIERTA:` ¿`Payroll` corresponde a `PayrollExport`, y la constancia de RF-MAR-014 a `EmployeeCertificate`, cuando lleguen sus bloques?
+71. **La fecha del registro.** `SUPUESTO:` `GeneratedAtUtc` es el `generatedAt` del manifiesto (el instante del corte, al milisegundo), no `CompletedAtUtc`, para que `/verify` diga la misma fecha que el documento. `PREGUNTA ABIERTA:` ¿"generado el" de RF-AUT-004 es el corte o la completación? (La 17 decide el formato.)
+72. **La forma del código.** `SUPUESTO:` el registro guarda el código como lo imprime el documento (14 caracteres, mayúsculas y guiones), aunque la columna admite 16. La restricción y `IsCode` rechazan cualquier otra forma. Normalizar lo que escribe una persona (minúsculas, los alias de Crockford, espacios) le toca a 31e. `PREGUNTA ABIERTA:` ¿se acepta, o la columna debe admitir otra forma para tipos futuros?
+73. **Un registro por folio.** `SUPUESTO:` el índice de `ExportJobId` no es único, como dice el alcance, pero el consumidor rechaza un segundo código del mismo folio, y `FindByFolioAsync` da nulo si no hay exactamente uno. El diagrama de 06 (`ExportJob ||..o| PublicVerificationRecord`) dice cero o uno. `PREGUNTA ABIERTA:` ¿se hace único el índice en una migración *expand* posterior?
+74. **Permisos.** `SUPUESTO:` el Api lee (31e) y el Worker inserta. Nadie actualiza ni borra, y el rol de reportes (`jornada_reader_role`) no lee la tabla. `PREGUNTA ABIERTA:` ¿se agrega la fila a la tabla de principales de 05 §4.4?
+75. **El nombre y el lugar del comando.** `SUPUESTO:` 07 §5.2 lo llama `RegisterPublicVerification`. Aquí es `RegisterPublicVerificationV1`, versionado como `OpenApprovalV1` y `AddRiskSignalV1`, en `Platform.Contracts.PublicVerification`. El tenant va en el sobre y no en el cuerpo, como en todo mensaje del outbox. `PREGUNTA ABIERTA:` ¿se aprueba el nombre?
+
+### Para 31e
+
+- `/verify` lee con `IPublicVerificationRecords`, sin tenant, con el *login* del Api, que ya tiene `SELECT`.
+- 31e normaliza lo que escribe la persona antes de `FindByCodeAsync`: mayúsculas, los alias de Crockford (I y L → 1, O → 0) y los guiones (`SUPUESTO` 72). Sin eso, un código en minúsculas da `NoMatch`.
+- Un folio se distingue de un código por su forma (UUID frente a `XXXX-XXXX-XXXX`) y se busca con `FindByFolioAsync`.
+- `Authentic` exige `IsInForceAt(now)`. Un registro revocado o vencido responde `NoMatch` con la misma forma (la 22); hoy ninguno lo está.
+- La respuesta usa `GeneratedAt` en la zona del Centro (la 17), `EmployerLegalName` o "Patrón registrado" si es nulo, `RecordCount` y `Kind`. Nunca el tenant ni el folio, salvo el que la persona escribió.
+- `POST /verify/manifests` compara el hash con `FindByManifestAsync`. Un hash que no mide 32 bytes es nulo, sin leer.

@@ -10325,6 +10325,113 @@
         ]
       }
     },
+    "/api/v1/integrity/anchors": {
+      "get": {
+        "tags": [
+          "API-Integrity"
+        ],
+        "summary": "Los anclajes diarios del tenant, en orden de día UTC",
+        "description": "Cada anclaje trae anchorSha256, prevAnchorSha256 y tenantRoot en hexadecimal, la raíz y el archivo de hojas de cada razón social, la ruta del documento en la cuenta WORM y el estado de su verificación diaria (jornada-anchor/v1, SEC-007). Los hashes son los del índice en SQL: para comprobarlos, jornada-verify lee los blobs de esas rutas. from y to acotan los días (inclusivo, aaaa-mm-dd). Cubren a todo el tenant, así que piden un alcance de todo el tenant; con uno menor la respuesta es 403.",
+        "operationId": "IntegrityAnchors_List",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnchorPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-007",
+          "SEC-029"
+        ],
+        "x-permission": "Integrity.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      }
+    },
     "/api/v1/integrity/employees/{employeeId}/ledger": {
       "get": {
         "tags": [
@@ -10450,6 +10557,115 @@
         "x-rf": [ ],
         "x-sec": [
           "SEC-006",
+          "SEC-029"
+        ],
+        "x-permission": "Integrity.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      }
+    },
+    "/api/v1/integrity/proofs": {
+      "get": {
+        "tags": [
+          "API-Integrity"
+        ],
+        "summary": "La prueba de inclusión de un trabajador en el anclaje de un día",
+        "description": "Prueba RFC 6962 de la última entrada del trabajador registrada ese día UTC: su hoja, la ruta hasta la raíz de su razón social y la ruta de esa razón social hasta el tenantRoot del día (05 §5.6). Con el anchor.json de la cuenta WORM (anchorBlob, anchorSha256) se comprueba sin leer a ningún otro trabajador. Un trabajador fuera de tu alcance, sin entradas ese día o un día sin anclar dan 404; si los registros del día ya no coinciden con su anclaje, 409 AnchorMismatch.",
+        "operationId": "IntegrityProofs_Get",
+        "parameters": [
+          {
+            "name": "employeeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InclusionProof"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-007",
           "SEC-029"
         ],
         "x-permission": "Integrity.View",
@@ -23419,6 +23635,164 @@
           }
         }
       },
+      "AnchorAuditView": {
+        "required": [
+          "seq",
+          "entryHash"
+        ],
+        "type": "object",
+        "properties": {
+          "seq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "entryHash": {
+            "type": "string"
+          }
+        }
+      },
+      "AnchorEmployerView": {
+        "required": [
+          "employerId",
+          "leafCount",
+          "root",
+          "leavesBlob",
+          "leavesSha256"
+        ],
+        "type": "object",
+        "properties": {
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "leafCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "root": {
+            "type": "string"
+          },
+          "leavesBlob": {
+            "type": "string"
+          },
+          "leavesSha256": {
+            "type": "string"
+          }
+        }
+      },
+      "AnchorPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnchorView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AnchorVerificationView": {
+        "required": [
+          "status",
+          "verifiedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "verifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AnchorView": {
+        "required": [
+          "date",
+          "anchorSha256",
+          "prevAnchorSha256",
+          "tenantRoot",
+          "leafTotal",
+          "audit",
+          "employers",
+          "anchorBlob",
+          "anchorBlobVersionId",
+          "generatedAt",
+          "generator",
+          "verification"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "anchorSha256": {
+            "type": "string"
+          },
+          "prevAnchorSha256": {
+            "type": "string"
+          },
+          "tenantRoot": {
+            "type": "string"
+          },
+          "leafTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "audit": {
+            "$ref": "#/components/schemas/AnchorAuditView"
+          },
+          "employers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnchorEmployerView"
+            }
+          },
+          "anchorBlob": {
+            "type": "string"
+          },
+          "anchorBlobVersionId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "generator": {
+            "type": "string"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/AnchorVerificationView"
+          }
+        }
+      },
       "ApprovalApproveRequest": {
         "required": [
           "comment",
@@ -27291,6 +27665,97 @@
           }
         }
       },
+      "InclusionProof": {
+        "required": [
+          "employeeId",
+          "date",
+          "leaf",
+          "employerId",
+          "employerRoot",
+          "leafIndex",
+          "leafCount",
+          "auditPath",
+          "tenantRoot",
+          "employerIndex",
+          "tenantLeafCount",
+          "tenantPath",
+          "anchorSha256",
+          "anchorBlob"
+        ],
+        "type": "object",
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string"
+          },
+          "leaf": {
+            "$ref": "#/components/schemas/ProofLeafView"
+          },
+          "employerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employerRoot": {
+            "type": "string"
+          },
+          "leafIndex": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "leafCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "auditPath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tenantRoot": {
+            "type": "string"
+          },
+          "employerIndex": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "tenantLeafCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "tenantPath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "anchorSha256": {
+            "type": "string"
+          },
+          "anchorBlob": {
+            "type": "string"
+          }
+        }
+      },
       "InvitationPage": {
         "required": [
           "items",
@@ -29018,6 +29483,31 @@
           }
         },
         "description": "Error RFC 9457. El campo code es el contrato estable: los clientes deciden por code, nunca por el texto."
+      },
+      "ProofLeafView": {
+        "required": [
+          "employee",
+          "seq",
+          "entryHash"
+        ],
+        "type": "object",
+        "properties": {
+          "employee": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "entryHash": {
+            "type": "string"
+          }
+        }
       },
       "ProposedLocalTime": {
         "required": [

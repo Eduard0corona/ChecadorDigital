@@ -1,3 +1,4 @@
+using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Modules.Attendance;
 using Jornada.Modules.Compliance;
@@ -13,6 +14,7 @@ using Jornada.ServiceDefaults;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jornada.Worker;
 
@@ -100,6 +102,16 @@ public static class WorkerHost
         // With the container of the exports (Exports:ContainerUri), the files the exports write (05 §11.4, BLK-F1-029 part 29g-2).
         builder.Services.AddJornadaExportFiles(builder.Configuration);
         builder.Services.AddReportingWorker();
+
+        // And the signature of the manifest of the evidence packages with the active key export-signing-v{n} of Key Vault (Exports:Signing; 05 §5.7,
+        // ADR-IMP-011), local keys only in Development: the job of the queue exports signs with it (BLK-F1-030 parts 30b and 30d).
+        builder.Services.AddJornadaManifestSigning(builder.Configuration, builder.Environment);
+
+        // With the container anchors of the WORM account (Anchors:ContainerUri), where the daily anchors are written once (05 §5.6, BLK-F1-015 part 15c),
+        // the job of 00:10 UTC that writes them (part 15d), over the tenants with a ledger (all but the purged) that this host reads from Platform for it.
+        builder.Services.AddJornadaAnchorStore(builder.Configuration);
+        builder.Services.TryAddScoped<ILedgerTenants, LedgerTenants>();
+        builder.Services.AddIntegrityWorker();
         return builder;
     }
 

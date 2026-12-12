@@ -13,9 +13,16 @@
 
 1. **`Integrity` referencia `Jornada.SharedKernel`, `Jornada.Application` y `Jornada.Infrastructure`**, como cualquier otro módulo (regla 1). La fila "— (solo `SharedKernel`)" se lee como "no consume contratos de ningún módulo", que es lo que dice su columna. `Integrity` sigue sin referenciar el `.Contracts` de ningún módulo, y la tabla de la regla 6 lo comprueba (`ContractWhitelist.Official` no tiene ninguna arista con `Integrity` como consumidor).
 2. **El proyecto interno de `Integrity` referencia `src/Tools/Jornada.Verifier`.** Escribe las entradas con `LedgerEntryV1.Canonicalize`, `LedgerV1.Genesis`, `LedgerV1.EntryHash` y `LedgerV1.Fingerprint`, los mismos que verifican la cadena.
-   - Es la **única excepción a la regla 1**. Vive en `ArchitectureRules.ModuleLibraries` y vale solo para `Jornada.Modules.Integrity`: ni `Integrity.Contracts`, ni otro módulo, ni otro proyecto de `src/Tools` la usan.
+   - Es una **excepción a la regla 1** (la otra, con la misma librería, es la del punto 4). Vive en `ArchitectureRules.ModuleLibraries` y vale solo para `Jornada.Modules.Integrity`: ni `Integrity.Contracts`, ni otro módulo, ni otro proyecto de `src/Tools` la usan.
    - `RealSolutionTests` comprueba que la excepción sigue cerrada (un módulo, una librería) y que la librería no referencia ningún proyecto ni ningún ensamblado `Jornada.*`. `LedgerSpecificationTests` ya comprobaba que solo depende del *framework*.
 3. **Los módulos que encadenan hechos llegan a `Integrity` solo por el puerto `Integrity.Contracts.Ledger`** (`IIntegrityLedger`, `LedgerFact`, `LedgerReceipt`, `LedgerEntryTypes`): `TimeTracking`, `Compliance` y `Attendance`, como dibuja 05 §3.4. `Organization` ("bitácora") y `Reporting` ("manifiestos") siguen transversales hasta que existan esos contratos (3c y el bloque de manifiestos).
+
+### Ampliación: `Reporting` escribe el paquete probatorio con la misma librería (BLK-F1-030 parte 30d-1)
+
+4. **El proyecto interno de `Reporting` también referencia `src/Tools/Jornada.Verifier`.** Escribe el paquete probatorio de la exportación para la autoridad (05 §5.7, 04 REP-028): el manifiesto (`ManifestV1.Canonicalize`, `jornada-manifest/v1`), las rutas y las líneas de `ledger/` (`PackageV1`) y la firma que le da `IManifestSigner` (`ManifestSignatureV1`, `jornada-signature/v1`), los mismos que verifican el paquete. Es el mismo argumento del punto 2: el escritor y el verificador comparten la implementación de especificaciones congeladas.
+   - `ModuleLibraries` tiene ahora dos entradas, `Integrity` y `Reporting`, las dos con `Jornada.Verifier` y nada más; vale solo para `Jornada.Modules.Reporting`, no para `Reporting.Contracts`.
+   - La librería sigue sin alcanzar ningún módulo, así que la excepción no abre camino a `Integrity`: lo que `Reporting` lee de `Integrity` sigue pasando solo por `Integrity.Contracts.Ledger` y `Integrity.Contracts.Evidence` (regla 6, `ContractWhitelist`).
+   - `RealSolutionTests` exige exactamente esas dos entradas, y `FixtureTests` que `Reporting` sí y `Reporting.Contracts` u otro módulo no.
 
 ## Alternativas consideradas
 
@@ -37,8 +44,8 @@
 
 ## Estado
 
-Propuesto, 2026-12-03 (BLK-F1-003 parte 3b-1). Lo decide el dueño. El cambio a la fila de `Integrity` y a la regla 1 de 05 §3.4 va como propuesta en la nota del bloque (§2), para un PR de documentación.
+Propuesto, 2026-12-03 (BLK-F1-003 parte 3b-1); ampliado (punto 4) el 2026-12-11 (BLK-F1-030 parte 30d-1). Lo decide el dueño. El cambio a la fila de `Integrity` y a la regla 1 de 05 §3.4 va como propuesta en la nota del bloque (§2), para un PR de documentación.
 
 ## Trazabilidad
 
-BLK-F1-003; 05 §3.2, §3.4 (reglas 1 y 6, fila de `Integrity`), §3.5, §5.3, §5.5, §5.7; 10 BLK-F1-003 y BLK-F1-031; RT-04; TST-044, TST-089.
+BLK-F1-003; BLK-F1-030 (parte 30d-1, punto 4); 05 §3.2, §3.4 (reglas 1 y 6, fila de `Integrity`), §3.5, §5.3, §5.5, §5.7; 04 REP-028; 10 BLK-F1-003 y BLK-F1-031; RT-04; TST-044, TST-089.

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Jornada.Infrastructure.Exports;
 using Jornada.Modules.Attendance.Contracts;
+using Jornada.Modules.Integrity.Contracts.Evidence;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Exports;
@@ -19,10 +20,27 @@ namespace Jornada.Modules.Reporting.Exports;
 /// <param name="SizeBytes">The bytes written.</param>
 internal sealed record GeneratedExportFile(string FileName, string ContentType, int RowCount, byte[] Sha256, long SizeBytes);
 
-/// <summary>What generating an authority export produced: its files and the cut by <c>seq</c> of the chains of its workers (05 §11.4).</summary>
+/// <summary>
+/// What generating an authority export produced: its files, the cut by <c>seq</c> of the chains of its workers (05 §11.4), and what the manifest of its
+/// package declares of what it read (BLK-F1-030 part 30d-1).
+/// </summary>
 /// <param name="Files">The files, in the order of the template.</param>
 /// <param name="Cut">The head of the chain of every worker of the export that has one (04 REP-028: "el manifiesto declara los cortes").</param>
-internal sealed record GeneratedAuthorityExport(IReadOnlyList<GeneratedExportFile> Files, IReadOnlyDictionary<EmployeeId, ChainCut> Cut)
+/// <param name="Employer">The employer, as it was read for the files.</param>
+/// <param name="RuleSetVersions">The <c>RuleSetVersion</c> of the workdays written (RN-222), sorted by ordinal text without repeating any; empty when
+/// the template has no file of workdays or none was in the export.</param>
+/// <param name="Workers">The population of the export with their relations, in the order of the pages, as the first pass read it with the cut: what the
+/// rest of the package reads in the same snapshot (the corrections of <c>datos/correcciones.csv</c>, BLK-F1-030 part 30e).</param>
+/// <param name="References">The <c>seq</c> of the entries whose <c>entryHash</c> the files wrote (<c>punch.entryHash</c>, <c>workday.entryHashes</c>;
+/// BLK-F1-031 part 31c-1), by worker and in ascending order; a worker without one is not in it, and it is empty when no column of the template asks for
+/// them. The package carries the whole UTC day of each one (<c>ChainEvidenceRequest.ReferencedSeqs</c>).</param>
+internal sealed record GeneratedAuthorityExport(
+    IReadOnlyList<GeneratedExportFile> Files,
+    IReadOnlyDictionary<EmployeeId, ChainCut> Cut,
+    EmployerProfile Employer,
+    IReadOnlyList<string> RuleSetVersions,
+    IReadOnlyList<AuthorityExportGenerator.ExportWorker> Workers,
+    IReadOnlyDictionary<EmployeeId, IReadOnlyCollection<long>> References)
 {
     /// <summary>The rows of every file (06 ENT-ExportJob <c>RowCount</c>).</summary>
     public int RowCount => Files.Sum(static file => file.RowCount);
@@ -56,6 +74,18 @@ internal static class ExportGenerationErrors
 
     /// <summary>The generation failed for something other than the export (SQL, the storage) on its last attempt (part 29g-3).</summary>
     public const string GenerationFailed = "ExportGenerationFailed";
+
+    /// <summary>
+    /// The evidence of the package does not verify (<c>EvidenceIntegrityException</c>, SEC-006, SEC-007; BLK-F1-030 part 30d-2): a chain, a proof or an
+    /// anchor read for the package does not hold. An integrity incident: generating it again fails again, and no package that does not verify is written.
+    /// </summary>
+    public const string EvidenceIntegrity = "ExportEvidenceIntegrity";
+
+    /// <summary>
+    /// A file of the template has the name of a file the package writes itself (<c>datos/correcciones.csv</c>, BLK-F1-030 part 30e): the package would
+    /// hold two files with one path. Generating it again fails again, until the platform publishes a version of the template with another name.
+    /// </summary>
+    public const string TemplateFileReserved = "ExportTemplateFileReserved";
 }
 
 /// <summary>An export that cannot be generated, with the code the job records (06 ENT-ExportJob <c>ErrorCode</c>); generating it again fails again.</summary>
@@ -104,10 +134,17 @@ internal sealed class ExportGenerationException : Exception
 /// the cut by <c>seq</c> read in the first one is of that same moment (05 §11.4). Rows go by worker, in the order of the pages, and then by date and time.
 /// Nothing personal is logged: the names and the coordinates only go into the file.
 /// </summary>
+/// <remarks>
+/// A column <c>punch.entryHash</c> or <c>workday.entryHashes</c> (BLK-F1-031 part 31c-1, <c>SUPUESTO</c> 58 to 63 of its note) writes the <c>entryHash</c>
+/// that the chain stores for the entry of each punch (its <see cref="PunchForExport.LedgerSeq"/>; for a workday, of every punch the calculation put in it,
+/// the invalidated ones included), read in the same snapshot (<see cref="IIntegrityLedger.GetEntryHashesAsync"/>) and only for a file that has such a
+/// column. A referenced entry the chain does not have is an <see cref="EvidenceIntegrityException"/> (SEC-006): the cell is never left empty. Each
+/// referenced <c>seq</c> is in <see cref="GeneratedAuthorityExport.References"/>, so the package carries its entry and checks its stored hash.
+/// </remarks>
 /// <param name="organization">The employer, the work sites and the relations of the period.</param>
 /// <param name="attendance">The calculated workdays.</param>
 /// <param name="timeTracking">The punches.</param>
-/// <param name="ledger">The heads of the chains.</param>
+/// <param name="ledger">The heads of the chains and the hashes of the entries the rows reference.</param>
 internal sealed class AuthorityExportGenerator(
     IOrganizationQueries organization,
     IAttendanceQueries attendance,
@@ -128,6 +165,8 @@ internal sealed class AuthorityExportGenerator(
     /// <param name="open">Opens where each file is written.</param>
     /// <param name="cancellationToken">Cancels the generation.</param>
     /// <exception cref="ExportGenerationException">The export cannot be generated (its code says why); nothing was opened.</exception>
+    /// <exception cref="EvidenceIntegrityException">A row references an entry its chain does not have (SEC-006).</exception>
+    /// <exception cref="InvalidOperationException">A workday has a punch that the read of its punches does not have, so its references cannot be written.</exception>
     /// <remarks>
     /// A failure after the first file was committed (a read that failed, a cancellation) leaves the files already committed in the container: the job
     /// deletes them (part 29g-3), and the lifecycle policy of the container removes whatever it could not (part 29i).
@@ -145,7 +184,10 @@ internal sealed class AuthorityExportGenerator(
         var employer = await organization.GetEmployerProfileAsync(plan.EmployerId, cancellationToken).ConfigureAwait(false)
             ?? throw new ExportGenerationException(ExportGenerationErrors.EmployerNotFound, "The employer of the export is not an employer of the tenant.");
         var labels = new WorkSiteLabelCache(organization);
+        var ruleSets = new SortedSet<string>(StringComparer.Ordinal);
         Dictionary<EmployeeId, ChainCut> cut = [];
+        Dictionary<EmployeeId, SortedSet<long>> references = [];
+        List<ExportWorker> population = [];
         List<GeneratedExportFile> files = [];
         foreach (var file in plan.Template.Files)
         {
@@ -155,7 +197,9 @@ internal sealed class AuthorityExportGenerator(
             await using (upload.ConfigureAwait(false))
             {
                 using var hashed = new ExportFileStream(upload.Content);
-                var rows = Rows(plan, employer, layout, labels, files.Count == 0 ? cut : null, cancellationToken);
+                var rows = files.Count == 0
+                    ? Rows(plan, employer, layout, labels, ruleSets, references, new FirstPass(cut, population), cancellationToken)
+                    : Rows(plan, employer, layout, labels, ruleSets, references, null, cancellationToken);
                 var count = await CsvExportWriter.WriteAsync(hashed, layout, rows, cancellationToken).ConfigureAwait(false);
                 await hashed.FlushAsync(cancellationToken).ConfigureAwait(false);
                 var written = new GeneratedExportFile(name, CsvContentType, checked((int)count), hashed.Sha256(), hashed.Length);
@@ -166,7 +210,8 @@ internal sealed class AuthorityExportGenerator(
             }
         }
 
-        return new GeneratedAuthorityExport(files, cut);
+        return new GeneratedAuthorityExport(
+            files, cut, employer, [.. ruleSets], population, references.ToDictionary(static pair => pair.Key, static pair => (IReadOnlyCollection<long>)pair.Value));
     }
 
     /// <summary>
@@ -194,6 +239,20 @@ internal sealed class AuthorityExportGenerator(
     private static bool Reads(ExportLayout layout, string first, string second) =>
         layout.Columns.Any(column => !column.Withheld && (column.Field.Key == first || column.Field.Key == second));
 
+    private static bool Reads(ExportLayout layout, string key) => Reads(layout, key, key);
+
+    // The seq of the entry of each punch of a workday, the invalidated ones included, in ascending order and without repeating one: its references.
+    private static List<long> Seqs(WorkdayForExport workday, IReadOnlyDictionary<Guid, PunchForExport> punches) =>
+    [
+        .. workday.PunchIds
+            .Select(id => punches.TryGetValue(id, out var punch)
+                ? punch.LedgerSeq
+                : throw new InvalidOperationException(
+                    "A workday of the export has a punch outside the read of its punches, so the entryHash of its entry cannot be written."))
+            .Distinct()
+            .Order(),
+    ];
+
     private static DateTimeZone LocalZone(WorkdayForExport workday, Instant? at, IReadOnlyDictionary<Guid, PunchForExport> punches)
     {
         foreach (var id in workday.PunchIds)
@@ -212,7 +271,9 @@ internal sealed class AuthorityExportGenerator(
         EmployerProfile employer,
         ExportLayout layout,
         WorkSiteLabelCache labels,
-        Dictionary<EmployeeId, ChainCut>? cut,
+        ISet<string> ruleSets,
+        Dictionary<EmployeeId, SortedSet<long>> references,
+        FirstPass? first,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         EmployeeId? after = null;
@@ -233,18 +294,20 @@ internal sealed class AuthorityExportGenerator(
             }
 
             EmployeeId[] ids = [.. workers.Select(static worker => worker.Employee)];
-            if (cut is not null)
+            if (first is not null)
             {
                 foreach (var (employee, head) in await ledger.GetChainHeadsAsync(ids, cancellationToken).ConfigureAwait(false))
                 {
-                    cut[employee] = head;
+                    first.Cut[employee] = head;
                 }
+
+                first.Population.AddRange(workers);
             }
 
             var names = await organization.GetEmployeeDisplayNamesAsync(ids, cancellationToken).ConfigureAwait(false);
             foreach (var worker in workers)
             {
-                var context = new WorkerContext(plan, employer, layout, labels, worker, names.GetValueOrDefault(worker.Employee));
+                var context = new WorkerContext(plan, employer, layout, labels, ruleSets, references, worker, names.GetValueOrDefault(worker.Employee));
                 var rows = layout.File.Dataset switch
                 {
                     ExportVocabulary.Workdays => await WorkdayRowsAsync(context, cancellationToken).ConfigureAwait(false),
@@ -270,19 +333,27 @@ internal sealed class AuthorityExportGenerator(
             return [];
         }
 
-        // The local start and end are of the zone where their punch was captured (RF-AUT-002); the punches are read only when the template asks for them.
-        IReadOnlyDictionary<Guid, PunchForExport> punches = Reads(context.Layout, "workday.startLocal", "workday.endLocal")
+        // The local start and end are of the zone where their punch was captured (RF-AUT-002), and the references of a workday are the entries of its
+        // punches (31c-1): the punches are read only when the template asks for one of them, and the hashes only for the references.
+        var withReferences = Reads(context.Layout, ExportVocabulary.WorkdayEntryHashes);
+        IReadOnlyDictionary<Guid, PunchForExport> punches = withReferences || Reads(context.Layout, "workday.startLocal", "workday.endLocal")
             ? (await timeTracking.GetPunchesForExportAsync(context.Worker.Employee, Window(plan.Dates), withCoordinates: false, cancellationToken)
                 .ConfigureAwait(false)).ToDictionary(static punch => punch.Punch.PunchId)
             : new Dictionary<Guid, PunchForExport>();
+        var seqs = withReferences ? held.Select(workday => Seqs(workday, punches)).ToList() : null;
+        var hashes = seqs is null
+            ? null
+            : await EntryHashesAsync(context, seqs.SelectMany(static workday => workday), cancellationToken).ConfigureAwait(false);
         await context.Labels.LoadAsync(held.Select(static workday => workday.WorkSiteId), cancellationToken).ConfigureAwait(false);
+        context.RuleSets.UnionWith(held.Select(static workday => workday.RuleSetVersion));
         return
         [
-            .. held.Select(workday => new WorkdayExportRow(
+            .. held.Select((workday, index) => new WorkdayExportRow(
                 context.Party(workday.WorkSiteId, workday.Date),
                 workday,
                 LocalZone(workday, workday.Start, punches),
-                LocalZone(workday, workday.End, punches))),
+                LocalZone(workday, workday.End, punches),
+                seqs is null || hashes is null ? null : [.. seqs[index].Select(seq => hashes[seq])])),
         ];
     }
 
@@ -318,7 +389,48 @@ internal sealed class AuthorityExportGenerator(
             .OrderBy(static punch => punch.Date)
             .ToList();
         await context.Labels.LoadAsync(held.Select(static punch => punch.Punch.WorkSiteId), cancellationToken).ConfigureAwait(false);
-        return [.. held.Select(punch => new PunchExportRow(context.Party(punch.Punch.WorkSiteId, punch.Date), punch.Punch, punch.Date))];
+
+        // The reference of each punch written is the entry that recorded it (31c-1), read only when the template asks for it.
+        var hashes = Reads(context.Layout, ExportVocabulary.PunchEntryHash)
+            ? await EntryHashesAsync(context, held.Select(static punch => punch.Punch.LedgerSeq), cancellationToken).ConfigureAwait(false)
+            : null;
+        return
+        [
+            .. held.Select(punch => new PunchExportRow(
+                context.Party(punch.Punch.WorkSiteId, punch.Date), punch.Punch, punch.Date, hashes is null ? null : hashes[punch.Punch.LedgerSeq])),
+        ];
+    }
+
+    /// <summary>
+    /// The stored <c>entryHash</c> of each of <paramref name="seqs"/> of the chain of the worker, in pages of <see cref="IIntegrityLedger.MaxEntryHashes"/>,
+    /// each one recorded as a reference of the worker (<see cref="GeneratedAuthorityExport.References"/>).
+    /// </summary>
+    /// <exception cref="EvidenceIntegrityException">The chain does not have one of them (SEC-006): a punch is never written without its entry.</exception>
+    private async ValueTask<Dictionary<long, ReadOnlyMemory<byte>>> EntryHashesAsync(
+        WorkerContext context, IEnumerable<long> seqs, CancellationToken cancellationToken)
+    {
+        var employee = context.Worker.Employee;
+        long[] wanted = [.. seqs.Distinct().Order()];
+        Dictionary<long, ReadOnlyMemory<byte>> hashes = [];
+        if (wanted.Length == 0)
+        {
+            return hashes;
+        }
+
+        foreach (var page in wanted.Chunk(IIntegrityLedger.MaxEntryHashes))
+        {
+            var found = await ledger.GetEntryHashesAsync(employee, page, cancellationToken).ConfigureAwait(false);
+            foreach (var seq in page)
+            {
+                hashes[seq] = found.TryGetValue(seq, out var hash)
+                    ? hash
+                    : throw new EvidenceIntegrityException(
+                        $"The entry {seq} of a chain is missing although a row of the export references it (SEC-006).", null, employee, seq);
+            }
+        }
+
+        context.Reference(wanted);
+        return hashes;
     }
 
     private static async ValueTask<IReadOnlyList<IExportRow>> EmployeeRowsAsync(WorkerContext context, CancellationToken cancellationToken)
@@ -361,15 +473,32 @@ internal sealed class AuthorityExportGenerator(
                 ?? Employments[^1]).EmployeeNumber;
     }
 
+    /// <summary>What the first pass reads besides its rows: the cut by <c>seq</c> and the population, of the same moment as every pass.</summary>
+    /// <param name="Cut">The head of the chain of each worker that has one.</param>
+    /// <param name="Population">The workers of the export, in the order of the pages.</param>
+    private sealed record FirstPass(Dictionary<EmployeeId, ChainCut> Cut, List<ExportWorker> Population);
+
     /// <summary>What the rows of one worker need.</summary>
     private sealed record WorkerContext(
         AuthorityExportPlan Plan,
         EmployerProfile Employer,
         ExportLayout Layout,
         WorkSiteLabelCache Labels,
+        ISet<string> RuleSets,
+        Dictionary<EmployeeId, SortedSet<long>> References,
         ExportWorker Worker,
         string? Name)
     {
+        public void Reference(IEnumerable<long> seqs)
+        {
+            if (!References.TryGetValue(Worker.Employee, out var referenced))
+            {
+                References[Worker.Employee] = referenced = [];
+            }
+
+            referenced.UnionWith(seqs);
+        }
+
         public ExportRowParty Party(Guid workSite, LocalDate date) => new(Employer, workSite, Labels[workSite], Worker.NumberOn(date), Name);
 
         public ExportRowParty Party(Guid? workSite, EmployerEmployment employment) =>

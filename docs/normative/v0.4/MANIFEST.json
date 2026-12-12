@@ -28,13 +28,13 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 7871,
-      "sha256": "0219dadd02c1d33dbe35ecf2937c8b07ecdbb5465891bba7bb1011c9b862532f"
+      "bytes": 8423,
+      "sha256": "c69df0dde292e91ffe34538a2db0b9e140bece2dc5e82d3a012ff25a8a58ddd3"
     },
     {
       "path": "README.md",
-      "bytes": 68529,
-      "sha256": "3d1d0c67f8a1e70e1b70c2c64869782ee8f03edab4f19241b1e82043dfc9ca10"
+      "bytes": 68976,
+      "sha256": "65d4f37bfe6e4c2093934257cbd3f818a3d3f6bf2be861bfce93dbbb0c2b7239"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
@@ -53,8 +53,8 @@
     },
     {
       "path": "decision-log.md",
-      "bytes": 4420,
-      "sha256": "c42cabf26944ed533062b273ba1a3fa1dbde32fb12c39af9a5d2778a4cbfa462"
+      "bytes": 4628,
+      "sha256": "ad8274e3f956611652d021456d9a8f7c525f10116fb26b68912e3f61a86f4285"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -193,8 +193,8 @@
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
-      "bytes": 124745,
-      "sha256": "e31d05866271bfabbae07c1f324f0dad9c515b6812ba9956b5562427bd86a658"
+      "bytes": 124771,
+      "sha256": "5d29c33cb769d4a37f5918283ac4fea22e62cd0c7b7897b967bd14599694df9e"
     },
     {
       "path": "specs/09-ux-flujos-y-pantallas.md",

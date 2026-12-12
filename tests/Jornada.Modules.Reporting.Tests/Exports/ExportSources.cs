@@ -3,6 +3,7 @@ using System.Text;
 using Jornada.Infrastructure.Exports;
 using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Integrity.Contracts.Evidence;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Exports;
@@ -26,6 +27,7 @@ internal sealed class ExportSources
         Organization = new OrganizationDouble(employer);
         Attendance = new AttendanceDouble();
         TimeTracking = new TimeTrackingDouble();
+        Corrections = new CorrectionsDouble();
         Ledger = new LedgerDouble();
     }
 
@@ -35,9 +37,18 @@ internal sealed class ExportSources
 
     public TimeTrackingDouble TimeTracking { get; }
 
+    public CorrectionsDouble Corrections { get; }
+
     public LedgerDouble Ledger { get; }
 
-    /// <summary>A template with every field of every data set, each column headed by its key, in the order of the vocabulary.</summary>
+    /// <summary>
+    /// The references to the chain (<c>punch.entryHash</c>, <c>workday.entryHashes</c>; BLK-F1-031 part 31c-1), which <see cref="File"/> leaves out unless
+    /// it is asked for them: the templates of the tests, the golden packages among them, keep the columns they had before (<c>SUPUESTO</c> 58 of the note).
+    /// </summary>
+    public static IReadOnlySet<string> References { get; } =
+        new HashSet<string>(StringComparer.Ordinal) { ExportVocabulary.PunchEntryHash, ExportVocabulary.WorkdayEntryHashes };
+
+    /// <summary>A template with every field of every data set but the references, each column headed by its key, in the order of the vocabulary.</summary>
     public static ExportTemplateDefinition EveryField { get; } = new(
     [
         File("jornadas", ExportVocabulary.Workdays),
@@ -45,8 +56,21 @@ internal sealed class ExportSources
         File("trabajadores", ExportVocabulary.Employees),
     ]);
 
-    public static ExportFileDefinition File(string name, string dataset, ExportFileFormat format = ExportFileFormat.Csv) =>
-        new(name, dataset, format, ',', null, [.. ExportVocabulary.FieldsOf(dataset)!.Keys.Select(static key => new ExportColumnDefinition(key, key))]);
+    /// <summary><see cref="EveryField"/> with the references to the chain, the last column of the workdays and of the punches.</summary>
+    public static ExportTemplateDefinition EveryFieldWithReferences { get; } = new(
+    [
+        File("jornadas", ExportVocabulary.Workdays, withReferences: true),
+        File("marcajes", ExportVocabulary.Punches, withReferences: true),
+        File("trabajadores", ExportVocabulary.Employees, withReferences: true),
+    ]);
+
+    public static ExportFileDefinition File(string name, string dataset, ExportFileFormat format = ExportFileFormat.Csv, bool withReferences = false) =>
+        new(name, dataset, format, ',', null,
+        [
+            .. ExportVocabulary.FieldsOf(dataset)!.Keys
+                .Where(key => withReferences || !References.Contains(key))
+                .Select(static key => new ExportColumnDefinition(key, key)),
+        ]);
 
     public void Add(EmployerEmployment employment, string? name = null)
     {
@@ -221,6 +245,9 @@ internal static class Csv
 /// <summary>Organization as the export reads it (29f-1): the employer, the labels of its work sites, the relations by pages of workers and the names.</summary>
 internal sealed class OrganizationDouble(EmployerProfile? profile) : IOrganizationQueries
 {
+    /// <summary>The employer, which a test may change between two exports (a persona física instead of a moral one, BLK-F1-031 part 31d).</summary>
+    public EmployerProfile? Profile { get; set; } = profile;
+
     public List<EmployerEmployment> Employments { get; } = [];
 
     public Dictionary<Guid, WorkSiteLabel> Labels { get; } = [];
@@ -234,7 +261,7 @@ internal sealed class OrganizationDouble(EmployerProfile? profile) : IOrganizati
     public List<Guid> LabelsAsked { get; } = [];
 
     public ValueTask<EmployerProfile?> GetEmployerProfileAsync(Guid employer, CancellationToken cancellationToken) =>
-        ValueTask.FromResult(profile is not null && profile.EmployerId == employer ? profile : null);
+        ValueTask.FromResult(Profile is { } current && current.EmployerId == employer ? current : null);
 
     public ValueTask<IReadOnlyDictionary<Guid, WorkSiteLabel>> GetWorkSiteLabelsAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken)
     {
@@ -266,7 +293,7 @@ internal sealed class OrganizationDouble(EmployerProfile? profile) : IOrganizati
         // As the contract says: the relations that touch the dates, by worker in the order of the database (the Guid order of SQL Server is not that of
         // .NET, but any fixed order is an order), at most limit workers after the given one, and then by hire date.
         var touching = Employments
-            .Where(employment => profile is not null && profile.EmployerId == employer)
+            .Where(employment => Profile is { } current && current.EmployerId == employer)
             .Where(employment => employment.HireDate <= dates.End && (employment.TerminationDate is not { } last || dates.Start <= last))
             .OrderBy(static employment => employment.Employee.Value)
             .ThenBy(static employment => employment.HireDate)
@@ -420,12 +447,78 @@ internal sealed class TimeTrackingDouble : ITimeTrackingQueries
     }
 }
 
-/// <summary>Integrity as the export reads it (29f-3): the heads of the chains of up to 200 workers, without those that have none.</summary>
+/// <summary>
+/// The corrections as the package reads them (BLK-F1-030 part 30e): those of the workers asked for, at most 200, whose workday or proposed workday is in
+/// the dates and whose status is one asked for, in the order of the workers asked for, then by workday, proposal and id; and every call, recorded.
+/// </summary>
+internal sealed class CorrectionsDouble : ICorrectionExportQueries
+{
+    public List<CorrectionForExport> Corrections { get; } = [];
+
+    public List<(IReadOnlyList<EmployeeId> Employees, DateInterval Workdays, IReadOnlyList<CorrectionStatusCode> Statuses)> Asked { get; } = [];
+
+    public ValueTask<IReadOnlyList<CorrectionForExport>> GetCorrectionsForExportAsync(
+        IReadOnlyCollection<EmployeeId> employees,
+        DateInterval workdays,
+        IReadOnlyCollection<CorrectionStatusCode> statuses,
+        CancellationToken cancellationToken)
+    {
+        List<EmployeeId> workers = [.. employees.Distinct()];
+        workers.Count.ShouldBeLessThanOrEqualTo(ICorrectionExportQueries.MaxEmployees);
+        Asked.Add((workers, workdays, [.. statuses]));
+        return ValueTask.FromResult<IReadOnlyList<CorrectionForExport>>(
+        [
+            .. Corrections
+                .Where(correction => workers.Contains(correction.Employee)
+                    && statuses.Contains(correction.Status)
+                    && (workdays.Contains(correction.WorkdayDate) || (correction.ProposedWorkdayDate is { } proposed && workdays.Contains(proposed))))
+                .OrderBy(correction => workers.IndexOf(correction.Employee))
+                .ThenBy(static correction => correction.WorkdayDate)
+                .ThenBy(static correction => correction.ProposedAt)
+                .ThenBy(static correction => correction.CorrectionId),
+        ]);
+    }
+}
+
+/// <summary>
+/// Integrity as the export reads it: the heads of the chains of up to 200 workers, without those that have none (29f-3), and the stored hash of the
+/// entries the rows reference, without those the chain does not have (BLK-F1-031 part 31c-1).
+/// </summary>
 internal sealed class LedgerDouble : IIntegrityLedger
 {
     public Dictionary<EmployeeId, ChainCut> Heads { get; } = [];
 
     public List<int> Asked { get; } = [];
+
+    /// <summary>The stored <c>entryHash</c> of each entry, by worker and seq.</summary>
+    public Dictionary<(EmployeeId Employee, long Seq), byte[]> EntryHashes { get; } = [];
+
+    /// <summary>The reads of hashes, with the worker and the seqs asked.</summary>
+    public List<(EmployeeId Employee, long[] Seqs)> AskedHashes { get; } = [];
+
+    /// <summary>The hash this double stores for the entry <paramref name="seq"/> of <paramref name="employee"/>, made up from both.</summary>
+    public static byte[] HashOf(EmployeeId employee, long seq) =>
+        System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"{employee.Value:D}/{seq}")));
+
+    /// <summary>Stores the hash of <see cref="HashOf"/> for each of <paramref name="seqs"/> of <paramref name="employee"/>.</summary>
+    public void Chain(EmployeeId employee, params long[] seqs)
+    {
+        foreach (var seq in seqs)
+        {
+            EntryHashes[(employee, seq)] = HashOf(employee, seq);
+        }
+    }
+
+    public Task<IReadOnlyDictionary<long, ReadOnlyMemory<byte>>> GetEntryHashesAsync(
+        EmployeeId employee, IReadOnlyCollection<long> seqs, CancellationToken cancellationToken)
+    {
+        seqs.Count.ShouldBeLessThanOrEqualTo(IIntegrityLedger.MaxEntryHashes);
+        AskedHashes.Add((employee, [.. seqs]));
+        return Task.FromResult<IReadOnlyDictionary<long, ReadOnlyMemory<byte>>>(seqs
+            .Distinct()
+            .Where(seq => EntryHashes.ContainsKey((employee, seq)))
+            .ToDictionary(static seq => seq, seq => (ReadOnlyMemory<byte>)EntryHashes[(employee, seq)]));
+    }
 
     public Task<IReadOnlyDictionary<EmployeeId, ChainCut>> GetChainHeadsAsync(IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken)
     {
@@ -441,6 +534,34 @@ internal sealed class LedgerDouble : IIntegrityLedger
         throw new NotSupportedException();
 
     public Task<ChainedFact?> GetFactAsync(EmployeeId employee, long seq, CancellationToken cancellationToken) => throw new NotSupportedException();
+}
+
+/// <summary>
+/// The evidence of Integrity as the package reads it (BLK-F1-030 part 30c), for the tests of the job that are not about the evidence (part 30d-2): each
+/// chain of the cut without an entry in the days of the package (no segment, so no <c>ledger/</c> file), no proof and no anchor. The chains of the cut
+/// of <see cref="LedgerDouble"/> have no entries to read, so the real evidence would refuse them; <c>EvidencePackageTests</c> (the writer and, in
+/// <c>EvidencePackageTests.Job.cs</c>, the job) reads the real one.
+/// </summary>
+internal sealed class EvidenceDouble : IIntegrityEvidence
+{
+    /// <summary>The chains asked for, page by page.</summary>
+    public List<int> Asked { get; } = [];
+
+    public Task<IReadOnlyList<ChainEvidence>> GetChainsAsync(EvidenceDays days, IReadOnlyCollection<ChainEvidenceRequest> chains, CancellationToken cancellationToken)
+    {
+        chains.Count.ShouldBeLessThanOrEqualTo(IIntegrityEvidence.MaxChains);
+        Asked.Add(chains.Count);
+        return Task.FromResult<IReadOnlyList<ChainEvidence>>([.. chains.Select(static chain => new ChainEvidence(chain.Employee, chain.Cut, [], [], []))]);
+    }
+
+    public IAsyncEnumerable<ReadOnlyMemory<byte>> ReadLedgerAsync(ChainEvidence chain, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("A chain without segments has no ledger to read.");
+
+    public IAsyncEnumerable<EvidenceProof> ReadProofsAsync(IReadOnlyCollection<ChainEvidence> chains, CancellationToken cancellationToken) =>
+        AsyncEnumerable.Empty<EvidenceProof>();
+
+    public Task<EvidenceAnchors?> GetAnchorsAsync(EvidenceDays days, IReadOnlyCollection<ChainEvidence> chains, CancellationToken cancellationToken) =>
+        Task.FromResult<EvidenceAnchors?>(null);
 }
 
 /// <summary>Facts of an export for the tests.</summary>

@@ -99,6 +99,164 @@ namespace Jornada.Modules.Integrity.Persistence.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Integrity.Persistence.DailyAnchor", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("AnchorDate")
+                        .HasColumnType("date");
+
+                    b.Property<byte[]>("AnchorSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<byte[]>("AuditEntryHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<long>("AuditSeq")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("BlobETag")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("BlobPath")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(200)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("BlobVersionId")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTime>("GeneratedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Generator")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(48)");
+
+                    b.Property<int>("LeafTotal")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("PrevAnchorSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<byte[]>("TenantRoot")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<string>("VerificationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2")
+                        .HasDefaultValue("Pending", "DF_DailyAnchor_VerificationStatus");
+
+                    b.Property<DateTime?>("VerifiedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("TenantId", "AnchorDate")
+                        .HasName("PK_DailyAnchor");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId", "AnchorDate"));
+                    SqlServerKeyBuilderExtensions.HasFillFactor(b.HasKey("TenantId", "AnchorDate"), 90);
+
+                    b.ToTable("DailyAnchor", "integ", t =>
+                        {
+                            t.HasTrigger("TR_DailyAnchor_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_DailyAnchor_AuditSeq", "[AuditSeq] >= 0");
+
+                            t.HasCheckConstraint("CK_DailyAnchor_BlobPath", "DATALENGTH([BlobPath]) = 70 AND [BlobPath] = 'anchors/v1/' + LOWER(CONVERT(char(36), [TenantId])) + '/' + CONVERT(char(10), [AnchorDate], 111) + '/anchor.json'");
+
+                            t.HasCheckConstraint("CK_DailyAnchor_LeafTotal", "[LeafTotal] >= 0");
+
+                            t.HasCheckConstraint("CK_DailyAnchor_VerificationStatus", "[VerificationStatus] IN ('Pending', 'Ok', 'Mismatch')");
+
+                            t.HasCheckConstraint("CK_DailyAnchor_Verified", "([VerificationStatus] = 'Pending' AND [VerifiedAtUtc] IS NULL) OR ([VerificationStatus] <> 'Pending' AND [VerifiedAtUtc] IS NOT NULL)");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Integrity.Persistence.DailyMerkleRoot", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("AnchorDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("EmployerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("LeafCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("LeavesBlobPath")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(200)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("LeavesSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<byte[]>("MerkleRoot")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.HasKey("TenantId", "AnchorDate", "EmployerId")
+                        .HasName("PK_DailyMerkleRoot");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId", "AnchorDate", "EmployerId"));
+                    SqlServerKeyBuilderExtensions.HasFillFactor(b.HasKey("TenantId", "AnchorDate", "EmployerId"), 90);
+
+                    b.ToTable("DailyMerkleRoot", "integ", t =>
+                        {
+                            t.HasTrigger("TR_DailyMerkleRoot_AppendOnly");
+
+                            t.HasCheckConstraint("CK_DailyMerkleRoot_LeafCount", "[LeafCount] >= 0");
+
+                            t.HasCheckConstraint("CK_DailyMerkleRoot_LeavesBlobPath", "DATALENGTH([LeavesBlobPath]) = 111 AND [LeavesBlobPath] = 'anchors/v1/' + LOWER(CONVERT(char(36), [TenantId])) + '/' + CONVERT(char(10), [AnchorDate], 111) + '/leaves/' + LOWER(CONVERT(char(36), [EmployerId])) + '.jsonl.gz'");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Jornada.Modules.Integrity.Persistence.LedgerEntry", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -174,6 +332,16 @@ namespace Jornada.Modules.Integrity.Persistence.Migrations
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Integrity.Persistence.DailyMerkleRoot", b =>
+                {
+                    b.HasOne("Jornada.Modules.Integrity.Persistence.DailyAnchor", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "AnchorDate")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_DailyMerkleRoot_DailyAnchor");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Integrity.Persistence.LedgerEntry", b =>

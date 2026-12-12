@@ -93,9 +93,14 @@ dotnet restore Jornada.slnx
 dotnet build Jornada.slnx -c Release --no-restore -warnaserror
 dotnet test --solution Jornada.slnx -c Release --no-build
 python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/v1
+python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/audit-v1
+python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/anchor-v1
+python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/package-v1
+python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/signature-v1
+python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1
 ```
 
-La última línea es el verificador Python de referencia de `jornada-ledger/v1` (solo biblioteca estándar) sobre los vectores dorados que también comprueba `Jornada.Verifier.Tests` (TST-044, BLK-F1-003).
+Las seis últimas líneas son el verificador Python de referencia (solo biblioteca estándar) de `jornada-ledger/v1`, `jornada-audit/v1`, `jornada-anchor/v1`, del paquete probatorio (`jornada-proof/v1` y `jornada-manifest/v1`), de su firma (`jornada-signature/v1`) y del reporte de `jornada-verify` (`jornada-verify-report/v1`, pasos 1 a 5), sobre los vectores dorados que también comprueba `Jornada.Verifier.Tests` (TST-043, TST-044, TST-045 en su parte de formato; BLK-F1-003, BLK-F1-015, BLK-F1-030 y BLK-F1-031).
 
 **Frontend (pnpm)**
 

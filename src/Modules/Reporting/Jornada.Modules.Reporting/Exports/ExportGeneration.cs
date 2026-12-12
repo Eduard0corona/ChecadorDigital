@@ -2,10 +2,12 @@ using System.Buffers.Text;
 using System.Text.Json.Nodes;
 using Jornada.Application;
 using Jornada.Modules.Integrity.Contracts.Ledger;
+using Jornada.Modules.Platform.Contracts.PublicVerification;
 using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.Domain.Exports;
 using Jornada.Modules.Reporting.Persistence;
 using Jornada.SharedKernel;
+using Jornada.Verifier;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using NodaTime.Text;
@@ -27,13 +29,35 @@ internal sealed record StartExportGenerationCommand(Guid ExportId) : ICommand<Ex
 /// <param name="SizeBytes">Its size.</param>
 internal sealed record StoredExportFile(string FileName, string BlobPath, string ContentType, byte[] Sha256, long SizeBytes);
 
-/// <summary>The generation taken with <paramref name="Generation"/> wrote its files: the export is completed, with its cut and its rows.</summary>
+/// <summary>
+/// The generation taken with <paramref name="Generation"/> wrote its package: the export is completed, with its cut, its rows and what identifies its
+/// signed manifest (06 ENT-ExportJob <c>ManifestSha256</c>, <c>ManifestKid</c>, <c>VerificationCode</c>; BLK-F1-030 part 30d-2), and its code is
+/// registered in the public registry of verification with what a third party may read of it (BLK-F1-031 part 31d).
+/// </summary>
 /// <param name="ExportId">The export.</param>
 /// <param name="Generation">The row version of the export when the generation took it.</param>
-/// <param name="Files">Its files, in the order of the template.</param>
-/// <param name="RowCount">The rows of every file.</param>
+/// <param name="Files">Its files: the ZIP of its evidence package.</param>
+/// <param name="RowCount">The rows of the files of <c>datos/</c>.</param>
 /// <param name="CutoffJson">The cut of the generation (<see cref="ExportCutoffs"/>).</param>
-internal sealed record CompleteExportGenerationCommand(Guid ExportId, byte[] Generation, IReadOnlyList<StoredExportFile> Files, int RowCount, string CutoffJson)
+/// <param name="ManifestSha256">The SHA-256 of the <c>manifest.json</c> of the package (32 bytes).</param>
+/// <param name="ManifestKid">The key that signed it (<c>export-signing-v{n}</c>).</param>
+/// <param name="VerificationCode">The code of verification the manifest declares (<see cref="VerificationCodes"/>).</param>
+/// <param name="GeneratedAt">The <c>generatedAt</c> of the manifest: when its cut was taken.</param>
+/// <param name="EmployerLegalName">
+/// The name of the employer the public registry may show (<see cref="PublicVerifications.EmployerLegalName"/>): its legal name when it is a persona moral,
+/// null for a persona física.
+/// </param>
+internal sealed record CompleteExportGenerationCommand(
+    Guid ExportId,
+    byte[] Generation,
+    IReadOnlyList<StoredExportFile> Files,
+    int RowCount,
+    string CutoffJson,
+    byte[] ManifestSha256,
+    string ManifestKid,
+    string VerificationCode,
+    Instant GeneratedAt,
+    string? EmployerLegalName)
     : ICommand<Guid>;
 
 /// <summary>The generation taken with <paramref name="Generation"/> could not generate the export: it failed, with the code that says why.</summary>
@@ -56,6 +80,27 @@ internal static class ExportGenerations
 
     /// <summary>The event of an export whose generation ended.</summary>
     public static ExportCompletedV1 Ended(ExportJob job, ExportJobOutcome outcome) => new(job.Id, Enum.Parse<ExportJobKind>(job.Kind), outcome);
+
+    /// <summary>
+    /// The command that registers the code of an export that completes in the public registry of verification of the platform (07 §5.2, BLK-F1-031 part
+    /// 31d): its code, its folio, the SHA-256 of its manifest, the rows of <c>datos/</c>, the <c>generatedAt</c> of its manifest and the name of its
+    /// employer only when it is a persona moral. The tenant travels in the envelope of the outbox.
+    /// </summary>
+    /// <remarks>
+    /// Only an export for the authority completes today (<see cref="GenerateExportJob"/> refuses the other kinds): its kind is
+    /// <see cref="PublicVerificationKind.AuthorityExport"/>. A kind without its kind of public verification is a fault of the deployment, never a package
+    /// whose code does not verify.
+    /// </remarks>
+    public static RegisterPublicVerificationV1 Registered(ExportJob job, CompleteExportGenerationCommand completion) => new(
+        completion.VerificationCode,
+        job.Id,
+        job.Kind == nameof(ExportJobKind.Authority)
+            ? PublicVerificationKind.AuthorityExport
+            : throw new InvalidOperationException($"An export of kind {job.Kind} has no kind of public verification yet."),
+        completion.ManifestSha256,
+        completion.EmployerLegalName,
+        completion.RowCount,
+        completion.GeneratedAt);
 
     /// <summary>Whether <paramref name="job"/> is still running in the generation that took it with <paramref name="generation"/>.</summary>
     public static bool IsRunningIn(ExportJob job, byte[] generation) =>
@@ -112,16 +157,35 @@ internal sealed class StartExportGenerationHandler(ReportingDbContext context, I
 }
 
 /// <summary>
-/// Completes an export with its files (06 ENT-ExportFile, append-only), its rows, its cut and the 7 days of its files from now (D39, the first
-/// <c>SUPUESTO</c> of <see cref="ExportJobs"/>), and <see cref="ExportCompletedV1"/> in the outbox, in one transaction. Only the generation that took it:
-/// another one (taken back meanwhile) gets the 409 and deletes its own files.
+/// Completes an export with its files (06 ENT-ExportFile, append-only), its rows, its cut, its manifest (its SHA-256, the key that signed it and its code
+/// of verification, BLK-F1-030 part 30d-2) and the 7 days of its files from now (D39, the first <c>SUPUESTO</c> of <see cref="ExportJobs"/>), and
+/// <see cref="ExportCompletedV1"/> and <see cref="RegisterPublicVerificationV1"/> (07 §5.2, BLK-F1-031 part 31d) in the outbox, in one transaction: a
+/// completion that rolls back registers nothing. Only the generation that took it: another one (taken back meanwhile) gets the 409 and deletes its own files.
 /// </summary>
 internal sealed class CompleteExportGenerationHandler(ReportingDbContext context, IOutbox outbox, IClock clock)
     : ICommandHandler<CompleteExportGenerationCommand, Guid>
 {
+    /// <summary>The bytes of a SHA-256 (06 <c>ManifestSha256</c> b32).</summary>
+    private const int Sha256Length = 32;
+
+    /// <summary>The longest <c>ManifestKid</c> (06 vc(64)).</summary>
+    private const int MaxKidLength = 64;
+
     public async Task<Result<Guid>> Handle(CompleteExportGenerationCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+
+        // What identifies the manifest is written once and then shown and verified (07 GET /exports/{exportId}, BLK-F1-031): never a value out of form.
+        // Refused before the row is read, so the export stays as it was; the job fails it at once (GenerateExportJob).
+        if (command.ManifestSha256 is not { Length: Sha256Length }
+            || !ManifestSignatureV1.IsKid(command.ManifestKid)
+            || command.ManifestKid.Length > MaxKidLength
+            || !VerificationCodes.IsValid(command.VerificationCode))
+        {
+            throw new ExportCompletionRefusedException(
+                "A completed export has the SHA-256 of its manifest, the kid export-signing-v{n} that signed it and a code of verification.");
+        }
+
         var job = await context.ExportJobs.SingleOrDefaultAsync(job => job.Id == command.ExportId, cancellationToken).ConfigureAwait(false);
         if (job is null || !ExportGenerations.IsRunningIn(job, command.Generation))
         {
@@ -149,9 +213,13 @@ internal sealed class CompleteExportGenerationHandler(ReportingDbContext context
         job.ExpiresAtUtc = ExportJobs.ExpiresAt(Instant.FromDateTimeUtc(completed)).ToDateTimeUtc();
         job.RowCount = command.RowCount;
         job.CutoffJson = command.CutoffJson;
+        job.ManifestSha256 = command.ManifestSha256;
+        job.ManifestKid = command.ManifestKid;
+        job.VerificationCode = command.VerificationCode;
         job.UpdatedAtUtc = completed;
         job.UpdatedByUserId = null;
         outbox.Add(ExportGenerations.Ended(job, ExportJobOutcome.Completed));
+        outbox.Add(ExportGenerations.Registered(job, command));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -163,6 +231,36 @@ internal sealed class CompleteExportGenerationHandler(ReportingDbContext context
         }
 
         return job.Id;
+    }
+}
+
+/// <summary>
+/// The completion of an export refused what its package declares of its manifest (<see cref="CompleteExportGenerationHandler"/>): a SHA-256 that is not
+/// 32 bytes, a kid out of the form <c>export-signing-v{n}</c> or a code of verification out of its form. It is refused before the row is read, so the
+/// export stays as it was. The same package is refused again, so <see cref="GenerateExportJob"/> fails the export at once instead of retrying it (MINOR
+/// of the review of #356, BLK-F1-030 part 30e); an explicit type, so the job never mistakes another <see cref="ArgumentException"/> for it.
+/// </summary>
+internal sealed class ExportCompletionRefusedException : ArgumentException
+{
+    /// <summary>Creates the exception.</summary>
+    public ExportCompletionRefusedException()
+        : this("The completion of an export refused what its package declares of its manifest.")
+    {
+    }
+
+    /// <summary>Creates the exception with a message.</summary>
+    /// <param name="message">The message, in English and without personal data.</param>
+    public ExportCompletionRefusedException(string message)
+        : base(message, "command")
+    {
+    }
+
+    /// <summary>Creates the exception with a message and an inner exception.</summary>
+    /// <param name="message">The message, in English and without personal data.</param>
+    /// <param name="innerException">The cause.</param>
+    public ExportCompletionRefusedException(string message, Exception innerException)
+        : base(message, "command", innerException)
+    {
     }
 }
 

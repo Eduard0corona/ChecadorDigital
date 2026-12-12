@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using Azure.Storage.Blobs;
 using Hangfire;
@@ -11,9 +12,11 @@ using Jornada.Infrastructure.Outbox;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Attendance.Contracts;
+using Jornada.Modules.Integrity.Contracts.Evidence;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Exports;
+using Jornada.Modules.Platform.Contracts.PublicVerification;
 using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.Reporting;
 using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
@@ -24,6 +27,7 @@ using Jornada.Modules.Reporting.Tests.Exports;
 using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
+using Jornada.Verifier;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -35,12 +39,14 @@ namespace Jornada.IntegrationTests;
 
 /// <summary>
 /// The generation of an authority export in the queue <c>exports</c> (05 §9.2 and §11.4, ADR-019; BLK-F1-029 part 29g-3) over SQL Server and a real Blob
-/// service (Azurite), with the facts of the modules behind their contracts (the doubles of part 29f): each file is in the container with the SHA-256 and
-/// the size its row says, the export completes with its cut, its rows, its expiry and <c>ExportCompletedV1</c>; a worker who left is in it (RF-AUT-001
-/// CA1); each workday has its start and end with their offsets and the exact coordinates only when asked (RF-AUT-002 CA1, CA2); an export that cannot be
-/// generated fails with its code; a failure of a source, the read of its template included, is retried and fails the export on the last attempt; a
-/// generation taken back by another deletes its files; a completion whose answer is lost keeps its files when it committed; a cancelled export is not
-/// generated; and a request reaches a server of its own that generates it inside its tenant.
+/// service (Azurite), with the facts of the modules behind their contracts (the doubles of part 29f) and evidence without segments
+/// (<see cref="EvidenceDouble"/>): the export is one evidence package (BLK-F1-030 part 30d-2), in the container with the SHA-256 and the size its row says,
+/// signed by <see cref="LocalManifestKeys"/>, and the export completes with its cut, its rows, its expiry, the SHA-256 of its manifest, its key, its code
+/// of verification and <c>ExportCompletedV1</c>; a worker who left is in it (RF-AUT-001 CA1); each workday has its start and end with their offsets and
+/// the exact coordinates only when asked (RF-AUT-002 CA1, CA2); an export that cannot be generated fails with its code; a failure of a source, the read
+/// of its template included, is retried and fails the export on the last attempt; a generation taken back by another deletes its package; a completion
+/// whose answer is lost keeps its package when it committed; a worker that stops leaves it running; a cancelled export is not generated; and a request
+/// reaches a server of its own that generates it inside its tenant. <c>EvidencePackageTests.Job.cs</c> runs the job over the real evidence of Integrity.
 /// </summary>
 public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTests.Azurite azurite) : IClassFixture<TzdbBlobStoreTests.Azurite>
 {
@@ -91,41 +97,61 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             .ShouldBe((nameof(ExportJobStatus.Completed), NowInRow, NowInRow, NowInRow.AddDays(7), 6, null), "two workdays, two punches and two workers");
         export.CutoffJson.ShouldBe(ExportCutoffs.Json(Now, new Dictionary<EmployeeId, ChainCut> { [Ana] = AnaHead, [Beto] = BetoHead }));
 
-        // Each row names its blob under the prefix of its tenant and export, and the blob has exactly the bytes the row describes (05 §11.4, TST-052).
-        var files = await FilesAsync(world.Database, job);
-        files.Select(static file => file.FileName).ShouldBe(["jornadas.csv", "marcajes.csv", "trabajadores.csv"]);
+        // One file, the package, whose row names its blob under the prefix of its tenant and export, and the blob has exactly the bytes the row describes
+        // (05 §11.4, TST-052).
+        var file = (await FilesAsync(world.Database, job)).ShouldHaveSingleItem();
+        (file.FileName, file.ContentType).ShouldBe(($"paquete-probatorio-{job:D}.zip", "application/zip"));
+        file.BlobPath.ShouldStartWith($"{TestDatabase.TenantA.Value:D}/{job:D}/");
         var blobs = await BlobsAsync(world.Container);
-        blobs.Keys.ShouldBe(files.Select(static file => file.BlobPath), ignoreOrder: true);
-        foreach (var file in files)
-        {
-            file.BlobPath.ShouldStartWith($"{TestDatabase.TenantA.Value:D}/{job:D}/");
-            var (content, contentType) = blobs[file.BlobPath];
-            // The hashes as text: a tuple compares two arrays by reference, never by their bytes.
-            (Convert.ToHexString(SHA256.HashData(content)), (long)content.Length, contentType, file.ContentType).ShouldBe(
-                (Convert.ToHexString(file.Sha256), file.SizeBytes, AuthorityExportGenerator.CsvContentType, AuthorityExportGenerator.CsvContentType),
-                file.FileName);
-        }
+        blobs.Keys.ShouldBe([file.BlobPath]);
+        var (zip, contentType) = blobs[file.BlobPath];
+        // The hashes as text: a tuple compares two arrays by reference, never by their bytes.
+        (Convert.ToHexString(SHA256.HashData(zip)), (long)zip.Length, contentType).ShouldBe((Convert.ToHexString(file.Sha256), file.SizeBytes, "application/zip"));
+
+        // The manifest the export keeps: its SHA-256, the key that signed it, and the code of verification it declares, with the folio of the export.
+        var package = Package(zip);
+        var manifest = ManifestV1.Parse(package[PackageV1.ManifestPath]);
+        (manifest.Folio, manifest.Tenant, manifest.VerificationCode, export.ManifestKid)
+            .ShouldBe((job, TestDatabase.TenantA.Value, export.VerificationCode, "export-signing-v1"));
+        VerificationCodes.IsValid(export.VerificationCode).ShouldBeTrue();
+        Convert.ToHexString(export.ManifestSha256.ShouldNotBeNull()).ShouldBe(Convert.ToHexString(SHA256.HashData(package[PackageV1.ManifestPath])));
+        ManifestSignatureV1.Verify(package[PackageV1.SignaturePath], package[PackageV1.ManifestPath], await world.Keys.GetAsync(Token))
+            .ShouldBe(new SignatureVerification(null, "export-signing-v1"));
+        manifest.Cutoff.Chains.Select(static chain => (chain.Employee, chain.Seq)).ShouldBe([(Ana.Value, 2L), (Beto.Value, 7L)]);
+        world.Evidence.Asked.ShouldBe([2], "the evidence of both chains of the cut, in one page");
 
         // RF-AUT-001 CA1: Beto left on 15 March and is in it; RF-AUT-002 CA1: each start and end with its offset, in the zone of reference and in that of
         // the capture (Ana clocked in from a browser in Tijuana).
-        Csv.Read(Blob(blobs, files, "trabajadores.csv")).Select(static row => (row["employee.number"], row["employment.end"]))
+        Csv.Read(package["datos/trabajadores.csv"]).Select(static row => (row["employee.number"], row["employment.end"]))
             .ShouldBe([("001", ""), ("002", "2027-03-15")]);
-        var workdays = Csv.Read(Blob(blobs, files, "jornadas.csv"));
+        var workdays = Csv.Read(package["datos/jornadas.csv"]);
         (workdays[0]["workday.start"], workdays[0]["workday.end"], workdays[0]["workday.startLocal"], workdays[0]["workday.endLocal"])
             .ShouldBe(("2027-03-03T09:00:00-06:00", "2027-03-03T18:00:00-06:00", "2027-03-03T07:00:00-08:00", "2027-03-03T18:00:00-06:00"));
-        Csv.Read(Blob(blobs, files, "marcajes.csv")).ShouldAllBe(static row => row["punch.latitude"] == string.Empty && row["punch.longitude"] == string.Empty);
+        Csv.Read(package["datos/marcajes.csv"]).ShouldAllBe(static row => row["punch.latitude"] == string.Empty && row["punch.longitude"] == string.Empty);
 
         var ended = (await PunchPipelineTests.EventsAsync(world.Database)).Where(static message => message.Type == nameof(ExportCompletedV1)).ToList();
         PunchPipelineTests.Read<ExportCompletedV1>(ended.ShouldHaveSingleItem())
             .ShouldBe(new ExportCompletedV1(job, ExportJobKind.Authority, ExportJobOutcome.Completed));
         ended[0].TenantId.ShouldBe(TestDatabase.TenantA.Value);
 
+        // And in the same transaction, the command that registers its code in the public registry of verification (07 §5.2, BLK-F1-031 part 31d), in
+        // its tenant: its folio, the SHA-256 of its manifest, its rows, the generatedAt of its manifest and the legal name of its employer, a persona moral.
+        var registered = (await PunchPipelineTests.EventsAsync(world.Database)).Where(static message => message.Type == nameof(RegisterPublicVerificationV1)).ToList();
+        registered.ShouldHaveSingleItem().TenantId.ShouldBe(TestDatabase.TenantA.Value);
+        var registration = PunchPipelineTests.Read<RegisterPublicVerificationV1>(registered[0]);
+        (registration.Code, registration.ExportJobId, registration.Kind, registration.EmployerLegalName, registration.RecordCount, registration.GeneratedAt)
+            .ShouldBe((export.VerificationCode, job, PublicVerificationKind.AuthorityExport, "Comercial del Norte, S.A. de C.V.", 6, Now));
+        Convert.ToHexString(registration.ManifestSha256.Span).ShouldBe(Convert.ToHexString(export.ManifestSha256.ShouldNotBeNull()));
+        registered[0].PayloadJson.ShouldNotContain("CNO010101AB1", Case.Sensitive, "the RFC stays in the package");
+
         // A job of the same export run again (a delivery repeated) finds it finished and writes nothing.
         await RunAsync(world.Database, job);
-        (await FilesAsync(world.Database, job)).Count.ShouldBe(3);
-        (await BlobsAsync(world.Container)).Count.ShouldBe(3);
+        (await FilesAsync(world.Database, job)).Count.ShouldBe(1);
+        (await BlobsAsync(world.Container)).Count.ShouldBe(1);
         (await PunchPipelineTests.EventsAsync(world.Database)).Count(static message => message.Type == nameof(ExportCompletedV1)).ShouldBe(1);
-        (await ExportAsync(world.Database, job)).CutoffJson.ShouldBe(export.CutoffJson);
+        (await PunchPipelineTests.EventsAsync(world.Database)).Count(static message => message.Type == nameof(RegisterPublicVerificationV1)).ShouldBe(1);
+        var again = await ExportAsync(world.Database, job);
+        (again.CutoffJson, again.VerificationCode).ShouldBe((export.CutoffJson, export.VerificationCode));
     }
 
     [Fact]
@@ -139,7 +165,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         await RunAsync(world.Database, job);
 
         var blobs = await BlobsAsync(world.Container);
-        var punches = Csv.Read(Blob(blobs, await FilesAsync(world.Database, job), "marcajes.csv"));
+        var punches = Csv.Read(Data(blobs, await FilesAsync(world.Database, job), "marcajes.csv"));
         (punches[0]["punch.latitude"], punches[0]["punch.longitude"]).ShouldBe(("25.6866", "-100.3161"));
         world.Sources.TimeTracking.Asked.ShouldContain(static asked => asked.WithCoordinates);
     }
@@ -166,7 +192,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
     public async Task A_failure_of_a_source_deletes_what_the_attempt_wrote_is_retried_and_on_the_last_attempt_fails_the_export()
     {
         await using var world = await WorldAsync();
-        // A template whose file of workers goes before that of the punches: the first is in the container when the read of the punches fails.
+        // A template whose file of workers goes before that of the punches: the first is in the package when the read of the punches fails.
         world.Templates.Versions[Template] = new AuthorityExportTemplate(
             Template,
             "STPS-JORNADAS",
@@ -175,7 +201,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         world.Sources.TimeTracking.Failure = new TimeoutException("The read of the punches timed out.");
         var job = await RequestAsync(world.Database, coordinates: false);
 
-        // The attempt deletes the file of workers it committed, and Hangfire retries the job.
+        // The package of the attempt is never committed, so nothing reaches the container, and Hangfire retries the job.
         using (TenantScope.Begin(TestDatabase.TenantA))
         {
             await using var scope = world.Database.Services.CreateAsyncScope();
@@ -183,7 +209,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         }
 
         (await ExportAsync(world.Database, job)).Status.ShouldBe(nameof(ExportJobStatus.Running), "the retry takes it back");
-        (await BlobsAsync(world.Container)).ShouldBeEmpty("the committed file of workers is deleted");
+        (await BlobsAsync(world.Container)).ShouldBeEmpty("a package that was not whole is never committed");
         (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(static message => message.Type == nameof(ExportCompletedV1));
 
         // The last attempt fails it.
@@ -216,6 +242,48 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         (await FilesAsync(world.Database, job)).ShouldBeEmpty();
         (await BlobsAsync(world.Container)).ShouldBeEmpty("the files of the generation that lost it are nobody's");
         (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(static message => message.Type == nameof(ExportCompletedV1));
+        (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(
+            static message => message.Type == nameof(RegisterPublicVerificationV1), "the code of a package that is nobody's is never registered");
+    }
+
+    [Fact]
+    public async Task A_completion_that_rolls_back_registers_no_code_and_the_one_that_commits_registers_its_own_once()
+    {
+        await using var world = await WorldAsync();
+        var job = await RequestAsync(world.Database, coordinates: false);
+        byte[] generation;
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            generation = (await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(new StartExportGenerationCommand(job), Token)).Value!.RowVersion;
+        }
+
+        // The command is already in the buffer of the outbox when SQL Server refuses the file (a path out of the form of CK_ExportFile_BlobPath): the
+        // transaction rolls back, and with it the registration of the code (BLK-F1-031 part 31d).
+        var cutoff = ExportCutoffs.Json(Now, new Dictionary<EmployeeId, ChainCut>());
+        var refused = new CompleteExportGenerationCommand(
+            job, generation, [new StoredExportFile($"paquete-probatorio-{job:D}.zip", "not-a-path", "application/zip", new byte[32], 1)], 0, cutoff,
+            SHA256.HashData("refused"u8), "export-signing-v1", "AAAA-BBBB-CCCC", Now, "Comercial del Norte, S.A. de C.V.");
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            await Should.ThrowAsync<DbUpdateException>(() => scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(refused, Token));
+        }
+
+        (await ExportAsync(world.Database, job)).Status.ShouldBe(nameof(ExportJobStatus.Running));
+        (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(
+            static message => message.Type == nameof(RegisterPublicVerificationV1) || message.Type == nameof(ExportCompletedV1));
+
+        // The same generation with its file in form completes, and registers its own code, once.
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(refused with { Files = [], VerificationCode = "DDDD-EEEE-FFFF" }, Token))
+                .IsSuccess.ShouldBeTrue();
+        }
+
+        var registered = (await PunchPipelineTests.EventsAsync(world.Database)).Where(static message => message.Type == nameof(RegisterPublicVerificationV1));
+        PunchPipelineTests.Read<RegisterPublicVerificationV1>(registered.ShouldHaveSingleItem()).Code.ShouldBe("DDDD-EEEE-FFFF");
     }
 
     [Theory]
@@ -248,16 +316,98 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         {
             // The export is completed and announced: every row names a blob that is there, and nothing is left to retry.
             export.Status.ShouldBe(nameof(ExportJobStatus.Completed));
-            files.Count.ShouldBe(3);
+            files.Count.ShouldBe(1);
             blobs.Keys.ShouldBe(files.Select(static file => file.BlobPath), ignoreOrder: true, "the files of a completed export are never deleted");
             (await PunchPipelineTests.EventsAsync(world.Database)).Count(static message => message.Type == nameof(ExportCompletedV1)).ShouldBe(1);
+            (await PunchPipelineTests.EventsAsync(world.Database)).Count(static message => message.Type == nameof(RegisterPublicVerificationV1)).ShouldBe(1);
         }
         else
         {
             export.Status.ShouldBe(nameof(ExportJobStatus.Running), "the retry takes it back");
             files.ShouldBeEmpty();
             blobs.ShouldBeEmpty("the files of an attempt that did not complete are nobody's");
+            (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(static message => message.Type == nameof(RegisterPublicVerificationV1));
         }
+    }
+
+    [Fact]
+    public async Task A_completion_whose_manifest_is_out_of_form_is_refused_and_the_export_stays_running_and_unchanged()
+    {
+        await using var world = await WorldAsync();
+        var job = await RequestAsync(world.Database, coordinates: false);
+        byte[] generation;
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            generation = (await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(new StartExportGenerationCommand(job), Token)).Value!.RowVersion;
+        }
+
+        var before = await ExportAsync(world.Database, job);
+        var valid = new CompleteExportGenerationCommand(
+            job, generation, [], 0, ExportCutoffs.Json(Now, new Dictionary<EmployeeId, ChainCut>()), new byte[32], "export-signing-v1", "V7Q2-K9M4-XP3D", Now, null);
+
+        // A SHA-256 of 31 bytes, a kid out of form and a code with a letter Crockford's base32 does not have (U): each refused before the row is read.
+        CompleteExportGenerationCommand[] refusals =
+            [valid with { ManifestSha256 = new byte[31] }, valid with { ManifestKid = "foo" }, valid with { VerificationCode = "V7Q2-K9M4-XP3U" }];
+        foreach (var refused in refusals)
+        {
+            using (TenantScope.Begin(TestDatabase.TenantA))
+            {
+                await using var scope = world.Database.Services.CreateAsyncScope();
+                await Should.ThrowAsync<ExportCompletionRefusedException>(() => scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(refused, Token));
+            }
+
+            var after = await ExportAsync(world.Database, job);
+            (after.Status, after.CompletedAtUtc, after.RowCount, after.CutoffJson, after.ManifestSha256, after.ManifestKid, after.VerificationCode, after.UpdatedAtUtc)
+                .ShouldBe((nameof(ExportJobStatus.Running), null, null, before.CutoffJson, null, null, null, before.UpdatedAtUtc));
+            after.RowVersion.ShouldBe(before.RowVersion, "the row is not written");
+            (await FilesAsync(world.Database, job)).ShouldBeEmpty();
+            (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(static message => message.Type == nameof(ExportCompletedV1));
+        }
+
+        // The same completion with every value in form completes it: the refusals were for the values only.
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(valid, Token)).IsSuccess.ShouldBeTrue();
+        }
+
+        (await ExportAsync(world.Database, job)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_package_whose_kid_is_out_of_form_fails_the_export_at_once_without_a_retry_and_leaves_no_blob(bool refusedByTheCompletion)
+    {
+        await using var world = await WorldAsync();
+
+        // The signer names a kid out of form (the writer refuses it when it writes manifest.jws), or the package is whole and committed and its
+        // completion carries one (the handler refuses it): either way the same package fails again, so not even an attempt before the last one retries.
+        if (refusedByTheCompletion)
+        {
+            world.Faults.CompletionKid = "foo";
+        }
+        else
+        {
+            world.Signer.Kid = "foo";
+        }
+
+        var job = await RequestAsync(world.Database, coordinates: false);
+
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<GenerateExportJob>().GenerateAsync(job, lastAttempt: false, Token);
+        }
+
+        var export = await ExportAsync(world.Database, job);
+        (export.Status, export.ErrorCode, export.ManifestKid, export.ManifestSha256, export.VerificationCode)
+            .ShouldBe((nameof(ExportJobStatus.Failed), ExportGenerationErrors.GenerationFailed, null, null, null));
+        (await FilesAsync(world.Database, job)).ShouldBeEmpty();
+        (await BlobsAsync(world.Container)).ShouldBeEmpty("the package of a refused completion is deleted, and a refused signature is never committed");
+        var ended = (await PunchPipelineTests.EventsAsync(world.Database)).Single(static message => message.Type == nameof(ExportCompletedV1));
+        PunchPipelineTests.Read<ExportCompletedV1>(ended).Status.ShouldBe(ExportJobOutcome.Failed);
     }
 
     [Fact]
@@ -288,6 +438,36 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
 
         var export = await ExportAsync(world.Database, job);
         (export.Status, export.ErrorCode).ShouldBe((nameof(ExportJobStatus.Failed), ExportGenerationErrors.TemplateNotFound));
+    }
+
+    [Fact]
+    public async Task A_worker_that_stops_while_the_package_is_signed_leaves_the_export_running_even_on_the_last_attempt_and_nothing_in_the_container()
+    {
+        await using var world = await WorldAsync();
+        var job = await RequestAsync(world.Database, coordinates: false);
+        using var stop = new CancellationTokenSource();
+        world.Signer.WhileSigning = stop.Cancel;
+
+        // The worker stops once every file of the package is written, while its manifest is signed: the upload is never committed, and the export waits
+        // for the restart, which Hangfire runs again, instead of failing on its last attempt.
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            await Should.ThrowAsync<OperationCanceledException>(
+                () => scope.ServiceProvider.GetRequiredService<GenerateExportJob>().GenerateAsync(job, lastAttempt: true, stop.Token));
+        }
+
+        var export = await ExportAsync(world.Database, job);
+        (export.Status, export.ErrorCode, export.VerificationCode).ShouldBe((nameof(ExportJobStatus.Running), null, null));
+        (await FilesAsync(world.Database, job)).ShouldBeEmpty();
+        (await BlobsAsync(world.Container)).ShouldBeEmpty("a package that was not whole is never committed");
+        (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(static message => message.Type == nameof(ExportCompletedV1));
+
+        // After the restart it is generated again, from a new cut.
+        world.Signer.WhileSigning = null;
+        await RunAsync(world.Database, job);
+        (await ExportAsync(world.Database, job)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
+        (await BlobsAsync(world.Container)).Count.ShouldBe(1);
     }
 
     [Fact]
@@ -349,7 +529,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         }
 
         (await ExportAsync(world.Database, job)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
-        (await FilesAsync(world.Database, job)).Count.ShouldBe(3);
+        (await FilesAsync(world.Database, job)).Count.ShouldBe(1);
     }
 
     [Fact]
@@ -365,15 +545,15 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         await RunAsync(world.Database, second);
         var firstFiles = await FilesAsync(world.Database, first);
         var secondFiles = await FilesAsync(world.Database, second);
-        (await BlobsAsync(world.Container)).Count.ShouldBe(6);
+        (await BlobsAsync(world.Container)).Count.ShouldBe(2);
 
         // A millisecond before A expires, nothing is due.
         clock.Now = Now + Duration.FromDays(7) - Duration.FromMilliseconds(1);
         (await ExpireAsync(world.Database)).ShouldBe(0);
-        (await BlobsAsync(world.Container)).Count.ShouldBe(6);
+        (await BlobsAsync(world.Container)).Count.ShouldBe(2);
         (await ExportAsync(world.Database, first)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
 
-        // When A expires, the cleanup deletes its three files and expires it; its rows stay, with the name and the hash of each file. B is untouched.
+        // When A expires, the cleanup deletes its package and expires it; its rows stay, with the name and the hash of the file. B is untouched.
         clock.Now = Now + Duration.FromDays(7);
         (await ExpireAsync(world.Database)).ShouldBe(1);
         var expired = await ExportAsync(world.Database, first);
@@ -385,7 +565,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
 
         // Running it again (a retry, or the next day before B expires) finds nothing.
         (await ExpireAsync(world.Database)).ShouldBe(0);
-        (await BlobsAsync(world.Container)).Count.ShouldBe(3);
+        (await BlobsAsync(world.Container)).Count.ShouldBe(1);
 
         // The day after, B expires too; a file already gone (the lifecycle policy of the container) does not stop it.
         await world.Container.DeleteBlobAsync(secondFiles[0].BlobPath, cancellationToken: Token);
@@ -406,13 +586,13 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         var theirs = await RequestAsync(world.Database, coordinates: false, tenant: TestDatabase.TenantB);
         await RunAsync(world.Database, theirs, TestDatabase.TenantB);
         var theirFiles = await FilesAsync(world.Database, theirs, TestDatabase.TenantB);
-        theirFiles.Count.ShouldBe(3);
+        theirFiles.Count.ShouldBe(1);
         foreach (var file in theirFiles)
         {
             file.BlobPath.ShouldStartWith($"{TestDatabase.TenantB.Value:D}/{theirs:D}/");
         }
 
-        (await BlobsAsync(world.Container)).Count.ShouldBe(6);
+        (await BlobsAsync(world.Container)).Count.ShouldBe(2);
 
         // When both are due, the cleanup of A expires and deletes only its own; the export of B stays completed, with its rows and its files.
         clock.Now = Now + Duration.FromDays(7);
@@ -503,6 +683,11 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         var templates = new TemplatesDouble();
         templates.Versions[Template] = new AuthorityExportTemplate(Template, "STPS-JORNADAS", 1, ExportSources.EveryField);
         var faults = new Faults();
+        var evidence = new EvidenceDouble();
+        var signing = new ManifestSigningOptions { ActiveKey = "export-signing-v1" };
+        signing.PublishedKeys.Add("export-signing-v1");
+        var keys = new LocalManifestKeys(signing);
+        var signer = new StoppableSigner(keys);
         var container = await azurite.NewContainerAsync();
         var database = await TestDatabase.CreateAsync(sql, withReporting: true, withOutbox: true, withJobs: jobServer, configure: services =>
         {
@@ -513,7 +698,10 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             services.AddSingleton<IOrganizationQueries>(sources.Organization);
             services.AddSingleton<IAttendanceQueries>(sources.Attendance);
             services.AddSingleton<ITimeTrackingQueries>(sources.TimeTracking);
+            services.AddSingleton<ICorrectionExportQueries>(sources.Corrections);
             services.AddSingleton<IIntegrityLedger>(sources.Ledger);
+            services.AddSingleton<IIntegrityEvidence>(evidence);
+            services.AddSingleton<IManifestSigner>(signer);
             services.AddSingleton<IAuthorityExportTemplates>(templates);
             services.AddUnusedExportServices();
             if (jobServer)
@@ -540,7 +728,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             services.Replace(ServiceDescriptor.Scoped<IDispatcher>(provider =>
                 new FaultyDispatcher((IDispatcher)ActivatorUtilities.CreateInstance(provider, dispatcher.ImplementationType!), faults)));
         });
-        return new World(database, container, sources, templates, faults);
+        return new World(database, container, sources, evidence, keys, signer, templates, faults);
     }
 
     // An export for the authority as RequestAuthorityExportHandler writes it (part 29e-1), of March and the work site of Monterrey unless told otherwise.
@@ -628,8 +816,25 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         return blobs;
     }
 
-    private static byte[] Blob(Dictionary<string, (byte[] Content, string ContentType)> blobs, List<ExportFile> files, string fileName) =>
-        blobs[files.Single(file => file.FileName == fileName).BlobPath].Content;
+    // A file of datos/ in the package, the single file of the export.
+    private static byte[] Data(Dictionary<string, (byte[] Content, string ContentType)> blobs, List<ExportFile> files, string fileName) =>
+        Package(blobs[files.ShouldHaveSingleItem().BlobPath].Content)[$"datos/{fileName}"];
+
+    // Every entry of a package with its bytes, as System.IO.Compression reads them.
+    private static Dictionary<string, byte[]> Package(byte[] zip)
+    {
+        using var archive = new ZipArchive(new MemoryStream(zip, writable: false), ZipArchiveMode.Read);
+        var entries = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var entry in archive.Entries)
+        {
+            using var content = entry.Open();
+            using var copy = new MemoryStream();
+            content.CopyTo(copy);
+            entries.Add(entry.FullName, copy.ToArray());
+        }
+
+        return entries;
+    }
 
     private static async Task<string> WaitForFinalStateAsync(IMonitoringApi monitoring, string jobId)
     {
@@ -648,10 +853,21 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         return "Timeout";
     }
 
-    private sealed record World(TestDatabase Database, BlobContainerClient Container, ExportSources Sources, TemplatesDouble Templates, Faults Faults)
-        : IAsyncDisposable
+    private sealed record World(
+        TestDatabase Database,
+        BlobContainerClient Container,
+        ExportSources Sources,
+        EvidenceDouble Evidence,
+        LocalManifestKeys Keys,
+        StoppableSigner Signer,
+        TemplatesDouble Templates,
+        Faults Faults) : IAsyncDisposable
     {
-        public ValueTask DisposeAsync() => Database.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            await Database.DisposeAsync();
+            Keys.Dispose();
+        }
     }
 
     /// <summary>The catalogue of templates as Reporting reads it (part 29c-1), with a hook while a version is read and a failure of the read.</summary>
@@ -678,6 +894,24 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         }
     }
 
+    /// <summary>
+    /// The signer of the platform (<see cref="LocalManifestKeys"/>), during whose signature the worker stops when a test says so, and which names another
+    /// kid in its signature when a test says so.
+    /// </summary>
+    private sealed class StoppableSigner(LocalManifestKeys keys) : IManifestSigner
+    {
+        public Action? WhileSigning { get; set; }
+
+        public string? Kid { get; set; }
+
+        public async Task<ManifestSignatureV1> SignAsync(ReadOnlyMemory<byte> manifest, CancellationToken cancellationToken)
+        {
+            WhileSigning?.Invoke();
+            var signature = await keys.SignAsync(manifest, cancellationToken);
+            return Kid is { } kid ? signature with { Kid = kid } : signature;
+        }
+    }
+
     /// <summary>Where the answer of a completion is lost: nowhere, before its commit, or after it.</summary>
     private enum LostAnswer
     {
@@ -689,13 +923,24 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
     private sealed class Faults
     {
         public LostAnswer LostCompletion { get; set; }
+
+        /// <summary>The kid a completion carries to its handler instead of its own, when a test says so.</summary>
+        public string? CompletionKid { get; set; }
     }
 
-    /// <summary>The dispatcher of a scope, which cuts the connection of a completion before or after its commit when a test says so.</summary>
+    /// <summary>
+    /// The dispatcher of a scope, which cuts the connection of a completion before or after its commit, or gives the handler a completion with another
+    /// kid, when a test says so.
+    /// </summary>
     private sealed class FaultyDispatcher(IDispatcher inner, Faults faults) : IDispatcher
     {
         public async Task<Result<TResult>> Send<TResult>(ICommand<TResult> command, CancellationToken cancellationToken)
         {
+            if (command is CompleteExportGenerationCommand completion && faults.CompletionKid is { } kid)
+            {
+                return await inner.Send((ICommand<TResult>)(object)(completion with { ManifestKid = kid }), cancellationToken);
+            }
+
             if (command is not CompleteExportGenerationCommand || faults.LostCompletion == LostAnswer.None)
             {
                 return await inner.Send(command, cancellationToken);
