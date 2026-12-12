@@ -111,12 +111,13 @@ public sealed class PlatformAnchorEndpointTests(PlatformAnchorApiFactory factory
     [Fact]
     public async Task Without_the_worm_container_every_day_is_404()
     {
-        // Development without Anchors:ContainerUri, as the host ships: no reader is registered.
+        // Development without Anchors:ContainerUri, as the host ships: no reader is registered. ApiFactory keeps the real clock, so the day is past
+        // for any run: a day that is not over answers 404 before the reader is looked at, and would not reach the branch this test is about.
         await using var plain = new ApiFactory();
         plain.Services.GetService<IPlatformAnchorReader>().ShouldBeNull();
         using var client = plain.CreateClient();
 
-        using var response = await client.GetAsync("/anchors/platform/2027-01-14", Token);
+        using var response = await client.GetAsync("/anchors/platform/2020-01-14", Token);
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         response.Headers.CacheControl.ShouldNotBeNull().ToString().ShouldBe("no-store");
