@@ -237,11 +237,37 @@ public sealed class ExportTemplateParserTests
     [InlineData("""{ "field": "workday.exempt", "header": "Exento", "format": "minutes" }""",
         "files[0].columns[0].format: \"minutes\" no aplica al campo \"workday.exempt\".")]
     [InlineData("""{ "field": "employee.name", "header": "Nombre", "format": "si-no" }""", "files[0].columns[0].format: \"si-no\" no aplica al campo \"employee.name\".")]
+    [InlineData("""{ "field": "workday.entryHashes", "header": "Hashes", "format": "minutes" }""",
+        "files[0].columns[0].format: \"minutes\" no aplica al campo \"workday.entryHashes\".")]
+    [InlineData("""{ "field": "punch.entryHash", "header": "Hash" }""",
+        "files[0].columns[0].field: el campo \"punch.entryHash\" no existe en este conjunto de datos.")]
     public void A_column_with_an_unknown_property_a_field_its_dataset_lacks_a_bad_header_or_a_format_its_kind_does_not_admit_is_rejected(string column, string problem)
     {
         ExportTemplateParser.Parse(Template($$"""{ "name": "a", "dataset": "workdays", "format": "csv", "columns": [{{column}}] }"""), out var problems).ShouldBeNull();
 
         problems.ShouldContain(problem);
+    }
+
+    [Fact]
+    public void The_references_to_the_chain_are_columns_of_the_workdays_and_the_punches_that_a_template_names_like_any_other_with_the_default_format()
+    {
+        var definition = ExportTemplateParser.Parse(
+            Template("""
+                { "name": "jornadas", "dataset": "workdays", "format": "csv", "separator": "|",
+                  "columns": [ { "field": "workday.date", "header": "Fecha" }, { "field": "workday.entryHashes", "header": "Hashes de los marcajes" } ] },
+                { "name": "marcajes", "dataset": "punches", "format": "csv",
+                  "columns": [ { "field": "punch.folio", "header": "Folio" }, { "field": "punch.entryHash", "header": "Hash" } ] }
+                """),
+            out var problems);
+
+        problems.ShouldBeEmpty();
+        definition.ShouldNotBeNull().Files.SelectMany(static file => file.Columns).Select(static column => (column.Field, column.Format)).ShouldBe(
+        [
+            ("workday.date", ExportColumnFormat.Default),
+            (ExportVocabulary.WorkdayEntryHashes, ExportColumnFormat.Default),
+            ("punch.folio", ExportColumnFormat.Default),
+            (ExportVocabulary.PunchEntryHash, ExportColumnFormat.Default),
+        ]);
     }
 
     [Fact]

@@ -50,6 +50,24 @@ public interface IIntegrityLedger
     public const int MaxFingerprints = 200;
 
     /// <summary>
+    /// The <c>entryHash</c> of the entries <paramref name="seqs"/> of the chain of <paramref name="employee"/>, by seq: the 32 bytes the entry stores, never
+    /// recomputed from its canonical bytes. They are the references of the rows of an export to the chain (04 REP-028: the <c>entryHash</c> of
+    /// <c>datos/marcajes.csv</c> and <c>datos/jornadas.csv</c>; BLK-F1-031 part 31c-1). Read inside the <c>SNAPSHOT</c> transaction of the export, they are
+    /// of the moment of its cut; the package carries the whole UTC day of each one in <c>ledger/</c>, whose read checks every stored hash against its bytes
+    /// (<c>IIntegrityEvidence.ReadLedgerAsync</c>, SEC-006). A seq the chain does not have is not in the answer, as in <see cref="GetFingerprintsAsync"/>:
+    /// the caller decides what its absence means. It reads in the tenant of the request (RLS) and locks nothing.
+    /// </summary>
+    /// <param name="employee">The worker of the chain.</param>
+    /// <param name="seqs">The seqs, at most <see cref="MaxEntryHashes"/>; one repeated counts once.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <exception cref="ArgumentException">More than <see cref="MaxEntryHashes"/> seqs.</exception>
+    Task<IReadOnlyDictionary<long, ReadOnlyMemory<byte>>> GetEntryHashesAsync(
+        EmployeeId employee, IReadOnlyCollection<long> seqs, CancellationToken cancellationToken);
+
+    /// <summary>The most seqs <see cref="GetEntryHashesAsync"/> reads at once: a page of the read of the ledger of a package (1,000 entries).</summary>
+    public const int MaxEntryHashes = 1000;
+
+    /// <summary>
     /// The fact chained at <paramref name="seq"/> of the chain of <paramref name="employee"/>, as <see cref="AppendAsync"/> received it (its type, its
     /// source, its employer and its body, read from the canonical bytes of the entry), with the fingerprint of its entry; null when the chain does not have
     /// that seq. It reads in the tenant of the request (RLS).

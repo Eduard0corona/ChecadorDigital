@@ -133,6 +133,58 @@ public sealed class LedgerTests(SqlServerFixture sql)
     }
 
     [Fact]
+    [Trait("SEC", "SEC-006")]
+    public async Task The_entryHash_a_row_of_an_export_references_is_the_one_its_entry_stores_by_seq_without_the_seqs_the_chain_lacks_or_of_another_tenant()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
+        await using var services = Services(database);
+        var employee = EmployeeId.From(Guid.CreateVersion7());
+        List<LedgerReceipt> receipts = [];
+        for (var n = 1; n <= 3; n++)
+        {
+            receipts.Add(await AppendAsync(services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["n"] = n })));
+        }
+
+        // Tenant B has a chain of a worker with the same id: its own entries, which tenant A never sees, nor B those of A.
+        var other = await AppendAsync(
+            services, Fact(employee, LedgerEntryTypes.PunchRecorded, Guid.CreateVersion7(), new JsonObject { ["n"] = 1 }), TestDatabase.TenantB);
+
+        // BLK-F1-031 part 31c-1: by seq, a repeated one read once; a seq the chain does not have (0, 7) is not in the answer, and the caller decides
+        // what that means (the generator of the export fails with EvidenceIntegrityException).
+        var hashes = await EntryHashesAsync(services, TestDatabase.TenantA, employee, [3, 1, 7, 1, 0]);
+        hashes.Keys.ShouldBe([1L, 3L], ignoreOrder: true);
+        hashes[1].ToArray().ShouldBe(receipts[0].EntryHash.ToArray());
+        hashes[3].ToArray().ShouldBe(receipts[2].EntryHash.ToArray());
+        (await EntryHashesAsync(services, TestDatabase.TenantA, employee, [])).ShouldBeEmpty();
+        var seen = await EntryHashesAsync(services, TestDatabase.TenantB, employee, [1, 2, 3]);
+        seen.Keys.ShouldBe([1L], "another tenant sees only its own chain (RLS and the filter of the context)");
+        seen[1].ToArray().ShouldBe(other.EntryHash.ToArray());
+        seen[1].ToArray().ShouldNotBe(receipts[0].EntryHash.ToArray());
+        (await EntryHashesAsync(services, TestDatabase.TenantB, EmployeeId.From(Guid.CreateVersion7()), [1])).ShouldBeEmpty();
+        await Should.ThrowAsync<ArgumentException>(() => EntryHashesAsync(
+            services, TestDatabase.TenantA, employee, [.. Enumerable.Range(1, IIntegrityLedger.MaxEntryHashes + 1).Select(static seq => (long)seq)]));
+
+        // The DBA changes the bytes of the entry 2 and not its stored hash: the read gives the stored hash, never one recomputed from the bytes it holds now
+        // (SUPUESTO 61 of the BLK-F1-031 note). The read of the ledger of a package compares the two and refuses it; a package that wrote it anyway breaks
+        // at that entry in step 3 of jornada-verify.
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, $$"""
+                DISABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
+                UPDATE integ.LedgerEntry
+                SET CanonicalBytes = CAST(REPLACE(CAST(CanonicalBytes AS varchar(4000)) COLLATE Latin1_General_100_BIN2, '"n":2}', '"n":9}') AS varbinary(4000))
+                WHERE TenantId = @tenant AND EmployeeId = '{{employee.Value}}' AND Seq = 2;
+                ENABLE TRIGGER integ.TR_LedgerEntry_AppendOnly ON integ.LedgerEntry;
+                """)).ShouldBe(1);
+        }
+
+        var tampered = (await ReadChainAsync(database, employee.Value)).Entries[1];
+        Encoding.UTF8.GetString(tampered.CanonicalBytes.Span).ShouldContain("\"n\":9}", Case.Sensitive, "control: the bytes changed");
+        (await EntryHashesAsync(services, TestDatabase.TenantA, employee, [2]))[2].ToArray().ShouldBe(receipts[1].EntryHash.ToArray());
+        LedgerV1.EntryHash(receipts[0].EntryHash.Span, tampered.CanonicalBytes.Span).ShouldNotBe(receipts[1].EntryHash.ToArray());
+    }
+
+    [Fact]
     public async Task An_entry_rolls_back_with_its_command_and_the_chain_goes_on_from_where_it_was()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withLedger: true);
@@ -450,15 +502,18 @@ public sealed class LedgerTests(SqlServerFixture sql)
 
     private static LedgerFact Fact(EmployeeId employee, string type, Guid source, JsonObject body) => new(employee, Employer, type, source, body);
 
-    /// <summary>Chains a fact in its own scope and command of tenant A, as a handler does.</summary>
-    private static async Task<LedgerReceipt> AppendAsync(ServiceProvider services, LedgerFact fact)
+    /// <summary>Chains a fact in its own scope and command of tenant A (or of <paramref name="tenant"/>), as a handler does.</summary>
+    private static async Task<LedgerReceipt> AppendAsync(ServiceProvider services, LedgerFact fact, TenantId? tenant = null)
     {
         LedgerReceipt? receipt = null;
-        var result = await RunAsync(services, async (ledger, cancellationToken) =>
-        {
-            receipt = await ledger.AppendAsync(fact, cancellationToken);
-            return 1;
-        });
+        var result = await RunAsync(
+            services,
+            async (ledger, cancellationToken) =>
+            {
+                receipt = await ledger.AppendAsync(fact, cancellationToken);
+                return 1;
+            },
+            tenant);
         result.IsSuccess.ShouldBeTrue();
         return receipt.ShouldNotBeNull();
     }
@@ -470,9 +525,18 @@ public sealed class LedgerTests(SqlServerFixture sql)
         return await request.ServiceProvider.GetRequiredService<IIntegrityLedger>().GetChainHeadsAsync(employees, Cancellation);
     }
 
-    private static async Task<Result<int>> RunAsync(ServiceProvider services, Func<IIntegrityLedger, CancellationToken, Task<Result<int>>> command)
+    private static async Task<IReadOnlyDictionary<long, ReadOnlyMemory<byte>>> EntryHashesAsync(
+        ServiceProvider services, TenantId tenant, EmployeeId employee, IReadOnlyCollection<long> seqs)
     {
-        using var tenant = TenantScope.Begin(TestDatabase.TenantA);
+        using var scope = TenantScope.Begin(tenant);
+        await using var request = services.CreateAsyncScope();
+        return await request.ServiceProvider.GetRequiredService<IIntegrityLedger>().GetEntryHashesAsync(employee, seqs, Cancellation);
+    }
+
+    private static async Task<Result<int>> RunAsync(
+        ServiceProvider services, Func<IIntegrityLedger, CancellationToken, Task<Result<int>>> command, TenantId? tenantId = null)
+    {
+        using var tenant = TenantScope.Begin(tenantId ?? TestDatabase.TenantA);
         await using var scope = services.CreateAsyncScope();
         var ledger = scope.ServiceProvider.GetRequiredService<IIntegrityLedger>();
         return await scope.ServiceProvider.GetRequiredService<IUnitOfWork>()

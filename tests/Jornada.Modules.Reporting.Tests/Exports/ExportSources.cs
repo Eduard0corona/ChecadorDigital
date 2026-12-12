@@ -41,7 +41,14 @@ internal sealed class ExportSources
 
     public LedgerDouble Ledger { get; }
 
-    /// <summary>A template with every field of every data set, each column headed by its key, in the order of the vocabulary.</summary>
+    /// <summary>
+    /// The references to the chain (<c>punch.entryHash</c>, <c>workday.entryHashes</c>; BLK-F1-031 part 31c-1), which <see cref="File"/> leaves out unless
+    /// it is asked for them: the templates of the tests, the golden packages among them, keep the columns they had before (<c>SUPUESTO</c> 58 of the note).
+    /// </summary>
+    public static IReadOnlySet<string> References { get; } =
+        new HashSet<string>(StringComparer.Ordinal) { ExportVocabulary.PunchEntryHash, ExportVocabulary.WorkdayEntryHashes };
+
+    /// <summary>A template with every field of every data set but the references, each column headed by its key, in the order of the vocabulary.</summary>
     public static ExportTemplateDefinition EveryField { get; } = new(
     [
         File("jornadas", ExportVocabulary.Workdays),
@@ -49,8 +56,21 @@ internal sealed class ExportSources
         File("trabajadores", ExportVocabulary.Employees),
     ]);
 
-    public static ExportFileDefinition File(string name, string dataset, ExportFileFormat format = ExportFileFormat.Csv) =>
-        new(name, dataset, format, ',', null, [.. ExportVocabulary.FieldsOf(dataset)!.Keys.Select(static key => new ExportColumnDefinition(key, key))]);
+    /// <summary><see cref="EveryField"/> with the references to the chain, the last column of the workdays and of the punches.</summary>
+    public static ExportTemplateDefinition EveryFieldWithReferences { get; } = new(
+    [
+        File("jornadas", ExportVocabulary.Workdays, withReferences: true),
+        File("marcajes", ExportVocabulary.Punches, withReferences: true),
+        File("trabajadores", ExportVocabulary.Employees, withReferences: true),
+    ]);
+
+    public static ExportFileDefinition File(string name, string dataset, ExportFileFormat format = ExportFileFormat.Csv, bool withReferences = false) =>
+        new(name, dataset, format, ',', null,
+        [
+            .. ExportVocabulary.FieldsOf(dataset)!.Keys
+                .Where(key => withReferences || !References.Contains(key))
+                .Select(static key => new ExportColumnDefinition(key, key)),
+        ]);
 
     public void Add(EmployerEmployment employment, string? name = null)
     {
@@ -457,12 +477,45 @@ internal sealed class CorrectionsDouble : ICorrectionExportQueries
     }
 }
 
-/// <summary>Integrity as the export reads it (29f-3): the heads of the chains of up to 200 workers, without those that have none.</summary>
+/// <summary>
+/// Integrity as the export reads it: the heads of the chains of up to 200 workers, without those that have none (29f-3), and the stored hash of the
+/// entries the rows reference, without those the chain does not have (BLK-F1-031 part 31c-1).
+/// </summary>
 internal sealed class LedgerDouble : IIntegrityLedger
 {
     public Dictionary<EmployeeId, ChainCut> Heads { get; } = [];
 
     public List<int> Asked { get; } = [];
+
+    /// <summary>The stored <c>entryHash</c> of each entry, by worker and seq.</summary>
+    public Dictionary<(EmployeeId Employee, long Seq), byte[]> EntryHashes { get; } = [];
+
+    /// <summary>The reads of hashes, with the worker and the seqs asked.</summary>
+    public List<(EmployeeId Employee, long[] Seqs)> AskedHashes { get; } = [];
+
+    /// <summary>The hash this double stores for the entry <paramref name="seq"/> of <paramref name="employee"/>, made up from both.</summary>
+    public static byte[] HashOf(EmployeeId employee, long seq) =>
+        System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"{employee.Value:D}/{seq}")));
+
+    /// <summary>Stores the hash of <see cref="HashOf"/> for each of <paramref name="seqs"/> of <paramref name="employee"/>.</summary>
+    public void Chain(EmployeeId employee, params long[] seqs)
+    {
+        foreach (var seq in seqs)
+        {
+            EntryHashes[(employee, seq)] = HashOf(employee, seq);
+        }
+    }
+
+    public Task<IReadOnlyDictionary<long, ReadOnlyMemory<byte>>> GetEntryHashesAsync(
+        EmployeeId employee, IReadOnlyCollection<long> seqs, CancellationToken cancellationToken)
+    {
+        seqs.Count.ShouldBeLessThanOrEqualTo(IIntegrityLedger.MaxEntryHashes);
+        AskedHashes.Add((employee, [.. seqs]));
+        return Task.FromResult<IReadOnlyDictionary<long, ReadOnlyMemory<byte>>>(seqs
+            .Distinct()
+            .Where(seq => EntryHashes.ContainsKey((employee, seq)))
+            .ToDictionary(static seq => seq, seq => (ReadOnlyMemory<byte>)EntryHashes[(employee, seq)]));
+    }
 
     public Task<IReadOnlyDictionary<EmployeeId, ChainCut>> GetChainHeadsAsync(IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken)
     {

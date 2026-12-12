@@ -492,17 +492,27 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
         };
     }
 
-    private static EvidencePackageRequest Request(ExportJob job) =>
-        EvidencePackageRequest.For(job, Template, AuthorityExportPlan.For(job, Template.Definition).ShouldNotBeNull(), Code);
+    // The request of the export with the template of the class, or with another one (the references of 31c-1, EvidencePackageTests.References.cs).
+    private static EvidencePackageRequest Request(ExportJob job, AuthorityExportTemplate? template = null)
+    {
+        var chosen = template ?? Template;
+        return EvidencePackageRequest.For(job, chosen, AuthorityExportPlan.For(job, chosen.Definition).ShouldNotBeNull(), Code);
+    }
 
     // Writes the package of the export as the job of the queue exports does (part 30d-2), inside the tenant, to a stream of memory unless told otherwise.
     private static async Task<(WrittenEvidencePackage Written, byte[] Zip)> WriteAsync(
-        World world, TenantId tenant, ExportJob job, IManifestSigner signer, Stream? output = null, CancellationToken? cancellationToken = null)
+        World world,
+        TenantId tenant,
+        ExportJob job,
+        IManifestSigner signer,
+        Stream? output = null,
+        CancellationToken? cancellationToken = null,
+        AuthorityExportTemplate? template = null)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = world.Anchors.Database.Services.CreateAsyncScope();
         var target = output ?? new MemoryStream();
-        var written = await Writer(world, scope.ServiceProvider, signer).WriteAsync(Request(job), target, cancellationToken ?? Token);
+        var written = await Writer(world, scope.ServiceProvider, signer).WriteAsync(Request(job, template), target, cancellationToken ?? Token);
         return (written, target is MemoryStream memory ? memory.ToArray() : ((ForwardOnlyStream)target).Bytes);
     }
 

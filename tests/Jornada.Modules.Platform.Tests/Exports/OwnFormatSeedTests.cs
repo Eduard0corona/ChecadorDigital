@@ -57,6 +57,10 @@ public sealed class OwnFormatSeedTests
         // PRV-035, RF-AUT-002 CA2: they are columns that stay empty unless the request includes them with a justification.
         punches.ShouldContain("punch.latitude");
         punches.ShouldContain("punch.longitude");
+
+        // SUPUESTO 58 of the BLK-F1-031 note: version 1 does not carry the references to the chain, which joined the vocabulary after it (31c-1).
+        workdays.ShouldNotContain(ExportVocabulary.WorkdayEntryHashes);
+        punches.ShouldNotContain(ExportVocabulary.PunchEntryHash);
     }
 
     private static string Definition()

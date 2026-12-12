@@ -151,8 +151,15 @@ public sealed partial class EvidencePackageTests
                 .ShouldBe((Ana.Value.ToString("D"), "LeafMismatch", ChangedSeq, ChangedSeq + 1), "the break lies between the last leaf that verifies (seq 30) and the leaf of D15");
             JsonNode.DeepEquals(report["firstBreak"], chainBreak).ShouldBeTrue("steps 1 and 2 pass: the first break is the one of the chains");
 
-            // With the keys of the platform, the forged package does not even pass its signature.
-            (await CliAsync(forgedPath, "--json", "--jwks", platform)).Code.ShouldBe(VerifyReportV1.MismatchExitCode);
+            // With the keys of the platform, the forged package does not even pass its signature: they do not list the kid of the attacker, so the first
+            // break is the one of step 2, and step 3, which does not depend on the keys, still breaks where it did.
+            var platformRun = await CliAsync(forgedPath, "--json", "--jwks", platform);
+            report = SameReport(platformRun, await PythonVerifyAsync(forgedPath, "--json", "--jwks", platform));
+            platformRun.Code.ShouldBe(VerifyReportV1.MismatchExitCode);
+            report["package"]!["kid"]!.GetValue<string>().ShouldBe(ForgerSigner.Kid);
+            JsonNode.DeepEquals(report["firstBreak"], JsonNode.Parse("""{"code":"UnknownKid","path":"manifest.jws","step":2}""")).ShouldBeTrue(
+                "the keys of the platform do not list export-signing-v9: step 2 is the first that fails");
+            JsonNode.DeepEquals(report["chainBreak"], chainBreak).ShouldBeTrue("the chain breaks at the same worker and seq whatever the keys");
 
             // The package written before the change does not depend on the database: it still verifies, with no break.
             var earlierRun = await CliAsync(earlierPath, "--json", "--jwks", platform);

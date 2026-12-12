@@ -59,6 +59,14 @@ internal sealed record ExportRowParty(EmployerProfile Employer, Guid? WorkSiteId
     /// <param name="key">The key of the field.</param>
     public static InvalidOperationException Unknown(string dataset, string key) =>
         new($"The rows of the data set {dataset} have no value for the field {key}.");
+
+    /// <summary>
+    /// The failure of a reference to the chain that the row was built without: the generator reads the <c>entryHash</c> only for a file whose template
+    /// has a column for it (BLK-F1-031 part 31c-1), and never writes such a column empty.
+    /// </summary>
+    /// <param name="key">The key of the field.</param>
+    public static InvalidOperationException WithoutReferences(string key) =>
+        new($"A row was built without the entryHash of its entries although its file has a column {key}.");
 }
 
 /// <summary>The IANA zones of the rows of an export (Z6, Z7), from the time zone database of the deployment.</summary>
@@ -79,7 +87,13 @@ internal static class ExportZones
 /// <param name="workday">The workday.</param>
 /// <param name="startZone">The zone where the punch that starts it was captured, for <c>workday.startLocal</c>.</param>
 /// <param name="endZone">The zone where the punch that ends it was captured, for <c>workday.endLocal</c>.</param>
-internal sealed class WorkdayExportRow(ExportRowParty party, WorkdayForExport workday, DateTimeZone startZone, DateTimeZone endZone) : IExportRow
+/// <param name="entryHashes">
+/// The <c>entryHash</c> of the entries that recorded its punches, in ascending <c>seq</c> (<c>workday.entryHashes</c>); null when its file has no column
+/// for them.
+/// </param>
+internal sealed class WorkdayExportRow(
+    ExportRowParty party, WorkdayForExport workday, DateTimeZone startZone, DateTimeZone endZone, IReadOnlyList<ReadOnlyMemory<byte>>? entryHashes = null)
+    : IExportRow
 {
     private readonly DateTimeZone reference = ExportZones.Of(workday.ReferenceTimeZone);
 
@@ -117,6 +131,7 @@ internal sealed class WorkdayExportRow(ExportRowParty party, WorkdayForExport wo
             "workday.flags" => Flags(workday.Flags),
             "workday.exempt" => workday.Flags.HasFlag(WorkdayStates.Exempt),
             "workday.noAgreement" => workday.Flags.HasFlag(WorkdayStates.NoAgreement),
+            ExportVocabulary.WorkdayEntryHashes => entryHashes ?? throw ExportRowParty.WithoutReferences(key),
             _ => throw ExportRowParty.Unknown(ExportVocabulary.Workdays, key),
         };
     }
@@ -129,7 +144,11 @@ internal sealed class WorkdayExportRow(ExportRowParty party, WorkdayForExport wo
 /// <param name="party">Its employer, work site and worker.</param>
 /// <param name="punch">The punch.</param>
 /// <param name="workdayDate">The date of the workday it belongs to.</param>
-internal sealed class PunchExportRow(ExportRowParty party, PunchForExport punch, LocalDate workdayDate) : IExportRow
+/// <param name="entryHash">
+/// The <c>entryHash</c> of the entry that recorded it, the one of its <see cref="PunchForExport.LedgerSeq"/> (<c>punch.entryHash</c>); null when its file
+/// has no column for it.
+/// </param>
+internal sealed class PunchExportRow(ExportRowParty party, PunchForExport punch, LocalDate workdayDate, ReadOnlyMemory<byte>? entryHash = null) : IExportRow
 {
     private readonly DateTimeZone reference = ExportZones.Of(punch.ReferenceTimeZone);
 
@@ -166,6 +185,7 @@ internal sealed class PunchExportRow(ExportRowParty party, PunchForExport punch,
             "punch.geofenceResult" => punch.GeofenceResult,
             "punch.latitude" => punch.Coordinates?.Latitude,
             "punch.longitude" => punch.Coordinates?.Longitude,
+            ExportVocabulary.PunchEntryHash => entryHash ?? throw ExportRowParty.WithoutReferences(key),
             _ => throw ExportRowParty.Unknown(ExportVocabulary.Punches, key),
         };
     }
