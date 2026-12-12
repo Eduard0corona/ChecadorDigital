@@ -33,8 +33,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 68976,
-      "sha256": "65d4f37bfe6e4c2093934257cbd3f818a3d3f6bf2be861bfce93dbbb0c2b7239"
+      "bytes": 69016,
+      "sha256": "dbc1635607ab4a56f18721d0c8c9b1a12e5f1202639a8f453ec95ee8be0ef27e"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 14654,
-      "sha256": "b5223e7e6e23c3c50b655e4f941cfea6cf884e333967414bed57bd0ad09fa739"
+      "bytes": 14704,
+      "sha256": "59b66cdb76d5d80257d1fedd03775f9ead791ee13dd8ee0c179242154782ec19"
     },
     {
       "path": "specs/01-marco-normativo.md",
