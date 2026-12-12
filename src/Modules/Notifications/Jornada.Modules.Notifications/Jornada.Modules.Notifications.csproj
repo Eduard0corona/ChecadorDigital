@@ -2,7 +2,9 @@
 
   <!--
     Módulo Notifications (05 §3.2, §3.3, BLK-F0-003): esquema SQL "notif". Cubre notificaciones in-app, push, correo, preferencias, desconexión y escalamientos.
-    Un proyecto con tipos internal; lo único público es NotificationsModule. Esqueleto: sin endpoints ni handlers todavía.
+    Un proyecto con tipos internal; lo único público es NotificationsModule. Sin endpoints ni handlers todavía: desde BLK-F1-021 parte 21a, el núcleo
+    puro en Domain/ (plantillas con variables tipadas y clasificadas, su intérprete y la caída de canal) y el catálogo es-MX de los eventos de F1 en
+    Templates/ (11 §3.3), sin esquema, entidades de EF ni endpoints.
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio; ninguno ajeno hoy).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (NotificationsModule.MapNotificationsEndpoints); Domain/ no lo usa (regla 2).
@@ -20,6 +22,11 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Notifications.Contracts\Jornada.Modules.Notifications.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The pure core (Domain/ and the catalog of Templates/, BLK-F1-021 part 21a) is tested without SQL, including the contract test of TST-075. -->
+    <InternalsVisibleTo Include="Jornada.Modules.Notifications.Tests" />
   </ItemGroup>
 
 </Project>
