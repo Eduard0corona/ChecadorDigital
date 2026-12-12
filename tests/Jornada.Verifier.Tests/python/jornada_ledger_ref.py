@@ -26,10 +26,11 @@ itself against the curve (G of order n) and the known answers of RFC 6979 A.2.5:
 
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/signature-v1
 
-And the report of jornada-verify over a package, jornada-verify-report/v1 (BLK-F1-031 part 31a-1, ADR-IMP-012): verify_package runs steps 1 (the
-files against manifest.json) and 2 (manifest.jws) of 05 §5.7 over a ZIP, a folder or a PackageSource, and writes the same bytes as PackageVerifierV1
-but for "tool". The vectors give each report byte for byte, and are checked from memory, from a ZIP written with zipfile and, the intact one, from a
-folder:
+And the report of jornada-verify over a package, jornada-verify-report/v1 (BLK-F1-031 parts 31a-1 and 31a-2, ADR-IMP-012): verify_package runs
+steps 1 (the files against manifest.json), 2 (manifest.jws), 3 (each chain from its genesis or its base day to its checkpoints: the leaf of each
+proven day and the cutoff), 4 (each proof against the anchor of its day) and 5 (the chain of the anchors of the range) of 05 §5.7 over a ZIP, a
+folder or a PackageSource, and writes the same bytes as PackageVerifierV1 but for "tool". The vectors give each report byte for byte, and are checked
+from memory, from a ZIP written with zipfile and, the intact one, from a folder; the command verify is checked for its exit codes:
 
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py verify paquete.zip --jwks jwks.json
@@ -841,19 +842,39 @@ def verify_files(manifest, entries):
     return count, None, None
 
 
+class _LinesError(ValueError):
+    """A ledger file that is not lines of canonical entries."""
+
+
+def _ledger_lines(data):
+    """The lines of parse_ledger_lines one at a time, without a list of them (as PackageV1.ReadLedgerLines); _LinesError when the enumeration reaches
+    one that parse_ledger_lines refuses."""
+    start = 0
+    while start < len(data):
+        end = data.find(b"\n", start)
+        if end < 0:
+            raise _LinesError("a line without its line feed")
+        line = data[start:end]
+        if not line or not _canonical(line):
+            raise _LinesError("a line that is not the canonical form of an entry")
+        yield line
+        start = end + 1
+
+
 def parse_ledger_lines(data):
     """The lines of ledger/{employeeId}.jsonl: each one the canonical bytes of an entry, ended by a line feed, never empty; None if it is not that."""
-    lines = []
-    rest = data
-    while rest:
-        end = rest.find(b"\n")
-        if end < 0:
-            return None
-        line, rest = rest[:end], rest[end + 1:]
-        if not line or not _canonical(line):
-            return None
-        lines.append(line)
-    return lines
+    try:
+        return list(_ledger_lines(data))
+    except _LinesError:
+        return None
+
+
+def _count_lines(data):
+    """The number of lines of a ledger file, or -1 when parse_ledger_lines refuses it; without a list of them."""
+    try:
+        return sum(1 for _ in _ledger_lines(data))
+    except _LinesError:
+        return -1
 
 
 def _base64url(text):
@@ -996,8 +1017,16 @@ FINDING_CODES = [
     "MissingFile", "ExtraFile", "SizeMismatch", "Sha256Mismatch", "MalformedLines", "RowsMismatch",
     "TemplateNotListed", "LedgerNotListed", "BaseProofNotListed", "AnchorNotListed",
     "MissingSignature", "MalformedJws", "NotCanonicalHeader", "UnsupportedHeader", "MalformedSignature", "UnknownKid", "MalformedKey", "BadSignature",
+    "UnexpectedFile", "MissingEntries", "ExtraEntries", "MalformedEntry", "WrongChain", "SeqMismatch", "MissingBase", "BaseNotLeaf", "LeafMismatch",
+    "CutoffMismatch", "ProofNotCanonical", "MalformedProof", "WrongEmployee", "MissingAnchor", "AnchorSha256Mismatch", "AnchorNotCanonical",
+    "MalformedAnchor", "WrongTenant", "WrongDate", "WrongEmployer", "LeafCountMismatch", "TenantLeafCountMismatch", "LeafPathMismatch",
+    "TenantPathMismatch", "DayGap", "PrevAnchorMismatch", "TenantRootMismatch",
 ]
 CODE_RANK = {code: rank for rank, code in enumerate(FINDING_CODES)}
+VERIFY_REASONS = ["NoKeys", "NoManifest", "UnsupportedVersion", "NotImplemented", "NoAnchors"]
+# The paths of a proof and of an anchor, as PackageV1.ProofPath and PackageV1.AnchorPath write them.
+PROOF_PATH = re.compile(r"pruebas/([0-9]{4}-[0-9]{2}-[0-9]{2})/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json")
+ANCHOR_PATH = re.compile(r"anclajes/([0-9]{4}-[0-9]{2}-[0-9]{2})\.json")
 # What a source raises for an entry it cannot read: an I/O error, an encrypted entry (RuntimeError), a compression zipfile does not know
 # (NotImplementedError), a damaged entry (BadZipFile, zlib.error, EOFError). Anything else is a fault of the source and propagates.
 UNREADABLE = (OSError, EOFError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error)
@@ -1068,23 +1097,44 @@ def _step(number, findings, uncounted=0, reason=None):
     }
 
 
-def _read_entry(source, index, limit):
-    """(bytes, None) of a whole entry up to limit bytes, or (None, "UnreadableEntry" | "TooLarge"). A source that gives None for an entry cannot
-    read it, as in C#."""
+def _read_whole(source, index, limit, item=None):
+    """(bytes, problem, break, unreadable) of an entry read once (as ReadWhole in PackageVerifierV1.cs): its whole bytes up to limit, or None and
+    "UnreadableEntry" | "TooLarge"; and, for a file the manifest lists (item), its comparison of step 1 in the same reading, up to one byte past its
+    size: its break and whether it could not be read. The stream is read as far as the farther of the two needs, and a failure spoils only the
+    readings that had not ended. A source that gives None for an entry cannot read it, as in C#."""
+    whole = limit + 1
+    compare = 0 if item is None else item["bytes"] + 1
+    end = max(whole, compare)
+    digest, data, position, too_large = hashlib.sha256(), bytearray(), 0, False
     try:
         opened = source.open(index)
         if opened is None:
-            return None, "UnreadableEntry"
+            return None, "UnreadableEntry", None, item is not None
         with opened as stream:
-            data = bytearray()
-            while len(data) <= limit:
-                chunk = stream.read(min(65536, limit + 1 - len(data)))
+            while position < end:
+                chunk = stream.read(min(65536, end - position))
                 if not chunk:
                     break
-                data += chunk
+                if not too_large and position + len(chunk) >= whole:
+                    too_large, data = True, bytearray()  # Larger than the limit: its bytes are not kept, while step 1 may still read on.
+                elif not too_large:
+                    data += chunk
+                if position < compare:
+                    digest.update(chunk[:compare - position])
+                position += len(chunk)
     except UNREADABLE:
-        return None, "UnreadableEntry"
-    return (None, "TooLarge") if len(data) > limit else (bytes(data), None)
+        return None, "TooLarge" if too_large else "UnreadableEntry", None, item is not None and position < compare
+    mismatch = None
+    if item is not None:
+        mismatch = ("SizeMismatch" if min(position, compare) != item["bytes"]
+                    else "Sha256Mismatch" if digest.hexdigest() != item["sha256"] else None)
+    return (None, "TooLarge", mismatch, False) if too_large else (bytes(data), None, mismatch, False)
+
+
+def _read_entry(source, index, limit):
+    """(bytes, None) of a whole entry up to limit bytes, or (None, "UnreadableEntry" | "TooLarge")."""
+    data, problem, _, _ = _read_whole(source, index, limit)
+    return data, problem
 
 
 def _compare_entry(source, index, item, keep):
@@ -1180,99 +1230,395 @@ def _first_break(steps):
     return None
 
 
+def _break_of_chains(steps):
+    """chainBreak: the first finding of step 3 that names a worker (the break of a chain); when step 3 lists none, its first finding or, if it did not
+    fail, the first finding of step 4 (as VerifyReportV1.ChainBreak)."""
+    for finding in steps[2]["findings"]:
+        if "employee" in finding:
+            return dict(finding, step=3)
+    return _first_break(steps[2:4])
+
+
+def _check_rows(path, item, lines):
+    """The lines of a .jsonl that matches against its rows: TooLarge when its bytes are not at hand (None), MalformedLines when the strict reader
+    refuses them (-1), RowsMismatch when they are another number."""
+    if lines is None:
+        return [_finding("TooLarge", path)]
+    if lines < 0:
+        return [_finding("MalformedLines", path)]
+    if lines != item["rows"]:
+        return [_finding("RowsMismatch", path, item["rows"], lines)]
+    return []
+
+
 def verify_package(package, jwks=None, tool=VERIFY_TOOL, max_entry_bytes=MAX_ENTRY_BYTES):
     """The report of jornada-verify-report/v1 (a dict; report_bytes gives its canonical bytes) of a package: a PackageSource, a folder or a ZIP file.
-    jwks is what read_jwks gives, or None. Steps 1 and 2 run today; 3 to 6 are not evaluated (NotImplemented) until 31a-2 and 31c-2, and like any step
-    not evaluated they make the verdict Incomplete: no package is Intact until the six steps exist."""
+    jwks is what read_jwks gives, or None. Steps 1 to 5 run today; 6 is not evaluated (NotImplemented) until 31c-2, and like any step not evaluated it
+    makes the verdict Incomplete: no package is Intact until the six steps exist."""
     if not (isinstance(tool, str) and TOOL.fullmatch(tool)) or type(max_entry_bytes) is not int or not 0 <= max_entry_bytes <= MAX_SAFE:
         raise ValueError("the tool is printable ASCII without spaces, of 1 to 128 characters, and the limit 0 or more bytes")
     if isinstance(package, PackageSource):
-        return _verify_source(package, jwks, tool, max_entry_bytes)
+        return _Run(package, max_entry_bytes).verify(jwks, tool)
     if os.path.isdir(package):
-        return _verify_source(directory_source(package), jwks, tool, max_entry_bytes)
+        return _Run(directory_source(package), max_entry_bytes).verify(jwks, tool)
     with zipfile.ZipFile(package) as archive:
-        return _verify_source(zip_source(archive), jwks, tool, max_entry_bytes)
+        return _Run(zip_source(archive), max_entry_bytes).verify(jwks, tool)
 
 
-def _verify_source(source, jwks, tool, limit):
-    copies, indexes = {}, {}
-    for index, path in enumerate(source.paths):
-        copies[path] = copies.get(path, 0) + 1
-        indexes.setdefault(path, index)
-    findings = [_finding("DuplicateEntry", path) for path, count in copies.items() if count > 1]
-    folded = {}
-    for path in copies:
-        folded.setdefault(_fold(path), []).append(path)
-    findings += [_finding("CaseCollision", path) for group in folded.values() if len(group) > 1 for path in group]
+def _ledger_path(employee):
+    return f"ledger/{employee}.jsonl"
 
-    manifest_bytes, manifest, other_version = None, None, False
-    if MANIFEST_PATH not in copies:
-        findings.append(_finding("MissingManifest", MANIFEST_PATH))
-    elif copies[MANIFEST_PATH] == 1:
-        manifest_bytes, problem = _read_entry(source, indexes[MANIFEST_PATH], limit)
-        if manifest_bytes is None:
-            findings.append(_finding(problem, MANIFEST_PATH))
+
+def _proof_path(day, employee):
+    return f"pruebas/{day}/{employee}.json"
+
+
+def _anchor_path(day):
+    return f"anclajes/{day.isoformat()}.json"
+
+
+def _proof_of_path(path):
+    """(day, employee) of pruebas/{yyyy-MM-dd}/{employeeId}.json, or None for any other path."""
+    match = PROOF_PATH.fullmatch(path)
+    day = None if match is None else _date(match.group(1))
+    return None if day is None else (day, match.group(2))
+
+
+def _anchor_of_path(path):
+    """The day of anclajes/{yyyy-MM-dd}.json, or None for any other path."""
+    match = ANCHOR_PATH.fullmatch(path)
+    return None if match is None else _date(match.group(1))
+
+
+def _in_range(span, day):
+    return span is not None and _date(span["from"]) <= day <= _date(span["to"])
+
+
+def _chain_break(code, employee, seq, from_seq):
+    """A break of a chain: where it is detected (seq) and the first seq after the last checkpoint that matched (fromSeq)."""
+    return {"code": code, "path": _ledger_path(employee), "employee": employee, "seq": seq, "fromSeq": from_seq}
+
+
+class _AnchorChain:
+    """Step 5 one document at a time (as AnchorChain in PackageVerifierV1.cs): the chain of the anchors of the range from the prevAnchorSha256 of its
+    first document (the start, accepted as it is), to its first break. Of each document only its SHA-256 is kept."""
+
+    def __init__(self, tenant, span):
+        self.tenant, self.span, self.first, self.last = tenant, span, _date(span["from"]), _date(span["to"])
+        self.previous, self.start, self.broken, self.done = bytes(32), None, None, False
+
+    def link(self, day, data, problem):
+        if data is None:
+            # The chain ends before the range: a document missing is a DayGap there, one repeated, unreadable or too large is its own finding there.
+            self._stop("DayGap" if problem == "MissingFile" else problem, day)
+            return
+        if day == self.first and _canonical(data):
+            try:
+                self.previous = bytes.fromhex(parse_anchor(data)["prevAnchorSha256"])
+                self.start = {"date": self.span["from"], "prevAnchorSha256": self.previous.hex()}
+            except AnchorFormatError:
+                pass  # The chain breaks at its first document (MalformedAnchor), before any link is compared.
+        _, broken_at, reason = verify_anchors(self.tenant, [(data, None)], day, self.previous)
+        if reason is not None:
+            self._stop("AnchorNotCanonical" if reason == "NotCanonical" else reason, broken_at or day)
+            return
+        self.previous = hashlib.sha256(data).digest()
+        self.done = day == self.last
+
+    def _stop(self, code, day):
+        self.broken, self.done = _finding(code, _anchor_path(day)), True
+
+
+class _Run:
+    """One verification (as Run in PackageVerifierV1.cs). Each entry steps 3 to 5 use is read whole once, step 1 compares it in that reading, and its
+    bytes are dropped once used: the anchors of the range by day, each one with the proofs of its day; then the file of each chain; then every other
+    file, hashed as it is read. Of a proof only its leaf is kept, for step 3."""
+
+    def __init__(self, source, limit):
+        self.source, self.limit = source, limit
+        self.copies, self.indexes = {}, {}
+        self.files, self.listed, self.compared, self.leaves = [], {}, set(), {}
+        for index, path in enumerate(source.paths):
+            self.copies[path] = self.copies.get(path, 0) + 1
+            self.indexes.setdefault(path, index)
+
+    def load(self, path):
+        """(bytes, problem, lines) of the whole entry of a path, read once: problem is MissingFile, DuplicateEntry, UnreadableEntry or TooLarge when
+        the bytes are not at hand. When the manifest lists it, step 1 compares it in the same reading and, for a .jsonl with rows, counts its lines."""
+        count = self.copies.get(path, 0)
+        if count == 0:
+            return None, "MissingFile", None
+        if count > 1:
+            return None, "DuplicateEntry", None
+        item = self.listed.get(path)
+        data, problem, mismatch, unreadable = _read_whole(self.source, self.indexes[path], self.limit, item)
+        if item is None:
+            return data, problem, None
+        self.compared.add(path)
+        if problem == "UnreadableEntry" or unreadable:
+            self.files.append(_finding("UnreadableEntry", path))
+        elif mismatch is not None:
+            self.files.append(_finding(mismatch, path))
+        elif item["rows"] is not None and path.endswith(".jsonl"):
+            lines = None if data is None else _count_lines(data)
+            self.files += _check_rows(path, item, lines)
+            return data, problem, lines
+        return data, problem, None
+
+    def verify(self, jwks, tool):
+        copies, findings = self.copies, self.files
+        findings += [_finding("DuplicateEntry", path) for path, count in copies.items() if count > 1]
+        folded = {}
+        for path in copies:
+            folded.setdefault(_fold(path), []).append(path)
+        findings += [_finding("CaseCollision", path) for group in folded.values() if len(group) > 1 for path in group]
+
+        manifest, other_version, manifest_sha256, signature, kid = self._head(jwks)
+        uncounted, anchor_start = 0, None
+        if manifest is not None:
+            self.listed = {item["path"]: item for item in manifest["files"]}
+            # Each entry steps 3 to 5 use is read once, and step 1 compares it in that reading: the anchors by day with the proofs of each day, then
+            # the chains. Then every other file.
+            proof_files = self._proof_files(manifest)
+            proofs, anchors, anchor_start = self._proofs_and_anchors(manifest, proof_files)
+            chains = self._chains(manifest, proof_files)
+            self._compare_files(manifest)
+            uncounted = _references(manifest, findings)
+            checks = [_step(3, chains), _step(4, proofs), _step(5, anchors, reason="NoAnchors" if manifest["anchors"] is None else None)]
         else:
-            manifest, error = read_manifest(manifest_bytes)
-            if error == "Malformed" and _other_version(manifest_bytes):
-                other_version = True
-            elif error is not None:
-                findings.append(_finding("Manifest" + error, MANIFEST_PATH))
+            reason = "UnsupportedVersion" if other_version else "NoManifest"
+            checks = [_step(number, [], reason=reason) for number in range(3, 6)]
+        steps = [_step(1, findings, uncounted, "UnsupportedVersion" if other_version else None), signature] + checks
+        steps.append(_step(6, [], reason="NotImplemented"))
+        if any(step["status"] == "failed" for step in steps):
+            verdict = "Mismatch"
+        elif any(step["status"] == "notEvaluated" for step in steps):
+            verdict = "Incomplete"
+        else:
+            verdict = "Intact"
+        return {
+            "spec": VERIFY_SPEC,
+            "tool": tool,
+            "verdict": verdict,
+            "package": {
+                "folio": None if manifest is None else manifest["folio"],
+                "verificationCode": None if manifest is None else manifest["verificationCode"],
+                "manifestSha256": manifest_sha256,
+                "kid": kid,
+            },
+            "anchorStart": anchor_start,
+            "firstBreak": _first_break(steps),
+            "chainBreak": _break_of_chains(steps),
+            "steps": steps,
+        }
 
-    uncounted = 0
-    if manifest is not None:
-        listed = {item["path"]: item for item in manifest["files"]}
-        for path in sorted(set(listed) | set(copies), key=_utf16_order):
+    def _head(self, jwks):
+        """manifest.json and step 2: (the manifest of version 1, whether it is of another version, the SHA-256 of its bytes in hex, step 2, kid). Its
+        bytes are not kept past here."""
+        source, copies, indexes, limit, findings = self.source, self.copies, self.indexes, self.limit, self.files
+        manifest_bytes, manifest, other_version = None, None, False
+        if MANIFEST_PATH not in copies:
+            findings.append(_finding("MissingManifest", MANIFEST_PATH))
+        elif copies[MANIFEST_PATH] == 1:
+            manifest_bytes, problem = _read_entry(source, indexes[MANIFEST_PATH], limit)
+            if manifest_bytes is None:
+                findings.append(_finding(problem, MANIFEST_PATH))
+            else:
+                manifest, error = read_manifest(manifest_bytes)
+                if error == "Malformed" and _other_version(manifest_bytes):
+                    other_version = True
+                elif error is not None:
+                    findings.append(_finding("Manifest" + error, MANIFEST_PATH))
+        signature, kid = _signature_step(source, copies, indexes, manifest_bytes, jwks, limit)
+        digest = None if manifest_bytes is None else hashlib.sha256(manifest_bytes).hexdigest()
+        return manifest, other_version, digest, signature, kid
+
+    @staticmethod
+    def _proof_files(manifest):
+        """(path, day, employee) of each proof of step 4, by path: each one listed under pruebas/ with the path of a day and an employee, and the
+        proof of each baseDate, listed or not."""
+        found = {}
+        for item in manifest["files"]:
+            parsed = _proof_of_path(item["path"])
+            if parsed is not None:
+                found.setdefault(item["path"], (item["path"], parsed[0], parsed[1]))
+        for chain in manifest["ledger"]:
+            for segment in chain["segments"]:
+                if segment["baseDate"] is not None:
+                    path = _proof_path(segment["baseDate"], chain["employee"])
+                    found.setdefault(path, (path, _date(segment["baseDate"]), chain["employee"]))
+        return [found[path] for path in sorted(found, key=_utf16_order)]
+
+    def _compare_files(self, manifest):
+        """Each listed file that steps 3 to 5 did not read against the manifest, to the end: read up to one byte past its size, and kept up to the
+        limit while the lines of a .jsonl are counted. A file that steps 3 to 5 read was compared in that reading."""
+        copies = self.copies
+        for path in sorted(set(self.listed) | set(copies), key=_utf16_order):
             count = copies.get(path, 0)
             if count > 1:
                 continue
-            item = listed.get(path)
+            item = self.listed.get(path)
             if item is None:
                 if path not in (MANIFEST_PATH, SIGNATURE_PATH):
-                    findings.append(_finding("ExtraFile", path))
+                    self.files.append(_finding("ExtraFile", path))
                 continue
             if count == 0:
-                findings.append(_finding("MissingFile", path))
+                self.files.append(_finding("MissingFile", path))
+                continue
+            if path in self.compared:
                 continue
             lines = item["rows"] is not None and path.endswith(".jsonl")
-            mismatch, unreadable, content = _compare_entry(source, indexes[path], item, lines and item["bytes"] <= limit)
+            mismatch, unreadable, content = _compare_entry(self.source, self.indexes[path], item, lines and item["bytes"] <= self.limit)
             if unreadable:
-                findings.append(_finding("UnreadableEntry", path))
+                self.files.append(_finding("UnreadableEntry", path))
             elif mismatch is not None:
-                findings.append(_finding(mismatch, path))
+                self.files.append(_finding(mismatch, path))
             elif lines:
-                parsed = None if content is None else parse_ledger_lines(content)
-                if content is None:
-                    findings.append(_finding("TooLarge", path))
-                elif parsed is None:
-                    findings.append(_finding("MalformedLines", path))
-                elif len(parsed) != item["rows"]:
-                    findings.append(_finding("RowsMismatch", path, item["rows"], len(parsed)))
-        uncounted = _references(manifest, findings)
+                self.files += _check_rows(path, item, None if content is None else _count_lines(content))
 
-    signature, kid = _signature_step(source, copies, indexes, manifest_bytes, jwks, limit)
-    steps = [_step(1, findings, uncounted, "UnsupportedVersion" if other_version else None), signature]
-    steps += [_step(number, [], reason="NotImplemented") for number in range(3, 7)]
-    if any(step["status"] == "failed" for step in steps):
-        verdict = "Mismatch"
-    elif any(step["status"] == "notEvaluated" for step in steps):
-        verdict = "Incomplete"
-    else:
-        verdict = "Intact"
-    return {
-        "spec": VERIFY_SPEC,
-        "tool": tool,
-        "verdict": verdict,
-        "package": {
-            "folio": None if manifest is None else manifest["folio"],
-            "verificationCode": None if manifest is None else manifest["verificationCode"],
-            "manifestSha256": None if manifest_bytes is None else hashlib.sha256(manifest_bytes).hexdigest(),
-            "kid": kid,
-        },
-        "firstBreak": _first_break(steps),
-        "chainBreak": _first_break(steps[2:4]),
-        "steps": steps,
-    }
+    def _proofs_and_anchors(self, manifest, proof_files):
+        """(step 4, step 5, anchorStart), and the leaf of each proof for step 3: the anchors of the range by day, each one read once with the proofs of
+        its day, which are checked against it before it is dropped. Step 5 links the days from the first one of the range to its first break; then
+        the days it did not reach that have a proof or a listed anchor are read; a proof of a day outside the range has no anchor. Also the files
+        under pruebas/ that are not the proof of a day and an employee, and those under anclajes/ outside the range."""
+        span = manifest["anchors"]
+        proofs = [_finding("UnexpectedFile", item["path"]) for item in manifest["files"]
+                  if item["path"].startswith("pruebas/") and _proof_of_path(item["path"]) is None]
+        anchors = []
+        for item in manifest["files"]:
+            day = _anchor_of_path(item["path"])
+            if item["path"].startswith("anclajes/") and (day is None or not _in_range(span, day)):
+                anchors.append(_finding("UnexpectedFile", item["path"]))
+        days = {}
+        for path, day, employee in proof_files:
+            if _in_range(span, day):
+                days.setdefault(day, []).append((path, employee))
+            else:
+                code = self._check_proof(manifest, path, day, employee, None)
+                if code is not None:
+                    proofs.append(_finding(code, path))
+        if span is None:
+            return proofs, anchors, None
+        for item in manifest["files"]:
+            day = _anchor_of_path(item["path"])
+            if day is not None and _in_range(span, day):
+                days.setdefault(day, [])
+        chain = _AnchorChain(manifest["tenant"], span)
+        day = chain.first
+        while True:
+            self._read_anchor(manifest, day, days.pop(day, []), proofs, chain)
+            if chain.done:
+                break
+            day += datetime.timedelta(days=1)
+        if chain.broken is not None:
+            anchors.append(chain.broken)
+        for day in sorted(days):
+            self._read_anchor(manifest, day, days[day], proofs, None)
+        return proofs, anchors, chain.start
+
+    def _read_anchor(self, manifest, day, of_day, proofs, chain):
+        """The anchor of a day, read once: step 1 compares it when the manifest lists it, the proofs of its day are checked against it, and step 5
+        links it when it walks that day."""
+        data, problem, _ = self.load(_anchor_path(day))
+        for path, employee in of_day:
+            code = self._check_proof(manifest, path, day, employee, data)
+            if code is not None:
+                proofs.append(_finding(code, path))
+        if chain is not None:
+            chain.link(day, data, problem)
+
+    def _check_proof(self, manifest, path, day, employee, anchor):
+        """A proof, read once: its first break against the bytes of the anchor of its day (None when that day is outside the range or the package does
+        not hold its anchor once and readable), and its leaf, kept for step 3."""
+        data, problem, _ = self.load(path)
+        canonical = data is not None and _canonical(data)
+        proof = parse_proof(data) if canonical else None
+        self.leaves[path] = None if proof is None else proof["leaf"]
+        if data is None:
+            return problem
+        if not canonical:
+            return "ProofNotCanonical"
+        if proof is None:
+            return "MalformedProof"
+        if proof["tenant"] != manifest["tenant"]:
+            return "WrongTenant"
+        if proof["date"] != day.isoformat():
+            return "WrongDate"
+        if proof["leaf"]["employee"] != employee:
+            return "WrongEmployee"
+        if anchor is None:
+            return "MissingAnchor"
+        reason = verify_proof(data, anchor)
+        return "ProofNotCanonical" if reason == "NotCanonical" else reason
+
+    def _chains(self, manifest, proof_files):
+        """Step 3: each chain of the ledger to its first break, each one read once after the proofs; and the files under ledger/ of no chain."""
+        paths = {_ledger_path(chain["employee"]) for chain in manifest["ledger"]}
+        findings = [_finding("UnexpectedFile", item["path"]) for item in manifest["files"]
+                    if item["path"].startswith("ledger/") and item["path"] not in paths]
+        # The leaf of every proof of an employee is a checkpoint of his chain, by seq.
+        checkpoints = {}
+        for path, _, employee in proof_files:
+            leaf = self.leaves.get(path)
+            if leaf is not None and leaf["employee"] == employee:
+                checkpoints.setdefault(employee, {}).setdefault(leaf["seq"], []).append(bytes.fromhex(leaf["entryHash"]))
+        cut = {chain["employee"]: chain for chain in manifest["cutoff"]["chains"]}
+        for chain in manifest["ledger"]:
+            employee = chain["employee"]
+            found = self._walk(manifest["tenant"], chain, cut[employee], checkpoints.get(employee, {}))
+            if found is not None:
+                findings.append(found)
+        return findings
+
+    def _walk(self, tenant, chain, cut, leaves):
+        """The first break of a chain: its file, then segment by segment its start, each line in its place and each checkpoint."""
+        employee = chain["employee"]
+        first = chain["segments"][0]["fromSeq"]
+        data, problem, count = self.load(_ledger_path(employee))
+        if data is None:
+            return _chain_break(problem, employee, first, first)
+        if (count if count is not None else _count_lines(data)) < 0:
+            return _chain_break("MalformedLines", employee, first, first)
+        lines = _ledger_lines(data)
+        for segment in chain["segments"]:
+            start = segment["fromSeq"]
+            if segment["baseDate"] is not None:
+                base = self.leaves.get(_proof_path(segment["baseDate"], employee))
+                if base is None:
+                    return _chain_break("MissingBase", employee, start, start)
+                if base["employee"] != employee or base["seq"] != start - 1:
+                    return _chain_break("BaseNotLeaf", employee, start, start)
+                previous = bytes.fromhex(base["entryHash"])
+            else:
+                previous = genesis(tenant, employee)
+            proven = start - 1
+            seq = start
+            while seq <= segment["toSeq"]:
+                line = next(lines, None)
+                if line is None:
+                    return _chain_break("MissingEntries", employee, seq, seq)
+                envelope = parse_entry(line)
+                if envelope is None:
+                    return _chain_break("MalformedEntry", employee, seq, seq)
+                if envelope["tenant"] != tenant or envelope["employee"] != employee:
+                    return _chain_break("WrongChain", employee, seq, seq)
+                if envelope["seq"] != seq:
+                    return _chain_break("SeqMismatch", employee, seq, seq)
+                previous = entry_hash(previous, line)
+                checkpoint = False
+                if seq in leaves:
+                    if any(hash_bytes != previous for hash_bytes in leaves[seq]):
+                        return _chain_break("LeafMismatch", employee, seq, proven + 1)
+                    checkpoint = True
+                if seq == cut["seq"]:
+                    if bytes.fromhex(cut["entryHash"]) != previous:
+                        return _chain_break("CutoffMismatch", employee, seq, proven + 1)
+                    checkpoint = True
+                if checkpoint:
+                    proven = seq
+                seq += 1
+        last = chain["segments"][-1]["toSeq"]
+        return _chain_break("ExtraEntries", employee, last, last) if next(lines, None) is not None else None
 
 
 def report_bytes(report):
@@ -1667,13 +2013,15 @@ def _check_verify_vectors(directory):
     vectors = json.loads((directory / "verify.json").read_text(encoding="utf-8"))
     if vectors["spec"] != VERIFY_SPEC:
         failures.append(f"verify: spec {vectors['spec']}")
-    files = json.loads((directory.parent / "package-v1" / "files.json").read_text(encoding="utf-8"))
-    if vectors["package"] != files["package"] + [[MANIFEST_PATH, vectors["package"][-2][1]], [SIGNATURE_PATH, vectors["package"][-1][1]]] \
-            or _base64url(vectors["package"][-2][1]).decode("utf-8") != files["manifest"]:
-        failures.append("verify: the package is not the one of package-v1 with its manifest and its signature")
     signatures = json.loads((directory.parent / "signature-v1" / "signature.json").read_text(encoding="utf-8"))
     if vectors["jwks"]["published"] != signatures["jwks"]:
         failures.append("verify: the published JWK Set is not the one of signature-v1")
+    # The package is coherent: the intact case passes steps 1 to 5 here, on its own, and only step 6 (31c-2) is not evaluated.
+    intact = vectors["cases"][0]
+    published, _ = read_jwks(vectors["jwks"]["published"].encode("utf-8"))
+    report = verify_package(_verify_case_source(_verify_case_entries(vectors, intact), set()), published, vectors["tool"])
+    if [step["status"] for step in report["steps"]] != ["passed"] * 5 + ["notEvaluated"] or report["anchorStart"] is None:
+        failures.append(f"verify: the intact package does not pass steps 1 to 5: {report_bytes(report).decode('utf-8')}")
 
     seen = set()
     for case in vectors["cases"]:
@@ -1710,13 +2058,11 @@ def _check_verify_vectors(directory):
                 zipped = verify_package(zip_source(archive), jwks, vectors["tool"], limit)
             if report_bytes(zipped).decode("utf-8") != expected:
                 failures.append(f"verify case {name}: the report of the ZIP is {report_bytes(zipped).decode('utf-8')}")
-    missing = (set(FINDING_CODES) | {"NoKeys", "NoManifest", "UnsupportedVersion", "NotImplemented"}) - seen
+    missing = (set(FINDING_CODES) | set(VERIFY_REASONS)) - seen
     if missing:
         failures.append(f"verify: no case gives {sorted(missing)}")
 
     # A folder with the intact package gives the report of the first case; a path with a lone surrogate is written with U+FFFD.
-    intact = vectors["cases"][0]
-    published, _ = read_jwks(vectors["jwks"]["published"].encode("utf-8"))
     with tempfile.TemporaryDirectory() as folder:
         for path, content in _verify_case_entries(vectors, intact):
             target = Path(folder, *path.split("/"))
@@ -1728,25 +2074,91 @@ def _check_verify_vectors(directory):
     findings = verify_package(_verify_case_source(entries, set()), published, vectors["tool"])["steps"][0]["findings"]
     if findings != [{"code": "ExtraFile", "path": "datos/�x.csv"}, {"code": "ExtraFile", "path": "�"}]:
         failures.append(f"verify: the paths with a lone surrogate are written as {findings}")
+    failures += _check_verify_command(vectors, intact)
+    return failures
+
+
+def _check_verify_command(vectors, intact):
+    """The exit codes of the command verify (ADR-IMP-012): the report of a package, 2 for a JWK Set or a package path that cannot be read (usage), 1
+    for a file that is not a ZIP; an entry that cannot be read inside a package stays a finding of the report."""
+    failures = []
+    with tempfile.TemporaryDirectory() as folder:
+        jwks = Path(folder, "jwks.json")
+        jwks.write_text(vectors["jwks"]["published"], encoding="utf-8")
+        package = Path(folder, "paquete.zip")
+        with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path, content in _verify_case_entries(vectors, intact):
+                archive.writestr(path, content)
+        damaged = Path(folder, "danado.zip")
+        damaged.write_bytes(b"PK\x03\x04 no es un ZIP")
+        missing = str(Path(folder, "no-existe"))
+        for arguments, expected in [
+            ([str(package), "--jwks", str(jwks)], 3),
+            ([str(package), "--jwks", missing], 2),
+            ([missing, "--jwks", str(jwks)], 2),
+            ([missing], 2),
+            ([str(damaged)], VERIFY_EXIT_MISMATCH),
+            ([str(package), "--jwks"], 2),
+        ]:
+            out, err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), io.StringIO()
+            saved = sys.stdout, sys.stderr
+            sys.stdout, sys.stderr = out, err
+            try:
+                code = _verify_command(arguments)
+            finally:
+                sys.stdout, sys.stderr = saved
+            out.flush()
+            if code != expected:
+                failures.append(f"verify command {arguments[1:] if arguments[0] == str(package) else 'on ' + Path(arguments[0]).name}: exit code {code} != {expected}")
+            # The command writes the report under its own tool.
+            written = report_bytes(dict(json.loads(intact["expected"]["report"]), tool=VERIFY_TOOL)) + b"\n"
+            if expected == 3 and out.buffer.getvalue() != written:
+                failures.append("verify command: the report of the intact package is another")
+            if expected != 3 and not err.getvalue():
+                failures.append(f"verify command {arguments}: no message on stderr")
     return failures
 
 
 def _verify_command(arguments):
-    """verify <package.zip | folder> [--jwks <file>]: prints the canonical report and gives its exit code (2 for a usage error)."""
+    """verify <package.zip | folder> [--jwks <file>]: prints the canonical report and gives its exit code. 2 is usage (ADR-IMP-012): arguments out of
+    their form, a JWK Set that cannot be read or is not valid, a package path that does not exist or cannot be read. A file that is not a ZIP is 1; an
+    entry that cannot be read inside a package is a finding of the report, not an error of the command."""
     jwks = None
     if len(arguments) == 3 and arguments[1] == "--jwks":
-        jwks, error = read_jwks(Path(arguments[2]).read_bytes())
+        try:
+            data = Path(arguments[2]).read_bytes()
+        except OSError as error:
+            print(f"no se pudo leer el JWK Set: {error.strerror or error}", file=sys.stderr)
+            return 2
+        jwks, error = read_jwks(data)
         if error is not None:
             print(f"el JWK Set no es válido: {error}", file=sys.stderr)
             return 2
     elif len(arguments) != 1:
         print("usage: jornada_ledger_ref.py verify <package.zip | folder> [--jwks <file>]", file=sys.stderr)
         return 2
-    try:
-        report = verify_package(arguments[0], jwks)
-    except (OSError, zipfile.BadZipFile) as error:
-        print(f"no se pudo abrir el paquete: {error}", file=sys.stderr)
-        return VERIFY_EXIT_MISMATCH
+    path = arguments[0]
+    if os.path.isdir(path):
+        try:
+            os.listdir(path)
+        except OSError as error:
+            print(f"no se pudo leer la carpeta del paquete: {error.strerror or error}", file=sys.stderr)
+            return 2
+        report = verify_package(path, jwks)
+    else:
+        try:
+            handle = open(path, "rb")
+        except OSError as error:
+            print(f"no se pudo abrir el paquete: {error.strerror or error}", file=sys.stderr)
+            return 2
+        with handle:
+            try:
+                archive = zipfile.ZipFile(handle)
+            except (zipfile.BadZipFile, EOFError, OSError) as error:
+                print(f"el paquete no es un ZIP que se pueda leer: {error}", file=sys.stderr)
+                return VERIFY_EXIT_MISMATCH
+            with archive:
+                report = verify_package(zip_source(archive), jwks)
     sys.stdout.buffer.write(report_bytes(report) + b"\n")
     return report_exit_code(report)
 

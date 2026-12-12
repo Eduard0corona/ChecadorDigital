@@ -10,7 +10,7 @@
     la firma del manifiesto (jornada-signature/v1; ADR-IMP-011): manifest.jws en ES256 con la carga separada y el JWKS, con ECDsa de .NET y
     la revisión propia de que cada llave sea un punto de P-256. Y el verificador del paquete (BLK-F1-031; ADR-IMP-012): PackageVerifierV1
     recorre los seis pasos de 05 §5.7 sobre las entradas de un paquete y escribe el reporte jornada-verify-report/v1 (VerifyReportV1), con
-    códigos y sin texto para personas, que es de la CLI; hoy evalúa los pasos 1 y 2 (parte 31a-1).
+    códigos y sin texto para personas, que es de la CLI; hoy evalúa los pasos 1 a 5 (partes 31a-1 y 31a-2).
     Sin dependencias de la plataforma: solo la biblioteca base de .NET. La reutilizan el módulo Integrity (al escribir la cadena), la CLI
     jornada-verify (BLK-F1-031) y sus pruebas, que comparan esta implementación con el verificador Python de referencia sobre los vectores
     dorados de tests/Jornada.Verifier.Tests/vectors/v1, vectors/audit-v1, vectors/anchor-v1, vectors/package-v1, vectors/signature-v1 y

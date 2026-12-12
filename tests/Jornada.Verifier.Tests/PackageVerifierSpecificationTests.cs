@@ -6,7 +6,7 @@ using Shouldly;
 namespace Jornada.Verifier.Tests;
 
 /// <summary>
-/// TST-045 for <see cref="PackageVerifierV1"/> and <see cref="VerifyReportV1"/> (BLK-F1-031 part 31a-1, ADR-IMP-012), beyond the golden vectors of
+/// TST-045 for <see cref="PackageVerifierV1"/> and <see cref="VerifyReportV1"/> (BLK-F1-031 parts 31a-1 and 31a-2, ADR-IMP-012), beyond the golden vectors of
 /// <c>vectors/verify-v1</c>: it never throws for what a package holds, it agrees with <see cref="ManifestV1.VerifyFiles"/> on every case of
 /// <c>vectors/package-v1/files.json</c>, and the report refuses what is out of its form.
 /// </summary>
@@ -141,15 +141,16 @@ public sealed class PackageVerifierSpecificationTests
     }
 
     [Fact]
-    public void TST_045_the_steps_3_to_6_are_not_implemented_and_an_intact_package_is_incomplete_until_they_are()
+    public void TST_045_steps_1_to_5_pass_on_an_intact_package_and_step_6_is_not_implemented_so_it_is_incomplete_until_it_is()
     {
         var (vectors, package) = Package();
 
         var report = PackageVerifierV1.Verify(VerifyVectors.Source(package, []), Published(vectors));
 
         report.Steps.Select(static step => step.Step).ShouldBe(Enum.GetValues<VerifyStep>());
-        report.Steps.Take(2).ShouldAllBe(static step => step.Status == VerifyStatus.Passed);
-        report.Steps.Skip(2).ShouldAllBe(static step => step.Status == VerifyStatus.NotEvaluated && step.Reason == VerifyReason.NotImplemented);
+        report.Steps.Take(5).ShouldAllBe(static step => step.Status == VerifyStatus.Passed);
+        report.Steps[5].Status.ShouldBe(VerifyStatus.NotEvaluated);
+        report.Steps[5].Reason.ShouldBe(VerifyReason.NotImplemented);
         report.Verdict.ShouldBe(VerifyVerdict.Incomplete);
         report.ExitCode.ShouldBe(VerifyReportV1.IncompleteExitCode);
         report.FirstBreak.ShouldBeNull();
@@ -209,10 +210,37 @@ public sealed class PackageVerifierSpecificationTests
         JsonNode.Parse(failed.Canonicalize())!["steps"]![0]!["reason"].ShouldBeNull();
         new VerifyReportV1("t", package, [steps[0], steps[1] with { Reason = VerifyReason.NoKeys }, .. steps.Skip(2)]).ExitCode.ShouldBe(3);
 
-        // The chain break is the first finding of step 3, else of step 4.
+        // The chain break is the first finding of step 3 that names a worker, else the first finding of step 3, else of step 4.
         var chains = new VerifyReportV1("t", package, [steps[0] with { Findings = [finding] }, steps[1], steps[2], steps[3] with { Findings = [finding] }, .. steps.Skip(4)]);
         chains.FirstBreak!.Step.ShouldBe(VerifyStep.Files);
         chains.ChainBreak!.Step.ShouldBe(VerifyStep.Proofs);
+
+        // A break of a chain has its employee, its seq and its fromSeq, 1 <= fromSeq <= seq; no other finding has any of them.
+        var employee = Guid.Parse("0193c1d0-0003-7000-8000-000000000003");
+        var broken = new VerifyFindingV1(VerifyFindingCode.LeafMismatch, PackageV1.LedgerPath(employee), Employee: employee, Seq: 6, FromSeq: 3);
+        var written = JsonNode.Parse(new VerifyReportV1("t", package, [steps[0], steps[1], steps[2] with { Findings = [broken] }, .. steps.Skip(3)]).Canonicalize())!;
+        written["chainBreak"]!.ToJsonString().ShouldBe(
+            "{\"code\":\"LeafMismatch\",\"employee\":\"0193c1d0-0003-7000-8000-000000000003\",\"fromSeq\":3,\"path\":\"ledger/0193c1d0-0003-7000-8000-000000000003.jsonl\",\"seq\":6,\"step\":3}");
+        var unexpected = new VerifyFindingV1(VerifyFindingCode.UnexpectedFile, "ledger/0.txt");
+        new VerifyReportV1("t", package, [steps[0], steps[1], steps[2] with { Findings = [unexpected, broken] }, .. steps.Skip(3)]).ChainBreak
+            .ShouldBe(new VerifyBreakV1(VerifyStep.Chains, broken));
+        new VerifyReportV1("t", package, [steps[0], steps[1], steps[2] with { Findings = [unexpected] }, steps[3] with { Findings = [finding] }, .. steps.Skip(4)]).ChainBreak
+            .ShouldBe(new VerifyBreakV1(VerifyStep.Chains, unexpected));
+        foreach (var wrong in new[]
+        {
+            broken with { Seq = null }, broken with { FromSeq = null }, broken with { Employee = null }, finding with { Seq = 1, FromSeq = 1 },
+            broken with { FromSeq = 0 }, broken with { FromSeq = 7 }, broken with { Seq = Jcs.MaxSafeInteger + 1, FromSeq = 1 },
+        })
+        {
+            Should.Throw<ArgumentException>(() => new VerifyReportV1("t", package, [steps[0], steps[1], steps[2] with { Findings = [wrong] }, .. steps.Skip(3)]).Canonicalize());
+        }
+
+        // The start of the anchors: a day and a SHA-256 of 32 bytes.
+        var start = new VerifyAnchorStartV1(new DateOnly(2027, 1, 14), new byte[32]);
+        JsonNode.Parse(new VerifyReportV1("t", package, steps) { AnchorStart = start }.Canonicalize())!["anchorStart"]!.ToJsonString()
+            .ShouldBe("{\"date\":\"2027-01-14\",\"prevAnchorSha256\":\"" + new string('0', 64) + "\"}");
+        JsonNode.Parse(new VerifyReportV1("t", package, steps).Canonicalize())!.AsObject().ContainsKey("anchorStart").ShouldBeTrue();
+        Should.Throw<ArgumentException>(() => new VerifyReportV1("t", package, steps) { AnchorStart = start with { PrevAnchorSha256 = new byte[31] } }.Canonicalize());
     }
 
     private static (JsonObject Vectors, List<(string Path, byte[] Content)> Package) Package()
