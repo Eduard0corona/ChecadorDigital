@@ -1,6 +1,6 @@
 # BLK-F1-031 — Verificador `jornada-verify` y página pública
 
-> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en `main` (#363, §11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en `main` (#364, §12). 31e (los endpoints públicos `/verify`, con las correcciones de la revisión de #364) está en `main` (#365, §13). 31g-1 (la especificación `jornada-platform-anchor/v1`, con ADR-IMP-013 propuesto) está en revisión (§14). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
+> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en `main` (#363, §11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en `main` (#364, §12). 31e (los endpoints públicos `/verify`, con las correcciones de la revisión de #364) está en `main` (#365, §13). 31g-1 (la especificación `jornada-platform-anchor/v1`, con ADR-IMP-013 propuesto) está en revisión (§14). 31g-2 (el *job* y la raíz de plataforma pública, sin la ruta de la prueba) está en revisión, sobre 31g-1 (§15). 31g-3 (la ruta de la prueba de un tenant) espera la decisión del dueño sobre ADR-IMP-013. Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
 >
 > **Qué es:** la verificación independiente del paquete probatorio (10 BLK-F1-031; 05 §5.7; RF-AUT-004; SEC-009; NRM-012; UX-132). Incluye:
 > - la CLI `jornada-verify` con los 6 pasos de 05 §5.7, salida en es-MX y en JSON, código de salida ≠ 0 con la primera ruptura y modo `--online`;
@@ -157,16 +157,22 @@
 - **Alcance:** la hoja, el árbol RFC 6962, el documento diario encadenado y la prueba por tenant (pregunta 20 de §4), en `Jornada.Verifier` y en Python, con los vectores `platform-anchor-v1/` y ADR-IMP-013 (propuesto).
 - **Dueño:** decisión sobre el ADR.
 
-### 31g-2 · Job y endpoints de anclajes de plataforma
+### 31g-2 · Job y raíz de plataforma pública
 - **Alcance:**
   - `PlatformAnchorJob` (`[PlatformJob]`, 00:40 UTC, cola `critical`). Lee de WORM el `anchor.json` de cada tenant de `ILedgerTenants`, así que no hay SQL entre tenants.
   - Escribe una sola vez `anchors/v1/platform/{yyyy}/{MM}/{dd}/platform.json` y sus hojas.
-  - `GET /anchors/platform/{fecha}` y `GET /anchors/platform/{fecha}/tenants/{hash}`, anónimos y con caché.
+  - `GET /anchors/platform/{fecha}`, anónimo y con caché, como lo lista 07.
 - **Pruebas** (Azurite):
   - una re-ejecución es idempotente;
   - un tenant sin anclaje ese día;
-  - la prueba verifica con la biblioteca.
+  - la prueba de un tenant, armada con las hojas guardadas, verifica con la biblioteca.
 - **Depende de:** 31g-1 y BLK-F1-015. No toca infraestructura: el Worker ya escribe y la Api ya lee ese contenedor.
+- **Cambio de plan:** la ruta de la prueba (`GET /anchors/platform/{fecha}/tenants/{hash}`) pasó a 31g-3, porque 07 no la tiene (§15).
+
+### 31g-3 · Prueba de un tenant en la raíz de plataforma
+- **Alcance:** `GET /anchors/platform/{fecha}/tenants/{hash}`, anónimo y con caché. Sirve la prueba `PlatformProofV1` que arma `PlatformAnchorProofs` (31g-2) desde el archivo de hojas del día.
+- **Pruebas** (Azurite): la prueba de cada tenant verifica contra su `anchor.json`; un hash que no está ese día; un día que no está escrito.
+- **Depende de:** 31g-2, y de que el dueño apruebe el punto 10 de ADR-IMP-013 y la pregunta 21 de §4, con la ruta en 07 (un PR de documentación). **[dueño]**
 
 ### 31h · `--online`
 - **Alcance:**
@@ -179,7 +185,7 @@
   - un anclaje reescrito con la cadena interna coherente (solo el modo en línea lo detecta);
   - un manifiesto no registrado;
   - sin red.
-- **Depende de:** 31b-1, 31e y 31g-2. **[dueño]** El servidor por omisión es el dominio, que hoy es un marcador (05 A-01).
+- **Depende de:** 31b-1, 31e y 31g-2, y, para el paso 7, de 31g-3: sin la prueba de su tenant, la CLI solo puede comprobar la cadena de la plataforma, no que un `anchor.json` esté en ella. **[dueño]** El servidor por omisión es el dominio, que hoy es un marcador (05 A-01).
 
 ### 31i · Material publicable, sin publicar **[dueño para firmar y publicar]**
 - **Alcance:**
@@ -311,6 +317,19 @@
     - la ruta nueva `GET /anchors/platform/{fecha}/tenants/{hash}`, ya listada arriba, con la forma de la prueba (`SUPUESTO` 94).
   - **05 §5.10 y Q-05:** el sello RFC 3161 de Fase 2 sobre `platformSha256` (`SUPUESTO` 98).
   - **06 ENT-AnchorReceipt:** el recibo de la raíz de plataforma no tiene tenant, y la tabla lleva `TenantId` (`SUPUESTO` 98).
+- **Desde 31g-2 (§15):**
+  - **07 API-PublicVerify, `GET /anchors/platform/{date}`:**
+    - la respuesta: los bytes exactos de `platform.json` como `application/json`, con el esquema `PlatformRootDocument` en el contrato (`SUPUESTO` 107);
+    - la caché: `public, max-age=31536000, immutable` para un día escrito, y `no-store` si la solicitud trae cookies (`SUPUESTO` 105);
+    - 404 `NotFound` para un día sin documento (no ha terminado, no se ha escrito o es anterior al primero) y 400 `ValidationFailed` para una fecha fuera de forma, los dos con `no-store` (`SUPUESTO` 105);
+    - la traza: `x-sec` SEC-007 y SEC-009, sin `x-rf` (`SUPUESTO` 106);
+    - el host y la cuota: todos los hosts de la Api, no solo `verify.`, y sin política propia (`SUPUESTO` 106; preguntas 16 y 18 de §4).
+  - **05 §9.2:** la fila de `PlatformAnchorJob`, a las 00:40 UTC en la cola `critical`, con su alerta P1 en RNF-026 (`SUPUESTO` 109).
+  - **05 §5.6:**
+    - la cadena vive en WORM: dónde empieza, cómo se ponen al día los días atrasados y qué se adopta de otra corrida (`SUPUESTO` 99, 100 y 102);
+    - el tenant cuyo anclaje llega después de las 00:40 (`SUPUESTO` 101, pregunta 20 de §4);
+    - el anclaje se atestigua tal como está en WORM (`SUPUESTO` 103);
+    - el archivo de hojas de un día sin tenants es un gzip de 20 bytes (`SUPUESTO` 104).
 
 ## 7. Parte 31a-1: el reporte y los pasos 1 y 2
 
@@ -1089,3 +1108,92 @@ Se suman a los de §4 y §7 a §13. El 20 y el 21 de §4 siguen vigentes, y esta
 - 31g-2 escribe el documento con `PlatformDocumentV1.Create` y las hojas con `PlatformLeafV1.Of`, desde los bytes de cada `anchor.json` de WORM, y las pruebas con `PlatformProofV1.Create`. Las rutas son las del 97. La pregunta del 20 de §4 decide qué hace el *job* si un tenant aún no tiene su anclaje a las 00:40.
 - Mientras 07 no tenga la ruta de la prueba ni la forma del documento (el 92 y el 94), 31g-2 sigue a 07: solo `GET /anchors/platform/{date}`, con la ruta de la prueba como propuesta.
 - 31h llama a `PlatformProofV1.VerifyAnchor` por cada día de `anclajes/` y reporta su ruptura en el paso 7, que el reporte `jornada-verify-report/v1` todavía no tiene (ADR-IMP-012).
+
+## 15. Parte 31g-2: job y raíz de plataforma pública
+
+El *job* que escribe cada día la raíz de plataforma de 05 §5.6 con `jornada-platform-anchor/v1` (31g-1, ADR-IMP-013 propuesto), y la ruta pública que la sirve, `GET /anchors/platform/{date}`, tal como la lista 07. No trae la ruta de la prueba de un tenant (`GET /anchors/platform/{fecha}/tenants/{hash}`): 07 no la tiene, y llega con 31g-3 cuando el dueño apruebe el punto 10 de ADR-IMP-013 y la pregunta 21 de §4. No agrega paquetes NuGet, npm ni de Python, ni migraciones, ni toca infraestructura: el Worker ya escribe y la Api ya lee el contenedor `anchors`.
+
+**Cobertura.** No cierra ningún RF ni SEC. RF-AUT-004 y SEC-009 siguen fuera de `tools/gates/implemented-rf.txt` e `implemented-sec.txt`: la raíz solo sirve cuando 31h la consulte, y el paso 7 de 31h necesita la prueba de 31g-3.
+
+### Qué se construyó
+
+- **`PlatformAnchorJob`** (`src/Modules/Integrity/Jornada.Modules.Integrity/Anchors/PlatformAnchorJob.cs`), `[PlatformJob]`: corre sin tenant y no lee SQL de ningún tenant.
+  - **Qué días escribe.** El estado de la cadena es el propio contenedor WORM; 06 no tiene una tabla de la raíz de plataforma. El siguiente día es el que sigue al último `platform.json`, y su `prevPlatformSha256` es el SHA-256 de los bytes de ese documento. Sin documentos, empieza en ayer con la génesis, o en el primer día con un blob de la plataforma si es anterior (una primera corrida que murió entre sus hojas y su documento). Escribe en orden hasta ayer, a lo más 62 días por corrida (`MaxDaysPerRun`, como `AnchorDailyRootsJob`); si quedan días, lo dice con un *warning* y la siguiente corrida sigue (`SUPUESTO` 99 y 100).
+  - **Las hojas de un día.** Lista una vez por corrida los tenants de `ILedgerTenants` (todos menos los purgados) y lee de WORM el `anchor.json` de cada uno para ese día. Un tenant sin anclaje no entra (`SUPUESTO` 101). La hoja es `PlatformLeafV1.Of(tenantId, bytes)` con los bytes tal como están; si no son el anclaje canónico de ese tenant y ese día, se registra un log `Critical` y la hoja entra igual (`SUPUESTO` 103).
+  - **Una sola escritura.** Primero el archivo de hojas (gzip) y después el documento, cada uno con `If-None-Match: *`. Un archivo de hojas que ya está se adopta si cada hoja suya es una que esta corrida calculó (mismo tenant, mismo `anchorSha256`). Un documento que ya está se adopta si es de ese día, con el mismo día anterior y la `root` de las hojas adoptadas; su `generatedAt` y su `generator` son los de la corrida que lo escribió. Cualquier otra cosa es un blob que los anclajes no explican: no se sobrescribe, se registra un log `Critical` (alerta P1, RNF-026), la corrida falla y la cadena de la plataforma se detiene ahí (`SUPUESTO` 102). Un último documento que no es canónico, no se lee o es de otro día también la detiene, antes de escribir nada.
+  - **El documento.** `PlatformDocumentV1.Create` con el instante del `IClock` (RFC 3339 con milisegundos) y `AnchorDailyRootsJob.Generator`, igual que el `anchor.json` de los tenants.
+  - **Observabilidad.** Logs con `EventId` 1521 a 1525: el día escrito (cuántas hojas de cuántos tenants listados, y si adoptó otra corrida), el blob que no coincide, el atraso, el anclaje inesperado y el registro fallido. El contador `anchors.platform.days` lleva el estado `written` o `adopted`. Ningún log ni métrica lleva el id de un tenant ni su hash, solo fechas y conteos; los parámetros de texto están en `ReviewedLogParameters`.
+  - `[AutomaticRetry(Attempts = 3)]`: un reintento empieza otra vez después del último documento y adopta lo que dejó la corrida fallida.
+- **`PlatformAnchorSchedule`** (`PlatformAnchorSchedule.cs`): el *job* recurrente `platform-anchor`, `40 0 * * *` en `Etc/UTC`, en la cola `critical`, registrado con `AddOrUpdateInZone` como `AnchorDailyRootsSchedule`. Si el registro falla, el Worker arranca igual y el siguiente arranque lo registra (`SUPUESTO` 109). `AddIntegrityWorker` lo registra solo si el Worker tiene los dos almacenes de WORM.
+- **`PlatformAnchorProofs`** (`PlatformAnchorProofs.cs`): arma la prueba `PlatformProofV1` de un tenant desde el documento y el archivo de hojas guardados, o da nulo si el tenant no tiene hoja ese día. Ninguna ruta la sirve todavía; solo la usan las pruebas (`SUPUESTO` 110).
+- **`GET /anchors/platform/{date}`** (`PlatformAnchorEndpoints.cs`, en el módulo Integrity), anónimo y fuera de `/api/v1`, como `/verify` y el JWKS. Lee solo el `platform.json` del día con `IPlatformAnchorReader`, sin sesión, sin tenant y sin base de datos.
+  - **200:** los bytes exactos del blob, `Content-Type: application/json`, con `Cache-Control: public, max-age=31536000, immutable`. Si la solicitud trae cookies, `no-store`, como el JWKS, porque la sesión del BFF puede renovar su cookie en cualquier respuesta. Nada pone `Set-Cookie`.
+  - **404 `NotFound`:** el día no tiene documento (no se ha escrito, o es anterior al primero). Hoy y los días por venir responden 404 sin leer el almacén. Va con `no-store`.
+  - **400 `ValidationFailed`:** la fecha no es `aaaa-mm-dd` entre 1900 y 9998, la misma regla de `GET /integrity/anchors`. Va con `no-store`.
+  - Sin cuota propia y en todos los hosts de la Api. En el contrato: `operationId` `PublicVerify_GetPlatformAnchor`, etiqueta `API-PublicVerify`, `x-rf` vacío, `x-sec` SEC-007 y SEC-009, `x-roles` vacío, el esquema `PlatformRootDocument` con las siete claves y los 400 y 404 como Problem Details (`SUPUESTO` 105 a 107).
+  - Sin el contenedor (`Anchors:ContainerUri` sin valor: Development y las pruebas), todos los días responden 404 (`SUPUESTO` 108).
+- **Almacén** (`src/BuildingBlocks/Jornada.Infrastructure/Anchors/`):
+  - `IPlatformAnchorReader` (el documento de un día) e `IPlatformAnchorStore`, que además lee el `anchor.json` de un tenant y el archivo de hojas, escribe una sola vez el documento y las hojas, y da el primer día con un blob de la plataforma y el último con documento (`DaysAsync`, un listado de `v1/platform/`);
+  - `BlobPlatformAnchorStore`, con la misma identidad y la misma escritura única que `BlobAnchorStore`. La escritura y la lectura acotadas pasaron de `BlobAnchorStore` a `AnchorBlobIo`, sin cambiar su comportamiento;
+  - `AnchorBlobPaths`: `PlatformDocument`, `PlatformLeaves`, `PlatformPrefix` y `TryPlatformDay`. El tipo de contenido de un `.json` es `application/json`. `platform` no es un UUID, así que `IsOf` nunca acepta una ruta de la plataforma en el almacén de un tenant;
+  - `AddJornadaAnchorStore` registra además el lector (Api y Worker), y `AddJornadaPlatformAnchorStore` el almacén que escribe, solo en el Worker (`WorkerHost`).
+- **`LeavesGzip.Compress`** da un gzip válido de 20 bytes para un archivo vacío. `GZipStream` no escribe ningún byte si no recibe datos, y un blob de WORM necesita al menos uno: es el archivo de hojas de un día sin tenants (`SUPUESTO` 104). Las hojas de un patrón nunca están vacías, así que el anclaje de un tenant no cambia.
+- **Contrato y cliente:** `openapi/v1.json` regenerado (la ruta y el esquema `PlatformRootDocument`) y `packages/api-client/src/generated/**` regenerado con Orval (`publicVerifyGetPlatformAnchor`, sus *hooks* y su esquema Zod). La fixture `PublicVerify_GetPlatformAnchor` de TST-050 está en `OperationFixtures.cs`.
+
+### Pruebas
+
+- **`PlatformAnchorJobTests`** (`Jornada.IntegrationTests`, 15). Es una sola clase, así que el contador del *job* solo ve sus propias corridas. 11 pruebas usan el contenedor en memoria y un reloj que la prueba mueve:
+  - la primera corrida escribe ayer desde la génesis, con la hoja de cada tenant que tiene anclaje y sin el que no lo tiene (el día anterior no entra); el texto de cada log, que no nombra ningún tenant, y el contador;
+  - una corrida sin nada que escribir no lista tenants ni escribe; el día siguiente se encadena al SHA-256 de los bytes del anterior;
+  - cinco días atrasados con `MaxDaysPerRun` 3: tres días y el *warning*, después los otros dos; los seis días verifican con `PlatformAnchorVerifier`, y un día sin anclajes tiene el árbol vacío y un gzip de 20 bytes;
+  - una primera corrida que murió después de sus hojas: la cadena empieza en ese día, las hojas se adoptan aunque ahora haya otro tenant (que queda fuera de ese día) y el log y el contador dicen `adopted`;
+  - otra corrida que escribe el documento entre las hojas y el documento de esta: se adopta, y el día siguiente se encadena a sus bytes;
+  - cinco blobs del día que los anclajes no explican (una hoja con otro anclaje, una hoja de un tenant que no se listó, hojas que no son gzip, un documento con otra raíz, un documento encadenado a otro día): ninguno se sobrescribe, no se escribe un documento sobre hojas ajenas y el log `Critical` nombra el blob;
+  - un último documento no canónico, de otra versión o de otro día detiene la corrida antes de listar tenants o escribir nada;
+  - un `anchor.json` de otro tenant o no canónico se atestigua tal como está, con un log `Critical` por cada uno;
+  - `Adoptable` y `AdoptableLeaves`, caso por caso;
+  - el horario (`platform-anchor`, `40 0 * * *`, `Etc/UTC`, cola `critical`, tres reintentos, `[PlatformJob]`), su orden entre las 00:10 y la 01:00, y un registro que falla sin detener el Worker;
+  - lo que registra el Worker (el *job* solo con el almacén de la plataforma) y lo que registra la Api (solo el lector).
+
+  Las otras 4 corren sobre Azurite:
+  - el almacén: la carpeta `v1/platform/` junto a la del tenant, una escritura única que devuelve el primer blob con su ETag, los tipos de contenido, `DaysAsync`, los límites de tamaño, y que el almacén de un tenant no alcanza la carpeta de la plataforma;
+  - el *job* sobre anclajes escritos por el almacén de cada tenant, con un tenant sin anclaje. Una segunda corrida del día no escribe nada, y una que empezó antes de que la primera escribiera adopta los dos blobs sin cambiar sus bytes ni sus ETag;
+  - tres días, con un tenant distinto en cada uno y un día sin tenants: la cadena verifica con y sin hojas. La prueba de cada tenant, armada con las hojas guardadas, verifica con `PlatformProofV1.VerifyAnchor` contra su `anchor.json` real. Una prueba presentada para otro tenant, con otro anclaje o contra otro día se rompe en `WrongTenant`, `AnchorSha256Mismatch` o `PlatformSha256Mismatch`;
+  - la Api real, en Development y con el lector apuntando al contenedor, sirve los bytes del blob con su caché, y un día no escrito da 404.
+- **`PlatformAnchorEndpointTests`** (`Jornada.Api.Tests`, 7 de 305), sobre el host real con el lector en memoria y el reloj al mediodía del 16-ene-2027:
+  - 200 con los bytes exactos, `application/json`, la caché de un año, sin `Set-Cookie` y con los encabezados de seguridad;
+  - con cookies y un `X-Tenant-Id`, el mismo documento con `no-store`;
+  - 404 `NotFound` con `no-store` para el 15 (aún sin escribir) y un día anterior al primero, y sin leer para hoy (aunque haya un blob) y un día por venir;
+  - 400 `ValidationFailed` con `no-store` y sin leer para siete fechas fuera de forma;
+  - el host de Development sin contenedor: sin lector y 404;
+  - los metadatos: anónima, sin permiso, sin cuota, solo GET y la única ruta bajo `/anchors/`;
+  - el contrato de `openapi/v1.json`.
+- **`Jornada.ArchitectureTests`** (225): los cinco parámetros de texto de los logs nuevos, revisados en `ReviewedLogParameters`.
+- **Sin cambios:** `AnchorDailyRootsJobTests` (11), `AnchorBlobStoreTests` (8), `VerifyIntegrityJobTests` (22), `Tst050.Tst050Tests` (3, con la operación nueva) y `Tst050.ApiOperationTests` (3) de `Jornada.IntegrationTests`; `Jornada.Repo.Tests` (42), `Jornada.Verifier.Tests` (122) y `Jornada.ServiceDefaults.Tests` (478).
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4 y §7 a §14. El 20 y el 21 de §4 siguen vigentes, y esta parte construye el 20 como dice: un tenant sin anclaje ese día no entra.
+
+99. **La cadena vive en WORM y empieza el primer día que corre.** `SUPUESTO:` no hay tabla ni fila de la raíz de plataforma (06 no la tiene). El siguiente día sale del último `platform.json` del contenedor, y la primera corrida empieza en ayer (el punto 8 de ADR-IMP-013 y el `SUPUESTO` 93), o en el primer día con un blob de la plataforma si es anterior. Los días anteriores a la primera corrida nunca tienen documento. `PREGUNTA ABIERTA:` ¿se aprueba, o la primera corrida escribe hacia atrás desde el primer anclaje de cualquier tenant?
+100. **Días atrasados.** `SUPUESTO:` se escriben en orden hasta ayer, a lo más 62 por corrida, con los tenants que `ILedgerTenants` da ese día. Un tenant purgado ya no se lista, así que sus anclajes de días atrasados no entran aunque sigan en WORM; un tenant nuevo no tenía anclajes antes. `PREGUNTA ABIERTA:` ¿se acepta?
+101. **Un anclaje que llega tarde.** `SUPUESTO:` el *job* no espera. Corre 30 minutos después del *fan-out* de las 00:10, en la misma cola, y los reintentos de Hangfire de un anclaje tardan segundos o minutos. Aun así, un tenant puede quedar fuera de un día para siempre: si su anclaje falló sus tres intentos, o si el Worker estuvo caído a las 00:10 y a las 00:40. En ese caso, al arrancar, Hangfire dispara las dos corridas perdidas casi juntas, y la raíz puede escribirse antes que los anclajes. El log dice cuántos de los tenants listados entraron, pero no hay alerta. `PREGUNTA ABIERTA:` la del 20 de §4: ¿esperar a que todos los tenants listados tengan su anclaje (con un plazo, y un día sin escribir mientras tanto), alertar cuando falte alguno, o aceptar la ausencia?
+102. **Lo que deja otra corrida.** `SUPUESTO:` se adopta un archivo de hojas cuyas hojas son un subconjunto de las calculadas (una corrida que murió o corrió a la vez pudo listar menos anclajes, nunca otros), y un documento del mismo día, con el mismo día anterior y la misma `root`. Todo lo demás detiene la cadena con una alerta P1, sin sobrescribir nada, hasta que alguien lo revise. `PREGUNTA ABIERTA:` ¿se aprueba que la cadena se detenga? ¿Cuál es el procedimiento de operación, si WORM no deja corregir el blob?
+103. **El anclaje como está.** `SUPUESTO:` la raíz atestigua los bytes que WORM tiene en la ruta del `anchor.json` de cada tenant; no es un verificador. Unos bytes que no son el anclaje canónico de ese tenant y ese día entran igual, con un log `Critical`, y `VerifyIntegrityJob` los reporta en el tenant. `PREGUNTA ABIERTA:` ¿se dejan fuera en lugar de atestiguarlos?
+104. **El archivo de hojas de un día sin tenants.** `SUPUESTO:` el punto 9 de ADR-IMP-013 dice que el archivo está vacío. Se guarda como un gzip válido de ese archivo vacío, de 20 bytes, porque un blob de WORM tiene al menos un byte. `PREGUNTA ABIERTA:` ¿se aprueba, o un día sin tenants no guarda archivo de hojas?
+105. **La respuesta de `GET /anchors/platform/{date}`.** `SUPUESTO:`
+     - 200 con los bytes exactos, `application/json` y `public, max-age=31536000, immutable`, porque un día escrito no cambia; con cookies, `no-store`, como el JWKS;
+     - 404 `NotFound` para un día sin documento (hoy y después, sin leer) y 400 `ValidationFailed` para una fecha fuera de forma, los dos con `no-store` para que el documento de ayer aparezca en cuanto se escriba (un 404 sin `Cache-Control` se puede guardar por heurística, RFC 9111 §4.2.2);
+     - sin `ETag` ni `Last-Modified`: 07 no los pide y la respuesta no cambia.
+
+     `PREGUNTA ABIERTA:` ¿se aprueban la caché y los códigos? ¿Un 404 con un `max-age` corto, en lugar de `no-store`, para aliviar el origen?
+106. **Traza, host y cuota.** `SUPUESTO:` `x-rf` vacío (07 traza la ruta a 05 §5.6, no a un RF), `x-sec` SEC-007 (el anclaje WORM) y SEC-009 (el verificador), y `x-roles` vacío. La ruta vive en el módulo Integrity, dueño de 05 §5.6, y responde en todos los hosts de la Api sin política de cuota, como el JWKS (las preguntas 16 y 18 de §4). `PREGUNTA ABIERTA:` ¿es la traza correcta? ¿Solo en `verify.`?
+107. **El contrato del documento.** `SUPUESTO:` 07 no define la forma de la respuesta, así que el contrato declara el esquema `PlatformRootDocument` con las siete claves del punto 6 de ADR-IMP-013. La respuesta son siempre los bytes del blob, nunca ese registro serializado. El cliente generado la lee como JSON, pero quien verifica debe calcular el hash de los bytes recibidos. `PREGUNTA ABIERTA:` ¿se declara con su esquema, o como bytes opacos (`format: binary`)?
+108. **Mínimo privilegio en el código.** `SUPUESTO:` la Api solo tiene `IPlatformAnchorReader`, que lee el documento y nada más (ni los anclajes de los tenants ni el archivo de hojas), y solo el Worker registra el almacén que escribe. La identidad de la Api ya es Storage Blob Data Reader del contenedor; no cambia nada de infraestructura. Sin `Anchors:ContainerUri`, no hay lector y todos los días son 404. `PREGUNTA ABIERTA:` ¿se aprueba?
+109. **El *job* en 05 §9.2.** `SUPUESTO:` 05 §9.2 no lo lista; la hora (00:40 UTC) y la cola (`critical`) son las del plan de 31g-2 en §2. La alerta P1 es el log `Critical` (`EventId` 1522), como la de `AnchorDailyRootsJob`. `PREGUNTA ABIERTA:` ¿se agregan la fila a 05 §9.2 y la alerta al *runbook* de RNF-026?
+110. **La prueba, sin ruta.** `SUPUESTO:` `PlatformAnchorProofs` arma la prueba desde las hojas guardadas, pero ninguna ruta la sirve. La ruta `GET /anchors/platform/{fecha}/tenants/{hash}` llega con 31g-3, cuando el dueño apruebe el punto 10 de ADR-IMP-013 y la pregunta 21 de §4 (§2). `PREGUNTA ABIERTA:` ¿se aprueba la ruta para 07?
+
+### Para 31g-3 y 31h
+
+- 31g-3 sirve `PlatformAnchorProofs.CreateAsync` en la ruta que apruebe el dueño. Necesita decidir el 404 de un hash que no está ese día y la caché, que puede ser la misma de §15 (`SUPUESTO` 105). El hash del tenant de la ruta es el de `PlatformAnchorV1.TenantHash`, y el almacén lo resuelve con el archivo de hojas del día, sin el id del tenant: hoy `CreateAsync` recibe el id, así que 31g-3 agrega la búsqueda por hash.
+- 31h baja `GET /anchors/platform/{date}` de cada día de `anclajes/`, verifica la cadena del tramo con `PlatformAnchorVerifier` desde un día confiable y, con la prueba de 31g-3, llama a `PlatformProofV1.VerifyAnchor`. Sin 31g-3, el paso 7 solo puede comprobar la cadena de la plataforma.

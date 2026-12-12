@@ -6,6 +6,64 @@
     "version": "1.0.0"
   },
   "paths": {
+    "/anchors/platform/{date}": {
+      "get": {
+        "tags": [
+          "API-PublicVerify"
+        ],
+        "summary": "La raíz de plataforma de un día UTC: el testigo público de los anclajes diarios, sin sesión",
+        "description": "Raíz de plataforma diaria (05 §5.6, jornada-platform-anchor/v1): los bytes exactos del documento platform.json del día UTC date (aaaa-mm-dd), en su forma canónica (JCS), cuyo SHA-256 es el platformSha256 que lleva el documento del día siguiente en prevPlatformSha256. root es la raíz Merkle (RFC 6962) de una hoja por tenant con anclaje ese día, {\"anchorSha256\",\"tenant\"}, con el tenant como hash de su id; el documento no nombra ningún tenant ni dice cuántos hay, y no lleva datos personales. Un día escrito no cambia (WORM): Cache-Control public, max-age=31536000, immutable; con cookies en la solicitud, no-store. El documento de un día se escribe alrededor de las 00:40 UTC del día siguiente: un día que no tiene documento (todavía no termina, aún no se escribe o es anterior al primero) es 404 NotFound, y una fecha fuera de forma, 400 ValidationFailed, los dos con no-store. Sin cuota propia.",
+        "operationId": "PublicVerify_GetPlatformAnchor",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformRootDocument"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-007",
+          "SEC-009"
+        ],
+        "x-roles": [ ]
+      }
+    },
     "/api/v1/agreements": {
       "get": {
         "tags": [
@@ -28716,6 +28774,46 @@
               "null",
               "boolean"
             ]
+          }
+        }
+      },
+      "PlatformRootDocument": {
+        "required": [
+          "v",
+          "date",
+          "basis",
+          "prevPlatformSha256",
+          "root",
+          "generatedAt",
+          "generator"
+        ],
+        "type": "object",
+        "properties": {
+          "v": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "date": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "prevPlatformSha256": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "generator": {
+            "type": "string"
           }
         }
       },

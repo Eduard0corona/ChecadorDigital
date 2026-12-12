@@ -1,5 +1,3 @@
-using Azure;
-using Azure.Storage;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Jornada.Application;
@@ -24,60 +22,12 @@ internal sealed class BlobAnchorStore(BlobContainerClient container, ITenantCont
     public string LeavesPath(DateOnly day, Guid employerId) => AnchorBlobPaths.Leaves(Tenant, day, employerId);
 
     /// <inheritdoc />
-    public async Task<AnchorBlobWrite> WriteOnceAsync(string path, ReadOnlyMemory<byte> content, CancellationToken cancellationToken)
-    {
-        var blob = container.GetBlobClient(AnchorBlobPaths.BlobName(Checked(path)));
-        if (content.Length == 0 || content.Length > maxSize)
-        {
-            throw new ArgumentException($"A blob of an anchor has from 1 to {maxSize} bytes.", nameof(content));
-        }
-
-        var options = new BlobUploadOptions
-        {
-            Conditions = new BlobRequestConditions { IfNoneMatch = ETag.All },
-            HttpHeaders = new BlobHttpHeaders { ContentType = AnchorBlobPaths.ContentType(path) },
-
-            // The service checks the MD5 of what it received before it keeps the blob: a byte changed on the way is refused, never anchored.
-            TransferValidation = new UploadTransferValidationOptions { ChecksumAlgorithm = StorageChecksumAlgorithm.MD5 },
-        };
-        try
-        {
-            var written = await blob.UploadAsync(BinaryData.FromBytes(content), options, cancellationToken).ConfigureAwait(false);
-            return new AnchorBlobWrite(new AnchorBlob(content.ToArray(), written.Value.ETag.ToString(), written.Value.VersionId), Created: true);
-        }
-        catch (RequestFailedException exception) when (exception.Status == 409
-            && (exception.ErrorCode == BlobErrorCode.BlobAlreadyExists || exception.ErrorCode == BlobErrorCode.BlobImmutableDueToPolicy))
-        {
-            // The blob of a previous run of the same day: never overwritten, returned for the caller to compare (06 §10.3).
-            var existing = await ReadAsync(path, cancellationToken).ConfigureAwait(false);
-            return new AnchorBlobWrite(
-                existing ?? throw new InvalidOperationException("The service said the blob of the anchor exists, but it is not in the container.", exception),
-                Created: false);
-        }
-    }
+    public async Task<AnchorBlobWrite> WriteOnceAsync(string path, ReadOnlyMemory<byte> content, CancellationToken cancellationToken) =>
+        await AnchorBlobIo.WriteOnceAsync(container, Checked(path), content, maxSize, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
-    public async Task<AnchorBlob?> ReadAsync(string path, CancellationToken cancellationToken)
-    {
-        var blob = container.GetBlobClient(AnchorBlobPaths.BlobName(Checked(path)));
-        try
-        {
-            var download = await blob.DownloadStreamingAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-            using var result = download.Value;
-            if (result.Details.ContentLength > maxSize)
-            {
-                throw new InvalidDataException($"The blob of the anchor weighs {result.Details.ContentLength} bytes, more than {maxSize}.");
-            }
-
-            using var content = new MemoryStream((int)result.Details.ContentLength);
-            await result.Content.CopyToAsync(content, cancellationToken).ConfigureAwait(false);
-            return new AnchorBlob(content.ToArray(), result.Details.ETag.ToString(), result.Details.VersionId);
-        }
-        catch (RequestFailedException exception) when (exception.ErrorCode == BlobErrorCode.BlobNotFound)
-        {
-            return null;
-        }
-    }
+    public async Task<AnchorBlob?> ReadAsync(string path, CancellationToken cancellationToken) =>
+        await AnchorBlobIo.ReadAsync(container, Checked(path), maxSize, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<DateOnly?> FirstAnchorDayAsync(CancellationToken cancellationToken)
