@@ -182,6 +182,7 @@ export * from './newEmployeeDraft';
 export * from './noticeAcknowledgementView';
 export * from './noticeReadingDraft';
 export * from './personDraft';
+export * from './platformRootDocument';
 export * from './policiesListParams';
 export * from './policyGroupDraft';
 export * from './policyGroupImpactDraft';

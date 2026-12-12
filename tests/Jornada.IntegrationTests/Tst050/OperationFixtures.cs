@@ -269,6 +269,10 @@ internal static class OperationFixtures
         ["PublicVerify_Get"] = new() { Seed = static (_, _) => PathOf(("code", "V7Q2-K9M4-XP3D")) },
         ["PublicVerify_CheckManifest"] = new() { Body = static (_, _) => new { manifestJson = "e30=", manifestJws = "e30=" } },
 
+        // API-PublicVerify, the root of the platform (BLK-F1-031 part 31g-2): anonymous, no tenant and no ids, only a UTC day. Without the WORM container
+        // (the tests) every day is 404 to whoever gets through.
+        ["PublicVerify_GetPlatformAnchor"] = new() { Seed = static (_, _) => PathOf(("date", "2027-01-15")) },
+
         // API-Platform, the regulatory catalogue (BLK-F1-001): global data of the platform, no tenant (PlatformData). No tenant role reaches them.
         ["RegulatoryParameterSets_List"] = new(),
         ["RegulatoryParameterSets_Get"] = new() { Seed = static (database, _) => DraftSetAsync(database), PlatformData = true },

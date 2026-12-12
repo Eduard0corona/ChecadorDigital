@@ -25,6 +25,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  PlatformRootDocument,
   ProblemDetails,
   PublicManifestUpload,
   PublicVerificationView
@@ -72,6 +73,119 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getPublicVerifyGetPlatformAnchorUrl = (date: string,) => {
+
+
+
+
+  return `/anchors/platform/${date}`
+}
+
+/**
+ * Raíz de plataforma diaria (05 §5.6, jornada-platform-anchor/v1): los bytes exactos del documento platform.json del día UTC date (aaaa-mm-dd), en su forma canónica (JCS), cuyo SHA-256 es el platformSha256 que lleva el documento del día siguiente en prevPlatformSha256. root es la raíz Merkle (RFC 6962) de una hoja por tenant con anclaje ese día, {"anchorSha256","tenant"}, con el tenant como hash de su id; el documento no nombra ningún tenant ni dice cuántos hay, y no lleva datos personales. Un día escrito no cambia (WORM): Cache-Control public, max-age=31536000, immutable; con cookies en la solicitud, no-store. El documento de un día se escribe alrededor de las 00:40 UTC del día siguiente: un día que no tiene documento (todavía no termina, aún no se escribe o es anterior al primero) es 404 NotFound, y una fecha fuera de forma, 400 ValidationFailed, los dos con no-store. Sin cuota propia.
+ * @summary La raíz de plataforma de un día UTC: el testigo público de los anclajes diarios, sin sesión
+ */
+export const publicVerifyGetPlatformAnchor = async (date: string, options?: Parameters<typeof apiFetch>[1]): Promise<PlatformRootDocument> => {
+
+  return apiFetch<PlatformRootDocument>(getPublicVerifyGetPlatformAnchorUrl(date),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPublicVerifyGetPlatformAnchorQueryKey = (date: string,) => {
+    return [
+    `/anchors/platform/${date}`
+    ] as const;
+    }
+
+
+export const getPublicVerifyGetPlatformAnchorQueryOptions = <TData = Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>, TError = ErrorType<ProblemDetails>>(date: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPublicVerifyGetPlatformAnchorQueryKey(date);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>> = ({ signal }) => publicVerifyGetPlatformAnchor(date, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: date !== null && date !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PublicVerifyGetPlatformAnchorQueryResult = NonNullable<Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>>
+export type PublicVerifyGetPlatformAnchorQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Raíz de plataforma diaria (05 §5.6, jornada-platform-anchor/v1): los bytes exactos del documento platform.json del día UTC date (aaaa-mm-dd), en su forma canónica (JCS), cuyo SHA-256 es el platformSha256 que lleva el documento del día siguiente en prevPlatformSha256. root es la raíz Merkle (RFC 6962) de una hoja por tenant con anclaje ese día, {"anchorSha256","tenant"}, con el tenant como hash de su id; el documento no nombra ningún tenant ni dice cuántos hay, y no lleva datos personales. Un día escrito no cambia (WORM): Cache-Control public, max-age=31536000, immutable; con cookies en la solicitud, no-store. El documento de un día se escribe alrededor de las 00:40 UTC del día siguiente: un día que no tiene documento (todavía no termina, aún no se escribe o es anterior al primero) es 404 NotFound, y una fecha fuera de forma, 400 ValidationFailed, los dos con no-store. Sin cuota propia.
+ * @summary La raíz de plataforma de un día UTC: el testigo público de los anclajes diarios, sin sesión
+ */
+export function usePublicVerifyGetPlatformAnchor<TData = Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>, TError = ErrorType<ProblemDetails>>(
+ date: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>,
+          TError,
+          Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Raíz de plataforma diaria (05 §5.6, jornada-platform-anchor/v1): los bytes exactos del documento platform.json del día UTC date (aaaa-mm-dd), en su forma canónica (JCS), cuyo SHA-256 es el platformSha256 que lleva el documento del día siguiente en prevPlatformSha256. root es la raíz Merkle (RFC 6962) de una hoja por tenant con anclaje ese día, {"anchorSha256","tenant"}, con el tenant como hash de su id; el documento no nombra ningún tenant ni dice cuántos hay, y no lleva datos personales. Un día escrito no cambia (WORM): Cache-Control public, max-age=31536000, immutable; con cookies en la solicitud, no-store. El documento de un día se escribe alrededor de las 00:40 UTC del día siguiente: un día que no tiene documento (todavía no termina, aún no se escribe o es anterior al primero) es 404 NotFound, y una fecha fuera de forma, 400 ValidationFailed, los dos con no-store. Sin cuota propia.
+ * @summary La raíz de plataforma de un día UTC: el testigo público de los anclajes diarios, sin sesión
+ */
+export function usePublicVerifyGetPlatformAnchor<TData = Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>, TError = ErrorType<ProblemDetails>>(
+ date: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>,
+          TError,
+          Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Raíz de plataforma diaria (05 §5.6, jornada-platform-anchor/v1): los bytes exactos del documento platform.json del día UTC date (aaaa-mm-dd), en su forma canónica (JCS), cuyo SHA-256 es el platformSha256 que lleva el documento del día siguiente en prevPlatformSha256. root es la raíz Merkle (RFC 6962) de una hoja por tenant con anclaje ese día, {"anchorSha256","tenant"}, con el tenant como hash de su id; el documento no nombra ningún tenant ni dice cuántos hay, y no lleva datos personales. Un día escrito no cambia (WORM): Cache-Control public, max-age=31536000, immutable; con cookies en la solicitud, no-store. El documento de un día se escribe alrededor de las 00:40 UTC del día siguiente: un día que no tiene documento (todavía no termina, aún no se escribe o es anterior al primero) es 404 NotFound, y una fecha fuera de forma, 400 ValidationFailed, los dos con no-store. Sin cuota propia.
+ * @summary La raíz de plataforma de un día UTC: el testigo público de los anclajes diarios, sin sesión
+ */
+export function usePublicVerifyGetPlatformAnchor<TData = Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>, TError = ErrorType<ProblemDetails>>(
+ date: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Raíz de plataforma diaria (05 §5.6, jornada-platform-anchor/v1): los bytes exactos del documento platform.json del día UTC date (aaaa-mm-dd), en su forma canónica (JCS), cuyo SHA-256 es el platformSha256 que lleva el documento del día siguiente en prevPlatformSha256. root es la raíz Merkle (RFC 6962) de una hoja por tenant con anclaje ese día, {"anchorSha256","tenant"}, con el tenant como hash de su id; el documento no nombra ningún tenant ni dice cuántos hay, y no lleva datos personales. Un día escrito no cambia (WORM): Cache-Control public, max-age=31536000, immutable; con cookies en la solicitud, no-store. El documento de un día se escribe alrededor de las 00:40 UTC del día siguiente: un día que no tiene documento (todavía no termina, aún no se escribe o es anterior al primero) es 404 NotFound, y una fecha fuera de forma, 400 ValidationFailed, los dos con no-store. Sin cuota propia.
+ * @summary La raíz de plataforma de un día UTC: el testigo público de los anclajes diarios, sin sesión
+ */
+export function usePublicVerifyGetPlatformAnchor<TData = Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>, TError = ErrorType<ProblemDetails>>(
+ date: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof publicVerifyGetPlatformAnchor>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPublicVerifyGetPlatformAnchorQueryOptions(date,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export const getPublicVerifyCheckManifestUrl = () => {
 

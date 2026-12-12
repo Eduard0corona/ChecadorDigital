@@ -1,6 +1,6 @@
 # `jornada-platform-anchor/v1`: la raíz de plataforma diaria
 
-> **Estado:** versión 1 **pendiente de aprobación del dueño** ([ADR-IMP-013](../adr/ADR-IMP-013-raiz-de-plataforma.md), Propuesto). Hoy solo existen la especificación y sus vectores: la plataforma **no escribe ni publica** todavía `platform.json`, y `jornada-verify --online`, que lo consultará, aún no existe. Antes del primer documento en producción se puede cambiar sin migrar nada; después, un cambio incompatible es `v:2`.
+> **Estado:** versión 1 **pendiente de aprobación del dueño** ([ADR-IMP-013](../adr/ADR-IMP-013-raiz-de-plataforma.md), Propuesto). El código que escribe `platform.json` cada día y la ruta pública que lo sirve (`GET /anchors/platform/{fecha}`) ya existen, pero el dominio público no está definido y aún no se ha publicado ningún documento en producción. Tampoco existen todavía la ruta de la prueba de un tenant ni `jornada-verify --online`, que lo consultará. Antes del primer documento en producción se puede cambiar sin migrar nada; después, un cambio incompatible es `v:2`.
 
 Cada día, un solo documento público resume los `anchor.json` de todos los tenants que anclaron ese día, sin nombrar a ninguno ni decir cuántos son. Con la prueba de su tenant, el dueño de un paquete comprueba que el `anchor.json` de su paquete estaba en ese testigo público: un anclaje reescrito después, aunque su cadena interna sea coherente, ya no liga con la raíz publicada.
 

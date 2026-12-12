@@ -9,6 +9,27 @@ import * as zod from 'zod';
 
 
 /**
+ * Raíz de plataforma diaria (05 §5.6, jornada-platform-anchor/v1): los bytes exactos del documento platform.json del día UTC date (aaaa-mm-dd), en su forma canónica (JCS), cuyo SHA-256 es el platformSha256 que lleva el documento del día siguiente en prevPlatformSha256. root es la raíz Merkle (RFC 6962) de una hoja por tenant con anclaje ese día, {"anchorSha256","tenant"}, con el tenant como hash de su id; el documento no nombra ningún tenant ni dice cuántos hay, y no lleva datos personales. Un día escrito no cambia (WORM): Cache-Control public, max-age=31536000, immutable; con cookies en la solicitud, no-store. El documento de un día se escribe alrededor de las 00:40 UTC del día siguiente: un día que no tiene documento (todavía no termina, aún no se escribe o es anterior al primero) es 404 NotFound, y una fecha fuera de forma, 400 ValidationFailed, los dos con no-store. Sin cuota propia.
+ * @summary La raíz de plataforma de un día UTC: el testigo público de los anclajes diarios, sin sesión
+ */
+export const PublicVerifyGetPlatformAnchorParams = zod.object({
+  "date": zod.string()
+})
+
+export const publicVerifyGetPlatformAnchorResponseVRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const PublicVerifyGetPlatformAnchorResponse = zod.object({
+  "v": zod.union([zod.int(),zod.stringFormat('int32', publicVerifyGetPlatformAnchorResponseVRegExpTwo)]),
+  "date": zod.string(),
+  "basis": zod.string(),
+  "prevPlatformSha256": zod.string(),
+  "root": zod.string(),
+  "generatedAt": zod.string(),
+  "generator": zod.string()
+})
+
+/**
  * Verificación pública de un paquete probatorio (RF-AUT-004) por sus dos archivos de firma: manifestJson son los bytes exactos de manifest.json y manifestJws los de manifest.jws, cada uno en base64 (RFC 4648 §4, con relleno). Nunca el paquete: sus demás archivos se comparan con el manifiesto en el verificador (jornada-verify). El servidor calcula el SHA-256 de manifest.json, lo busca en el registro público y verifica la firma con las llaves públicas que publica la plataforma (el JWKS de SEC-054, jornada-signature/v1). La respuesta es la de GET /verify/{code}: Authentic con kind, generatedOn, employerName y recordCount cuando el manifiesto está registrado y vigente y su firma es válida; si no, NoMatch con esos campos en null, sin decir qué falló. Un archivo que falta o no es base64, o un manifest.jws de más de 1 KB, también es NoMatch, sin consultar nada. El cuerpo es de a lo más 256 KB (413 PayloadTooLarge); un cuerpo que no es JSON, 400 o 415. Cache-Control: no-store. Cuota auth-sensitive por dirección, compartida con GET /verify/{code}; más allá, 429 RateLimited con Retry-After.
  * @summary Verifica el manifest.json y el manifest.jws de un paquete probatorio, sin sesión
  */
