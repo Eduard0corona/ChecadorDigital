@@ -1,6 +1,6 @@
 # 01 — Marco normativo y requisitos `NRM`
 
-> **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha de corte de la investigación:** 13-nov-2026 · **Dueño:** análisis legal-técnico. Si este documento contradice al `README.md` (D1–D53), prevalece el README.
+> **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Fecha de corte de la investigación:** 13-nov-2026 · **Dueño:** análisis legal-técnico. Si este documento contradice al `README.md` (D1–D63), prevalece el README.
 > **Alcance:** Ley Federal del Trabajo (LFT) tras la reforma de reducción de jornada (DOF 1-may-2026), NOM-037-STPS-2023, NOM-151-SCFI-2016, Ley del Seguro Social (LSS) en lo que toca a ausencias y conservación, y estado de las disposiciones de la STPS sobre el registro electrónico.
 > **Aviso:** documento de análisis para diseño de software; no sustituye la opinión de un abogado laboralista. Las citas textuales de ley provienen del decreto y del texto vigente publicados por la Cámara de Diputados [F1][F2]. Las fuentes secundarias se parafrasean. Las referencias `[F#]` remiten a la sección 8.
 

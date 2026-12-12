@@ -1,7 +1,7 @@
 # 08 — Privacidad y seguridad
 
 > **Dueño de los IDs** `PRV-###` (privacidad / protección de datos) y `SEC-###` (seguridad).
-> **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Corte de investigación:** 12-nov-2026. Si este documento contradice al `README.md` (D1–D53), prevalece el README. Los nombres de señales de riesgo son los del catálogo canónico de 06 §3.6.1 (D35), reproducido en 03 RN-143.
+> **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Corte de investigación:** 12-nov-2026. Si este documento contradice al `README.md` (D1–D63), prevalece el README. Los nombres de señales de riesgo son los del catálogo canónico de 06 §3.6.1 (D35), reproducido en 03 RN-143.
 > **Advertencia:** análisis técnico-regulatorio para diseño. No sustituye la opinión de un abogado en protección de datos y en derecho laboral, que debe revisarlo antes del lanzamiento (GA).
 > **Relación con otros documentos:** `01` (NRM, conservación laboral, convenio de registro), `03` (reglas de geocerca, tolerancias y correcciones), `05` (arquitectura y ADR), `06` (esquema, RLS, retención), `07` (API y sincronización offline), `09` (pantallas de avisos y consentimientos), `11` (pruebas de seguridad).
 
