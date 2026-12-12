@@ -52,6 +52,52 @@ public sealed record Error
     /// </summary>
     public IReadOnlyDictionary<string, string[]>? FieldErrors { get; }
 
+    /// <summary>
+    /// The stable reason of the error when its code has several (07 §4: <c>PunchNotRecorded</c> with the reason <c>InactiveEmployment</c> or
+    /// <c>ChannelNotAllowed</c>), or <c>null</c>. PascalCase like <see cref="Code"/>: the host answers it as the extension <c>reason</c>, and clients decide
+    /// on it, never on <see cref="Message"/>.
+    /// </summary>
+    public string? Reason { get; private init; }
+
+    /// <summary>A copy of this error with the stable <paramref name="reason"/> (PascalCase: ASCII letters and digits, starting with an upper-case letter).</summary>
+    public Error WithReason(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (!IsStableCode(reason))
+        {
+            throw new ArgumentException("A reason must be PascalCase: ASCII letters and digits, starting with an upper-case letter.", nameof(reason));
+        }
+
+        return this with { Reason = reason };
+    }
+
+    /// <summary>
+    /// The id of what the failure left recorded, under the name of its extension (07 §4: <c>PunchNotRecorded</c> answers the <c>attemptId</c> of the
+    /// <c>PunchAttempt</c> it stored), or <c>null</c>. Only an id, never a value of the request: the host answers it as that extension.
+    /// </summary>
+    public ErrorReference? Reference { get; private init; }
+
+    /// <summary>
+    /// A copy of this error with the id of what it left recorded (<paramref name="id"/>), answered as the extension <paramref name="name"/>: camelCase, ASCII
+    /// letters and digits starting with a lower-case letter, and none of the members of Problem Details or of the host (<c>type</c>, <c>title</c>,
+    /// <c>status</c>, <c>detail</c>, <c>instance</c>, <c>errors</c>, <c>code</c>, <c>reason</c>, <c>traceId</c>).
+    /// </summary>
+    public Error WithReference(string name, Guid id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (!char.IsAsciiLetterLower(name[0]) || !name.All(char.IsAsciiLetterOrDigit) || ReservedExtensions.Contains(name))
+        {
+            throw new ArgumentException("A reference is camelCase (ASCII letters and digits, starting with a lower-case letter) and not a member of Problem Details.", nameof(name));
+        }
+
+        if (id == Guid.Empty)
+        {
+            throw new ArgumentException("A reference names something recorded: its id is never empty.", nameof(id));
+        }
+
+        return this with { Reference = new ErrorReference(name, id) };
+    }
+
     /// <summary>A failure that is not covered by another category; the host answers it as HTTP 500 (see <see cref="ErrorType.Failure"/>).</summary>
     public static Error Failure(string code, string message) => new(code, message, ErrorType.Failure);
 
@@ -87,6 +133,26 @@ public sealed record Error
     /// <summary>The caller is not authenticated.</summary>
     public static Error Unauthorized(string code, string message) => new(code, message, ErrorType.Unauthorized);
 
+    /// <summary>The version the caller sent is not the current one of the resource (412, 07 §1.6).</summary>
+    public static Error PreconditionFailed(string code, string message) => new(code, message, ErrorType.PreconditionFailed);
+
+    /// <summary>The request needs an <c>If-Match</c> it does not carry (428, 07 §1.6).</summary>
+    public static Error PreconditionRequired(string code, string message) => new(code, message, ErrorType.PreconditionRequired);
+
+    /// <summary>The request breaks a rule of the business that 07 §1.3 answers with 422 under <paramref name="code"/>.</summary>
+    public static Error BusinessRule(string code, string message) => new(code, message, ErrorType.BusinessRule);
+
+    /// <summary>Creates an error of the <see cref="ErrorType.MethodNotAllowed"/> category: the method never applies to the resource (405).</summary>
+    public static Error MethodNotAllowed(string code, string message) => new(code, message, ErrorType.MethodNotAllowed);
+
+    /// <summary>Creates an error of the <see cref="ErrorType.RateLimited"/> category: a quota the handler counts is used up (429, 07 §1.7).</summary>
+    public static Error RateLimited(string code, string message) => new(code, message, ErrorType.RateLimited);
+
+    /// <summary>Creates an error of the <see cref="ErrorType.Gone"/> category: the address of what the request names no longer opens it (410).</summary>
+    public static Error Gone(string code, string message) => new(code, message, ErrorType.Gone);
+
+    private static readonly string[] ReservedExtensions = ["type", "title", "status", "detail", "instance", "errors", "code", "reason", "traceId"];
+
     /// <summary>Whether <paramref name="code"/> is a stable code: ASCII letters and digits, starting with an upper-case letter.</summary>
     internal static bool IsStableCode(string code)
     {
@@ -106,3 +172,8 @@ public sealed record Error
         return true;
     }
 }
+
+/// <summary>The id of what a failure left recorded, and the name of the extension that answers it (<see cref="Error.WithReference"/>).</summary>
+/// <param name="Name">The name of the extension (camelCase).</param>
+/// <param name="Id">The id.</param>
+public sealed record ErrorReference(string Name, Guid Id);

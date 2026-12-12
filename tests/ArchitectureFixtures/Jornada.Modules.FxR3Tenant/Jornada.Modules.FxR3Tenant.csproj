@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Fixture de arquitectura (BLK-F0-004), regla 3 (05 §3.4): un DbContext de módulo que deriva de TenantDbContext (Jornada.Infrastructure), cuyo
+    constructor pide además un ITenantContext, y que mapea una tabla propia y una del esquema "org" (de otro módulo). La regla lo construye con la fábrica
+    de las pruebas (un doble de ITenantContext) y debe reportar la segunda; con la fábrica por omisión (null en lo que no son las opciones) no se puede
+    construir, y la regla lo reporta en lugar de saltarlo. Trae EF Core y SqlClient por Infrastructure: solo pruebas, nunca se despliega.
+    CA1812: la regla instancia el DbContext por reflexión; nadie más lo hace.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

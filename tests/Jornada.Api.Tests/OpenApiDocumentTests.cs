@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Jornada.SharedKernel.Authorization;
 using Shouldly;
 
 namespace Jornada.Api.Tests;
@@ -21,6 +22,89 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
 
         JsonNode.DeepEquals(JsonNode.Parse(live), versioned)
             .ShouldBeTrue("openapi/v1.json is out of date: build Jornada.Api (it regenerates the file) and commit the result");
+    }
+
+    [Fact]
+    public async Task Every_operation_declares_its_rf_sec_and_roles_and_the_session_is_not_for_the_kiosk()
+    {
+        // 07 §7 (note A-10): x-rf, x-sec and x-roles on every operation (the Spectral ruleset and the generator of TST-050 read them).
+        string[] roles = ["EMP", "MGR", "HR", "ADM", "PAY", "AUD", "DEV", "EXE", "KSK", "PLA", "SUP"];
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!.AsObject();
+        var operations = document["paths"]!.AsObject().SelectMany(static path => path.Value!.AsObject().Select(operation => (Path: path.Key, Operation: operation.Value!.AsObject()))).ToList();
+        operations.ShouldNotBeEmpty();
+
+        foreach (var (path, operation) in operations)
+        {
+            var name = (string?)operation["operationId"] ?? path;
+            operation["x-rf"].ShouldBeOfType<JsonArray>(name);
+            operation["x-sec"].ShouldBeOfType<JsonArray>(name).Select(static sec => (string?)sec).ShouldAllBe(static sec => sec!.StartsWith("SEC-", StringComparison.Ordinal), name);
+            var allowed = operation["x-roles"].ShouldBeOfType<JsonArray>(name).Select(static role => (string?)role).ToList();
+            allowed.ShouldAllBe(role => roles.Contains(role), name);
+
+            // SEC-029: every operation is of one of three kinds. Anonymous (07 §3, "Anónimo"): no security and no role. With a permission (x-permission of
+            // PermissionMatrix): the roles the matrix gives it. Of any session (API-System, API-Session): every role of a tenant but the kiosk.
+            var anonymous = operation["security"] is not JsonArray { Count: > 0 };
+            var permission = (string?)operation["x-permission"];
+            if (anonymous)
+            {
+                permission.ShouldBeNull(name + ": an anonymous operation requires no permission");
+                allowed.ShouldBeEmpty(name + ": an anonymous operation declares no role, so TST-050 expects no 401 nor 403 from it");
+            }
+            else if (permission is not null)
+            {
+                var definition = PermissionMatrix.Find(new PermissionCode(permission)).ShouldNotBeNull(name + ": a permission of the matrix");
+                allowed.ShouldBe([.. PermissionMatrix.RolesWith(definition.Permission).Select(static role => role.Abbreviation).Distinct()], name + ": the roles of the matrix");
+            }
+            else
+            {
+                allowed.ShouldBe(["EMP", "MGR", "HR", "ADM", "PAY", "AUD", "DEV", "EXE", "PLA", "SUP"], name + ": an operation of any session (07 §2.3, API-Session)");
+            }
+
+            if (path.StartsWith("/api/v1/me/", StringComparison.Ordinal) || path.StartsWith("/api/v1/bff/", StringComparison.Ordinal))
+            {
+                allowed.ShouldNotContain("KSK", name + ": 07 §2.3, the kiosk only has time in API-Session");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_time_of_the_server_declares_that_no_cache_keeps_it()
+    {
+        // 07 fragment, GET /api/v1/time: "Cache-Control: { schema: { type: string, const: no-store } }" on the 200 (BLK-F1-006 part 6g-1).
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!;
+        var header = document["paths"]!["/api/v1/time"]!["get"]!["responses"]!["200"]!["headers"]!["Cache-Control"]!["schema"]!;
+
+        ((string?)header["type"]).ShouldBe("string");
+        ((string?)header["const"]).ShouldBe("no-store");
+    }
+
+    [Fact]
+    public async Task The_online_punch_declares_its_rate_limit_policy_and_every_policy_its_429()
+    {
+        // 07 fragment, POST /api/v1/punches: "x-rate-limit-policy: punch-online" and "'429': RateLimited", whose Retry-After is an integer of at least 1
+        // (BLK-F1-006 part 6g-2).
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!.AsObject();
+        var punch = document["paths"]!["/api/v1/punches"]!["post"]!;
+        ((string?)punch["x-rate-limit-policy"]).ShouldBe("punch-online");
+        var retryAfter = punch["responses"]!["429"]!["headers"]!["Retry-After"]!["schema"]!;
+        ((string?)retryAfter["type"]).ShouldBe("integer");
+        ((int?)retryAfter["minimum"]).ShouldBe(1);
+        ((string?)punch["responses"]!["429"]!["content"]!["application/problem+json"]!["schema"]!["$ref"]).ShouldBe("#/components/schemas/ProblemDetails");
+
+        // A policy is one of 07 §1.7 and comes with its 429; a 429 comes only with a policy.
+        string[] policies = ["punch-online", "punch-sync", "tenant-write", "read", "reports", "exports", "auth-sensitive"];
+        var operations = document["paths"]!.AsObject().SelectMany(static path => path.Value!.AsObject().Select(operation => (Path: path.Key, Operation: operation.Value!.AsObject()))).ToList();
+        foreach (var (path, operation) in operations)
+        {
+            var name = (string?)operation["operationId"] ?? path;
+            var policy = (string?)operation["x-rate-limit-policy"];
+            var rejected = operation["responses"]?["429"] is not null;
+            rejected.ShouldBe(policy is not null, name);
+            if (policy is not null)
+            {
+                policies.ShouldContain(policy, name);
+            }
+        }
     }
 
     [Fact]
@@ -67,7 +151,10 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
         var schemaNames = document["components"]!["schemas"]!.AsObject().Select(static p => p.Key).ToArray();
         var pathNames = (document["paths"] as JsonObject)?.Select(static p => p.Key).ToArray() ?? [];
 
-        schemaNames.ShouldBe(schemaNames.Order(StringComparer.Ordinal));
+        // The paths go in ordinal order (JornadaOpenApiTransformer). The schemas go in the order ASP.NET Core gives them after the
+        // transformers, by name with the default comparer of the culture: "TenantsResponse" before "TenantView", where ordinal would
+        // put the capital first. The generator and this test run under the same culture, so the comparison is the same.
+        schemaNames.ShouldBe(schemaNames.Order(StringComparer.CurrentCulture));
         pathNames.ShouldBe(pathNames.Order(StringComparer.Ordinal));
     }
 }

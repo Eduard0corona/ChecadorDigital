@@ -20,6 +20,11 @@ public sealed class ProblemDetailsContractTests(TestEndpointsApiFactory factory)
         { ErrorType.Forbidden, HttpStatusCode.Forbidden, "Forbidden", "No tienes permiso para realizar esta acción" },
         { ErrorType.NotFound, HttpStatusCode.NotFound, "NotFound", "El recurso no existe o no está disponible" },
         { ErrorType.Conflict, HttpStatusCode.Conflict, "Conflict", "La operación entra en conflicto con el estado actual" },
+        { ErrorType.PreconditionRequired, HttpStatusCode.PreconditionRequired, "PreconditionRequired", "Falta la condición previa que exige la solicitud" },
+        { ErrorType.BusinessRule, HttpStatusCode.UnprocessableEntity, "BusinessRuleViolated", "La solicitud no cumple una regla del negocio" },
+        { ErrorType.MethodNotAllowed, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "El método HTTP no está permitido para este recurso" },
+        { ErrorType.RateLimited, HttpStatusCode.TooManyRequests, "RateLimited", "Se excedió el límite de solicitudes; intenta más tarde" },
+        { ErrorType.Gone, HttpStatusCode.Gone, "DownloadLinkExpired", "El enlace ya no está vigente" },
         { ErrorType.Failure, HttpStatusCode.InternalServerError, "InternalError", "Ocurrió un error inesperado" },
     };
 
@@ -120,7 +125,7 @@ public sealed class ProblemDetailsContractTests(TestEndpointsApiFactory factory)
     {
         using var client = factory.CreateClient();
 
-        using var response = await client.GetAsync("/api/v1/employees/00000000-0000-0000-0000-000000000000", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync("/api/v1/no-such-resource/00000000-0000-0000-0000-000000000000", TestContext.Current.CancellationToken);
         var problem = await ReadProblemAsync(response);
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);

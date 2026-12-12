@@ -1,3 +1,11 @@
+using Jornada.Infrastructure;
+using Jornada.Modules.Scheduling.Assignments;
+using Jornada.Modules.Scheduling.Contracts;
+using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
+using Jornada.Modules.Scheduling.Holidays;
+using Jornada.Modules.Scheduling.Persistence;
+using Jornada.Modules.Scheduling.Schedules;
+using Jornada.Modules.Scheduling.WorkModes;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,22 +23,47 @@ public static class SchedulingModule
     /// </summary>
     internal const string Schema = "sched";
 
-    /// <summary>Registers the module in the container: the command and query handlers and validators of this assembly (none yet).</summary>
+    /// <summary>
+    /// Registers the module in the container: the context of the <c>sched</c> schema, the effective schedule of a worker (RN-040, part 4d-2), their
+    /// effective work mode (RN-140, part 4e-2), the queries of other modules (<see cref="ISchedulingQueries"/>, part 4f-1) and the command and query
+    /// handlers and validators of this assembly.
+    /// The host provides the persistence (<c>AddJornadaPersistence</c>, with the outbox of the integration events), the clock, the audit log
+    /// (Compliance), the legal parameters (Platform) and the queries of the structure (Organization).
+    /// </summary>
     public static IServiceCollection AddSchedulingModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddTenantDbContext<SchedulingDbContext>(Schema);
+        services.AddScoped<EffectiveSchedules>();
+        services.AddScoped<EffectiveWorkModes>();
+        services.AddScoped<ISchedulingQueries, SchedulingQueries>();
+
+        // Published with no consumer yet (ADR-IMP-008): the worker marks its messages processed. 07 §5.2 gives it to Attendance, whose block removes this
+        // line.
+        services.AddIntegrationEventWithoutConsumer<ScheduleAssignmentChangedV1>();
         return services.AddJornadaApplication(typeof(SchedulingModule).Assembly);
     }
 
+    /// <summary>Applies the migrations of the <c>sched</c> schema (06 §9.1: after <c>org</c> and <c>compl</c>). Called by the DbMigrator.</summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="cancellationToken">Cancels the migration.</param>
+    public static Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        return SchedulingDatabase.MigrateAsync(connectionString, cancellationToken);
+    }
+
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the schedule templates (07 API-Admin-Policies <c>/work-schedules</c>,
+    /// BLK-F1-004 part 4b), the holidays (<c>/holiday-calendars</c> and <c>/holidays</c>, part 4c), the assignments of schedule
+    /// (<c>/schedule-assignments</c>, part 4d-1) and the work modes (<c>/employees/{employeeId}/work-modes</c> and <c>/hybrid-patterns</c>, part 4e-1).
+    /// Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapSchedulingEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapWorkScheduleEndpoints().MapHolidayEndpoints().MapScheduleAssignmentEndpoints().MapWorkModeEndpoints();
     }
 }

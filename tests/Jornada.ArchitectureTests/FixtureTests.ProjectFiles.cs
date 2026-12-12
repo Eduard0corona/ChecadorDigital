@@ -225,6 +225,15 @@ public partial class FixtureTests
             File.WriteAllText(projectPath, "<Project Sdk=\"Microsoft.NET.Sdk\" />");
 
             ProjectAssets.ResolvedProjectReferences(projectPath).ShouldBeNull();
+            ProjectAssets.ReadProjectReferences(projectPath).ShouldBeNull();
+
+            // A restore output without the section reads as no references for the lenient read, and as nothing read for the strict one.
+            Directory.CreateDirectory(Path.Combine(directory, "obj"));
+            File.WriteAllText(Path.Combine(directory, "obj", "project.assets.json"), """{ "version": 3, "project": { "restore": { "projectName": "X" } } }""");
+            ProjectAssets.ResolvedProjectReferences(projectPath).ShouldNotBeNull().ShouldBeEmpty();
+            ProjectAssets.ReadProjectReferences(projectPath).ShouldBeNull();
+            File.WriteAllText(Path.Combine(directory, "obj", "project.assets.json"), """{ "project": { "restore": { "frameworks": { "net10.0": { "projectReferences": { } } } } } }""");
+            ProjectAssets.ReadProjectReferences(projectPath).ShouldNotBeNull().ShouldBeEmpty();
         }
         finally
         {
@@ -285,6 +294,14 @@ public partial class FixtureTests
             ]);
         ProjectAssets.ProjectReferencesOf(empty).ShouldBeEmpty();
         ProjectAssets.ProjectReferencePathsOf(empty).ShouldBeEmpty();
+
+        // "Empty" is an answer only once the section was read: every target framework with its projectReferences object, even an empty one.
+        using var none = JsonDocument.Parse("""{ "project": { "restore": { "frameworks": { "net10.0": { "projectReferences": { } } } } } }""");
+        using var noFrameworks = JsonDocument.Parse("""{ "project": { "restore": { "frameworks": { } } } }""");
+        ProjectAssets.HasProjectReferencesSection(none).ShouldBeTrue();
+        ProjectAssets.HasProjectReferencesSection(assets).ShouldBeFalse("net8.0 has no projectReferences");
+        ProjectAssets.HasProjectReferencesSection(empty).ShouldBeFalse("there is no frameworks section");
+        ProjectAssets.HasProjectReferencesSection(noFrameworks).ShouldBeFalse("there is no target framework");
     }
 
     [Fact]

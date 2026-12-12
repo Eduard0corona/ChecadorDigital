@@ -1,0 +1,591 @@
+# BLK-F1-017 — Proyección de jornada, recálculo y faltantes (Attendance)
+
+> **Estado (6-dic-2026):** en curso. Partes 17a-1, 17a-2, 17a-3, 17b, 17c-1, 17c-2, 17d-1, 17d-2, 17d-4, 17f-1 y 17f-2 en `main` ([Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), [Eduard0corona/ChecadorDigital#234](https://github.com/Eduard0corona/ChecadorDigital/pull/234), [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235), [Eduard0corona/ChecadorDigital#236](https://github.com/Eduard0corona/ChecadorDigital/pull/236), [Eduard0corona/ChecadorDigital#237](https://github.com/Eduard0corona/ChecadorDigital/pull/237), [Eduard0corona/ChecadorDigital#238](https://github.com/Eduard0corona/ChecadorDigital/pull/238), [Eduard0corona/ChecadorDigital#239](https://github.com/Eduard0corona/ChecadorDigital/pull/239), [Eduard0corona/ChecadorDigital#240](https://github.com/Eduard0corona/ChecadorDigital/pull/240), [Eduard0corona/ChecadorDigital#241](https://github.com/Eduard0corona/ChecadorDigital/pull/241) y [Eduard0corona/ChecadorDigital#242](https://github.com/Eduard0corona/ChecadorDigital/pull/242)); 17f-3 (barrido nocturno del hecho diario, §12) en revisión.
+>
+> **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que los bloques anteriores de F1, que se integran en serie. BLK-F1-011 a BLK-F1-015 siguen saltados: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-017 depende solo de BLK-F1-016 y BLK-F0-005, que ya están en `main`.
+>
+> El bloque (10 BLK-F1-017) mantiene `att.WorkdayRecord` al día ante marcajes tardíos y correcciones y detecta faltantes sin inventar horas. El motor puro de BLK-F1-016 ya existe. Faltan sus entradas reales, la persistencia, la cola, los jobs y el hecho diario. Se entrega en partes, cada una en su PR:
+>
+> 1. **17a — entradas del motor desde los otros módulos**, solo por sus contratos (05 §3.4):
+>    - **17a-1** (§1): las pausas programadas de cada día con su ventana en instantes, en `ScheduledHours` de Scheduling.Contracts (la colocación de la ventana es de Scheduling, 16 §2 `SUPUESTO`).
+>    - **17a-2**: los marcajes vigentes de un trabajador en un intervalo, en un contrato de consulta nuevo de TimeTracking (`ITimeTrackingQueries`), con su estado vigente y su tipo de pausa.
+>    - **17a-3**: las políticas `Attendance.*` del trabajador en una fecha y el tope diario de la empresa (Organization.Contracts), y el ensamblado en Attendance de `WorkdayInputs` y `WorkdayRuleSet` con el catálogo vigente (`ILegalParameters`).
+> 2. **17b — esquema `att`**: `AttendanceDbContext`, `att.WorkdayRecord`, `att.RecalcQueue` y `att.MissingPunch` (06 §3.7), migraciones, RLS y permisos (`db/security`), y su registro en `Jornada.DbMigrator`.
+> 3. **17c — recálculo**, en dos partes:
+>    - **17c-1** (§5): el comando que recalcula un trabajador y una fecha. Arma las entradas (17a), calcula, guarda `WorkdayRecord` versionado (`Revision`, `CalculationVersion`, `RuleSetVersion`, `LastRecalcReason`) y publica `WorkdayRecalculatedV1`. Idempotente (RN-223).
+>    - **17c-2** (§6): el consumidor de `WorkdayInputsChangedV1` encola en `att.RecalcQueue` (coalescida por trabajador y día) y encola un `RecalculateWorkdaysJob` por tenant con deduplicación (06 ENT-RecalcQueue). El job toma lotes y envía el comando de 17c-1 por cada fila.
+> 4. **17d — faltantes (RN-025, RF-MAR-010)**, en cuatro partes:
+>    - **17d-1** (§7): `att.MissingPunch` desde las anomalías del motor en cada recálculo, `MissingPunchDetectedV1` y la resolución por marcaje tardío.
+>    - **17d-2** (§8): `MissingPunchDetectionJob` cada 5 min por tenant (05 §9.2). Encola el recálculo de las jornadas abiertas cuyo límite ya pasó y sirve de red de seguridad de la cola (§6).
+>    - **17d-3**: el escalamiento al jefe tras `P.Attendance.missing_punch_escalation_days` (RN-025). Necesita la política en el contrato `WorkdayPolicies` y un evento que 07 §5.2 no tiene (§8).
+>    - **17d-4** (§9): la prueba con los módulos reales, de `RecordPunch` a la jornada y al faltante (RF-MAR-008 CA1, RF-MAR-010 CA1).
+> 5. **17e — fuera de secuencia (RN-022, D18)**: el marcaje que el motor reporta `OutOfSequence` pasa a "en revisión" con un `PunchStatusChange` que registra TimeTracking. Es la parte de Attendance de TST-031 (b). **Se propone moverla a BLK-F1-018** (`PREGUNTA ABIERTA` en el PR de 17f-1): el paso a "en revisión" por una señal (`AsyncSignalEscalation`, RN-180) necesita `time.RiskSignal`, la entrada `PunchSignalAdded` de la cadena y el comando `AddRiskSignalV1` de Attendance a TimeTracking (07 §5.2), que son de BLK-F1-018 junto con la bandeja de revisión (RF-VER-014). Mientras tanto el motor ya deja provisional la jornada con un marcaje fuera de secuencia (RN-030), así que sus horas no se presentan como firmes. **Movida a BLK-F1-018 parte 18e** (§7 de [su nota](blk-f1-018-senales-de-riesgo-y-revision.md)), con la aprobación del dueño de avanzar 18a–18e (7-dic-2026).
+> 6. **17f — hecho diario (04 §2.2, §2.7)**, en tres partes:
+>    - **17f-1** (§10): el esquema `rep` con `rep.DailyEmployeeFact` y las medidas del núcleo.
+>    - **17f-2** (§11): el día de asistencia de cada fecha en un contrato de consulta de Attendance (la estructura, el calendario y las jornadas de la fecha, también cuando no tiene jornadas, porque Reporting no consume los contratos de Scheduling, 05 §3.4) y el consumidor de `WorkdayRecalculatedV1` en Reporting, que reescribe la fila con `FactVersion + 1` o la borra si la fecha ya no tiene relación laboral vigente.
+>    - **17f-3** (§12): el barrido nocturno por tenant (02:00 hora del tenant) que reconcilia `d−7..d` y crea las filas densas de los días sin jornadas, con la métrica de discrepancias (04 §2.7 paso 6).
+>
+> Fuera del bloque (10 BLK-F1-017 y BLK-F1-016): retardos (BLK-F2-005), extra y semana (BLK-F2-011), ausencias y faltas (BLK-F2-010), correcciones (BLK-F1-019, aquí solo se lee su efecto cuando exista), cierre de periodo y ajustes extemporáneos (RN-224), y las columnas completas del hecho (BLK-F3-003). La sincronización offline es de BLK-F1-013, saltado con BLK-F1-011; por eso la parte offline de RF-MAR-008 CA1 se probará con marcajes que llegan tarde a la cola, no con el endpoint `/sync/punches`.
+
+## 1. Pausas programadas en instantes (parte 17a-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Tipo de pausa en el contrato | `Scheduling.Contracts/Workdays/BreakTypeCode.cs` | Los cinco tipos de RN-026 (`Meal`, `Rest`, `Personal`, `Lactation`, `UncountedTravel`) con número fijo, porque es formato de contrato. `BreakTypes.ToCode` traduce el `BreakType` interno de Scheduling. |
+| Pausa de un día | `Scheduling.Contracts/DayContext.cs`, `ScheduledBreakOfDay` | Tipo, ventana como instantes UTC, minutos esperados, `PunchRequired` y `Computable`, tal como los guarda la plantilla. |
+| Pausas en las horas programadas | `ScheduledHours.Breaks` (propiedad `init`, vacía por omisión) | La publica `SchedulingQueries.GetDayContextAsync`. Las construcciones posicionales existentes de `ScheduledHours` (las pruebas del motor) no cambian. |
+| Colocación de la ventana | `Domain/DayDefinition.Resolve`, `Domain/ScheduledDay.Breaks` | Cada minuto de pared de la ventana se convierte con `ReferenceTime` en la zona del día, igual que los tramos (RN-003). Una ventana después de medianoche cae en la fecha siguiente, y en la noche del cambio de horario cada extremo toma el desfase de su propio minuto. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Las pausas se publican en el orden de la plantilla, no por hora.** Scheduling descuenta las pausas no computables en ese orden al calcular `S_d` (4a, "lo que dejaron las anteriores"), y el emparejamiento del motor prueba las candidatas en el orden en que llegan (16b). Publicar el mismo orden evita que el motor y Scheduling elijan distinto cuando dos ventanas se traslapan.
+- `SUPUESTO:` **La ventana se publica completa, sin recortarla a los tramos.** La plantilla ya exige que la ventana traslape los tramos (4b). Lo que cae fuera no se descuenta (`min(expectedMinutes, |tramos ∩ ventana|)`, RN-026), y el motor hace la misma intersección con lo trabajado.
+- **`Computable` se publica como lo guarda la plantilla.** Una pausa de lactancia siempre es computable: la plantilla rechaza `computable:false` en ella (4b) y el motor la trata como computable de todos modos (`PlannedBreak.IsComputable`).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-026 (cada pausa con su tipo, ventana, minutos, `punchRequired` y `computable`, en el orden de la plantilla) | `ScheduledDayTests.RN_026_each_break_comes_in_the_order_of_the_template_…`, `RN_026_each_of_the_five_types_of_break_keeps_its_type` (5 casos) |
+| RN-026 (la ventana se publica completa aunque rebase el tramo, y solo se descuenta lo que cae dentro; MINOR de [Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232), en 17a-2) | `ScheduledDayTests.RN_026_a_window_that_goes_past_the_segment_comes_whole_…` |
+| RN-003 (la ventana en la zona del día; después de medianoche; un día sin pausas) | `ScheduledDayTests.RN_003_the_window_of_a_break_after_midnight_belongs_to_the_next_date_…` |
+| TST-003 (la ventana en Ciudad Juárez la noche del cambio de horario) | `ScheduledDayTests.RN_003_in_Ciudad_Juarez_the_window_of_a_break_takes_the_offset_of_its_own_wall_clock_minutes_…` |
+| `GetDayContextAsync` publica las pausas (contrato) | `DayContextTests.The_context_of_a_day_has_its_mode_the_zone_that_mode_gives_and_the_schedule_converted_in_that_zone` (integración, en CI) |
+
+### Pruebas
+
+- `Jornada.Modules.Scheduling.Tests`: 309 (8 nuevas).
+- `Jornada.IntegrationTests`: una aserción nueva en `DayContextTests`; corre en CI (Docker no está disponible en local).
+
+### Cambios a docs propuestos
+
+- **06 ENT-WorkScheduleVersion / 07 (contratos entre módulos):** mencionar que `GetDayContext` publica cada pausa con su ventana en instantes, en el orden de la plantilla.
+
+### Rollback
+
+Revertir el PR. Nadie consume `ScheduledHours.Breaks` todavía (Attendance lo leerá en 17a-3); no hay migraciones ni datos.
+
+## 2. Marcajes vigentes de un trabajador (parte 17a-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contrato de consulta | `TimeTracking.Contracts/ITimeTrackingQueries.cs` | `GetPunchesInForceAsync(employee, interval)`: los marcajes cuya hora vigente cae en el intervalo, el inicio incluido y el fin no. Solo lectura, en el tenant del ámbito, con identificadores (05 §3.4). |
+| Marcaje vigente | `PunchInForce` | Id, tipo vigente, hora vigente, `ReceivedAt` (tercera llave de RN-021), estado vigente (RN-180), `Corrected`, `Disputed` y tipo de pausa (`PunchBreakTypeCode`, con número fijo). Es lo que el motor lee como `WorkdayPunch`. |
+| Implementación | `TimeTrackingQueries.cs`, registrada en `AddTimeTrackingModule` | Une `time.PunchView` (valores vigentes, 06 ENT-PunchView) con `time.Punch` (lo que nunca cambia: recepción y tipo de pausa), filtra por trabajador y hora vigente y ordena por hora, recepción e id. EF con el filtro de tenant y la RLS. |
+| Vocabulario | `PunchCodes.BreakCodeOf` | Traduce la columna `BreakType` al código del contrato; un valor fuera del vocabulario es una excepción. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La consulta devuelve también los invalidados.** RN-020 los saca de las horas, pero el motor los necesita para marcar la jornada en la que caen (`Corrected`, `Disputed`; 16d, "Marcajes invalidados"). El motor ya los filtra.
+- `SUPUESTO:` **El intervalo se filtra por la hora vigente, no por la original.** El cálculo agrupa por la hora vigente (RN-162). Hasta BLK-F1-019 las dos son iguales. El índice agrupado de `PunchView` empieza por `(TenantId, EmployeeId)`, así que la búsqueda queda acotada al trabajador aunque el rango de horas no use el índice.
+- **El tipo de pausa es el original, y solo se publica si el tipo vigente es `BreakStart`.** Una corrección de BLK-F1-019 que cambie un `BreakStart` a otro tipo deja el marcaje sin tipo de pausa, así que el motor nunca lo toma como pausa (RN-026; MINOR de [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233), en 17a-3). Una corrección que cambie el tipo de pausa tendrá que llegar a `PunchView`; hoy esa vista no tiene la columna (06 ENT-PunchView tampoco).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-020, RN-021, RN-162, RN-180 (valores y estado vigentes, invalidados incluidos, orden, recepción, tipo de pausa) | `TimeTrackingQueriesTests.The_punches_of_a_worker_come_with_their_values_in_force_…` (integración, en CI) |
+| SEC-002 (la consulta queda en el tenant del ámbito) | ídem, la lectura desde el tenant B |
+| Vocabulario del tipo de pausa | `PunchCodesTests.Each_type_of_break_of_the_column_maps_to_the_type_of_the_same_name_in_the_queries_of_other_modules` |
+
+### Pruebas
+
+- `Jornada.Modules.TimeTracking.Tests`: 268 (1 nueva).
+- `Jornada.Modules.Scheduling.Tests`: 310 (1 nueva, el MINOR de [Eduard0corona/ChecadorDigital#232](https://github.com/Eduard0corona/ChecadorDigital/pull/232) sobre la ventana completa, §1).
+- `Jornada.IntegrationTests`: `TimeTrackingQueriesTests` (1 nueva); corre en CI.
+
+### Cambios a docs propuestos
+
+- **07 (contratos entre módulos) / 05 §3.4:** listar `ITimeTrackingQueries.GetPunchesInForce` como la consulta síncrona con la que Attendance lee los marcajes vigentes.
+
+### Rollback
+
+Revertir el PR. Nadie consume la consulta todavía (Attendance la leerá en 17a-3); no hay migraciones ni datos.
+
+## 3. Entradas del motor desde los otros módulos (parte 17a-3)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Políticas de la jornada | `Organization.Contracts/WorkdayPolicies.cs`, `IOrganizationQueries.GetWorkdayPoliciesAsync` | Las siete claves `Attendance.*` que lee el motor (RN-004, RN-005, RN-023, RN-026, RN-027). Cada una se resuelve por RN-220 en los niveles donde está el trabajador en la fecha de la jornada (`PolicyPlacements.LoadAsync`) o toma el valor por omisión de 03 §12.3 (`WorkdayPolicyValues`). Es nula si el trabajador no está colocado ese día, la misma condición con la que `GetDayContext` no da contexto. |
+| Tope diario de menores | `LegalParameterKeys.MinorsUnder16DailyMaxHours` | Nombre de la clave `minors_u16_daily_max_hours` que ya siembra `LFT-2026-05`; el valor sale del catálogo. |
+| Lectura de las entradas | `Attendance/Workdays/WorkdayInputsReader.cs`, registrada en `AddAttendanceModule` | Para (trabajador, `d`): las políticas de `d`, los contextos de `d−2..d+2` (Scheduling, con las pausas de 17a-1), los marcajes vigentes de `d−1..d+1` (TimeTracking, 17a-2) y los valores legales de `d` (`ILegalParameters`). Arma `WorkdayInputs` y `WorkdayRuleSet`. Devuelve nulo si no hay políticas o contexto de `d` o, desde 17c-1, si el trabajador no tiene relación laboral y adscripción en `d`. Solo lee: el recálculo (17c) calcula y guarda. |
+| Referencias | `Jornada.Modules.Attendance.csproj` | Organization.Contracts y Platform.Contracts, que 05 §3.4 ya permite a Attendance (`ContractWhitelist`). |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Se leen los marcajes de `d−1..d+1` (la ventana de RN-024), cada extremo en la zona de su día.** (Desde BLK-F1-019 parte 19e-3 se leen los de `d−2..d+2` con el calendario de `d−3..d+3`, para ver entera la jornada que una corrección movió de fecha; ver `blk-f1-019-correcciones.md` §8.) Si un cambio de zona hace que dos días se traslapen, el intervalo se recorta para que todo marcaje leído caiga en `d−1..d+1` y para que el calendario `d−2..d+2` cubra el día anterior y el siguiente de cada uno (RN-004). El recálculo (17c) guarda solo las jornadas con `WorkdayDate = d`.
+- `SUPUESTO:` **Todo el cálculo usa los valores de la fecha `d` (RN-222)**, aunque haya marcajes de `d−1` o `d+1` que formen otras jornadas. Esas jornadas se calculan con sus propios valores cuando les toca su turno en la cola.
+- `SUPUESTO:` **Un día en que el trabajador no está colocado (antes del alta o después de la baja) solo bordea.** Toma la zona del día más cercano a `d`, sin horario y como `NonWorkingDay`. Nunca se guarda una jornada de ese día.
+- `SUPUESTO:` **Hasta que existan sus bloques:**
+  - nadie es menor de 16 (BLK-F2-003);
+  - nadie está exento (RN-241: sujeto por omisión; las exenciones del tenant aún no se guardan);
+  - nadie tiene convenio aceptado (BLK-F1-020), así que toda jornada lleva `NoAgreement` (RN-168). Desde BLK-F1-020 parte 20h, la jornada lee las aceptaciones de Compliance (`blk-f1-020-convenio-y-aviso.md` §10);
+  - no hay tiempo extra preautorizado (BLK-F2-011).
+- `SUPUESTO:` **Sin tope diario de la empresa (`CompanyDailyMax` nulo).** 03 §12.3 no tiene una clave para el valor menor de nivel M de RN-046.
+- **Cinco consultas de contexto por fecha.** Cada `GetDayContext` vuelve a leer la colocación del trabajador. Basta para un trabajador y un día; si la cola de 17c lo necesita, un contrato por rango de fechas lo agrupará.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-220, RN-222 (cada política del nivel más específico en la fecha, o la de omisión; nada si el trabajador no está colocado o es de otro tenant) | `WorkdayPolicyValuesTests` (4); `StructureEndpointsTests.The_policies_of_a_workday_come_from_the_most_specific_level_on_its_date_…` (integración, en CI) |
+| RN-222 (valores legales de la fecha de la jornada) | `WorkdayInputsReaderTests.RN_222_the_values_are_the_policies_of_the_worker_and_the_legal_values_in_force_on_the_date` |
+| RN-024, RN-004 (días `d−2..d+2`, marcajes `d−1..d+1`, cambio de zona) | `RN_024_the_days_go_from_d_minus_2_to_d_plus_2_…`, `A_change_of_zone_between_two_days_narrows_the_punches_read_…` |
+| RN-026 (tipos de pausa del horario y del marcaje) | `RN_026_each_type_of_break_of_the_schedule_and_of_a_punch_is_the_kind_of_the_same_name_in_the_engine` (5 casos) |
+| Días sin colocación y trabajador no colocado en `d` | `A_day_on_which_the_worker_is_not_placed_only_borders_the_others_…`, `A_worker_who_is_not_placed_on_the_date_has_no_workday_to_calculate` |
+| Catálogo sin un valor de la fecha | `A_legal_value_missing_on_the_date_stops_the_reading` |
+| RN-026 (el tipo de pausa solo con un `BreakStart` vigente; MINOR de [Eduard0corona/ChecadorDigital#233](https://github.com/Eduard0corona/ChecadorDigital/pull/233)) | `TimeTrackingQueriesTests.The_punches_of_a_worker_come_with_their_values_in_force_…` (integración, en CI) |
+| RF-MAR-008 (el motor calcula la jornada con lo leído) | `RF_MAR_008_the_engine_calculates_the_workday_of_the_first_day_of_a_worker_with_what_was_read` |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 297 (12 nuevas).
+- `Jornada.Modules.Organization.Tests`: 529 (4 nuevas).
+- `Jornada.Modules.TimeTracking.Tests`: 268 (los *fakes* de `IOrganizationQueries` suman el método nuevo).
+- `Jornada.IntegrationTests`: `StructureEndpointsTests.The_policies_of_a_workday_…` (1 nueva) y una aserción nueva en `TimeTrackingQueriesTests`; corren en CI.
+
+### Cambios a docs propuestos
+
+- **07 (contratos entre módulos) / 05 §3.4:** listar `IOrganizationQueries.GetWorkdayPolicies` como la consulta síncrona con la que Attendance lee las políticas de la jornada.
+- **03 §12.3:** si la empresa puede fijar un tope diario menor que el legal (RN-046, nivel M), agregar su clave.
+- **10 BLK-F1-017:** mencionar que el recálculo de `d` lee los marcajes de `d−1..d+1` y el calendario de `d−2..d+2`.
+
+### Rollback
+
+Revertir el PR. Nadie llama todavía al lector (lo usará el recálculo de 17c); no hay migraciones ni datos.
+
+## 4. Esquema `att` (parte 17b)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contexto del esquema | `Attendance/Persistence/AttendanceDbContext.cs`, registrado en `AddAttendanceModule` con `AddTenantDbContext` | El filtro de tenant y la RLS de `TenantDbContext`, como los demás módulos. `AttendanceModule.MigrateAsync` aplica sus migraciones con el historial en `att.__EFMigrationsHistory`. |
+| `att.WorkdayRecord` | `Persistence/WorkdayRecord.cs` | Todas las columnas de 06 ENT-WorkdayRecord. PK agrupada `(TenantId, EmployeeId, WorkdayDate, Ordinal)` e índice `(TenantId, WorkdayDate) INCLUDE (EmployeeId, WorkSiteId, IsOpen, IsIncomplete, LateMinutes)` del tablero del día. Los valores de texto se comprueban contra los enumerados de los contratos (`DayKind`, `DayMode`, `WorkdayType`) con intercalación binaria. |
+| `att.RecalcQueue` | `Persistence/RecalcQueueEntry.cs` | PK agrupada `(TenantId, EmployeeId, WorkdayDate)`: los cambios de un trabajador y una fecha se juntan en una fila (05 §11.2). Índice `(TenantId, EnqueuedAtUtc) INCLUDE (LockedUntilUtc)` para tomar lotes por tenant. |
+| `att.MissingPunch` | `Persistence/MissingPunchRecord.cs` | Id determinista (lo calcula 17d), bloque `[C]`, `MissingType` con los tipos de `PunchTypeCode` y `Status` vc(20) `Open`/`ResolvedByPunch`/`ResolvedByCorrection` (`Open` por omisión). Índice filtrado `(TenantId, Status, DetectedAtUtc) WHERE Status = 'Open'`. |
+| Clases y permisos | `db/security/table-classes.json` | Las tres tablas son `Projection` (06 §5.1, "`att.*` restantes"): DML completo para `jornada_app_role`. La RLS las cubre sola por su columna `TenantId` (`010_rls.sql`). |
+| Migrador | `Jornada.DbMigrator/AttendanceSchemaMigration.cs` (orden 70) | Después de `time` y antes de `integ`, como pide 06 §9.1. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La tabla tiene desde ahora todas las columnas de 06, aunque el motor de BLK-F1-016 no calcula todas.** Los minutos de retardo, salida anticipada y permisos (BLK-F2-005), de ausencia (BLK-F2-010) y los ordinarios, excedentes, de emergencia, de descanso y de festivo (BLK-F2-011) valen 0 por omisión hasta que llegue su bloque. Así esos bloques no necesitan otra migración para la misma tabla.
+- `SUPUESTO:` **Además de lo que lista 06, la tabla comprueba invariantes del motor.** Ningún minuto es negativo. `EffectiveMinutes ≤ GrossMinutes` (RN-026). Los minutos provisionales y disputados son parte de `W_d` (RN-030, RN-162). Una jornada abierta tiene entrada (RN-005). Solo un festivo tiene a alguien designado para trabajarlo (art. 75, RN-041). Los JSON son válidos. `Ordinal`, `CalculationVersion` y `Revision` empiezan en 1. El motor ya cumple todo esto: `W_d` sale de los tramos y cada parte provisional o disputada es su intersección con `W_d`.
+- `SUPUESTO:` **`att.MissingPunch.Status` es vc(20), no vc(16) como dice 06.** 06 lista `ResolvedByCorrection` entre sus valores, y ese valor tiene 20 caracteres: con vc(16) no cabe. La columna toma la longitud del valor más largo.
+- **`att.RecalcQueue` lleva solo las columnas que lista 06**, sin `RowVersion`. Para no borrar una fecha que se volvió a encolar mientras se procesaba, el recálculo (17c) comparará `EnqueuedAtUtc` al borrar.
+- **Sin llaves foráneas a otros esquemas** (al trabajador, la razón social, el centro o el horario), igual que `sched` y `time`. Cada módulo es dueño de su esquema (05 §3.4).
+- **Sin índice por trabajador y fecha en `att.MissingPunch`.** 06 no lo pide; si la resolución de faltantes (17d) lo necesita, lo agrega en su migración.
+- **El API no aplica todavía la migración de `att` en las pruebas** (`ApiServer`): ningún endpoint ni consumidor lo usa. 17c la agrega con el consumidor.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| 06 ENT-WorkdayRecord, RN-031, RN-026, RN-030, RN-162, RN-005 (valores, banderas y minutos de una jornada) | `AttendanceSchemaTests.RN_031_a_workday_keeps_the_values_of_its_domain_its_flags_and_its_minutes` (integración, en CI) |
+| 06 ENT-RecalcQueue, ENT-MissingPunch, RN-223, RN-025 (una fila por trabajador y fecha; tipo y estado del faltante) | `RN_223_the_queue_coalesces_a_worker_and_a_date_and_a_missing_punch_keeps_its_type_and_its_status` (integración, en CI) |
+| SEC-002, 06 §4.1 (aislamiento por tenant de las tres tablas) | `SEC_002_the_workdays_the_queue_and_the_missing_punches_of_a_tenant_are_invisible_and_closed_to_another` (integración, en CI) |
+| SEC-005, 06 §5.1, TST-046 (proyecciones con DML completo) | `SEC_005_the_application_rebuilds_the_projections_of_att_with_full_DML` (integración, en CI) |
+| 06 §9.1 (orden del migrador) | `OidcClientRegistrationTests.The_migrator_registers_the_clients_right_after_the_identity_schema` |
+| Modelo igual a su migración | `MigrationsModelTests` (cubre `AttendanceDesignTimeFactory`) |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: `AttendanceSchemaTests` (4 nuevas). Además se actualizan `MigrationsModelTests` y el orden del migrador. Corren en CI.
+- `dotnet ef migrations has-pending-model-changes` para `AttendanceDbContext`: sin cambios pendientes.
+- `Jornada.ArchitectureTests` 221 y `Jornada.Modules.Attendance.Tests` 297 sin cambios.
+
+### Cambios a docs propuestos
+
+- **06 §3.7 ENT-WorkdayRecord:** listar las comprobaciones que agrega esta parte, o decir que son del motor.
+- **06 §3.7 ENT-MissingPunch:** `Status` vc(20) (o un nombre de valor más corto que `ResolvedByCorrection`), porque vc(16) no cabe con ese valor.
+- **06 §3.7 ENT-RecalcQueue:** aclarar si lleva `RowVersion`. El encabezado de §3.7 dice que toda tabla de `att` que no es AO lo tiene, pero la lista de columnas de la cola no lo incluye.
+
+### Rollback
+
+Revertir el PR. Las tablas nuevas están vacías y nadie las escribe todavía (17c es el primero); por expand/contract (06 §9.1) la migración no se deshace, y una versión anterior del código simplemente las ignora.
+
+## 5. Recálculo de una fecha (parte 17c-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Comando del recálculo | `Attendance/Workdays/RecalculateWorkday.cs` (`RecalculateWorkdayCommand`, interno) | Para (trabajador, `d`, razón): lee las filas guardadas de `d`, arma las entradas (17a-3), calcula con el motor y conserva solo las jornadas con `WorkdayDate = d`, fila por fila de `Ordinal`. Una fila cuyos valores no cambian no se escribe, una nueva se agrega y una que la fecha ya no tiene se borra. Si algo cambió, toda fila de la fecha toma la siguiente revisión, la razón y el instante, y `WorkdayRecalculatedV1` sale con el commit (outbox). Si nada cambió, no escribe ni publica (RN-223). Corre en la tubería de comandos (transacción, auditoría a log y métricas); la cola de 17c-2 lo enviará. |
+| Llenado de la fila | `Workdays/WorkdayRecords.cs` | Las columnas que calcula el motor: dimensiones, zona de referencia, modalidad, tipo de día y de jornada, instantes esperados y reales, `ScheduledMinutes` y los siete minutos del motor, las banderas de RN-031 salvo `IsPostClose`, `SegmentsJson` (tramos, pausas tomadas y deducidas, alertas, anomalías y marcajes), `CalendarSplitJson`, `PolicyVersionsJson`, `RuleSetVersion` y `CalculationVersion` = 1. No toca la llave, la revisión ni las columnas de los bloques que vienen. |
+| Dimensiones | `Organization.Contracts/EmployeePlacements.cs`, `WorkdayInputsReader` | La razón social de la relación laboral, y el centro y el departamento de la adscripción, vigentes en `d`. `AdscriptionPeriod.DepartmentId` es nuevo (opcional). |
+| Evento | `Attendance.Contracts/IntegrationEvents/WorkdayRecalculatedV1.cs` | `employeeId`, `workdayDate`, `revision` y `flags` (07 §5.2). `flags` es el OR de las banderas de las jornadas de la fecha (`WorkdayStates`, con los valores de `WorkdayFlags` del motor). |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La revisión es una para toda la fecha** (06 la guarda en cada fila). Crece con cada cambio mientras la fecha tiene jornadas y vuelve a 1 cuando una fecha que quedó sin jornadas las tiene otra vez, porque ninguna fila guarda la última. El evento lleva 0 cuando la fecha quedó sin jornadas. Quien consume el evento vuelve a leer la fecha, así que ni el número ni el orden de los eventos deciden nada; tampoco se guarda historial por recálculo (06 `SUPUESTO S-06`).
+- `SUPUESTO:` **`CalendarSplitJson` se calcula ya**: los minutos efectivos por fecha local de la zona de referencia, partidos en cada medianoche (RN-049). Las columnas de domingo, descanso y festivo de RN-049 (`IsSundayWork`, `RestDayWorkMinutes`, `HolidayWorkMinutes`) son de un bloque posterior y quedan en 0.
+- `SUPUESTO:` **`PolicyVersionsJson` guarda los valores usados, no solo sus versiones.** Lleva las siete políticas `Attendance.*` con su clave completa y, por cada valor legal, su clave, su `ParameterId`, su conjunto y su valor. `RuleSetVersion` son los primeros 32 caracteres hexadecimales del SHA-256 de ese JSON, así que dos cálculos con los mismos valores tienen la misma versión.
+- `SUPUESTO:` **`PayPeriodId`, `AgreementVersionId` y `LateArrivalNoticeId` quedan nulos e `IsPostClose` en falso hasta sus bloques**: periodos y cierre (RN-224), convenios (BLK-F1-020) y avisos de retardo (BLK-F2-005).
+- `SUPUESTO:` **La razón (`LastRecalcReason`) es un código de 1 a 48 letras o dígitos ASCII.** 17c-2 usará el nombre del cambio que encoló la fecha (`WorkdayInputsChange`).
+- **Un cambio se detecta con el seguimiento de EF después de llenar la fila:** si ningún valor cambió, la fila queda `Unchanged` y no se escribe. Por eso los instantes se truncan al milisegundo, como `datetime2(3)`, y los JSON son deterministas (orden fijo, `Utf8JsonWriter`).
+- **Dos recálculos de la misma fecha a la vez chocan** en la llave o en `RowVersion`. El que pierde lanza y quien lo envió lo reintenta (Hangfire en 17c-2).
+- **La prueba de integración usa dobles de los cuatro contratos** (Scheduling, TimeTracking, Organization y el catálogo). La prueba con los módulos reales, de un marcaje hasta su jornada, queda para 17d (§6).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-223, 05 §11.2 (idempotente, siguiente revisión, fecha sin jornadas, evento con el commit) | `RecalculateWorkdayTests.RN_223_a_date_is_written_and_published_only_when_its_workdays_change` (integración, en CI) |
+| SEC-002 (cada tenant recalcula solo sus filas) | `RecalculateWorkdayTests.SEC_002_the_recalculation_of_a_tenant_neither_sees_nor_touches_the_workdays_of_another` (integración, en CI) |
+| Razón del recálculo | `RecalculateWorkdayTests.A_reason_that_is_not_a_code_of_its_column_is_rejected_and_nothing_is_written` (4 casos, integración, en CI) |
+| RN-031, 06 ENT-WorkdayRecord (valores de la fila y banderas del evento) | `WorkdayRecordsTests.RN_031_a_row_keeps_the_values_the_engine_calculated_and_the_structure_of_the_worker`, `RN_031_the_flags_of_a_row_are_those_of_the_event`, `An_instant_is_kept_to_the_millisecond` |
+| RN-025, RN-026 (anomalías, pausas deducidas y alertas en `SegmentsJson`) | `WorkdayRecordsTests.RN_025_RN_026_the_segments_keep_the_anomalies_the_breaks_deducted_and_their_alerts` |
+| RN-049 (reparto por fecha local, con cambio de horario) | `WorkdayRecordsTests.RN_049_the_effective_time_is_split_by_local_date_of_the_reference_zone` |
+| RN-222 (valores usados y su versión) | `WorkdayRecordsTests.RN_222_the_row_keeps_the_values_it_used_and_their_version`, `WorkdayInputsReaderTests.RN_222_the_values_are_the_policies_of_the_worker_and_the_legal_values_in_force_on_the_date` |
+| RN-223 (llenar no toca la llave, la revisión ni las columnas futuras) | `WorkdayRecordsTests.RN_223_filling_a_row_leaves_its_key_its_revision_and_the_columns_of_the_blocks_to_come` |
+| Dimensiones vigentes en la fecha | `WorkdayInputsReaderTests.The_dimensions_of_the_workday_are_the_employer_the_work_site_and_the_department_in_force_on_the_date`, `A_worker_who_is_not_placed_on_the_date_has_no_workday_to_calculate` |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 305 (8 nuevas). `Jornada.Modules.Organization.Tests` 529, `Jornada.Modules.TimeTracking.Tests` 268 y `Jornada.ArchitectureTests` 221 sin cambios.
+- `Jornada.IntegrationTests`: `RecalculateWorkdayTests` (3 pruebas, 6 casos). Corren en CI y también pasaron en local.
+- MINOR de la revisión de [Eduard0corona/ChecadorDigital#235](https://github.com/Eduard0corona/ChecadorDigital/pull/235): `AttendanceSchemaTests.SEC_002_…` prueba ahora, para cada tabla de `att`, que un `UPDATE` o `DELETE` desde el tenant B afecta 0 filas de A y que mover una fila de A a B da 33504 (bloqueo después de actualizar), como `TenantIsolationTests` con `time.PunchView` y `time.EmployeePunchState`.
+- `dotnet ef migrations has-pending-model-changes` para `AttendanceDbContext`: sin cambios pendientes.
+
+### Cambios a docs propuestos
+
+- **07 §5.2 `WorkdayRecalculatedV1`:** decir qué `revision` lleva una fecha que quedó sin jornadas (aquí 0) y que `flags` junta las banderas de todas las jornadas de la fecha.
+- **06 §3.7 ENT-WorkdayRecord:** fijar el formato de `PolicyVersionsJson` y cómo se obtiene `RuleSetVersion` (aquí, del hash de ese JSON), y decir si `Revision` es por fecha o por fila.
+
+### Rollback
+
+Revertir el PR. Nadie envía todavía el comando (lo hará la cola de 17c-2) y no hay migraciones. `AdscriptionPeriod.DepartmentId` es un parámetro opcional nuevo del contrato.
+
+## 6. Cola de recálculo (parte 17c-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Consumidor | `Attendance/Workdays/WorkdayInputsChangedConsumer.cs` | Por cada `WorkdayInputsChangedV1` deja una fila de `att.RecalcQueue` por fecha de `From` a `To` (ambas incluidas, a lo más 366), más un día de cada lado desde BLK-F1-019 parte 19e-3 (`RecalcQueuePolicy.Queued`). Una fecha que ya estaba se vuelve a encolar: toma la razón, un `EnqueuedAtUtc` siempre posterior al que tenía (un milisegundo más si cae en el mismo) y sus intentos en 0. Si entró una fecha nueva, o volvió una que había agotado sus intentos, encola un `RecalculateWorkdaysJob` del tenant **después del commit** de la entrega (`TryDeferToOuterTransaction`), así el job nunca corre antes que sus filas. Si no, no encola nada. |
+| Job | `Workdays/RecalculateWorkdaysJob.cs` | Cola `recalc`, con su tenant como argumento (`TenantJobFilter`). Toma lotes de 50 fechas, las más viejas primero, que nadie tiene (`UPDLOCK, READPAST`): cada una queda arrendada 2 min y cuenta un intento. Cada fecha se recalcula con el comando de 17c-1 en su propio scope y transacción. Si terminó, se borra, salvo que la hayan vuelto a encolar mientras tanto (cambió su `EnqueuedAtUtc`): entonces se libera y el mismo job la vuelve a tomar. Termina cuando ya no encuentra fechas que tomar. |
+| Espera de una fecha que falla | `Workdays/RecalcQueuePolicy.cs` | Una fecha que falla (excepción o comando rechazado) espera 1 min, luego el doble cada vez, hasta 1 h. El job programa otro del tenant para la espera más próxima. A los 10 intentos se libera y queda esperando un cambio de sus entradas, que le devuelve los intentos y encola un job. |
+| Corte | `RecalculateWorkdaysJob` | Si el job se corta (el worker se detiene o falla SQL), libera las fechas del lote que no terminó y programa las esperas que ya calculó, así la siguiente corrida las toma sin esperar el arriendo. Sus reintentos de Hangfire son los globales (10, ninguno sin tenant), pero el primero espera 3 min, más que el arriendo. |
+| Registro | `AttendanceModule.AddAttendanceWorker`, `Jornada.Worker/WorkerHost.cs` | Solo el worker: el consumidor, el job y su cliente de Hangfire. La API no tiene acceso al esquema `hangfire` (SEC-004). |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La deduplicación de 06 ENT-RecalcQueue es la de la fila**: el job se encola solo cuando entra una fecha, no con cada cambio. El cambio de una fecha que ya está en la cola lo toma el job que se encoló con ella, el que la tiene (porque ve que cambió) o el que se programó para su espera.
+- `SUPUESTO:` **Si encolar falla después del commit** (Hangfire no responde), las filas esperan a la siguiente fecha del tenant que entre a la cola, cuyo job toma todas. Lanzar la excepción no serviría: la entrega ya quedó marcada en el inbox y su reintento se saltaría. Lo mismo vale para una fecha cuya espera no se pudo programar.
+- **Propuesta para 17d:** `MissingPunchDetectionJob` corre cada 5 min por tenant (05 §9.2). Si la cola del tenant tiene fechas que se pueden tomar, puede encolar también un `RecalculateWorkdaysJob`. Sería la red de seguridad de los dos casos anteriores.
+- `SUPUESTO:` **Arriendo de 2 min, lotes de 50, 10 intentos y espera de 1 min a 1 h** (`RecalcQueuePolicy`). 05 §11.2 no fija valores.
+- `SUPUESTO:` **Un cambio de más de 366 fechas o con el rango al revés es un evento malformado**: el consumidor lanza y la entrega se reintenta hasta quedar como veneno (05 §9.1), en lugar de encolar un rango sin tope.
+- **Las fechas de un lote se recalculan en serie.** Varios jobs del mismo tenant se reparten la cola sin tomar la misma fecha.
+- **La prueba con los módulos reales** (un marcaje de `RecordPunch` que termina en su jornada) queda para 17d: necesita sembrar organización, horario y trabajador en cuatro esquemas, igual que el job de faltantes. Aquí los cuatro contratos son dobles (`WorkdayWorld`, que ahora también da el `TimeProvider` con que el outbox reclama sus mensajes).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| 05 §11.2, 06 ENT-RecalcQueue (una fila por trabajador y fecha, encolar tras el commit, deduplicación) | `RecalcQueueTests.RN_223_a_change_queues_each_of_its_dates_once_and_enqueues_a_job_of_its_tenant_after_its_commit_only_when_a_date_enters` (integración) |
+| RN-223 (el job recalcula todas las fechas y vacía la cola) | `RecalcQueueTests.RN_223_the_job_recalculates_every_queued_date_of_its_tenant_and_empties_its_queue` |
+| Fecha reencolada mientras se recalcula | `RecalcQueueTests.A_date_queued_again_while_it_is_recalculated_is_kept_and_taken_again` |
+| Espera, agotamiento y regreso con un cambio | `RecalcQueueTests.A_date_that_fails_waits_longer_each_time_and_after_its_last_attempt_waits_for_a_change_of_its_inputs`, `A_date_whose_recalculation_is_rejected_waits_like_one_that_fails`; `RecalcQueuePolicyTests` (unitarias) |
+| Corte del job | `RecalcQueueTests.A_run_cut_off_frees_the_dates_it_did_not_finish_so_the_next_run_takes_them_at_once`; `RecalcQueuePolicyTests.A_job_that_failed_is_retried_only_once_the_dates_its_batch_held_are_free` |
+| SEC-002 (la cola de un tenant no la ve ni la toma el job de otro) | `RecalcQueueTests.SEC_002_the_queue_of_a_tenant_is_neither_seen_nor_taken_by_the_job_of_another` |
+| 05 §9.2, TST-051 (cola `recalc`, tenant del argumento, en el worker) | `RecalcQueueTests.The_worker_runs_the_job_on_hangfire_in_the_queue_recalc_inside_the_tenant_of_its_argument` |
+| SEC-047 (sin datos personales en los logs) | `RealSolutionTests.SEC_047_R8_…`: los cuatro parámetros nuevos (tipo de excepción y código de error) quedan en `ReviewedLogParameters` |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 312 (7 nuevas). `Jornada.ArchitectureTests`: 221.
+- `Jornada.IntegrationTests`: `RecalcQueueTests` (8 nuevas) y `RecalculateWorkdayTests`, en local con SQL Server 2022 y en CI.
+- Sin migraciones: la tabla es de 17b.
+
+### Cambios a docs propuestos
+
+- **06 §3.7 ENT-RecalcQueue:** decir qué significa "con deduplicación" (aquí, se encola un job solo cuando entra una fecha), qué pasa con una fecha que agota `Attempts` y si `LockedUntilUtc` también sirve de espera entre intentos.
+- **05 §9.2:** valores del arriendo, del lote, de los intentos y de la espera de `RecalculateWorkdaysJob`, y si sus reintentos de Hangfire deben esperar más que el arriendo.
+
+### Rollback
+
+Revertir el PR. Sin migraciones. Las filas que hayan quedado en `att.RecalcQueue` no las toma nadie y se pueden borrar: son una proyección, y otro recálculo las vuelve a generar.
+
+## 7. Faltantes desde el recálculo (parte 17d-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Faltantes de una fecha | `Attendance/Workdays/MissingPunches.cs` | Cada recálculo (17c-1) pone `att.MissingPunch` de la fecha de acuerdo con las anomalías `MissingPunch` de sus jornadas. El motor ya deja fuera la salida (y el fin de pausa) de una jornada que sigue abierta (RN-005) y todo faltante de una exenta (RN-241), así que cada anomalía que queda está en pie. |
+| Alta y reapertura | `MissingPunches.Reconcile` | Un faltante sin fila abre una (`Open`, detectado en el instante del recálculo) y publica `MissingPunchDetectedV1`. Uno cuya fila estaba resuelta la vuelve a abrir (detectado ahora, sin escalamiento) y publica el evento otra vez: el marcaje que lo cubría ya no cuenta. Una fila abierta que sigue en pie no se escribe ni se publica de nuevo. |
+| Resolución | `MissingPunches.Filled` | Una fila abierta cuyo faltante ya no está en pie queda `ResolvedByPunch` solo si un marcaje lo llenó de verdad: la entrada de la que habla empieza un tramo que ya tiene su salida, el inicio de pausa empieza una pausa que ya tiene su fin (su `BreakEnd` o la salida que la cerró, RN-022 `ClosedByClockOut`), o la salida sin entrada cierra un tramo. Lo llenó un marcaje tardío que se sincronizó, o uno de corrección. Una fila resuelta se queda como está. |
+| Traslado | `MissingPunches.MovedTo` | Si no se llenó, pero un marcaje anterior que llegó tarde tomó el lugar del suyo (RN-022 deja el suyo fuera de secuencia) y esa jornada sigue sin el mismo tipo de marcaje, ahora sobre el otro, la fila pasa a él. Es el mismo faltante: la fila nueva conserva cuándo se detectó y escaló, y el evento no sale otra vez. Pasa con una entrada en línea sin salida cuando se sincroniza una entrada *offline* anterior, y con una salida sin entrada cuando llega otra salida anterior dentro de `duplicate_window_seconds`. |
+| Borrado | `MissingPunches.Reconcile` | Cualquier otra fila abierta que ya no está en pie se borra: su marcaje salió de la fecha (otra fecha lo tomó o ya no cuenta), su jornada volvió a estar abierta, o la fecha pasó a ser exenta (RN-241). No falta nada ni se resolvió nada. |
+| Identificador | `Workdays/MissingPunchIds.cs` | UUIDv5 (RFC 9562 §5.5) de `TenantId\|EmployeeId\|WorkdayDate\|MissingType\|RelatedPunchId`, la misma forma que 06 da a `att.Incident`. La fila no guarda su marcaje: para saber si sigue en la fecha se calcula el identificador con cada marcaje de las jornadas cerradas. |
+| Evento | `Attendance.Contracts/IntegrationEvents/MissingPunchDetectedV1.cs` | `employeeId`, `workdayDate`, `id` y `kind` (07 §5.2). `kind` es `MissingPunchKind`, con los números de los tipos de marcaje. Lo consumirá Notifications ("No registraste tu salida de hoy" con el botón de corrección); hoy nadie lo consume. |
+| Filas fuera de línea | `RecalculateWorkdayHandler` | Si las jornadas no cambiaron pero sus faltantes no estaban al día (jornadas calculadas antes de esta parte, o filas borradas a mano), se guardan solo los faltantes: sin otra revisión ni `WorkdayRecalculatedV1`. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El identificador toma el marcaje del que habla la anomalía** (la entrada del tramo abierto, el inicio de la pausa abierta, la salida sin entrada) y no el `Ordinal` de la jornada, como hace 06 con `att.Incident`. Una jornada puede tener más de una salida sin entrada, y un marcaje que llega tarde puede mover los ordinales de una fecha sin que cambie el faltante.
+- `SUPUESTO:` **Hasta BLK-F1-019 toda resolución es `ResolvedByPunch`.** Ese bloque distingue el marcaje de una corrección (canal `Correction`) y deja `ResolvedByCorrection`. También decide qué deja una invalidación que vacía un faltante (hoy la fila se borra). **Resuelto en BLK-F1-019 (parte 19j, §15 de su nota):** el faltante que llena un marcaje corregido queda `ResolvedByCorrection`, y el que una corrección vacía sigue sin fila, con su propio `SUPUESTO:`.
+- `SUPUESTO:` **Una fila abierta cuyo faltante desaparece sin que un marcaje lo llene se borra**, en lugar de quedar con un estado que 06 no tiene. Pasa cuando su marcaje sale de la fecha, cuando su jornada vuelve a estar abierta y cuando la fecha pasa a ser exenta (RN-241). Si el faltante vuelve, es otra detección: otro instante y otro evento.
+- `SUPUESTO:` **Un faltante cuyo marcaje desplaza un marcaje anterior que llegó tarde se traslada**, en lugar de resolverse o borrarse. El identificador nombra el marcaje (supuesto anterior), y un marcaje tardío anterior sí lo cambia: la entrada *offline* de las 08:00 que se sincroniza después de que faltó la salida de la entrada en línea de las 08:05. La salida sigue faltando: la fila nueva conserva la detección y el escalamiento, y `MissingPunchDetectedV1` no vuelve a salir. Solo se traslada a un faltante del mismo tipo en la misma jornada, y solo a uno que no tenía fila.
+- **El instante de la detección es el del recálculo.** Con el job de 17d-2 (cada 5 min) la salida que falta se detecta a lo más unos minutos después del límite. Un recálculo de una fecha vieja (un marcaje que se sincroniza días después) la detecta en ese momento, y el plazo de escalamiento empieza ahí.
+- **La regla (d) de RN-025** (día programado sin marcajes) no es un `MissingPunch`: es candidato a falta (RN-124, BLK-F2-010).
+- `MissingPunchKind` incluye `BreakStart` porque la columna acepta los cuatro tipos, aunque el emparejamiento de BLK-F1-016 nunca lo reporta: un fin de pausa suelto queda fuera de secuencia (RN-022).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-025 a (salida faltante desde el límite de RN-005), RF-MAR-010 CA1 (la parte de Attendance) | `MissingPunchTests.RN_025_a_workday_lacks_its_exit_from_its_deadline_a_late_exit_resolves_it_and_an_exit_that_no_longer_counts_opens_it_again` (integración); `MissingPunchesTests.RN_025_a_workday_still_open_lacks_nothing_…` (unitaria) |
+| RN-025 b y c (fin de pausa, entrada) | `MissingPunchTests.RN_025_b_and_c_…`; `MissingPunchesTests.RN_025_c_an_exit_without_its_entry_lacks_its_entry_at_once_and_an_exempt_workday_lacks_nothing` |
+| RN-025 "se resuelve solo por corrección `AddPunch` aceptada o por marcaje tardío sincronizado" | `MissingPunchesTests.RN_025_a_missing_exit_is_filled_only_when_its_entry_starts_a_segment_that_has_its_exit` (también la entrada anterior que llega tarde y la fecha exenta), `RN_025_b_a_missing_end_of_break_is_filled_by_its_end_or_by_the_exit_that_closed_it`, `RN_025_an_exit_without_its_entry_is_filled_by_an_entry_that_synced_late`; `MissingPunchTests.RN_025_an_open_row_whose_punch_left_the_date_…` |
+| RN-022, RN-024 (un marcaje anterior que llega tarde toma el lugar del suyo: el faltante se traslada sin otro evento) | `MissingPunchesTests.RN_022_a_missing_punch_moves_to_the_earlier_punch_that_synced_late_and_took_the_place_of_its_own` (entrada y doble salida); `MissingPunchTests.RN_022_an_earlier_entry_that_syncs_late_takes_the_place_of_the_entry_and_the_missing_exit_moves_to_it_without_another_event` (integración) |
+| RN-223 (idempotente; faltantes al día sin otra revisión) | `MissingPunchTests.RN_223_the_missing_punches_of_workdays_that_did_not_change_are_brought_in_line_without_another_revision` |
+| 06 ENT-MissingPunch (Id determinista) | `MissingPunchesTests.The_identifier_is_the_uuid_version_5_of_rfc_9562`, `The_identifier_of_a_missing_punch_is_fixed_by_…` |
+| 07 §5.2 `MissingPunchDetectedV1` | `MissingPunchTests` (el evento en el outbox, una vez por detección) |
+| SEC-002 | `MissingPunchTests.SEC_002_the_missing_punches_of_a_tenant_are_neither_seen_nor_touched_by_the_recalculation_of_another` |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 320 (8 nuevas). `Jornada.ArchitectureTests`: 221.
+- `Jornada.IntegrationTests`: `MissingPunchTests` (6 nuevas), con `RecalculateWorkdayTests`, `RecalcQueueTests` y `AttendanceSchemaTests`, en local con SQL Server 2022 y en CI.
+- Sin migraciones: la tabla es de 17b.
+
+### Cambios a docs propuestos
+
+- **06 §3.7 ENT-MissingPunch:** la fórmula del identificador determinista (aquí, la de `att.Incident` con el marcaje en lugar del `Ordinal`), cuándo un marcaje llenó un faltante, qué pasa con una fila abierta cuyo faltante desaparece sin un marcaje que lo llene, el traslado cuando un marcaje anterior tardío toma el lugar del suyo, y si una fila resuelta puede volver a `Open`.
+- **07 §5.2:** los valores de `kind` de `MissingPunchDetectedV1` (los cuatro tipos de marcaje) y que el evento vuelve a salir cuando un faltante resuelto se reabre.
+
+### Rollback
+
+Revertir el PR. Sin migraciones. Las filas de `att.MissingPunch` son una proyección: se pueden borrar, y el siguiente recálculo de cada fecha las vuelve a generar. Los `MissingPunchDetectedV1` que hayan salido no tienen consumidor todavía.
+
+## 8. Detección de jornadas vencidas (parte 17d-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Límite de la jornada abierta | `Domain/Workdays/WorkdayCalculator.cs` (`WorkdayResult.OpenUntil`), `Persistence/WorkdayRecord.cs` (`OpenUntilUtc`) | Mientras una jornada está abierta, el motor da su límite (RN-005: `min(fin programado + missing_clockout_grace_hours, entrada + open_workday_max_hours)`). El recálculo lo guarda al milisegundo en una columna nueva de `att.WorkdayRecord`, nula cuando la jornada no está abierta. Índice filtrado `(TenantId, OpenUntilUtc) WHERE IsOpen = 1`. |
+| Job por tenant | `Workdays/MissingPunchDetectionJob.cs` | Cada 5 min, en la cola `default` y dentro del tenant de su argumento (`TenantJobFilter`). Encola en `att.RecalcQueue` cada jornada abierta con `OpenUntilUtc <= ahora` o sin límite que no esté ya en la cola, con la razón `OpenWorkdayExpired`, libre y sin intentos. Lo hace en lotes de 500 hasta que no quede ninguna. El recálculo cierra la jornada: la salida falta (17d-1) y el límite queda nulo, así que el job ya no la encuentra. Nunca crea un marcaje ni estima horas. |
+| Fechas ya en la cola | `MissingPunchDetectionJob` | Se dejan como están: conservan sus intentos y su espera. Una fecha que falló no se reintenta antes, y una que agotó sus intentos sigue esperando un cambio de sus entradas (§6). |
+| Red de seguridad de la cola | `MissingPunchDetectionJob` | Encola un `RecalculateWorkdaysJob` del tenant si entró alguna fecha o si la cola tiene una que un job pueda tomar ya (el mismo predicado de los lotes). Cubre el job que no se pudo encolar o programar después de su commit (§6, `SUPUESTO` de 17c-2). |
+| Reparto por tenant | `Workdays/MissingPunchDetectionFanOut.cs`, `Platform.Contracts/Tenants/ITenantDirectory.cs`, `Platform/Tenants/TenantDirectory.cs` | El job recurrente no tiene tenant (`[PlatformJob]`). Lee de `plat.Tenant` los tenants en operación, solo sus identificadores, y encola un job de detección por cada uno con su `TenantId` como argumento (05 §9.2: "todos los jobs reciben `TenantId` explícito"). |
+| Registro | `Workdays/MissingPunchDetectionSchedule.cs`, `AddAttendanceWorker` | Un servicio hospedado del worker registra el recurrente `missing-punch-detection` (`*/5 * * * *`, `Etc/UTC`, cola `default`). Si SQL no responde, el worker arranca igual y lo registra en su siguiente arranque. |
+| Reintentos | `[AutomaticRetry(Attempts = 0, OnAttemptsExceeded = Delete)]` | Ni el reparto ni la detección se reintentan: la siguiente corrida, 5 min después, hace lo mismo. Una corrida fallida no se guarda en Hangfire, que la registra en su log. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **`OpenUntilUtc` es una columna nueva de `att.WorkdayRecord`** que 06 §3.7 no tiene. Sin ella el job tendría que recalcular cada jornada abierta en cada corrida, o calcular el límite por su cuenta con el horario y las políticas, y duplicar RN-005. La migración solo expande: columna nula sin CHECK, porque el código N−1 la deja nula mientras se despliega.
+- `SUPUESTO:` **Los tenants en operación son `Trial`, `Active` y `Grace`.** Uno `Suspended` no se recorre, ni los que se están cerrando (`Cancelled`, `Offboarding`, `Purged`). Cuando un tenant suspendido vuelve a operar, la siguiente corrida encuentra sus jornadas vencidas. PA-12 sigue pendiente (propuesta en 02: los marcajes nuevos se bloquean después de la gracia), y aun resuelta así no dice que se deje de cerrar lo que ya estaba abierto. Caso para el dueño: un trabajador entra a las 08:00 y el tenant pasa a `Suspended` a las 10:00; su jornada sigue "abierta" sin `MissingPunch(ClockOut)` mientras dure la suspensión, aunque `TenantSuspended` permite leer y exportar, así que la exportación la muestra abierta cuando ya es incompleta (RN-005, RN-025 a).
+- **Una jornada abierta sin límite también se encola** (hallazgo MAJOR de la revisión): la escriben así el código N−1 mientras conviven las dos versiones y las jornadas abiertas antes de la migración. Ningún cambio de entradas las volvería a calcular; su recálculo con el código nuevo escribe el límite o las cierra, así que se encolan una sola vez. El índice filtrado pasa de `[OpenUntilUtc] IS NOT NULL` a `[IsOpen] = 1` y sirve a las dos búsquedas. Prueba: `MissingPunchDetectionTests.RN_025_a_an_open_workday_without_its_deadline_is_queued_so_that_its_recalculation_writes_it`.
+- `SUPUESTO:` **Lotes de 500 y ningún reintento de Hangfire.** 05 §9.2 no fija valores.
+- **Una fecha que choca con un cambio concurrente** (llave duplicada) deja el resto de su lote para la siguiente corrida. La cola ya tiene esa fecha, así que el job del tenant se encola igual.
+- **El escalamiento pasa a 17d-3.** RN-025 pide avisar al jefe si el faltante sigue abierto después de `P.Attendance.missing_punch_escalation_days` (2). La política está en el catálogo de Organization pero no en el contrato `WorkdayPolicies`, y 07 §5.2 no tiene un evento de escalamiento. 17d-3 propondrá un `MissingPunchEscalatedV1`, que queda como pregunta abierta en el PR.
+- **Los candidatos a falta**, que 05 §9.2 también pone en este job, son RN-124 y llegan con BLK-F2-010 (§7).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-025 a, RN-005 (la salida falta desde el límite, sin que nadie marque) | `MissingPunchDetectionTests.RN_025_a_an_open_workday_is_queued_once_its_deadline_passes_and_its_recalculation_turns_its_missing_exit_into_a_missing_punch` (integración); `WorkdayCalculatorTests.RN_005_*` (`OpenUntil`), `WorkdayRecordsTests.RN_005_the_row_of_an_open_workday_keeps_its_deadline_to_the_millisecond` (unitarias) |
+| 06 ENT-RecalcQueue (la fila que ya estaba no se toca), red de seguridad de §6 | `MissingPunchDetectionTests.A_date_already_queued_keeps_its_attempts_and_its_wait_and_a_job_is_enqueued_only_while_the_queue_has_a_date_to_take` |
+| Lotes hasta vaciar | `MissingPunchDetectionTests.The_expired_workdays_are_queued_in_batches_until_none_is_left_and_one_job_is_enqueued` |
+| SEC-002 | `MissingPunchDetectionTests.SEC_002_the_job_of_a_tenant_neither_sees_nor_queues_the_open_workdays_of_another` |
+| 05 §9.2 (por tenant, cola `default`, `TenantId` explícito) | `MissingPunchDetectionTests.The_recurring_job_enqueues_one_detection_per_tenant_in_operation_in_the_queue_default_each_with_its_tenant_as_argument` (con `TenantDirectory` sobre SQL) |
+| 05 §9.2, TST-051 (cada 5 min, en Hangfire, dentro del tenant) | `MissingPunchDetectionTests.The_worker_registers_the_recurring_job_every_5_minutes_and_on_hangfire_it_runs_the_detection_of_each_tenant_inside_its_tenant` (servidor de Hangfire real) |
+| 06 §9 (expand/contract) | migración `WorkdayOpenUntil`; `MigrationsModelTests`; gate `tools/check_expand_contract.py` |
+| SEC-047 | `RealSolutionTests.SEC_047_R8_…` (`ReviewedLogParameters`) |
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 319 (1 nueva y el límite en 3 casos del motor). `Jornada.Modules.Platform.Tests`: 261. `Jornada.ArchitectureTests`: 221. `Jornada.Api.Tests` (`HostsSmokeTests`, el worker se compone con el job): 7.
+- `Jornada.IntegrationTests`: `MissingPunchDetectionTests` (6 nuevas), con `RecalcQueueTests`, `MissingPunchTests`, `AttendanceSchemaTests` y `MigrationsModelTests`, en local con SQL Server 2022 y en CI. Las composiciones del worker que manejan sus jobs a mano registran un Hangfire que no se usa (`Support/UnusedHangfire.cs`) y un directorio de tenants fijo (`Support/FixedTenantDirectory.cs`).
+- Migración `20261206171646_WorkdayOpenUntil`: agrega `att.WorkdayRecord.OpenUntilUtc datetime2(3) NULL` y su índice filtrado.
+
+### Cambios a docs propuestos
+
+- **06 §3.7 ENT-WorkdayRecord:** la columna `OpenUntilUtc` (el límite de RN-005 mientras la jornada está abierta) y su índice filtrado.
+- **05 §9.2:** que `MissingPunchDetectionJob` se reparte desde un recurrente de plataforma, qué estados de tenant recorre, que también es la red de seguridad de la cola de recálculo y que no se reintenta.
+- **07 §5.2:** un evento de escalamiento de faltantes para Notifications (17d-3).
+
+### Rollback
+
+Revertir el squash. La migración solo agrega una columna nula y un índice: el código anterior no los usa y se pueden quitar después con una migración propia. El recurrente `missing-punch-detection` queda en el almacén de Hangfire con un tipo que ya no existe; se quita con `RemoveIfExists` en el siguiente despliegue o borrando su registro del esquema `hangfire`. Las filas que haya dejado en `att.RecalcQueue` las toma el `RecalculateWorkdaysJob` como cualquier otra.
+
+## 9. Prueba con los módulos reales (parte 17d-4)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| De punta a punta | `tests/Jornada.IntegrationTests/WorkdayEndToEndTests.cs` | Los marcajes entran por la API (`POST /api/v1/punches`, `RecordPunch`), con la plantilla y la asignación de horario que un administrador crea por la API. El worker, compuesto sobre la misma base con los módulos reales (Platform, Organization, Compliance, Scheduling, TimeTracking, Attendance e Integrity), entrega el `WorkdayInputsChangedV1` al consumidor de Attendance, que encola las fechas. `RecalculateWorkdaysJob` las recalcula con el contexto del día de Scheduling, los marcajes vigentes de TimeTracking, las políticas de Organization y el catálogo legal de Platform. `MissingPunchDetectionJob` encola la jornada abierta cuando vence. |
+| Composición del worker | `WorkdayEndToEndTests.WorkerAsync` | Como `WorkerHost`, sin servidor de Hangfire: la prueba corre los jobs cuando quiere y registra los que el consumidor y la detección piden. Usa el login del dueño de la base, porque el login de la API (`jornada_app_role`) no puede reclamar el outbox. Migra antes el esquema `att`, que la API no tiene. El reloj de la prueba es a la vez el `IClock` de la API y del worker, y el `TimeProvider` con el que el outbox reclama sus mensajes. |
+| Plantilla que excede el art. 61 | `DayContextTests.TemplateAsync(…, acceptWarnings)` | El turno de 22:00 a 06:00 de RF-MAR-008 CA1 programa 8 h y el máximo nocturno es de 7 h, así que la API pide aceptar las advertencias de RN-047. La prueba las acepta como lo haría el administrador. |
+
+### Decisiones
+
+- **Sin `SUPUESTO:` nuevos.** La parte solo prueba lo que ya está en `main` y en 17d-1 y 17d-2.
+- **Q12 de BLK-F1-006 seguía abierta al cerrar este bloque; se resolvió el 8-dic-2026 con ADR-IMP-008.** Entonces `PunchRecordedV1` y `ScheduleAssignmentChangedV1` no tenían consumidor: el worker no conocía su tipo, los dejaba en el outbox y los reintentaba hasta volverlos *poison* con su alerta, y `MissingPunchDetectedV1` (17d-1) quedaba igual. La prueba solo exige que se entregue cada `WorkdayInputsChangedV1`. Hoy `PunchRecordedV1` tiene consumidor (`ImpossibleTravelDetector`), y `ScheduleAssignmentChangedV1` y `MissingPunchDetectedV1` están declarados sin consumidor: el *worker* los marca como procesados al primer despacho, sin reintentos ni alerta, y lo publicado antes de su primer consumidor no se le vuelve a entregar.
+- **La parte offline de RF-MAR-008 CA1** sigue fuera: es de BLK-F1-013, saltado con BLK-F1-011 (encabezado de esta nota).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RF-MAR-010 CA1, RN-025 a, RN-005, P-2 (con horario hasta las 18:00 y umbral de 4 h, a las 22:00 sin salida hay `MissingPunch(ClockOut)` y la jornada queda incompleta sin horas estimadas; el sistema no crea la salida) | `WorkdayEndToEndTests.RF_MAR_010_CA1_an_entry_with_a_schedule_until_18_00_lacks_its_exit_at_22_00_and_its_workday_is_incomplete_without_estimated_hours` |
+| RF-MAR-008 CA1, RN-004, RN-005 (turno de 22:00 a 06:00, entrada a las 21:55 y salida a las 06:03: una sola jornada con fecha del lunes, 8 h 08 min brutas, nocturna; a las 00:30 la detección no encola la fecha y un recálculo la deja abierta hasta las 10:00 sin faltantes) | `WorkdayEndToEndTests.RF_MAR_008_CA1_a_shift_from_22_00_to_06_00_punched_at_21_55_and_06_03_is_one_night_workday_of_the_date_of_its_start_with_8_h_08_min_gross` |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: `WorkdayEndToEndTests` (2 nuevas), en local con SQL Server 2022 y en CI. `DayContextTests` comparte sus ayudas (`AdminAsync`, `TemplateAsync`, `PostIdAsync`), que pasan a `internal`.
+- Sin cambios de producción ni migraciones.
+
+### Cambios a docs propuestos
+
+- Ninguno nuevo. La respuesta a Q12 de BLK-F1-006 decide qué hace el worker con los eventos sin consumidor.
+
+### Rollback
+
+Revertir el squash. Solo agrega pruebas.
+
+## 10. Esquema `rep` y hecho diario (parte 17f-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contexto del esquema | `Reporting/Persistence/ReportingDbContext.cs` | `TenantDbContext` del esquema `rep`, con el filtro de tenant de EF y RLS. Lo registra `AddReportingModule`; el migrador aplica sus migraciones con `ReportingSchemaMigration`, después de `integ` (06 §9.1). |
+| Hecho diario | `Persistence/DailyEmployeeFact.cs` | Una fila por trabajador y fecha con relación vigente, también sin jornadas (04 S-01). Las medidas del núcleo, por grupo de 04 §2.2: clave y versiones (`FactVersion`, `CalculationVersion`, `RuleSetVersion`, `UpdatedAtUtc`); estructura vigente (`EmployerId`, `WorkSiteId`, `DepartmentId`); calendario (`DayKind`, `IsHoliday`, `DesignatedToWork`, `WorkdayType`, `ActualWorkdayType`, `ReferenceTimeZone`); modalidad (`EffectiveWorkMode`); `ScheduledMinutes` (`S_d`); minutos trabajados (`GrossMinutes`, pausas computables y no computables, `EarlyArrivalExcludedMinutes`, `EffectiveMinutes` = `W_d`, `ProvisionalMinutes`, `DisputedMinutes`); banderas de jornada (`IsOpen`, `IsIncomplete`, `IsProvisional`, `IsCorrected`, `IsDisputed`, `IsPostClose`, `WorkdayCount`, `MissingPunchOpenCount`). |
+| Comprobaciones | `ReportingDbContext.ConfigureDailyEmployeeFact` | Los valores de `DayKind`, `EffectiveWorkMode` y las dos clasificaciones, con intercalación binaria. Ningún minuto negativo; `W_d` no excede lo trabajado y lo provisional y lo disputado son parte de `W_d` (RN-026, RN-030, RN-162, como en `att.WorkdayRecord`). Un día designado para trabajar es festivo. `FactVersion` desde 1. Una fecha con jornadas dice qué las calculó y cómo se clasifican; una fecha sin jornadas no tiene nada de eso, ni tiempo trabajado, ni jornada abierta, provisional o incompleta, ni faltantes. |
+| Llaves | ídem | Agrupada `(TenantId, WorkdayDate, EmployeeId)`, porque los reportes leen un periodo del tenant, y única `(TenantId, EmployeeId, WorkdayDate)` para el *upsert* de cada fecha (06 ENT-DailyEmployeeFact). |
+| Seguridad | `db/security/table-classes.json` | Clase `Projection` (06 §5.1): la aplicación reescribe y borra filas, siempre dentro de su tenant. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **las medidas del núcleo son las que el cálculo ya produce.** 10 BLK-F1-017 pide el hecho "con las medidas del núcleo (las define 04)", pero 04 no dice cuáles son. Esta parte toma los grupos que BLK-F1-016 y BLK-F1-017 ya calculan, sin `ManagerEmployeeId`, `ScheduleKind`, `ScheduleTemplateId`, `ShiftStartLocalMinute`, `ContinuousShift` ni `NoAgreement`. Las demás columnas de 04 §2.2 llegan como columnas nulas con sus bloques (06 §3.11), la mayoría en BLK-F3-003: `WeekStart`, `PayPeriodId`, sujeción, `X_d`, reparto calendario, extra, primas, puntualidad, incidencias, ausencia, cumplimiento, calidad del registro, verificación, desconexión y viaje.
+- **Ninguna columna "en 0 hasta su bloque".** A diferencia de `att.WorkdayRecord`, un reporte suma el hecho tal cual: un cero pendiente se leería como un cero real.
+- **Sin jornadas, la clasificación queda nula.** RN-045 clasifica una jornada, no un día. `IsCorrected`, `IsDisputed` e `IsPostClose` quedan libres sin jornadas, porque una corrección puede dejar una fecha sin ellas (RN-162, RN-224).
+- `SUPUESTO:` **`FactVersion` es el token de concurrencia.** 06 no pone `RowVersion` en el hecho. Así, dos reescrituras al mismo tiempo de la misma fila (el consumidor de 17f-2 y el barrido de 17f-3) chocan en lugar de perder una.
+- **Sin índice columnstore todavía.** 10 BLK-F3-003 lo trae con las demás columnas. Con las del núcleo y el volumen del MVP basta el índice agrupado por fecha.
+- **Reporting no consume los contratos de Scheduling** (05 §3.4, `ContractWhitelist`). Por eso `ReportingVocabulary` escribe los valores de `DayKind`, `DayMode` y `WorkdayType`, y una prueba de integración los compara con los enumerados de Scheduling.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| 04 §2.2 y S-01, 06 ENT-DailyEmployeeFact, RN-026, RN-030, RN-162, RN-041, RN-045, RN-140, RN-005 (valores con y sin jornadas, jornada doble, cada comprobación y las llaves) | `ReportingSchemaTests.RN_031_a_daily_fact_keeps_the_values_of_its_domain_its_minutes_and_its_flags_with_or_without_workdays` |
+| SEC-002 (invisible y cerrado a otro tenant, también al actualizar y borrar) | `ReportingSchemaTests.SEC_002_the_daily_facts_of_a_tenant_are_invisible_and_closed_to_another` |
+| SEC-005, TST-046 (la aplicación reescribe y borra la proyección) | `ReportingSchemaTests.SEC_005_the_application_rebuilds_the_daily_fact_with_full_DML` |
+| 06 §9.1 (`rep` después de `integ`) | `OidcClientRegistrationTests.The_migrator_registers_the_clients_right_after_the_identity_schema` |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: `ReportingSchemaTests` (3 nuevas) en local con SQL Server 2022 y en CI; el orden del migrador incluye `rep`.
+- `Jornada.ArchitectureTests`: 221, sin cambios (el contexto mapea solo `rep`, regla 3).
+
+### Cambios a docs propuestos
+
+- **10 BLK-F1-017 / 04 §2.2:** decir cuáles son las medidas del núcleo del hecho diario (las de esta sección) y que las demás llegan con sus bloques.
+- **06 ENT-DailyEmployeeFact:** `FactVersion` como token de concurrencia de las reescrituras.
+
+### Rollback
+
+Revertir el squash. La tabla es nueva y nada la lee todavía; se puede quitar después con una migración propia (06 §9.1, expand/contract).
+
+## 11. Hecho diario desde el recálculo (parte 17f-2)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Día de asistencia | `Attendance.Contracts/AttendanceDay.cs`, `IAttendanceQueries.cs` | `GetAttendanceDaysAsync(employee, dates)` da un `AttendanceDay` por cada fecha del rango en que el trabajador tiene relación laboral y adscripción vigentes. Lleva la estructura (`EmployerId`, `WorkSiteId`, `DepartmentId`), el calendario (`DayKind`, festivo, designado para trabajar), la modalidad, la zona de referencia, `S_d`, las jornadas calculadas de la fecha (`CalculatedWorkday`: versiones, clasificación, minutos y banderas `WorkdayStates`) y cuántos faltantes siguen abiertos. Los valores de Scheduling van como texto, porque Reporting no consume sus contratos (05 §3.4). |
+| Consulta | `Attendance/AttendanceQueries.cs` | Lee las ubicaciones del trabajador una vez, las jornadas y los faltantes abiertos del rango en dos consultas, y el contexto del día de Scheduling por fecha. Todo dentro del tenant del llamador (filtro de EF y RLS). La registra `AddAttendanceModule`. |
+| Proyección | `Reporting/DailyFacts/DailyFactProjection.cs` | Función pura que reescribe las medidas del núcleo (§10) desde el día de asistencia, sin tocar la llave ni las versiones de la fila. Los minutos son la suma de las jornadas de la fecha y cada bandera de RN-031 se enciende si alguna jornada la tiene. La clasificación y las versiones del cálculo son las de la primera jornada (`Ordinal` 1), la que toma el turno de la fecha (RN-004); sin jornadas quedan nulas. |
+| Consumidor | `Reporting/DailyFacts/WorkdayRecalculatedConsumer.cs` | Recibe `WorkdayRecalculatedV1` (07 §5.2 lo lista para Reporting) y vuelve a leer la asistencia de la fecha, porque el evento es delgado y la entrega es al menos una vez y sin orden global (05 §9.1). Si la fecha tiene día de asistencia, escribe su fila: una nueva con `FactVersion` 1, o la existente con la siguiente versión y el instante solo cuando cambia alguna medida. Si la fecha ya no tiene relación ni adscripción vigentes, borra la fila. |
+| Worker | `ReportingModule.AddReportingWorker`, `WorkerHost` | Registra el consumidor después de `AddAttendanceWorker`. |
+
+### Decisiones y `SUPUESTO:`
+
+- **El hecho lo escribe Reporting al consumir `WorkdayRecalculatedV1`, no el job de Attendance.** 05 §11.2 y 04 §2.7 paso 2 dicen que `RecalculateWorkdaysJob` "hace *upsert* del hecho diario", pero cada módulo escribe solo su esquema (05 §3.4 regla 3) y 07 §5.2 ya pone a Reporting como consumidor del evento. El hecho queda al día en cuanto el worker entrega el evento, después del commit del recálculo.
+- `SUPUESTO:` **la estructura y el calendario de cada fecha salen de Organization y Scheduling**, también en una fecha con jornadas, y no de la copia que guarda `att.WorkdayRecord`. Una fecha sin jornadas no tiene de dónde copiarlos, y una sola fuente para todas las fechas mantiene coherente el hecho denso (04 S-01). `S_d` es el de la fecha (RN-040), no la suma de sus jornadas: solo una jornada de la fecha toma su turno (RN-004).
+- `SUPUESTO:` **`FactVersion` crece solo cuando cambia alguna medida.** 04 §2.7 dice que crece con cada reescritura; una entrega que no cambia nada no reescribe la fila, así que no la cuenta. El consumidor aplica la proyección y deja que el seguimiento de cambios de EF decida si la fila cambió.
+- **Concurrencia.** Dos entregas de la misma fecha al mismo tiempo chocan en la llave (dos altas) o en `FactVersion`, que es el token de concurrencia (§10). La que pierde se revierte con su entrega y se vuelve a entregar; entonces lee la fila que escribió la otra. El consumidor lee la fila **antes** que la asistencia: si leyera primero la asistencia, una entrega atrasada podría leer la fila que ya escribió un recálculo más nuevo y escribir encima su asistencia vieja sin chocar, y ningún evento posterior la corregiría. **Corregido en 17f-3 (§12, MINOR de [Eduard0corona/ChecadorDigital#242](https://github.com/Eduard0corona/ChecadorDigital/pull/242)):** leer la fila primero no basta cuando la entrega más nueva no escribe nada (la secuencia A0→A1→A0); desde entonces la fila se lee con `UPDLOCK, HOLDLOCK` dentro de la transacción de la entrega.
+- **Sin evento de salida.** Reporting no publica nada todavía; los agregados (`rep.AggDirty`, 04 §2.7 paso 4) son de BLK-F3-003.
+- **Lo que este evento no cubre, sin `SUPUESTO`** (lo reconcilia el barrido de 17f-3, 04 §2.7 paso 6):
+  - Una fecha que nunca tuvo jornadas (un descanso, un día sin marcajes) no recibe ningún `WorkdayRecalculatedV1`, así que todavía no tiene fila densa.
+  - Un cambio de la estructura, del calendario o de los faltantes que no cambia las jornadas de la fecha (un traslado, un festivo nuevo, un faltante que solo cambia de tipo) no publica el evento. Los cambios de horario tampoco lo publican: `ScheduleAssignmentChangedV1` no tiene consumidor (está declarado sin consumidor, ADR-IMP-008).
+- **Sin datos personales nuevos.** El día de asistencia y el hecho llevan solo identificadores, minutos y banderas (04 §2.2).
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| 04 §2.2, §2.7 y S-01, 05 §11.1, RN-031, RN-025, RN-026 (alta con versión 1, entrega repetida sin escritura, siguiente versión al cambiar, jornada incompleta con su faltante, fecha sin jornadas con su fila densa y borrado sin relación vigente) | `ReportingDailyFactTests.RN_031_the_daily_fact_of_a_date_is_rebuilt_from_its_attendance_and_takes_a_new_version_only_when_it_changes` |
+| RN-040, RN-041, RN-140, RN-031 (el día de asistencia de un rango, con y sin jornadas, y sin días cuando no hay relación) | `ReportingDailyFactTests.RN_031_the_attendance_of_a_range_has_one_day_per_date_of_a_placed_worker_with_its_workdays_and_its_missing_punches` |
+| RN-005, RN-004 (jornada doble en una fila, con la clasificación y las versiones de la primera) | `ReportingDailyFactTests.RN_005_a_double_shift_adds_its_two_workdays_in_one_row_with_the_classification_and_the_versions_of_the_first` |
+| 05 §9.1, RN-031 (una segunda entrega de la fecha espera a la que tiene su fila y después escribe la asistencia de su momento, también en la secuencia A0→A1→A0; vuelta a entregar, no escribe nada; reescrita en 17f-3, §12) | `ReportingDailyFactTests.RN_031_a_delivery_of_a_date_waits_for_the_one_that_holds_its_row_and_then_writes_the_attendance_of_its_moment` |
+| SEC-002 (el consumidor de un tenant no ve ni toca el hecho ni las jornadas de otro) | `ReportingDailyFactTests.SEC_002_the_daily_fact_of_a_tenant_is_rebuilt_without_seeing_or_touching_the_one_of_another` |
+| 05 §9.1 (el worker registra el consumidor) | `ReportingDailyFactTests.The_worker_registers_the_consumer_of_the_recalculated_workdays` |
+| RF-MAR-010 CA1 con los módulos reales hasta el hecho diario | `WorkdayEndToEndTests.RF_MAR_010_CA1_an_entry_with_a_schedule_until_18_00_lacks_its_exit_at_22_00_and_its_workday_is_incomplete_without_estimated_hours` (extendida) |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: `ReportingDailyFactTests` (6 nuevas) en local con SQL Server 2022 y en CI. `WorkdayEndToEndTests` migra también `rep`, compone el worker con Reporting y comprueba el hecho abierto y el incompleto.
+- MINOR de la revisión de [Eduard0corona/ChecadorDigital#241](https://github.com/Eduard0corona/ChecadorDigital/pull/241): cada caso negativo de `ReportingSchemaTests.RN_031_…` afirma ahora, además del error 547, que SQL Server nombra la restricción de su etiqueta. `WorkdayCount = -1` acepta `CK_DailyEmployeeFact_Counts` o `CK_DailyEmployeeFact_Workdays`, porque ninguna rama de la segunda admite menos de 0 jornadas; `MissingPunchOpenCount = -1` aísla la primera.
+- `Jornada.ArchitectureTests`: 221, sin cambios. Reporting consume el contrato de Attendance, permitido por la regla 6.
+- `Jornada.Api.Tests`: `HostsSmokeTests` con el worker que registra el consumidor.
+
+### Cambios a docs propuestos
+
+- **05 §11.2 y 04 §2.7 paso 2:** decir que el *upsert* del hecho diario lo hace Reporting al consumir `WorkdayRecalculatedV1`, no `RecalculateWorkdaysJob`.
+- **04 §2.7:** `FactVersion` crece solo cuando la reescritura cambia alguna medida.
+- **05 §3.5 (consultas entre módulos) y §11.1:** agregar `IAttendanceQueries.GetAttendanceDaysAsync`, la consulta de Attendance con la que Reporting arma el hecho diario.
+
+### Rollback
+
+Revertir el squash. No hay migraciones. Las filas que el consumidor escribió en `rep.DailyEmployeeFact` se quedan, pero ya nadie las escribe: un recálculo posterior (una salida tardía, por ejemplo) las deja con la jornada abierta y los minutos viejos hasta que el barrido de 17f-3 esté en `main`, o hasta que se vacíen a mano o con una migración. Nada las lee todavía (BLK-F3-003). También se puede quitar `AddReportingWorker` del worker sin tocar lo demás. (Corregido en 17f-3, MINOR de [Eduard0corona/ChecadorDigital#242](https://github.com/Eduard0corona/ChecadorDigital/pull/242).)
+
+## 12. Barrido nocturno del hecho diario (parte 17f-3)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Trabajadores vigentes | `Organization.Contracts/IOrganizationQueries.cs`, `Organization/Employees/OrganizationQueries.cs` | `ListEmployeesInForceAsync(dates)` da, una vez cada uno, los trabajadores con alguna fila de `org.Employment` cuyo periodo toca el rango, con la fecha de alta y la de baja incluidas (como `EmploymentPeriod.Covers`). Lee dentro del tenant del llamador (filtro de EF y RLS). |
+| Zona de cada tenant | `Platform.Contracts/Tenants/ITenantDirectory.cs`, `OperatingTenant.cs`, `Platform/Tenants/TenantDirectory.cs` | `ListOperatingWithZonesAsync` da los tenants en operación de `ListOperatingAsync`, en el mismo orden, cada uno con su `DefaultTimeZone` (06 §10.1). Solo identificadores y zonas. |
+| Escritura de una fila | `Reporting/DailyFacts/DailyFactWriter.cs` | Lo que hacía el consumidor (§11), ahora compartido con el barrido: alta con versión 1, reescritura con la siguiente versión solo si cambia alguna medida y borrado si la fecha ya no tiene día de asistencia. Devuelve lo que hizo (`DailyFactChange`). `ReadForUpdateAsync` lee las filas de un trabajador en un rango con `UPDLOCK, HOLDLOCK` y se niega a leer fuera de una transacción, porque los bloqueos terminarían con la lectura. |
+| Barrido | `Reporting/DailyFacts/DailyFactReconciliationJob.cs` | `RunAsync(tenant, zona)` toma como `d` la fecha de ahora en la zona del tenant y reconcilia `d−7..d`. Visita a los trabajadores vigentes en el rango y a los que tienen filas en él. Por cada uno, en su propia transacción (`IUnitOfWork`), lee sus filas con `UPDLOCK, HOLDLOCK`, después su asistencia (§11), escribe cada fecha y confirma. |
+| Métricas | el mismo job | `daily_fact.discrepancies` con la etiqueta `status`: `missing` (faltaba la fila de una fecha con jornadas), `stale` (la fila no decía lo que dice su asistencia) y `orphan` (fila de una fecha sin relación ni adscripción vigentes, borrada). Se espera 0. Las filas densas que crea van aparte, en `daily_fact.dense_rows`. |
+| Fan-out | `DailyFactReconciliationFanOut.cs` | `[PlatformJob]` cada hora: encola en la cola `recalc` un `DailyFactReconciliationJob` por tenant en operación cuyas 02:00 de hoy, en su zona, cayeron en la última hora, con su tenant y su zona como argumentos. |
+| Consumidor | `WorkdayRecalculatedConsumer.cs` (MINOR de [Eduard0corona/ChecadorDigital#242](https://github.com/Eduard0corona/ChecadorDigital/pull/242)) | Lee la fila de la fecha con `ReadForUpdateAsync` dentro de la transacción de la entrega (la del inbox). |
+| Programación | `DailyFactReconciliationSchedule.cs`, `ReportingModule.AddReportingWorker` | Job recurrente `daily-fact-reconciliation`, `0 * * * *` en `Etc/UTC`, cola `recalc`. Cada arranque del worker lo vuelve a registrar; si el almacenamiento de Hangfire no responde, el worker arranca igual y lo registra el arranque siguiente (log 1709). |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **la "hora del tenant" (04 §2.7 paso 6) es la de su zona por defecto** (`plat.Tenant.DefaultTimeZone`, 06 §10.1), no la de cada centro de trabajo. Un tenant con centros en varias zonas corre una sola vez, y el rango de ocho fechas cubre la diferencia entre las zonas del país. Una zona que la base de zonas no conoce se lee como `America/Mexico_City`, el valor por defecto de la columna.
+- **Fan-out cada hora en lugar de un job a las 02:00 en una sola zona.** Las zonas de México tienen offsets de horas completas, así que una corrida en punto encuentra a cada tenant una vez al día. Cuando un cambio de horario se salta las 02:00 (las zonas de la frontera con horario de verano), toma su lugar la hora siguiente al salto, igual que Hangfire con un job recurrente en una zona. Si una corrida se pierde (el worker estaba caído), ese tenant se queda sin barrido esa noche y el de la noche siguiente cubre el rango.
+- `SUPUESTO:` **las filas densas no cuentan como discrepancias.** Ningún evento las escribe (§11), así que crearlas es el trabajo normal del barrido; se cuentan aparte en `daily_fact.dense_rows`. Una fila de una fecha con jornadas que no existía sí es discrepancia (`missing`): su `WorkdayRecalculatedV1` no llegó.
+- **Las filas se leen con `UPDLOCK, HOLDLOCK` antes que la asistencia, en el consumidor y en el barrido** (MINOR de [Eduard0corona/ChecadorDigital#242](https://github.com/Eduard0corona/ChecadorDigital/pull/242)). En §11 bastaba con leer la fila primero y chocar en `FactVersion`, pero el choque solo ocurre si la entrega más nueva escribe. En la secuencia A0→A1→A0, la entrega de A0 no cambia nada, la versión no se mueve y la entrega atrasada de A1 la pisaba. Con el bloqueo, un segundo escritor de la fecha (otra entrega o el barrido) espera a que el primero confirme y después lee la fila y la asistencia de ese momento. En una fecha sin fila, el bloqueo de rango hace esperar también a la segunda alta. `FactVersion` sigue como segunda defensa.
+- **Sin interbloqueos entre el consumidor y el barrido:** cada uno toma primero los bloqueos de sus filas de `rep` y después solo lee `att`, que el recálculo escribe sin tocar `rep`. Si aun así chocan (en la llave, en la versión o como víctima de un interbloqueo, error 1205), el barrido deja al trabajador como lo escribió la entrega, lo cuenta en `Raced`, escribe el log 1708 (Information, sin parámetros) y la noche siguiente lo revisa otra vez; la entrega se revierte y se vuelve a entregar.
+- **Una transacción por trabajador.** Mantiene sus bloqueos solo mientras lee y escribe sus ocho fechas; un choque deja para la noche siguiente solo a ese trabajador, y los demás quedan escritos.
+- **Trabajadores visitados:** los vigentes según Organization, aunque no tengan filas, porque les faltan las densas, y los que tienen filas en el rango, aunque ya no estén vigentes, para borrar las que sobran. Un trabajador vigente sin adscripción no tiene día de asistencia (§11), así que no tiene fila.
+- **Reintentos:** el job del tenant y el fan-out reintentan 3 veces y después se borran. Repetirlos solo vuelve a reconciliar.
+- **Lo que repara además de lo que faltaba:** dentro de `d−7..d`, los cambios que no publican `WorkdayRecalculatedV1` (§11): un traslado, un festivo nuevo o un cambio de horario sin consumidor (`ScheduleAssignmentChangedV1`, declarado sin consumidor por ADR-IMP-008).
+- **Sin datos personales.** Las métricas solo llevan la etiqueta `status`. Los logs no tienen parámetros (1708) o solo el tipo de la excepción (1709), y los argumentos del job son el tenant y la zona.
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| 04 §2.7 paso 6 y S-01, RN-031 (la fila que faltaba, las densas, segunda corrida sin cambios, la fila que difiere con la siguiente versión, la fila sin relación y todas sin relación) | `DailyFactReconciliationTests.RN_031_the_nightly_reconciliation_writes_what_the_events_missed_rewrites_what_differs_and_deletes_what_has_no_relation` |
+| 05 §9.1, RN-031 (una entrega durante el barrido espera a que el trabajador confirme y después escribe la asistencia de su momento, en la secuencia A0→A1→A0) | `DailyFactReconciliationTests.RN_031_a_delivery_during_a_run_waits_for_the_worker_and_then_writes_the_attendance_of_its_moment` |
+| 05 §9.1, RN-031 (una segunda entrega de la fecha espera a la que tiene su fila, en la secuencia A0→A1→A0; MINOR de [Eduard0corona/ChecadorDigital#242](https://github.com/Eduard0corona/ChecadorDigital/pull/242)) | `ReportingDailyFactTests.RN_031_a_delivery_of_a_date_waits_for_the_one_that_holds_its_row_and_then_writes_the_attendance_of_its_moment` |
+| 04 §2.2, ENT-DailyEmployeeFact, RN-031 (festivo designado y no designado, del día de asistencia a la fila, sin cruzar las dos banderas; MINOR de [Eduard0corona/ChecadorDigital#242](https://github.com/Eduard0corona/ChecadorDigital/pull/242)) | `ReportingDailyFactTests.RN_031_a_holiday_reaches_the_daily_fact_as_its_calendar_says_whether_designated_to_work_or_not`, `ReportingDailyFactTests.RN_005_a_double_shift_…` (festivo no designado en la proyección) |
+| 04 §2.7 paso 6 (`d` en la zona del tenant, zona desconocida y métricas) | `DailyFactReconciliationTests.RN_031_a_run_reconciles_the_eight_dates_up_to_the_date_of_now_in_the_zone_of_the_tenant_and_counts_what_it_repaired` |
+| 04 §2.7 paso 6 (las 02:00 de la zona, con el salto y la repetición del horario de verano) | `DailyFactReconciliationTests.The_reconciliation_of_a_tenant_is_due_in_the_hour_from_02_00_of_its_zone_or_from_the_end_of_the_gap_that_skips_it` |
+| SEC-002 (el barrido de un tenant no ve ni toca las filas ni las jornadas de otro) | `DailyFactReconciliationTests.SEC_002_the_reconciliation_of_a_tenant_neither_sees_nor_touches_the_rows_or_the_workdays_of_another` |
+| 05 §9.2 (un job por tenant en operación, en la cola `recalc`, con su tenant y su zona) | `DailyFactReconciliationTests.The_recurring_job_enqueues_in_the_queue_recalc_the_reconciliation_of_each_tenant_in_operation_whose_02_00_just_passed` |
+| 05 §9.2 (el worker registra el job recurrente) | `DailyFactReconciliationTests.The_worker_registers_the_recurring_job_every_hour_on_the_hour_in_utc_in_the_queue_recalc` |
+| 04 §2.2, SEC-002 (los trabajadores vigentes de un rango, una vez cada uno y solo del tenant) | `DailyFactReconciliationTests.RN_031_the_workers_in_force_on_some_dates_are_those_whose_labour_relation_touches_them_each_once_and_only_of_the_tenant` |
+
+### Pruebas
+
+- `Jornada.IntegrationTests`: `DailyFactReconciliationTests` (8, una de ellas con 12 casos) en local con SQL Server 2022 y en CI. `ReportingDailyFactTests` compone el worker con Hangfire sin uso y un directorio de tenants, porque `AddReportingWorker` ahora registra el barrido.
+- MINOR de la revisión de [Eduard0corona/ChecadorDigital#242](https://github.com/Eduard0corona/ChecadorDigital/pull/242):
+  - **Bloqueo de la fila:** `ReportingDailyFactTests` entrega ahora dentro de la transacción de una entrega (`Support/DailyFactDelivery`), como el worker. Su prueba de carrera y la del barrido pasan a la secuencia A0→A1→A0 y comprueban que el segundo escritor sigue esperando un segundo después. Sin el `UPDLOCK, HOLDLOCK`, las dos fallan.
+  - **Festivo y designación:** `WorkdayWorld.Calendar` fija el tipo de día. La prueba nueva lleva un festivo designado y uno no designado hasta la fila, y la de la proyección usa un festivo no designado. Si se cruzan las dos banderas, fallan.
+  - **Rollback:** el de §11 y el de esta sección dicen qué filas quedan sin actualizar.
+- `Jornada.ArchitectureTests`: 221. Reporting consume los contratos de Organization y Platform, permitidos por la regla 6; el log 1709 está en `ReviewedLogParameters` (R8).
+- `Jornada.Api.Tests`: `HostsSmokeTests` con el worker que registra el barrido.
+
+### Cambios a docs propuestos
+
+- **04 §2.7 paso 6:** la hora del tenant es la de `plat.Tenant.DefaultTimeZone`; el barrido se dispara cada hora y corre para cada tenant a las 02:00 de su zona (o en la hora siguiente al salto de horario de verano); las filas densas no cuentan como discrepancias y van en su propia métrica.
+- **05 §9.2:** agregar `DailyFactReconciliationJob` (por tenant, cola `recalc`, 02:00 hora del tenant) y su fan-out horario.
+- **05 §3.5 (consultas entre módulos):** agregar `IOrganizationQueries.ListEmployeesInForceAsync` e `ITenantDirectory.ListOperatingWithZonesAsync`.
+
+### Rollback
+
+Revertir el squash. No hay migraciones. El job recurrente `daily-fact-reconciliation` queda en el almacenamiento de Hangfire sin clase que lo ejecute: se borra con `IRecurringJobManager.RemoveIfExists("daily-fact-reconciliation")`. Las filas que el barrido ya escribió en `rep.DailyEmployeeFact` se quedan. Las densas y lo que solo el barrido repara (un traslado, un festivo nuevo) quedan sin actualizar hasta volver a desplegarlo, o se vacían a mano o con una migración; nada las lee todavía (BLK-F3-003). El consumidor vuelve a leer la fila sin bloqueo (§11).

@@ -1,9 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Aplicador de migraciones (05 §3.3, ADR-016): consola que corre una vez por despliegue (pipeline) y en desarrollo antes del Api
-    y el Worker (`dotnet run`, D53). BLK-F0-003 solo entrega el esqueleto; las migraciones por módulo, los scripts de
-    seguridad y la verificación de cobertura RLS llegan en BLK-F0-004. Sin EF Core ni SQL todavía.
+    Aplicador de migraciones (05 §3.3, ADR-016, 06 §9.1): consola que corre una vez por despliegue (pipeline, principal jornada_migrator) y en desarrollo
+    antes del Api y el Worker (`dotnet run`, D53). Aplica las migraciones de EF Core de cada módulo en el orden de 06 §9.1, luego los scripts
+    idempotentes de db/security en una sola transacción (RLS regenerada por introspección) y al final la compuerta de cobertura RLS: una tabla con
+    TenantId sin filtro + 3 bloqueos, o una tabla exenta con TenantId que 06 §4.2 no lista, termina con código de salida distinto de cero y el
+    despliegue falla. Los scripts van incrustados en el ensamblado (no dependen del directorio de trabajo ni de la imagen).
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -16,9 +18,30 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Trae el generador de [LoggerMessage] que entiende la clasificación de datos (SEC-047): MigratorHost no usa el generador integrado,
-         que ignora [PersonalData]. No referencia ServiceDefaults (SUPUESTO documentado en MigratorHost). -->
+    <!-- SharedKernel trae el generador de [LoggerMessage] con clasificación (SEC-047). Infrastructure trae EF Core y SqlClient (y los DbContext base de los
+         módulos, cuyas migraciones se agregan aquí con cada bloque). No referencia ServiceDefaults (SUPUESTO documentado en MigratorHost). -->
     <ProjectReference Include="..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Platform\Jornada.Modules.Platform\Jornada.Modules.Platform.csproj" />
+    <ProjectReference Include="..\..\Modules\Organization\Jornada.Modules.Organization\Jornada.Modules.Organization.csproj" />
+    <ProjectReference Include="..\..\Modules\Compliance\Jornada.Modules.Compliance\Jornada.Modules.Compliance.csproj" />
+    <ProjectReference Include="..\..\Modules\Scheduling\Jornada.Modules.Scheduling\Jornada.Modules.Scheduling.csproj" />
+    <ProjectReference Include="..\..\Modules\TimeTracking\Jornada.Modules.TimeTracking\Jornada.Modules.TimeTracking.csproj" />
+    <ProjectReference Include="..\..\Modules\Attendance\Jornada.Modules.Attendance\Jornada.Modules.Attendance.csproj" />
+    <ProjectReference Include="..\..\Modules\Requests\Jornada.Modules.Requests\Jornada.Modules.Requests.csproj" />
+    <ProjectReference Include="..\..\Modules\Integrity\Jornada.Modules.Integrity\Jornada.Modules.Integrity.csproj" />
+    <ProjectReference Include="..\..\Modules\Reporting\Jornada.Modules.Reporting\Jornada.Modules.Reporting.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\db\security\*.sql" LogicalName="db/security/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\db\security\table-classes.json" LogicalName="db/security/table-classes.json" />
+    <!-- The seeds of the global catalogues (06 §9.1, §9.2), one level per schema: db/seed/plat/010_….sql. -->
+    <EmbeddedResource Include="..\..\..\db\seed\plat\*.sql" LogicalName="db/seed/plat/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
 </Project>

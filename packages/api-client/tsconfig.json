@@ -1,0 +1,10 @@
+{
+  // The web mutator uses fetch (DOM). The mobile one (Bearer, BLK-F0-011) brings its own; the generated hooks and schemas are
+  // platform-neutral TypeScript.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": ["src", "orval.config.ts"]
+}

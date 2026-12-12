@@ -17,6 +17,13 @@ public static class OpenApiSetup
         {
             options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_1;
             options.AddDocumentTransformer<JornadaOpenApiTransformer>();
+            options.AddOperationTransformer<IdempotencyKeyOperationTransformer>();
+            options.AddOperationTransformer<EntityTagOperationTransformer>();
+            options.AddOperationTransformer<NoStoreOperationTransformer>();
+            options.AddOperationTransformer<HtmlPageOperationTransformer>();
+            options.AddOperationTransformer<AuthenticationOperationTransformer>();
+            options.AddOperationTransformer<ContractExtensionsOperationTransformer>();
+            options.AddOperationTransformer<RateLimitOperationTransformer>();
         });
         return services;
     }

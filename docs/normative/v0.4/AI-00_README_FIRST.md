@@ -13,7 +13,7 @@ Este paquete traduce la investigación legal, de producto y de arquitectura a co
 ## Orden obligatorio de lectura
 
 1. `AI-01_AGENT_OPERATING_CONTRACT.md`: reglas del agente e invariantes que nunca se debilitan.
-2. `README.md`: contexto, **decisiones D1–D53** (vinculantes), convenciones de IDs, preguntas abiertas y respuesta a las auditorías.
+2. `README.md`: contexto, **decisiones D1–D63** (vinculantes), convenciones de IDs, preguntas abiertas y respuesta a las auditorías.
 3. `registro-de-aprobaciones.md`: qué aprobó el dueño y con qué alcance.
 4. `specs/01-marco-normativo.md`: requisitos legales `NRM` y parámetros legales versionados.
 5. `specs/02-vision-y-requisitos.md`: visión, glosario ES↔EN, requisitos `RF` y `RNF`.

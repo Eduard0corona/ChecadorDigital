@@ -1,0 +1,183 @@
+{
+  "spec": "jornada-anchor/v1",
+  "tenant": "0193c1c4-1111-7000-8000-000000000001",
+  "genesis": "3839547e541762c555b0759281627cd56a01c396dbadb2edc8b5ac6627e61421",
+  "auditGenesis": "84e699d8c89dcf0f14228e6a70264d03b2d31ae5f50ee4183a3466828199c174",
+  "days": [
+    {
+      "date": "2027-01-15",
+      "generatedAt": "2027-01-16T00:10:42.137Z",
+      "generator": "Jornada.Worker/1.0.0",
+      "employers": [
+        {
+          "employer": "0193c1c5-aaaa-7000-8000-ffffffffffff",
+          "leaves": [
+            {
+              "employee": "0193c1d0-0005-7000-8000-000000000001",
+              "seq": 12,
+              "entryHash": "4e1195df020de59e0d65a33a4279f1183e7ae4e5d980e309f8b55adff2e61c3e"
+            },
+            {
+              "employee": "0193c1d0-0001-7000-8000-000000000009",
+              "seq": 3,
+              "entryHash": "f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114"
+            },
+            {
+              "employee": "0193c1d0-0003-7000-8000-000000000003",
+              "seq": 40,
+              "entryHash": "2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07"
+            },
+            {
+              "employee": "0193c1d0-0002-7000-8000-000000000007",
+              "seq": 7,
+              "entryHash": "f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f"
+            },
+            {
+              "employee": "0193c1d0-0004-7000-8000-000000000005",
+              "seq": 1,
+              "entryHash": "4539e4b4889079c2a00afeae0bfc1439840ef2379a1fb81c8ba27361ad476d6b"
+            }
+          ],
+          "root": "d2b1bc3822a6d9606c505f79b0daaf518ea004700e3f9fa74e427c449426879a",
+          "leavesFile": "{\"employee\":\"0193c1d0-0001-7000-8000-000000000009\",\"entryHash\":\"f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114\",\"seq\":3}\n{\"employee\":\"0193c1d0-0002-7000-8000-000000000007\",\"entryHash\":\"f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f\",\"seq\":7}\n{\"employee\":\"0193c1d0-0003-7000-8000-000000000003\",\"entryHash\":\"2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07\",\"seq\":40}\n{\"employee\":\"0193c1d0-0004-7000-8000-000000000005\",\"entryHash\":\"4539e4b4889079c2a00afeae0bfc1439840ef2379a1fb81c8ba27361ad476d6b\",\"seq\":1}\n{\"employee\":\"0193c1d0-0005-7000-8000-000000000001\",\"entryHash\":\"4e1195df020de59e0d65a33a4279f1183e7ae4e5d980e309f8b55adff2e61c3e\",\"seq\":12}\n",
+          "leavesSha256": "727efaa7c8daad77bd4825421bf7390e2fa6016da01f15aff1b9720c3248f2c1"
+        },
+        {
+          "employer": "0193c1c5-0000-7000-8000-000000000001",
+          "leaves": [
+            {
+              "employee": "0193c1d0-000a-7000-8000-000000000002",
+              "seq": 5,
+              "entryHash": "c02c0b965e023abee808f2b548d8d5193a8b5229be6f3121a6f16e2d41a449b3"
+            },
+            {
+              "employee": "0193c1d0-0003-7000-8000-000000000003",
+              "seq": 38,
+              "entryHash": "7dc96f776c8423e57a2785489a3f9c43fb6e756876d6ad9a9cac4aa4e72ec193"
+            }
+          ],
+          "root": "b7c1ca353bcb50f2a6e3c9a8bf81e92318cba61ebe376102c58f9608f054cff0",
+          "leavesFile": "{\"employee\":\"0193c1d0-0003-7000-8000-000000000003\",\"entryHash\":\"7dc96f776c8423e57a2785489a3f9c43fb6e756876d6ad9a9cac4aa4e72ec193\",\"seq\":38}\n{\"employee\":\"0193c1d0-000a-7000-8000-000000000002\",\"entryHash\":\"c02c0b965e023abee808f2b548d8d5193a8b5229be6f3121a6f16e2d41a449b3\",\"seq\":5}\n",
+          "leavesSha256": "d6795435a20cf4a49395db8464361eb8fbb0700a03eb2c2561e05fade1a01807"
+        }
+      ],
+      "audit": {
+        "entryHash": "84e699d8c89dcf0f14228e6a70264d03b2d31ae5f50ee4183a3466828199c174",
+        "seq": 0
+      },
+      "tenantRoot": "9f65853e7b0d19e94afec67775b13c4b51f9b362cc8f9932fe4b72d1c0596cb9",
+      "anchor": "{\"audit\":{\"entryHash\":\"84e699d8c89dcf0f14228e6a70264d03b2d31ae5f50ee4183a3466828199c174\",\"seq\":0},\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"employers\":[{\"employer\":\"0193c1c5-0000-7000-8000-000000000001\",\"leafCount\":2,\"root\":\"b7c1ca353bcb50f2a6e3c9a8bf81e92318cba61ebe376102c58f9608f054cff0\"},{\"employer\":\"0193c1c5-aaaa-7000-8000-ffffffffffff\",\"leafCount\":5,\"root\":\"d2b1bc3822a6d9606c505f79b0daaf518ea004700e3f9fa74e427c449426879a\"}],\"generatedAt\":\"2027-01-16T00:10:42.137Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevAnchorSha256\":\"3839547e541762c555b0759281627cd56a01c396dbadb2edc8b5ac6627e61421\",\"tenant\":\"0193c1c4-1111-7000-8000-000000000001\",\"tenantRoot\":\"9f65853e7b0d19e94afec67775b13c4b51f9b362cc8f9932fe4b72d1c0596cb9\",\"v\":1}",
+      "anchorSha256": "cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec",
+      "proofs": [
+        {
+          "employer": "0193c1c5-aaaa-7000-8000-ffffffffffff",
+          "employee": "0193c1d0-0003-7000-8000-000000000003",
+          "index": 2,
+          "leafHash": "554682e6102525027f91b8251ab50416726f76e4dcb5064f503f4877b91e73da",
+          "auditPath": [
+            "be88198ecb1a7e57240d11b177be65483fdbafe467410e87c8dca8d6b4d71309",
+            "f49519fd811efa2a9dc0ad5a5e01ff25298736ff9ba7394c479b3dc06aaa32b6",
+            "62f38398cc9f9a8330c2269d4e8296ae9da5560cf9f86ed956414f5943b350ec"
+          ],
+          "tenantIndex": 1,
+          "tenantPath": [
+            "486e00a54eba5014c2bf88c2f207fdf53354b8c6d2962ae458e77ad0f7f5ac88",
+            "92aaa160ed1081dd020207b55de272d78d9dd0cf2d01bf0b97040b612d939348"
+          ]
+        },
+        {
+          "employer": "0193c1c5-0000-7000-8000-000000000001",
+          "employee": "0193c1d0-000a-7000-8000-000000000002",
+          "index": 1,
+          "leafHash": "3e88d7623efc1cb983f0a9b614379c75af9ff546a48058c70a15d316285f3251",
+          "auditPath": [
+            "d365f9b9462c9b11530540d1f986f048beafff4c1186d886fe86266f05842650"
+          ],
+          "tenantIndex": 0,
+          "tenantPath": [
+            "f98a35514b633f984a9a7bf22b5ca36aea1a8b6fe65e14704c4ece1e17ba8323",
+            "92aaa160ed1081dd020207b55de272d78d9dd0cf2d01bf0b97040b612d939348"
+          ]
+        },
+        {
+          "employer": "0193c1c5-aaaa-7000-8000-ffffffffffff",
+          "employee": "0193c1d0-0004-7000-8000-000000000005",
+          "index": 3,
+          "leafHash": "be88198ecb1a7e57240d11b177be65483fdbafe467410e87c8dca8d6b4d71309",
+          "auditPath": [
+            "554682e6102525027f91b8251ab50416726f76e4dcb5064f503f4877b91e73da",
+            "f49519fd811efa2a9dc0ad5a5e01ff25298736ff9ba7394c479b3dc06aaa32b6",
+            "62f38398cc9f9a8330c2269d4e8296ae9da5560cf9f86ed956414f5943b350ec"
+          ],
+          "tenantIndex": 1,
+          "tenantPath": [
+            "486e00a54eba5014c2bf88c2f207fdf53354b8c6d2962ae458e77ad0f7f5ac88",
+            "92aaa160ed1081dd020207b55de272d78d9dd0cf2d01bf0b97040b612d939348"
+          ]
+        }
+      ],
+      "leaves": {
+        "0193c1c5-aaaa-7000-8000-ffffffffffff": "{\"employee\":\"0193c1d0-0001-7000-8000-000000000009\",\"entryHash\":\"f55ff16f66f43360266b95db6f8fec01d76031054306ae4a4b380598f6cfd114\",\"seq\":3}\n{\"employee\":\"0193c1d0-0002-7000-8000-000000000007\",\"entryHash\":\"f46dd28a5499d8efef0b8fb8ee1ec1c5a5e407c9381741d576ba8deb4f59ec3f\",\"seq\":7}\n{\"employee\":\"0193c1d0-0003-7000-8000-000000000003\",\"entryHash\":\"2c3a4249d77070058649dbd822dcaf7957586fce428cfb2ca88b94741eda8b07\",\"seq\":40}\n{\"employee\":\"0193c1d0-0004-7000-8000-000000000005\",\"entryHash\":\"4539e4b4889079c2a00afeae0bfc1439840ef2379a1fb81c8ba27361ad476d6b\",\"seq\":1}\n{\"employee\":\"0193c1d0-0005-7000-8000-000000000001\",\"entryHash\":\"4e1195df020de59e0d65a33a4279f1183e7ae4e5d980e309f8b55adff2e61c3e\",\"seq\":12}\n",
+        "0193c1c5-0000-7000-8000-000000000001": "{\"employee\":\"0193c1d0-0003-7000-8000-000000000003\",\"entryHash\":\"7dc96f776c8423e57a2785489a3f9c43fb6e756876d6ad9a9cac4aa4e72ec193\",\"seq\":38}\n{\"employee\":\"0193c1d0-000a-7000-8000-000000000002\",\"entryHash\":\"c02c0b965e023abee808f2b548d8d5193a8b5229be6f3121a6f16e2d41a449b3\",\"seq\":5}\n"
+      }
+    },
+    {
+      "date": "2027-01-16",
+      "generatedAt": "2027-01-17T00:10:05.002Z",
+      "generator": "Jornada.Worker/1.0.0",
+      "employers": [],
+      "audit": {
+        "entryHash": "52c59700fdc887996f5c00438efe03bdcbba15a064ab1cfd2dfdd143e5d319b6",
+        "seq": 7
+      },
+      "tenantRoot": "8a1652b4f14185903aa139b485a292679a006a28da04bacdc7b216224e36f746",
+      "anchor": "{\"audit\":{\"entryHash\":\"52c59700fdc887996f5c00438efe03bdcbba15a064ab1cfd2dfdd143e5d319b6\",\"seq\":7},\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"employers\":[],\"generatedAt\":\"2027-01-17T00:10:05.002Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevAnchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"0193c1c4-1111-7000-8000-000000000001\",\"tenantRoot\":\"8a1652b4f14185903aa139b485a292679a006a28da04bacdc7b216224e36f746\",\"v\":1}",
+      "anchorSha256": "bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127",
+      "proofs": [],
+      "leaves": {}
+    },
+    {
+      "date": "2027-01-17",
+      "generatedAt": "2027-01-18T00:11:59.999Z",
+      "generator": "Jornada.Worker/1.0.0",
+      "employers": [
+        {
+          "employer": "0193c1c5-0000-7000-8000-000000000001",
+          "leaves": [
+            {
+              "employee": "0193c1d0-000a-7000-8000-000000000002",
+              "seq": 6,
+              "entryHash": "122c597083bd438b7f6d72af75d025948899647711b806bdd2cd82fa69713db3"
+            }
+          ],
+          "root": "78e90faf84810da90ec6f2f51dc89861c555d88bf91b503880becb7efee12783",
+          "leavesFile": "{\"employee\":\"0193c1d0-000a-7000-8000-000000000002\",\"entryHash\":\"122c597083bd438b7f6d72af75d025948899647711b806bdd2cd82fa69713db3\",\"seq\":6}\n",
+          "leavesSha256": "d469912b25933a17c78ba51ed8ddc4bf0d683a50d9fab0d47bc83800f17f0817"
+        }
+      ],
+      "audit": {
+        "entryHash": "e59ccc3d5409f3d89d4a2002dc895f7da10a1c69865624694c74692a7d281fc2",
+        "seq": 9
+      },
+      "tenantRoot": "3597c4150529373be7dcff954191ea5378ba762033c377d1d1c12e0e854728a0",
+      "anchor": "{\"audit\":{\"entryHash\":\"e59ccc3d5409f3d89d4a2002dc895f7da10a1c69865624694c74692a7d281fc2\",\"seq\":9},\"basis\":\"UTC\",\"date\":\"2027-01-17\",\"employers\":[{\"employer\":\"0193c1c5-0000-7000-8000-000000000001\",\"leafCount\":1,\"root\":\"78e90faf84810da90ec6f2f51dc89861c555d88bf91b503880becb7efee12783\"}],\"generatedAt\":\"2027-01-18T00:11:59.999Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevAnchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"0193c1c4-1111-7000-8000-000000000001\",\"tenantRoot\":\"3597c4150529373be7dcff954191ea5378ba762033c377d1d1c12e0e854728a0\",\"v\":1}",
+      "anchorSha256": "58888338af5229ecdf2a983ddae3c24e7a48661739903ba66caf9cc114ce2225",
+      "proofs": [
+        {
+          "employer": "0193c1c5-0000-7000-8000-000000000001",
+          "employee": "0193c1d0-000a-7000-8000-000000000002",
+          "index": 0,
+          "leafHash": "78e90faf84810da90ec6f2f51dc89861c555d88bf91b503880becb7efee12783",
+          "auditPath": [],
+          "tenantIndex": 0,
+          "tenantPath": [
+            "1a51ca1a346dbf61e39ef3f894ef98b12f1fe12621bfe9a2eb9dd5cb461b7ea7"
+          ]
+        }
+      ],
+      "leaves": {
+        "0193c1c5-0000-7000-8000-000000000001": "{\"employee\":\"0193c1d0-000a-7000-8000-000000000002\",\"entryHash\":\"122c597083bd438b7f6d72af75d025948899647711b806bdd2cd82fa69713db3\",\"seq\":6}\n"
+      }
+    }
+  ]
+}

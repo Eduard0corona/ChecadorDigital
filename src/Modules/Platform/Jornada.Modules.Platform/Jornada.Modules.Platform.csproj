@@ -2,8 +2,9 @@
 
   <!--
     Módulo Platform (05 §3.2, §3.3, BLK-F0-003): esquema SQL "plat". Cubre tenants, planes, funciones, medición, catálogo normativo versionado y acceso asistido de soporte.
-    Un proyecto con tipos internal; lo único público es PlatformModule. Esqueleto: sin endpoints ni handlers todavía.
-    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio; ninguno ajeno hoy).
+    Un proyecto con tipos internal; lo único público es PlatformModule. Sin endpoints ni handlers todavía; desde BLK-F0-007 tiene el catálogo de roles
+    (plat.Role y plat.RolePermission), sincronizado desde PermissionMatrix.
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia) y proyectos .Contracts (el propio; ninguno ajeno hoy).
     Nunca el proyecto interno de otro módulo.
     FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (PlatformModule.MapPlatformEndpoints); Domain/ no lo usa (regla 2).
   -->
@@ -17,9 +18,22 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- El tipo geography de plat.Municipality.Boundary (06 ENT-Municipality, BLK-F1-010 parte 10c-2): solo en Persistence/ y Geography/, nunca en Domain/. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer.NetTopologySuite" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The unit tests of the module (05 §3.3: tests/Jornada.Modules.<X>.Tests) test its internal domain directly. -->
+    <InternalsVisibleTo Include="Jornada.Modules.Platform.Tests" />
+    <!-- The integration tests compare the seeded days of mandatory rest with the rules of the seed (RN-048). -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
 </Project>

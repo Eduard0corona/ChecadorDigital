@@ -20,4 +20,13 @@ public static class ErrorCodes
 
     /// <summary>The resource does not exist or is not visible to the caller (404).</summary>
     public const string NotFound = "NotFound";
+
+    /// <summary>The <c>If-Match</c> of the request is not the current version of the resource (412, 07 §1.6).</summary>
+    public const string ConcurrencyConflict = "ConcurrencyConflict";
+
+    /// <summary>The request needs <c>If-Match</c> and does not carry it (428, 07 §1.6).</summary>
+    public const string PreconditionRequired = "PreconditionRequired";
+
+    /// <summary>A quota of 07 §1.7 is used up (429); the response says when to retry with <c>Retry-After</c>.</summary>
+    public const string RateLimited = "RateLimited";
 }

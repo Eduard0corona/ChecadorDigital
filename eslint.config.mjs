@@ -2,12 +2,15 @@
 // package runs `eslint .` from its own directory and ESLint finds this file by walking up. Formatting is Prettier's
 // job, so no stylistic-formatting rules live here.
 import js from '@eslint/js';
+import jornada from '@jornada/eslint-plugin';
 import { defineConfig, globalIgnores } from 'eslint/config';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  // Build output, generated code and tool caches are never linted. Add generated folders here when they appear
-  // (for example the Orval output of packages/api-client, BLK-F0-0xx).
+  // Build output, generated code and tool caches are never linted. The Orval output of packages/api-client is generated
+  // from openapi/v1.json (BLK-F0-010): CI regenerates it and fails if it differs, and tsc still type-checks it.
   globalIgnores([
     '**/node_modules/**',
     '**/dist/**',
@@ -15,7 +18,7 @@ export default defineConfig(
     '**/coverage/**',
     '**/.expo/**',
     '**/.turbo/**',
-    // 'packages/api-client/src/generated/**',
+    'packages/api-client/src/generated/**',
   ]),
 
   js.configs.recommended,
@@ -58,8 +61,40 @@ export default defineConfig(
     extends: [tseslint.configs.disableTypeChecked],
   },
 
-  // EXTENSION POINT (BLK-F0-010, RNF-015): the lint rule that forbids user-visible string literals without i18n goes
-  // here, scoped to the UI code only, e.g.:
-  //   { files: ['apps/web/src/**/*.{ts,tsx}', 'apps/mobile/**/*.{ts,tsx}', 'apps/kiosk/**/*.{ts,tsx}'], rules: { ... } }
-  // It must not apply to packages/shared or to test files. The rule is NOT implemented in BLK-F0-001.
+  // React in the web (BLK-F0-010): the rules of hooks, and accessibility (09 §8, RNF-013: WCAG 2.2 AA) in every JSX file.
+  {
+    files: ['apps/web/**/*.tsx', 'packages/ui-web/**/*.tsx', 'packages/map/**/*.tsx'],
+    extends: [reactHooks.configs.flat['recommended-latest'], jsxA11y.flatConfigs.recommended],
+  },
+
+  // React Native in the mobile app (BLK-F0-011): the rules of hooks. jsx-a11y is for the DOM; the accessibility rules of React Native
+  // (eslint-plugin-react-native-a11y, TST-111) arrive with the first screens of the worker.
+  {
+    files: ['apps/mobile/**/*.tsx'],
+    extends: [reactHooks.configs.flat['recommended-latest']],
+  },
+
+  // The CommonJS files at the root of apps/mobile that Metro and Jest load (their configs and singletons.js): Node's module globals.
+  {
+    files: ['apps/mobile/*.js'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: { module: 'writable', require: 'readonly', __dirname: 'readonly' },
+    },
+  },
+
+  // RNF-015 (05 §15.1): no visible text without i18n, in the UI code only; tests and packages/shared write what they need.
+  // The kiosk app joins this list when it arrives.
+  {
+    files: [
+      'apps/web/src/**/*.tsx',
+      'packages/ui-web/src/**/*.tsx',
+      'packages/map/src/**/*.tsx',
+      'apps/mobile/app/**/*.tsx',
+      'apps/mobile/src/**/*.tsx',
+    ],
+    ignores: ['**/*.test.tsx'],
+    plugins: { jornada },
+    rules: { 'jornada/no-literal-ui-text': 'error' },
+  },
 );

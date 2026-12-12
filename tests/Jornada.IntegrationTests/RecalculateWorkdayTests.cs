@@ -1,0 +1,304 @@
+using System.Text.Json;
+using Jornada.Application;
+using Jornada.Infrastructure.Outbox;
+using Jornada.Infrastructure.Tenancy;
+using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Attendance;
+using Jornada.Modules.Attendance.Contracts;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Attendance.Persistence;
+using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Compliance.Contracts;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using NodaTime;
+using Shouldly;
+using static Jornada.IntegrationTests.Support.WorkdayWorld;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The recalculation of the workdays of a date (05 §11.2, RN-223; BLK-F1-017 part 17c-1) over SQL Server, with the inputs of the other modules given
+/// through their contracts: the first one keeps the workday and publishes <see cref="WorkdayRecalculatedV1"/> with the commit, one with the same inputs
+/// writes and publishes nothing, a change takes the next revision and a date whose worker is no longer placed on it is left without workdays; each tenant
+/// recalculates only its own rows (SEC-002). Since BLK-F1-020 part 20h, the workday keeps the version of the agreement of register in force at its first
+/// punch (RN-168), and carries <c>NoAgreement</c> only without one.
+/// </summary>
+public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task RN_223_a_date_is_written_and_published_only_when_its_workdays_change()
+    {
+        var world = new WorkdayWorld();
+        await using var database = await CreateAsync(world);
+
+        // 09:00 to 18:00 without punching the meal, which is deducted (RN-026): 8 effective hours.
+        world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)];
+        world.Now = At(20, 0);
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+
+        var row = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        row.ShouldSatisfyAllConditions(
+            () => row.Ordinal.ShouldBe(1),
+            () => row.Revision.ShouldBe(1),
+            () => row.LastRecalcReason.ShouldBe("PunchRecorded"),
+            () => row.CalculatedAtUtc.ShouldBe(At(20, 0).ToDateTimeUtc()),
+            () => (row.EmployerId, row.WorkSiteId, row.DepartmentId).ShouldBe((Employer, Site, (Guid?)Department)),
+            () => row.ScheduleVersionId.ShouldBe(ScheduleVersion),
+            () => (row.GrossMinutes, row.NonComputableBreakMinutes, row.EffectiveMinutes).ShouldBe((540, 60, 480)),
+            () => (row.IsOpen, row.IsIncomplete, row.HasNoAgreement).ShouldBe((false, false, true)),
+            () => row.CalendarSplitJson.ShouldBe("""[{"date":"2027-03-10","minutes":480}]"""),
+            () => row.CalculationVersion.ShouldBe(WorkdayRecords.CalculationVersion),
+            () => row.RuleSetVersion.Length.ShouldBe(32));
+        (await EventsAsync(database)).ShouldBe([(TestDatabase.TenantA.Value, 1, (int)WorkdayStates.NoAgreement)]);
+
+        // The same inputs later: nothing is written (not even the instant) and nothing is published.
+        world.Now = At(22, 0);
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PolicyChanged")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: false));
+        var same = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (same.Revision, same.LastRecalcReason, same.CalculatedAtUtc).ShouldBe((1, "PunchRecorded", At(20, 0).ToDateTimeUtc()));
+        same.RowVersion.ShouldBe(row.RowVersion, "the row was not written");
+        (await EventsAsync(database)).Count.ShouldBe(1);
+
+        // A later exit changes the workday: the next revision, with its reason and its instant.
+        world.Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 19)];
+        world.Now = At(23, 0);
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchCorrected")).ShouldBe(new RecalculatedWorkday(2, 1, Changed: true));
+        var changed = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (changed.Revision, changed.LastRecalcReason, changed.CalculatedAtUtc, changed.EffectiveMinutes).ShouldBe((2, "PunchCorrected", At(23, 0).ToDateTimeUtc(), 540));
+        (await EventsAsync(database)).Last().ShouldBe((TestDatabase.TenantA.Value, 2, (int)WorkdayStates.NoAgreement));
+
+        // The worker is no longer placed on the date: it is left without workdays, and the event says so with revision 0 and no flags.
+        world.Placed = false;
+        (await RecalculateAsync(database, TestDatabase.TenantA, "EmployeeChanged")).ShouldBe(new RecalculatedWorkday(0, 0, Changed: true));
+        (await RowsAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
+        (await EventsAsync(database)).Last().ShouldBe((TestDatabase.TenantA.Value, 0, (int)WorkdayStates.None));
+
+        (await RecalculateAsync(database, TestDatabase.TenantA, "EmployeeChanged")).ShouldBe(new RecalculatedWorkday(0, 0, Changed: false));
+        (await EventsAsync(database)).Count.ShouldBe(3);
+
+        // Placed again: the date has workdays again, from revision 1 (no row keeps the last one).
+        world.Placed = true;
+        (await RecalculateAsync(database, TestDatabase.TenantA, "EmployeeChanged")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+    }
+
+    [Fact]
+    public async Task RN_168_the_workday_keeps_the_version_accepted_before_its_first_punch_and_an_acceptance_after_it_is_a_change_only_when_recalculated()
+    {
+        var v1 = Guid.Parse("0199c000-0000-7000-8000-0000000001a1");
+        var v2 = Guid.Parse("0199c000-0000-7000-8000-0000000001a2");
+        var world = new WorkdayWorld
+        {
+            Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)],
+            Now = At(20, 0),
+
+            // v1 accepted the day before; v2 accepted at 09:30, after the first punch of the workday: the workday stays tied to v1.
+            Agreement = new AgreementAcceptanceHistory([new(v1, 1, At(9, 0) - Duration.FromDays(1)), new(v2, 2, At(9, 30))]),
+        };
+        await using var database = await CreateAsync(world);
+
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+        var row = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (row.AgreementVersionId, row.HasNoAgreement).ShouldBe(((Guid?)v1, false));
+        (await EventsAsync(database)).ShouldBe([(TestDatabase.TenantA.Value, 1, (int)WorkdayStates.None)]);
+
+        // Without any acceptance (the history read before it committed, say), the workday has no agreement; once it is there, the recalculation that the
+        // acceptance queues ties it and takes the next revision.
+        world.Agreement = AgreementAcceptanceHistory.None;
+        world.Now = At(21, 0);
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(2, 1, Changed: true));
+        var without = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (without.AgreementVersionId, without.HasNoAgreement).ShouldBe(((Guid?)null, true));
+
+        world.Agreement = new AgreementAcceptanceHistory([new(v1, 1, At(8, 59))]);
+        world.Now = At(22, 0);
+        (await RecalculateAsync(database, TestDatabase.TenantA, AgreementAcceptedConsumer.Reason)).ShouldBe(new RecalculatedWorkday(3, 1, Changed: true));
+        var tied = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (tied.AgreementVersionId, tied.HasNoAgreement, tied.LastRecalcReason).ShouldBe(((Guid?)v1, false, AgreementAcceptedConsumer.Reason));
+        (await EventsAsync(database)).Select(static e => e.Flags).ShouldBe([(int)WorkdayStates.None, (int)WorkdayStates.NoAgreement, (int)WorkdayStates.None]);
+    }
+
+    [Fact]
+    public async Task SEC_002_the_recalculation_of_a_tenant_neither_sees_nor_touches_the_workdays_of_another()
+    {
+        var world = new WorkdayWorld
+        {
+            Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)],
+            Now = At(20, 0),
+        };
+        await using var database = await CreateAsync(world);
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+
+        // The same worker and date in another tenant: it does not see the row of the first one, so it writes its own (were it to see it, nothing would
+        // change); leaving it without workdays deletes only its own.
+        world.Now = At(21, 0);
+        (await RecalculateAsync(database, TestDatabase.TenantB, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+        world.Placed = false;
+        (await RecalculateAsync(database, TestDatabase.TenantB, "EmployeeChanged")).ShouldBe(new RecalculatedWorkday(0, 0, Changed: true));
+
+        (await RowsAsync(database, TestDatabase.TenantB)).ShouldBeEmpty();
+        var row = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+        (row.TenantId, row.Revision, row.CalculatedAtUtc).ShouldBe((TestDatabase.TenantA, 1, At(20, 0).ToDateTimeUtc()));
+        (await EventsAsync(database)).ShouldBe([
+            (TestDatabase.TenantA.Value, 1, (int)WorkdayStates.NoAgreement),
+            (TestDatabase.TenantB.Value, 1, (int)WorkdayStates.NoAgreement),
+            (TestDatabase.TenantB.Value, 0, (int)WorkdayStates.None),
+        ]);
+    }
+
+    [Fact]
+    public async Task RF_AUT_002_a_workday_for_the_export_is_what_the_calculation_recorded_by_date_and_place_with_its_punches_and_only_in_its_tenant()
+    {
+        var world = new WorkdayWorld
+        {
+            Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)],
+            Now = At(20, 0),
+        };
+        await using var database = await CreateAsync(world);
+        (await RecalculateAsync(database, TestDatabase.TenantA, "PunchRecorded")).ShouldBe(new RecalculatedWorkday(1, 1, Changed: true));
+        var row = (await RowsAsync(database, TestDatabase.TenantA)).ShouldHaveSingleItem();
+
+        // A second workday of the date, still open, on a holiday it was not designated to work and with minutes already classified, and workdays the day
+        // before and two days after, with segments as the calculation writes them (an object, here without punches): rows as the schema admits them,
+        // beside the one the calculation wrote. Each field of the open workday has a value of its own, other than those of the calculated one, so that
+        // two fields crossed in the positional constructor of the export fail here.
+        var entry = Guid.CreateVersion7();
+        var invalidated = Guid.CreateVersion7();
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            var ana = ("EmployeeId", $"'{Ana.Value}'");
+            foreach (var statement in new[]
+            {
+                AttendanceSchemaTests.Workday(
+                    2, ana, ("IsOpen", "1"), ("FirstClockInUtc", "'2027-03-11T04:00:00'"), ("LastClockOutUtc", "NULL"), ("OrdinaryMinutes", "420"),
+                    ("ExcessOverAgreedMinutes", "45"), ("ExcessOverLegalMinutes", "15"), ("HasNoAgreement", "0"), ("IsExempt", "1"),
+                    ("IsHoliday", "1"), ("IsDesignatedToWork", "0"), ("ScheduledMinutes", "470"), ("GrossMinutes", "530"), ("EffectiveMinutes", "500"),
+                    ("ComputableBreakMinutes", "13"), ("NonComputableBreakMinutes", "17"), ("ProvisionalMinutes", "7"), ("DisputedMinutes", "11"),
+                    ("RestDayWorkMinutes", "3"), ("HolidayWorkMinutes", "5"),
+                    ("SegmentsJson", $$"""N'{"punches":["{{entry}}"],"invalidated":["{{invalidated}}"]}'""")),
+                AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-09'"), ("SegmentsJson", "N'{}'")),
+                AttendanceSchemaTests.Workday(1, ana, ("WorkdayDate", "'2027-03-12'"), ("SegmentsJson", "N'{}'")),
+            })
+            {
+                (await AppendOnlyTests.ExecuteAsync(connection, statement)).ShouldBe(1);
+            }
+        }
+
+        var workdays = await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday, Wednesday.PlusDays(1)));
+
+        workdays.Select(static workday => (workday.Date, workday.Ordinal)).ShouldBe([(Wednesday, 1), (Wednesday, 2)], "the dates asked, by date and place");
+        var calculated = workdays[0];
+        calculated.ShouldSatisfyAllConditions(
+            () => (calculated.EmployerId, calculated.WorkSiteId, calculated.ReferenceTimeZone).ShouldBe((Employer, Site, row.ReferenceTimeZone)),
+            () => (calculated.WorkMode, calculated.DayKind, calculated.WorkdayType).ShouldBe((row.WorkMode, row.DayKind, row.WorkdayType)),
+            () => (calculated.IsHoliday, calculated.DesignatedToWork).ShouldBe((false, false)),
+            () => calculated.Start.ShouldBe(At(9, 0)),
+            () => calculated.End.ShouldBe(At(18, 0)),
+            () => (calculated.ScheduledMinutes, calculated.GrossMinutes, calculated.EffectiveMinutes).ShouldBe((row.ScheduledMinutes, 540, 480)),
+            () => (calculated.ComputableBreakMinutes, calculated.NonComputableBreakMinutes).ShouldBe((0, 60)),
+            () => (calculated.ProvisionalMinutes, calculated.DisputedMinutes).ShouldBe((0, 0)),
+            () => calculated.Flags.ShouldBe(WorkdayStates.NoAgreement),
+            () => (calculated.CalculationVersion, calculated.RuleSetVersion).ShouldBe((WorkdayRecords.CalculationVersion, row.RuleSetVersion)),
+            () => calculated.PunchIds.ShouldBe([ClockIn, ClockOut], "the punches the calculation put in the workday, for punch.workdayDate"));
+
+        var open = workdays[1];
+        open.ShouldSatisfyAllConditions(
+            () => open.Start.ShouldBe(Instant.FromUtc(2027, 3, 11, 4, 0)),
+            () => open.End.ShouldBeNull("an open workday has no end: an exit is never estimated"),
+            () => (open.IsHoliday, open.DesignatedToWork).ShouldBe((true, false)),
+            () => (open.ScheduledMinutes, open.GrossMinutes, open.EffectiveMinutes).ShouldBe((470, 530, 500)),
+            () => (open.ComputableBreakMinutes, open.NonComputableBreakMinutes).ShouldBe((13, 17)),
+            () => (open.ProvisionalMinutes, open.DisputedMinutes).ShouldBe((7, 11)),
+            () => (open.OrdinaryMinutes, open.ExcessOverAgreedMinutes, open.ExcessOverLegalMinutes).ShouldBe((420, 45, 15)),
+            () => (open.RestDayWorkMinutes, open.HolidayWorkMinutes).ShouldBe((3, 5)),
+            () => open.Flags.ShouldBe(WorkdayStates.Open | WorkdayStates.Exempt),
+            () => open.PunchIds.ShouldBe([entry, invalidated], "the invalidated punches keep their workday too"));
+
+        // Both ends of the dates asked are included: a single day is its first and its last, and a range that starts the day after the date ends on the
+        // day of the later workday.
+        (await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday.PlusDays(-1), Wednesday.PlusDays(-1))))
+            .Select(static workday => (workday.Date, workday.Ordinal)).ShouldBe([(Wednesday.PlusDays(-1), 1)], "a single day");
+        (await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday.PlusDays(1), Wednesday.PlusDays(2))))
+            .Select(static workday => (workday.Date, workday.Ordinal)).ShouldBe([(Wednesday.PlusDays(2), 1)], "the last day of the range");
+        (await WorkdaysForExportAsync(database, TestDatabase.TenantA, new DateInterval(Wednesday.PlusDays(3), Wednesday.PlusDays(9)))).ShouldBeEmpty();
+        (await WorkdaysForExportAsync(database, TestDatabase.TenantB, new DateInterval(Wednesday, Wednesday.PlusDays(2)))).ShouldBeEmpty("another tenant");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Corrección")]
+    [InlineData("Punch Recorded")]
+    [InlineData("ThisReasonIsLongerThanTheFortyEightCharactersOfIt")]
+    public async Task A_reason_that_is_not_a_code_of_its_column_is_rejected_and_nothing_is_written(string reason)
+    {
+        var world = new WorkdayWorld
+        {
+            Punches = [Punch(ClockIn, PunchTypeCode.ClockIn, 9), Punch(ClockOut, PunchTypeCode.ClockOut, 18)],
+            Now = At(20, 0),
+        };
+        await using var database = await CreateAsync(world);
+
+        var result = await SendAsync(database, TestDatabase.TenantA, reason);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.Error!.Code.ShouldBe(ErrorCodes.ValidationFailed);
+        (await RowsAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
+        (await EventsAsync(database)).ShouldBeEmpty();
+    }
+
+    private Task<TestDatabase> CreateAsync(WorkdayWorld world) => TestDatabase.CreateAsync(sql, withAttendance: true, withOutbox: true, configure: services =>
+    {
+        services.AddLogging();
+        services.AddMetrics();
+        services.AddAttendanceModule();
+        world.Register(services);
+    });
+
+    private static async Task<RecalculatedWorkday> RecalculateAsync(TestDatabase database, TenantId tenant, string reason)
+    {
+        var result = await SendAsync(database, tenant, reason);
+        result.IsSuccess.ShouldBeTrue(result.Error?.Message);
+        return result.Value;
+    }
+
+    private static async Task<Result<RecalculatedWorkday>> SendAsync(TestDatabase database, TenantId tenant, string reason)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = database.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(new RecalculateWorkdayCommand(Ana, Wednesday, reason), Token);
+    }
+
+    private static async Task<IReadOnlyList<WorkdayForExport>> WorkdaysForExportAsync(TestDatabase database, TenantId tenant, DateInterval dates)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = database.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IAttendanceQueries>().GetWorkdaysForExportAsync(Ana, dates, Token);
+    }
+
+    private static async Task<List<WorkdayRecord>> RowsAsync(TestDatabase database, TenantId tenant)
+    {
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = database.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AttendanceDbContext>().WorkdayRecords.AsNoTracking().OrderBy(static row => row.Ordinal).ToListAsync(Token);
+    }
+
+    /// <summary>The tenant, the revision and the flags of each <see cref="WorkdayRecalculatedV1"/> in the outbox, in the order they were added.</summary>
+    private static async Task<List<(Guid Tenant, int Revision, int Flags)>> EventsAsync(TestDatabase database)
+    {
+        var options = new DbContextOptionsBuilder<OutboxDbContext>().UseSqlServer(database.ConnectionString).Options;
+        await using var context = new OutboxDbContext(options);
+        var messages = await context.Messages.AsNoTracking().OrderBy(static m => m.Id).ToListAsync(Token);
+        return [.. messages.Select(static message =>
+        {
+            message.Type.ShouldBe(nameof(WorkdayRecalculatedV1));
+            using var payload = JsonDocument.Parse(message.PayloadJson);
+            payload.RootElement.GetProperty("employeeId").GetGuid().ShouldBe(Ana.Value);
+            payload.RootElement.GetProperty("workdayDate").GetString().ShouldBe("2027-03-10");
+            return (message.TenantId, payload.RootElement.GetProperty("revision").GetInt32(), payload.RootElement.GetProperty("flags").GetInt32());
+        })];
+    }
+}

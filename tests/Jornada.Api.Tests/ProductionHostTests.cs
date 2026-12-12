@@ -53,4 +53,40 @@ public sealed class ProductionHostTests(ProductionApiFactory factory) : IClassFi
         // CreateClient builds and starts the host; the validation of Telemetry:Pseudonymization:Key fails it (SEC-047, PRV-002).
         Should.Throw<Exception>(() => withoutKey.CreateClient()).ToString().ShouldContain("Telemetry:Pseudonymization:Key");
     }
+
+    [Fact]
+    public void Without_a_pepper_of_the_activation_codes_the_Production_host_refuses_to_start()
+    {
+        using var withoutPepper = new ProductionWithoutActivationPepperApiFactory();
+
+        // Without Activation:CodePepper no code could be issued nor redeemed: the host fails closed at its start (BLK-F1-009), and the message names the
+        // setting, never a value.
+        var failure = Should.Throw<Exception>(() => withoutPepper.CreateClient()).ToString();
+        failure.ShouldContain("Activation:CodePepper");
+        failure.ShouldNotContain("Telemetry:Pseudonymization:Key");
+    }
+
+    [Fact]
+    public void SEC_054_without_a_key_of_the_download_links_the_Production_host_refuses_to_start()
+    {
+        using var withoutKey = new ProductionWithoutDownloadLinkKeyApiFactory();
+
+        // Without Exports:DownloadLinkKey no export could be downloaded: the host fails closed at its start (BLK-F1-029 part 29i-1), and the message names
+        // the setting, never a value.
+        var failure = Should.Throw<Exception>(() => withoutKey.CreateClient()).ToString();
+        failure.ShouldContain("Exports:DownloadLinkKey");
+        failure.ShouldNotContain("Activation:CodePepper");
+    }
+
+    [Fact]
+    public void SEC_054_without_the_container_of_the_exports_the_Production_host_refuses_to_start()
+    {
+        using var withoutContainer = new ProductionWithoutExportsContainerApiFactory();
+
+        // Without Exports:ContainerUri no file of an export could be downloaded: the host fails closed at its start (BLK-F1-029 part 29i-2) instead of
+        // answering 500 to the first download.
+        var failure = Should.Throw<Exception>(() => withoutContainer.CreateClient()).ToString();
+        failure.ShouldContain("Exports:ContainerUri");
+        failure.ShouldNotContain("Exports:DownloadLinkKey");
+    }
 }

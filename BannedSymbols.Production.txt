@@ -36,3 +36,9 @@ M:System.Diagnostics.Debug.WriteLineIf(System.Boolean,System.String);Prohibido e
 M:System.Diagnostics.Debug.WriteLineIf(System.Boolean,System.Diagnostics.Debug.WriteIfInterpolatedStringHandler@);Prohibido escribir a la oyentes de depuración (Debug.Write*/Print) en código de src/ (SEC-047, PRV-002): lo escrito así no pasa por la clasificación ni por la redacción de logs, y sale en claro por stdout/stderr. Usa ILogger con [LoggerMessage] y parámetros clasificados.
 M:System.Diagnostics.Debug.WriteLineIf(System.Boolean,System.String,System.String);Prohibido escribir a la oyentes de depuración (Debug.Write*/Print) en código de src/ (SEC-047, PRV-002): lo escrito así no pasa por la clasificación ni por la redacción de logs, y sale en claro por stdout/stderr. Usa ILogger con [LoggerMessage] y parámetros clasificados.
 M:System.Diagnostics.Debug.WriteLineIf(System.Boolean,System.Diagnostics.Debug.WriteIfInterpolatedStringHandler@,System.String);Prohibido escribir a la oyentes de depuración (Debug.Write*/Print) en código de src/ (SEC-047, PRV-002): lo escrito así no pasa por la clasificación ni por la redacción de logs, y sale en claro por stdout/stderr. Usa ILogger con [LoggerMessage] y parámetros clasificados.
+
+// La tzdb del proceso (05 §12, TST-116): una versión más nueva que la embebida en NodaTime se carga al iniciar el host y solo llega al código que lee
+// JornadaTzdb. Los proveedores estáticos de NodaTime dan siempre la embebida (o las zonas de Windows, que 05 §12 prohíbe).
+P:NodaTime.DateTimeZoneProviders.Tzdb;Prohibido en src/ (05 §12, TST-116): usa JornadaTzdb.Provider, la tzdb del proceso (la embebida o la más nueva que cargó el host tras validarla).
+P:NodaTime.DateTimeZoneProviders.Bcl;Prohibido en src/ (05 §12): zonas de Windows; usa JornadaTzdb.Provider con identificadores IANA.
+P:NodaTime.TimeZones.TzdbDateTimeZoneSource.Default;Prohibido en src/ (05 §12, TST-116): usa JornadaTzdb.Source, la tzdb del proceso.

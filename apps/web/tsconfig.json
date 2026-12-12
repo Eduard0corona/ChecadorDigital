@@ -1,0 +1,10 @@
+{
+  // The web app: browser (DOM), JSX (React 19 automatic runtime) and the client types of Vite (import of CSS, import.meta.env).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite/client", "node", "@testing-library/jest-dom/vitest"]
+  },
+  "include": ["src", "vite.config.ts", "vitest.setup.ts"]
+}

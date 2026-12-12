@@ -51,6 +51,18 @@ public partial class FixtureTests
     }
 
     [Fact]
+    public void R3_builds_a_context_on_tenant_db_context_with_the_tenant_double_and_reports_its_table_in_another_schema()
+    {
+        var withDouble = ArchitectureRules.SchemaOwnership(Fixtures.Subject(Fixtures.R3Tenant), TenantContexts.Create);
+        withDouble.ShouldReport("R3", "FxR3TenantDbContext", "maps ForeignTenantRow to table 'people' in schema 'org'", "owned by module Organization");
+        withDouble.ShouldNotReport("own_rows");
+        withDouble.Count.ShouldBe(1);
+
+        // The default factory passes null for the tenant context, the constructor of TenantDbContext refuses it, and the rule reports instead of skipping.
+        ArchitectureRules.SchemaOwnership(Fixtures.Subject(Fixtures.R3Tenant)).ShouldReport("R3", "FxR3TenantDbContext", "could not be built");
+    }
+
+    [Fact]
     public void R3_asks_a_review_for_a_database_function_with_a_translation_even_when_its_schema_is_the_one_of_the_module()
     {
         // The evasion is real: the schema of the two overloads is the one of the module, and their translations call org.fn_translated and org.fn_people.

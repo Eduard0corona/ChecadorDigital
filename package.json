@@ -18,7 +18,10 @@
   },
   "devDependencies": {
     "@eslint/js": "catalog:",
+    "@jornada/eslint-plugin": "workspace:*",
     "eslint": "catalog:",
+    "eslint-plugin-jsx-a11y": "catalog:",
+    "eslint-plugin-react-hooks": "catalog:",
     "prettier": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:"

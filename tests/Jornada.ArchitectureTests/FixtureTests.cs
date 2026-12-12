@@ -654,6 +654,23 @@ public partial class FixtureTests
     }
 
     [Fact]
+    public void PRV_002_R7_reports_types_that_borrow_the_names_of_NodaTime_and_the_types_of_NodaTime_outside_the_list()
+    {
+        var subject = Fixtures.Subject(Fixtures.R7ViolatorContracts);
+
+        // The evasion is real: the borrowed types have the full names the rule used to accept, and they are not NodaTime's (MINOR of #128).
+        var fixture = subject.Assemblies.Single();
+        fixture.GetType("NodaTime.LocalDate").ShouldNotBeNull().ShouldNotBe(typeof(NodaTime.LocalDate));
+        fixture.GetType("NodaTime.Instant").ShouldNotBeNull().ShouldNotBe(typeof(NodaTime.Instant));
+
+        var violations = ArchitectureRules.IntegrationEvents(subject);
+        violations.ShouldReport("FxBirthdayRecordedV1.Birthday", "is LocalDate");
+        violations.ShouldReport("FxBirthdayRecordedV1.SeenAt", "is Instant");
+        violations.ShouldReport("FxBirthdayRecordedV1.ClockedAt", "is LocalDateTime");
+        violations.ShouldNotReport("FxBirthdayRecordedV1.EmployeeId");
+    }
+
+    [Fact]
     public void PRV_002_R7_reports_an_integration_event_whose_folder_and_namespace_are_written_in_lower_case()
     {
         var subject = Fixtures.Subject(Fixtures.R7LowercaseContracts);

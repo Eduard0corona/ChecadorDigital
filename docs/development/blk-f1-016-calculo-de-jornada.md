@@ -1,0 +1,444 @@
+# BLK-F1-016 — Cálculo de jornada diaria: motor puro (Attendance)
+
+> **Estado (6-dic-2026):** terminado. Las cinco partes están en `main`: 16a ([Eduard0corona/ChecadorDigital#226](https://github.com/Eduard0corona/ChecadorDigital/pull/226)), 16b ([Eduard0corona/ChecadorDigital#227](https://github.com/Eduard0corona/ChecadorDigital/pull/227)), 16c ([Eduard0corona/ChecadorDigital#228](https://github.com/Eduard0corona/ChecadorDigital/pull/228)), 16d ([Eduard0corona/ChecadorDigital#229](https://github.com/Eduard0corona/ChecadorDigital/pull/229)) y 16e ([Eduard0corona/ChecadorDigital#230](https://github.com/Eduard0corona/ChecadorDigital/pull/230)). Este PR atiende el MINOR de la 16e: el `S_d` de CP-01 y CP-03 se prueba también con el cálculo de Scheduling (§5).
+>
+> **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-010. Los bloques de F1 se integran en serie. BLK-F1-011 a BLK-F1-015 se saltan por ahora: BLK-F1-011 necesita credenciales de Play Integrity y atestación nativa, y BLK-F1-015 una cuenta WORM real en *staging*. BLK-F1-016 solo depende de BLK-F1-004 y BLK-F1-006, ya en `main`.
+>
+> El bloque (10 BLK-F1-016) entrega `WorkdayCalculator.Calculate(inputs, ruleSet) → WorkdayResult`, puro (sin E/S, sin reloj, sin base de datos), en partes, cada una en su PR:
+>
+> 1. **16a** (§1): el emparejamiento. El proyecto de pruebas `Jornada.Modules.Attendance.Tests`, el conjunto vigente (RN-020), el orden y desempate (RN-021), la máquina de estados que convierte marcajes en tramos, pausas y anomalías (RN-022) y `Gross_d` (RN-027). Propiedades INV-02 y la parte de INV-01 que le toca al emparejamiento.
+> 2. **16b** (§2): pausas y horas efectivas. RN-026 (si una pausa computa, la pausa programada sin marcar, `BreakNotRecorded`, `BreakOverrun`), RN-027 (`NonComp_d`, `EarlyExcl_d`, `W_d`, `ProvisionalMinutes`, `DisputedMinutes`) y RN-029 (el piso a minutos una sola vez por concepto, INV-06).
+> 3. **16c** (§3): fecha de jornada y agrupación. RN-004 (turnos candidatos de d−1, d y d+1, ventana de asociación), RN-005 (turno partido, hueco, `DoubleShift` y `Ordinal`, vencimiento de la jornada abierta, `ClockOut` tardío), RN-002/RN-003 (la zona queda fija desde el primer `ClockIn`) y RN-024 (reinsertar y recalcular d−1..d+1).
+> 4. **16d**: clasificación, límite, banderas y la fachada. RN-045 (`WorkdayType` del horario y `ActualWorkdayType` real, con `WorkdayClassifier` de Scheduling.Contracts), RN-046 (`L_d` con el catálogo vigente y menores de 16), RN-044 (sin horario), RN-030 y RN-031 (banderas `Open`, `Incomplete`, `Provisional`, `Corrected`, `Disputed`, `NoAgreement`, `Exempt`), RN-140 y RN-241 como entradas, y `WorkdayCalculator.Calculate`. Propiedades INV-04 e INV-07.
+> 5. **16e**: casos legales y cierre. *Fixtures* YAML `tests/fixtures/legal/CP-01.yaml`…`CP-03.yaml` con su *runner* (formato de 11 §3.2), TST-001 y TST-003 (parte `W_d`/clasificación), TST-002, TST-078 completo (las 12 zonas, la propiedad y el viajero Tijuana → CDMX), y la cobertura y la mutación del motor medidas.
+>
+> Fuera del bloque (10 BLK-F1-016): retardos (BLK-F2-005), extra (BLK-F2-011), ausencias y faltas (BLK-F2-010), alertas RN-028/RN-032 (BLK-F2-011). La persistencia de `att.WorkdayRecord`, la cola de recálculo y la detección de faltantes son de BLK-F1-017.
+
+## 1. Emparejamiento (parte 16a)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Marcaje como lo lee el motor (RN-020, RN-162) | `Attendance/Domain/Workdays/WorkdayPunch.cs` | Id, tipo, hora vigente, `ServerReceivedAt`, estado vigente y las marcas `Corrected` y `Disputed`. `Provisional` es `UnderReview` (RN-030). El motor no lee marcajes ni correcciones: recibe el valor vigente ya resuelto. |
+| Orden y desempate (RN-021) | `PunchOrder.cs` | Por hora vigente, luego por el rango del tipo (`ClockIn` 0, `BreakEnd` 1, `BreakStart` 2, `ClockOut` 3), luego por `ServerReceivedAt`, luego por `PunchId`. Un tipo desconocido se rechaza. |
+| Emparejamiento (RN-022) | `PunchPairing.cs`, `Pairing`, `WorkSegment`, `TakenBreak`, `PairingAnomaly` (`MissingPunch`, `OutOfSequence`) | Quita los invalidados (RN-020), ordena (RN-021) y recorre la máquina de estados `Off`/`Working`/`OnBreak` tal como la escribe RN-022. Un `ClockOut` en pausa cierra la pausa con `ClosedByClockOut` y el tramo. Un `ClockOut` sin tramo abierto es `MissingPunch(ClockIn)` y no se empareja, salvo que llegue a no más de `duplicate_window_seconds` del `ClockOut` anterior: entonces es un doble toque y queda `OutOfSequence` (RN-023). Cualquier otro caso es `OutOfSequence` y no se empareja. Al final, un tramo abierto da `MissingPunch(ClockOut)`; una pausa abierta da además `MissingPunch(BreakEnd)`. Dos marcajes con el mismo id se rechazan. |
+| `Gross_d` (RN-027) | `Pairing.Gross`, `WorkSegment.Gross` | La suma de `End − Start` (instantes UTC, RN-003) de los tramos cerrados. Un tramo abierto suma cero (P-2). |
+| Referencias | `Jornada.Modules.Attendance.csproj` | `TimeTracking.Contracts`, por `PunchTypeCode` y `PunchStatusCode` (05 §3.4 permite que Attendance consuma ese contrato; `ContractWhitelist` ya lo tenía). `InternalsVisibleTo` para las pruebas. |
+| Pruebas | `tests/Jornada.Modules.Attendance.Tests` (proyecto nuevo, en `Jornada.slnx`) | 32 pruebas unitarias, 3 de ellas propiedades de 2,000 casos cada una. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El motor recibe el conjunto vigente ya resuelto.** RN-020 y RN-162 piden el valor vigente de cada marcaje (el original con las correcciones `Accepted` y `EmployerResolved`, en su orden de resolución) y excluir los `Invalidated`. Quien arma el conjunto (BLK-F1-017, con las correcciones de BLK-F1-019) aplica las correcciones. El motor recibe la hora, el tipo y el estado vigentes, más las marcas `Corrected` y `Disputed`. Aun así, descarta por su cuenta los `Invalidated`: así un invalidado que se cuele no cuenta.
+- `SUPUESTO:` **El último desempate compara los ids como `Guid.CompareTo`.** Eso es el orden de sus bytes en la forma de texto, que para los UUIDv7 de los marcajes es el orden de creación. RN-021 solo pide que sea determinista e idéntico en servidor y en recálculo. Como solo ordena el motor, no importa que SQL Server ordene `uniqueidentifier` de otra forma.
+- `SUPUESTO:` **Un tramo o una pausa sin cierre se conservan abiertos en la salida y suman cero.** RN-022 dice que un tramo sin inicio o sin fin no suma minutos (P-2), pero no dice si aparece en `SegmentsJson`. Se conserva, con su inicio y sin fin, para que la jornada muestre "abierta" o "incompleta" con lo que sí se marcó.
+- `SUPUESTO:` **Cada `MissingPunch` lleva el marcaje por el que se detectó.** Es el `ClockOut` que quedó sin emparejar (`ClockIn` faltante), el `ClockIn` del tramo abierto (`ClockOut` faltante) o el `BreakStart` de la pausa abierta (`BreakEnd` faltante). RN-025 pide notificar con acceso a "Solicitar corrección", y BLK-F1-017 necesita saber a qué marcaje se refiere.
+- `SUPUESTO:` **Un tramo es provisional o está en disputa por sus propios marcajes.** Esos marcajes son su `ClockIn`, los de sus pausas y su `ClockOut` (RN-027: "aportados por tramos con algún marcaje `UnderReview`"). Un marcaje `OutOfSequence` que cae dentro del lapso del tramo no forma parte de él y no lo vuelve provisional. Sí vuelve provisional a la jornada: RN-022 lo pasa a `UnderReview`, y la bandera `Provisional` de RN-031 llega con la 16d.
+- `SUPUESTO:` **El motor reporta `OutOfSequence` y no cambia el estado del marcaje.** RN-022 dice "p → `UnderReview`". El motor es puro: devuelve la anomalía, y quien persiste la jornada (BLK-F1-017) registra el cambio de estado con `PunchStatusChange` (06, ya en `main` desde BLK-F1-006).
+- `SUPUESTO:` **Una segunda salida dentro de `duplicate_window_seconds` es `OutOfSequence`, no `MissingPunch(ClockIn)`.** RN-023 dice que de dos marcajes del mismo tipo a ≤ 60 s el segundo queda `OutOfSequence` por RN-022. Para `ClockIn`, `BreakStart` y `BreakEnd` la tabla de RN-022 ya lo hace; para un segundo `ClockOut` diría `MissingPunch(ClockIn)`, la jornada quedaría `Incomplete` (RN-025) y al trabajador le pediríamos una entrada que sí marcó. Por eso un `ClockOut` sin tramo abierto que llega a no más de la ventana después del `ClockOut` anterior (emparejado o no, aunque haya otro marcaje entre ambos) es `OutOfSequence`. La ventana llega como entrada (`P.Attendance.duplicate_window_seconds`, 0 a 60), no como constante. Al marcar, `SyncDetectors.NearDuplicate` (BLK-F1-006) solo compara con el último marcaje del trabajador y solo si es del mismo tipo; el motor coincide con esa lectura cuando las dos salidas son consecutivas. Con otro marcaje entre ambas (salida, `BreakStart` y salida en menos de la ventana) el motor va más allá: la segunda salida queda `OutOfSequence` aunque al marcar no haya llevado `NearDuplicate`. Esa ampliación es un `SUPUESTO:` propio, propuesto a 03 abajo, y no se apoya en BLK-F1-006. El motor no lee la señal guardada: la recalcula con la ventana, así que si una corrección invalida la primera salida, la segunda cierra el tramo (como el borde de RN-022 con dos `ClockIn`).
+- `SUPUESTO:` **Las propiedades usan generadores con semilla fija, sin CsCheck.** 11 §1.5 nombra CsCheck. Se sigue lo que hizo BLK-F1-004 con FsCheck: un paquete nuevo exige declarar su licencia (D52), y una semilla fija basta para que el resultado sea reproducible. Cada propiedad corre 2,000 conjuntos de hasta 14 marcajes sobre una cuadrícula de 15 minutos. La cuadrícula hace que muchos marcajes compartan instante, y algunos también la recepción, así que el rango y el id deciden. Uno de cada diez sale invalidado y uno de cada cinco en revisión.
+
+### Evidencia de mutación
+
+Cada cambio se hizo a propósito en el código, con las pruebas sin tocar, y se revirtió:
+
+| Mutación | Pruebas que fallan |
+|---|---|
+| Rango de `BreakEnd` y `BreakStart` intercambiado | `RN_021_orders_by_time_then_by_the_rank_of_the_type_then_by_receipt_then_by_id` |
+| Sin el desempate por id | La de RN-021 y `INV_02_the_result_does_not_depend_on_the_order_of_arrival_only_on_the_time_and_the_tie_break` |
+| Los invalidados cuentan | `RN_022_edge_two_entries_in_a_row_…` y `P_4_every_punch_that_counts_ends_once_…` |
+| `ClosedByClockOut` sin fin | `RN_022_an_exit_during_a_break_closes_the_break_with_its_mark_and_the_segment` e `INV_01_the_segments_go_in_order_…` |
+| RN-023 con `<` en lugar de `≤` | `RN_023_a_second_exit_within_the_window_…` (casos de 60 s y de 0 s) |
+| RN-023 sin la salida doble (nunca `OutOfSequence`) | `RN_023_a_second_exit_within_the_window_…` (3 casos) y `RN_023_the_window_counts_from_the_previous_exit_…` |
+| RN-023 solo contra la salida que cerró el tramo | `RN_023_the_window_counts_from_the_previous_exit_…` |
+
+### Trazabilidad
+
+| Regla | Código | Pruebas |
+|---|---|---|
+| RN-020 (conjunto vigente: sin invalidados; en revisión, provisional) | `PunchPairing.Pair`, `WorkdayPunch.Provisional` | `RN_022_edge_two_entries_in_a_row_the_first_opens_and_if_a_correction_invalidates_it_the_second_does`, `RN_020_and_RN_030_a_punch_under_review_counts_…`, `P_4_…` |
+| RN-021 (orden y desempate) | `PunchOrder` | `RN_021_orders_by_time_then_by_the_rank_of_the_type_then_by_receipt_then_by_id`, `RN_021_the_rank_of_an_unknown_type_is_refused`, `An_entry_and_an_exit_at_the_same_instant_make_a_segment_of_zero` |
+| RN-022 (emparejamiento, `ClosedByClockOut`, anomalías y bordes) | `PunchPairing`, `WorkSegment`, `TakenBreak`, `MissingPunch`, `OutOfSequence` | `RN_022_*` (8, una de ellas con 7 casos) |
+| RN-023 (dos marcajes del mismo tipo a ≤ `duplicate_window_seconds`: ambos se guardan, el segundo `OutOfSequence`; también dos salidas) | `PunchPairing` | `RN_023_two_entries_less_than_a_minute_apart_are_both_kept_and_the_second_is_out_of_sequence`, `RN_023_a_second_exit_within_the_window_after_the_first_is_out_of_sequence_and_not_an_exit_without_its_entry` (5 casos), `RN_023_the_window_counts_from_the_previous_exit_even_with_another_punch_between_them_or_without_an_entry`, `RN_023_the_window_of_the_policy_is_not_negative` |
+| RN-024 (ejemplo; CP-31 b, parte de emparejamiento) | `PunchOrder`, `PunchPairing` | `RN_024_example_an_offline_entry_that_arrives_after_an_online_one_opens_the_segment_and_the_online_one_is_out_of_sequence` |
+| RN-005 (ejemplo de turno partido: 2 tramos, 9:08) | `Pairing.Gross` | `RN_005_example_a_split_schedule_punched_four_times_makes_two_segments_of_nine_hours_and_eight_minutes` |
+| RN-027 (`Gross_d`; de qué tramos salen `ProvisionalMinutes` y `DisputedMinutes`) | `Pairing.Gross`, `WorkSegment.Provisional`, `WorkSegment.Disputed` | `RN_022_an_entry_a_break_and_an_exit_make_one_segment_with_its_break` (548 brutos del ejemplo de RN-027), `RN_027_provisional_and_disputed_also_come_from_the_punches_of_a_break` |
+| INV-02 (no depende del orden de llegada) | `PunchOrder`, `PunchPairing` | `INV_02_the_result_does_not_depend_on_the_order_of_arrival_only_on_the_time_and_the_tie_break` |
+| INV-01 (parte del emparejamiento: `0 ≤ Gross ≤` el lapso de los marcajes) | `Pairing.Gross` | `INV_01_the_segments_go_in_order_inside_the_punches_with_their_breaks_inside_and_the_gross_time_never_exceeds_the_span` |
+| P-2, P-4 (no se inventa ni se pierde un marcaje) | `PunchPairing` | `P_4_every_punch_that_counts_ends_once_in_a_segment_in_a_break_or_in_an_anomaly_and_an_invalidated_one_never` |
+
+### Cambios a docs propuestos
+
+- **11 §1.5:** decir que las propiedades pueden usar generadores con semilla fija y un oráculo independiente, sin CsCheck, mientras no se apruebe el paquete (D52). Ya se hizo así en BLK-F1-004.
+- **03 RN-022:** decir que un tramo o una pausa sin cierre aparecen en la salida, abiertos y con cero minutos, y que cada `MissingPunch` lleva el marcaje por el que se detectó.
+- **03 RN-022 y RN-023:** agregar a la tabla de RN-022 que `(Off, ClockOut)` a no más de `duplicate_window_seconds` del `ClockOut` anterior es `OutOfSequence` y no `MissingPunch(ClockIn)`, para que las dos reglas no choquen, y decidir si cuenta la salida anterior aunque haya otro marcaje entre ambas (lo que hace el motor) o solo el marcaje inmediato anterior (lo que hace `SyncDetectors.NearDuplicate` al marcar).
+
+## 2. Pausas y horas efectivas (parte 16b)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Tipo de pausa del marcaje | `BreakKind.cs`, `WorkdayPunch.BreakType` | Los cinco tipos de RN-026. Solo un `BreakStart` lleva uno, y puede no llevarlo: así lo guarda `CK_Punch_BreakType` en la tabla (BLK-F1-006) y así lo acepta `POST /punches`. `PunchPairing` rechaza un tipo en otro marcaje o un tipo desconocido, nunca un marcaje real sin tipo. |
+| Pausa programada (RN-026) | `PlannedBreak.cs` | Tipo, ventana en instantes UTC, minutos esperados, `PunchRequired` y `Computable`, como ya los resuelve el horario. Si computa: lo que diga el horario, o siempre en lactancia (art. 170 fr. IV). |
+| Lo que planeó el día y las políticas | `WorkedTime.cs` (`WorkedTimePlan`, `WorkedTimeRules`) | Las pausas, `ExpectedStart` y la extra preautorizada (vacía hasta BLK-F2-011). `WorkedTimePlan.Unscheduled` es el día sin horario (RN-044). `break_overrun_grace_minutes` y `early_arrival_counts` con sus valores por defecto de 03 §12.3. |
+| Horas efectivas (RN-026, RN-027) | `WorkedTimeCalculator.Compute` | Ver el algoritmo abajo. |
+| Salida | `WorkedTime`, `DeductedBreak`, `BreakAlert` (`BreakNotRecorded`, `BreakOverrun`) | Las duraciones exactas de `Gross`, `ComputableBreaks`, `NonComputableBreaks`, `EarlyArrivalExcluded`, `Effective` (`W_d`), `Provisional` y `Disputed`, con sus minutos (las columnas de 06 ENT-WorkdayRecord). También los intervalos que cuentan (los que clasificará RN-045 en la 16d), las pausas descontadas con los instantes que toman y las alertas. |
+| Minutos (03 §0.1, RN-029) | `WorkdayMinutes.Of` | `floor(segundos / 60)` una sola vez sobre el total de cada concepto. Sin redondeo: el de nómina (RN-029) queda fuera del motor. |
+| Conjuntos de instantes | `IntervalSet.cs` | Intervalos `[inicio, fin)` en orden, sin traslapes ni vacíos. Unión, intersección, diferencia y "los primeros N minutos". |
+| Pruebas | `WorkedTimeCalculatorTests`, `WorkedTimePropertyTests` y la nueva de `PunchPairingTests` | 81 pruebas en el proyecto al terminar la 16b. |
+
+**Algoritmo de `Compute`:**
+
+1. Solo cuentan los tramos cerrados (P-2).
+2. Cada pausa marcada se liga a lo más a una pausa programada, y cada pausa programada a lo más a una marcada. Una pausa con tipo puede ligarse a una programada de su tipo, a cualquier distancia; una sin tipo, solo a una programada de cualquier tipo cuya ventana traslapa (o, si aún no tiene fin, que contiene su inicio). De todos los pares posibles se toman primero los mejores, sin importar el orden de las pausas: con tipo antes que sin tipo, luego el que más traslapa, el inicio más cercano, la ventana más temprana y la pausa más temprana. Una pausa marcada y cerrada que dura más que lo esperado más la gracia es `BreakOverrun`.
+3. Una pausa marcada computa si su tipo computa en el horario o si es lactancia; una sin tipo, si computa la pausa programada con la que se ligó (sin liga, no computa). Si computa, suma a `ComputableBreaks`; si no, va a `NonComp_d`.
+4. Las pausas programadas que nadie ligó se revisan en orden de ventana:
+   - con `PunchRequired`: no se descuentan y dan `BreakNotRecorded` si alguien trabajó dentro de la ventana;
+   - si computan: nada;
+   - si no: se descuenta `min(ExpectedMinutes, |tramos ∩ Window|)`, tomado desde el inicio de la ventana sobre el tiempo trabajado que ninguna pausa marcada ni otra descontada ya ocupa.
+5. `EarlyExcl_d` (solo con `early_arrival_counts = false`): el tiempo que ya cuenta entre el primer `ClockIn` y `ExpectedStart`, sin la parte que cubre la extra preautorizada.
+6. `W_d` es lo que queda. `ProvisionalMinutes` y `DisputedMinutes` son lo que aporta a `W_d` cada tramo provisional o en disputa (§1).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Las pausas programadas entran al motor ya puestas en instantes.** `ScheduledHours` (Scheduling.Contracts) hoy publica solo las partes descontadas, no cada pausa con su tipo, ventana, minutos, `punchRequired` y `computable`. Colocar la ventana en la zona de referencia es trabajo de Scheduling (RN-003, la ventana "que traslapa la jornada" de la 4a). Por eso BLK-F1-017, al leer `GetDayContext`, agregará las pausas a `ScheduledHours` en Scheduling.Contracts. Ahí está la colocación de la ventana; el motor no la repite.
+- `SUPUESTO:` **Si una pausa computa se decide por su tipo.** RN-026 escribe `tipo.IsComputableByPolicy`: es del tipo, no de cada pausa. Una pausa marcada computa si alguna pausa programada de su tipo computa, o si es lactancia. Si dos pausas del mismo tipo no coinciden en el horario, gana la que computa (lo más favorable al trabajador). Una pausa de un tipo que el horario no prevé no computa, salvo lactancia. Sin horario (RN-044) solo computa la lactancia.
+- `SUPUESTO:` **Una pausa marcada se liga a la pausa programada de su tipo.** RN-026 compara "real − `ExpectedMinutes`" y distingue la pausa programada "no marcada", pero no dice cómo se ligan. Se toman primero los mejores pares de todo el día (la que más traslapa, luego la que empieza más cerca y luego la más temprana), no la primera pausa que llega: una pausa corta de las 11:00 no le quita la comida a la que de verdad la traslapa, ni su `BreakOverrun`. Cada pausa programada se liga con una sola marcada; una segunda comida no es exceso de la primera. Una comida con su tipo tomada fuera de su ventana sigue siendo la comida del horario: no se descuenta otra vez, y su exceso se mide contra lo esperado.
+- `SUPUESTO:` **Un `BreakStart` sin tipo es la pausa programada con la que se liga.** 06 pide el tipo en todo `BreakStart`, pero la tabla real (`CK_Punch_BreakType`, BLK-F1-006: `[BreakType] IS NULL OR …`) y `POST /punches` lo aceptan sin tipo. Un marcaje real nunca deja sin calcular la jornada (D18, P-4). La pausa sin tipo se liga solo a una pausa programada de cualquier tipo cuya ventana traslapa (sin fin todavía, si la ventana contiene su inicio), y después de las pausas con tipo: computa si esa computa, mide su exceso contra ella, y esa pausa programada ya no se descuenta otra vez. Sin liga no computa: no se inventa un tipo, ni siquiera lactancia. Por eso una pausa sin tipo lejos de la ventana no se lleva la comida: la comida sin marcar se descuenta, o, si debía marcarse, da `BreakNotRecorded` (lo conservador frente a RN-026).
+- `SUPUESTO:` **Una pausa programada sin marcar nunca descuenta tiempo ya descontado.** Toma el tiempo trabajado de su ventana que no ocupa ninguna pausa marcada (computable o no) ni otra pausa programada ya descontada, desde el inicio de la ventana. Así dos pausas con la misma ventana toman partes seguidas, igual que en el horario (4a). Una pausa que no computa marcada dentro de la ventana de la comida no se resta dos veces: CP-01, CP-25 y el ejemplo de RN-027 dan lo mismo con o sin esta regla.
+- `SUPUESTO:` **`BreakNotRecorded` solo si alguien trabajó dentro de la ventana.** RN-026 no lo acota, pero si la persona se fue antes de la ventana, la pausa no se pudo marcar. El exceso (`BreakOverrun`) aplica también a una pausa que computa: es una incidencia, no cambia `W_d`.
+- `SUPUESTO:` **`EarlyExcl_d` se toma de lo que ya cuenta.** RN-027 escribe `|tramos ∩ [primer ClockIn, ExpectedStart)|`. Se calcula sobre los tramos menos las pausas que no computan, para no restar dos veces una pausa que cae antes de la hora de entrada. Sin horario no hay `ExpectedStart` y `EarlyExcl_d` es cero.
+- `SUPUESTO:` **La identidad de RN-027 se cumple sobre las duraciones, no sobre los minutos.** `Gross = W_d + NonComp_d + EarlyExcl_d` es exacta en segundos. Cada concepto toma su piso una vez (03 §0.1, INV-06), así que los minutos de las partes pueden sumar uno menos que el bruto.
+- **Lo que no hace la 16b:** el tope de `open_workday_max_hours` de INV-01 llega con la agrupación (16c); la clasificación de los intervalos que cuentan, con la 16d.
+
+### Evidencia de mutación
+
+| Mutación | Pruebas que fallan |
+|---|---|
+| La lactancia no computa | `RN_026_a_break_to_nurse_counts_even_if_the_schedule_does_not_plan_it_…` |
+| La pausa sin marcar descuenta sobre una pausa marcada | `RN_026_a_break_not_punched_never_deducts_the_time_of_a_break_taken_twice` |
+| Se ignora la extra preautorizada | `RN_027_overtime_authorized_beforehand_keeps_its_part_of_the_early_time` |
+| Se ignora la gracia del exceso | `RN_026_the_overrun_subtracts_the_grace_and_exists_only_above_zero` (3 casos) |
+| La liga no mira el traslape | `RN_026_the_overlap_decides_before_the_nearest_start` |
+| La liga no mira la cercanía | `RN_026_without_overlap_a_break_taken_is_matched_with_the_window_that_starts_nearest` |
+| `BreakNotRecorded` aunque nadie trabajara en la ventana | `RN_026_a_break_that_must_be_punched_raises_no_alert_if_nobody_worked_during_its_window` |
+| `EarlyExcl_d` sobre los tramos y no sobre lo que cuenta | `INV_01_the_hours_worked_stay_between_zero_and_the_gross_time_and_add_up_exactly` |
+| Un `BreakStart` sin tipo se rechaza | `D18_a_start_of_break_without_its_type_is_a_real_punch_…` y 10 más (las propiedades lo generan) |
+| Se acepta un tipo en otro marcaje | `Another_punch_with_a_type_of_break_or_an_unknown_type_is_refused` |
+| Una pausa sin tipo no se liga | `RN_026_a_break_without_its_type_is_the_break_of_the_schedule_it_matches_…` (2 casos) y `RN_026_a_break_without_its_type_takes_a_break_of_the_schedule_of_any_type_…` |
+| Una pausa sin tipo siempre computa | 3 pruebas de la pausa sin tipo |
+| Una pausa sin tipo y sin liga computa | `RN_026_a_break_without_its_type_and_without_a_break_of_the_schedule_does_not_count` |
+| Una pausa sin tipo nunca computa | `RN_026_a_break_without_its_type_is_the_break_of_the_schedule_it_matches_…` (el caso que computa) |
+| Una pausa sin tipo se liga sin traslapar la ventana | `RN_026_a_break_without_its_type_that_does_not_overlap_the_window_…` (2 casos) y el caso 15:30 de `…_without_its_end_takes_the_window_that_contains_its_start` |
+| Una pausa sin tipo y sin fin no se liga | `RN_026_a_break_without_its_type_and_without_its_end_takes_the_window_that_contains_its_start` (caso 14:45) |
+| La pausa sin tipo no cede ante la que trae tipo | `RN_026_a_break_with_its_type_takes_the_break_of_the_schedule_before_one_without_its_type_…` |
+| Liga voraz en orden de tiempo | `RN_026_the_break_that_overlaps_the_window_takes_the_meal_even_if_another_break_came_first_…` (2 casos) |
+| Una pausa programada se liga con dos marcadas | `RN_026_a_break_of_the_schedule_matches_one_break_taken_the_one_that_overlaps_it_most` |
+| La lactancia programada no computa (`PlannedBreak.IsComputable`) | `RN_026_a_break_to_nurse_of_the_schedule_always_counts_unpunched_or_taken_without_its_type` |
+
+Un mutante equivalente (`Latest` en `IntervalSet.Except`, redundante con conjuntos normalizados) se quitó del código.
+
+### Trazabilidad
+
+| Regla | Código | Pruebas |
+|---|---|---|
+| RN-026 (computable por tipo y lactancia; descuento de la pausa sin marcar; `BreakNotRecorded`; `BreakOverrun` con gracia; pausa sin tipo) | `WorkedTimeCalculator`, `PlannedBreak.IsComputable` | `RN_026_*` (22, cinco con varios casos), `CP_38_b_two_breaks_to_nurse_count_sixty_minutes_and_do_not_overrun` |
+| RN-027 (`Gross_d`, `NonComp_d`, `EarlyExcl_d`, `W_d`, `ProvisionalMinutes`, `DisputedMinutes`) | `WorkedTimeCalculator`, `WorkedTime` | `RN_026_and_RN_027_examples_…` (548, 70, 478), `RN_027_example_…` (488), `RN_027_the_time_before_the_expected_start_…`, `RN_027_overtime_authorized_beforehand_…`, `RN_027_the_provisional_minutes_…`, `CP_26_…` (480 en disputa) |
+| RN-044 (sin horario: nada que descontar ni excluir) | `WorkedTimePlan.Unscheduled` | `RN_044_without_a_schedule_no_break_is_deducted_and_no_early_time_is_excluded` |
+| RN-029 y 03 §0.1 (sin redondeo; piso una vez) | `WorkdayMinutes` | `INV_06_the_floor_to_minutes_is_taken_once_on_the_total` y su propiedad |
+| TST-001 (CP-01, parte de `W_d`: 445; con salida libre 415) | `WorkedTimeCalculator` | `CP_01_a_night_shift_with_a_meal_the_worker_cannot_leave_counts_it_and_with_free_exit_does_not` |
+| CP-14, CP-25, CP-26 y CP-38 b (parte de `W_d`) | `WorkedTimeCalculator` | `CP_14_…` (750), `CP_25_…` (487), `CP_26_…` (480), `CP_38_b_…` (60 computables) |
+| P-2 (un tramo abierto no suma, ni sus pausas) | `WorkedTimeCalculator` | `P_2_an_open_segment_adds_nothing_and_neither_do_its_breaks` |
+| `CK_Punch_BreakType` (como lo guarda la tabla) y D18 | `PunchPairing.Pair` | `Another_punch_with_a_type_of_break_or_an_unknown_type_is_refused`, `D18_a_start_of_break_without_its_type_is_a_real_punch_and_opens_its_break` |
+| INV-01 (`0 ≤ W_d ≤ Gross_d ≤` lapso; la identidad exacta) | `WorkedTimeCalculator` | `INV_01_the_hours_worked_stay_between_zero_and_the_gross_time_and_add_up_exactly` (2,000 casos) |
+| INV-02 (`W_d` no depende del orden de llegada) | `WorkedTimeCalculator` | `INV_02_the_hours_worked_do_not_depend_on_the_order_of_arrival` (2,000 casos) |
+| INV-06 | `WorkdayMinutes`, `WorkedTime.EffectiveMinutes` | `INV_06_the_floors_of_the_parts_never_add_more_than_the_floor_of_the_total_and_the_engine_uses_the_total` (2,000 casos) |
+| Conjuntos de instantes | `IntervalSet` | `The_operations_on_sets_of_instants_give_what_counting_minute_by_minute_gives` (2,000 casos contra un oráculo minuto a minuto) |
+
+### Cambios a docs propuestos
+
+- **03 RN-026:** decir que si una pausa computa se decide por su tipo, cómo se liga una pausa marcada con la programada (los mejores pares del día, cada pausa una vez, con tipo antes que sin tipo, y una pausa sin tipo solo si traslapa la ventana), que una pausa sin marcar no toma tiempo ya ocupado por otra pausa, y que `BreakNotRecorded` exige trabajo dentro de la ventana.
+- **03 RN-027:** decir que `EarlyExcl_d` se mide sobre los tramos menos las pausas que no computan, y que la identidad vale en segundos y no en minutos.
+- **06 ENT-Punch `CK_Punch_BreakType` / 07 `POST /punches`:** decidir si un `BreakStart` exige su tipo. 06 lo exige; la tabla y la API de BLK-F1-006 lo aceptan sin él. El motor calcula en los dos casos; si se decide exigirlo, el cambio es de TimeTracking (validación y CK), no del motor.
+- **06 ENT-WorkdayRecord / Scheduling.Contracts:** las pausas programadas con su ventana en instantes, para que el cálculo no repita la colocación de la ventana (se hará en BLK-F1-017).
+
+## 3. Fecha de jornada y agrupación (parte 16c)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Calendario del trabajador | `WorkdayCalendar.cs` (`CalendarDay`, `WorkdayCalendar`) | Días consecutivos, cada uno con su zona de referencia (RN-002, ya resuelta por Scheduling: viaje, lugar de teletrabajo o centro) y sus horas programadas en instantes UTC (`ScheduledHours` de `Scheduling.Contracts`, convertidas con RN-003). `DayOf` da la fecha local `d` de un instante: el día cuyo 00:00–24:00 en su propia zona lo contiene. Exige el día anterior y el siguiente a la fecha local de cada marcaje (RN-004 los mira). |
+| Valores de RN-004, RN-005 y RN-023 | `WorkdayGroupingRules` | `workday_association_window_minutes`, `segment_merge_gap_hours`, `missing_clockout_grace_hours`, `open_workday_max_hours` y `duplicate_window_seconds`, como entradas (políticas de `Attendance`), nunca constantes. Se rechazan negativos y un máximo que no sea positivo. |
+| Fecha de jornada (RN-004) | `WorkdayGrouping.Associate` | Turnos de d−1, d y d+1. Primero el inicio más cercano dentro de la ventana (en empate, el más temprano); si no hay, el turno que contiene la entrada (retardo grande); si no, sin turno y la fecha local. |
+| Agrupación y jornada abierta (RN-005) | `WorkdayGrouping.Group`, `WorkdayGroup` | Recorre el conjunto vigente (RN-020) en el orden de RN-021. Un marcaje del mismo tipo que el último de la jornada, a no más de `duplicate_window_seconds` de él, se queda en ella (RN-023); si pasa de `ClockIn + máximo`, entra como tardío. Tras un `ClockOut` (también uno sin su entrada), una entrada continúa la jornada si (a) es del mismo turno partido o (b) el hueco es menor que `segment_merge_gap_hours` y RN-004 no la da a otro turno; si no, abre otra jornada. Con la jornada abierta, una entrada antes de su vencimiento (`Builder.Deadline`: `min(fin programado + gracia, ClockIn + máximo)`, salvo el tramo abierto en `fin + gracia` o después, ver su `SUPUESTO:`) que RN-004 no da a otro turno queda en ella (`OutOfSequence` por RN-022); si no, abre otra. Un marcaje que no es entrada se une hasta `ClockIn + máximo` (con la jornada cerrada, solo si RN-025 (c) no lo da a otro turno). Después, solo la salida tardía entra con `OutOfSequence` (RN-005, `Late`): el primer `ClockOut` que no sea de otro turno; cualquier otro marcaje abre su jornada, salvo los casi duplicados de RN-023. "Otro turno" es el de otra fecha y, para una entrada, también el de su propia fecha que ninguna jornada tomó. `Ordinal` cuenta las jornadas de cada fecha; arriba de 1, `DoubleShift`. `OpenUntil` es el vencimiento de la jornada sin salida. |
+| Zona (RN-002, RN-003) | `WorkdayGroup.ReferenceZone` | La de la fecha local del primer marcaje de la jornada; no cambia aunque los marcajes siguientes ocurran en otra zona. Las duraciones siguen siendo diferencias de instantes UTC. |
+| Validación compartida | `PunchPairing.InForce` | La validación del conjunto, el filtro de invalidados y el orden de RN-021, extraídos de `Pair` para que el emparejamiento y la agrupación partan de lo mismo. |
+| Referencias | `Jornada.Modules.Attendance.csproj` | `Scheduling.Contracts`, por `ScheduledHours` (05 §3.4 lo permite y `ContractWhitelist` ya lo tenía). |
+| Pruebas | `WorkdayGroupingTests`, `WorkdayGroupingPropertyTests` | 157 pruebas en el proyecto al terminar la 16c, 4 de ellas propiedades nuevas de 2,000 casos. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El calendario trae la zona de cada día ya resuelta.** RN-002 decide la zona con el viaje, la modalidad del día y el centro; eso es de Scheduling (`DayContext.ReferenceZone`) y, con viajes, de BLK-F2-006. El motor solo recibe un `DateTimeZone` por día. La fecha local `d` de un instante es el día cuyo 00:00–24:00, en su propia zona, lo contiene. Si un cambio de zona hace que dos días se traslapen, gana el más temprano; si deja un hueco entre ellos, el anterior.
+- `SUPUESTO:` **La zona de la jornada es la de la fecha local de su primer marcaje, no la de su `WorkdayDate`.** RN-002 se evalúa "en el instante del primer `ClockIn`" y RN-149 dice que cada jornada toma la zona vigente en su propio `ClockIn`. En un retardo grande de un turno nocturno las dos fechas pueden diferir; casi siempre tienen la misma zona.
+- `SUPUESTO:` **Un marcaje que no es entrada y abre una jornada busca el turno que lo contiene hasta `fin + missing_clockout_grace_hours`.** RN-004 está escrita para el `ClockIn`. Una salida sin entrada a las 06:10 de un turno de 22:00 a 06:00 pertenece a ese turno y no a la fecha local del martes. La ventana de asociación no se usa para salidas.
+- `SUPUESTO:` **Solo una jornada de cada fecha toma su turno: la primera a la que RN-004 se lo da.** Las siguientes de esa fecha son `DoubleShift` y no tienen horario. Una jornada cuya fecha salió de la fecha local (fuera de turno) no toma el turno, aunque su fecha lo tenga. Así una entrada a las 01:00, seis horas antes del turno, no le quita el horario a la jornada que sí lo cumple.
+- `SUPUESTO:` **"Otro turno" en RN-005 (b) es el turno de otra fecha que la de la jornada; para una entrada, también el turno de su propia fecha que ninguna jornada tomó todavía.** El turno de la fecha de la propia jornada no es otro: si otra jornada de esa fecha ya lo tomó (la jornada es una `DoubleShift`), la entrada sigue las reglas de (a) y (b) como sin horario. Si nadie lo tomó (la jornada abrió fuera de la ventana de RN-004, por ejemplo a las 04:30 de un turno de 09:00), la entrada a la que RN-004 se lo da abre la jornada que lo toma; así una entrada seis horas antes del turno no se queda con el turno ni con su entrada real. Si RN-004 no da ningún turno (tiempo después del horario, sin horario), la entrada continúa la jornada cuando el hueco es menor. Va como `PREGUNTA ABIERTA` en el PR: la revisión propuso que solo cuente el turno de otra fecha.
+- `SUPUESTO:` **La prueba de "otro turno" vale para todo marcaje que se uniría a una jornada ya empezada, no solo para la entrada tras un `ClockOut`.** Con la jornada abierta, una entrada antes de su vencimiento; con la jornada cerrada, cualquier marcaje dentro de su alcance; y la salida tardía. Si RN-004 (para una entrada) o RN-025 (c) (para los demás marcajes: el turno que lo contiene hasta `fin + gracia`) lo da a otro turno, abre la jornada de ese turno. Un marcaje que no es entrada no abre ningún turno por sí mismo (RN-004 es para la entrada), así que para él solo es otro turno el de otra fecha. Así una jornada sin turno propio (una `DoubleShift`, o una que abrió fuera de la ventana) no se queda con la entrada del turno siguiente, y la salida sin entrada del turno siguiente da `MissingPunch(ClockIn)` en su propia jornada y no deja ese día como "programado sin marcajes" (RN-025 d).
+- `SUPUESTO:` **Con la jornada abierta, todo marcaje que no es entrada hasta `ClockIn + máximo` se une a ella aunque RN-025 (c) lo diera a otro turno.** Es RN-005 tal como está escrita para el `ClockOut` ("se une a ella si su instante ≤ `ClockIn + open_workday_max_hours`"); las pausas de ese lapso son del tramo abierto.
+- `SUPUESTO:` **`ClockIn + open_workday_max_hours` se cuenta desde la primera entrada de la jornada, y ningún marcaje emparejado pasa de ahí.** Así `W_d ≤ open_workday_max_hours` (INV-01) vale por construcción. Para no perder la salida real de un tramo largo, una entrada no continúa la jornada si los marcajes del tramo que abre pasarían de ese límite: abre una jornada nueva. Sin esto, una jornada de 20:00 a 04:00 sin horario absorbería una entrada a las 09:00 y su salida de las 18:00 quedaría fuera de secuencia. Del tramo son los marcajes que se unirían a la jornada abierta por esa entrada, leídos como los lee la agrupación. Un casi duplicado (RN-023) y una segunda entrada antes del vencimiento que RN-004 no da a otro turno (`OutOfSequence` por RN-022) siguen en él. Lo cierran su salida dentro del límite, una entrada que abriría otra jornada o el primer marcaje que RN-025 (c) da al turno de otra fecha (que abre su propia jornada). Cualquier otro marcaje después del límite le quitaría la salida. Un casi duplicado después del límite entra como tardío y no se la quita. Así, ni un doble toque ni un marcaje que no es del tramo cambian a qué jornada va.
+- `SUPUESTO:` **Un tramo abierto en `fin programado + gracia` o después solo vence en `ClockIn + máximo`.** RN-005 dice `min(fin programado + gracia, ClockIn + máximo)`. Si la jornada continúa con tiempo después del horario (RN-005 b) y ese tramo abre en `fin + gracia` o después, el mínimo ya habría vencido antes de empezar, y la jornada se declararía incompleta mientras el trabajador sigue trabajando. Un tramo que abre antes de `fin + gracia` (por ejemplo, entre el fin programado y la gracia) sigue la regla tal como está escrita y vence en el mínimo. Es la única desviación de la fórmula de RN-005 y va como `PREGUNTA ABIERTA` en el PR.
+- `SUPUESTO:` **La salida tardía de RN-005 es una sola: el primer `ClockOut` después de `ClockIn + máximo` que RN-025 (c) no da a otro turno.** Entra en la jornada abierta con `OutOfSequence` y no se empareja. Cualquier otro marcaje después de ese instante (una pausa, una segunda salida fuera de `duplicate_window_seconds` o una salida del turno siguiente) abre una jornada propia; una salida sin entrada da ahí `MissingPunch(ClockIn)` (RN-025 c). Así una jornada abierta no absorbe los marcajes de los días siguientes. Ninguna fecha acota la salida tardía: la fecha local depende de la zona, y sin horarios la agrupación no debe depender de ella (INV-04: con otra zona solo cambian la fecha y la clasificación). Sin horario, nada distingue una salida tardía de una salida sin entrada de otro día, y se aplica RN-005 tal como está escrita. Un marcaje que no es entrada después de una jornada cerrada y fuera de su alcance también abre una jornada propia.
+- `SUPUESTO:` **Un casi duplicado de RN-023 se queda en la jornada del marcaje anterior, sin mirar turnos ni huecos.** RN-023 dice que de dos marcajes del mismo tipo a no más de `duplicate_window_seconds` ambos se guardan y RN-022 deja el segundo `OutOfSequence`: en la misma jornada. Por eso un marcaje del mismo tipo que el último de la jornada, dentro de la ventana, no abre jornada aunque RN-004 lo diera a otro turno (por ejemplo, una entrada 30 s fuera de la ventana y su doble toque ya dentro). Se compara con el último marcaje de la jornada, como `SyncDetectors.NearDuplicate` al marcar. Si el casi duplicado pasa de `ClockIn + máximo`, entra en `Late` como la salida tardía (ningún marcaje emparejado pasa de ahí, INV-01). El emparejamiento de la jornada lo deja `OutOfSequence` (RN-022 y la salida doble de la 16a).
+- `SUPUESTO:` **"Tras un `ClockOut`" en RN-005 incluye una salida sin su entrada.** RN-005 no pide que el `ClockOut` tenga entrada. Una jornada que empieza con una salida sin entrada (RN-025 c) se continúa con (a) o (b) igual que tras cualquier salida: un turno partido con la entrada de las 09:00 olvidada es una sola jornada con `MissingPunch(ClockIn)`, no dos con un `DoubleShift` que no existe. Como esa jornada no tiene entrada, su `ClockIn + máximo` se cuenta desde la entrada que la continúa.
+- `SUPUESTO:` **El motor no decide si la jornada sigue abierta; entrega `OpenUntil`.** Quien calcula con un instante de referencia (la 16d, con el reloj de BLK-F1-017) suprime `MissingPunch(ClockOut)` mientras ese instante sea anterior a `OpenUntil` y marca `Open`; desde ese instante, `Incomplete`. La agrupación no depende del reloj.
+- `SUPUESTO:` **Quien llama entrega una ventana que no empieza con una jornada abierta.** El primer marcaje no continúa nada anterior. BLK-F1-017 arma la ventana con el día anterior completo, como pide RN-024 (d−1..d+1).
+
+### Evidencia de mutación
+
+Cada cambio se hizo a propósito en el código, con las pruebas sin tocar, y se revirtió:
+
+| Mutación | Pruebas que fallan |
+|---|---|
+| Ventana de RN-004 con `<` | `RN_004_the_window_includes_its_edge` |
+| En empate gana el turno más tardío | `RN_004_on_a_tie_the_earliest_shift_wins` |
+| Una salida sin entrada no usa la gracia | `RN_025_an_exit_without_its_entry_belongs_to_the_shift_…` y la de su borde |
+| Una entrada usa la gracia | `RN_004_an_entry_after_the_end_of_a_shift_is_outside_it_…` |
+| (a) sin exigir turno partido | `RN_005_only_the_first_workday_that_RN_004_gives_a_shift_takes_it` |
+| Sin (a): el turno partido solo se junta por (b) | 2 pruebas, entre ellas `RN_005_after_an_exit_without_its_entry_a_new_entry_continues_the_workday_…` (el turno partido con hueco de 6 h) |
+| (b) con hueco `≤` | `RN_005_b_without_a_shift_a_gap_shorter_than_the_merge_gap_…` |
+| (b) sin mirar si RN-004 da otro turno | `RN_005_b_an_entry_that_RN_004_gives_to_another_shift_…` |
+| Sin mirar el tramo que abre la entrada | `RN_005_a_segment_that_would_pass_the_maximum_…` |
+| Un marcaje del turno de otra fecha después del alcance cuenta en el tramo | `RN_005_b_a_punch_of_the_shift_of_another_date_after_the_reach_…` |
+| Un casi duplicado cuenta en el tramo | `RN_023_a_double_tap_on_the_entry_across_the_reach_…` |
+| Toda entrada termina el tramo | 2 pruebas, entre ellas `RN_005_a_second_entry_before_the_deadline_stays_in_the_segment_…` |
+| Una entrada después del vencimiento sigue en el tramo | `RN_005_an_entry_from_the_deadline_on_ends_the_segment_…` (2 casos) |
+| Una entrada en el vencimiento sigue en el tramo (`>`) | `RN_005_an_entry_from_the_deadline_on_ends_the_segment_…` (caso de 18:00) |
+| Una entrada que RN-004 da a otro turno sigue en el tramo | `RN_005_b_an_entry_that_RN_004_gives_to_another_shift_ends_the_segment_…` |
+| El vencimiento del tramo sale del tramo anterior y no de la entrada | `RN_005_the_deadline_of_the_segment_counts_from_the_entry_that_would_open_it` |
+| La salida dentro del alcance no cierra el tramo | `RN_005_b_the_exit_of_the_segment_within_the_reach_closes_it_…` |
+| Sin revisar que la entrada misma esté dentro del alcance | La propiedad INV-01 |
+| Alcance del tramo con `<` | 2 pruebas, entre ellas `RN_023_a_near_duplicate_after_the_reach_…` |
+| El vencimiento usa el fin programado aunque el tramo abrió en `fin + gracia` o después | `RN_005_b_more_time_after_the_schedule_…` |
+| Un tramo que abre entre el fin programado y `fin + gracia` deja de vencer en `fin + gracia` | `RN_005_b_a_segment_that_opens_before_the_scheduled_end_plus_the_grace_…` |
+| El vencimiento sin la gracia | 3 pruebas de la jornada abierta |
+| Entrada con la jornada abierta hasta `≤` el vencimiento | `RN_005_an_entry_while_the_workday_is_open_…` |
+| Alcance con `<` | 3 pruebas (la salida tardía en el borde, entre ellas) |
+| Todas las jornadas de una fecha toman el turno | 4 pruebas, entre ellas la propiedad de RN-004 y RN-005 |
+| La zona es la de `WorkdayDate` | La propiedad de RN-004 y RN-005 |
+| La zona es la del día del último marcaje | `RN_002_and_RN_003_each_workday_takes_the_zone_…` (CP-29) y la propiedad de RN-004 y RN-005 |
+| Traslape de zonas: gana el día más tardío | `A_change_of_zone_between_two_days_…` |
+| Hueco entre zonas: gana el día siguiente | `A_change_of_zone_between_two_days_…` |
+| Una salida sin entrada no cuenta como el `ClockOut` de RN-005 | `RN_005_after_an_exit_without_its_entry_a_new_entry_continues_the_workday_…` y la del máximo |
+| Tras una salida sin entrada, el alcance se cuenta desde esa salida | `RN_005_after_an_exit_without_its_entry_the_maximum_of_the_workday_counts_from_the_entry_…` |
+| El alcance se cuenta desde la última entrada | 3 pruebas, entre ellas la propiedad INV-01 |
+| Entrada con la jornada abierta sin mirar si RN-004 da otro turno | `RN_004_an_entry_while_a_workday_without_a_shift_is_open_…` |
+| Con la jornada abierta, un marcaje dentro del alcance mira RN-025 (c) | 2 pruebas, entre ellas `RN_005_with_the_workday_open_an_exit_up_to_its_entry_plus_the_maximum_…` |
+| Con la jornada cerrada, un marcaje dentro del alcance sin mirar RN-025 (c) | `RN_025_an_exit_of_the_next_shift_within_the_reach_of_a_closed_workday_…` |
+| Cualquier tipo de marcaje es tardío | `RN_005_only_the_first_exit_after_the_maximum_is_the_late_exit_…` |
+| Más de una salida tardía | `RN_005_only_the_first_exit_after_the_maximum_is_the_late_exit_…` |
+| Salida tardía sin mirar RN-025 (c) | `RN_025_the_punches_of_the_next_shift_without_its_entry_open_its_workday_…` |
+| Cualquier marcaje tardío cuenta como la salida tardía | `RN_023_a_near_duplicate_after_the_maximum_…` (tras una pausa tardía, la salida tardía sigue entrando) |
+| Sin la regla del casi duplicado | 3 pruebas, entre ellas `RN_023_the_window_of_the_near_duplicate_includes_its_edge` |
+| Casi duplicado de cualquier tipo | `RN_023_only_a_punch_of_the_same_type_as_the_last_one_is_a_near_duplicate` |
+| Ventana del casi duplicado con `<` | `RN_023_the_window_of_the_near_duplicate_includes_its_edge` y la de los valores de las reglas |
+| Casi duplicado tardío desde el alcance (`≥`) | `RN_023_a_near_duplicate_after_the_maximum_…` |
+| Casi duplicado nunca tardío | 3 pruebas, entre ellas las propiedades INV-01 y P-4 |
+| El casi duplicado se compara con el último marcaje que no es tardío | `RN_023_a_near_duplicate_after_the_maximum_…` |
+| Otro turno sin la parte de la entrada | 4 pruebas, entre ellas `RN_004_an_entry_while_a_workday_without_a_shift_is_open_…` |
+| Otro turno sin mirar si el turno de su fecha ya se tomó | 3 pruebas, entre ellas `RN_005_b_an_entry_in_the_shift_of_its_date_that_another_workday_took_…` |
+| Otro turno de su propia fecha también para los que no son entrada | `RN_025_a_punch_that_is_not_an_entry_leaves_the_workday_only_for_the_shift_of_another_date` |
+
+### Trazabilidad
+
+| Regla | Código | Pruebas |
+|---|---|---|
+| RN-004 (ejemplos, ventana con su borde, el más cercano, empate, retardo grande, fuera de turno, entrada con una jornada sin turno abierta) | `WorkdayGrouping.Associate`, `BelongsToAnotherShift`, `WorkdayCalendar.DayOf` | `RN_004_*` (9, una con 2 casos) |
+| RN-005 (ejemplo de turno partido, (a), (b) con su borde, otro turno, el mismo turno, el turno de su fecha ya tomado, tras una salida sin entrada, tiempo después del horario, `DoubleShift` y `Ordinal`) | `WorkdayGrouping.Group`, `MayContinue`, `IsAnotherShift`, `Builder.LastClockOut`, `Builder.ReachWith`, `WorkdayGroup.Ordinal` | `RN_005_*` (26) y `The_workdays_of_a_date_are_numbered_in_order` |
+| RN-005 (jornada abierta, su vencimiento, entrada con la jornada abierta, `ClockOut` tardío con su borde) | `Builder.Deadline`, `Builder.Reach`, `WorkdayGroup.OpenUntil`, `WorkdayGroup.Late` | `RN_005_an_open_workday_stays_open_…`, `RN_005_b_a_segment_that_opens_before_the_scheduled_end_plus_the_grace_…` (3 casos), `RN_005_an_entry_while_the_workday_is_open_…`, `RN_005_a_late_exit_joins_the_open_workday_…` (3 casos), `RN_005_after_a_late_exit_the_next_entry_opens_a_new_workday`, `RN_005_without_a_schedule_the_first_exit_after_the_maximum_is_the_late_exit_…`, `RN_005_only_the_first_exit_after_the_maximum_is_the_late_exit_…`, `RN_005_with_the_workday_open_an_exit_up_to_its_entry_plus_the_maximum_…` |
+| RN-025 (c) (salida sin entrada: a qué jornada pertenece, también después del primer marcaje de una jornada; solo el turno de otra fecha la saca) | `WorkdayGrouping.Associate`, `BelongsToAnotherShift`, `IsAnotherShift`, `IsLateExit` | `RN_025_an_exit_without_its_entry_belongs_to_the_shift_…`, `RN_025_the_containment_of_an_exit_without_its_entry_ends_at_the_grace`, `RN_025_an_exit_of_the_next_shift_within_the_reach_of_a_closed_workday_…`, `RN_025_the_punches_of_the_next_shift_without_its_entry_open_its_workday_…`, `RN_025_a_punch_that_is_not_an_entry_leaves_the_workday_only_for_the_shift_of_another_date` |
+| RN-002, RN-003 (zona por día, fija desde el primer marcaje aunque la salida caiga en un día de otra zona; CP-29) | `CalendarDay`, `WorkdayCalendar.DayOf`, `WorkdayGroup.ReferenceZone` | `RN_002_and_RN_003_each_workday_takes_the_zone_…`, `A_change_of_zone_between_two_days_…`, la propiedad de RN-004 y RN-005 |
+| RN-024 (sincronización tardía; CP-31 b) | `WorkdayGrouping.Group` (recalcula sobre el conjunto completo) | `RN_024_an_entry_that_syncs_late_joins_the_exit_…`, `RN_024_example_an_offline_entry_before_an_online_one_…`, `INV_02_the_workdays_do_not_depend_on_the_order_of_arrival` |
+| RN-020 y RN-023 en la agrupación (el casi duplicado se queda en su jornada, con su borde, solo del mismo tipo, tardío después del máximo, sin quitarle la salida al tramo) | `PunchPairing.InForce`, `Builder.IsNearDuplicate`, `WorkdayGroupingRules.DuplicateWindow` | `RN_020_an_invalidated_punch_does_not_open_or_join_a_workday`, `RN_023_*` (8, una con 2 casos) |
+| INV-01 (`W_d ≤ open_workday_max_hours`) | `Builder.Reach`, `Builder.ReachWith`, `MayContinue`, `KeepsItsExit` | `INV_01_the_punches_paired_in_a_workday_stay_within_…` (2,000 casos) |
+| INV-02 | `WorkdayGrouping.Group` | `INV_02_the_workdays_do_not_depend_on_the_order_of_arrival` (2,000 casos × 4 permutaciones) |
+| P-4 (cada marcaje que cuenta en exactamente una jornada) | `WorkdayGrouping.Group` | `P_4_every_punch_that_counts_is_in_exactly_one_workday_…` (2,000 casos) |
+| Validación del calendario y de las reglas; los valores llegan de las reglas (invariante 7 de AI-01) | `WorkdayCalendar.Of`, `WorkdayGrouping.Group`, `WorkdayGroupingRules` | `The_calendar_has_consecutive_days_…`, `The_values_of_the_rules_are_not_negative_…` (5 casos), `The_values_of_RN_004_RN_005_and_RN_023_come_from_the_rules_…` |
+
+### Cambios a docs propuestos
+
+- **03 RN-004:** decir a qué jornada pertenece un marcaje que no es entrada y la abre (el turno que lo contiene hasta `fin + missing_clockout_grace_hours`), y que con zonas distintas por día la fecha local es la del día cuyo 00:00–24:00 contiene el instante.
+- **03 RN-005:** decir que `ClockIn + open_workday_max_hours` se cuenta desde la primera entrada de la jornada, que una entrada no continúa la jornada si su tramo pasaría de ese límite, que un tramo abierto en `fin + gracia` o después solo vence en ese límite, que solo una jornada de cada fecha toma el turno, que la salida tardía es una sola (el primer `ClockOut` después de ese límite que no sea de otro turno) y cualquier otro marcaje posterior abre su jornada, que "otro turno" (RN-004 para una entrada, RN-025 (c) para los demás marcajes) se revisa para todo marcaje que se une a una jornada ya empezada, salvo los de la jornada abierta hasta `ClockIn + open_workday_max_hours`, y que es el turno de otra fecha o, para una entrada, el de su fecha que ninguna jornada tomó; y que "tras un `ClockOut`" incluye una salida sin su entrada, con el límite contado desde la entrada que continúa la jornada.
+- **03 RN-023:** decir que el casi duplicado se queda en la jornada del marcaje anterior aunque RN-004 o RN-025 (c) lo dieran a otro turno, y que después de `ClockIn + open_workday_max_hours` entra como la salida tardía, sin emparejarse.
+- **03 RN-002 / RN-149:** decir que la zona de la jornada es la de la fecha local de su primer marcaje cuando difiere de la de su `WorkdayDate`.
+
+## 4. Clasificación, límite, banderas y la fachada (parte 16d)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Entradas | `WorkdayInputs`, `WorkdayDay`, `WorkdayRuleSet` (`WorkdayCalculator.cs`) | Los marcajes con su valor vigente, los días consecutivos con lo que el motor necesita de cada uno (zona, horas programadas, pausas del horario, tipo de día, festivo y designado, versión de la plantilla, modalidad de RN-140, menor de 16, exención total de RN-241, convenio de RN-168, extra preautorizada) y el instante del cálculo (`AsOf`). Los valores (`WorkdayRuleSet`) traen las políticas de 16b y 16c, la ventana nocturna, el umbral de la mixta, los tres máximos diarios, el de menores de 16 y el valor menor de la empresa, todos del conjunto legal y las políticas vigentes, nunca constantes. |
+| Fachada | `WorkdayCalculator.Calculate` | Agrupa (16c), empareja (16a) y calcula las horas (16b) de cada jornada, y le agrega su clasificación, su límite y sus banderas. Devuelve una `WorkdayResult` por jornada, en orden. |
+| Clasificación (RN-045) | `WorkdayCalculator.Result` con `WorkdayClassifier` de `Scheduling.Contracts` | `Actual`: los intervalos efectivos de la jornada (`WorkedTime.EffectiveIntervals`) en la zona de la jornada (`ActualWorkdayType`, con sus minutos nocturnos). `WorkdayType`: la de `ScheduledHours.Effective` (tramos menos pausas programadas que no computan) en la zona de la jornada si la jornada tomó el turno; si no, la real (RN-044). |
+| Límite diario (RN-046) | `WorkdayCalculator.DailyLimit` | `L_d` según `WorkdayType`; con menos de 16 años en la fecha, a lo más el de menores; a lo más el valor de la empresa. |
+| Jornada abierta (RN-005) | `WorkdayCalculator.Result`, `Suppressed` | `Open` si `AsOf` es anterior a `OpenUntil` (16c). Mientras tanto no faltan ni la salida ni el fin de la pausa abierta; desde `OpenUntil`, `MissingPunch(ClockOut)` e `Incomplete`. |
+| Banderas (RN-030, RN-031, RN-241, RN-168) | `WorkdayFlags` | `Open`, `Incomplete` (queda algún `MissingPunch`), `Provisional` (un marcaje en revisión o uno fuera de secuencia), `Corrected`, `Disputed` (también por la corrección que invalidó un marcaje de la jornada), `NoAgreement`, `Exempt`. `PostClose` existe y el motor nunca la pone. |
+| Marcajes invalidados (RN-020, RN-162) | `WorkdayCalculator.Invalidated`, `WorkdayResult.Invalidated` | Un marcaje `Invalidated` no cuenta, pero se queda con la jornada en la que cae para que su corrección la marque (`Corrected`, y `Disputed` si es `EmployerResolved`): la que lo contiene entre su primer y su último marcaje o, si ninguna, la más cercana hasta `open_workday_max_hours` (en empate, la anterior). Más lejos no es de ninguna. |
+| Columnas de ENT-WorkdayRecord | `WorkdayResult` | `WorkdayDate`, `Ordinal`/`DoubleShift`, `ReferenceTimeZone`, `WorkMode`, `DayKind`, `IsHoliday`, `IsDesignatedToWork`, `WorkdayType`, `ActualWorkdayType`, `ScheduleVersionId`, `ExpectedStartUtc`, `ExpectedEndOrdinaryUtc`, `FirstClockInUtc`, `LastClockOutUtc`, `ScheduledMinutes`, los minutos de 16b, `L_d`, las banderas, los tramos y los marcajes de la jornada. Lo que depende de retardos, faltas o extra queda para F2. |
+| Pruebas | `WorkdayCalculatorTests`, `WorkdayCalculatorPropertyTests` | 224 pruebas en el proyecto al terminar la 16d, 3 de ellas propiedades nuevas de 2,000 casos. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **`Calculate` devuelve una lista, una `WorkdayResult` por jornada.** 10 BLK-F1-016 escribe `→ WorkdayResult`, pero los marcajes de una ventana (RN-024, d−1..d+1) dan varias jornadas y BLK-F1-017 guarda cada una.
+- `SUPUESTO:` **El motor recibe los hechos de cada día ya resueltos.** La zona, las horas y pausas programadas, el tipo de día, el festivo, la modalidad (RN-140), la edad, la exención (RN-241), el convenio (RN-168) y la extra preautorizada vienen de Scheduling, Organización y Compliance; los arma BLK-F1-017. El motor no lee `DayContext` ni el catálogo, y el instante del cálculo (`AsOf`) también se lo dan: no tiene reloj.
+- `SUPUESTO:` **Los hechos de la jornada son los del día de su `WorkdayDate`, no los del día de su primer marcaje.** Una entrada a las 22:00 del lunes que toma el turno de las 00:00 del martes es una jornada del martes: su festivo, su convenio, su edad y su exención son los del martes.
+- `SUPUESTO:` **La clasificación del horario se recalcula en la zona de la jornada.** RN-149 dice que la clasificación se evalúa en la zona de la jornada. Scheduling guarda `ScheduledWorkdayType` de la versión con la zona del día; las dos solo difieren si la zona cambia entre la fecha local del primer marcaje y la `WorkdayDate`.
+- `SUPUESTO:` **Solo la jornada que tomó el turno tiene horario.** Sus pausas programadas, su inicio esperado, su extra preautorizada, su `ScheduleVersionId` y su `S_d`. Las demás jornadas de esa fecha (`DoubleShift`) y las que quedaron fuera de turno se calculan sin horario (RN-044) y las gobierna su clasificación real.
+- `SUPUESTO:` **Con la jornada abierta solo se suprimen `MissingPunch(ClockOut)` y `MissingPunch(BreakEnd)`.** La falta de entrada de una salida sin entrada ya es un hecho aunque la jornada siga abierta, así que la jornada es `Open` e `Incomplete` a la vez. La jornada vence en `OpenUntil` exactamente (RN-005: "al vencer").
+- `SUPUESTO:` **Un marcaje fuera de secuencia ya hace `Provisional` la jornada.** D18 lo manda a "en revisión", pero quien guarda ese cambio de estado es BLK-F1-017; mientras tanto el motor no presenta la jornada como definitiva.
+- `SUPUESTO:` **La exención total (RN-241) quita todo `MissingPunch` y deja la bandera `Exempt`; las horas se calculan igual.** Si el trabajador exento marcó, sus marcajes cuentan.
+- `SUPUESTO:` **Un marcaje invalidado marca la jornada en la que cae.** La tabla de estados de 03 pide, para `InvalidatePunch` → `Accepted` / `EmployerResolved`, "recálculo; `Disputed` si `EmployerResolved`", y RN-031 marca `Corrected` la jornada con algún valor corregido; pero el marcaje invalidado ya no cuenta (RN-020) y por eso no queda en ninguna jornada por la agrupación. Se queda con la que lo contiene entre su primer y su último marcaje; si ninguna lo contiene (una entrada duplicada antes de la primera, una salida errónea después de la última), con la más cercana hasta `open_workday_max_hours`, y en empate con la anterior. Más lejos no hay jornada que marcar: la corrección queda en su propio registro (RN-165). No se usa RN-004 porque el calendario solo tiene que cubrir los marcajes que cuentan.
+- `SUPUESTO:` **El valor menor de la empresa (RN-046, nivel M) es un solo límite diario para los tres tipos.** Si la empresa fijara uno por tipo, cambia la entrada, no el motor.
+- `SUPUESTO:` **`PostClose` es de quien guarda la jornada.** Pide comparar con el periodo cerrado, que el motor no ve (BLK-F1-017).
+
+### Evidencia de mutación
+
+Cada cambio se hizo a propósito en `WorkdayCalculator.cs`, con las pruebas sin tocar, y se revirtió:
+
+| Mutación | Pruebas que fallan |
+|---|---|
+| El horario no gobierna (siempre la clasificación real) | 5 pruebas, entre ellas `RN_045_the_schedule_governs_…` y la propiedad INV-07 |
+| El horario se clasifica por sus tramos, sin quitar sus pausas | `RN_045_the_schedule_is_classified_by_its_segments_minus_…` y la propiedad INV-07 |
+| El horario se clasifica en la zona del día | `RN_149_…` y la propiedad INV-07 |
+| El tiempo real se clasifica en la zona del día | `RN_149_…` y la propiedad INV-07 |
+| Toda jornada de la fecha usa el plan del horario | `RN_026_and_RN_027_only_the_workday_that_took_the_shift_…` |
+| Sin las pausas del horario | `RN_026_and_RN_027_only_the_workday_that_took_the_shift_…` |
+| Sin la extra preautorizada | `RN_026_and_RN_027_only_the_workday_that_took_the_shift_…` |
+| Sigue abierta en `OpenUntil` (`≤`) | `RN_005_at_its_deadline_…` (2 casos) |
+| Abierta sin mirar `AsOf` | 8 pruebas, entre ellas la propiedad RN-031 |
+| Con la jornada abierta se suprime toda falta | `RN_025_an_exit_without_its_entry_is_missing_its_entry_even_while_…` |
+| La exención no suprime las faltas | `RN_241_…` y la propiedad RN-031 |
+| Con la jornada abierta falta el fin de la pausa | `RN_005_while_open_…` y la propiedad RN-031 |
+| `Provisional` sin los fuera de secuencia | `RN_022_and_D18_…` y la propiedad RN-031 |
+| `Provisional` sin los marcajes en revisión | `RN_030_…` y la propiedad RN-031 |
+| `Corrected` se toma de `Disputed` | `RN_162_…` (2 casos) y la propiedad RN-031 |
+| `Corrected` sin los marcajes invalidados | 5 pruebas, entre ellas `RN_162_an_invalidated_punch_does_not_count_but_…` y la propiedad RN-031 |
+| `Disputed` sin los marcajes invalidados | 5 pruebas, entre ellas `RN_162_an_invalidated_punch_between_two_workdays_…` y la propiedad RN-031 |
+| Un marcaje invalidado va con la jornada más lejana (`MaxBy`) | `RN_162_an_invalidated_punch_between_two_workdays_…` (2 casos) y la propiedad RN-031 |
+| Hasta `open_workday_max_hours` con `<` | `RN_162_an_invalidated_punch_outside_every_workday_…` (caso de 02:00) y la propiedad RN-031 |
+| La distancia después de la jornada se mide desde su primer marcaje | 3 pruebas, entre ellas la propiedad RN-031 |
+| Los marcajes que cuentan pasan como invalidados | 10 pruebas, entre ellas la propiedad RN-031 |
+| Los invalidados sin el orden de RN-021 | `RN_162_an_invalidated_punch_does_not_count_but_…` (3 casos) |
+| Sin la guarda de "ninguna jornada" | 4 pruebas, entre ellas `RN_162_without_any_workday_…` |
+| Sin `NoAgreement` | 3 pruebas, entre ellas la propiedad RN-031 |
+| Sin la bandera `Exempt` | `RN_241_…` y la propiedad RN-031 |
+| `Incomplete` con las faltas antes de suprimirlas | 6 pruebas, entre ellas la propiedad RN-031 |
+| Sin el tope de menores de 16 | 6 pruebas, entre ellas la propiedad INV-07 |
+| Sin el valor de la empresa | 3 pruebas, entre ellas la propiedad INV-07 |
+| Límites de nocturna y mixta cruzados | 9 pruebas, entre ellas los ejemplos de RN-045 |
+| `ScheduleVersionId` también en la jornada sin horario | `RN_045_and_RN_005_a_second_workday_of_the_date_…` |
+| `LastClockOut` es la salida del último tramo aunque esté abierto | `the_expected_times_come_from_the_shift_…` |
+| Sin validar el umbral de la mixta | `the_daily_limits_and_the_threshold_…` (sin marcajes; con marcajes lo rechaza `WorkdayClassifier`) |
+| Sin validar el valor de la empresa | `the_daily_limits_and_the_threshold_…` |
+| Los hechos son los del día anterior a la `WorkdayDate` | 5 pruebas, entre ellas `RN_004_the_facts_of_the_day_…` |
+| El tope de menores se aplica a los mayores | 25 pruebas |
+
+### Trazabilidad
+
+| Regla | Código | Pruebas |
+|---|---|---|
+| RN-045 (los 5 ejemplos, con y sin horario) | `WorkdayCalculator.Result`, `WorkdayClassifier` | `RN_045_and_RN_046_examples_…` (10 casos) |
+| RN-045 (el horario gobierna, de día y de noche; se clasifican sus tramos menos sus pausas que no computan) | `WorkdayCalculator.Result` | `RN_045_the_schedule_governs_…`, `RN_045_a_night_schedule_governs_…`, `RN_045_the_schedule_is_classified_by_its_segments_minus_…` |
+| RN-044, RN-045 y RN-005 (la segunda jornada de la fecha no tiene horario) | `WorkdayCalculator.Result` | `RN_045_and_RN_005_a_second_workday_of_the_date_has_no_schedule_…` |
+| RN-149 (clasificación en la zona de la jornada; CP-29) | `WorkdayCalculator.Result` | `RN_149_the_schedule_and_the_real_time_are_classified_in_the_zone_of_the_workday_…` |
+| RN-046 (tipos, menores de 16, valor de la empresa) | `WorkdayCalculator.DailyLimit` | `RN_046_the_daily_limit_…` (10 casos) |
+| RN-005 (jornada abierta y su vencimiento, con y sin horario, pausa abierta) | `WorkdayCalculator.Result`, `Suppressed` | `RN_005_before_its_deadline_…`, `RN_005_at_its_deadline_…` (5 casos), `RN_005_while_open_neither_the_exit_nor_the_end_of_its_break_…` |
+| RN-025 (la falta de entrada no se suprime) | `Suppressed` | `RN_025_an_exit_without_its_entry_is_missing_its_entry_even_while_…` |
+| RN-241 (y las horas se calculan igual) | `Suppressed`, `WorkdayFlags.Exempt` | `RN_241_a_total_exemption_…` (2 casos) |
+| RN-030, RN-022 y D18 (`Provisional`) | `WorkdayCalculator.Result` | `RN_030_a_punch_under_review_…`, `RN_022_and_D18_a_punch_out_of_sequence_…` |
+| RN-162 (`Corrected`, `Disputed`) | `WorkdayCalculator.Result` | `RN_162_a_corrected_value_and_a_value_resolved_by_the_employer_…` (4 casos) |
+| RN-162, RN-020 y la tabla de estados de 03 (`InvalidatePunch`: el marcaje invalidado no cuenta y su corrección marca la jornada en la que cae) | `WorkdayCalculator.Invalidated`, `WorkdayResult.Invalidated` | `RN_162_an_invalidated_punch_does_not_count_but_…` (3 casos), `RN_162_an_invalidated_punch_outside_every_workday_…` (3 casos), `RN_162_an_invalidated_punch_between_two_workdays_…` (3 casos), `RN_162_without_any_workday_…` y la propiedad RN-031 |
+| RN-168 (`NoAgreement`) | `WorkdayCalculator.Result` | `RN_168_without_an_agreement_of_register_…` |
+| RN-004 (los hechos del día de la `WorkdayDate`) | `WorkdayCalculator.Calculate` | `RN_004_the_facts_of_the_day_come_from_the_date_of_the_workday_…` |
+| RN-026 y RN-027 (solo la jornada con turno usa el plan del horario) | `WorkdayCalculator.Result` | `RN_026_and_RN_027_only_the_workday_that_took_the_shift_…` |
+| Columnas de ENT-WorkdayRecord | `WorkdayResult` | `the_expected_times_come_from_the_shift_and_the_real_ones_from_the_segments` y las anteriores |
+| INV-04 | `WorkdayCalculator.Calculate` | `INV_04_without_schedules_the_zone_changes_only_the_dates_and_the_classification_…` (2,000 casos, en pares de zonas) |
+| INV-07 (y RN-046 con su oráculo) | `WorkdayCalculator.Result`, `DailyLimit` | `INV_07_the_classification_counts_the_minutes_between_20_and_6_local_…` (2,000 casos) |
+| RN-031 | `WorkdayFlags` | `RN_031_the_flags_follow_the_anomalies_the_punches_and_the_facts_…` (2,000 casos) |
+| Validación de los valores | `WorkdayCalculator.Calculate` | `each_day_appears_once`, `the_daily_limits_and_the_threshold_of_a_mixed_workday_are_positive` (7 casos, con y sin marcajes) |
+
+### Cambios a docs propuestos
+
+- **10 BLK-F1-016:** escribir la salida como una lista (`IReadOnlyList<WorkdayResult>`, una por jornada) y agregar el instante del cálculo (`AsOf`) a las entradas.
+- **03 RN-045 / RN-149:** decir que la clasificación del horario se calcula en la zona de la jornada aunque difiera del `ScheduledWorkdayType` de la versión.
+- **03 RN-031:** decir que `Provisional` también cubre un marcaje fuera de secuencia que todavía no pasa a revisión, y que con la jornada abierta solo se suprimen la falta de salida y la del fin de la pausa abierta.
+- **03 RN-241:** decir que con la exención total las horas de los marcajes que haya se calculan igual.
+- **03 RN-031 / tabla de estados:** decir a qué jornada marca la corrección que invalida un marcaje: la que lo contiene entre su primer y su último marcaje o la más cercana hasta `open_workday_max_hours` (en empate, la anterior).
+
+## 5. Casos legales, zonas y cierre (parte 16e)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| *Fixtures* de 03 §15 | `tests/fixtures/legal/CP-01.yaml`, `CP-02.yaml`, `CP-03.yaml` | El formato de 11 §3.2. El título, las reglas y los valores esperados se copian de la tabla y los casos de 03 §15; `docs` es la variable `{{DOCS_TAG}}`. CP-01 trae su variante "comida con salida libre"; CP-02, los cuatro horarios del caso (15:00–22:30, 17:00–00:30, 05:00–13:00 y 22:00–05:00); CP-03, la noche del 6 al 7 de noviembre y el sábado 13 de marzo marcado exacto. |
+| Lector | `LegalCases/LegalFixture.cs` (YamlDotNet 18.1.0, MIT, solo en el proyecto de pruebas) | Estricto: una llave desconocida o que falta, un valor que no es del tipo esperado, un enum escrito por número, una zona que no está en la tzdb, una pausa fuera de su turno, un `patch` que no apunta a algo que ya existe en `context`, `schedule` o `punches`, o una hora local que el cambio de horario repite u omite, son error. Así un *fixture* no pasa por algo que el lector ignoró. |
+| Entradas que arma | `LegalFixture.Scenario` | Los turnos en la zona del caso (un fin a la misma hora o antes del inicio es del día siguiente; una pausa antes del inicio del turno, también) y su `S_d` con `ScheduledHours` (su propia lectura de RN-003; ver el `SUPUESTO:` de `S_d`); los días desde el anterior a la primera fecha hasta el posterior a la última, con turno los que lo tienen y los demás según la semana de 03 §15 (sábado no laborable, domingo descanso); los valores del catálogo de 2027 con las políticas del caso, y el instante del cálculo siete días después del último marcaje, así que la jornada ya cerró. |
+| *Runner* | `LegalCases/LegalCaseTests.cs` | Cada caso y cada variante pasa por `WorkdayCalculator.Calculate` y da exactamente una jornada. Revisa `workdayDate`, `classification`, `nightMinutes`, `dailyLimitMinutes`, `scheduledMinutes`, `computableBreakMinutes` y `workedMinutes`. Lo que calcula otro bloque (`lateArrivalMinutes`, `shortfallMinutes`, `excessMinutes`, `ordinaryCapMinutes`, `overtime`) está en `pending` con su bloque y se reporta en la salida de la prueba. |
+| Regla 3 de 11 §3.2 | `A_key_of_what_is_expected_is_checked_or_pending_on_another_block_that_has_not_merged` | Una llave que el *runner* no revisa y no está pendiente hace fallar; una llave pendiente que el *runner* ya revisa, también, y una pendiente de BLK-F1-016. Cuando BLK-F2-005 o BLK-F2-011 agreguen su llave al *runner*, el *fixture* que todavía la tenga pendiente falla hasta quitarla. |
+| TST-078 en el motor | `Workdays/MexicanZonesTests.cs` | Las 12 zonas de la tabla son exactamente `MexicoTimeZones.All`. Una jornada nocturna que cruza medianoche en cada zona. Las noches de cambio de horario en la frontera (7, 9 y 8 horas reales, nueve casos). Una hora repetida (de la primera a la segunda 01:30 es una hora) y una omitida. El viajero Tijuana → CDMX: cada jornada toma la zona de su entrada y sus tiempos son los de un calendario todo en CDMX. La propiedad de 2,000 casos con la zona de cada día al azar entre las 12: cambian las fechas y la clasificación, nunca los tiempos. |
+| Una línea del motor | `WorkdayGrouping.Associate` | `if (day.Scheduled is not { } shift)` pasa a `var shift = day.Scheduled; if (shift is null)`, sin cambio de comportamiento. Con el patrón, el mutante que lo niega no compila y Stryker descarta todos los mutantes de la función, así que RN-004 quedaba sin medir. |
+| Pruebas | `LegalCaseTests`, `LegalFixtureTests`, `MexicanZonesTests`, `IntervalSetTests` y una nueva en cada una de `WorkdayCalculatorTests`, `WorkedTimeCalculatorTests` y `WorkdayGroupingTests` | 285 pruebas en el proyecto al terminar la 16e. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El *runner* solo revisa lo que calcula el motor.** El ejemplo de 11 §3.2 deja `lateArrivalMinutes: 0` sin pendiente, pero el retardo es de BLK-F2-005 (10 BLK-F1-016, "No incluye"), así que en CP-01 está pendiente de BLK-F2-005. `shortfallMinutes` de CP-03 también; `excessMinutes`, `ordinaryCapMinutes` y `overtime`, de BLK-F2-011.
+- `SUPUESTO:` **Un bloque "tiene merge" cuando el *runner* revisa sus llaves.** El *runner* no puede ver qué bloques ya están en `main`; la regla 3 de 11 §3.2 se cumple porque el bloque que calcula una llave la agrega a `Checks` en su PR, y ese PR falla mientras algún *fixture* la tenga pendiente.
+- `SUPUESTO:` **Las llaves de `expect` que no están en el ejemplo de 11 §3.2 vienen de 03 §15.** `nightMinutes` (la N de CP-02), `computableBreakMinutes` (la "comida computable" de CP-01, 30 min), `excessMinutes` (`Excess_d` de CP-01), `ordinaryCapMinutes` (`C_d` de CP-03) y `shortfallMinutes` (el "sin faltante" de CP-03). El nombre en inglés y en minutos sigue al del ejemplo.
+- `SUPUESTO:` **Las políticas de otro bloque se aceptan sin efecto y una desconocida es error.** `Attendance.grace_in_minutes` y `Attendance.grace_out_minutes` son del retardo (BLK-F2-005); `Attendance.break_overrun_grace_minutes` y `Attendance.early_arrival_counts` cambian las reglas del motor. `distributionAgreement` (CP-03) tiene que ser `true` o `false` y no cambia nada aquí: solo mueve `C_d` (RN-080, BLK-F2-011).
+- `SUPUESTO:` **En el *runner*, `S_d` es una entrada del motor, no algo que se verifique contra Scheduling.** El motor devuelve el `ScheduledHours` que recibe; en producción lo arma BLK-F1-017 desde Scheduling y aquí lo arma `LegalFixture` con su propia lectura de RN-003. Por eso `scheduledMinutes` del *runner* solo comprueba que el *fixture* coincide con 03 §15 y que el motor no lo cambia. El cálculo de producción de esos `S_d` (CP-01: 420 y 390 con salida libre; CP-03: 480 el 6-nov y 360 el 13-mar en Ciudad Juárez) se prueba en `Jornada.Modules.Scheduling.Tests` (`ScheduledDayTests`, `CP_01_…` y `CP_03_…`).
+- `SUPUESTO:` **Una hora local repetida u omitida en un marcaje es error del *fixture*.** Un marcaje es un instante y `local` no dice cuál de las dos 01:30 es; los casos de horas repetidas y omitidas de TST-078 se escriben en `MexicanZonesTests` con instantes.
+- `SUPUESTO:` **`docs` se queda en `{{DOCS_TAG}}` hasta que el dueño cree el tag.** 10 §1 y `docs/development/ajustes-del-repositorio.md` §8 lo dejan pendiente; el PR que cree el tag cambia la prueba y los *fixtures* juntos (regla 2 de 11 §3.2).
+- `SUPUESTO:` **Este bloque exige el *fixture* de CP-01, CP-02 y CP-03; el de los demás CP llega con su bloque.** El job `traceability` de 11 §2, que exige un *fixture* por cada CP, todavía no existe y no es de este bloque.
+- **TST-001 y TST-003 quedan en su parte de `W_d` y clasificación** (11 §2.2, la columna de bloques): la extra no autorizada de CP-01 y los 63 minutos de CP-03 son de BLK-F2-011. **TST-078** queda en su parte del motor; la exportación ISO 8601 con desplazamiento y nombre IANA es de BLK-F2-006.
+
+### Cobertura y mutación
+
+Medidas sobre el motor (`Domain/Workdays` de `Jornada.Modules.Attendance`), con las 285 pruebas del proyecto, en local; el umbral es el de 10 BLK-F1-016 y 11 §5.2.
+
+| Medida | Herramienta | Resultado | Umbral |
+|---|---|---|---|
+| Líneas | coverlet.console 10.1.1 | 100 % (596 de 596) | ≥ 90 % |
+| Ramas | coverlet.console 10.1.1 | 99.77 % (440 de 441) | ≥ 85 % |
+| Mutación | Stryker.NET 5.1.0 (`mtp`, `Domain/Workdays/**`) | 87.83 % (505 de 575 mutantes probados: 499 muertos, 6 por tiempo, 70 vivos) | ≥ 70 % |
+
+La rama que falta está en el `foreach` de las pausas programadas sin marcar de `WorkedTimeCalculator.Compute`. Por archivo, la mutación queda entre 80 % y 100 % en los que tienen lógica (`WorkdayGrouping` 97.2 %, `WorkedTimeCalculator` 87.2 %, `PunchPairing` 82.9 %, `IntervalSet` 81.8 %, `WorkdayCalculator` 81.8 %, `WorkdayCalendar` 80.0 %). Stryker no probó 89 mutantes que no compilan (por ejemplo `Count()` por `Sum()`, o quitar el cuerpo de un método que devuelve un valor) ni 110 que descarta por filtro.
+
+Los 70 vivos, por qué no son una prueba que falte:
+
+- **Mensajes de las excepciones (16) y validaciones de nulo (22).** Las pruebas exigen el tipo de la excepción, no su texto. Los nulos los descarta el compilador (*nullable* activado y `TreatWarningsAsErrors`), y sin la validación el siguiente acceso lanza igual.
+- **`|=` por `^=` en las banderas (7).** Cada bandera se pone una sola vez sobre `None`, así que las dos operaciones dan lo mismo.
+- **Bordes entre instantes iguales (19).** `Earliest`, `Latest`, `Overlap`, `Distance`, las uniones y diferencias de `IntervalSet`, la distancia y la contención de RN-004 y la distancia de un marcaje invalidado a una jornada (`Gap`; dentro de la jornada, cambiar el cero por la distancia a su último marcaje da un valor negativo que sigue siendo el menor): con los dos lados iguales, `<` y `≤` (o `>` y `≥`) dan el mismo resultado o el caso lo decide otra regla antes. La excepción es la contención de RN-004: solo cambia con una salida sin entrada marcada en el instante exacto del inicio de su turno, que no tiene prueba.
+- **Validaciones que otra validación cubre (3).** Quitar el `throw` de "cada día una vez" en `Calculate` (lo rechaza después `WorkdayCalendar.Of`), el `break` de `TakeFromStart` (con lo que queda en cero ya no toma nada) y la validación de una cantidad negativa en `TakeFromStart` (el motor nunca la pide).
+- **Desempates (1).** El `ThenBy` de `Match` por la ventana más temprana solo decide entre dos pares con el mismo traslape y la misma distancia.
+- **El orden del descuento de las pausas sin marcar (1).** Solo importa si dos pausas programadas sin marcar traslapan sus ventanas; ningún caso de 03 lo tiene y no tiene prueba.
+- **Otros (1).** `checked` en `WorkdayMinutes.Of`: un desbordamiento pide más de 4,000 años de jornada.
+
+Antes de medir, Stryker descartaba los 130 mutantes de `Associate` (RN-004) porque uno no compilaba (`is not { } shift` negado deja `shift` sin asignar); con la línea cambiada se miden todos. La primera corrida, sin esa función, dio 84.26 %. Dos vivos eran pruebas que faltaban y ya están: una pausa con tipo que computa aunque el horario tenga otras que no (`Any` por `All`), y las ventanas en cero (`<` por `≤` en la validación).
+
+El CI no corre Stryker: 11 §5.2 lo pide nocturno y el job se propone abajo, a la espera de la decisión del dueño sobre el presupuesto de CI.
+
+### Trazabilidad
+
+| Regla o prueba | Código | Pruebas |
+|---|---|---|
+| TST-001 (CP-01, `W_d` y clasificación; con su variante) | `LegalCases/LegalCaseTests.cs`, `tests/fixtures/legal/CP-01.yaml` | `The_workday_of_a_legal_case_has_what_03_expects_except_what_is_pending` (CP-01, 2 casos) |
+| TST-001 (CP-01, `S_d` con el cálculo de Scheduling: 420 y 390) | `DayDefinition.Resolve` (Scheduling, RN-003) | `ScheduledDayTests.CP_01_the_night_of_22_to_05_counts_its_meal_…` (2 casos) |
+| TST-002 (CP-02, los cuatro horarios) | `tests/fixtures/legal/CP-02.yaml` | La misma teoría (CP-02, 4 casos) y, de las propiedades, INV-07 (16d) |
+| TST-003 (CP-03, `W_d` y clasificación; con su variante) | `tests/fixtures/legal/CP-03.yaml` | La misma teoría (CP-03, 2 casos) |
+| TST-003 (CP-03, `S_d` con el cálculo de Scheduling: 480 y 360) | `DayDefinition.Resolve` (Scheduling, RN-003) | `ScheduledDayTests.CP_03_in_Ciudad_Juarez_the_night_of_22_to_05_…` (2 casos) |
+| 11 §3.2 (formato, reglas 1 a 3) | `LegalFixture`, `LegalCaseTests`, `LegalFixtures` | `The_cases_of_this_block_have_their_fixture`, `A_fixture_is_a_case_of_03_with_its_title_and_its_rules_and_comes_from_the_frozen_docs`, `A_key_of_what_is_expected_is_checked_or_pending_on_another_block_that_has_not_merged`, `The_policies_that_only_other_blocks_read_are_of_blocks_that_have_not_merged` y `LegalFixtureTests` (20 casos) |
+| TST-078 (las 12 zonas, medianoche, cambio de horario, horas repetidas u omitidas, viajero, propiedad) | `WorkdayGrouping`, `WorkedTimeCalculator`, `WorkdayCalculator` | `MexicanZonesTests` (25 casos, uno de ellos la propiedad de 2,000 casos) |
+| RN-001…RN-005 y RN-149 en las 12 zonas | `WorkdayGrouping.Associate`, `WorkdayCalculator.Result` | `A_night_workday_that_crosses_midnight_…` (12 casos), `On_the_nights_the_border_changes_its_offset_…` (9 casos), `A_traveller_from_Tijuana_to_Mexico_City_…` |
+| RN-025 (una jornada de solo una salida) | `WorkdayResult.FirstClockIn`, `LastClockOut` | `RN_025_a_workday_of_only_an_exit_has_neither_its_first_entry_nor_its_last_exit` |
+| `IntervalSet` (un intervalo abierto no se cuenta) | `IntervalSet.Of` | `An_interval_open_at_one_end_is_not_time_the_engine_can_count` |
+| RN-026 (una pausa con tipo computa si la de su tipo computa, aunque el horario tenga otras que no) | `WorkedTimeCalculator.Counts` | `RN_026_a_break_with_its_type_counts_if_the_break_of_its_type_counts_even_with_others_in_the_schedule_that_do_not` |
+| RN-004, RN-005 y RN-023 (las ventanas pueden ser cero) | `WorkdayGrouping.Group` | `The_windows_of_the_rules_may_be_zero` |
+
+### Cambios a docs propuestos
+
+- **11 §3.2:** decir qué llaves de `expect` existen (las de esta parte y las que agreguen BLK-F2-005 y BLK-F2-011), que una hora local repetida u omitida en `local` es error del *fixture*, cómo se resuelve un turno o una pausa que cruza medianoche, qué días arma el *runner* alrededor del caso y con qué tipo, y que `lateArrivalMinutes` del ejemplo es de BLK-F2-005, así que va en `pending` mientras no tenga merge.
+- **11 §3.2, regla 3:** escribirla como la cumple el *runner*: el bloque que calcula una llave la agrega al *runner* y en ese PR ningún *fixture* puede tenerla pendiente.
+- **11 §5.2 y 10 BLK-F1-016:** la mutación es "nocturna", pero el CI no tiene un job nocturno de Stryker. Se propone uno para el motor, la proyección, `Integrity` y `TimeTracking.Domain`; agregarlo espera la decisión del dueño sobre el presupuesto de CI (pregunta abierta en [Eduard0corona/ChecadorDigital#210](https://github.com/Eduard0corona/ChecadorDigital/pull/210)).

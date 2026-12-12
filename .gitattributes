@@ -29,6 +29,7 @@
 *.mp4 binary
 *.pmtiles binary
 *.bin binary
+*.nzd binary
 
 # Vectores dorados del verificador (05 §5.3): se comparan byte a byte, así que Git no debe tocarlos.
 # SUPUESTO: la ruta es la de 05 §5.3 (tests/Jornada.Verifier.Tests/vectors/v1/); se crea en el bloque de integridad.

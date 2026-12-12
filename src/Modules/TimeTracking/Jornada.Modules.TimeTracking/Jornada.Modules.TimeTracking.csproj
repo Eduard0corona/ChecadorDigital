@@ -2,10 +2,14 @@
 
   <!--
     Módulo TimeTracking (05 §3.2, §3.3, BLK-F0-003): esquema SQL "time". Cubre marcajes, verificación, señales de riesgo, revisión, dispositivos, correcciones y su aceptación.
-    Un proyecto con tipos internal; lo único público es TimeTrackingModule. Esqueleto: sin endpoints ni handlers todavía.
-    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio; ninguno ajeno hoy).
+    Un proyecto con tipos internal; lo único público es TimeTrackingModule. Desde BLK-F0-012 (parte 12a-1) tiene el marcaje provisional del esqueleto
+    caminante: time.Punch append-only, POST /api/v1/punches en línea y sin verificación, y GET /api/v1/me/punches. BLK-F1-006 lo reemplaza.
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia y adaptador HTTP) y proyectos .Contracts: el propio,
+    Organization (el contexto del marcaje, BLK-F1-002), Scheduling (la modalidad del día que elige la regla de verificación, BLK-F1-005 parte 5e-2),
+    Integrity (la cadena del trabajador), Platform (la base local de anonimizadores del marcaje web, BLK-F1-007 parte 7d) y, solo su espacio de nombres
+    Approvals, Requests (el puerto de aprobaciones de ADR-020, BLK-F1-019 parte 19h-1).
     Nunca el proyecto interno de otro módulo.
-    FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (TimeTrackingModule.MapTimeTrackingEndpoints); Domain/ no lo usa (regla 2).
+    FrameworkReference de ASP.NET Core para los endpoints del módulo (TimeTrackingModule.MapTimeTrackingEndpoints); Domain/ no lo usa (regla 2).
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.TimeTracking</RootNamespace>
@@ -19,7 +23,20 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.TimeTracking.Contracts\Jornada.Modules.TimeTracking.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\Scheduling\Jornada.Modules.Scheduling.Contracts\Jornada.Modules.Scheduling.Contracts.csproj" />
+    <ProjectReference Include="..\..\Integrity\Jornada.Modules.Integrity.Contracts\Jornada.Modules.Integrity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
+    <ProjectReference Include="..\..\Requests\Jornada.Modules.Requests.Contracts\Jornada.Modules.Requests.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The unit tests of the module (05 §3.3: tests/Jornada.Modules.<X>.Tests) test its pure rules of the punch directly (BLK-F1-006 part 6a). -->
+    <InternalsVisibleTo Include="Jornada.Modules.TimeTracking.Tests" />
+    <!-- The integration tests run the deferred steps of a correction (internal, BLK-F1-019 part 19f) over SQL Server, in a tenant scope, as Attendance's. -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
 </Project>

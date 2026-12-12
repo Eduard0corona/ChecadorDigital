@@ -18,7 +18,7 @@ internal sealed class TransactionBehavior<TResult>
     {
         _unitOfWork = unitOfWork ?? throw new InvalidOperationException(
             "No IUnitOfWork is registered, so a command cannot run inside a transaction (05 §3.5). Register the persistence " +
-            "implementation of the host (BLK-F0-004). Only tests and hosts without persistence may opt in to running commands " +
+            "of the host (services.AddJornadaPersistence). Only tests and hosts without persistence may opt in to running commands " +
             "without a transaction, explicitly, with services.AddPassThroughUnitOfWork().");
     }
 

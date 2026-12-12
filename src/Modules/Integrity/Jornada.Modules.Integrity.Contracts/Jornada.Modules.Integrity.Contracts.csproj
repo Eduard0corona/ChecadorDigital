@@ -3,11 +3,15 @@
   <!--
     Contratos del módulo Integrity (05 §3.2, §3.3, BLK-F0-003): lo único que los demás módulos pueden referenciar de Integrity (consultas
     síncronas, comandos publicados y eventos de integración versionados; solo IDs y enumeraciones, nunca datos personales).
-    Vacío a propósito: sin referencias hasta que un bloque funcional publique el primer contrato.
+    Desde BLK-F1-003 (parte 3b-1): el puerto del ledger (Ledger/IIntegrityLedger, 05 §3.4 y §5.5), con los ids de SharedKernel.
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.Integrity.Contracts</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+  </ItemGroup>
 
 </Project>

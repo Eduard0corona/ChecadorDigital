@@ -18,6 +18,7 @@
   <Folder Name="/src/BuildingBlocks/">
     <Project Path="src/BuildingBlocks/Jornada.SharedKernel/Jornada.SharedKernel.csproj" />
     <Project Path="src/BuildingBlocks/Jornada.Application/Jornada.Application.csproj" />
+    <Project Path="src/BuildingBlocks/Jornada.Infrastructure/Jornada.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Modules/Platform/">
     <Project Path="src/Modules/Platform/Jornada.Modules.Platform/Jornada.Modules.Platform.csproj" />
@@ -59,16 +60,32 @@
     <Project Path="src/Modules/Integrity/Jornada.Modules.Integrity/Jornada.Modules.Integrity.csproj" />
     <Project Path="src/Modules/Integrity/Jornada.Modules.Integrity.Contracts/Jornada.Modules.Integrity.Contracts.csproj" />
   </Folder>
+  <Folder Name="/src/Tools/">
+    <Project Path="src/Tools/Jornada.Verifier/Jornada.Verifier.csproj" />
+    <Project Path="src/Tools/Jornada.Verifier.Cli/Jornada.Verifier.Cli.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Jornada.Repo.Tests/Jornada.Repo.Tests.csproj" />
+    <Project Path="tests/Jornada.E2E.Seed/Jornada.E2E.Seed.csproj" />
     <Project Path="tests/Jornada.SharedKernel.Tests/Jornada.SharedKernel.Tests.csproj" />
+    <Project Path="tests/Jornada.Modules.Organization.Tests/Jornada.Modules.Organization.Tests.csproj" />
+    <Project Path="tests/Jornada.Modules.Platform.Tests/Jornada.Modules.Platform.Tests.csproj" />
+    <Project Path="tests/Jornada.Modules.Attendance.Tests/Jornada.Modules.Attendance.Tests.csproj" />
+    <Project Path="tests/Jornada.Modules.Compliance.Tests/Jornada.Modules.Compliance.Tests.csproj" />
+    <Project Path="tests/Jornada.Modules.Reporting.Tests/Jornada.Modules.Reporting.Tests.csproj" />
+    <Project Path="tests/Jornada.Modules.Scheduling.Tests/Jornada.Modules.Scheduling.Tests.csproj" />
+    <Project Path="tests/Jornada.Modules.TimeTracking.Tests/Jornada.Modules.TimeTracking.Tests.csproj" />
     <Project Path="tests/Jornada.Application.Tests/Jornada.Application.Tests.csproj" />
+    <Project Path="tests/Jornada.IntegrationTests/Jornada.IntegrationTests.csproj" />
     <Project Path="tests/Jornada.ServiceDefaults.Tests/Jornada.ServiceDefaults.Tests.csproj" />
     <Project Path="tests/Jornada.ModuleLogging.Fixtures/Jornada.ModuleLogging.Fixtures.csproj" />
     <Project Path="tests/Jornada.Api.Tests/Jornada.Api.Tests.csproj" />
     <Project Path="tests/Jornada.ArchitectureTests/Jornada.ArchitectureTests.csproj" />
+    <Project Path="tests/Jornada.Verifier.Tests/Jornada.Verifier.Tests.csproj" />
+    <Project Path="tests/Jornada.Verifier.Cli.Tests/Jornada.Verifier.Cli.Tests.csproj" />
   </Folder>
   <Folder Name="/tests/ArchitectureFixtures/">
+    <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Tenant/Jornada.Modules.FxR3Tenant.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxProvider/Jornada.Modules.FxProvider.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxProvider.Contracts/Jornada.Modules.FxProvider.Contracts.csproj" />
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxClean/Jornada.Modules.FxClean.csproj" />

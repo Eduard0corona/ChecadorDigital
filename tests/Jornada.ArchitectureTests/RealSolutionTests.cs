@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ArchUnitNET.Domain;
 using Jornada.ArchitectureTests.Rules;
 using Jornada.ArchitectureTests.Support;
@@ -86,6 +87,63 @@ public class RealSolutionTests
     }
 
     [Fact]
+    public void R1_the_exceptions_are_integrity_and_reporting_and_the_library_of_the_ledger_which_reaches_no_other_project_of_the_repository()
+    {
+        // ADR-IMP-002 (propuesto): the exception is closed (Integrity, which seals the ledger, and Reporting, which writes the evidence package of BLK-F1-030
+        // part 30d-1; one library), and the library adds no path to another module: no project reference in its project file nor in what MSBuild resolved for
+        // it (a Directory.Build.props, an Import or a wildcard the text does not show, and that the metadata omits when nothing uses it), and no Jornada.*
+        // assembly in its metadata (LedgerSpecificationTests also checks it references only the framework). Without the restore output, or without its
+        // projectReferences section, the test fails closed: "empty" counts only after the section was read.
+        ArchitectureRules.ModuleLibraries.Select(entry => $"{entry.Key} -> {string.Join(", ", entry.Value)}")
+            .ShouldBe(["Integrity -> Jornada.Verifier", "Reporting -> Jornada.Verifier"]);
+
+        var project = RepoFiles.FindProject("Jornada.Verifier").ShouldNotBeNull("the library of jornada-ledger/v1 and jornada-audit/v1 lives under src/");
+        RepoFiles.ProjectReferencesOf(project).ShouldBeEmpty();
+        ProjectAssets.ReadProjectReferences(project).ShouldNotBeNull("Jornada.Verifier has no restore output, or it has no projectReferences section to read")
+            .ShouldBeEmpty();
+        var library = RealSolution.Subject.Assemblies.Single(assembly => ArchitectureSubject.NameOf(assembly) == "Jornada.Verifier");
+        library.GetReferencedAssemblies()
+            .Select(reference => reference.Name)
+            .Where(name => name is not null && name.StartsWith("Jornada.", StringComparison.OrdinalIgnoreCase))
+            .ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void R1_the_cli_jornada_verify_reaches_only_the_library_of_the_ledger_and_no_module_host_or_building_block()
+    {
+        // BLK-F1-031 part 31b-1: jornada-verify is what a third party runs without the platform (SEC-009, RF-AUT-004), so it reaches the library that
+        // verifies (Jornada.Verifier) and the base library of .NET, and nothing else of the repository: in its project file, in what MSBuild resolved for
+        // it (fails closed without the restore output) and in the metadata of its assembly. The library itself reaches no project (the test above).
+        var project = RepoFiles.FindProject("Jornada.Verifier.Cli").ShouldNotBeNull("the CLI jornada-verify lives under src/Tools/");
+        RepoFiles.ProjectReferencesOf(project).ShouldBe(["Jornada.Verifier"]);
+        ProjectAssets.ReadProjectReferences(project).ShouldNotBeNull("Jornada.Verifier.Cli has no restore output, or it has no projectReferences section to read")
+            .ShouldBe(["Jornada.Verifier"]);
+        var cli = RealSolution.Subject.Assemblies.Single(assembly => ArchitectureSubject.NameOf(assembly) == "Jornada.Verifier.Cli");
+        cli.GetReferencedAssemblies()
+            .Select(reference => reference.Name)
+            .Where(name => name is not null && name.StartsWith("Jornada.", StringComparison.OrdinalIgnoreCase))
+            .ShouldBe(["Jornada.Verifier"]);
+
+        // Every assembly the CLI references, not only those of the repository (review of #361): the library and the base library of .NET, so that no
+        // package reaches the CLI through a transitive reference that the filter above would not see.
+        cli.GetReferencedAssemblies()
+            .Select(reference => reference.Name!)
+            .ShouldAllBe(name => name == "Jornada.Verifier" || name == "System" || name == "netstandard" || name.StartsWith("System.", StringComparison.Ordinal));
+
+        // And what NuGet resolved for it (SEC-053 keeps a lockfile per project): the project of the library and the analyzer that Directory.Build.props
+        // gives every project, nothing else.
+        using var lockFile = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(project)!, "packages.lock.json")));
+        var framework = lockFile.RootElement.GetProperty("dependencies").EnumerateObject().ShouldHaveSingleItem("the CLI targets one framework");
+        framework.Value.EnumerateObject()
+            .Select(dependency => $"{dependency.Name}: {dependency.Value.GetProperty("type").GetString()}")
+            .ShouldBe(["Microsoft.CodeAnalysis.BannedApiAnalyzers: Direct", "jornada.verifier: Project"]);
+        RepoFiles.MsBuild.Single(file => file.RelativePath == "Directory.Build.props").Document
+            .Descendants("PackageReference")
+            .Select(reference => (string?)reference.Attribute("Include"))
+            .ShouldBe(["Microsoft.CodeAnalysis.BannedApiAnalyzers"], "the analyzer every project gets is the only package Directory.Build.props adds");
+    }
+
+    [Fact]
     public void R1_no_props_or_targets_file_lives_under_src_modules_and_no_build_props_sits_between_it_and_the_root()
     {
         // A props or targets file under src/Modules/ (or a Directory.Build.props above it, below the root) is imported by the projects of modules and can add references
@@ -146,8 +204,9 @@ public class RealSolutionTests
     [Fact]
     public void R3_no_dbcontext_of_a_module_maps_tables_of_another_schema()
     {
-        // There is no DbContext yet (BLK-F0-004 adds them): the rule has nothing to build today and the fixtures prove it fires.
-        ArchitectureRules.SchemaOwnership(RealSolution.Subject).ShouldBeNone("Rule 3 (05 §3.4)");
+        // The module contexts derive from TenantDbContext (BLK-F0-004), whose constructor takes an ITenantContext: the factory gives it a double. No module has
+        // a DbContext yet (each block adds its own); the fixtures prove the rule builds one on TenantDbContext and fires.
+        ArchitectureRules.SchemaOwnership(RealSolution.Subject, TenantContexts.Create).ShouldBeNone("Rule 3 (05 §3.4)");
     }
 
     [Fact]
@@ -182,6 +241,22 @@ public class RealSolutionTests
     {
         ArchitectureRules.CyclesOf(ContractWhitelist.Official).ShouldBeNone("Rule 6 table (05 §3.4)");
         ContractWhitelist.Official.All.Where(e => e.Consumer is "Integrity" or "Platform").ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("TST", "TST-089")]
+    public void R6_the_modules_that_chain_facts_reach_integrity_only_through_the_ledger_port()
+    {
+        // 05 §3.4 draws TimeTracking, Compliance and Attendance using IIntegrityLedger, and Reporting ("manifiestos") reaches the ledger (the cut) and the
+        // evidence of the package (BLK-F1-030 part 30c); Organization ("bitácora") stays transversal until its contract exists (SUPUESTO in
+        // ContractWhitelist.Official).
+        var toIntegrity = ContractWhitelist.Official.All.Where(e => e.Provider == "Integrity" && e.Consumer != "Notifications").ToList();
+        toIntegrity.Where(e => e.Edge.Kind == ContractEdgeKind.Port)
+            .Select(e => $"{e.Consumer} -> {string.Join(", ", e.Edge.PortNamespaces)}")
+            .Order(StringComparer.Ordinal)
+            .ShouldBe(["Attendance -> Ledger", "Compliance -> Ledger", "Reporting -> Ledger, Evidence", "TimeTracking -> Ledger"]);
+        toIntegrity.Where(e => e.Edge.Kind == ContractEdgeKind.Transversal).Select(e => e.Consumer).Order(StringComparer.Ordinal).ShouldBe(["Organization"]);
+        toIntegrity.ShouldNotContain(e => e.Edge.Kind == ContractEdgeKind.Core, "Integrity is never an arrow of the acyclic graph");
     }
 
     [Fact]
@@ -223,7 +298,8 @@ public class RealSolutionTests
     [Fact]
     public void SEC_047_R8_log_parameters_that_can_identify_a_person_are_classified_or_reviewed()
     {
-        // SUPUESTO R8 (SEC-047): no module declares logs yet; the building blocks and the hosts do, with the few reviewed parameters of ReviewedLogParameters.
+        // R8 (SEC-047): the building blocks, the hosts and the modules declare logs; a parameter that is neither classified nor of a closed type is in
+        // ReviewedLogParameters, with the reason why it cannot identify a person.
         ArchitectureRules.LogClassification(RealSolution.Subject).ShouldBeNone("Rule R8 (SEC-047)");
     }
 

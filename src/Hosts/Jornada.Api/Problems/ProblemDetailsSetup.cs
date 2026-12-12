@@ -1,4 +1,5 @@
 using Jornada.Api.Http;
+using Jornada.Infrastructure.Http;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
@@ -11,7 +12,7 @@ public static class ProblemDetailsSetup
 {
     /// <summary>
     /// Registers <c>AddProblemDetails</c> with the normalizer of the host (so framework-generated problems follow the contract
-    /// too) and the handler of unhandled exceptions.
+    /// too), the handler of unhandled exceptions and the writer of the errors that endpoints return (<see cref="IErrorResponseWriter"/>).
     /// </summary>
     public static IServiceCollection AddJornadaProblemDetails(this IServiceCollection services)
     {
@@ -20,6 +21,9 @@ public static class ProblemDetailsSetup
         services.AddProblemDetails(options =>
             options.CustomizeProblemDetails = context => ProblemDetailsNormalizer.Normalize(context.HttpContext, context.ProblemDetails));
         services.AddExceptionHandler<GlobalExceptionHandler>();
+
+        // The errors that endpoints return through ToProblem (Infrastructure), including those of the modules, are written here.
+        services.AddSingleton<IErrorResponseWriter, ProblemErrorResponseWriter>();
         return services;
     }
 

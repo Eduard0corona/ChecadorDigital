@@ -1,0 +1,24 @@
+@page
+@model Jornada.Identity.Pages.Account.SelectTenantModel
+@{
+    ViewData["Title"] = "Elige la empresa";
+}
+<h1>Elige la empresa</h1>
+@if (Model.Error is not null)
+{
+    <p class="alert" role="alert">@Model.Error</p>
+}
+<form method="post">
+    <input type="hidden" asp-for="ReturnUrl" />
+    <fieldset>
+        <legend>¿Con qué empresa quieres entrar?</legend>
+        @foreach (var tenant in Model.Tenants)
+        {
+            <div class="option">
+                <input type="radio" id="tenant-@tenant.Id" name="Tenant" value="@tenant.Id" required />
+                <label for="tenant-@tenant.Id">@tenant.Name</label>
+            </div>
+        }
+    </fieldset>
+    <button type="submit">Continuar</button>
+</form>

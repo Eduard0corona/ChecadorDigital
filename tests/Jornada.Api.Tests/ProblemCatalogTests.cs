@@ -16,6 +16,7 @@ public sealed class ProblemCatalogTests
     [
         "ValidationFailed",
         "Unauthenticated",
+        "ReauthenticationRequired",
         "Forbidden",
         "NotFound",
         "MethodNotAllowed",
@@ -25,7 +26,11 @@ public sealed class ProblemCatalogTests
         "UnsupportedMediaType",
         "PreconditionRequired",
         "RateLimited",
+        "DownloadLinkExpired",
         "RequestRejected",
+        "IdempotencyKeyReused",
+        "IdempotencyKeyRequired",
+        "BusinessRuleViolated",
         "InternalError",
         "ServiceUnavailable",
     ];
@@ -71,6 +76,8 @@ public sealed class ProblemCatalogTests
         ProblemCodes.Unauthenticated.ShouldBe(ErrorCodes.Unauthenticated);
         ProblemCodes.Forbidden.ShouldBe(ErrorCodes.Forbidden);
         ProblemCodes.NotFound.ShouldBe(ErrorCodes.NotFound);
+        ProblemCodes.ConcurrencyConflict.ShouldBe(ErrorCodes.ConcurrencyConflict);
+        ProblemCodes.PreconditionRequired.ShouldBe(ErrorCodes.PreconditionRequired);
     }
 
     [Theory]
@@ -79,6 +86,12 @@ public sealed class ProblemCatalogTests
     [InlineData(ErrorType.Forbidden, 403, "Forbidden")]
     [InlineData(ErrorType.NotFound, 404, "NotFound")]
     [InlineData(ErrorType.Conflict, 409, "Conflict")]
+    [InlineData(ErrorType.PreconditionFailed, 412, "ConcurrencyConflict")]
+    [InlineData(ErrorType.PreconditionRequired, 428, "PreconditionRequired")]
+    [InlineData(ErrorType.BusinessRule, 422, "BusinessRuleViolated")]
+    [InlineData(ErrorType.MethodNotAllowed, 405, "MethodNotAllowed")]
+    [InlineData(ErrorType.RateLimited, 429, "RateLimited")]
+    [InlineData(ErrorType.Gone, 410, "DownloadLinkExpired")]
     [InlineData(ErrorType.Failure, 500, "InternalError")]
     public void Each_error_type_maps_to_its_status_and_default_code(ErrorType type, int status, string code)
     {
@@ -121,6 +134,32 @@ public sealed class ProblemCatalogTests
             shape.Status.ShouldBe(status);
             shape.Title.ShouldNotBeNullOrWhiteSpace();
         }
+    }
+
+    [Fact]
+    public void The_reason_of_an_error_becomes_the_extension_reason_and_an_error_without_one_has_none()
+    {
+        var refused = ProblemMapping.CreateProblem(Error.Conflict("PunchNotRecorded", "Tu marcaje no se registró.").WithReason("ChannelNotAllowed"));
+
+        refused.Status.ShouldBe(409);
+        refused.Detail.ShouldBe("Tu marcaje no se registró.");
+        refused.Extensions["code"].ShouldBe("PunchNotRecorded");
+        refused.Extensions["reason"].ShouldBe("ChannelNotAllowed");
+        ProblemMapping.CreateProblem(Error.Conflict("PunchNotRecorded", "m")).Extensions.ShouldNotContainKey("reason");
+    }
+
+    [Fact]
+    public void The_id_an_error_left_recorded_becomes_the_extension_of_its_name_and_an_error_without_one_has_none()
+    {
+        var attempt = Guid.CreateVersion7();
+        var recorded = ProblemMapping.CreateProblem(
+            Error.Conflict("PunchNotRecorded", "Tu marcaje no se registró.").WithReason("InactiveEmployment").WithReference("attemptId", attempt));
+
+        recorded.Status.ShouldBe(409);
+        recorded.Extensions["code"].ShouldBe("PunchNotRecorded");
+        recorded.Extensions["reason"].ShouldBe("InactiveEmployment");
+        recorded.Extensions["attemptId"].ShouldBe(attempt.ToString("D"), "07 §4: PunchNotRecordedProblem");
+        ProblemMapping.CreateProblem(Error.Conflict("PunchNotRecorded", "m").WithReason("InactiveEmployment")).Extensions.ShouldNotContainKey("attemptId");
     }
 
     [Fact]

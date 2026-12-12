@@ -1,0 +1,25 @@
+@page
+@model Jornada.Identity.Pages.Account.LoginWithPasskeyModel
+@{
+    ViewData["Title"] = "Verificación en dos pasos";
+}
+<h1>Verificación en dos pasos</h1>
+<p>Usa la llave de acceso (passkey) de tu teléfono o computadora: tu huella, tu rostro o el PIN del dispositivo.</p>
+@if (Model.Error is not null)
+{
+    <p class="alert" role="alert">@Model.Error</p>
+}
+<form method="post" data-passkey="get" data-options-url="@Model.OptionsUrl" novalidate>
+    <input type="hidden" asp-for="ReturnUrl" />
+    <input type="hidden" asp-for="Credential" value="" />
+    <p class="hint" id="passkey-status" role="status" aria-live="polite"></p>
+    <button type="button" data-passkey-start>Usar mi llave de acceso</button>
+</form>
+@if (Model.HasAuthenticator)
+{
+    <p><a asp-page="./LoginWith2fa" asp-route-ReturnUrl="@Model.ReturnUrl">Usar el código de mi app autenticadora</a></p>
+}
+<p><a asp-page="./LoginWithRecoveryCode" asp-route-ReturnUrl="@Model.ReturnUrl">¿No tienes tu dispositivo? Usa un código de recuperación</a></p>
+@section Scripts {
+    <script src="@Url.Content("~/js/passkey.js")"></script>
+}

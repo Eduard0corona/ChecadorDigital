@@ -54,5 +54,230 @@ internal static class ReviewedLogParameters
             "Jornada.ServiceDefaults.RedactingHealthCheck.CheckThrew",
             "healthCheckName",
             "The registration name of a health check, chosen in code by the host."),
+        new(
+            "Jornada.Identity",
+            "Jornada.Identity.Oidc.RefreshTokenReuseAlert.LogReuse",
+            "clientId",
+            "One of the client ids of JornadaOidc (constants: jornada-bff, jornada-mobile) or \"other\"; never text of the request."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogUpToDate",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogUpToDate",
+            "embeddedVersion",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogPublished",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogRejected",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person. \"unknown\" when latest.txt named none."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogRejected",
+            "embeddedVersion",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateJob.LogRejected",
+            "failures",
+            "The reasons of TzdbFiles.Check and TzdbValidation: text of the code with ids of IANA zones, years, offsets and a validated version; never bytes of the file."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogLoaded",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogStoreUnavailable",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET or of the Azure SDK); the message, which may carry addresses of the account, is not logged."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogStoreUnavailable",
+            "embeddedVersion",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogRejected",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogRejected",
+            "embeddedVersion",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogRejected",
+            "failures",
+            "The reasons of TzdbFiles.Check and TzdbValidation: text of the code with ids of IANA zones, years, offsets and a validated version; never bytes of the file."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogTooLate",
+            "version",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbStartup.LogTooLate",
+            "versionInUse",
+            "A version of the tzdb (2026f): validated against the pattern of IANA, or the one embedded in NodaTime; data of no person."),
+        new(
+            "Jornada.Infrastructure",
+            "Jornada.Infrastructure.TimeZones.TzdbUpdateSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET or of the Azure SDK); the message, which may carry addresses of the account, is not logged."),
+        new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.MissingPunchDetectionSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Reporting",
+            "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogCannotGenerate",
+            "errorCode",
+            "A code of the closed catalog ExportGenerationErrors (ExportTemplateNotFound, ExportFiltersUnreadable…) written by the code, not text typed by a user; the export and its workers are not logged."),
+        new(
+            "Jornada.Modules.Reporting",
+            "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogEvidenceDoesNotVerify",
+            "day",
+            "A UTC day as LocalDatePattern.Iso writes it (yyyy-MM-dd), or null, from the EvidenceIntegrityException of Integrity: the day of an anchor or of the evidence of the tenant, of no person (the worker of the finding is never logged, and the seq is an integer)."),
+        new(
+            "Jornada.Modules.Reporting",
+            "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogFailed",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core, of Azure.Storage or of the code); the message, which may carry the name of the server or of a blob, is not logged."),
+        new(
+            "Jornada.Modules.Reporting",
+            "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogNotDeleted",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core, of Azure.Storage or of the code); the message, which may carry the name of the server or of a blob, is not logged."),
+        new(
+            "Jornada.Modules.Reporting",
+            "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogNotKnown",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of EF Core); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Reporting",
+            "Jornada.Modules.Reporting.Exports.GenerateExportJob.LogRetried",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core, of Azure.Storage or of the code); the message, which may carry the name of the server or of a blob, is not logged."),
+        new(
+            "Jornada.Modules.Reporting",
+            "Jornada.Modules.Reporting.DailyFacts.DailyFactReconciliationSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Reporting",
+            "Jornada.Modules.Reporting.Exports.ExpiredExportsSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.RecalculateWorkdaysJob.LogFailed",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core or of the code); the message, which may carry values of the date or the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.RecalculateWorkdaysJob.LogNotReleased",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core or of the code); the message, which may carry values of the date or the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.RecalculateWorkdaysJob.LogRejected",
+            "errorCode",
+            "A code of the closed catalog of errors (ErrorCodes) of the rejected recalculation, not text typed by a user; the worker and the date are not logged."),
+        new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.WorkdayRecalcRequests.LogNotEnqueued",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.AnchorDailyRootsJob.LogMismatch",
+            "anchorDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the anchor of a tenant for a day, of no person."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.AnchorDailyRootsJob.LogBehind",
+            "nextDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the next day to anchor, of no person."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.AnchorDailyRootsSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.VerifyIntegrityJob.LogMismatch",
+            "anchorDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the anchor of a tenant for a day, of no person (the worker and the seq go only in the event)."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.VerifyIntegrityJob.LogBehind",
+            "nextDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the next day to verify, of no person."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.VerifyIntegrityJob.LogUnverified",
+            "date",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the day of an entry of a chain, of no person (the worker and the seq are not logged)."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.VerifyIntegritySchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.PlatformAnchorJob.LogWritten",
+            "platformDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the root of the platform for a day, of no tenant and no person (the counts are of tenants, never their ids)."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.PlatformAnchorJob.LogMismatch",
+            "platformDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the root of the platform for a day, of no tenant and no person."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.PlatformAnchorJob.LogBehind",
+            "nextDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the next day of the root of the platform, of no tenant and no person."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.PlatformAnchorJob.LogUnexpectedAnchor",
+            "platformDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the day of an anchor.json that is not canonical, whose tenant is not logged."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.PlatformAnchorSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Platform",
+            "Jornada.Modules.Platform.Anonymizers.AnonymizerNetworksJob.LogRejected",
+            "reason",
+            "Why the public file of ip2asn was rejected: a text of the code (Ip2AsnFile, BoundedReadStream, the job) with a line number and the limits, or the message of .NET for a gzip that is not one; never a value of the file, and the file has no data of a person."),
+        new(
+            "Jornada.Modules.Platform",
+            "Jornada.Modules.Platform.Anonymizers.AnonymizerNetworksSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Platform",
+            "Jornada.Modules.Platform.Geography.MunicipalitiesJob.LogRejected",
+            "reason",
+            "Why the file of the municipalities of INEGI was rejected: a text of the code (MunicipalityFile, BoundedReadStream, MunicipalityLoadReader, the job) with a line number, the limits, an error number of SQL Server or the code of a municipality (public geography), or the message of .NET for a gzip that is not one; never a coordinate, and the file has no data of a person."),
+        new(
+            "Jornada.Modules.Platform",
+            "Jornada.Modules.Platform.Geography.MunicipalitiesSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
     ];
 }

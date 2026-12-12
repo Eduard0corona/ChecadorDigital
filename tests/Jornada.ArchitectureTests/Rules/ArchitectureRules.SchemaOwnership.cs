@@ -39,9 +39,9 @@ internal static partial class ArchitectureRules
     /// </summary>
     /// <param name="subject">The assemblies to inspect.</param>
     /// <param name="createContext">
-    /// How to build a context (default: the constructor that takes the options, with <c>null</c> for any other parameter).
-    /// SUPUESTO: BLK-F0-004 adds a base <c>TenantDbContext</c> whose constructor takes more services; that block supplies a factory here
-    /// (a stub tenant context) instead of weakening the rule.
+    /// How to build a context (default: the constructor that takes the options, with <c>null</c> for any other parameter). A context on
+    /// <c>TenantDbContext</c> (BLK-F0-004) also takes an <c>ITenantContext</c>, which refuses <c>null</c>: the real solution passes
+    /// <c>TenantContexts.Create</c> (a tenant double) instead of weakening the rule.
     /// </param>
     /// <param name="reviewedQueryMappings">The reviewed list of query, function and stored-procedure mappings (default: <see cref="ReviewedQueryMappings.Official"/>).</param>
     public static IReadOnlyList<string> SchemaOwnership(

@@ -27,6 +27,11 @@ internal sealed class RecordingUnitOfWork(Probe probe) : IUnitOfWork
         probe.Add(result.IsSuccess ? "tx:commit" : "tx:rollback");
         return result;
     }
+
+    /// <summary>How many commands of the scope the dispatcher reported as failed.</summary>
+    public int FailedCommands { get; private set; }
+
+    public void OnCommandFailed() => FailedCommands++;
 }
 
 /// <summary>Keeps every audit entry and logs "audit" into the probe.</summary>

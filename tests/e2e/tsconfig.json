@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // The tests run in Node (Playwright's runner); the callbacks of page.evaluate run in the browser and only use fetch,
+    // which @types/node declares too.
+    "types": ["node"]
+  },
+  "include": ["playwright.config.ts", "specs", "support"]
+}

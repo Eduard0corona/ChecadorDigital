@@ -24,7 +24,10 @@ public sealed class OutgoingFailureTelemetryTests
     public async Task PRV_002_TheClientSpanOfAFailedCallCarriesNothingOfTheRequestAndOnlyTheRuntimeOwnExceptionEvent()
     {
         var marker = Marker.New();
-        var closedPort = FreeLoopbackPort();
+        // The port stays bound, without listening, for the whole call: a connection to it is refused, and no other process (a test host, a container) can
+        // take it in the meantime, as it could take a port that was free a moment before.
+        using var closed = ClosedLoopbackPort();
+        var closedPort = ((IPEndPoint)closed.LocalEndPoint!).Port;
         var options = new ProbeOptions { AzureMonitor = true, Configure = FastFailingClient };
 
         var result = await SinkProbe.RunAsync(options, async app =>
@@ -88,10 +91,10 @@ public sealed class OutgoingFailureTelemetryTests
     }
 
     /// <summary>A loopback port nobody listens on (it was free a moment ago): a connection to it is refused.</summary>
-    private static int FreeLoopbackPort()
+    private static Socket ClosedLoopbackPort()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        return socket;
     }
 }

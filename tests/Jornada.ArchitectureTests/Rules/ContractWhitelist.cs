@@ -14,7 +14,7 @@ internal enum ContractEdgeKind
 
     /// <summary>
     /// A port: the consumer may use only the types under the given namespaces of the provider's contracts (the approvals port of ADR-020, the
-    /// retention part of Compliance, the export request of Reporting, the events and requests of Notifications). Not counted in the cycle check either.
+    /// retention part of Compliance, the export request of Reporting, the events and requests of Notifications, the ledger and the evidence of Integrity). Not counted in the cycle check either.
     /// </summary>
     Port,
 }
@@ -77,15 +77,18 @@ internal sealed class ContractWhitelist
     /// of Organization, and Platform and the retention part of Compliance, which every module may consume), and every module reaches
     /// Notifications only through <c>NotificationRequests</c>. SUPUESTO: the namespaces <c>Recipients</c> and <c>NotificationRequests</c> are named
     /// by this block (05 §3.4 names the contracts, not their namespaces; <c>IntegrationEvents</c> is fixed by 05 §3.5).
-    /// SUPUESTO / PREGUNTA ABIERTA: Integrity stays transversal (any type of <c>Integrity.Contracts</c>): 05 §3.4 draws it as the port
-    /// <c>IIntegrityLedger</c> (and "manifiestos" for Reporting), whose namespace is not fixed yet; the block that creates the ledger turns
-    /// these edges into a port.
+    /// Integrity: 05 §3.4 draws TimeTracking, Compliance and Attendance using the port <c>IIntegrityLedger</c>, so those three reach only
+    /// <c>Integrity.Contracts.Ledger</c> (BLK-F1-003 3b-1). Reporting ("manifiestos") reaches only <c>Integrity.Contracts.Ledger</c> (the cut of an
+    /// export) and <c>Integrity.Contracts.Evidence</c> (the evidence of its package, BLK-F1-030 part 30c). SUPUESTO / PREGUNTA ABIERTA: Organization
+    /// ("bitácora") stays transversal (any type of <c>Integrity.Contracts</c>) until a block fixes the namespace of its contract; then its edge becomes a
+    /// port too.
     /// </summary>
     public static ContractWhitelist Official { get; } = BuildOfficial();
 
     private static ContractWhitelist BuildOfficial()
     {
         const string NotificationRequests = "NotificationRequests";
+        const string Ledger = "Ledger";
         var table = new ContractWhitelist();
 
         // Platform: no consumes. Integrity: only SharedKernel.
@@ -96,7 +99,7 @@ internal sealed class ContractWhitelist
             .Port("Organization", "Compliance", "Retention");
 
         table.Core("Compliance", "Platform", "Organization")
-            .Transversal("Compliance", "Integrity")
+            .Port("Compliance", "Integrity", Ledger)
             .Port("Compliance", "Notifications", NotificationRequests)
             .Port("Compliance", "Reporting", "Exports");
 
@@ -106,7 +109,7 @@ internal sealed class ContractWhitelist
             .Port("Scheduling", "Compliance", "Retention");
 
         table.Core("TimeTracking", "Platform", "Organization", "Scheduling")
-            .Transversal("TimeTracking", "Integrity")
+            .Port("TimeTracking", "Integrity", Ledger)
             .Port("TimeTracking", "Notifications", NotificationRequests)
             .Port("TimeTracking", "Requests", "Approvals")
             .Port("TimeTracking", "Compliance", "Retention")
@@ -117,12 +120,12 @@ internal sealed class ContractWhitelist
             .Port("Requests", "Compliance", "Retention");
 
         table.Core("Attendance", "Platform", "Organization", "Scheduling", "TimeTracking", "Compliance")
-            .Transversal("Attendance", "Integrity")
+            .Port("Attendance", "Integrity", Ledger)
             .Port("Attendance", "Notifications", NotificationRequests)
             .Port("Attendance", "Requests", "Approvals");
 
         table.Core("Reporting", "Platform", "Organization", "TimeTracking", "Requests", "Attendance")
-            .Transversal("Reporting", "Integrity")
+            .Port("Reporting", "Integrity", Ledger, "Evidence")
             .Port("Reporting", "Notifications", NotificationRequests)
             .Port("Reporting", "Compliance", "Retention");
 

@@ -1,0 +1,17 @@
+@page
+@model Jornada.Identity.Pages.Account.LoginWithCodeModel
+@{
+    ViewData["Title"] = "Entrar con un código";
+}
+<h1>Entrar con un código</h1>
+<p>Te enviaremos un código de 6 dígitos a tu correo o a tu celular.</p>
+<form method="post" novalidate>
+    <input type="hidden" asp-for="ReturnUrl" />
+    <label asp-for="Input.Identifier">Correo o celular</label>
+    <input asp-for="Input.Identifier" type="text" autocomplete="username" required
+           aria-describedby="identifier-error" aria-invalid="@(Model.HasError ? "true" : "false")" />
+    <span asp-validation-for="Input.Identifier" class="error" id="identifier-error"></span>
+    <button type="submit">Enviar código</button>
+</form>
+<p>Si tu cuenta tiene acceso a datos de otras personas, entra con tu contraseña y tu segundo factor.</p>
+<p><a asp-page="./Login" asp-route-ReturnUrl="@Model.ReturnUrl">Entrar con contraseña</a></p>

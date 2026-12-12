@@ -4,7 +4,7 @@ namespace Jornada.Api.Problems;
 
 /// <summary>
 /// Catalogue of the stable <c>code</c> values the host itself emits in Problem Details (05 §14.5, 07 §1.3). Clients decide on the
-/// code, never on the text, so a value is never renamed or reused: it is only added to. The four codes of
+/// code, never on the text, so a value is never renamed or reused: it is only added to. The five codes of
 /// <see cref="ErrorCodes"/> are aliased, not copied, so the building blocks and the host cannot drift apart.
 /// Module-specific codes (<c>DpaNotAccepted</c>, <c>PunchOutOfWindow</c>...) travel in <see cref="Error.Code"/> and belong to the
 /// module that emits them.
@@ -24,6 +24,12 @@ public static class ProblemCodes
     /// <summary>No session or an invalid token (401).</summary>
     public const string Unauthenticated = ErrorCodes.Unauthenticated;
 
+    /// <summary>
+    /// A sensitive operation without a recent authentication (401, 07 §1.3: <c>auth_time</c> of at most 10 minutes, 05 §8.3); the response carries
+    /// <c>WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=600</c> and the web asks for the authentication again.
+    /// </summary>
+    public const string ReauthenticationRequired = "ReauthenticationRequired";
+
     /// <summary>Insufficient permission or scope on a visible resource (403).</summary>
     public const string Forbidden = ErrorCodes.Forbidden;
 
@@ -40,7 +46,7 @@ public static class ProblemCodes
     public const string Conflict = "Conflict";
 
     /// <summary>The <c>If-Match</c> of the request does not match the current version of the resource (412, 07 §1.6).</summary>
-    public const string ConcurrencyConflict = "ConcurrencyConflict";
+    public const string ConcurrencyConflict = ErrorCodes.ConcurrencyConflict;
 
     /// <summary>The request body exceeds the allowed size (413).</summary>
     public const string PayloadTooLarge = "PayloadTooLarge";
@@ -49,13 +55,29 @@ public static class ProblemCodes
     public const string UnsupportedMediaType = "UnsupportedMediaType";
 
     /// <summary>The request lacks the precondition the operation requires, such as <c>If-Match</c> on a <c>PUT</c> (428, 07 §1.6).</summary>
-    public const string PreconditionRequired = "PreconditionRequired";
+    public const string PreconditionRequired = ErrorCodes.PreconditionRequired;
 
     /// <summary>The quota of the caller is used up (429, 07 §1.7); the response carries <c>Retry-After</c>.</summary>
     public const string RateLimited = "RateLimited";
 
+    /// <summary>A download link of an export that expired (410, 07 §1.3, D39): the client asks for a new one with <c>/download-links</c>.</summary>
+    public const string DownloadLinkExpired = "DownloadLinkExpired";
+
     /// <summary>Any other client error the framework rejects by itself (4xx without a more specific code).</summary>
     public const string RequestRejected = "RequestRejected";
+
+    /// <summary>The same <c>Idempotency-Key</c> with another body (422, 07 §1.4).</summary>
+    public const string IdempotencyKeyReused = "IdempotencyKeyReused";
+
+    /// <summary>A POST that creates a resource without <c>Idempotency-Key</c> (428, 07 §1.4).</summary>
+    public const string IdempotencyKeyRequired = "IdempotencyKeyRequired";
+
+    /// <summary>
+    /// A rule of the business without a code of its own (422). SUPUESTO: every rule of 07 §1.3 that answers 422 has its code
+    /// (<c>ManagerCycleDetected</c>…), which travels in <see cref="Error.Code"/>; this one is the default of the category, as
+    /// <see cref="Conflict"/> is of 409 (proposed for the documentation PR).
+    /// </summary>
+    public const string BusinessRuleViolated = "BusinessRuleViolated";
 
     /// <summary>Unexpected failure (500). Never carries the message or stack of the exception.</summary>
     public const string InternalError = "InternalError";
@@ -68,6 +90,7 @@ public static class ProblemCodes
     [
         ValidationFailed,
         Unauthenticated,
+        ReauthenticationRequired,
         Forbidden,
         NotFound,
         MethodNotAllowed,
@@ -77,7 +100,11 @@ public static class ProblemCodes
         UnsupportedMediaType,
         PreconditionRequired,
         RateLimited,
+        DownloadLinkExpired,
         RequestRejected,
+        IdempotencyKeyReused,
+        IdempotencyKeyRequired,
+        BusinessRuleViolated,
         InternalError,
         ServiceUnavailable,
     ];

@@ -3,11 +3,16 @@
   <!--
     Contratos del módulo TimeTracking (05 §3.2, §3.3, BLK-F0-003): lo único que los demás módulos pueden referenciar de TimeTracking (consultas
     síncronas, comandos publicados y eventos de integración versionados; solo IDs y enumeraciones, nunca datos personales).
-    Vacío a propósito: sin referencias hasta que un bloque funcional publique el primer contrato.
+    Desde BLK-F1-006 (parte 6d): los eventos del marcaje en línea, PunchRecordedV1 y WorkdayInputsChangedV1 (07 §5.2), que Attendance consume
+    (05 §3.4: Attendance puede consumir los contratos de TimeTracking).
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.TimeTracking.Contracts</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+  </ItemGroup>
 
 </Project>

@@ -4,7 +4,7 @@
     Application (05 §3.3, §3.5, BLK-F0-003): CQRS ligero con un despachador propio (sin MediatR) y sus decorators de
     validación, transacción, auditoría y métricas. IAuditSink es un puerto con implementación por omisión (el módulo de auditoría la
     reemplaza). IUnitOfWork NO tiene implementación por omisión (falla cerrado: sin ella, un comando lanza InvalidOperationException);
-    BLK-F0-004 registra la real y solo las pruebas usan AddPassThroughUnitOfWork. Las métricas del despachador usan el Meter y los
+    la real es SqlUnitOfWork de Jornada.Infrastructure (AddJornadaPersistence, BLK-F0-004) y solo las pruebas usan AddPassThroughUnitOfWork. Las métricas del despachador usan el Meter y los
     nombres de etiqueta de Jornada.SharedKernel.Telemetry (una sola fuente con el filtro de ServiceDefaults). Sin EF Core, ASP.NET
     Core ni Azure SDK.
   -->

@@ -53,6 +53,10 @@ public class ErrorTests
         Error.Conflict("C", "m").Type.ShouldBe(ErrorType.Conflict);
         Error.Forbidden("O", "m").Type.ShouldBe(ErrorType.Forbidden);
         Error.Unauthorized("U", "m").Type.ShouldBe(ErrorType.Unauthorized);
+        Error.BusinessRule("B", "m").Type.ShouldBe(ErrorType.BusinessRule);
+        Error.MethodNotAllowed("M", "m").Type.ShouldBe(ErrorType.MethodNotAllowed);
+        Error.RateLimited("R", "r").Type.ShouldBe(ErrorType.RateLimited);
+        Error.Gone("G", "g").Type.ShouldBe(ErrorType.Gone);
 
         var error = Error.NotFound("EmployeeNotFound", "No se encontró al trabajador.");
         error.Code.ShouldBe("EmployeeNotFound");
@@ -110,6 +114,67 @@ public class ErrorTests
         text.ShouldContain("ValidationFailed");
         text.ShouldContain("Uno o más campos no son válidos.");
         text.ShouldNotContain("Detalle por campo.");
+    }
+
+    [Fact]
+    public void An_error_carries_a_stable_reason_only_when_it_is_given_one()
+    {
+        var error = Error.Conflict("PunchNotRecorded", "Tu marcaje no se registró.");
+        error.Reason.ShouldBeNull();
+
+        var refused = error.WithReason("ChannelNotAllowed");
+        (refused.Code, refused.Message, refused.Type, refused.Reason).ShouldBe(("PunchNotRecorded", "Tu marcaje no se registró.", ErrorType.Conflict, "ChannelNotAllowed"));
+        error.Reason.ShouldBeNull("a copy: the original keeps no reason");
+        refused.ShouldNotBe(error);
+        refused.ShouldBe(error.WithReason("ChannelNotAllowed"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("channelNotAllowed")]
+    [InlineData("Channel Not Allowed")]
+    [InlineData("Canal_Web")]
+    public void A_reason_that_is_not_pascal_case_is_rejected(string reason)
+    {
+        Should.Throw<ArgumentException>(() => Error.Conflict("PunchNotRecorded", "m").WithReason(reason));
+        Should.Throw<ArgumentNullException>(() => Error.Conflict("PunchNotRecorded", "m").WithReason(null!));
+    }
+
+    [Fact]
+    public void An_error_carries_the_id_of_what_it_left_recorded_only_when_it_is_given_one()
+    {
+        var attempt = Guid.CreateVersion7();
+        var error = Error.Conflict("PunchNotRecorded", "Tu marcaje no se registró.").WithReason("InactiveEmployment");
+        error.Reference.ShouldBeNull();
+
+        var recorded = error.WithReference("attemptId", attempt);
+        recorded.Reference.ShouldBe(new ErrorReference("attemptId", attempt));
+        (recorded.Code, recorded.Message, recorded.Type, recorded.Reason).ShouldBe(("PunchNotRecorded", "Tu marcaje no se registró.", ErrorType.Conflict, "InactiveEmployment"));
+        error.Reference.ShouldBeNull("a copy: the original names nothing");
+        recorded.ShouldBe(error.WithReference("attemptId", attempt));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("AttemptId")]
+    [InlineData("attempt_id")]
+    [InlineData("attempt id")]
+    [InlineData("code")]
+    [InlineData("reason")]
+    [InlineData("detail")]
+    [InlineData("traceId")]
+    public void A_reference_that_is_not_camel_case_or_is_a_member_of_problem_details_is_rejected(string name)
+    {
+        Should.Throw<ArgumentException>(() => Error.Conflict("PunchNotRecorded", "m").WithReference(name, Guid.CreateVersion7()));
+    }
+
+    [Fact]
+    public void A_reference_names_something_recorded()
+    {
+        Should.Throw<ArgumentException>(() => Error.Conflict("PunchNotRecorded", "m").WithReference("attemptId", Guid.Empty));
+        Should.Throw<ArgumentNullException>(() => Error.Conflict("PunchNotRecorded", "m").WithReference(null!, Guid.CreateVersion7()));
     }
 
     [Fact]

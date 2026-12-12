@@ -25,14 +25,12 @@ namespace Jornada.Application;
 /// repeat (handlers already must be: they load, decide and save).</item>
 /// </list>
 /// <para>
-/// NOTE FOR BLK-F0-004 (persistence). It replaces nothing: there is no default implementation and no pass-through is registered
-/// unless a test opts in with <c>AddPassThroughUnitOfWork</c>. It may change the shape of this interface (for example to share a
-/// connection and a transaction across the module DbContexts, 05 §3.5) and must then update this contract, ship a reusable
-/// contract test that checks the four points above (commit only on success, rollback on failure and on exception, nested
-/// calls, retries), and fail at host start in Production if the registered unit of work is the pass-through one. When it
-/// decides nested calls it must also decide their audit entries: today a nested command is audited before the outer commit
-/// (remarks of AuditBehavior); defer those entries to the outer commit, or refuse nested calls, before any sink writes
-/// <c>compl.AuditEntry</c>.
+/// THE IMPLEMENTATION OF THE HOSTS (BLK-F0-004) is <c>SqlUnitOfWork</c> of Jornada.Infrastructure, registered by <c>AddJornadaPersistence</c>:
+/// one connection and one SQL transaction per command, shared by the module contexts of the scope (05 §3.5). It REFUSES nested calls
+/// (point 3), so the audit of a nested command written before an outer commit does not arise with it, except inside the transaction of an
+/// integration event consumer (BLK-F0-005), where a command the consumer sends JOINS it with the rollback-only semantics above; it has no retrying execution
+/// strategy (point 4). A Production host refuses to start with the pass-through unit of work or with none. The reusable contract test
+/// of the four points is <c>UnitOfWorkContractTests</c> (tests/Jornada.IntegrationTests): a new implementation derives from it.
 /// </para>
 /// </remarks>
 public interface IUnitOfWork
@@ -41,4 +39,24 @@ public interface IUnitOfWork
     Task<Result<T>> ExecuteInTransactionAsync<T>(
         Func<CancellationToken, Task<Result<T>>> action,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// When the caller runs JOINED to an outer transaction that is still open (point 3), defers <paramref name="onOuterEnd"/> to the end of that
+    /// transaction and returns <c>true</c>; the callback receives whether it committed. Otherwise returns <c>false</c> and the caller acts at once (the
+    /// transaction of its command already ended). The audit uses it, so the entry of a joined command never says "succeeded" for work that was then
+    /// rolled back (05 §13.3, SEC-045).
+    /// </summary>
+    /// <remarks>The default defers nothing: an implementation that refuses nested calls, or opens no transaction, never has an outer one open.</remarks>
+    /// <param name="onOuterEnd">What to do when the outer transaction ends; the argument says whether it committed.</param>
+    bool TryDeferToOuterTransaction(Func<bool, ValueTask> onOuterEnd) => false;
+
+    /// <summary>
+    /// Tells the unit of work that a command of this scope failed, wherever in the pipeline: a validator that rejected it before it reached
+    /// <see cref="ExecuteInTransactionAsync{T}"/>, for one. When an outer transaction is open (the command ran joined to it, point 3), that transaction
+    /// becomes rollback-only, as for a failure inside it; otherwise nothing happens. The dispatcher calls it for every command that fails or throws.
+    /// </summary>
+    /// <remarks>The default does nothing: an implementation that refuses nested calls never has an outer transaction open.</remarks>
+    void OnCommandFailed()
+    {
+    }
 }

@@ -31,7 +31,11 @@ jobs:
   backend:
     name: Backend (restore, build, pruebas)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Límite de seguridad, no el presupuesto: el presupuesto del PR es <= 15 min (p50, plan 10 §H0). Con 20 min, una corrida con
+    # todas sus pruebas en verde se cancelaba al terminar el paso "Pruebas": las de integración tardan de 11 a 18 min según el
+    # runner (dic-2026), en paralelo con las de Jornada.Repo.Tests, que compilan cada proyecto dos veces (ADR-015). Con 30 min
+    # pasó lo mismo al crecer la suite: el 8-dic-2026 las de integración tardaron 27 min y el job completo de 24 a 30.
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,4 +98,24 @@ jobs:
 
       # TODO(BLK-F1-xxx, primer endpoint público): `oasdiff breaking` contra main (05 §18.4), cuando exista un contrato publicado
       #   contra el cual comparar. La regeneración y comparación de `packages/api-client` llega con BLK-F0-010.
-      # TODO(F1, módulo Integrity): verificador Python contra los vectores dorados (05 §18.4) cuando existan.
+
+      # TST-044 (05 §5.3, §18.4; BLK-F1-003): el verificador Python de referencia, solo con la biblioteca estándar, recalcula los vectores
+      # dorados de jornada-ledger/v1, de jornada-audit/v1 (la bitácora por tenant, SEC-045) y de jornada-anchor/v1 (el anclaje diario con su
+      # árbol de Merkle de RFC 6962, BLK-F1-015, TST-043 sin almacenamiento) y del paquete probatorio (jornada-proof/v1, jornada-manifest/v1 y
+      # los archivos de un paquete contra su manifiesto, BLK-F1-030, ADR-IMP-010), de su firma (jornada-signature/v1: manifest.jws en ES256 y el
+      # JWKS, ADR-IMP-011, con un verificador de P-256 propio) y del reporte de jornada-verify (jornada-verify-report/v1, pasos 1 a 5,
+      # BLK-F1-031, ADR-IMP-012: los bytes exactos de cada reporte, desde memoria, desde un ZIP leído con su propio lector y desde una carpeta,
+      # los casos sobre los paquetes dorados que escribe el escritor real (packages.json, 31b-2), las reglas del ZIP de la CLI jornada-verify y
+      # las salidas del comando verify, también con una tubería) y de la raíz de plataforma (jornada-platform-anchor/v1: hojas, árbol, cadena de
+      # platform.json, prueba por tenant y enlace con su anchor.json; BLK-F1-031 parte 31g-1, ADR-IMP-013). La implementación C# los
+      # comprueba en el paso "Pruebas" (Jornada.Verifier.Tests): dos implementaciones que no comparten código dan los mismos bytes, hashes y
+      # rupturas. -I aísla al intérprete del directorio de trabajo.
+      - name: Verificador Python de jornada-ledger/v1, jornada-audit/v1, jornada-anchor/v1, del paquete probatorio, su firma, el reporte y la raíz de plataforma
+        run: |
+          python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/v1
+          python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/audit-v1
+          python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/anchor-v1
+          python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/package-v1
+          python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/signature-v1
+          python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1
+          python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/platform-anchor-v1
