@@ -29,11 +29,12 @@ itself against the curve (G of order n) and the known answers of RFC 6979 A.2.5:
 And the report of jornada-verify over a package, jornada-verify-report/v1 (BLK-F1-031 parts 31a-1 and 31a-2, ADR-IMP-012): verify_package runs
 steps 1 (the files against manifest.json), 2 (manifest.jws), 3 (each chain from its genesis or its base day to its checkpoints: the leaf of each
 proven day and the cutoff), 4 (each proof against the anchor of its day) and 5 (the chain of the anchors of the range) of 05 §5.7 over a ZIP, a
-folder or a PackageSource, and writes the same bytes as PackageVerifierV1 but for "tool". The vectors give each report byte for byte, and are checked
-from memory, from a ZIP written with zipfile and, the intact one, from a folder; the command verify is checked for its exit codes:
+folder or a PackageSource, and writes the same bytes as PackageVerifierV1 but for "tool". A ZIP is read by zip_source, under the rules of PackageZip
+in C# (part 31b-1, ADR-IMP-012 point 14), never by zipfile. The vectors give each report byte for byte, and are checked from memory, from a ZIP
+written with zipfile and, the intact one, from a folder; the rules of the ZIP and the exit codes of the command verify are checked too:
 
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1
-    python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py verify paquete.zip --jwks jwks.json
+    python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py verify paquete.zip --jwks jwks.json --json
 
 The names of the errors and of the breaks are those of the vectors and of the C# enums CanonicalJsonError, ChainBreak, AnchorBreak, ProofBreak,
 ManifestError, FileBreak, SignatureBreak, JwksError and VerifyFindingCode.
@@ -46,6 +47,7 @@ import io
 import json
 import os
 import re
+import struct
 import sys
 import tempfile
 import warnings
@@ -1027,9 +1029,17 @@ VERIFY_REASONS = ["NoKeys", "NoManifest", "UnsupportedVersion", "NotImplemented"
 # The paths of a proof and of an anchor, as PackageV1.ProofPath and PackageV1.AnchorPath write them.
 PROOF_PATH = re.compile(r"pruebas/([0-9]{4}-[0-9]{2}-[0-9]{2})/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json")
 ANCHOR_PATH = re.compile(r"anclajes/([0-9]{4}-[0-9]{2}-[0-9]{2})\.json")
-# What a source raises for an entry it cannot read: an I/O error, an encrypted entry (RuntimeError), a compression zipfile does not know
-# (NotImplementedError), a damaged entry (BadZipFile, zlib.error, EOFError). Anything else is a fault of the source and propagates.
-UNREADABLE = (OSError, EOFError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error)
+
+
+class ZipFormatError(ValueError):
+    """Bytes that break a rule of zip_source: of the archive (zip_source raises it: not a ZIP that can be read) or of an entry (raised when the entry
+    is opened or read: the finding UnreadableEntry). The InvalidDataException of PackageZip in C#."""
+
+
+# What a source raises for an entry it cannot read: an I/O error, an entry that breaks a rule of zip_source (ZipFormatError) or whose Deflate data is
+# damaged (zlib.error, EOFError), and what another source may raise for an encrypted entry or a compression it does not know (RuntimeError,
+# NotImplementedError, zipfile.BadZipFile). Anything else is a fault of the source and propagates.
+UNREADABLE = (OSError, EOFError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error, ZipFormatError)
 
 
 class PackageSource:
@@ -1044,18 +1054,272 @@ class PackageSource:
         return self._opener(index)
 
 
-def zip_source(archive):
-    """The entries of an open zipfile.ZipFile, in their order, without the entries of directories."""
-    infos = [info for info in archive.infolist() if not info.is_dir()]
-    return PackageSource([info.filename for info in infos], lambda index: archive.open(infos[index]))
+# The reading of a ZIP (BLK-F1-031 part 31b-1, ADR-IMP-012 point 14): the rules of PackageZip in C#, one by one, so both see the same entries with the
+# same bytes. Neither zipfile nor .NET's ZipArchive: each decides otherwise the CRC-32, an encrypted entry, the name of the local header, the
+# compressions it knows and a name without the UTF-8 flag, and neither exposes what would let a caller apply the rules.
+_ZIP_LOCAL, _ZIP_CENTRAL, _ZIP_END, _ZIP64_END, _ZIP64_LOCATOR = 0x04034B50, 0x02014B50, 0x06054B50, 0x06064B50, 0x07064B50
+_ZIP_END_LENGTH, _ZIP64_LOCATOR_LENGTH, _ZIP64_END_LENGTH, _ZIP_CENTRAL_LENGTH, _ZIP_LOCAL_LENGTH = 22, 20, 56, 46, 30
+_ZIP_ZIP64_FIELD, _ZIP_UNICODE_PATH_FIELD = 0x0001, 0x7075
+_ZIP_UTF8 = 1 << 11
+_ZIP_ENCRYPTED_OR_PATCHED = (1 << 0) | (1 << 5) | (1 << 6)
+_ZIP_STORED, _ZIP_DEFLATED = 0, 8
+_ZIP_MARKER16, _ZIP_MARKER32 = 0xFFFF, 0xFFFFFFFF
+_INT_MAX, _LONG_MAX = 2**31 - 1, 2**63 - 1
+
+
+def _not_zip(why):
+    return ZipFormatError(f"the file is not a ZIP that can be read: {why}")
+
+
+def _u16(data, at):
+    return struct.unpack_from("<H", data, at)[0]
+
+
+def _u32(data, at):
+    return struct.unpack_from("<I", data, at)[0]
+
+
+def _u64(data, at):
+    return struct.unpack_from("<Q", data, at)[0]
+
+
+def _read_at(handle, offset, count):
+    handle.seek(offset)
+    data = handle.read(count)
+    if len(data) != count:
+        raise EOFError("the archive ends before the bytes it was read for")
+    return data
+
+
+def zip_source(handle):
+    """The entries of a ZIP in an open binary file that can seek (a file or io.BytesIO, which stays open while the source is used): each entry that is
+    not a directory (a name ending in "/"), in the order of the central directory, under the rules of PackageZip (C#). A breach of the archive raises
+    ZipFormatError here: there is no package. A breach of an entry raises ZipFormatError (or zlib.error) when it is opened or read: UnreadableEntry.
+
+    The archive: the end record (22 bytes and its comment) ends exactly at the end of the file, the last offset with its signature and a comment
+    length that reaches the end; one disk. A Zip64 locator in the 20 bytes before it points to a Zip64 record that ends exactly at the locator, and each
+    value of the end record is its own or its marker; a marker without a locator is a breach. The central directory ends where the (Zip64) end record
+    begins and holds exactly the records it announces; each extra field is a list of (id, size, data) that fills it exactly; the Zip64 field appears at
+    most once and holds the uncompressed size, the compressed size, the offset of the local header and the disk of each value that is its marker; the
+    disk of every entry is 0. The name: strict UTF-8 with bit 11 (other bytes are a breach), else code page 437.
+
+    An entry: bits 0, 5 and 6 clear in the central directory and in the local header; stored (0) or Deflate (8), the same in the local header, and
+    stored with the same compressed and uncompressed size; no Info-ZIP Unicode Path field (0x7075); its local header with its signature and exactly the
+    bytes of its name, and its data ending before the central directory. Its stream gives at most the uncompressed size, and data that ends before it
+    is damaged; the read after the last byte gives the end only if the data has nothing more and the CRC-32 matches, so that error comes after every
+    byte was given, whatever the size of the reads. A reader that stops earlier inflates no more than it asked for."""
+    length = handle.seek(0, os.SEEK_END)
+    if length < _ZIP_END_LENGTH:
+        raise _not_zip("it is shorter than an end of central directory record")
+    tail_length = min(length, _ZIP_END_LENGTH + 0xFFFF)
+    tail = _read_at(handle, length - tail_length, tail_length)
+    at = tail_length - _ZIP_END_LENGTH
+    while True:
+        at = tail.rfind(struct.pack("<I", _ZIP_END), 0, at + 4)
+        if at < 0:
+            raise _not_zip("no end of central directory record ends at the end of the file")
+        if _u16(tail, at + 20) == tail_length - at - _ZIP_END_LENGTH:
+            break
+        at -= 1
+    end_offset = length - tail_length + at
+    count16, size32, offset32 = _u16(tail, at + 10), _u32(tail, at + 12), _u32(tail, at + 16)
+    if _u16(tail, at + 4) != 0 or _u16(tail, at + 6) != 0 or _u16(tail, at + 8) != count16:
+        raise _not_zip("it spans more than one disk")
+    count, size, offset, directory_end = count16, size32, offset32, end_offset
+    locator = _read_at(handle, end_offset - _ZIP64_LOCATOR_LENGTH, _ZIP64_LOCATOR_LENGTH) if end_offset >= _ZIP64_LOCATOR_LENGTH else b""
+    if locator and _u32(locator, 0) == _ZIP64_LOCATOR:
+        record_offset = _u64(locator, 8)
+        if _u32(locator, 4) != 0 or _u32(locator, 16) != 1:
+            raise _not_zip("its Zip64 locator names another disk")
+        if end_offset < _ZIP64_LOCATOR_LENGTH + _ZIP64_END_LENGTH or record_offset > end_offset - _ZIP64_LOCATOR_LENGTH - _ZIP64_END_LENGTH:
+            raise _not_zip("its Zip64 locator points outside the file")
+        record = _read_at(handle, record_offset, _ZIP64_END_LENGTH)
+        if _u32(record, 0) != _ZIP64_END or _u64(record, 4) != end_offset - _ZIP64_LOCATOR_LENGTH - record_offset - 12:
+            raise _not_zip("its Zip64 end of central directory record does not end at the locator")
+        total, size64, offset64 = _u64(record, 32), _u64(record, 40), _u64(record, 48)
+        if _u32(record, 16) != 0 or _u32(record, 20) != 0 or _u64(record, 24) != total:
+            raise _not_zip("it spans more than one disk")
+        if (
+            (count16 != _ZIP_MARKER16 and count16 != total)
+            or (size32 != _ZIP_MARKER32 and size32 != size64)
+            or (offset32 != _ZIP_MARKER32 and offset32 != offset64)
+        ):
+            raise _not_zip("its end of central directory record and its Zip64 record disagree")
+        if total > _INT_MAX or size64 > length or offset64 > length:
+            raise _not_zip("its Zip64 record has values outside the file")
+        count, size, offset, directory_end = total, size64, offset64, record_offset
+    elif count16 == _ZIP_MARKER16 or size32 == _ZIP_MARKER32 or offset32 == _ZIP_MARKER32:
+        raise _not_zip("its end of central directory record has Zip64 markers and there is no Zip64 record")
+    if offset + size != directory_end or size > _INT_MAX:
+        raise _not_zip("its central directory does not end where the end record begins")
+    directory = _read_at(handle, offset, size)
+    records, position = [], 0
+    for _ in range(count):
+        record, position = _zip_record(directory, position)
+        records.append(record)
+    if position != len(directory):
+        raise _not_zip("its central directory has bytes after the records it announces")
+    files = [record for record in records if not record["name"].endswith("/")]
+    return PackageSource([record["name"] for record in files], lambda index: _open_zip_entry(handle, offset, files[index]))
+
+
+def _zip_record(directory, position):
+    if len(directory) - position < _ZIP_CENTRAL_LENGTH or _u32(directory, position) != _ZIP_CENTRAL:
+        raise _not_zip("a record of its central directory is cut or has no signature")
+    flags, method, crc = _u16(directory, position + 8), _u16(directory, position + 10), _u32(directory, position + 16)
+    compressed, uncompressed = _u32(directory, position + 20), _u32(directory, position + 24)
+    name_length, extra_length, comment_length = _u16(directory, position + 28), _u16(directory, position + 30), _u16(directory, position + 32)
+    disk, local_header = _u16(directory, position + 34), _u32(directory, position + 42)
+    start = position + _ZIP_CENTRAL_LENGTH
+    if len(directory) - start < name_length + extra_length + comment_length:
+        raise _not_zip("a record of its central directory is cut")
+    raw_name = directory[start:start + name_length]
+    extra = directory[start + name_length:start + name_length + extra_length]
+    zip64, unicode_path, at = False, False, 0
+    while at < len(extra):
+        if len(extra) - at < 4 or len(extra) - at - 4 < _u16(extra, at + 2):
+            raise _not_zip("an extra field of its central directory is cut")
+        field, data = _u16(extra, at), extra[at + 4:at + 4 + _u16(extra, at + 2)]
+        at += 4 + len(data)
+        if field == _ZIP_UNICODE_PATH_FIELD:
+            unicode_path = True
+        elif field == _ZIP_ZIP64_FIELD:
+            if zip64:
+                raise _not_zip("a record of its central directory has two Zip64 fields")
+            zip64, read = True, [0]
+
+            def value(width, data=data, read=read):
+                if len(data) - read[0] < width:
+                    raise _not_zip("a Zip64 field lacks a value its record marks")
+                found = _u64(data, read[0]) if width == 8 else _u32(data, read[0])
+                read[0] += width
+                if found > _LONG_MAX:
+                    raise _not_zip("a Zip64 value is out of range")
+                return found
+
+            uncompressed = value(8) if uncompressed == _ZIP_MARKER32 else uncompressed
+            compressed = value(8) if compressed == _ZIP_MARKER32 else compressed
+            local_header = value(8) if local_header == _ZIP_MARKER32 else local_header
+            disk = value(4) if disk == _ZIP_MARKER16 else disk
+    if not zip64 and (_ZIP_MARKER32 in (uncompressed, compressed, local_header) or disk == _ZIP_MARKER16):
+        raise _not_zip("a record of its central directory has Zip64 markers and no Zip64 field")
+    if disk != 0:
+        raise _not_zip("an entry is on another disk")
+    try:
+        name = raw_name.decode("utf-8") if flags & _ZIP_UTF8 else raw_name.decode("cp437")
+    except UnicodeDecodeError:
+        raise _not_zip("a name marked as UTF-8 is not UTF-8") from None
+    record = {
+        "name": name, "raw_name": raw_name, "flags": flags, "method": method, "crc": crc, "compressed": compressed, "size": uncompressed,
+        "local_header": local_header, "unicode_path": unicode_path,
+    }
+    return record, start + name_length + extra_length + comment_length
+
+
+def _open_zip_entry(handle, directory_offset, entry):
+    if entry["flags"] & _ZIP_ENCRYPTED_OR_PATCHED:
+        raise ZipFormatError("the entry is encrypted or holds patched data")
+    if entry["method"] not in (_ZIP_STORED, _ZIP_DEFLATED):
+        raise ZipFormatError("the entry is compressed with a method other than stored or Deflate")
+    if entry["method"] == _ZIP_STORED and entry["compressed"] != entry["size"]:
+        raise ZipFormatError("a stored entry has another compressed size than its size")
+    if entry["unicode_path"]:
+        raise ZipFormatError("the entry has an Info-ZIP Unicode Path field: a tool that honors it shows another name")
+    if entry["local_header"] > directory_offset - _ZIP_LOCAL_LENGTH:
+        raise ZipFormatError("the local header of the entry is not before the central directory")
+    header = _read_at(handle, entry["local_header"], _ZIP_LOCAL_LENGTH)
+    name_length = _u16(header, 26)
+    data_offset = entry["local_header"] + _ZIP_LOCAL_LENGTH + name_length + _u16(header, 28)
+    if _u32(header, 0) != _ZIP_LOCAL or _u16(header, 6) & _ZIP_ENCRYPTED_OR_PATCHED or _u16(header, 8) != entry["method"]:
+        raise ZipFormatError("the local header of the entry is not the one of its central directory record")
+    if data_offset > directory_offset or entry["compressed"] > directory_offset - data_offset:
+        raise ZipFormatError("the data of the entry does not end before the central directory")
+    if _read_at(handle, entry["local_header"] + _ZIP_LOCAL_LENGTH, name_length) != entry["raw_name"]:
+        raise ZipFormatError("the local header of the entry has another name than its central directory record")
+    data = _ZipData(handle, data_offset, entry["compressed"], entry["method"] == _ZIP_DEFLATED)
+    return _ZipEntry(data, entry["size"], entry["crc"])
+
+
+class _ZipData:
+    """The data of an entry: a window of the archive, read at its own offset, and inflated (raw Deflate) at most to what each read asks for."""
+
+    def __init__(self, handle, offset, length, deflated):
+        self._handle, self._offset, self._left = handle, offset, length
+        self._inflater = zlib.decompressobj(-15) if deflated else None
+
+    def _window(self, count):
+        count = min(count, self._left)
+        if count <= 0:
+            return b""
+        self._handle.seek(self._offset)
+        data = self._handle.read(count)
+        if not data:
+            raise EOFError("the archive ends inside the data of an entry")
+        self._offset += len(data)
+        self._left -= len(data)
+        return data
+
+    def read(self, count):
+        if self._inflater is None:
+            return self._window(count)
+        while not self._inflater.eof:
+            # The input it kept, or the next of the window; with nothing left it still gives what it holds.
+            source = self._inflater.unconsumed_tail or self._window(8192)
+            out = self._inflater.decompress(source, count)
+            if out:
+                return out
+            if not source:
+                return b""
+        return b""
+
+
+class _ZipEntry:
+    """The bytes of an entry, at most its size; in the read after the last byte, nothing more and its CRC-32 (CheckedEntry in C#)."""
+
+    def __init__(self, data, size, crc):
+        self._data, self._size, self._crc, self._given, self._running, self._finished = data, size, crc, 0, 0, False
+
+    def read(self, count):
+        if self._finished or count == 0:
+            return b""
+        if self._given == self._size:
+            # The read after the last byte: the end only with nothing more and the CRC-32 of the central directory; the error comes when every
+            # byte was given, whatever the size of the reads, so both implementations count the same bytes before it.
+            if self._data.read(1):
+                raise ZipFormatError("the data of the entry is longer than its size")
+            if self._running != self._crc:
+                raise ZipFormatError("the CRC-32 of the entry is not the one of its central directory record")
+            self._finished = True
+            return b""
+        chunk = self._data.read(min(count, self._size - self._given))
+        if not chunk:
+            raise ZipFormatError("the data of the entry ends before its size")
+        self._running = zlib.crc32(chunk, self._running)
+        self._given += len(chunk)
+        return chunk
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+def _raise(error):
+    raise error
 
 
 def directory_source(root):
     """Every file under a folder, with its path relative to the folder joined by "/" (names decoded as UTF-8, an invalid byte as U+FFFD, as .NET
-    does), in ordinal order of UTF-16 code units. A symbolic link, to a file or to a folder, is never followed: it is an entry that cannot be read."""
+    does), in ordinal order of UTF-16 code units: hidden ones too, and anything that is not a folder (a pipe, a socket, a device is opened as a file).
+    A symbolic link, to a file or to a folder, is never followed: it is an entry that cannot be read. A folder that cannot be listed raises OSError:
+    there is no package (PackageSource.FromDirectory in C#)."""
     base = os.fsencode(root)
     found = []
-    for folder, folders, names in os.walk(base, followlinks=False):
+    for folder, folders, names in os.walk(base, followlinks=False, onerror=_raise):
         for name in names + [name for name in folders if os.path.islink(os.path.join(folder, name))]:
             full = os.path.join(folder, name)
             relative = os.path.relpath(full, base).replace(os.sep.encode("ascii"), b"/")
@@ -1123,12 +1387,20 @@ def _read_whole(source, index, limit, item=None):
                     digest.update(chunk[:compare - position])
                 position += len(chunk)
     except UNREADABLE:
-        return None, "TooLarge" if too_large else "UnreadableEntry", None, item is not None and position < compare
-    mismatch = None
-    if item is not None:
-        mismatch = ("SizeMismatch" if min(position, compare) != item["bytes"]
-                    else "Sha256Mismatch" if digest.hexdigest() != item["sha256"] else None)
+        # Step 1 had ended when the stream failed past the listed size plus one byte: its comparison stands (SizeMismatch), as _compare_entry would
+        # judge the same file outside ledger/. Only a failure inside that window makes step 1 unreadable too.
+        problem = "TooLarge" if too_large else "UnreadableEntry"
+        if item is not None and position >= compare:
+            return None, problem, _mismatch(item, position, compare, digest), False
+        return None, problem, None, item is not None
+    mismatch = None if item is None else _mismatch(item, position, compare, digest)
     return (None, "TooLarge", mismatch, False) if too_large else (bytes(data), None, mismatch, False)
+
+
+def _mismatch(item, position, compare, digest):
+    """The comparison of step 1 of a listed file read up to position, of which the first compare bytes (its listed size plus one) were hashed."""
+    return ("SizeMismatch" if min(position, compare) != item["bytes"]
+            else "Sha256Mismatch" if digest.hexdigest() != item["sha256"] else None)
 
 
 def _read_entry(source, index, limit):
@@ -1261,8 +1533,8 @@ def verify_package(package, jwks=None, tool=VERIFY_TOOL, max_entry_bytes=MAX_ENT
         return _Run(package, max_entry_bytes).verify(jwks, tool)
     if os.path.isdir(package):
         return _Run(directory_source(package), max_entry_bytes).verify(jwks, tool)
-    with zipfile.ZipFile(package) as archive:
-        return _Run(zip_source(archive), max_entry_bytes).verify(jwks, tool)
+    with open(package, "rb") as handle:
+        return _Run(zip_source(handle), max_entry_bytes).verify(jwks, tool)
 
 
 def _ledger_path(employee):
@@ -1355,7 +1627,7 @@ class _Run:
         if item is None:
             return data, problem, None
         self.compared.add(path)
-        if problem == "UnreadableEntry" or unreadable:
+        if unreadable:  # Not read up to its listed size plus one; a failure after that is the SizeMismatch of the comparison.
             self.files.append(_finding("UnreadableEntry", path))
         elif mismatch is not None:
             self.files.append(_finding(mismatch, path))
@@ -2046,7 +2318,8 @@ def _check_verify_vectors(directory):
             seen.update(finding["code"] for finding in step["findings"])
             seen.add(step["reason"])
 
-        # The same entries in a ZIP (zipfile) give the same report; an entry that cannot be read is of the source in memory.
+        # The same entries in a ZIP (written with zipfile, read with zip_source) give the same report; an entry that cannot be read is of the source
+        # in memory.
         if not case["unreadable"]:
             buffer = io.BytesIO()
             with warnings.catch_warnings():
@@ -2054,8 +2327,7 @@ def _check_verify_vectors(directory):
                 with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
                     for path, content in entries:
                         archive.writestr(path, content)
-            with zipfile.ZipFile(buffer) as archive:
-                zipped = verify_package(zip_source(archive), jwks, vectors["tool"], limit)
+            zipped = verify_package(zip_source(buffer), jwks, vectors["tool"], limit)
             if report_bytes(zipped).decode("utf-8") != expected:
                 failures.append(f"verify case {name}: the report of the ZIP is {report_bytes(zipped).decode('utf-8')}")
     missing = (set(FINDING_CODES) | set(VERIFY_REASONS)) - seen
@@ -2074,14 +2346,217 @@ def _check_verify_vectors(directory):
     findings = verify_package(_verify_case_source(entries, set()), published, vectors["tool"])["steps"][0]["findings"]
     if findings != [{"code": "ExtraFile", "path": "datos/�x.csv"}, {"code": "ExtraFile", "path": "�"}]:
         failures.append(f"verify: the paths with a lone surrogate are written as {findings}")
+    failures += _check_late_failure(vectors, intact, published)
     failures += _check_verify_command(vectors, intact)
+    failures += _check_zip_source()
+    return failures
+
+
+class _FailingStream(io.BytesIO):
+    """The bytes of an entry up to fail_at, then ZipFormatError in the read that would give the next one (or the end): a ZIP entry damaged there."""
+
+    def __init__(self, data, fail_at):
+        super().__init__(data[:fail_at])
+
+    def read(self, size=-1):
+        data = super().read(size)
+        if not data and size != 0:
+            raise ZipFormatError("the entry is damaged here")
+        return data
+
+
+def _check_late_failure(vectors, intact, published):
+    """31b-1, from the review of #360 (TST_045_a_stream_that_fails_after_the_listed_size... in C#): a stream that fails after the listed size plus one
+    byte is SizeMismatch in step 1, in ledger/ as in datos/, and UnreadableEntry for step 3, which reads it whole; inside that window, UnreadableEntry for
+    both."""
+    failures = []
+    entries = _verify_case_entries(vectors, intact)
+    paths = [path for path, _ in entries]
+    ledger = sorted((path for path in paths if path.startswith("ledger/")), key=_utf16_order)[0]
+
+    def source(path, data, fail_at):
+        return PackageSource(paths, lambda index: _FailingStream(data, fail_at) if paths[index] == path else io.BytesIO(entries[index][1]))
+
+    def longer(path):
+        data = entries[paths.index(path)][1]
+        return data + data[: data.index(b"\n") + 1]
+
+    def findings(report, step):
+        return [(finding["code"], finding["path"], finding.get("seq"), finding.get("fromSeq")) for finding in report["steps"][step - 1]["findings"]]
+
+    data = longer(ledger)
+    report = verify_package(source(ledger, data, len(data)), published, vectors["tool"])
+    if findings(report, 1) != [("SizeMismatch", ledger, None, None)] or findings(report, 3) != [("UnreadableEntry", ledger, 1, 1)]:
+        failures.append(f"verify: a ledger file that fails after its listed size gives {findings(report, 1)} and {findings(report, 3)}")
+    listed = entries[paths.index(ledger)][1]
+    report = verify_package(source(ledger, listed, len(listed) // 2), published, vectors["tool"])
+    if findings(report, 1) != [("UnreadableEntry", ledger, None, None)] or [code for code, *_ in findings(report, 3)] != ["UnreadableEntry"]:
+        failures.append(f"verify: a ledger file that fails inside its listed size gives {findings(report, 1)} and {findings(report, 3)}")
+    data = longer("datos/marcajes.csv")
+    report = verify_package(source("datos/marcajes.csv", data, len(data)), published, vectors["tool"])
+    if findings(report, 1) != [("SizeMismatch", "datos/marcajes.csv", None, None)]:
+        failures.append(f"verify: datos/marcajes.csv that fails after its listed size gives {findings(report, 1)}")
+    return failures
+
+
+def _zip_build(entries, comment=b"", zip64=False, suffix=b"", entries_on_disk=None):
+    """A ZIP written byte by byte, for the checks of zip_source (the ZipBuilder of the C# tests writes the same bytes). Each entry is a dict: name
+    (bytes), data, and to break a rule: method (8 by default), flags, crc, csize, usize, compressed (the raw data), local_name, local_flags,
+    local_method, extra (of the central directory) and disk. zip64 writes every size and offset in Zip64 fields and records."""
+    out, records = bytearray(), bytearray()
+    for entry in entries:
+        data, method, flags = entry.get("data", b""), entry.get("method", _ZIP_DEFLATED), entry.get("flags", 0)
+        if "compressed" in entry:
+            compressed = entry["compressed"]
+        elif method == _ZIP_DEFLATED:
+            deflater = zlib.compressobj(9, zlib.DEFLATED, -15)
+            compressed = deflater.compress(data) + deflater.flush()
+        else:
+            compressed = data
+        crc, csize, usize = entry.get("crc", zlib.crc32(data)), entry.get("csize", len(compressed)), entry.get("usize", len(data))
+        offset, local_name, extra = len(out), entry.get("local_name", entry["name"]), entry.get("extra", b"")
+        sizes = (_ZIP_MARKER32, _ZIP_MARKER32, _ZIP_MARKER32) if zip64 else (csize, usize, offset)
+        if zip64:
+            extra = struct.pack("<HHQQQ", _ZIP_ZIP64_FIELD, 24, usize, csize, offset) + extra
+        out += struct.pack(
+            "<IHHHHHIIIHH", _ZIP_LOCAL, 20, entry.get("local_flags", flags), entry.get("local_method", method), 0, 0x21, crc, sizes[0], sizes[1],
+            len(local_name), 0,
+        ) + local_name + compressed
+        records += struct.pack(
+            "<IHHHHHHIIIHHHHHII", _ZIP_CENTRAL, 45 if zip64 else 20, 45 if zip64 else 20, flags, method, 0, 0x21, crc, sizes[0], sizes[1],
+            len(entry["name"]), len(extra), 0, entry.get("disk", 0), 0, 0, sizes[2],
+        ) + entry["name"] + extra
+    directory_offset, count = len(out), len(entries) if entries_on_disk is None else entries_on_disk
+    out += records
+    if zip64:
+        record_offset = len(out)
+        out += struct.pack("<IQHHIIQQQQ", _ZIP64_END, 44, 45, 45, 0, 0, count, count, len(records), directory_offset)
+        out += struct.pack("<IIQI", _ZIP64_LOCATOR, 0, record_offset, 1)
+        out += struct.pack("<IHHHHIIH", _ZIP_END, 0, 0, _ZIP_MARKER16, _ZIP_MARKER16, _ZIP_MARKER32, _ZIP_MARKER32, len(comment))
+    else:
+        out += struct.pack("<IHHHHIIH", _ZIP_END, 0, 0, count, count, len(records), directory_offset, len(comment))
+    return bytes(out + comment + suffix)
+
+
+class _CountingFile(io.BytesIO):
+    """A file in memory that counts the bytes read from it: the check that a decompression bomb is inflated only as far as it is read."""
+
+    def __init__(self, data):
+        super().__init__(data)
+        self.read_bytes = 0
+
+    def read(self, size=-1):
+        data = super().read(size)
+        self.read_bytes += len(data)
+        return data
+
+
+def _zip_rule_cases():
+    """(name, bytes of the ZIP, expected): expected is None for a file that is not a ZIP that can be read, else the list of (path, bytes or None for an
+    entry that cannot be read). The same cases, with the same names, are ZipRuleTests of tests/Jornada.Verifier.Cli.Tests."""
+    text = b"contenido de prueba\n" * 20
+    entry = {"name": b"a.txt", "data": text}
+    deflater = zlib.compressobj(9, zlib.DEFLATED, -15)
+    deflated = deflater.compress(text) + deflater.flush()
+    damaged = bytes([0xFF]) + deflated[1:]
+    end = struct.pack("<IHHHHIIH", _ZIP_END, 0, 0, 0, 0, 0, 0, 0)
+    one = _zip_build([entry])
+    cases = [
+        ("stored and deflated", _zip_build([dict(entry, method=_ZIP_STORED), {"name": b"b/c.txt", "data": text}]),
+         [("a.txt", text), ("b/c.txt", text)]),
+        ("empty archive", end, []),
+        ("empty entry", _zip_build([{"name": b"vacio", "data": b""}, {"name": b"vacio2", "data": b"", "method": _ZIP_STORED}]),
+         [("vacio", b""), ("vacio2", b"")]),
+        ("name without the UTF-8 flag is code page 437", _zip_build([dict(entry, name=b"\x80\xa4\xe1.txt")]), [("\u00c7\u00f1\u00df.txt", text)]),
+        ("name with the UTF-8 flag", _zip_build([dict(entry, name="ñ.txt".encode("utf-8"), flags=_ZIP_UTF8)]), [("ñ.txt", text)]),
+        ("name with the UTF-8 flag that is not UTF-8", _zip_build([dict(entry, name=b"\xa4.txt", flags=_ZIP_UTF8)]), None),
+        ("name with the UTF-8 flag that encodes a surrogate", _zip_build([dict(entry, name=b"\xed\xa0\x80.txt", flags=_ZIP_UTF8)]), None),
+        ("name with the UTF-8 flag in an overlong form", _zip_build([dict(entry, name=b"\xc0\xaf.txt", flags=_ZIP_UTF8)]), None),
+        ("entries of directories are left out", _zip_build([{"name": b"d/", "data": b""}, dict(entry, name=b"d/a.txt")]), [("d/a.txt", text)]),
+        ("a repeated entry is listed twice", _zip_build([entry, entry]), [("a.txt", text), ("a.txt", text)]),
+        ("names with .., a backslash, NUL and an absolute path are names",
+         _zip_build([dict(entry, name=b"../a.txt"), dict(entry, name=b"b\\c.txt"), dict(entry, name=b"d\x00e"), dict(entry, name=b"/f")]),
+         [("../a.txt", text), ("b\\c.txt", text), ("d\x00e", text), ("/f", text)]),
+        ("comment of the archive", _zip_build([entry], comment=b"comentario"), [("a.txt", text)]),
+        ("Zip64 records and fields", _zip_build([entry, dict(entry, name=b"b.txt", method=_ZIP_STORED)], zip64=True),
+         [("a.txt", text), ("b.txt", text)]),
+        ("CRC-32 that does not match", _zip_build([dict(entry, crc=zlib.crc32(text) ^ 1)]), [("a.txt", None)]),
+        ("CRC-32 that does not match, stored", _zip_build([dict(entry, method=_ZIP_STORED, crc=zlib.crc32(text) ^ 1)]), [("a.txt", None)]),
+        ("encrypted", _zip_build([dict(entry, flags=1)]), [("a.txt", None)]),
+        ("encrypted in the local header only", _zip_build([dict(entry, local_flags=1)]), [("a.txt", None)]),
+        ("patched data (bit 5)", _zip_build([dict(entry, flags=1 << 5)]), [("a.txt", None)]),
+        ("strong encryption (bit 6)", _zip_build([dict(entry, flags=1 << 6)]), [("a.txt", None)]),
+        ("Deflate64", _zip_build([dict(entry, method=9, compressed=deflated)]), [("a.txt", None)]),
+        ("BZIP2", _zip_build([dict(entry, method=12, compressed=deflated)]), [("a.txt", None)]),
+        ("method of the local header", _zip_build([dict(entry, local_method=_ZIP_STORED)]), [("a.txt", None)]),
+        ("stored with another compressed size", _zip_build([dict(entry, method=_ZIP_STORED, csize=len(text) - 1)]), [("a.txt", None)]),
+        ("name of the local header", _zip_build([dict(entry, local_name=b"b.txt")]), [("a.txt", None)]),
+        ("Info-ZIP Unicode Path field", _zip_build([dict(entry, extra=struct.pack("<HHB", _ZIP_UNICODE_PATH_FIELD, 1, 1))]), [("a.txt", None)]),
+        ("other extra fields", _zip_build([dict(entry, extra=struct.pack("<HH", 0x5455, 5) + b"\x01\x00\x00\x00\x00")]), [("a.txt", text)]),
+        ("data longer than its size", _zip_build([dict(entry, usize=len(text) - 1)]), [("a.txt", None)]),
+        ("data shorter than its size", _zip_build([dict(entry, usize=len(text) + 1)]), [("a.txt", None)]),
+        ("Deflate cut", _zip_build([dict(entry, compressed=deflated[: len(deflated) // 2])]), [("a.txt", None)]),
+        ("Deflate damaged", _zip_build([dict(entry, compressed=damaged)]), [("a.txt", None)]),
+        ("Deflate with bytes after its end", _zip_build([dict(entry, compressed=deflated + b"resto")]), [("a.txt", text)]),
+        ("not a ZIP", b"PK\x03\x04 no es un ZIP", None),
+        ("empty file", b"", None),
+        ("bytes after the end record", one + b"x", None),
+        ("bytes before the archive", b"x" + one, None),
+        ("an entry more than the central directory holds", _zip_build([entry], entries_on_disk=2), None),
+        ("an entry less than the central directory holds", _zip_build([entry, entry], entries_on_disk=1), None),
+        ("an entry on another disk", _zip_build([dict(entry, disk=1)]), None),
+        ("an extra field cut", _zip_build([dict(entry, extra=struct.pack("<HH", 0x5455, 9) + b"\x01")]), None),
+        ("two Zip64 fields", _zip_build([dict(entry, extra=struct.pack("<HHQQQ", 1, 24, len(text), len(deflated), 0))], zip64=True), None),
+        ("Zip64 markers without a Zip64 record", one[:-22] + struct.pack("<IHHHHIIH", _ZIP_END, 0, 0, 1, 1, _ZIP_MARKER32, *struct.unpack_from(
+            "<IH", one, len(one) - 6)), None),
+    ]
+    return cases
+
+
+def _check_zip_source():
+    """The rules of zip_source (ADR-IMP-012 point 14) on ZIPs written byte by byte, and a decompression bomb that is read only as far as asked."""
+    failures = []
+    for name, data, expected in _zip_rule_cases():
+        try:
+            source = zip_source(io.BytesIO(data))
+        except ZipFormatError:
+            if expected is not None:
+                failures.append(f"zip {name}: it is not read as a ZIP")
+            continue
+        if expected is None:
+            failures.append(f"zip {name}: it is read as a ZIP")
+            continue
+        found = []
+        for index, path in enumerate(source.paths):
+            try:
+                with source.open(index) as stream:
+                    content = bytearray()
+                    while chunk := stream.read(65536):
+                        content += chunk
+                found.append((path, bytes(content)))
+            except UNREADABLE:
+                found.append((path, None))
+        if found != expected:
+            failures.append(f"zip {name}: {found!r}")
+
+    # 64 MiB of zeros declared as such: reading 11 bytes reads a few KiB of the archive and inflates no more than it asked for.
+    deflater = zlib.compressobj(9, zlib.DEFLATED, -15)
+    bomb = deflater.compress(bytes(64 * 1024 * 1024)) + deflater.flush()
+    archive = _CountingFile(_zip_build([{"name": b"bomba", "data": b"", "compressed": bomb, "usize": 64 * 1024 * 1024, "crc": 0}]))
+    source = zip_source(archive)
+    archive.read_bytes = 0
+    with source.open(0) as stream:
+        if stream.read(11) != bytes(11) or archive.read_bytes > 16 * 1024 or len(bomb) < 32 * 1024:
+            failures.append(f"zip bomb: {archive.read_bytes} bytes of {len(bomb)} read for 11 bytes")
     return failures
 
 
 def _check_verify_command(vectors, intact):
-    """The exit codes of the command verify (ADR-IMP-012): the report of a package, 2 for a JWK Set or a package path that cannot be read (usage), 1
-    for a file that is not a ZIP; an entry that cannot be read inside a package stays a finding of the report."""
+    """The exit codes of the command verify (ADR-IMP-012): the report of a package (a ZIP or a folder; --json changes nothing here), 2 for usage, a
+    JWK Set or a package path that cannot be read, 1 without a report for a file that is not a ZIP; an entry that cannot be read inside a package
+    stays a finding of the report."""
     failures = []
+    written = report_bytes(dict(json.loads(intact["expected"]["report"]), tool=VERIFY_TOOL)) + b"\n"
     with tempfile.TemporaryDirectory() as folder:
         jwks = Path(folder, "jwks.json")
         jwks.write_text(vectors["jwks"]["published"], encoding="utf-8")
@@ -2089,16 +2564,33 @@ def _check_verify_command(vectors, intact):
         with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
             for path, content in _verify_case_entries(vectors, intact):
                 archive.writestr(path, content)
+        unfolded = Path(folder, "paquete")
+        for path, content in _verify_case_entries(vectors, intact):
+            target = unfolded.joinpath(*path.split("/"))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        # The manifest of the package with a CRC-32 that does not match: a finding of the report, exit code 1.
+        crc = Path(folder, "crc.zip")
+        entries = [{"name": path.encode("utf-8"), "data": content} for path, content in _verify_case_entries(vectors, intact)]
+        crc.write_bytes(_zip_build([dict(entry, crc=zlib.crc32(entry["data"]) ^ 1) if entry["name"] == b"manifest.json" else entry for entry in entries]))
         damaged = Path(folder, "danado.zip")
         damaged.write_bytes(b"PK\x03\x04 no es un ZIP")
         missing = str(Path(folder, "no-existe"))
-        for arguments, expected in [
-            ([str(package), "--jwks", str(jwks)], 3),
-            ([str(package), "--jwks", missing], 2),
-            ([missing, "--jwks", str(jwks)], 2),
-            ([missing], 2),
-            ([str(damaged)], VERIFY_EXIT_MISMATCH),
-            ([str(package), "--jwks"], 2),
+        for arguments, expected, report in [
+            ([str(package), "--jwks", str(jwks)], 3, written),
+            (["--json", "--jwks", str(jwks), str(package)], 3, written),
+            ([str(unfolded), "--jwks", str(jwks), "--json"], 3, written),
+            (["--jwks", str(jwks), "--", str(package)], 3, written),
+            ([str(crc), "--jwks", str(jwks)], VERIFY_EXIT_MISMATCH, None),
+            ([str(package), "--jwks", missing], 2, b""),
+            ([missing, "--jwks", str(jwks)], 2, b""),
+            ([missing], 2, b""),
+            ([str(damaged)], VERIFY_EXIT_MISMATCH, b""),
+            ([str(package), "--jwks"], 2, b""),
+            ([str(package), "--json", "--json"], 2, b""),
+            ([str(package), str(package)], 2, b""),
+            ([str(package), "--otra"], 2, b""),
+            ([], 2, b""),
         ]:
             out, err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), io.StringIO()
             saved = sys.stdout, sys.stderr
@@ -2108,25 +2600,55 @@ def _check_verify_command(vectors, intact):
             finally:
                 sys.stdout, sys.stderr = saved
             out.flush()
+            stdout = out.buffer.getvalue()
             if code != expected:
-                failures.append(f"verify command {arguments[1:] if arguments[0] == str(package) else 'on ' + Path(arguments[0]).name}: exit code {code} != {expected}")
-            # The command writes the report under its own tool.
-            written = report_bytes(dict(json.loads(intact["expected"]["report"]), tool=VERIFY_TOOL)) + b"\n"
-            if expected == 3 and out.buffer.getvalue() != written:
-                failures.append("verify command: the report of the intact package is another")
-            if expected != 3 and not err.getvalue():
+                failures.append(f"verify command {arguments}: exit code {code} != {expected}")
+            if report is not None and stdout != report:
+                failures.append(f"verify command {arguments}: it writes {stdout[:200]!r}")
+            if report is None and b'"UnreadableEntry"' not in stdout:
+                failures.append(f"verify command {arguments}: the entry that cannot be read is not in the report")
+            if report == b"" and not err.getvalue():
                 failures.append(f"verify command {arguments}: no message on stderr")
     return failures
 
 
+def _verify_usage(message=None):
+    if message is not None:
+        print(message, file=sys.stderr)
+    print("usage: jornada_ledger_ref.py verify <package.zip | folder> [--jwks <file>] [--json]", file=sys.stderr)
+    return 2
+
+
 def _verify_command(arguments):
-    """verify <package.zip | folder> [--jwks <file>]: prints the canonical report and gives its exit code. 2 is usage (ADR-IMP-012): arguments out of
-    their form, a JWK Set that cannot be read or is not valid, a package path that does not exist or cannot be read. A file that is not a ZIP is 1; an
-    entry that cannot be read inside a package is a finding of the report, not an error of the command."""
+    """verify <package.zip | folder> [--jwks <file>] [--json]: prints the canonical report and gives its exit code. The options go in any order, each
+    once, and "--" ends them; --json is the option of jornada-verify that asks for the report, and this command writes only the report. 2 is usage
+    (ADR-IMP-012): arguments out of their form, a JWK Set that cannot be read or is not valid, a package path that does not exist or a folder that
+    cannot be listed. A file that is not a ZIP that can be read (zip_source) is 1, without a report; an entry that cannot be read inside a package is a
+    finding of the report, not an error of the command."""
+    package, jwks_path, options, rest = None, None, set(), list(arguments)
+    while rest:
+        argument = rest.pop(0)
+        if argument == "--" and "--" not in options:
+            options.add(argument)
+            if len(rest) != 1 or package is not None:
+                return _verify_usage()
+            package = rest.pop(0)
+        elif argument in ("--jwks", "--json") and argument not in options:
+            options.add(argument)
+            if argument == "--jwks":
+                if not rest:
+                    return _verify_usage("falta el archivo de --jwks")
+                jwks_path = rest.pop(0)
+        elif package is None and not argument.startswith("-"):
+            package = argument
+        else:
+            return _verify_usage(f"argumento no reconocido: {argument}")
+    if package is None:
+        return _verify_usage("falta el paquete")
     jwks = None
-    if len(arguments) == 3 and arguments[1] == "--jwks":
+    if jwks_path is not None:
         try:
-            data = Path(arguments[2]).read_bytes()
+            data = Path(jwks_path).read_bytes()
         except OSError as error:
             print(f"no se pudo leer el JWK Set: {error.strerror or error}", file=sys.stderr)
             return 2
@@ -2134,31 +2656,26 @@ def _verify_command(arguments):
         if error is not None:
             print(f"el JWK Set no es válido: {error}", file=sys.stderr)
             return 2
-    elif len(arguments) != 1:
-        print("usage: jornada_ledger_ref.py verify <package.zip | folder> [--jwks <file>]", file=sys.stderr)
-        return 2
-    path = arguments[0]
-    if os.path.isdir(path):
+    if os.path.isdir(package):
         try:
-            os.listdir(path)
+            source = directory_source(package)
         except OSError as error:
             print(f"no se pudo leer la carpeta del paquete: {error.strerror or error}", file=sys.stderr)
             return 2
-        report = verify_package(path, jwks)
+        report = verify_package(source, jwks)
     else:
         try:
-            handle = open(path, "rb")
+            handle = open(package, "rb")
         except OSError as error:
             print(f"no se pudo abrir el paquete: {error.strerror or error}", file=sys.stderr)
             return 2
         with handle:
             try:
-                archive = zipfile.ZipFile(handle)
-            except (zipfile.BadZipFile, EOFError, OSError) as error:
+                source = zip_source(handle)
+            except (ZipFormatError, EOFError, OSError) as error:
                 print(f"el paquete no es un ZIP que se pueda leer: {error}", file=sys.stderr)
                 return VERIFY_EXIT_MISMATCH
-            with archive:
-                report = verify_package(zip_source(archive), jwks)
+            report = verify_package(source, jwks)
     sys.stdout.buffer.write(report_bytes(report) + b"\n")
     return report_exit_code(report)
 
@@ -2169,7 +2686,7 @@ def main(arguments):
     if len(arguments) != 2 or arguments[0] != "check-vectors":
         print(
             "usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1 | vectors/anchor-v1 | vectors/package-v1 | vectors/signature-v1"
-            " | vectors/verify-v1>\n       jornada_ledger_ref.py verify <package.zip | folder> [--jwks <file>]",
+            " | vectors/verify-v1>\n       jornada_ledger_ref.py verify <package.zip | folder> [--jwks <file>] [--json]",
             file=sys.stderr,
         )
         return 2

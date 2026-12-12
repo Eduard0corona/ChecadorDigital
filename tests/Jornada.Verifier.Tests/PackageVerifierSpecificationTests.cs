@@ -141,6 +141,40 @@ public sealed class PackageVerifierSpecificationTests
     }
 
     [Fact]
+    public void TST_045_a_stream_that_fails_after_the_listed_size_is_SizeMismatch_in_step_1_whatever_the_folder_and_unreadable_for_the_step_that_reads_it_whole()
+    {
+        // 31b-1, from the review of #360: a ZIP entry longer than listed and damaged at its end (its CRC-32 is checked in the read after its last byte).
+        // Step 1 judges the listed size plus one byte, as Compare does for any file outside ledger/: SizeMismatch. Step 3, which reads the ledger file
+        // whole, cannot: UnreadableEntry at the first seq of its chain. A failure inside the listed size is UnreadableEntry for both.
+        var (vectors, package) = Package();
+        var paths = package.Select(static entry => entry.Path).ToList();
+        var ledger = paths.Where(static path => path.StartsWith("ledger/", StringComparison.Ordinal)).Order(StringComparer.Ordinal).First();
+        PackageSource Source(string path, byte[] content, int failAt) => new(paths, index => paths[index] == path
+            ? new FailingStream(content, failAt)
+            : new MemoryStream(package[index].Content, writable: false));
+        byte[] Longer(string path)
+        {
+            var content = package[paths.IndexOf(path)].Content;
+            return [.. content, .. content.AsSpan(0, content.AsSpan().IndexOf((byte)'\n') + 1)];
+        }
+
+        var longer = Longer(ledger);
+        var after = PackageVerifierV1.Verify(Source(ledger, longer, longer.Length), Published(vectors));
+        after.Steps[0].Findings.ShouldBe([new VerifyFindingV1(VerifyFindingCode.SizeMismatch, ledger)]);
+        var walked = after.Steps[2].Findings.ShouldHaveSingleItem();
+        (walked.Code, walked.Path, walked.Seq, walked.FromSeq).ShouldBe((VerifyFindingCode.UnreadableEntry, ledger, 1L, 1L));
+
+        var listed = package[paths.IndexOf(ledger)].Content;
+        var inside = PackageVerifierV1.Verify(Source(ledger, listed, listed.Length / 2), Published(vectors));
+        inside.Steps[0].Findings.ShouldBe([new VerifyFindingV1(VerifyFindingCode.UnreadableEntry, ledger)]);
+        inside.Steps[2].Findings.ShouldHaveSingleItem().Code.ShouldBe(VerifyFindingCode.UnreadableEntry);
+
+        var data = Longer("datos/marcajes.csv");
+        PackageVerifierV1.Verify(Source("datos/marcajes.csv", data, data.Length), Published(vectors)).Steps[0].Findings
+            .ShouldBe([new VerifyFindingV1(VerifyFindingCode.SizeMismatch, "datos/marcajes.csv")]);
+    }
+
+    [Fact]
     public void TST_045_steps_1_to_5_pass_on_an_intact_package_and_step_6_is_not_implemented_so_it_is_incomplete_until_it_is()
     {
         var (vectors, package) = Package();
@@ -256,6 +290,17 @@ public sealed class PackageVerifierSpecificationTests
 
     private static JsonObject Load(string directory, string file) =>
         JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "vectors", directory, file)))!.AsObject();
+
+    // The bytes of an entry up to failAt, then an InvalidDataException in the read that would give the next one (or the end): a ZIP entry damaged there.
+    // Only the array overload: MemoryStream sends the span one of a derived type through it.
+    private sealed class FailingStream(byte[] content, int failAt) : MemoryStream(content, 0, failAt, writable: false)
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = base.Read(buffer, offset, count);
+            return read == 0 && count > 0 ? throw new InvalidDataException("The entry is damaged here.") : read;
+        }
+    }
 
     private sealed class CountingStream(byte[] content) : MemoryStream(content, writable: false)
     {

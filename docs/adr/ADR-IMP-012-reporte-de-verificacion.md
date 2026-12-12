@@ -34,14 +34,15 @@
 ## Decisión
 
 1. **Una pieza nueva en `Jornada.Verifier`: `PackageVerifierV1.Verify(fuente, jwks, opciones)`, que devuelve un `VerifyReportV1`.**
-   - **La fuente (`PackageSource`)** es abstracta: las rutas en el orden de las entradas (una ruta repetida aparece repetida) y una función que abre cada entrada por su índice. La CLI (31b) la arma desde un ZIP o una carpeta, sin las entradas de directorio del ZIP. El verificador abre cada entrada a lo más una vez, también una más grande que el límite de memoria, y no guarda sus bytes después de usarlos (punto 12).
+   - **La fuente (`PackageSource`)** es abstracta: las rutas en el orden de las entradas (una ruta repetida aparece repetida) y una función que abre cada entrada por su índice. `PackageSource.FromZip` y `PackageSource.FromDirectory` la arman desde un ZIP o una carpeta, sin las entradas de directorio del ZIP (punto 14); la CLI (31b-1) las usa. El verificador abre cada entrada a lo más una vez, también una más grande que el límite de memoria, y no guarda sus bytes después de usarlos (punto 12).
    - **Nunca lanza una excepción por lo que trae el paquete.** Una entrada que falta, sobra, está repetida, no se puede leer o no coincide es un hallazgo. Unos bytes que no son un manifiesto o una firma también.
-     - Un error de lectura de la fuente (`IOException`, `InvalidDataException`, `NotSupportedException` o `UnauthorizedAccessException`; en Python `OSError`, `RuntimeError` de una entrada cifrada, `NotImplementedError`, `BadZipFile`, `zlib.error` y `EOFError`) o un *stream* nulo son el hallazgo `UnreadableEntry`.
+     - Un error de lectura de la fuente (`IOException`, `InvalidDataException`, `NotSupportedException` o `UnauthorizedAccessException`; en Python `OSError`, `ZipFormatError` de una entrada que rompe una regla del punto 14, `zlib.error`, `EOFError`, y `RuntimeError`, `NotImplementedError` y `BadZipFile` de otra fuente) o un *stream* nulo son el hallazgo `UnreadableEntry`.
      - Cualquier otra excepción es una falla de la fuente y se propaga.
      - Una fuente con una ruta nula o unas opciones fuera de forma son una falla del llamador (`ArgumentException`).
-   - **La biblioteca no escribe texto para personas.** El reporte lleva códigos. Los textos en es-MX y su formato son de la CLI (31b).
+   - **La biblioteca no escribe texto para personas.** El reporte lleva códigos. Los textos en es-MX y su formato son de la CLI (31b-1).
    - **En Python**, `verify_package(paquete, jwks)` de `jornada_ledger_ref.py` recibe un ZIP, una carpeta o una `PackageSource`, y da los mismos bytes.
-     - Su comando `verify <paquete> [--jwks <archivo>]` sale con 2 si el JWKS o la ruta del paquete no existe o no se puede leer, y con 1 si el archivo no es un ZIP (punto 10). Una entrada que no se puede leer **dentro** del paquete sigue siendo un hallazgo del reporte.
+     - Lee el ZIP con su propio lector (`zip_source`, punto 14), no con `zipfile`.
+     - Su comando `verify <paquete> [--jwks <archivo>] [--json]` sale con 2 si el JWKS o la ruta del paquete no existe o no se puede leer, y con 1 si el archivo no es un ZIP (punto 10). Una entrada que no se puede leer **dentro** del paquete sigue siendo un hallazgo del reporte.
 2. **El reporte es `jornada-verify-report/v1`: los bytes canónicos (JCS) de un objeto.**
 
    ```json
@@ -60,7 +61,7 @@
    ```
 
    - **Claves en inglés** (`SUPUESTO` 1 del plan). No lleva la hora ni rutas locales: el mismo paquete, con las mismas llaves y opciones, da los mismos bytes en cualquier máquina.
-   - **`tool`** nombra la implementación que escribió el reporte: ASCII imprimible sin espacios, de 1 a 128 caracteres. La biblioteca escribe `Jornada.Verifier/{versión}`, el verificador Python `jornada_ledger_ref.py`, y la CLI se nombra a sí misma. Es el único miembro en el que dos implementaciones difieren.
+   - **`tool`** nombra la implementación que escribió el reporte: ASCII imprimible sin espacios, de 1 a 128 caracteres. La biblioteca escribe `Jornada.Verifier/{versión}`, el verificador Python `jornada_ledger_ref.py`, y la CLI `jornada-verify/{versión}`. Es el único miembro en el que dos implementaciones difieren.
    - **`package`** es lo que el verificador leyó para nombrar el paquete. Cada miembro es `null` si no lo pudo leer:
      - `folio` y `verificationCode` vienen de un `manifest.json` de versión 1;
      - `manifestSha256` (hex minúscula) es el SHA-256 de los bytes de `manifest.json`, sean lo que sean, siempre que el paquete tenga exactamente una entrada con ese nombre y se pueda leer. Es el hash que busca `/verify` (31e);
@@ -166,7 +167,7 @@
     | Código | `verdict` | Significado |
     |---|---|---|
     | 0 | `Intact` | Los seis pasos pasaron |
-    | 1 | `Mismatch` | Al menos un paso falló. La CLI también da 1 si el archivo no es un ZIP que se pueda leer (31b) |
+    | 1 | `Mismatch` | Al menos un paso falló. La CLI también da 1, sin reporte, si el archivo no es un ZIP que se pueda leer (punto 14) |
     | 2 | — | Uso: argumentos inválidos, o un JWKS o una ruta del paquete que no existe o no se puede leer. Es solo de la CLI |
     | 3 | `Incomplete` | Ningún paso falló, pero alguno quedó sin evaluar: `NoKeys`, `NoManifest`, `UnsupportedVersion`, `NotImplemented` o `NoAnchors` |
 
@@ -185,6 +186,8 @@
 
     Uno más grande es el hallazgo `TooLarge` en su paso, que es una ruptura. Cada entrada se abre una sola vez, también una más grande que el límite: el archivo de una cadena, una prueba o un anclaje se compara (paso 1, hasta sus `bytes` más uno) en la misma lectura que lo lee completo, así que los pasos 1 y 3 a 5 juzgan los mismos bytes. Todo otro archivo se resume mientras se lee, hasta sus `bytes` más uno.
 
+    **Una falla de lectura después de esa ventana** (desde 31b-1, por la revisión de #360). Si la lectura completa falla después de los `bytes` más uno del archivo (por ejemplo, una entrada de ZIP más larga que lo listado y dañada al final), el paso 1 da su comparación (`SizeMismatch`), lo mismo que daría ese archivo en `datos/`, y el paso que lo lee completo da `UnreadableEntry`. Una falla dentro de la ventana es `UnreadableEntry` en los dos.
+
     **La memoria no crece con el número de entradas** (desde la revisión de 31a-2). Ningún paso guarda los bytes de una entrada para otro: se sueltan en cuanto se usan. El orden de lectura lo permite:
     1. `manifest.json` y `manifest.jws`;
     2. los anclajes del rango, día por día, cada uno con las pruebas de su día, que se comprueban contra él mientras está en memoria. De una prueba solo se guardan su hoja (un punto de control del paso 3) y su hallazgo. Después, los días que el paso 5 no alcanzó y tienen pruebas o un anclaje listado;
@@ -200,7 +203,8 @@
       - Los casos cubren cada código de hallazgo y cada razón, el tope de 1000 con `omitted`, y casos de dos fallas que fijan el orden. Uno fija `chainBreak` con un `UnexpectedFile` de `ledger/` ordenado antes de la cadena rota (punto 2); otro, lo que hoy da la cola de un tramo después de su último día probado (`PREGUNTA ABIERTA` 12).
       - Hoy ningún caso da 0: los casos íntegros dan 3 (punto 10), y los demás dan 1 o 3 (85 y 10). `Intact` se prueba con un reporte armado con los seis pasos aprobados, hasta que 31c-2 regenere los vectores.
     - **C#** da cada reporte byte a byte desde memoria y desde un ZIP de `System.IO.Compression`.
-    - **Python** da cada reporte desde memoria y desde un ZIP de `zipfile`, y el del paquete íntegro también desde una carpeta. Los dos escriben con `"tool":"jornada-verify-vectors"`, así que comparan bytes exactos. `check-vectors` también corre el comando `verify` sobre un ZIP íntegro (3), un JWKS o un paquete que no existe (2) y un archivo que no es un ZIP (1).
+    - **Python** da cada reporte desde memoria y desde un ZIP escrito con `zipfile` y leído con `zip_source` (punto 14), y el del paquete íntegro también desde una carpeta. Los dos escriben con `"tool":"jornada-verify-vectors"`, así que comparan bytes exactos. `check-vectors` también corre el comando `verify` sobre un ZIP íntegro (3), un JWKS o un paquete que no existe (2) y un archivo que no es un ZIP (1), y cada caso de las reglas del punto 14.
+    - **La CLI** (`tests/Jornada.Verifier.Cli.Tests`, desde 31b-1) da con `--json` el reporte de los vectores con su `tool`, y el mismo reporte, código y stderr que `verify --json` de Python sobre casos de los vectores y sobre cada caso de las reglas del punto 14, que las dos implementaciones arman igual byte a byte.
     - **Pruebas de especificación:**
       - ningún byte cambiado, quitado o agregado en ninguna entrada lanza una excepción, y todos dan 1;
       - el verificador coincide con `VerifyFiles` en cada caso de `files.json`;
@@ -208,13 +212,29 @@
       - cada entrada se abre una vez y un archivo se lee hasta sus `bytes` más uno;
       - `chainBreak` es la ruptura de una cadena aunque un `UnexpectedFile` de `ledger/` vaya antes en el paso 3, y ese `UnexpectedFile` si no hay ruptura;
       - un paquete íntegro pasa los pasos 1 a 5 y da 3 mientras el paso 6 sea `NotImplemented`;
+      - una lectura que falla después de los `bytes` más uno de un archivo de `ledger/` da `SizeMismatch` en el paso 1 y `UnreadableEntry` en el 3, y dentro de esa ventana `UnreadableEntry` en los dos (punto 12; también en Python);
       - el reporte rechaza escribirse fuera de su forma, también una ruptura de cadena sin todos sus campos o con `fromSeq` fuera de `1…seq`.
     - **Memoria** (`PackageVerifierMemoryTests`, SEC-009; punto 12): un paquete de seis cadenas, seis pruebas y tres anclajes de 4 MiB cada uno, cuyos bytes la fuente genera mientras se leen, se verifica midiendo el montículo administrado alcanzable cada vez que el verificador abre una entrada. Antes de una cadena o un anclaje no guarda los bytes de ninguna entrada, y antes de una prueba solo los del anclaje de su día; con un límite menor que esas entradas (todas `TooLarge`), ninguna. Cada entrada se abre una vez. La prueba corre sola, en su propia colección, y primero verifica el paquete una vez para que los búferes que el runtime guarda en su *pool* compartido no se cuenten como del verificador. Con la caché de bytes anterior falla.
     - **Integración:** `EvidencePackageTests` corre `PackageVerifierV1` sobre cada ZIP del escritor real y exige los pasos 1 a 5 aprobados, además de su propia verificación, que queda como segundo testigo.
 
+14. **Cómo se lee un ZIP o una carpeta** (31b-1; `SUPUESTO` 41 a 44 y 47 de la nota del bloque). C# (`PackageZip`, detrás de `PackageSource.FromZip`) y Python (`zip_source`) leen la estructura del ZIP por su cuenta, con las mismas reglas, y solo usan el *inflate* de su biblioteca base. `ZipArchive` (.NET 10) no revisa el CRC-32, da los bytes cifrados de una entrada cifrada, no compara el nombre local, decodifica en UTF-8 un nombre sin la marca y acepta Deflate64; `zipfile` decodifica ese nombre en cp437, usa el campo 0x7075 y acepta bzip2 y LZMA. Con ellos, el mismo ZIP daría reportes distintos.
+    - **El archivo.** Si rompe una de estas reglas, no es un ZIP: la CLI y `verify` dan 1, sin reporte, porque no hay paquete que nombrar.
+      - El registro final termina exactamente al final del archivo (el último lugar con su firma y con un comentario que llega al final), en un solo disco.
+      - Un localizador Zip64 apunta a un registro Zip64 que termina exactamente en el localizador, y cada valor del registro final es el suyo o su marcador; un marcador sin localizador rompe la regla.
+      - El directorio central termina donde empieza el registro final (o el Zip64) y trae exactamente los registros que anuncia. Los campos extra se llenan exactamente; el Zip64 aparece a lo más una vez y trae los valores que su registro marca. El disco de cada entrada es 0.
+      - Un nombre con la marca UTF-8 (bit 11) es UTF-8 estricto; sin ella, cp437. Un nombre que termina en `/` es un directorio y no se lista.
+    - **Una entrada.** Si rompe una de estas reglas, se lista y es `UnreadableEntry` al abrirla o leerla.
+      - Los bits 0 (cifrado), 5 y 6 en cero, en el directorio central y en el encabezado local.
+      - Stored (0) o Deflate (8), el mismo en el encabezado local; Stored con el mismo tamaño comprimido y sin comprimir.
+      - Sin el campo 0x7075. El encabezado local con su firma y exactamente los bytes del nombre, y los datos antes del directorio central.
+      - Su *stream* da a lo más su tamaño sin comprimir. Si los datos se acaban antes, están dañados. La lectura después del último byte revisa que no haya más datos y el CRC-32, así que ese error llega después de dar todos los bytes, con cualquier tamaño de lectura. Los bytes comprimidos que sobran después del bloque final se ignoran. Un Deflate dañado puede verse en otro punto en `DeflateStream` y en `zlib`; las dos implementaciones dan 1.
+      - Solo se infla lo que se pide: una bomba de descompresión no pasa del límite del punto 12.
+    - **Una carpeta** (`PackageSource.FromDirectory`, `directory_source`): todos los archivos, también los ocultos, en orden ordinal de unidades UTF-16; un enlace simbólico es una entrada que no se puede abrir y nunca se sigue; una carpeta que no se puede listar es un error de la fuente, y la CLI da 2.
+    - **La CLI** solo da formato: lee los argumentos, el JWKS (embebido o `--jwks`) y el paquete, corre `PackageVerifierV1` y escribe el reporte canónico (`--json`) o el texto en es-MX, en UTF-8 y con LF. Su `tool` es `jornada-verify/{versión}`. `--online` da 3 hasta 31h.
+
 ## `PREGUNTA ABIERTA`
 
-Los `SUPUESTO` de los puntos 2 a 12 los decide el dueño. Antes de la primera versión publicada de la CLI se cambian sin migrar nada; después serían `v2`. Además de los `SUPUESTO` 1, 2, 3 y 5 del plan, son estos:
+Los `SUPUESTO` de los puntos 2 a 12 y 14 los decide el dueño. Antes de la primera versión publicada de la CLI se cambian sin migrar nada; después serían `v2`. Además de los `SUPUESTO` 1, 2, 3 y 5 del plan, son estos:
 
 1. **`UnknownKid` y `MalformedKey` son rupturas** (punto 5). Un JWKS embebido desactualizado también daría `UnknownKid`. ¿Deben dar 3 en lugar de 1?
 2. **Se listan todos los hallazgos, con tope** (punto 9). ¿Se aprueban el tope de 1000 por paso y `omitted`, o basta el primer hallazgo de cada paso?
@@ -237,6 +257,19 @@ Desde 31a-2 (`SUPUESTO` 32 a 40 de la nota del bloque):
 16. **`anchorStart` en el reporte** (punto 2). ¿Debe la CLI decirlo en su texto aunque el paso 5 pase?
 17. **No se exige una prueba por cada día con entradas** (punto 7). ¿Se exige? Sería una revisión más de ADR-IMP-010 §10.
 
+Desde 31b-1 (`SUPUESTO` 41 a 50 de la nota del bloque):
+
+18. **Un lector de ZIP propio en C# y en Python** (punto 14). ¿Se aprueba mantener los dos, o basta `ZipArchive` en la CLI y que el reporte de un ZIP raro difiera?
+19. **Nombres sin la marca UTF-8 en cp437** (punto 14). Un nombre no ASCII sin la marca nunca coincide con el manifiesto: da `ExtraFile` y `MissingFile`. ¿Debe ser `UnreadableEntry`?
+20. **Qué entradas son `UnreadableEntry`** (punto 14): cifradas, con los bits 5 o 6, con otro método, con el campo 0x7075, con un encabezado local distinto, dañadas, más cortas o con otro CRC-32. ¿Se aprueba?
+21. **Un archivo especial de una carpeta** (FIFO, *socket*) se abre como archivo, y un FIFO sin escritor detiene la lectura (punto 14). ¿Debe ser `UnreadableEntry` sin abrirse?
+22. **`--online` da 3 hasta 31h** (punto 14). ¿Debe ser un error de uso (2)?
+23. **El texto de la CLI**: UTF-8 y LF en todo sistema, los caracteres de control de una ruta escritos como `\u{XXXX}` y 20 hallazgos por paso. ¿Se aprueba? ¿En Windows debe escribir CRLF?
+24. **Un archivo que no es un ZIP da 1 sin reporte**, también con `--json` (puntos 10 y 14). ¿Debe haber un reporte con un hallazgo del archivo? Cambiaría la especificación.
+25. **`FromZip` y `FromDirectory` son públicas en la biblioteca** (puntos 1 y 14). ¿Se aprueba, o la lectura debe vivir solo en la CLI?
+26. **Las opciones de la CLI**: cada una va una vez, `--version` y `--ayuda` van solas y `--` termina las opciones. ¿Se aprueba?
+27. **El `tool` de la CLI** es `jornada-verify/{versión}` con la versión del ensamblado (hoy 1.0.0). ¿Debe ser la de la publicación (31i)?
+
 ## Alternativas consideradas
 
 | Alternativa | Por qué no |
@@ -257,23 +290,26 @@ Desde 31a-2 (`SUPUESTO` 32 a 40 de la nota del bloque):
 | Guardar los bytes de cada cadena, prueba y anclaje toda la corrida, para que cada paso los tome cuando los necesite (31a-2 antes de su revisión) | Un paquete hostil, con miles de cadenas de 256 MiB que se comprimen a unos KB, agotaría la memoria. Leer en el orden del punto 12 da los mismos reportes con los bytes de a lo más dos entradas |
 | Volver a leer una entrada cuando otro paso la necesita | Entre dos lecturas la fuente puede dar otros bytes (una carpeta que cambia), y los pasos juzgarían bytes distintos |
 | Mover el `UnexpectedFile` de `ledger/` al paso 1, para que `chainBreak` siga siendo el primer hallazgo del paso 3 | Separaría ese archivo de los de `pruebas/` y `anclajes/`, que son de su paso (puntos 6 a 8), y cambiaría reportes ya fijados. Basta que `chainBreak` busque el primer hallazgo que nombra a un trabajador |
+| Leer el ZIP con `ZipArchive` en la CLI y con `zipfile` en Python (31b-1) | Deciden distinto el CRC, una entrada cifrada (.NET da sus bytes cifrados), el nombre local, los métodos y los nombres sin la marca UTF-8, y su API no deja aplicar las reglas por fuera. El mismo ZIP daría dos reportes |
+| Que un ZIP que no se puede leer dé un reporte con un hallazgo | No hay paquete que nombrar, y el reporte tendría un hallazgo sin ruta. La salida 1 y el motivo en stderr bastan (`PREGUNTA ABIERTA` 24) |
+| Que una falla después de los `bytes` más uno haga ilegible el archivo también para el paso 1 (31a-2 antes de la revisión de #360) | El mismo archivo daba `SizeMismatch` en `datos/` y `UnreadableEntry` en `ledger/`: el paso 1 dependía de que otro paso siguiera leyendo |
 
 ## Consecuencias
 
 - **Positivas:**
   - la CLI, la página y el verificador Python comparten un solo veredicto, que se compara byte a byte (TST-045 parte C);
   - cada falla tiene un código y una ruta, igual en toda implementación, y el perito ve todas las de un paso en una sola corrida;
-  - la CLI solo da formato. La lógica vive en la biblioteca, sin red ni disco.
+  - la CLI solo da formato. La lógica vive en la biblioteca, sin red; solo lee el disco cuando se le da una carpeta (`FromDirectory`).
 - **Negativas:**
   - es una especificación más que congelar con la primera versión publicada de la CLI;
-  - hasta 31c-2 ningún paquete da 0. La CLI de 31b y su prueba de integración de TST-045 verán un 3 con el paquete íntegro;
+  - hasta 31c-2 ningún paquete da 0. La CLI de 31b-1 y la prueba de integración de TST-045 de 31b-2 ven un 3 con el paquete íntegro;
   - las dos implementaciones repiten las reglas de orden (unidades UTF-16 y el orden de los códigos), de lectura (hasta `bytes` + 1, o completo para los pasos 3 a 5, en el orden del punto 12) y del recorrido de las cadenas;
   - los pasos 3 a 5 leen completos el archivo de cada cadena, cada prueba y cada anclaje: un paquete con una cadena de más de 256 MiB da `TooLarge`;
-  - un ZIP no se lee igual en todas partes. Python decodifica en cp437 un nombre sin la marca UTF-8, y .NET, por omisión, en UTF-8. 31b debe fijar cómo se lee (punto 7 del plan).
+  - un ZIP no se lee igual en todas partes, así que las dos implementaciones mantienen su propio lector con las reglas del punto 14 (31b-1). Un ZIP que otra herramienta abre puede no ser un paquete para `jornada-verify`, por ejemplo uno cifrado o con bzip2.
 
 ## Estado
 
-Propuesto, 2026-12-12 (BLK-F1-031 parte 31a-1; los pasos 3 a 5, `anchorStart` y los campos de una ruptura de cadena, parte 31a-2; la memoria acotada del punto 12 y la regla de `chainBreak` del punto 2, revisión de 31a-2). Lo decide el dueño (`PREGUNTA ABIERTA` en el PR y en la nota del bloque).
+Propuesto, 2026-12-12 (BLK-F1-031 parte 31a-1; los pasos 3 a 5, `anchorStart` y los campos de una ruptura de cadena, parte 31a-2; la memoria acotada del punto 12 y la regla de `chainBreak` del punto 2, revisión de 31a-2; la lectura del ZIP y de la carpeta del punto 14 y la falla después de la ventana del punto 12, parte 31b-1). Lo decide el dueño (`PREGUNTA ABIERTA` en el PR y en la nota del bloque).
 
 ## Trazabilidad
 

@@ -1,6 +1,6 @@
 # BLK-F1-031 — Verificador `jornada-verify` y página pública
 
-> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en revisión (§8). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
+> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en revisión (§8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en revisión sobre 31a-2 (§9). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
 >
 > **Qué es:** la verificación independiente del paquete probatorio (10 BLK-F1-031; 05 §5.7; RF-AUT-004; SEC-009; NRM-012; UX-132). Incluye:
 > - la CLI `jornada-verify` con los 6 pasos de 05 §5.7, salida en es-MX y en JSON, código de salida ≠ 0 con la primera ruptura y modo `--online`;
@@ -62,30 +62,36 @@
   - `EvidencePackageTests` agrega la aserción del motor y conserva su propia verificación como segundo testigo.
 - **Depende de:** 31a-1. **Dueño:** revisión.
 
-### 31b · La CLI `jornada-verify`, sin red
+### 31b-1 · La CLI `jornada-verify`, sin red
 - **Alcance:**
   - Proyecto `src/Tools/Jornada.Verifier.Cli`, que solo referencia `Jornada.Verifier`.
   - Uso: `jornada-verify <paquete.zip|carpeta> [--json] [--jwks archivo] [--online] [--servidor url] [--version] [--ayuda]`.
   - Las opciones se leen con un *parser* propio: System.CommandLine pediría un ADR, y seis opciones no lo justifican.
-  - El ZIP se lee con `System.IO.Compression` y nunca se extrae a disco.
+  - El ZIP se lee sin extraerlo a disco, con un lector propio que aplica las mismas reglas en C# y en Python (ADR-IMP-012, punto 14): `ZipArchive` y `zipfile` deciden distinto los nombres, el CRC y las entradas cifradas. La carpeta se lee como `directory_source` de Python. Las dos fuentes son `PackageSource.FromZip` y `PackageSource.FromDirectory` de la biblioteca.
   - Texto en es-MX, un paso por línea y la primera ruptura; con `--json`, el reporte en stdout.
   - El JWKS va embebido (vacío hasta producción) o llega con `--jwks`.
   - Se empaqueta como *dotnet tool* (`PackAsTool`, `ToolCommandName`), sin publicar.
   - Entradas en `Jornada.slnx` y en `.github/CODEOWNERS`, y una regla de arquitectura: la CLI no llega a ningún módulo.
   - `--online` responde código 3 ("aún no disponible") hasta 31h.
-- **Paquetes dorados del escritor real:**
+- **Pruebas:**
+  - `tests/Jornada.Verifier.Cli.Tests`: argumentos, códigos de salida, y ZIP con entradas repetidas, de directorio, cifradas, con `..`, Zip64 y una bomba de descompresión.
+  - Las mismas reglas del ZIP en Python, con los mismos casos.
+  - **TST-045 (parte C, en proceso):** la CLI con `--json` y `python3 -I jornada_ledger_ref.py verify --json` dan el mismo reporte, salvo `tool`, sobre los vectores de `verify-v1` y sobre cada caso de las reglas del ZIP.
+- **Depende de:** 31a-2. **Dueño:** revisión (`CODEOWNERS`, `slnx`, *lockfiles*). No se publica nada.
+
+### 31b-2 · Paquetes dorados del escritor real
+- **Alcance:**
   - Un generador en `tests/Jornada.IntegrationTests` usa SQL Server y Azurite, ids fijos, `FakeTimeProvider` y la firma determinista de `DeterministicEcdsa.cs` (enlazado como fuente).
   - Con `JORNADA_WRITE_VECTORS=1` escribe `vectors/verify-v1/packages/*.zip`: tramos, días sin prueba y dos razones sociales.
   - Una corrida normal compara las entradas recién escritas con las guardadas, no los bytes del ZIP, que dependen de zlib.
   - Los casos de `cases.json` también se aplican a estos paquetes, en C# y en Python.
 - **Pruebas:**
-  - `tests/Jornada.Verifier.Cli.Tests`: argumentos, códigos de salida, y ZIP con entradas repetidas, de directorio, cifradas, con `..`, Zip64 y una bomba de descompresión.
   - **TST-045 (integración):** el job real genera el ZIP. La CLI y `python3 -I jornada_ledger_ref.py verify --json`, corridos como procesos, dan el mismo JSON con el paquete íntegro (código 3 mientras falte el paso 6; código 0 desde 31c-2) y con un byte cambiado en `datos/marcajes.csv` (código 1, nombra el archivo).
   - **TST-041 (integración):** 30 días anclados; el DBA cambia `occurredAt` de un `Punch` y su `LedgerEntry`.
     - La exportación honesta se niega (`ExportEvidenceIntegrity`, 30d-2).
     - Un paquete armado por un generador comprometido (la evidencia sin comprobaciones y una llave de prueba) da código ≠ 0, con el trabajador y el `seq`.
     - El paquete generado antes del cambio sigue dando 0.
-- **Depende de:** 31a-2. **Dueño:** revisión (`CODEOWNERS`, `slnx`, *lockfiles*). No se publica nada.
+- **Depende de:** 31b-1. **Dueño:** revisión. No se publica nada.
 
 ### 31c-1 · Referencias `entryHash` en `datos/`
 - **Alcance:**
@@ -145,7 +151,7 @@
   - Vitest con los paquetes dorados: señala los mismos archivos que la CLI.
   - Playwright + axe: el paquete íntegro da "Auténtico…" y un byte cambiado en `datos/marcajes.csv` da "No coincide · datos/marcajes.csv" (TST-045 en la página, RF-AUT-004 CA2).
   - Ninguna petición lleva contenido del paquete.
-- **Depende de:** 31e y 31b. **Dueño:** G3 visual en 360 y 1280 px.
+- **Depende de:** 31e y 31b-1. **Dueño:** G3 visual en 360 y 1280 px.
 
 ### 31g-1 · Especificación `jornada-platform-anchor/v1`
 - **Alcance:** la hoja, el árbol RFC 6962, el documento diario encadenado y la prueba por tenant (pregunta 20 de §4), en `Jornada.Verifier` y en Python, con los vectores `platform-anchor-v1/` y ADR-IMP-013 (propuesto).
@@ -173,7 +179,7 @@
   - un anclaje reescrito con la cadena interna coherente (solo el modo en línea lo detecta);
   - un manifiesto no registrado;
   - sin red.
-- **Depende de:** 31b, 31e y 31g-2. **[dueño]** El servidor por omisión es el dominio, que hoy es un marcador (05 A-01).
+- **Depende de:** 31b-1, 31e y 31g-2. **[dueño]** El servidor por omisión es el dominio, que hoy es un marcador (05 A-01).
 
 ### 31i · Material publicable, sin publicar **[dueño para firmar y publicar]**
 - **Alcance:**
@@ -329,7 +335,7 @@ Se suman a los de §4 (esta parte fija los `SUPUESTO` 1, 2, 3 y 5). Cada uno es 
 
 - **Nombres del ZIP.** `zipfile` decodifica en cp437 un nombre sin la marca UTF-8, y `ZipArchive`, por omisión, en UTF-8. Los vectores solo usan nombres ASCII o con la marca. 31b debe fijar la lectura (por ejemplo, que un nombre no ASCII sin la marca sea `UnreadableEntry`) y probarla en las dos implementaciones.
 - **CRC.** `zipfile` revisa el CRC al llegar al final de una entrada, y el verificador lee cada archivo hasta sus `bytes` más uno, así que llega al final de los que coinciden. 31b debe confirmar que `ZipArchive` también lo revisa, o revisarlo por su cuenta, y agregar casos de un ZIP dañado y de una entrada cifrada (salida 1).
-- **Código 0.** Hasta 31c-2 el paso 6 es `NotImplemented`, así que la prueba de integración de TST-045 de 31b (§2) da 3 con el paquete íntegro, no 0. El 0 llega con 31c-2.
+- **Código 0.** Hasta 31c-2 el paso 6 es `NotImplemented`, así que la prueba de integración de TST-045 de 31b-2 (§2) da 3 con el paquete íntegro, no 0. El 0 llega con 31c-2.
 - **Carpeta.** En Python, `directory_source` toma los archivos regulares, ordena las rutas por unidades UTF-16 y nunca sigue un enlace simbólico. La fuente de carpeta de la CLI .NET debe hacer lo mismo (`SUPUESTO` 7).
 
 ## 8. Parte 31a-2: los pasos 3 a 5 y la primera ruptura
@@ -434,9 +440,105 @@ Se suman a los de §4 y §7. Cada uno es una `PREGUNTA ABIERTA` de ADR-IMP-012 (
   - un archivo que no es un ZIP da 1;
   - una entrada ilegible dentro del ZIP sigue siendo un hallazgo del reporte.
 - **`anchorStart` en el texto.** La CLI debe decir que el primer enlace se aceptó sin red (`SUPUESTO` 6 y 39), con su día y su hash.
-- **Paquetes del escritor real (31b).** Los casos de `cases.json` deben incluir los de las cadenas: tramos, días sin prueba y dos razones sociales. Hoy solo `EvidencePackageTests` corre el motor sobre el escritor real.
+- **Paquetes del escritor real (31b-2).** Los casos de `cases.json` deben incluir los de las cadenas: tramos, días sin prueba y dos razones sociales. Hoy solo `EvidencePackageTests` corre el motor sobre el escritor real.
 - **31c-1 y 31c-2.** Con referencias por entrada en `datos/`, una ruptura en una entrada con referencia da `fromSeq = seq` (§3). Cuando 31c-2 implemente el paso 6:
   - regenera `verify-v1` para que los casos íntegros den 0;
   - cambia su código de salida esperado en `VerifyVectors.cs` (los que quedan en 3 son los de `NoKeys`, `NoAnchors` y `UnsupportedVersion`);
   - cambia la prueba que hoy exige que ningún caso sea `Intact`.
 - **Antes de permitir el 0 (31c-2): el tramo sin comprobar.** Resolver la pregunta del `SUPUESTO` 35. Un paquete no debe dar 0 en silencio con entradas que ningún punto de control cubre.
+
+## 9. Parte 31b-1: la CLI
+
+Amplía [ADR-IMP-012](../adr/ADR-IMP-012-reporte-de-verificacion.md) con el punto 14 (cómo se lee un ZIP o una carpeta) y ajusta sus puntos 1, 10, 12 y 13. No cambia ningún formato congelado ni la forma del reporte. No agrega paquetes NuGet ni de Python. Los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041 son de 31b-2 (§2).
+
+### Qué se construyó
+
+- **La CLI** `src/Tools/Jornada.Verifier.Cli` (*dotnet tool* `jornada-verify`, `PackAsTool`, sin publicar). Solo referencia `Jornada.Verifier`; lo exige una regla nueva de `RealSolutionTests` (las referencias del proyecto, de `project.assets.json` y del ensamblado).
+  - `Program.cs` es el único archivo que toca la consola (`Console` está prohibido en `src/`; la excepción está en la lista cerrada de `BannedSymbolsEnforcementTests`). `VerifyCommand.Run(argumentos, salida, error)` escribe bytes en dos *streams*: UTF-8 sin BOM y LF en todo sistema.
+  - `CommandLine.Parse`, un *parser* propio (`SUPUESTO` 8 y 49). `--version` y `--ayuda` dan 0; un error de uso da 2, con el motivo y el uso en stderr.
+  - `--online` da 3 con "aún no está disponible" y no lee el paquete, hasta 31h (`SUPUESTO` 45).
+  - El JWKS embebido es `jwks.json` (`{"keys":[]}` hasta producción), un recurso del ensamblado: sin `--jwks`, el paso 2 queda `NoKeys` y la salida es 3. Un `--jwks` que no existe, no se puede leer o no es un JWKS válido da 2.
+  - El paquete es una carpeta (`PackageSource.FromDirectory`) o un archivo (`PackageSource.FromZip`). Uno que no existe o no se puede abrir, o una carpeta que no se puede listar, da 2. Un archivo que no es un ZIP que se pueda leer da 1, sin reporte (`SUPUESTO` 47). Una entrada que no se puede leer **dentro** del paquete sigue siendo `UnreadableEntry` en el reporte.
+  - `--json` escribe los bytes canónicos del reporte y un fin de línea: los de `verify --json` de Python, salvo `tool` (`jornada-verify/1.0.0`, `SUPUESTO` 50).
+  - Sin `--json`, `ReportText` escribe el texto en es-MX: el folio, el código de verificación, el SHA-256 del manifiesto y el `kid`; una línea por paso ("aprobado", "NO COINCIDE (n hallazgos)" o "no evaluado" con su razón); hasta 20 hallazgos por paso, con el trabajador, el `seq` y el tramo `fromSeq…seq` de una cadena rota; `anchorStart`; la primera ruptura, y la de una cadena si es otra; y el resultado con su código. Cada código, razón y paso tiene su texto. Una ruta del paquete no puede escribir caracteres de control en la terminal (`SUPUESTO` 46).
+  - **`anchorStart` siempre se dice.** Mientras el dueño no decida la `PREGUNTA ABIERTA` del `SUPUESTO` 39, el texto dice el día y el `prevAnchorSha256` que se aceptaron sin comprobar, aunque el paso 5 pase, y que solo `--online` los compara con el testigo público.
+
+  Así se ve el paquete íntegro de `verify-v1` con su JWKS:
+
+  ```text
+  jornada-verify 1.0.0 · verificación sin red · llaves: las de --jwks
+  Folio: 0193f300-0000-7000-8000-000000000045
+  Código de verificación: K9M4-XP3D-V7Q2
+  SHA-256 de manifest.json: 5c1502f498f80793de7c1758c249038002e8a6cae43ac42585b04907c7cdaf93
+  Llave de la firma (kid): export-signing-v1
+
+  Paso 1 · Archivos contra manifest.json: aprobado
+  Paso 2 · Firma de manifest.jws: aprobado
+  Paso 3 · Cadenas de registros (ledger/): aprobado
+  Paso 4 · Pruebas de inclusión (pruebas/): aprobado
+  Paso 5 · Cadena de anclajes (anclajes/): aprobado
+  Paso 6 · Datos contra las entradas (datos/): no evaluado: esta versión de la herramienta aún no evalúa este paso
+
+  Inicio de la cadena de anclajes: sin red se aceptó, sin poder comprobarlo, el enlace del anclaje del 2027-01-14 con el del día
+  anterior (prevAnchorSha256 c327a0870848d2967926044586fbd13c455c8053e965afe01ca43d5d0d17b987). Nada en el paquete prueba ese anclaje anterior;
+  solo la verificación en línea (--online) lo compara con el testigo público.
+
+  Resultado: INCOMPLETO (código 3): no hay rupturas, pero algo no se pudo evaluar.
+  ```
+- **La lectura del ZIP** (`src/Tools/Jornada.Verifier/PackageZip.cs`; ADR-IMP-012, punto 14). Ni `ZipArchive` ni `zipfile`: en .NET 10 (*runtime* 10.0.15), probado con ZIP hechos byte a byte, `ZipArchive`:
+  - no revisa el CRC-32;
+  - abre una entrada cifrada (`IsEncrypted`) y da sus bytes cifrados;
+  - no compara el nombre del encabezado local con el del directorio central e ignora los bits 5 y 6;
+  - decodifica en UTF-8 (con U+FFFD) un nombre sin la marca UTF-8;
+  - acepta Deflate64 (método 9) y lanza con los métodos 12, 14 y 99;
+  - lista las rutas repetidas, y su API no expone las marcas, el método ni los campos extra.
+
+  `zipfile` (Python 3.13) decodifica en cp437 un nombre sin la marca, exige UTF-8 con ella, usa el campo 0x7075, compara el nombre local, lanza con los bits 5 y 6 y con una entrada cifrada, revisa el CRC al final y acepta bzip2 y LZMA. Por eso las dos implementaciones leen la estructura por su cuenta, con las mismas reglas, y solo usan el *inflate* de su biblioteca base (`DeflateStream` y `zlib`) y un CRC-32 propio (`Crc32`) o `zlib.crc32` (`SUPUESTO` 41 a 43):
+  - **del archivo** (si se rompe, no es un ZIP: 1, sin reporte): el registro final termina exactamente al final del archivo; un solo disco; Zip64 con su localizador y su registro, sin marcadores huérfanos; el directorio central llega exactamente al registro final, con los registros que anuncia; cada campo extra se llena exactamente, y el de Zip64 aparece a lo más una vez; el nombre con la marca es UTF-8 estricto y, sin ella, cp437. Las entradas cuyo nombre termina en `/` son directorios y no se listan;
+  - **de una entrada** (si se rompe, `UnreadableEntry` al abrirla o leerla): sin cifrado ni bits 5 y 6; Stored o Deflate, el mismo método en el encabezado local, y Stored con el mismo tamaño comprimido y sin comprimir; sin el campo 0x7075; el encabezado local con su firma y exactamente los bytes del nombre; los datos antes del directorio central; y nunca más bytes que su tamaño sin comprimir.
+  - **El final de una entrada se revisa en la lectura después de su último byte:** que no haya más datos y que el CRC-32 coincida. Así el error llega cuando ya se dieron todos los bytes, con cualquier tamaño de lectura, y C# y Python dan el mismo hallazgo. En el paso 1, una entrada más larga que lo listado da `SizeMismatch` aunque su final esté dañado, porque ese paso deja de leer en sus `bytes` más uno; el paso que la lee completa (3 a 5) da `UnreadableEntry` (la corrección de #360, abajo). Los bytes comprimidos que sobran después del bloque final se ignoran.
+  - **Una bomba de descompresión** solo se infla lo que se lee: el verificador nunca pide más que el límite de memoria o los `bytes` del manifiesto, más uno.
+  - Python (`zip_source`) aplica cada regla igual y `verify` la usa. `zipfile` queda solo para escribir ZIP en `check-vectors`.
+- **La carpeta** (`PackageFolder.cs`), como `directory_source` de Python: todos los archivos, también los ocultos, recorriendo las subcarpetas a mano y en orden ordinal de unidades UTF-16; un enlace simbólico (a un archivo, a una carpeta o roto) es una entrada que no se puede abrir y nunca se sigue; una carpeta que no se puede listar lanza, y la CLI da 2 (`SUPUESTO` 44). Python ahora también lanza en ese caso (`os.walk` con `onerror`).
+- **`PackageSource.FromZip(stream)` y `PackageSource.FromDirectory(ruta)`** son públicas en la biblioteca (`SUPUESTO` 48). La biblioteca sigue sin red.
+- **El comando `verify` de Python** acepta `--json` (que no cambia nada: siempre escribe el reporte) y `--`, y lee el ZIP con `zip_source`. Las mismas salidas que la CLI: 2 de uso, de un JWKS o de una ruta que no se puede leer; 1 sin reporte de un archivo que no es un ZIP.
+- **Corrección de la revisión de #360 (MINOR, comentario sobre `ReadWhole`).** El archivo de una cadena, una prueba o un anclaje se lee completo para los pasos 3 a 5, más allá de sus `bytes` más uno. Si el *stream* fallaba después de esa ventana (por ejemplo, una entrada de ZIP más larga que lo listado y dañada al final), el paso 1 daba `UnreadableEntry`, y el mismo archivo en `datos/` daba `SizeMismatch`. Ahora, si la falla llega después de esa ventana, el paso 1 da su comparación (`SizeMismatch`) como en cualquier carpeta, y el paso que lo lee completo da `UnreadableEntry` (o `TooLarge`), como dice ADR-IMP-012 (puntos 6 y 12). Una falla dentro de la ventana sigue siendo `UnreadableEntry` en los dos pasos. Igual en Python (`_read_whole`). No es un caso de `verify-v1`: el formato del vector solo expresa una entrada que no se puede abrir (`unreadable`), no un *stream* que falla después de ciertos bytes. Lo fijan una prueba de especificación en C# y una autoverificación de Python (abajo).
+- **Repositorio:** `Jornada.slnx`, `.github/CODEOWNERS` (las dos rutas, del dueño), los *lockfiles* de la CLI y de sus pruebas, y el de `Jornada.ArchitectureTests`, que ahora la referencia. El comentario de `Jornada.Verifier.csproj` y el del paso del verificador Python de `ci-backend.yml` dicen cómo se lee el ZIP. Las líneas de CI no cambian: `dotnet test --solution` ya corre el proyecto nuevo, y `check-vectors vectors/verify-v1` corre las reglas del ZIP de Python.
+
+### Pruebas
+
+- **`tests/Jornada.Verifier.Cli.Tests`** (nuevo; 45 pruebas, 174 casos). Corren la CLI en proceso sobre los vectores de `verify-v1`:
+  - `CommandLineTests` (8): cada forma de los argumentos, `--version`, `--ayuda`, `--online` y `--servidor`, y el uso en es-MX;
+  - `VerifyCommandTests` (9): el reporte de un ZIP y de una carpeta íntegros es el de los vectores con el `tool` de la CLI (3); el JWKS embebido está vacío (`NoKeys`, 3); una ruptura da 1; un JWKS que no existe, no se puede leer o no es válido, un paquete que no existe o no se puede abrir dan 2; un archivo que no es un ZIP y el ZIP cortado a la mitad dan 1 sin reporte;
+  - `ReportTextTests` (10): el texto de cada caso de los vectores termina en su código; cada código, razón y paso tiene su texto; la cadena rota nombra al trabajador, el `seq` y el tramo (TST-041 en su parte de texto); el tope de 20 hallazgos; `anchorStart`; y el escape de los nombres;
+  - `ZipRuleTests` (7): los 41 casos de las reglas del ZIP sobre archivos hechos byte a byte (`ZipBuilder`), con los mismos nombres y en el mismo orden que en Python; una entrada con otro CRC y una cifrada son `UnreadableEntry` dentro del reporte; el error del final llega después del último byte con lecturas de 1, 7, todo y 64 KiB; una bomba de 128 MiB se infla solo lo que se lee, también si el manifiesto la lista; y cada caso de los vectores leído desde un ZIP de `System.IO.Compression` da su reporte;
+  - `FolderSourceTests` (5): el orden, los archivos ocultos, los enlaces simbólicos (y uno listado da `UnreadableEntry` y 1), una carpeta que no se puede listar (2) y una que no existe;
+  - `PythonParityTests` (6, TST-045 parte C): la CLI con `--json` y `python3 -I jornada_ledger_ref.py verify --json` dan el mismo reporte salvo `tool`, el mismo código y el mismo stderr vacío o no, sobre 11 casos de los vectores, la carpeta con un enlace simbólico, entradas ilegibles (también en Zip64), cada uno de los 41 casos de las reglas del ZIP y un final dañado; y el lector de C# da, sobre los bytes que arma Python, lo que Python espera. Sin `python3`, se saltan en local y fallan en CI.
+
+  Dos pruebas (una carpeta y un paquete que no se pueden leer) se saltan si corren como `root`, que todo lo puede leer; como otro usuario pasan.
+- **`Jornada.Verifier.Tests`** (de 102 a 103): `PackageVerifierSpecificationTests` agrega la corrección de #360. Un *stream* de `ledger/` que falla después de sus `bytes` más uno da `SizeMismatch` en el paso 1 y `UnreadableEntry` en el `seq` 1 en el paso 3; uno que falla dentro da `UnreadableEntry` en los dos; `datos/marcajes.csv` más largo y con la misma falla da `SizeMismatch`.
+- **`Jornada.ArchitectureTests`** (de 224 a 225): la CLI solo llega a `Jornada.Verifier`.
+- **Python** (`check-vectors vectors/verify-v1`): los 95 reportes desde memoria, desde un ZIP leído con `zip_source` y el íntegro desde una carpeta, como antes; además, los 41 casos de las reglas del ZIP y una bomba de 64 MiB; 14 formas del comando `verify` (`--json`, una carpeta, `--`, un manifiesto con otro CRC que da su hallazgo y 1, dos paquetes, una opción desconocida y sin argumentos, además de las de antes); y la corrección de #360 (`_check_late_failure`, que falla con la lógica anterior).
+- **Sin cambios:** los otros cinco `check-vectors`; `EvidencePackageTests` (18, Testcontainers), que corre `PackageVerifierV1` sobre el escritor real, sigue en verde con la corrección de #360; y la prueba de `BannedSymbolsEnforcementTests`, que compila cada proyecto, acepta la única excepción nueva de `Console`.
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4, §7 y §8. Cada uno es una `PREGUNTA ABIERTA` de ADR-IMP-012 (de la 18 a la 27):
+
+41. **Un lector de ZIP propio, igual en C# y Python.** `SUPUESTO:` `ZipArchive` y `zipfile` deciden distinto el CRC, una entrada cifrada, el nombre local, los métodos y los nombres sin la marca UTF-8; con ellos, C# y Python darían reportes distintos de un mismo ZIP raro, y .NET daría los bytes cifrados de una entrada como si fueran los del archivo. Cada implementación aplica las reglas del punto 14 con su biblioteca base. `PREGUNTA ABIERTA:` ¿se aprueba mantener dos lectores, o basta `ZipArchive` en la CLI y que el reporte de un ZIP raro difiera?
+42. **Nombres.** `SUPUESTO:` con la marca UTF-8 (bit 11), UTF-8 estricto: si no lo es, el archivo no es un ZIP (1, sin reporte). Sin la marca, cp437, como `zipfile`. El escritor solo escribe nombres ASCII o con la marca, así que un nombre no ASCII sin la marca nunca coincide con el manifiesto: es `ExtraFile`, y el archivo listado, `MissingFile`. El campo 0x7075 hace ilegible la entrada. `PREGUNTA ABIERTA:` ¿un nombre no ASCII sin la marca debe ser `UnreadableEntry`, como proponía §7?
+43. **Entradas que no se pueden leer.** `SUPUESTO:` cifrada, con los bits 5 o 6, con otro método que Stored o Deflate (también Deflate64), con el campo 0x7075, con un encabezado local que no coincide, con datos dañados o más cortos, o con otro CRC-32 da `UnreadableEntry` en esa entrada (1). El CRC se revisa en la lectura después del último byte; los bytes comprimidos que sobran se ignoran y un Deflate sin bloque final se acepta si el tamaño y el CRC coinciden. Queda una diferencia: dentro de un Deflate dañado, el punto exacto donde `DeflateStream` y `zlib` ven el daño puede variar; las dos dan 1. `PREGUNTA ABIERTA:` ¿se aprueba?
+44. **Carpeta.** `SUPUESTO:` todos los archivos, también los ocultos; un enlace simbólico nunca se sigue y es una entrada que no se puede leer; la carpeta raíz sí puede ser un enlace; un archivo especial (FIFO, *socket*) se abre como archivo, y un FIFO sin escritor detiene la lectura; una carpeta que no se puede listar da 2. `PREGUNTA ABIERTA:` ¿un archivo especial debe ser `UnreadableEntry` sin abrirse?
+45. **`--online`.** `SUPUESTO:` hasta 31h da 3 sin leer el paquete. `--servidor` solo va con `--online` y es una dirección `https` absoluta sin usuario. `PREGUNTA ABIERTA:` ¿debe verificar sin red y dar 3, o ser un error de uso (2)?
+46. **Texto.** `SUPUESTO:` UTF-8 sin BOM y LF en todo sistema, también en Windows. En una ruta o un código de verificación del paquete, la barra invertida y los caracteres de control, de formato, separadores, sustitutos, de uso privado o sin asignar se escriben como `\u{XXXX}`. Se listan los primeros 20 hallazgos de cada paso; `--json` los da todos. `PREGUNTA ABIERTA:` ¿se aprueba? ¿En Windows debe escribir CRLF?
+47. **Un archivo que no es un ZIP.** `SUPUESTO:` da 1 sin reporte, también con `--json` (stdout vacío y el motivo en stderr): no hay paquete que nombrar. Es una falla del archivo completo; la de una entrada es un hallazgo. `PREGUNTA ABIERTA:` ¿debe haber un reporte con un hallazgo del archivo? Cambiaría `jornada-verify-report/v1`.
+48. **`FromZip` y `FromDirectory` en la biblioteca.** `SUPUESTO:` son públicas, para que la CLI solo dé formato y para que 31b-2 y la Api lean igual; la biblioteca sigue sin red, y solo lee disco si se le da una carpeta. `PREGUNTA ABIERTA:` ¿se aprueba, o la lectura debe vivir solo en la CLI?
+49. **Opciones.** `SUPUESTO:` cada opción va una vez; `--version` y `--ayuda` van solas; `--` termina las opciones, para un paquete cuyo nombre empieza con `-`. `PREGUNTA ABIERTA:` ¿se aprueba?
+50. **`tool` de la CLI.** `SUPUESTO:` `jornada-verify/{versión}` con la versión del ensamblado (hoy 1.0.0), como la biblioteca escribe `Jornada.Verifier/1.0.0`. `PREGUNTA ABIERTA:` ¿la versión debe ser la de la publicación (31i)?
+
+### Para 31b-2 y después
+
+- **Paquetes dorados del escritor real (31b-2).** El generador de `tests/Jornada.IntegrationTests` y las pruebas de integración de TST-045 (la CLI y Python como procesos) y de TST-041 (§2). La CLI ya da los mismos bytes que Python sobre los vectores y sobre las reglas del ZIP; falta hacerlo sobre ZIP del job real y con procesos.
+- **Los ZIP del escritor.** `PackageZipWriter` (Reporting) escribe nombres ASCII, Deflate con descriptor de datos (bit 3), sin cifrar y con Zip64 solo donde hace falta: debe cumplir las reglas del punto 14. Se comprobó a mano, sin dejar la prueba para no tocar Reporting en esta parte: `FromZip` lee los ZIP de dos pruebas de `PackageZipWriterTests`, uno con más de 65 534 entradas (Zip64), con las mismas rutas y bytes que `ZipArchive`. 31b-2 lo fija sobre sus paquetes dorados.
+- **31h.** `--online` deja de dar 3 fijo: baja el JWKS, consulta el registro y compara `anchorStart` con el testigo público. `CommandLine` ya lee `--servidor`.
+- **31i.** El *dotnet tool* y los binarios de un solo archivo usan este proyecto; la versión de `tool` se decide con la `PREGUNTA ABIERTA` 27 de ADR-IMP-012.
