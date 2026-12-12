@@ -26,16 +26,30 @@ itself against the curve (G of order n) and the known answers of RFC 6979 A.2.5:
 
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/signature-v1
 
+And the report of jornada-verify over a package, jornada-verify-report/v1 (BLK-F1-031 part 31a-1, ADR-IMP-012): verify_package runs steps 1 (the
+files against manifest.json) and 2 (manifest.jws) of 05 §5.7 over a ZIP, a folder or a PackageSource, and writes the same bytes as PackageVerifierV1
+but for "tool". The vectors give each report byte for byte, and are checked from memory, from a ZIP written with zipfile and, the intact one, from a
+folder:
+
+    python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1
+    python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py verify paquete.zip --jwks jwks.json
+
 The names of the errors and of the breaks are those of the vectors and of the C# enums CanonicalJsonError, ChainBreak, AnchorBreak, ProofBreak,
-ManifestError, FileBreak, SignatureBreak and JwksError.
+ManifestError, FileBreak, SignatureBreak, JwksError and VerifyFindingCode.
 """
 
 import base64
 import datetime
 import hashlib
+import io
 import json
+import os
 import re
 import sys
+import tempfile
+import warnings
+import zipfile
+import zlib
 from pathlib import Path
 
 SPEC = "jornada-ledger/v1"
@@ -967,6 +981,313 @@ def verify_signature(jws, manifest, jwks):
     return (None if ecdsa_p256_verify(jwks["keys"][kid], signing_input, r, s) else "BadSignature"), kid
 
 
+# --- jornada-verify-report/v1 (BLK-F1-031 part 31a-1, ADR-IMP-012) ----------------------------------------------------------------------------------
+
+VERIFY_SPEC = "jornada-verify-report/v1"
+VERIFY_TOOL = "jornada_ledger_ref.py"
+TOOL = re.compile(r"[!-~]{1,128}")
+MAX_FINDINGS = 1000
+MAX_ENTRY_BYTES = 256 * 1024 * 1024
+STEP_NAMES = ["files", "signature", "chains", "proofs", "anchors", "data"]
+# The codes of the findings, in the order of VerifyFindingCode: on the same path, step 1 sorts its findings by it.
+FINDING_CODES = [
+    "MissingManifest", "DuplicateEntry", "CaseCollision", "UnreadableEntry", "TooLarge",
+    "ManifestNotCanonical", "ManifestMalformed", "ManifestNotSorted", "ManifestInconsistent",
+    "MissingFile", "ExtraFile", "SizeMismatch", "Sha256Mismatch", "MalformedLines", "RowsMismatch",
+    "TemplateNotListed", "LedgerNotListed", "BaseProofNotListed", "AnchorNotListed",
+    "MissingSignature", "MalformedJws", "NotCanonicalHeader", "UnsupportedHeader", "MalformedSignature", "UnknownKid", "MalformedKey", "BadSignature",
+]
+CODE_RANK = {code: rank for rank, code in enumerate(FINDING_CODES)}
+# What a source raises for an entry it cannot read: an I/O error, an encrypted entry (RuntimeError), a compression zipfile does not know
+# (NotImplementedError), a damaged entry (BadZipFile, zlib.error, EOFError). Anything else is a fault of the source and propagates.
+UNREADABLE = (OSError, EOFError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error)
+
+
+class PackageSource:
+    """The entries of a package: the path of each one in the order of the entries (a repeated path is repeated), and open(index) gives a binary stream
+    of its bytes. Entries of directories are left out."""
+
+    def __init__(self, paths, opener):
+        self.paths = list(paths)
+        self._opener = opener
+
+    def open(self, index):
+        return self._opener(index)
+
+
+def zip_source(archive):
+    """The entries of an open zipfile.ZipFile, in their order, without the entries of directories."""
+    infos = [info for info in archive.infolist() if not info.is_dir()]
+    return PackageSource([info.filename for info in infos], lambda index: archive.open(infos[index]))
+
+
+def directory_source(root):
+    """Every file under a folder, with its path relative to the folder joined by "/" (names decoded as UTF-8, an invalid byte as U+FFFD, as .NET
+    does), in ordinal order of UTF-16 code units. A symbolic link, to a file or to a folder, is never followed: it is an entry that cannot be read."""
+    base = os.fsencode(root)
+    found = []
+    for folder, folders, names in os.walk(base, followlinks=False):
+        for name in names + [name for name in folders if os.path.islink(os.path.join(folder, name))]:
+            full = os.path.join(folder, name)
+            relative = os.path.relpath(full, base).replace(os.sep.encode("ascii"), b"/")
+            found.append((relative.decode("utf-8", "replace"), full))
+    found.sort(key=lambda item: _utf16_order(item[0]))
+
+    def opener(index):
+        full = found[index][1]
+        if os.path.islink(full):
+            raise OSError(f"{found[index][0]} is a symbolic link")
+        return open(full, "rb")
+
+    return PackageSource([path for path, _ in found], opener)
+
+
+def _printable(path):
+    """A path as a report writes it: a lone surrogate as U+FFFD, a pair of surrogates as the character they make (the UTF-16 text of .NET)."""
+    return path.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
+def _finding(code, path, expected=None, actual=None):
+    finding = {"code": code, "path": _printable(path)}
+    if code == "RowsMismatch":
+        finding["expected"], finding["actual"] = expected, actual
+    return finding
+
+
+def _step(number, findings, uncounted=0, reason=None):
+    distinct = {}
+    for finding in findings:
+        distinct.setdefault(_dumps(finding), finding)
+    ordered = sorted(distinct.values(), key=lambda finding: (_utf16_order(finding["path"]), CODE_RANK[finding["code"]]))
+    listed = ordered[:MAX_FINDINGS]
+    omitted = len(ordered) - len(listed) + uncounted
+    status = "failed" if listed else ("notEvaluated" if reason is not None else "passed")
+    return {
+        "step": number, "name": STEP_NAMES[number - 1], "status": status, "reason": reason if status == "notEvaluated" else None,
+        "findings": listed, "omitted": omitted,
+    }
+
+
+def _read_entry(source, index, limit):
+    """(bytes, None) of a whole entry up to limit bytes, or (None, "UnreadableEntry" | "TooLarge"). A source that gives None for an entry cannot
+    read it, as in C#."""
+    try:
+        opened = source.open(index)
+        if opened is None:
+            return None, "UnreadableEntry"
+        with opened as stream:
+            data = bytearray()
+            while len(data) <= limit:
+                chunk = stream.read(min(65536, limit + 1 - len(data)))
+                if not chunk:
+                    break
+                data += chunk
+    except UNREADABLE:
+        return None, "UnreadableEntry"
+    return (None, "TooLarge") if len(data) > limit else (bytes(data), None)
+
+
+def _compare_entry(source, index, item, keep):
+    """(break, unreadable, bytes) of a listed file against its entry of the manifest: read up to one byte past its size, never further."""
+    limit = item["bytes"] + 1
+    digest, length, kept = hashlib.sha256(), 0, bytearray() if keep else None
+    try:
+        opened = source.open(index)
+        if opened is None:
+            return None, True, None
+        with opened as stream:
+            while length < limit:
+                chunk = stream.read(min(65536, limit - length))
+                if not chunk:
+                    break
+                digest.update(chunk)
+                length += len(chunk)
+                if kept is not None:
+                    kept += chunk
+    except UNREADABLE:
+        return None, True, None
+    if length != item["bytes"]:
+        return "SizeMismatch", False, None
+    if digest.hexdigest() != item["sha256"]:
+        return "Sha256Mismatch", False, None
+    return None, False, None if kept is None else bytes(kept)
+
+
+def _other_version(data):
+    """Canonical JSON (already checked) whose root is an object with an integer v other than 1: a manifest of a version not known here."""
+    value = json.loads(data.decode("utf-8"))
+    return isinstance(value, dict) and type(value.get("v")) is int and value["v"] != 1
+
+
+def _references(manifest, findings):
+    """The files the manifest refers to and must list (ADR-IMP-010 §10); gives how many days without their anchor it counted beyond MAX_FINDINGS."""
+    listed = {item["path"] for item in manifest["files"]}
+    if manifest["template"]["path"] not in listed:
+        findings.append(_finding("TemplateNotListed", manifest["template"]["path"]))
+    for chain in manifest["ledger"]:
+        ledger = f"ledger/{chain['employee']}.jsonl"
+        if ledger not in listed:
+            findings.append(_finding("LedgerNotListed", ledger))
+        for segment in chain["segments"]:
+            proof = f"pruebas/{segment['baseDate']}/{chain['employee']}.json"
+            if segment["baseDate"] is not None and proof not in listed:
+                findings.append(_finding("BaseProofNotListed", proof))
+    uncounted, kept = 0, 0
+    if manifest["anchors"] is not None:
+        day, last = _date(manifest["anchors"]["from"]), _date(manifest["anchors"]["to"])
+        while True:
+            anchor = f"anclajes/{day.isoformat()}.json"
+            if anchor not in listed:
+                if kept < MAX_FINDINGS:
+                    findings.append(_finding("AnchorNotListed", anchor))
+                    kept += 1
+                else:
+                    uncounted += 1
+            if day == last:
+                break
+            day += datetime.timedelta(days=1)
+    return uncounted
+
+
+def _signature_step(source, copies, indexes, manifest_bytes, jwks, limit):
+    """(step 2, kid): the form of manifest.jws first (even without keys or manifest), then the manifest, then the keys, then the signature."""
+    def failed(code):
+        return _step(2, [_finding(code, SIGNATURE_PATH)])
+
+    count = copies.get(SIGNATURE_PATH, 0)
+    if count == 0:
+        return failed("MissingSignature"), None
+    if count > 1:
+        return failed("DuplicateEntry"), None
+    jws, problem = _read_entry(source, indexes[SIGNATURE_PATH], limit)
+    if jws is None:
+        return failed(problem), None
+    reason, kid = verify_signature(jws, b"", {"kids": [], "keys": {}})
+    if reason != "UnknownKid":
+        return failed(reason), kid
+    if manifest_bytes is None:
+        return _step(2, [], reason="NoManifest"), kid
+    if jwks is None or not jwks["kids"]:
+        return _step(2, [], reason="NoKeys"), kid
+    reason, kid = verify_signature(jws, manifest_bytes, jwks)
+    return (failed(reason) if reason is not None else _step(2, [])), kid
+
+
+def _first_break(steps):
+    for step in steps:
+        if step["status"] == "failed" and step["findings"]:
+            return dict(step["findings"][0], step=step["step"])
+    return None
+
+
+def verify_package(package, jwks=None, tool=VERIFY_TOOL, max_entry_bytes=MAX_ENTRY_BYTES):
+    """The report of jornada-verify-report/v1 (a dict; report_bytes gives its canonical bytes) of a package: a PackageSource, a folder or a ZIP file.
+    jwks is what read_jwks gives, or None. Steps 1 and 2 run today; 3 to 6 are not evaluated (NotImplemented) until 31a-2 and 31c-2, and like any step
+    not evaluated they make the verdict Incomplete: no package is Intact until the six steps exist."""
+    if not (isinstance(tool, str) and TOOL.fullmatch(tool)) or type(max_entry_bytes) is not int or not 0 <= max_entry_bytes <= MAX_SAFE:
+        raise ValueError("the tool is printable ASCII without spaces, of 1 to 128 characters, and the limit 0 or more bytes")
+    if isinstance(package, PackageSource):
+        return _verify_source(package, jwks, tool, max_entry_bytes)
+    if os.path.isdir(package):
+        return _verify_source(directory_source(package), jwks, tool, max_entry_bytes)
+    with zipfile.ZipFile(package) as archive:
+        return _verify_source(zip_source(archive), jwks, tool, max_entry_bytes)
+
+
+def _verify_source(source, jwks, tool, limit):
+    copies, indexes = {}, {}
+    for index, path in enumerate(source.paths):
+        copies[path] = copies.get(path, 0) + 1
+        indexes.setdefault(path, index)
+    findings = [_finding("DuplicateEntry", path) for path, count in copies.items() if count > 1]
+    folded = {}
+    for path in copies:
+        folded.setdefault(_fold(path), []).append(path)
+    findings += [_finding("CaseCollision", path) for group in folded.values() if len(group) > 1 for path in group]
+
+    manifest_bytes, manifest, other_version = None, None, False
+    if MANIFEST_PATH not in copies:
+        findings.append(_finding("MissingManifest", MANIFEST_PATH))
+    elif copies[MANIFEST_PATH] == 1:
+        manifest_bytes, problem = _read_entry(source, indexes[MANIFEST_PATH], limit)
+        if manifest_bytes is None:
+            findings.append(_finding(problem, MANIFEST_PATH))
+        else:
+            manifest, error = read_manifest(manifest_bytes)
+            if error == "Malformed" and _other_version(manifest_bytes):
+                other_version = True
+            elif error is not None:
+                findings.append(_finding("Manifest" + error, MANIFEST_PATH))
+
+    uncounted = 0
+    if manifest is not None:
+        listed = {item["path"]: item for item in manifest["files"]}
+        for path in sorted(set(listed) | set(copies), key=_utf16_order):
+            count = copies.get(path, 0)
+            if count > 1:
+                continue
+            item = listed.get(path)
+            if item is None:
+                if path not in (MANIFEST_PATH, SIGNATURE_PATH):
+                    findings.append(_finding("ExtraFile", path))
+                continue
+            if count == 0:
+                findings.append(_finding("MissingFile", path))
+                continue
+            lines = item["rows"] is not None and path.endswith(".jsonl")
+            mismatch, unreadable, content = _compare_entry(source, indexes[path], item, lines and item["bytes"] <= limit)
+            if unreadable:
+                findings.append(_finding("UnreadableEntry", path))
+            elif mismatch is not None:
+                findings.append(_finding(mismatch, path))
+            elif lines:
+                parsed = None if content is None else parse_ledger_lines(content)
+                if content is None:
+                    findings.append(_finding("TooLarge", path))
+                elif parsed is None:
+                    findings.append(_finding("MalformedLines", path))
+                elif len(parsed) != item["rows"]:
+                    findings.append(_finding("RowsMismatch", path, item["rows"], len(parsed)))
+        uncounted = _references(manifest, findings)
+
+    signature, kid = _signature_step(source, copies, indexes, manifest_bytes, jwks, limit)
+    steps = [_step(1, findings, uncounted, "UnsupportedVersion" if other_version else None), signature]
+    steps += [_step(number, [], reason="NotImplemented") for number in range(3, 7)]
+    if any(step["status"] == "failed" for step in steps):
+        verdict = "Mismatch"
+    elif any(step["status"] == "notEvaluated" for step in steps):
+        verdict = "Incomplete"
+    else:
+        verdict = "Intact"
+    return {
+        "spec": VERIFY_SPEC,
+        "tool": tool,
+        "verdict": verdict,
+        "package": {
+            "folio": None if manifest is None else manifest["folio"],
+            "verificationCode": None if manifest is None else manifest["verificationCode"],
+            "manifestSha256": None if manifest_bytes is None else hashlib.sha256(manifest_bytes).hexdigest(),
+            "kid": kid,
+        },
+        "firstBreak": _first_break(steps),
+        "chainBreak": _first_break(steps[2:4]),
+        "steps": steps,
+    }
+
+
+def report_bytes(report):
+    """The canonical bytes (JCS) of a report."""
+    return _dumps(report)
+
+
+VERIFY_EXIT_MISMATCH = 1
+
+
+def report_exit_code(report):
+    """0 Intact, 1 Mismatch, 3 Incomplete (ADR-IMP-012); 2, usage, is of the command line."""
+    return {"Intact": 0, "Mismatch": VERIFY_EXIT_MISMATCH, "Incomplete": 3}[report["verdict"]]
+
+
 def _stored(entry):
     return {
         "seq": entry["seq"],
@@ -981,6 +1302,8 @@ def _head(head):
 
 
 def check_vectors(directory):
+    if (directory / "verify.json").exists():
+        return _check_verify_vectors(directory)
     if (directory / "signature.json").exists():
         return _check_signature_vectors(directory)
     if not (directory / "chain.json").exists() and (directory / "proof.json").exists():
@@ -1323,10 +1646,118 @@ def _check_signature_vectors(directory):
     return failures
 
 
+def _verify_case_source(entries, unreadable):
+    def opener(index):
+        if entries[index][0] in unreadable:
+            raise OSError(f"{entries[index][0]} cannot be read")
+        return io.BytesIO(entries[index][1])
+
+    return PackageSource([path for path, _ in entries], opener)
+
+
+def _verify_case_entries(vectors, case):
+    removed = set(case["remove"])
+    replaced = {path: _base64url(content) for path, content in case["replace"]}
+    entries = [(path, replaced.get(path, _base64url(content))) for path, content in vectors["package"] if path not in removed]
+    return entries + [(path, _base64url(content)) for path, content in case["add"]]
+
+
+def _check_verify_vectors(directory):
+    failures = []
+    vectors = json.loads((directory / "verify.json").read_text(encoding="utf-8"))
+    if vectors["spec"] != VERIFY_SPEC:
+        failures.append(f"verify: spec {vectors['spec']}")
+    files = json.loads((directory.parent / "package-v1" / "files.json").read_text(encoding="utf-8"))
+    if vectors["package"] != files["package"] + [[MANIFEST_PATH, vectors["package"][-2][1]], [SIGNATURE_PATH, vectors["package"][-1][1]]] \
+            or _base64url(vectors["package"][-2][1]).decode("utf-8") != files["manifest"]:
+        failures.append("verify: the package is not the one of package-v1 with its manifest and its signature")
+    signatures = json.loads((directory.parent / "signature-v1" / "signature.json").read_text(encoding="utf-8"))
+    if vectors["jwks"]["published"] != signatures["jwks"]:
+        failures.append("verify: the published JWK Set is not the one of signature-v1")
+
+    seen = set()
+    for case in vectors["cases"]:
+        name = case["name"]
+        jwks = None
+        if case["jwks"] is not None:
+            jwks, error = read_jwks(vectors["jwks"][case["jwks"]].encode("utf-8"))
+            if error is not None:
+                failures.append(f"verify case {name}: the JWK Set is {error}")
+                continue
+        limit = MAX_ENTRY_BYTES if case["maxEntryBytes"] is None else case["maxEntryBytes"]
+        entries = _verify_case_entries(vectors, case)
+        report = verify_package(_verify_case_source(entries, set(case["unreadable"])), jwks, vectors["tool"], limit)
+        expected = case["expected"]["report"]
+        if report_bytes(report).decode("utf-8") != expected:
+            failures.append(f"verify case {name}: the report is {report_bytes(report).decode('utf-8')}")
+        if report_exit_code(report) != case["expected"]["exitCode"]:
+            failures.append(f"verify case {name}: exit code {report_exit_code(report)} != {case['expected']['exitCode']}")
+        if canonicalize(expected.encode("utf-8")) != expected.encode("utf-8"):
+            failures.append(f"verify case {name}: the report is not canonical")
+        for step in report["steps"]:
+            seen.update(finding["code"] for finding in step["findings"])
+            seen.add(step["reason"])
+
+        # The same entries in a ZIP (zipfile) give the same report; an entry that cannot be read is of the source in memory.
+        if not case["unreadable"]:
+            buffer = io.BytesIO()
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # A repeated name is a case, not a mistake.
+                with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+                    for path, content in entries:
+                        archive.writestr(path, content)
+            with zipfile.ZipFile(buffer) as archive:
+                zipped = verify_package(zip_source(archive), jwks, vectors["tool"], limit)
+            if report_bytes(zipped).decode("utf-8") != expected:
+                failures.append(f"verify case {name}: the report of the ZIP is {report_bytes(zipped).decode('utf-8')}")
+    missing = (set(FINDING_CODES) | {"NoKeys", "NoManifest", "UnsupportedVersion", "NotImplemented"}) - seen
+    if missing:
+        failures.append(f"verify: no case gives {sorted(missing)}")
+
+    # A folder with the intact package gives the report of the first case; a path with a lone surrogate is written with U+FFFD.
+    intact = vectors["cases"][0]
+    published, _ = read_jwks(vectors["jwks"]["published"].encode("utf-8"))
+    with tempfile.TemporaryDirectory() as folder:
+        for path, content in _verify_case_entries(vectors, intact):
+            target = Path(folder, *path.split("/"))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        if report_bytes(verify_package(folder, published, vectors["tool"])).decode("utf-8") != intact["expected"]["report"]:
+            failures.append("verify: the report of the package in a folder is another")
+    entries = _verify_case_entries(vectors, intact) + [("datos/\ud800x.csv", b"1"), ("\udc00", b"2")]
+    findings = verify_package(_verify_case_source(entries, set()), published, vectors["tool"])["steps"][0]["findings"]
+    if findings != [{"code": "ExtraFile", "path": "datos/�x.csv"}, {"code": "ExtraFile", "path": "�"}]:
+        failures.append(f"verify: the paths with a lone surrogate are written as {findings}")
+    return failures
+
+
+def _verify_command(arguments):
+    """verify <package.zip | folder> [--jwks <file>]: prints the canonical report and gives its exit code (2 for a usage error)."""
+    jwks = None
+    if len(arguments) == 3 and arguments[1] == "--jwks":
+        jwks, error = read_jwks(Path(arguments[2]).read_bytes())
+        if error is not None:
+            print(f"el JWK Set no es válido: {error}", file=sys.stderr)
+            return 2
+    elif len(arguments) != 1:
+        print("usage: jornada_ledger_ref.py verify <package.zip | folder> [--jwks <file>]", file=sys.stderr)
+        return 2
+    try:
+        report = verify_package(arguments[0], jwks)
+    except (OSError, zipfile.BadZipFile) as error:
+        print(f"no se pudo abrir el paquete: {error}", file=sys.stderr)
+        return VERIFY_EXIT_MISMATCH
+    sys.stdout.buffer.write(report_bytes(report) + b"\n")
+    return report_exit_code(report)
+
+
 def main(arguments):
+    if arguments and arguments[0] == "verify":
+        return _verify_command(arguments[1:])
     if len(arguments) != 2 or arguments[0] != "check-vectors":
         print(
-            "usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1 | vectors/anchor-v1 | vectors/package-v1 | vectors/signature-v1>",
+            "usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1 | vectors/anchor-v1 | vectors/package-v1 | vectors/signature-v1"
+            " | vectors/verify-v1>\n       jornada_ledger_ref.py verify <package.zip | folder> [--jwks <file>]",
             file=sys.stderr,
         )
         return 2
@@ -1337,6 +1768,8 @@ def main(arguments):
     chain = directory / "chain.json"
     if chain.exists():
         spec = json.loads(chain.read_text(encoding="utf-8"))["spec"]
+    elif (directory / "verify.json").exists():
+        spec = VERIFY_SPEC
     elif (directory / "signature.json").exists():
         spec = SIGNATURE_SPEC
     else:
