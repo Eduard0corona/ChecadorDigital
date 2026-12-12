@@ -87,9 +87,14 @@ public sealed class LegalHoldsTests
     [Fact]
     public void D56_the_categories_of_a_placed_hold_cannot_change_afterwards()
     {
+        // The draft holds this very set (no copy), so a later change to it reaches what Place received.
         var categories = new HashSet<DataCategory> { DataCategory.Selfie };
-        var hold = LegalHolds.Place(Guid.NewGuid(), Draft(LegalHoldScopeType.Employee, Worker.Employee.Value, categories), Hr, PlacedAt);
+        var draft = new LegalHoldDraft(
+            new LegalHoldScope(LegalHoldScopeType.Employee, Worker.Employee.Value, categories), "Exp. 123/2027 JFCA", "Demanda por horas extra");
+        var hold = LegalHolds.Place(Guid.NewGuid(), draft, Hr, PlacedAt);
         categories.Add(DataCategory.TimeRecord);
+
+        draft.Scope.Categories.ShouldContain(DataCategory.TimeRecord);
 
         hold.Scope.Categories.ShouldBe([DataCategory.Selfie]);
         hold.Status.ShouldBe(LegalHoldStatus.Active);
