@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-11-21",
+  "date": "2026-12-11",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -28,13 +28,13 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 5744,
-      "sha256": "2d380f8a92f5564247405fe27578b452148768b1384f45d9633806f314b3d8a9"
+      "bytes": 6221,
+      "sha256": "ecd0390a0e9e4903d0d1bb5a3ab65d9e7b191a92862e9fe632c6877530864689"
     },
     {
       "path": "README.md",
-      "bytes": 50063,
-      "sha256": "35da195dadeaff82e6ad1d355276e860f4a286146815c8158e6ff34ebe78c287"
+      "bytes": 50510,
+      "sha256": "8f3089640972db855247f9e7d707e40677e437c6e2cb6690be6d9a145f28431e"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
@@ -193,8 +193,8 @@
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
-      "bytes": 124745,
-      "sha256": "079216d7fb1333120dc39121baf0ae6dab4f9cc5f4cabf5c0894cec93d1999d3"
+      "bytes": 124771,
+      "sha256": "b5262ce31229b9daf329e23db531cfe33955032e80c25cf3a96e033991eae1dc"
     },
     {
       "path": "specs/09-ux-flujos-y-pantallas.md",
