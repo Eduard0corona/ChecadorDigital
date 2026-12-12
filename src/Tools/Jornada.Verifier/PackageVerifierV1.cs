@@ -916,9 +916,11 @@ public static partial class PackageVerifierV1
                 return content;
             }
 
-            // Step 1, as CompareFiles judges any other file: an entry that cannot be read whole is not compared either.
+            // Step 1, as CompareFiles judges any other file: an entry that cannot be read up to its listed size plus one byte is not compared either.
+            // A failure after that (the entry is longer than listed) is the SizeMismatch of the comparison, and the entry is unreadable only for the
+            // step that reads it whole.
             compared.Add(path);
-            if (problem is VerifyFindingCode.UnreadableEntry || unreadable)
+            if (unreadable)
             {
                 files.Add(Finding(VerifyFindingCode.UnreadableEntry, path));
                 return content;
@@ -1035,19 +1037,24 @@ public static partial class PackageVerifierV1
             }
             catch (Exception exception) when (IsUnreadable(exception))
             {
-                return (null, tooLarge ? VerifyFindingCode.TooLarge : VerifyFindingCode.UnreadableEntry, null, file is not null && position < compare);
+                // The whole reading failed. Step 1 had ended when the stream failed past the listed size plus one byte: its comparison stands (the
+                // entry is longer than listed, SizeMismatch), as Compare, which stops there, would judge the same file outside ledger/ (31b-1, from the
+                // review of #360). Only a failure inside that window makes step 1 unreadable too.
+                var problem = tooLarge ? VerifyFindingCode.TooLarge : VerifyFindingCode.UnreadableEntry;
+                return file is not null && position >= compare
+                    ? (null, problem, Mismatch(file, position, compare, hash), false)
+                    : (null, problem, null, file is not null);
             }
 
-            FileBreak? mismatch = null;
-            if (file is not null)
-            {
-                mismatch = Math.Min(position, compare) != file.Bytes ? FileBreak.SizeMismatch
-                    : !hash.GetHashAndReset().AsSpan().SequenceEqual(file.Sha256.Span) ? FileBreak.Sha256Mismatch
-                    : null;
-            }
-
+            var mismatch = file is null ? null : Mismatch(file, position, compare, hash);
             return tooLarge ? (null, VerifyFindingCode.TooLarge, mismatch, false) : (buffer.ToArray(), null, mismatch, false);
         }
+
+        // The comparison of step 1 of a listed file read up to `position`, of which the first `compare` bytes (its listed size plus one) were hashed.
+        private static FileBreak? Mismatch(ManifestFileV1 file, long position, long compare, IncrementalHash hash) =>
+            Math.Min(position, compare) != file.Bytes ? FileBreak.SizeMismatch
+            : !hash.GetHashAndReset().AsSpan().SequenceEqual(file.Sha256.Span) ? FileBreak.Sha256Mismatch
+            : null;
 
         // A listed file present once against its entry: the break, whether it could not be read, and its bytes when asked for and it matches.
         private (FileBreak? Break, bool Unreadable, byte[]? Content) Compare(int index, ManifestFileV1 file, bool keep)
@@ -1077,6 +1084,8 @@ public static partial class PackageVerifierV1
 /// a function that opens the bytes of an entry by its index. Whoever lists the entries leaves out the entries of directories of a ZIP: they are not
 /// files. The verifier opens an entry at most once, also one larger than <see cref="PackageVerifierOptions.MaxEntryBytes"/>, and reads each stream at
 /// most to its end; it does not keep the bytes of an entry once it has used them (see the remarks of <see cref="PackageVerifierV1"/>).
+/// <see cref="FromZip"/> and <see cref="FromDirectory"/> give the source of a ZIP and of a folder as the CLI <c>jornada-verify</c> and the reference
+/// verifier read them.
 /// </summary>
 /// <remarks>
 /// An <see cref="IOException"/>, <see cref="InvalidDataException"/>, <see cref="NotSupportedException"/> or <see cref="UnauthorizedAccessException"/>
@@ -1103,6 +1112,29 @@ public sealed class PackageSource
 
     /// <summary>Opens the entry of an index of <see cref="Paths"/>.</summary>
     public Stream? Open(int index) => open(index);
+
+    /// <summary>
+    /// The entries of a ZIP (BLK-F1-031 part 31b-1): each entry that is not a directory, by its name, in the order of the central directory, read under
+    /// the strict rules of the reading of the reference verifier (ADR-IMP-012 point 14), without extracting anything to disk. A damaged, encrypted or
+    /// otherwise unreadable entry is <see cref="VerifyFindingCode.UnreadableEntry"/> when the verifier reads it.
+    /// </summary>
+    /// <param name="archive">The bytes of the ZIP, a stream that can read and seek. It belongs to the caller, who keeps it open while the source is used
+    /// and disposes of it afterwards; the source moves its position.</param>
+    /// <exception cref="ArgumentException">The stream cannot read or cannot seek.</exception>
+    /// <exception cref="InvalidDataException">The bytes are not a ZIP that can be read: there is no package to verify (the CLI exits with code 1).</exception>
+    /// <exception cref="IOException">The stream failed.</exception>
+    public static PackageSource FromZip(Stream archive) => PackageZip.Read(archive);
+
+    /// <summary>
+    /// The files under a folder (BLK-F1-031 part 31b-1), as the <c>directory_source</c> of the reference verifier lists them: every entry that is not a
+    /// folder, hidden ones too, with its path relative to the folder joined by <c>/</c>, in ordinal order of UTF-16 code units. A symbolic link (or
+    /// junction), to a file or to a folder, is never followed: it is an entry that cannot be read (<see cref="VerifyFindingCode.UnreadableEntry"/>).
+    /// Whatever else the system lists that is not a folder (a pipe, a socket, a device) is opened as a file. The folder itself may be a link.
+    /// </summary>
+    /// <param name="root">The folder.</param>
+    /// <exception cref="IOException">The folder, or a folder under it, cannot be listed (<see cref="DirectoryNotFoundException"/> among them).</exception>
+    /// <exception cref="UnauthorizedAccessException">The folder, or a folder under it, cannot be listed.</exception>
+    public static PackageSource FromDirectory(string root) => PackageFolder.Read(root);
 }
 
 /// <summary>The options of <see cref="PackageVerifierV1.Verify"/>.</summary>

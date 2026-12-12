@@ -104,7 +104,8 @@ jobs:
       # árbol de Merkle de RFC 6962, BLK-F1-015, TST-043 sin almacenamiento) y del paquete probatorio (jornada-proof/v1, jornada-manifest/v1 y
       # los archivos de un paquete contra su manifiesto, BLK-F1-030, ADR-IMP-010), de su firma (jornada-signature/v1: manifest.jws en ES256 y el
       # JWKS, ADR-IMP-011, con un verificador de P-256 propio) y del reporte de jornada-verify (jornada-verify-report/v1, pasos 1 a 5,
-      # BLK-F1-031, ADR-IMP-012: los bytes exactos de cada reporte, desde memoria, desde un ZIP y desde una carpeta). La implementación C# los
+      # BLK-F1-031, ADR-IMP-012: los bytes exactos de cada reporte, desde memoria, desde un ZIP leído con su propio lector y desde una carpeta,
+      # las reglas del ZIP de la CLI jornada-verify y las salidas del comando verify). La implementación C# los
       # comprueba en el paso "Pruebas" (Jornada.Verifier.Tests): dos implementaciones que no comparten código dan los mismos bytes, hashes y
       # rupturas. -I aísla al intérprete del directorio de trabajo.
       - name: Verificador Python de jornada-ledger/v1, jornada-audit/v1, jornada-anchor/v1, del paquete probatorio, su firma y el reporte

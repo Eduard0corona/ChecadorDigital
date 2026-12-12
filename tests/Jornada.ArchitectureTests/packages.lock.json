@@ -1353,6 +1353,12 @@
       "jornada.verifier": {
         "type": "Project"
       },
+      "jornada.verifier.cli": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Verifier": "[1.0.0, )"
+        }
+      },
       "jornada.worker": {
         "type": "Project",
         "dependencies": {

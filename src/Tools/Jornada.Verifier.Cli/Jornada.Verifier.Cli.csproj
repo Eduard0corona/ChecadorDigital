@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    jornada-verify (BLK-F1-031 parte 31b-1; 05 §5.7; RF-AUT-004; ADR-IMP-012): la CLI que verifica un paquete probatorio sin red, un ZIP o
+    la carpeta extraída, con PackageVerifierV1 de Jornada.Verifier. Escribe el reporte en texto es-MX, un paso por línea y la primera
+    ruptura, o con la opción json el reporte jornada-verify-report/v1 con los mismos bytes que el verificador Python de referencia salvo "tool".
+    Sale con el código de ADR-IMP-012 (0, 1, 2 o 3). Solo referencia Jornada.Verifier y la biblioteca base de .NET: ningún módulo, host
+    ni bloque de la plataforma (lo comprueba Jornada.ArchitectureTests). Se empaqueta como dotnet tool (jornada-verify), pero no se
+    publica: firmar y publicar binarios es decisión del dueño (31i). jwks.json es el JWKS embebido: vacío hasta que se publiquen las
+    llaves de producción (el SUPUESTO 5 del plan; se actualiza por PR), así que sin la opción jwks el paso 2 queda "no evaluado" y la salida es 3.
+    InvariantGlobalization: sin ICU, fechas ISO 8601 en el texto (SUPUESTO 9 del plan).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Jornada.Verifier.Cli</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>jornada-verify</ToolCommandName>
+    <PackageId>Jornada.Verifier.Cli</PackageId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jornada.Verifier\Jornada.Verifier.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="jwks.json" LogicalName="Jornada.Verifier.Cli.jwks.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Jornada.Verifier.Cli.Tests" />
+  </ItemGroup>
+
+</Project>

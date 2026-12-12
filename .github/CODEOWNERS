@@ -60,3 +60,6 @@
 # quitarlos.
 /src/Tools/Jornada.Verifier/      @Eduard0corona
 /tests/Jornada.Verifier.Tests/    @Eduard0corona
+# La CLI jornada-verify (BLK-F1-031 parte 31b-1) y sus pruebas: lo que un perito corre para verificar un paquete.
+/src/Tools/Jornada.Verifier.Cli/        @Eduard0corona
+/tests/Jornada.Verifier.Cli.Tests/      @Eduard0corona

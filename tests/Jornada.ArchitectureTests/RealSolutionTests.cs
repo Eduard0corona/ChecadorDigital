@@ -108,6 +108,23 @@ public class RealSolutionTests
     }
 
     [Fact]
+    public void R1_the_cli_jornada_verify_reaches_only_the_library_of_the_ledger_and_no_module_host_or_building_block()
+    {
+        // BLK-F1-031 part 31b-1: jornada-verify is what a third party runs without the platform (SEC-009, RF-AUT-004), so it reaches the library that
+        // verifies (Jornada.Verifier) and the base library of .NET, and nothing else of the repository: in its project file, in what MSBuild resolved for
+        // it (fails closed without the restore output) and in the metadata of its assembly. The library itself reaches no project (the test above).
+        var project = RepoFiles.FindProject("Jornada.Verifier.Cli").ShouldNotBeNull("the CLI jornada-verify lives under src/Tools/");
+        RepoFiles.ProjectReferencesOf(project).ShouldBe(["Jornada.Verifier"]);
+        ProjectAssets.ReadProjectReferences(project).ShouldNotBeNull("Jornada.Verifier.Cli has no restore output, or it has no projectReferences section to read")
+            .ShouldBe(["Jornada.Verifier"]);
+        var cli = RealSolution.Subject.Assemblies.Single(assembly => ArchitectureSubject.NameOf(assembly) == "Jornada.Verifier.Cli");
+        cli.GetReferencedAssemblies()
+            .Select(reference => reference.Name)
+            .Where(name => name is not null && name.StartsWith("Jornada.", StringComparison.OrdinalIgnoreCase))
+            .ShouldBe(["Jornada.Verifier"]);
+    }
+
+    [Fact]
     public void R1_no_props_or_targets_file_lives_under_src_modules_and_no_build_props_sits_between_it_and_the_root()
     {
         // A props or targets file under src/Modules/ (or a Directory.Build.props above it, below the root) is imported by the projects of modules and can add references
