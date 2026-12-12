@@ -158,6 +158,7 @@ internal static class LegalHolds
     /// Whether <paramref name="hold"/> covers, at <paramref name="at"/>, the datum of <paramref name="category"/> of <paramref name="subject"/> about
     /// <paramref name="dataDays"/>: the rule of <c>IsHeld()</c> (D28). A hold covers when it is in force at that instant, names the category, its period
     /// meets the days of the datum and its subject is the person, a work site or legal entity where the person was on one of those days, or the tenant.
+    /// A hold on a work site or legal entity also covers a person with no adscriptions or no employments to place them: it fails closed.
     /// </summary>
     /// <param name="hold">The hold.</param>
     /// <param name="subject">The person the datum is about, with where they were placed over time (Organization).</param>
@@ -183,12 +184,14 @@ internal static class LegalHolds
             return false;
         }
 
+        // A person Organization cannot place (no adscriptions, no employments: an incomplete history, a dissociated record) cannot be told apart from
+        // one who was in the work site or legal entity, so a hold on either freezes the datum instead of letting it be suppressed (D28, D56).
         return scope.Type switch
         {
             LegalHoldScopeType.Employee => subject.Employee.Value == scope.ScopeId,
-            LegalHoldScopeType.WorkSite => subject.Adscriptions.Any(adscription =>
+            LegalHoldScopeType.WorkSite => subject.Adscriptions.Count == 0 || subject.Adscriptions.Any(adscription =>
                 adscription.WorkSiteId == scope.ScopeId && days.Meets(adscription.ValidFrom, adscription.ValidTo?.PlusDays(-1))),
-            LegalHoldScopeType.Employer => subject.Employments.Any(employment =>
+            LegalHoldScopeType.Employer => subject.Employments.Count == 0 || subject.Employments.Any(employment =>
                 employment.EmployerId == scope.ScopeId && days.Meets(employment.HireDate, employment.TerminationDate)),
             LegalHoldScopeType.Tenant => true,
 

@@ -102,6 +102,24 @@ public sealed class LegalHoldsTests
     }
 
     [Fact]
+    public void D28_a_person_with_no_adscriptions_or_employments_is_held_by_a_work_site_or_legal_entity_hold_instead_of_freed()
+    {
+        var unplaced = Worker with { Employments = [], Adscriptions = [] };
+        var onSite = Place(LegalHoldScopeType.WorkSite, SiteA, [DataCategory.Selfie]);
+        var onEmployer = Place(LegalHoldScopeType.Employer, EmployerX, [DataCategory.Selfie]);
+
+        LegalHolds.Covers(onSite, unplaced, DataCategory.Selfie, Day(2026, 3, 2), PlacedAt).ShouldBeTrue();
+        LegalHolds.Covers(onEmployer, unplaced, DataCategory.Selfie, Day(2026, 3, 2), PlacedAt).ShouldBeTrue();
+        LegalHolds.IsHeld([onSite], Worker with { Adscriptions = [] }, DataCategory.Selfie, Day(2026, 9, 1), PlacedAt).ShouldBeTrue();
+        LegalHolds.IsHeld([onEmployer], Worker with { Employments = [] }, DataCategory.Selfie, Day(2026, 9, 1), PlacedAt).ShouldBeTrue();
+
+        // Still only the categories it names, and a person who can be placed elsewhere on those days stays free.
+        LegalHolds.Covers(onSite, unplaced, DataCategory.Location, Day(2026, 3, 2), PlacedAt).ShouldBeFalse();
+        LegalHolds.Covers(onSite, Worker, DataCategory.Selfie, Day(2026, 9, 1), PlacedAt).ShouldBeFalse();
+        LegalHolds.Covers(onEmployer, Worker, DataCategory.Selfie, Day(2026, 9, 1), PlacedAt).ShouldBeFalse();
+    }
+
+    [Fact]
     public void D56_TST_098_d_a_hold_covers_only_the_categories_it_names()
     {
         var hold = Place(LegalHoldScopeType.Employee, Worker.Employee.Value, [DataCategory.Selfie, DataCategory.Location]);
