@@ -69,9 +69,10 @@ public sealed partial class EvidencePackageTests
         package.Paths.ShouldBe(
         [
             "LEEME.txt", $"plantilla/{TemplateId:D}.json", "datos/jornadas.csv", "datos/marcajes.csv", "datos/trabajadores.csv",
-            $"ledger/{Ana.Value:D}.jsonl",
             $"pruebas/2027-03-01/{Ana.Value:D}.json", $"pruebas/2027-03-02/{Ana.Value:D}.json", $"pruebas/2027-03-04/{Ana.Value:D}.json",
             $"pruebas/2027-03-05/{Ana.Value:D}.json",
+            $"ledger/{Ana.Value:D}.jsonl",
+            "datos/correcciones.csv",
             "anclajes/2027-03-01.json", "anclajes/2027-03-02.json", "anclajes/2027-03-03.json", "anclajes/2027-03-04.json", "anclajes/2027-03-05.json",
             "anclajes/2027-03-06.json",
             "manifest.json", "manifest.jws",
@@ -108,7 +109,7 @@ public sealed partial class EvidencePackageTests
         var published = await PublishedAsync(world.Keys);
 
         // A byte of each CSV changed and the package zipped again: the verification of the files names that CSV, and the manifest still verifies.
-        foreach (var path in new[] { "datos/jornadas.csv", "datos/marcajes.csv", "datos/trabajadores.csv" })
+        foreach (var path in new[] { "datos/jornadas.csv", "datos/marcajes.csv", "datos/trabajadores.csv", "datos/correcciones.csv" })
         {
             var tampered = Entries(Rezip(package, path, static bytes => Flip(bytes, bytes.Length / 2)));
             var verdict = Files(manifest, tampered);
@@ -255,6 +256,7 @@ public sealed partial class EvidencePackageTests
         services.AddSingleton<IOrganizationQueries>(sources.Organization);
         services.AddSingleton<IAttendanceQueries>(sources.Attendance);
         services.AddSingleton<ITimeTrackingQueries>(sources.TimeTracking);
+        services.AddSingleton<ICorrectionExportQueries>(sources.Corrections);
         services.AddSingleton<IAuthorityExportTemplates>(new OneTemplate(Template));
         services.AddSingleton<IManifestSigner>(keys);
         services.AddUnusedExportServices();

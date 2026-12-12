@@ -27,6 +27,7 @@ internal sealed class ExportSources
         Organization = new OrganizationDouble(employer);
         Attendance = new AttendanceDouble();
         TimeTracking = new TimeTrackingDouble();
+        Corrections = new CorrectionsDouble();
         Ledger = new LedgerDouble();
     }
 
@@ -35,6 +36,8 @@ internal sealed class ExportSources
     public AttendanceDouble Attendance { get; }
 
     public TimeTrackingDouble TimeTracking { get; }
+
+    public CorrectionsDouble Corrections { get; }
 
     public LedgerDouble Ledger { get; }
 
@@ -418,6 +421,39 @@ internal sealed class TimeTrackingDouble : ITimeTrackingQueries
         }
 
         punches.Add(punch);
+    }
+}
+
+/// <summary>
+/// The corrections as the package reads them (BLK-F1-030 part 30e): those of the workers asked for, at most 200, whose workday or proposed workday is in
+/// the dates and whose status is one asked for, in the order of the workers asked for, then by workday, proposal and id; and every call, recorded.
+/// </summary>
+internal sealed class CorrectionsDouble : ICorrectionExportQueries
+{
+    public List<CorrectionForExport> Corrections { get; } = [];
+
+    public List<(IReadOnlyList<EmployeeId> Employees, DateInterval Workdays, IReadOnlyList<CorrectionStatusCode> Statuses)> Asked { get; } = [];
+
+    public ValueTask<IReadOnlyList<CorrectionForExport>> GetCorrectionsForExportAsync(
+        IReadOnlyCollection<EmployeeId> employees,
+        DateInterval workdays,
+        IReadOnlyCollection<CorrectionStatusCode> statuses,
+        CancellationToken cancellationToken)
+    {
+        List<EmployeeId> workers = [.. employees.Distinct()];
+        workers.Count.ShouldBeLessThanOrEqualTo(ICorrectionExportQueries.MaxEmployees);
+        Asked.Add((workers, workdays, [.. statuses]));
+        return ValueTask.FromResult<IReadOnlyList<CorrectionForExport>>(
+        [
+            .. Corrections
+                .Where(correction => workers.Contains(correction.Employee)
+                    && statuses.Contains(correction.Status)
+                    && (workdays.Contains(correction.WorkdayDate) || (correction.ProposedWorkdayDate is { } proposed && workdays.Contains(proposed))))
+                .OrderBy(correction => workers.IndexOf(correction.Employee))
+                .ThenBy(static correction => correction.WorkdayDate)
+                .ThenBy(static correction => correction.ProposedAt)
+                .ThenBy(static correction => correction.CorrectionId),
+        ]);
     }
 }
 

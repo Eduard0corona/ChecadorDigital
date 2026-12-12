@@ -158,7 +158,7 @@ public sealed partial class EvidencePackageManifestTests
             [Ana] = new(9, SHA256.HashData("ana"u8)),
         };
         var generated = new GeneratedAuthorityExport(
-            [new GeneratedExportFile("jornadas.csv", AuthorityExportGenerator.CsvContentType, 2, SHA256.HashData("csv"u8), 3)], cut, profile, ["LFT-2026-05", "LFT-2027-01"]);
+            [new GeneratedExportFile("jornadas.csv", AuthorityExportGenerator.CsvContentType, 2, SHA256.HashData("csv"u8), 3)], cut, profile, ["LFT-2026-05", "LFT-2027-01"], []);
         IReadOnlyList<ChainEvidence> chains =
         [
             new(Ana, cut[Ana], [new LedgerSegment(1, 3, null), new LedgerSegment(6, 9, new LocalDate(2027, 3, 5))], [], []),

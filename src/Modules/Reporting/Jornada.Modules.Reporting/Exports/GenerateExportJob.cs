@@ -91,6 +91,11 @@ internal sealed class ExportRequestedConsumer(IExportGenerationJobs jobs) : IInt
 /// <see cref="System.Security.Cryptography.CryptographicException"/> of the signer is retried like a source, since an operator can fix the keys of Key
 /// Vault within the retries.
 /// </para>
+/// <para>
+/// A completion that refuses what the package declares of its manifest (<see cref="ExportCompletionRefusedException"/>: a SHA-256, a kid or a code out of
+/// form) is deterministic too: the export fails at once with <see cref="ExportGenerationErrors.GenerationFailed"/> and its committed package is deleted,
+/// without a retry. Only that type: any other failure of the completion keeps the path of a lost answer.
+/// </para>
 /// </remarks>
 internal sealed partial class GenerateExportJob(IServiceScopeFactory scopes, ILogger<GenerateExportJob> logger)
 {
@@ -133,6 +138,12 @@ internal sealed partial class GenerateExportJob(IServiceScopeFactory scopes, ILo
             try
             {
                 completed = await SendAsync(completion, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ExportCompletionRefusedException refused)
+            {
+                // The completion refused what the package declares of its manifest before it read the row: nothing committed, and the same package is
+                // refused again. Deterministic, so the export fails at once and its package is deleted, like one that cannot be generated (MINOR of #356).
+                throw new ExportGenerationException("The completion of the export refused what its package declares of its manifest.", refused);
             }
             catch (Exception)
             {
