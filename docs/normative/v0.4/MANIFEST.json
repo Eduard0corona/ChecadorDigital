@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 9944,
-      "sha256": "b810d56e6f42004eecb8240ed676cb73805f06cd4eabc9231305a4b480d1d320"
+      "bytes": 11648,
+      "sha256": "1ee4eb16954e0bb8a15d30efbcc70299680db152adfdfbe868b72db23bc8e073"
     },
     {
       "path": "README.md",
@@ -43,8 +43,8 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 144391,
-      "sha256": "8713365bc320e701d905c1cac71b0f39b14392e300a7aa0f0dd4c574a1f761f8"
+      "bytes": 145104,
+      "sha256": "20c9a8d995eb44df74f640ab028cdd9da77929d8e0b565a14ea8c4876df1fcc0"
     },
     {
       "path": "database/06-modelo-de-datos.md",
@@ -203,23 +203,23 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 169247,
-      "sha256": "a1a447d6fdee4ff46669ec784e6c8444c6fd0d1a7e82a3569fc319bbd34d7d78"
+      "bytes": 174600,
+      "sha256": "31f7603e7df2fc19cfddc5ff5fb97254306499a1abbb407dff3f690930f90b0d"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29686,
-      "sha256": "65f990801eac45f20a872b47b549fbb9aa227f52a333e2c05f5832bc475dd2f1"
+      "sha256": "11e9fab93137274328fce1fc8b82233ec26030e5bb9e4eee677a88c7300d6062"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 84910,
-      "sha256": "43dff2e7e154ab20141a11119b100b5ade3b150bf83b8b780b3bebc2196e76dd"
+      "bytes": 84934,
+      "sha256": "7bbd820038667d275557e0138d8dc86808cc1cda980c4f42037c6ddb7e46dc6c"
     },
     {
       "path": "tools/build_matrix.py",
-      "bytes": 19206,
-      "sha256": "7a5943dc9cd97a63ac453c230b095946131624e40bbbde95d648cd06810f9a01"
+      "bytes": 20223,
+      "sha256": "d8a6708beec023185d5b0ff3dd94c50f8836c51440615bb7facc405beb0796db"
     },
     {
       "path": "tools/check_doc_version.py",
