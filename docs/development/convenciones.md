@@ -100,6 +100,7 @@ Ningún workflow filtra por `paths:`: sus jobs son *checks* requeridos de `main`
 | **CI Guards** | `ci-guards.yml` | `Paquetes prohibidos`, `rf-sec-gates`, `conventions`, `tools-selftest` | paquetes prohibidos; gates TST-090 y TST-093; commits y título del PR (solo en PR); autopruebas de `tools/` |
 | **Claude Code Review** | `claude-code-review.yml` | `claude-review` | revisión de seguridad y de código por agentes de IA en los PR marcados como listos (D52); en borrador termina en rojo a propósito. **No hay CodeQL ni escáner de licencias en el CI** (D52) |
 | **License watch** | `license-watch.yml` | — (programado; en un PR solo sus pruebas) | revisión semanal por IA de cambios de licencia de las dependencias directas (05 §3.4.1) |
+| **Verificador publicable** | `verifier-release.yml` | — (solo a mano, `workflow_dispatch`; no corre en los PR ni es un check) | los seis binarios autocontenidos de `jornada-verify`, la herramienta `.nupkg` y `SHA256SUMS` como artefacto del run, con humo en Windows, macOS y Linux; no publica ni firma nada ([BLK-F1-031 §16](blk-f1-031-verificador.md#16-parte-31i-material-publicable-sin-publicar)) |
 | **Dependabot** | `dependabot.yml` | — (no es un check) | PR semanales (lunes 06:00, hora de Ciudad de México) para NuGet, npm, pip (PyYAML, `openapi-spec-validator` y sus transitivas de `tools/requirements.txt`) y GitHub Actions, con menores y parches agrupados y cuarentena de 3 días |
 
 Reglas que el CI hace cumplir y que conviene conocer antes de abrir el PR:

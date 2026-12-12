@@ -44,6 +44,10 @@ their genesis (without the number of leaves), the proof of a tenant against its 
 
 The names of the errors and of the breaks are those of the vectors and of the C# enums CanonicalJsonError, ChainBreak, AnchorBreak, ProofBreak,
 ManifestError, FileBreak, SignatureBreak, JwksError, VerifyFindingCode, PlatformAnchorBreak and PlatformProofBreak.
+
+-h, --help or --ayuda, alone or alone after verify, prints the usage in es-MX on standard output with exit code 0; any other command line that is not
+one of the two commands prints why and the usage on standard error with exit code 2 (BLK-F1-031 part 31i). The file is the one a third party copies to
+verify a package without the repository (docs/verificacion/README.md): Python 3.10 or later, standard library only.
 """
 
 import base64
@@ -2671,6 +2675,7 @@ def _check_verify_vectors(directory):
         failures.append(f"verify: the paths with a lone surrogate are written as {findings}")
     failures += _check_late_failure(vectors, intact, published)
     failures += _check_verify_command(vectors, intact)
+    failures += _check_usage()
     failures += _check_zip_source()
     failures += _check_package_cases(directory, vectors)
     return failures
@@ -3023,6 +3028,41 @@ def _check_verify_command(vectors, intact):
     return failures
 
 
+def _check_usage():
+    """The help and the usage of the command line (part 31i): -h, --help and --ayuda alone, and alone after verify, write the usage in es-MX on
+    standard output and give 0 with nothing on standard error; every other command line that is not a command gives 2, with why and the usage on
+    standard error and nothing on standard output."""
+    failures = []
+    cases = [([option], 0, USAGE) for option in HELP_OPTIONS] + [(["verify", option], 0, VERIFY_USAGE) for option in HELP_OPTIONS]
+    cases += [
+        ([], 2, None),
+        (["--ayuda", "verify"], 2, None),
+        (["-h", "check-vectors", "vectors/v1"], 2, None),
+        (["check-vectors", "vectors/v1", "--help"], 2, None),
+        (["check-vectors"], 2, None),
+        (["comprobar", "vectors/v1"], 2, None),
+        (["verify"], 2, None),
+        (["verify", "paquete.zip", "--ayuda"], 2, None),
+        (["verify", "--help", "paquete.zip"], 2, None),
+        (["verify", "-h", "-h"], 2, None),
+    ]
+    for arguments, expected, usage in cases:
+        out, err = io.StringIO(), io.StringIO()
+        saved = sys.stdout, sys.stderr
+        sys.stdout, sys.stderr = out, err
+        try:
+            code = main(arguments)
+        finally:
+            sys.stdout, sys.stderr = saved
+        if code != expected:
+            failures.append(f"command line {arguments}: exit code {code} != {expected}")
+        if usage is not None and (out.getvalue() != usage or not usage.startswith("Uso: ") or err.getvalue()):
+            failures.append(f"command line {arguments}: the help is not the usage on standard output alone")
+        if usage is None and (out.getvalue() or "uso: " not in err.getvalue()):
+            failures.append(f"command line {arguments}: the usage is not on standard error alone")
+    return failures
+
+
 class _Unseekable(io.RawIOBase):
     """A stream that opens and reads nothing, in which one cannot seek: what a pipe gives once a writer opens it."""
 
@@ -3036,10 +3076,53 @@ class _Unseekable(io.RawIOBase):
         return 0
 
 
+HELP_OPTIONS = ("-h", "--help", "--ayuda")
+
+VERIFY_USAGE = """Uso: python3 -I jornada_ledger_ref.py verify <paquete.zip|carpeta> [--jwks archivo] [--json]
+     python3 -I jornada_ledger_ref.py verify --ayuda
+
+Verifica sin red un paquete probatorio de Checador Digital, un ZIP o la carpeta extraída: los archivos contra
+manifest.json, la firma manifest.jws, las cadenas de registros, las pruebas de inclusión y la cadena de anclajes
+(pasos 1 a 5 de jornada-verify). Escribe el reporte jornada-verify-report/v1 en JSON canónico: los mismos bytes
+que jornada-verify --json, salvo el valor de "tool".
+
+  --jwks archivo     verifica la firma con este JWK Set; sin él, la firma queda sin verificar (NoKeys).
+  --json             se acepta como en jornada-verify; este comando siempre escribe el reporte en JSON.
+  --                 termina las opciones: lo que sigue es el paquete, aunque empiece con "-".
+  -h, --help, --ayuda
+                     muestra esta ayuda; va sola.
+
+Código de salida: 0 íntegro, 1 no coincide (también un archivo que no es un ZIP, sin reporte),
+2 uso o una ruta que no se puede leer, 3 incompleto.
+"""
+
+USAGE = """Uso: python3 -I jornada_ledger_ref.py verify <paquete.zip|carpeta> [--jwks archivo] [--json]
+     python3 -I jornada_ledger_ref.py check-vectors <carpeta de vectores>
+     python3 -I jornada_ledger_ref.py --ayuda
+
+Verificador de referencia de Checador Digital: un solo archivo, Python 3.10 o posterior, solo la biblioteca
+estándar. Es independiente de jornada-verify y da el mismo reporte, salvo el valor de "tool".
+
+  verify             verifica sin red un paquete probatorio, un ZIP o la carpeta extraída (pasos 1 a 5),
+                     y escribe el reporte jornada-verify-report/v1 en JSON. Ayuda: verify --ayuda.
+  check-vectors      recalcula los vectores dorados de una carpeta: vectors/v1, audit-v1, anchor-v1,
+                     package-v1, signature-v1, verify-v1 o platform-anchor-v1.
+  -h, --help, --ayuda
+                     muestra esta ayuda; va sola.
+
+Código de salida de verify: 0 íntegro, 1 no coincide, 2 uso o una ruta que no se puede leer, 3 incompleto.
+Código de salida de check-vectors: 0 los vectores coinciden, 1 alguno no coincide, 2 uso.
+"""
+
+
 def _verify_usage(message=None):
     if message is not None:
         print(message, file=sys.stderr)
-    print("usage: jornada_ledger_ref.py verify <package.zip | folder> [--jwks <file>] [--json]", file=sys.stderr)
+    print(
+        "uso: jornada_ledger_ref.py verify <paquete.zip|carpeta> [--jwks archivo] [--json]\n"
+        "ayuda: jornada_ledger_ref.py verify --ayuda",
+        file=sys.stderr,
+    )
     return 2
 
 
@@ -3050,10 +3133,16 @@ def _verify_command(arguments, opener=open):
     file one can seek in (a pipe, which is never opened: opening it for reading waits for a writer; SUPUESTO 51 of the plan) or a folder that cannot be
     listed. A file that is not a ZIP that can be read (zip_source) is 1, without a report; an entry that cannot be read inside a package is a finding of
     the report, not an error of the command. opener opens the package file; check-vectors replaces it to give a stream one cannot seek in on any
-    platform."""
+    platform. -h, --help or --ayuda alone prints VERIFY_USAGE with exit code 0; with a package or another option it is usage, 2, as --ayuda of
+    jornada-verify."""
+    if len(arguments) == 1 and arguments[0] in HELP_OPTIONS:
+        sys.stdout.write(VERIFY_USAGE)
+        return 0
     package, jwks_path, options, rest = None, None, set(), list(arguments)
     while rest:
         argument = rest.pop(0)
+        if argument in HELP_OPTIONS:
+            return _verify_usage(f"{argument} va sola, sin paquete ni otras opciones")
         if argument == "--" and "--" not in options:
             options.add(argument)
             if len(rest) != 1 or package is not None:
@@ -3112,16 +3201,33 @@ def _verify_command(arguments, opener=open):
     return report_exit_code(report)
 
 
+def _usage_error(message):
+    print(message, file=sys.stderr)
+    print(
+        "uso: jornada_ledger_ref.py verify <paquete.zip|carpeta> [--jwks archivo] [--json]\n"
+        "     jornada_ledger_ref.py check-vectors <carpeta de vectores>\n"
+        "ayuda: jornada_ledger_ref.py --ayuda",
+        file=sys.stderr,
+    )
+    return 2
+
+
 def main(arguments):
+    """The two commands, verify and check-vectors, and the help (-h, --help or --ayuda, alone): usage on standard output and 0. Any other command line
+    is usage: why and the short usage on standard error, 2."""
+    if len(arguments) == 1 and arguments[0] in HELP_OPTIONS:
+        sys.stdout.write(USAGE)
+        return 0
     if arguments and arguments[0] == "verify":
         return _verify_command(arguments[1:])
-    if len(arguments) != 2 or arguments[0] != "check-vectors":
-        print(
-            "usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1 | vectors/anchor-v1 | vectors/package-v1 | vectors/signature-v1"
-            " | vectors/verify-v1 | vectors/platform-anchor-v1>\n       jornada_ledger_ref.py verify <package.zip | folder> [--jwks <file>] [--json]",
-            file=sys.stderr,
-        )
-        return 2
+    if not arguments:
+        return _usage_error("falta el comando: verify o check-vectors")
+    if any(argument in HELP_OPTIONS for argument in arguments):
+        return _usage_error(f"{next(argument for argument in arguments if argument in HELP_OPTIONS)} va sola, sin comando ni otras opciones")
+    if arguments[0] != "check-vectors":
+        return _usage_error(f"comando desconocido: {arguments[0]}")
+    if len(arguments) != 2:
+        return _usage_error("check-vectors lleva una sola carpeta de vectores")
     directory = Path(arguments[1])
     failures = check_vectors(directory)
     for failure in failures:

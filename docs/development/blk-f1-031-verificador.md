@@ -1,6 +1,6 @@
 # BLK-F1-031 — Verificador `jornada-verify` y página pública
 
-> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en `main` (#363, §11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en `main` (#364, §12). 31e (los endpoints públicos `/verify`, con las correcciones de la revisión de #364) está en `main` (#365, §13). 31g-1 (la especificación `jornada-platform-anchor/v1`, con ADR-IMP-013 propuesto) está en revisión (§14). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
+> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en `main` (#363, §11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en `main` (#364, §12). 31e (los endpoints públicos `/verify`, con las correcciones de la revisión de #364) está en `main` (#365, §13). 31g-1 (la especificación `jornada-platform-anchor/v1`, con ADR-IMP-013 propuesto) está en `main` (#366, §14). 31g-2 (#367, §15) está en revisión aparte. 31i (el material publicable, sin publicar: el workflow manual de los binarios, las especificaciones y la guía de `docs/verificacion/`, y la ayuda del verificador Python) está en revisión (§16). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
 >
 > **Qué es:** la verificación independiente del paquete probatorio (10 BLK-F1-031; 05 §5.7; RF-AUT-004; SEC-009; NRM-012; UX-132). Incluye:
 > - la CLI `jornada-verify` con los 6 pasos de 05 §5.7, salida en es-MX y en JSON, código de salida ≠ 0 con la primera ruptura y modo `--online`;
@@ -311,6 +311,12 @@
     - la ruta nueva `GET /anchors/platform/{fecha}/tenants/{hash}`, ya listada arriba, con la forma de la prueba (`SUPUESTO` 94).
   - **05 §5.10 y Q-05:** el sello RFC 3161 de Fase 2 sobre `platformSha256` (`SUPUESTO` 98).
   - **06 ENT-AnchorReceipt:** el recibo de la raíz de plataforma no tiene tenant, y la tabla lleva `TenantId` (`SUPUESTO` 98).
+- **Desde 31i (§16):**
+  - **05 §5.7:**
+    - el repositorio abierto lleva las ocho especificaciones de `docs/verificacion/` y la guía, no solo `jornada-ledger/v1` (`SUPUESTO` 118);
+    - que los binarios de Linux son para glibc, y cómo se llaman los binarios y `SHA256SUMS` (`SUPUESTO` 111 y 114).
+  - **ADR-IMP-012, punto 2:** `jornada-verify-report/v1` se congela con la primera versión *publicada* de la CLI, no con 31i, que no publica (`SUPUESTO` 121).
+  - **ADR-IMP-010 y `LEEME.txt`:** cinco pasos frente a los seis del reporte (`SUPUESTO` 122).
 
 ## 7. Parte 31a-1: el reporte y los pasos 1 y 2
 
@@ -1089,3 +1095,139 @@ Se suman a los de §4 y §7 a §13. El 20 y el 21 de §4 siguen vigentes, y esta
 - 31g-2 escribe el documento con `PlatformDocumentV1.Create` y las hojas con `PlatformLeafV1.Of`, desde los bytes de cada `anchor.json` de WORM, y las pruebas con `PlatformProofV1.Create`. Las rutas son las del 97. La pregunta del 20 de §4 decide qué hace el *job* si un tenant aún no tiene su anclaje a las 00:40.
 - Mientras 07 no tenga la ruta de la prueba ni la forma del documento (el 92 y el 94), 31g-2 sigue a 07: solo `GET /anchors/platform/{date}`, con la ruta de la prueba como propuesta.
 - 31h llama a `PlatformProofV1.VerifyAnchor` por cada día de `anclajes/` y reporta su ruptura en el paso 7, que el reporte `jornada-verify-report/v1` todavía no tiene (ADR-IMP-012).
+
+## 16. Parte 31i: material publicable, sin publicar
+
+Lo que un tercero necesita para verificar un paquete por su cuenta, listo para que el dueño lo firme y lo publique:
+
+- un workflow manual que arma los seis binarios autocontenidos, la herramienta `.nupkg` y `SHA256SUMS`, y los prueba en Windows, macOS y Linux;
+- las ocho especificaciones y la guía "Cómo verificar" en `docs/verificacion/`;
+- la ayuda de uso del verificador Python.
+
+**No publica nada:** sin secretos, *release*, etiquetas, nuget.org ni firma de código. No agrega paquetes NuGet, npm ni de Python, ni migraciones. No cambia la CLI, la biblioteca, el CI de los PR ni `docs/normative/`.
+
+**Cobertura.** No cierra ningún RF ni SEC. RF-AUT-004 y SEC-009 siguen fuera de `tools/gates/implemented-rf.txt` e `implemented-sec.txt`: su CA pide que un tercero corra la CLI, y eso espera a que el dueño la publique (31j). Prepara, sin publicarla, la documentación técnica para peritaje que 05 §5.7 liga a NRM-017.
+
+### Qué se construyó
+
+- **`.github/workflows/verifier-release.yml`** ("Verificador publicable"): solo `workflow_dispatch`, `permissions: contents: read` y sin secretos.
+  - Job `build` (`ubuntu-24.04`):
+    - restore sin RID en modo bloqueado y `dotnet pack` de la herramienta (`Jornada.Verifier.Cli.1.0.0.nupkg`, dependiente del runtime de .NET 10);
+    - por cada RID (`win-x64`, `win-arm64`, `osx-x64`, `osx-arm64`, `linux-x64`, `linux-arm64`):
+      - el restore con el RID;
+      - la comprobación de los *lockfiles* antes de compilar (`SUPUESTO` 112);
+      - `dotnet publish --no-restore`: autocontenido, de un solo archivo, sin recorte ni AOT, en Release;
+      - la comprobación de que junto al ejecutable solo quedan `.pdb`, que no se distribuyen;
+    - `git diff --exit-code -- src/Tools` al final;
+    - `SHA256SUMS` en el formato de GNU coreutils, comprobado con `sha256sum -c`;
+    - el humo del binario `linux-x64` y el de la herramienta instalada desde el `.nupkg`, con una configuración de NuGet que solo tiene esa carpeta, fuera del repositorio;
+    - un solo artefacto, `jornada-verify`, con 14 días de retención.
+  - Job `smoke` (`windows-latest`, `macos-latest`, `ubuntu-latest`):
+    - baja el artefacto y lo comprueba con `SHA256SUMS` (`shasum` en macOS);
+    - restaura el permiso de ejecución;
+    - corre el humo del binario de su sistema y su arquitectura.
+  - Las acciones son las que ya fija el repositorio, con los mismos SHA: `actions/checkout` v7.0.1, `actions/setup-dotnet` v6.1.0, `actions/setup-python` v7.1.0, `actions/upload-artifact` v6.0.0 y `actions/download-artifact` v7.0.0.
+- **`.github/scripts/verifier-smoke.py`**, solo con la biblioteca estándar. Sobre un binario o la herramienta, revisa:
+  - `--version`, con la forma `jornada-verify X.Y.Z (jornada-verify-report/v1)`;
+  - `--ayuda`, que sale con 0, y una opción que no existe, que sale con 2 y solo escribe en stderr;
+  - el SHA-256 de cada paquete dorado contra `packages.json`;
+  - los 8 casos de `vectors/verify-v1/packages.json` que no quitan, agregan ni reemplazan archivos. Los bits cambiados se rehacen en memoria. Cada caso da su código de salida y los bytes de `--json` del caso, con el `tool` real y un `\n`, sin nada en stderr. En modo texto da el mismo código.
+
+  Son 22 comprobaciones. Sale con 0, con 1 si alguna falla y con 2 por un error de uso.
+- **`docs/verificacion/`**:
+  - `README.md`: para quién es, qué especificación sigue cada archivo del paquete, el único archivo de Python que hay que copiar y el estado de cada especificación.
+  - Ocho especificaciones: `jornada-ledger/v1`, `jornada-audit/v1`, `jornada-anchor/v1`, `jornada-proof/v1`, `jornada-manifest/v1`, `jornada-signature/v1`, `jornada-verify-report/v1` y `jornada-platform-anchor/v1`. Cada una trae:
+    - sus reglas de bytes;
+    - un ejemplo resuelto con los valores exactos de los vectores (hex, longitudes y SHA-256, recalculados en esta parte);
+    - las rutas de sus vectores;
+    - la decisión que la fija: su ADR, o 05 §5.3 para `jornada-ledger/v1`.
+
+    Las que vienen de un ADR propuesto dicen "versión 1 pendiente de aprobación del dueño" (`SUPUESTO` 118).
+  - `como-verificar.md`, con cuatro formas de verificar:
+    - el binario: conseguirlo, comprobarlo con `SHA256SUMS`, verificar un ZIP o una carpeta, el JSON y la herramienta;
+    - Python;
+    - a mano: `sha256sum`, `shasum`, `Get-FileHash` de PowerShell, `jq` y la cadena con `openssl dgst`;
+    - la firma con OpenSSL, de `r ‖ s` a DER y de JWK a PEM con `asn1parse -genconf`.
+
+    También explica los códigos de salida, qué quiere decir "incompleto", la equivalencia entre los cinco pasos de `LEEME.txt` y los seis de la herramienta, y lo que aún no está disponible.
+- **El verificador Python** (`jornada_ledger_ref.py`, en la misma ruta):
+  - `-h`, `--help` o `--ayuda`, solos, escriben el uso en es-MX y salen con 0; `verify --ayuda` escribe el de `verify`;
+  - un error de uso escribe qué falta y el uso corto en stderr, y sale con 2;
+  - el *docstring* dice que es el archivo que se copia;
+  - `check-vectors vectors/verify-v1` comprueba la ayuda (`_check_usage`, 14 casos).
+- **Repositorio:** la fila de "Verificador publicable" en la tabla de workflows de `convenciones.md`.
+
+### Pruebas
+
+- **El workflow, corrido localmente.** Un script corre los `run:` de un job con `bash -eo pipefail`, `CI=true` y `RUNNER_TEMP`; las acciones no se corren.
+  - `build`:
+    - 0 advertencias;
+    - los seis binarios, de 73 a 83 MB, y el `.nupkg`, de 174 KB;
+    - `SHA256SUMS` da OK en cada línea con `sha256sum -c`;
+    - los *lockfiles* quedan sin cambios;
+    - el humo pasa sus 22 comprobaciones con `linux-x64` y con la herramienta instalada.
+  - `smoke`, como Linux: con el artefacto copiado sin permiso de ejecución, `SHA256SUMS` da OK y el humo pasa sus 22 comprobaciones. `shasum -a 256 -c` da OK sobre el mismo archivo y falla con un binario cambiado.
+  - El humo falla, con código 1, contra un envoltorio que cambia la salida.
+  - Los binarios de macOS, de Windows y de ARM64 solo se compilaron: el contenedor no los ejecuta. Sus formatos son los esperados: Mach-O con firma *ad hoc* (`LC_CODE_SIGNATURE`), PE32+ de consola y ELF de aarch64.
+- **La guía.** Cada bloque se corrió tal cual, en una carpeta vacía con `tramos.zip`, y su salida se comparó con la que muestra la guía:
+  - en bash y en zsh 5.9, los 18 bloques de shell dan exactamente la salida escrita, con el binario y `SHA256SUMS` del artefacto local y la herramienta desde `nupkg/`;
+  - la compilación de A.1, en un clon limpio, deja los dos *lockfiles* cambiados y `git checkout` los regresa. Su binario da el mismo reporte que el del artefacto, aunque otro SHA-256, porque compila sin `CI=true`;
+  - en PowerShell 7.4 en Linux, con el binario de Linux como `jornada-verify.exe`, los cinco bloques dan su salida. El de C.2 se corrió además con un archivo cambiado, uno que sobra y uno que falta;
+  - con Python 3.10, 3.11, 3.12 y 3.13, `verify` da el mismo reporte que el binario salvo `tool`, la ayuda sale con 0 y un error de uso con 2;
+  - con OpenSSL 3.0.13, la firma da `Verified OK`; con un byte cambiado en `manifest.json`, da `Verification failure` y sale con 1;
+  - los 131 enlaces relativos y sus anclas, en `docs/verificacion/`, resuelven.
+- **Sin cambios:**
+  - `Jornada.Verifier.Tests` (122), `Jornada.Verifier.Cli.Tests` (180: 178 pasan y 2 se omiten porque aquí corren como root), `Jornada.ArchitectureTests` (225) y `Jornada.Repo.Tests` (42);
+  - los siete `check-vectors`, con `_check_usage` en `verify-v1`;
+  - `check-pins.py` y los *gates* de `tools/`.
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4 y §7 a §14. El 9 de §4 sigue vigente y esta parte lo construye, salvo el CI de los PR (113). El 50 de §9 (la versión de `tool`) y el 57 de §10 siguen abiertos.
+
+111. **Dónde y para qué se compila.** `SUPUESTO:` los seis RID del 9 de §4 se compilan en `ubuntu-24.04`, por compilación cruzada. Los de Linux son para glibc: no corren en Alpine, que usa musl. Los de macOS solo llevan la firma *ad hoc* que pone el SDK, sin notarizar, así que macOS puede bloquearlos al descargarlos; no se probó. `PREGUNTA ABIERTA:` ¿se agregan `linux-musl-x64` y `linux-musl-arm64`? Para firmarlos, ¿los de macOS y Windows se compilan en su propio sistema?
+112. **El restore por RID.** `SUPUESTO:` un restore con RID en modo bloqueado falla (NU1004), porque los *lockfiles* no declaran RID. Por eso el workflow:
+     1. restaura sin RID en modo bloqueado, para el `.nupkg`;
+     2. por cada RID, restaura sin bloquear y, antes de compilar, exige que cada *lockfile* sea el versionado más la sección vacía del RID;
+     3. regresa los *lockfiles* como estaban.
+
+     Los paquetes del runtime y del *apphost* de cada RID no entran en ningún *lockfile*: el restore baja los que trae el SDK que resuelve `global.json`. `EnableSingleFileAnalyzer=false` evita que el analizador agregue `Microsoft.NET.ILLink.Tasks`. `PREGUNTA ABIERTA:` ¿se declaran los RID en `RuntimeIdentifiers` del proyecto para que los *lockfiles* los fijen? Cambiaría los *lockfiles* y el CI de los PR.
+113. **El CI de los PR (el 9 de §4).** `SUPUESTO:` el 9 pide `linux-x64` en el CI de un PR. CI Backend ya compila y prueba la CLI en Linux x64, dependiente del runtime (`Jornada.Verifier.Cli.Tests` y la integración de 31b-2), pero no arma el binario autocontenido. Esta parte no cambia el CI de los PR: el binario solo se arma a mano. `PREGUNTA ABIERTA:` ¿se agrega a CI Backend el binario `linux-x64` con su humo? Bajaría el runtime de ese RID en cada PR.
+114. **El artefacto.** `SUPUESTO:` un solo artefacto del run, `jornada-verify`, con 14 días de retención. Lleva:
+     - `jornada-verify-{rid}`, con `.exe` en Windows;
+     - `Jornada.Verifier.Cli.{versión}.nupkg`;
+     - `SHA256SUMS`, en formato GNU, en orden de bytes y sin firma.
+
+     No usa la caché de NuGet, para no llenar la de CI Backend con los runtimes. `PREGUNTA ABIERTA:` ¿se aprueban los nombres? Al publicar, ¿se firma `SHA256SUMS`, y con qué llave?
+115. **Versión y reproducibilidad.** `SUPUESTO:` la versión es la del ensamblado, 1.0.0 (el 50 de §9 sigue abierto), y el workflow no la cambia ni crea etiquetas. Con `CI=true` (`ContinuousIntegrationBuild`), dos compilaciones de `linux-x64` en el mismo contenedor dieron el mismo SHA-256; sin `CI=true`, otro. No se promete una compilación reproducible: depende del parche del SDK y de los paquetes del runtime. Por eso la guía pide comparar el reporte, no el hash, de un binario compilado por cuenta propia. `PREGUNTA ABIERTA:` ¿se exige una compilación reproducible, con el SDK fijado sin `rollForward` y una segunda compilación que lo compruebe?
+116. **Lo que prueba el humo.** `SUPUESTO:` el humo corre los 8 casos de `packages.json` que no quitan, agregan ni reemplazan archivos, con el JWKS de prueba, y espera el código y los bytes de `--json` del caso, salvo `tool`. En `ubuntu-latest` y `windows-latest` corre el binario x64; en `macos-latest`, el `osx-arm64`. `win-arm64`, `osx-x64` y `linux-arm64` solo se compilan: no se agregan *runners* de otra arquitectura, cuyo costo y disponibilidad en un repositorio privado decide el dueño. `PREGUNTA ABIERTA:` ¿se agregan, o basta con compilarlos?
+117. **La herramienta y nuget.org.** `SUPUESTO:` la plataforma no ha reservado el id `Jornada.Verifier.Cli` en nuget.org (§5). El workflow y la guía instalan la herramienta solo desde la carpeta del `.nupkg`, con una configuración `<clear />` y fuera del repositorio, para que `dotnet` no tome un paquete ajeno con el mismo nombre. `PREGUNTA ABIERTA:` ¿se reserva el prefijo del id antes de publicar, o la herramienta lleva otro id?
+118. **`docs/verificacion/`, la semilla del repositorio abierto.** `SUPUESTO:`
+     - las especificaciones y la guía viven aquí hasta que el dueño abra el repositorio MIT;
+     - sus enlaces a los ADR, a los vectores y al verificador Python son relativos a este repositorio, y hay que ajustarlos al copiarlos;
+     - las que vienen de ADR-IMP-003 y de ADR-IMP-009 a ADR-IMP-013 dicen "versión 1 pendiente de aprobación del dueño", porque esos ADR están propuestos;
+     - `jornada-ledger/v1` es de 05 §5.3 y está congelada (RT-04), sin ADR propio;
+     - ninguna página agrega una regla: copian las de 05, los ADR y el código.
+
+     `PREGUNTA ABIERTA:` ¿qué entra en el repositorio abierto, y con qué licencia van las especificaciones? MIT es una licencia de código.
+119. **Dónde se probó la guía.** `SUPUESTO:` cada comando se corrió en Linux, con bash, zsh y PowerShell 7.4 (con el binario de Linux), Python 3.10 a 3.13 y OpenSSL 3.0. No se corrió nada en Windows ni en macOS:
+     - `shasum` se probó con su versión de Linux;
+     - el OpenSSL de macOS es LibreSSL y no se probó; la guía lo dice;
+     - `certutil` de Windows no se documenta porque no se pudo probar: el de este contenedor es el de NSS. `Get-FileHash` de PowerShell lo cubre.
+
+     `PREGUNTA ABIERTA:` ¿se corre la guía en Windows y macOS antes de publicarla, a mano o en el job `smoke`?
+120. **La ayuda del verificador Python.** `SUPUESTO:` `-h`, `--help` y `--ayuda` van solos, como `--ayuda` de la CLI; con otro argumento son un error de uso (2). La CLI solo acepta `--ayuda`. El uso dice `python3 -I`, para que el intérprete no cargue código de la carpeta del paquete. `PREGUNTA ABIERTA:` ¿se agregan `-h` y `--help` a la CLI?
+121. **Cuándo se congela el reporte.** `SUPUESTO:` ADR-IMP-012 deja `jornada-verify-report/v1` abierta "hasta la primera versión publicada de la CLI (31i)". Pero 31i no publica nada, y 31c-2 aún le agrega los hallazgos del paso 6. La especificación dice que sigue abierta hasta la primera versión que se publique. `PREGUNTA ABIERTA:` ¿se aprueba, y se corrige el ADR?
+122. **Cinco pasos en `LEEME.txt`, seis en la herramienta.** `SUPUESTO:` `LEEME.txt` (ADR-IMP-010 y el escritor de 30) numera cinco pasos y el reporte, seis: el paso 4 de `LEEME.txt` son los pasos 4 y 5 del reporte, y su paso 5 es el paso 6. La guía da la equivalencia y no cambia `LEEME.txt`, porque cambiaría los bytes de los paquetes dorados. `PREGUNTA ABIERTA:` ¿se alinea `LEEME.txt` con los seis pasos?
+123. **La consola de Windows.** `SUPUESTO:` la CLI escribe UTF-8 sin importar la consola. La guía pide `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8` para ver los acentos. Para guardar el JSON pide redirigir desde `cmd` o Git Bash, porque `>` de PowerShell vuelve a codificar la salida (en UTF-16, con Windows PowerShell 5.1). `PREGUNTA ABIERTA:` ¿la CLI debe fijar la página de códigos de la consola, o escribir el reporte en un archivo con una opción propia?
+
+### Para la publicación, 31c-2, 31h y 31j
+
+- **Publicar [dueño]:**
+  - firmar los binarios (§5) y, al hacerlo, agregar al workflow un job que firme con los secretos del dueño en un ambiente protegido;
+  - reservar el id en nuget.org (117);
+  - abrir el repositorio con `docs/verificacion/` y el verificador Python, ajustando los enlaces (118);
+  - embeber el JWKS de producción.
+- **31c-2** agrega los hallazgos del paso 6 a `jornada-verify-report-v1.md`, y el paso 6 y el código 0 a `como-verificar.md`, donde hoy el paso 6 se hace a mano. El humo no cambia: lee los casos de `packages.json`.
+- **31h** agrega `--online` y el dominio público a la guía cuando existan. `jornada-platform-anchor-v1.md` ya explica el enlace.
+- **31j** registra RF-AUT-004 y SEC-009 cuando un tercero pueda conseguir la CLI publicada.
