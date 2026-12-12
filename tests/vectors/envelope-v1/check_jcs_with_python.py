@@ -16,7 +16,7 @@ Contrato de salida (igual que tools/): 0 = todo coincide; 1 = hay diferencias o 
 sin archivos, con un formato inesperado o ante cualquier error inesperado sale con 1, nunca con 0.
 
 Uso:  python3 -I tests/vectors/envelope-v1/check_jcs_with_python.py [DIRECTORIO]
-Solo biblioteca estandar de Python (3.10 o superior). No esta conectado al CI: lo decide el integrador.
+Solo biblioteca estandar de Python (3.10 o superior). Lo corre el CI en .github/workflows/ci-backend.yml (CI Backend).
 """
 
 from __future__ import annotations
