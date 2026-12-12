@@ -688,7 +688,7 @@ Ninguna señal produce sanciones ni descuentos (PRV-022): el estado `UnderReview
 
 **Tecnología:** **Hangfire 1.8** (LGPL, núcleo gratuito) con almacenamiento SQL Server en el esquema `hangfire` de la misma base, servidores dentro de `Jornada.Worker` (≥ 2 instancias). Motivos: convencional para devs .NET, reintentos automáticos, trabajos diferidos (escalamientos), trabajos recurrentes con zona horaria, dashboard. Alternativas evaluadas: Quartz.NET (más configuración, sin dashboard), Container Apps Jobs (no verificado en Mexico Central y obliga a otra plataforma de hosting), WebJobs (menos control). Dashboard expuesto en `Jornada.Api` en `/ops/jobs`, solo `PlatformAdmin` con elevación JIT y en modo solo lectura.
 
-Colas: `critical` (integridad), `default`, `recalc`, `notifications`, `exports`, `maintenance`.
+Colas: `critical` (integridad), `default`, `recalc`, `notifications`, `exports`, `imports`, `maintenance`. La cola `imports` tiene un presupuesto global de *workers* acotado por instancia, para que las importaciones no le quiten capacidad al marcaje (07 §1.7, D57).
 
 | Job | Programación | Cola | Qué hace | Traza |
 |---|---|---|---|---|
@@ -705,6 +705,8 @@ Colas: `critical` (integridad), `default`, `recalc`, `notifications`, `exports`,
 | `AggregateRefreshJob` | cada 5 min por tenant con claves sucias; reconstrucción nocturna | recalc | `rep.PeriodUnitFact` desde los hechos (04 §2.7, §7.1) | RF-REP-002, RNF-011 |
 | `EvidenceWatchdogJob` | horario | default | Selfies exigidas no recibidas en la ventana offline + 7 días → `EvidenceNotReceived` (D35) | RF-VER-008 |
 | `ExportJob` | a demanda | exports | Exportaciones asíncronas (§11.4) | RF-REP-012, RF-AUT-001 |
+| `ImportValidationJob`, `ImportCommitJob` | a demanda (Outbox) | imports | Validan el CSV y confirman sobre la versión `FileSha256` (06 ENT-ImportJob): ≤ 1 en curso por tenant (las demás esperan), con *timeout* y cancelación; la confirmación persiste su progreso y se reanuda tras un reinicio sin aplicar una fila dos veces (D57) | RF-ADM-007 |
+| `ImportMaintenanceJob` | horario, por tenant | maintenance | `Expired` a las 24 h de la subida sin llegar a `Committing`; borra el CSV de los jobs en `Committed`, `Failed` o `Expired` (consulta legal hold, D28) y los blobs huérfanos de reservas de subida abortadas o vencidas; vigila los jobs en `Committing` sin avance (los reencola o los detiene con alerta); purga jobs, filas y reservas según 06 §8 (D57) | RF-ADM-007 |
 | `RetentionJob` | 03:00 `America/Mexico_City` diario, por tenant | maintenance | Selfies (90 días, D27) y coordenadas precisas (90 días, D34), bloqueo, supresión; omite lo que tenga disputa, revisión abierta o legal hold (D28); reporte | PRV-023..026 |
 | `TenantOffboardingJob` | diario | maintenance | Día 30 de la baja: fin de la exportación completa disponible; a más tardar día 90: `usp_PurgeTenant`, crypto-shredding y constancia (salvo instrucción escrita del cliente de conservar) | PRV-027, RF-PLT-005 |
 | `KioskHeartbeatMonitorJob` | cada minuto | notifications | Alerta de kiosco sin latido | RF-ADM-016 |
@@ -838,7 +840,7 @@ Se descarta **Expo Push Service** (otro subencargado en EE. UU. con tokens y pay
 ### 13.5 Cifrado y blobs
 
 - TDE (por defecto, incluye respaldos) + cifrado de sobre de la aplicación para columnas sensibles (`varbinary(max)` + `KeyVersion`): coordenadas precisas, CURP/RFC/NSS, domicilio de teletrabajo, metadatos de salud, secretos de kiosco, referencias biométricas (Fase 2). Índices ciegos HMAC para búsqueda exacta (§5.8).
-- Cuenta de Storage `stjornada<env>` (ZRS, sin acceso público ni claves compartidas; solo Entra ID) con contenedores: `selfies`, `attachments`, `exports`, `imports`, `tzdb`, `basemaps`. Nombres con UUID aleatorio, sin datos personales en nombres ni metadatos; etiquetas de índice `retainUntil`; *soft delete* 7 días; versionado deshabilitado en `selfies` y `exports` (para que el borrado sea real). Anclajes en la cuenta WORM separada (§5.6).
+- Cuenta de Storage `stjornada<env>` (ZRS, sin acceso público ni claves compartidas; solo Entra ID) con contenedores: `selfies`, `attachments`, `exports`, `imports`, `tzdb`, `basemaps`. Nombres con UUID aleatorio, sin datos personales en nombres ni metadatos; etiquetas de índice `retainUntil`; *soft delete* 7 días; versionado deshabilitado en `selfies`, `exports` e `imports` (para que el borrado sea real; el CSV temporal de `imports` lo borra `ImportMaintenanceJob`, no una regla de ciclo de vida, D57). Anclajes en la cuenta WORM separada (§5.6).
 
 ---
 
@@ -850,7 +852,7 @@ Se descarta **Expo Push Service** (otro subencargado en EE. UU. con tokens y pay
 4. **Paginación por cursor** (`?limit=50&cursor=…` → `nextCursor`), orden estable; conteos totales solo bajo demanda (`?includeTotal=true`) en listas acotadas.
 5. **Errores RFC 9457 Problem Details** (`AddProblemDetails`): `type` = `https://errors.jornada.mx/{code}`, `code` estable (p. ej. `DpaNotAccepted`, `PunchOutOfWindow`), `traceId`, `errors` de validación; mensajes es-MX para mostrar. Nunca filtrar existencia de recursos de otro tenant (404).
 6. **Validación:** validación integrada de Minimal APIs (.NET 10) con anotaciones en DTOs para forma; reglas de negocio en los handlers (`Result` → Problem Details). DTOs explícitos por operación (sin *mass assignment*, SEC-043); límites de tamaño por endpoint (selfie ≤ 2 MB, lote ≤ 50).
-7. **Rate limiting** (`Microsoft.AspNetCore.RateLimiting`, *token bucket* particionado): por tenant, usuario, dispositivo y kiosco, con **prioridades**: marcaje en línea > lote de sincronización > lectura > reportes/exportaciones; `429` + `Retry-After`. Regla de WAF por IP como primera barrera (SEC-055, SEC-027). Contadores en memoria por instancia en MVP (aproximación aceptable con 2–6 instancias); Redis si se requieren límites exactos.
+7. **Rate limiting** (`Microsoft.AspNetCore.RateLimiting`, *token bucket* particionado): por tenant, usuario, dispositivo y kiosco, con **prioridades**: marcaje en línea > lote de sincronización > lectura > reportes/exportaciones; `429` + `Retry-After`. Regla de WAF por IP como primera barrera (SEC-055, SEC-027). Contadores en memoria por instancia en MVP (aproximación aceptable con 2–6 instancias); Redis si se requieren límites exactos. Excepción: los límites por tenant de la política `imports` (07 §1.7, D57) se cuentan en SQL con las reservas de subida (06 ENT-ImportJob), para que valgan entre instancias.
 8. **Tiempo y formatos:** §12; IDs UUID en minúsculas; montos y duraciones en minutos enteros.
 9. **Concurrencia:** `ETag`/`If-Match` en actualizaciones de configuración.
 10. **Versión de app:** cabecera `X-App-Version`; versión no soportada → `426` excepto `/sync/*` y `/time` (RNF-028).

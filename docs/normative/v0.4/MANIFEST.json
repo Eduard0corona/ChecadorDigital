@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 9556,
-      "sha256": "1d389e79ed6eb4e0cd274542542fa18b6301ab9b79aa807222c589b85c64e33c"
+      "bytes": 11399,
+      "sha256": "3998caafe4a3cf4d258b6ec60803ae5b058ccf763fe7b987a58ce7c73852f1b5"
     },
     {
       "path": "README.md",
@@ -43,13 +43,13 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 146010,
-      "sha256": "445cdeebaee10235b3480b2a5fda3098f6578107b8227a5a8d859aa02e727748"
+      "bytes": 150874,
+      "sha256": "b2fc2ba3956f9edda3da16e54a053569f730a4115fd8340ddad1a872b74b22d3"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 190188,
-      "sha256": "8772bf8795c5646a5132129c52320dcb8759ffdd1a6a670293865b03e207458d"
+      "bytes": 196204,
+      "sha256": "78e0935dc5eb43930d10637c943bdb9f3af113d5e08c9c711b695d8f1101a981"
     },
     {
       "path": "decision-log.md",
@@ -98,8 +98,8 @@
     },
     {
       "path": "docs/adr/ADR-009-hosting-app-service-waf.md",
-      "bytes": 4811,
-      "sha256": "b973f57415f3000d919536a03c2eefbe69b1dc3540f3316abc1011721c84b8ce"
+      "bytes": 5585,
+      "sha256": "0f4e45001c8135b3d68818fcae688a59cd67c285ef07260f6849e74fa607ed63"
     },
     {
       "path": "docs/adr/ADR-010-azure-sql-hyperscale.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 14704,
-      "sha256": "59b66cdb76d5d80257d1fedd03775f9ead791ee13dd8ee0c179242154782ec19"
+      "bytes": 16147,
+      "sha256": "e569c621277ac8d920ff319ec333959155e490d0ec80feb7bf2b7e4300085c1d"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 165385,
-      "sha256": "4b3d09200b464c9153a07389253814634b230221d29b60d0167eeefc5eca8d27"
+      "bytes": 166622,
+      "sha256": "13322cbffa1551e53b7968054f2b142647f7d5c4f942490374ab01d083e651d2"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 162155,
-      "sha256": "c25655c3d246563a44a02f609907213d49ca0c94ec765aebd6df87f0d79168bb"
+      "bytes": 163142,
+      "sha256": "b47c594c2a7821aa181fecade19c57391ac25d26d188b9fa6379a31d56d94a41"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
