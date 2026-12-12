@@ -1,13 +1,12 @@
 // Summarizes the results file that the harness exports ("Copiar resultados" / "Compartir resultados") into the rows of
-// the ADR-021 tables of docs/development/blk-f0-002-guia-de-dispositivos.md, and checks on THIS computer what the phone
-// cannot check about itself: that the experimental `signDigest` signature is a valid ES256 signature of the same JCS.
+// the ADR-021 tables of docs/development/blk-f0-002-guia-de-dispositivos.md. The signatures themselves are verified by
+// `dotnet test` and the Vitest suite with the exported vector file (section 7 of the guide), never by this script.
 //
-//   node packages/device-keys/example/scripts/summarize-results.mjs <results.json> [<device-vectors.json>]
+//   node packages/device-keys/example/scripts/summarize-results.mjs <results.json>
 //
-// Exit code 0: everything that could be checked is consistent. 1: unreadable input or a signDigest signature that the
-// phone reported as supported but does NOT verify. Messages are in Spanish (they go to the owner); code and comments
-// are in English. Only the Node standard library is used; nothing is written and nothing leaves the machine.
-import { createHash, createPublicKey, verify } from 'node:crypto';
+// Exit code 0: the results file was read and summarized. 1: unreadable input or not a results file. Messages are in
+// Spanish (they go to the owner); code and comments are in English. Only the Node standard library is used; nothing is
+// written and nothing leaves the machine.
 import { readFileSync } from 'node:fs';
 
 const FORMAT = 'jornada-device-spike-results/v1';
@@ -27,52 +26,9 @@ function cell(value) {
     : String(value).replaceAll('|', '/');
 }
 
-/** Valid ES256 (DER) signature of `jcs` (UTF-8) under the public JWK. Never throws. */
-function verifiesJcs(jwk, jcs, signature) {
-  try {
-    const key = createPublicKey({
-      key: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y },
-      format: 'jwk',
-    });
-    return verify(
-      'sha256',
-      Buffer.from(jcs, 'utf8'),
-      { key, dsaEncoding: 'der' },
-      Buffer.from(signature, 'base64url'),
-    );
-  } catch {
-    return false;
-  }
-}
-
-/** Result of checking the signDigest evidence: { text, ok } (ok=false only for a claimed-but-invalid signature). */
-function checkSignDigest(evidence, vectors) {
-  if (evidence === undefined) return { text: 'sin ejecutar', ok: true };
-  if (evidence.supported !== true) {
-    const code = evidence.error?.code ?? evidence.error?.name ?? 'desconocido';
-    return { text: `NO admitido (${code})`, ok: true };
-  }
-  if (vectors === undefined) {
-    return { text: 'admitido (falta el archivo de vectores para verificar la firma)', ok: true };
-  }
-  const vector = vectors.vectors?.find((item) => item.id === evidence.vectorId);
-  if (vector === undefined) {
-    return {
-      text: `admitido, pero el vector ${evidence.vectorId} no está en el archivo`,
-      ok: false,
-    };
-  }
-  const hashOk =
-    createHash('sha256').update(vector.jcs, 'utf8').digest('hex') === evidence.jcsSha256;
-  const valid = hashOk && verifiesJcs(vectors.publicKeyJwk, vector.jcs, evidence.signature);
-  return valid
-    ? { text: 'admitido y la firma VERIFICA', ok: true }
-    : { text: 'admitido, pero la firma NO verifica (no usar signDigest)', ok: false };
-}
-
-const [resultsPath, vectorsPath] = process.argv.slice(2);
+const [resultsPath] = process.argv.slice(2);
 if (resultsPath === undefined) {
-  console.error('Uso: node summarize-results.mjs <results.json> [<archivo-de-vectores.json>]');
+  console.error('Uso: node summarize-results.mjs <results.json>');
   process.exit(1);
 }
 const results = readJson(resultsPath);
@@ -82,7 +38,6 @@ if (results.format !== FORMAT) {
   );
   process.exit(1);
 }
-const vectors = vectorsPath === undefined ? undefined : readJson(vectorsPath);
 const tests = results.tests ?? {};
 const phone = results.phone ?? {};
 
@@ -100,7 +55,6 @@ const t1 = tests.t1?.data ?? {};
 const t2 = tests.t2?.data ?? {};
 const t3 = tests.t3?.data ?? {};
 const t4 = tests.t4?.data ?? {};
-const digest = checkSignDigest(t2.signDigest, vectors);
 
 const comparisons = Array.isArray(t3.comparisons) ? t3.comparisons : [];
 const twoHours = comparisons.find((item) => item.verdict === 'pass');
@@ -114,13 +68,12 @@ const t4Ok =
   t4.openWithWrongKey?.readable === false &&
   t4.openWithRightKey?.readable === true;
 
-console.log(`\nsignDigest: ${digest.text}`);
 console.log('\nFila para la tabla A (llaves y firma):\n');
 console.log(
   `| ${cell(phone.model)} | ${cell(phone.osVersion)} | ${cell(t1.default?.keyStorageLevel)} | ${cell(t1.withoutStrongBox?.keyStorageLevel)} | ` +
     `${cell(t1.default?.generateKeyMs)} | ${cell(t2.signLatencyMs?.p50Ms)} / ${cell(t2.signLatencyMs?.p95Ms)} | ` +
     `${cell(t1.requireHardware?.outcome)}${t1.requireHardware?.code ? ` (${t1.requireHardware.code})` : ''} | ` +
-    `PENDIENTE: dotnet test | ${digest.text} | |`,
+    `PENDIENTE: dotnet test | |`,
 );
 console.log('\nFila para la tabla B (reloj, SQLCipher y atestación):\n');
 console.log(
@@ -131,4 +84,4 @@ console.log(
     `${cell(tests.t5a?.summary ?? tests.t5c?.summary)} | ${cell(tests.t5b?.summary)} | |`,
 );
 
-process.exit(digest.ok ? 0 : 1);
+process.exit(0);

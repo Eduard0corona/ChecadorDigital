@@ -96,10 +96,11 @@ export interface JornadaDeviceKeysNativeModule {
   deleteKey(alias: string): Promise<void>;
   getPublicKeyJwk(alias: string): Promise<EcP256PublicJwk>;
   getKeyStorageLevel(alias: string): Promise<KeyStorageLevel>;
-  /** ECDSA-P256-SHA256 over the bytes of `messageBase64Url`; the DER signature in base64url. Never P1363. */
+  /**
+   * ECDSA-P256-SHA256 over the bytes of `messageBase64Url` (SHA-256 applied once, natively); the strict DER signature
+   * in base64url. Never P1363. The only signing function of the module (no prehashed variant).
+   */
   sign(alias: string, messageBase64Url: Base64Url): Promise<Base64Url>;
-  /** EXPERIMENTAL: signs a 32-byte SHA-256 digest that was already computed. */
-  signDigest(alias: string, digestBase64Url: Base64Url): Promise<Base64Url>;
   getKeyAttestation(alias: string): Promise<KeyAttestation>;
   requestIntegrityToken(options: IntegrityTokenOptions): Promise<IntegrityTokenResult>;
   appAttestIsSupported(): Promise<boolean>;

@@ -31,8 +31,6 @@ internal object Arguments {
   /** Play Integrity standard API: the `requestHash` is text of at most 500 bytes. */
   const val MAX_REQUEST_HASH_BYTES = 500
 
-  const val SHA256_DIGEST_BYTES = 32
-
   /** Names of the options of `generateKey` (same set as `GENERATE_KEY_OPTION_NAMES` in `src/validation.ts`). */
   private val GENERATE_KEY_OPTION_NAMES = setOf("attestationChallenge", "preferStrongBox", "requireHardware")
 
@@ -80,9 +78,6 @@ internal object Arguments {
    * and the Swift module do).
    */
   fun signMessage(text: String): ByteArray = bytes(text, "messageBase64Url", min = 1, max = MAX_SIGN_MESSAGE_BYTES)
-
-  /** The digest of `signDigest` (EXPERIMENTAL): exactly [SHA256_DIGEST_BYTES] bytes. */
-  fun sha256Digest(text: String): ByteArray = bytes(text, "digestBase64Url", exact = SHA256_DIGEST_BYTES)
 
   /**
    * The options of `generateKey` after validation, with the same rules as `normalizeGenerateKeyOptions` in

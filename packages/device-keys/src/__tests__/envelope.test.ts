@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { generateKey, getPublicKeyJwk } from '../api';
 import { decodeBase64Url, encodeBase64Url } from '../base64url';
+import { parseDerEcdsaSignature } from '../der';
 import { signEnvelope } from '../envelope';
 import { DeviceKeysError } from '../errors';
 import { JcsError } from '../jcs';
@@ -51,6 +52,37 @@ const ENVELOPE = {
 const ENVELOPE_JCS =
   '{"appVersion":"1.6.0","captureTz":"America/Mexico_City","clientPunchId":"0193f2a9-7c1e-7b3a-8f55-3d2b1c0a9e11","comment":null,"deviceId":"00000000-0000-4000-8000-0000000000d1","deviceSeq":311,"employeeId":"00000000-0000-4000-8000-000000000001","evidence":{"location":{"accuracyM":12,"approximate":false,"fixAt":"2027-01-15T15:02:25.000Z","lat":"19.432608","lon":"-99.133209","mocked":false},"qr":"JQR1.K7Q3.56912340.AB3D","selfieSha256":"0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"},"time":{"bootId":"57","deviceWallClock":"2027-01-15T09:02:30.000-06:00","lastSync":{"bootId":"57","monotonicNs":"805145600000000","serverInstant":"2027-01-15T13:00:04.210Z","timeToken":"q0Zr"},"monotonicNs":"812345678901234"},"type":"ClockIn","v":1}';
 const ENVELOPE_SHA256 = 'acc6588d3162dae167616355bca28c882507def86633c1d66e3c103d7d2071cf';
+
+/** Order n of the P-256 group (SEC 2). */
+const P256_ORDER = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+
+function toBigInt(bytes: Uint8Array): bigint {
+  let value = 0n;
+  for (const byte of bytes) value = (value << 8n) | BigInt(byte);
+  return value;
+}
+
+/**
+ * DER INTEGER of a positive value: minimal big-endian bytes plus a 0x00 sign byte when the high bit is set.
+ * `extraLeadingZero` adds one more 0x00 that DER forbids (the same number, a non-minimal encoding).
+ */
+function derInteger(value: bigint, extraLeadingZero = false): number[] {
+  const bytes: number[] = [];
+  for (let rest = value; rest > 0n; rest >>= 8n) bytes.unshift(Number(rest & 0xffn));
+  if ((bytes[0] ?? 0) >= 0x80) bytes.unshift(0);
+  if (extraLeadingZero) bytes.unshift(0);
+  return [0x02, bytes.length, ...bytes];
+}
+
+function derSignature(r: bigint, s: bigint, nonMinimalR = false): string {
+  const body = [...derInteger(r, nonMinimalR), ...derInteger(s)];
+  return encodeBase64Url(Uint8Array.from([0x30, body.length, ...body]));
+}
+
+function scalarsOf(signature: string): { r: bigint; s: bigint } {
+  const { r, s } = parseDerEcdsaSignature(decodeBase64Url(signature));
+  return { r: toBigInt(r), s: toBigInt(s) };
+}
 
 let fake: FakeNative;
 
@@ -180,6 +212,45 @@ describe('signEnvelope', () => {
     await expect(signEnvelope('missing', ENVELOPE)).rejects.toMatchObject({
       code: 'E_KEY_NOT_FOUND',
     });
+  });
+
+  it('accepts the high-s twin (r, n - s) of a genuine signature: it verifies and the envelopeSha256 is the same', async () => {
+    // ADR-021 §1 (owner resolution of 12-dic-2026, point 2): high-s is accepted when the cryptographic check and the strict
+    // DER are valid, because Android Keystore and the Secure Enclave do not normalize s. The punch identity comes from the
+    // envelope (envelopeSha256), never from the signature bytes, so the twin cannot become a "different" punch.
+    const genuine = await signEnvelope(ALIAS, ENVELOPE);
+    const { r, s } = scalarsOf(genuine.signature);
+    const twin = derSignature(r, P256_ORDER - s);
+    const resent = await signEnvelope(ALIAS, ENVELOPE, { sign: () => Promise.resolve(twin) });
+
+    expect(twin).not.toBe(genuine.signature);
+    expect(s > P256_ORDER / 2n).not.toBe(P256_ORDER - s > P256_ORDER / 2n);
+    expect(resent.signature).toBe(twin);
+    expect(verifies(resent.jcs, twin)).toBe(true);
+    expect(verifies(genuine.jcs, genuine.signature)).toBe(true);
+    expect(resent.jcs).toBe(genuine.jcs);
+    expect(resent.envelopeSha256).toBe(genuine.envelopeSha256);
+  });
+
+  it('two valid signatures of the same envelope (ECDSA is randomized) share one envelopeSha256', async () => {
+    const first = await signEnvelope(ALIAS, ENVELOPE);
+    const second = await signEnvelope(ALIAS, ENVELOPE);
+
+    expect(second.signature).not.toBe(first.signature);
+    expect(verifies(second.jcs, second.signature)).toBe(true);
+    expect(first.envelopeSha256).toBe(ENVELOPE_SHA256);
+    expect(second.envelopeSha256).toBe(ENVELOPE_SHA256);
+  });
+
+  it('refuses a non-canonical DER of a genuine signature (redundant leading zero in r), even though r and s are right', async () => {
+    const genuine = await signEnvelope(ALIAS, ENVELOPE);
+    const { r, s } = scalarsOf(genuine.signature);
+    const nonMinimal = derSignature(r, s, true);
+
+    expect(nonMinimal).not.toBe(genuine.signature);
+    await expect(
+      signEnvelope(ALIAS, ENVELOPE, { sign: () => Promise.resolve(nonMinimal) }),
+    ).rejects.toMatchObject({ code: 'E_INVALID_NATIVE_RESPONSE' });
   });
 
   it('uses an injected signer and an injected SHA-256, and still refuses a P1363 signature', async () => {

@@ -7,9 +7,10 @@
  *
  * Contract highlights (BLK-F0-002):
  * - The key is an EC P-256 pair that cannot be exported and needs no biometrics or user authentication to sign.
- * - `sign` takes the message bytes (the UTF-8 of the JCS of the envelope), hashes with SHA-256 inside the native layer
- *   and returns the signature as DER (ASN.1 SEQUENCE { r, s }) in base64url. It never returns P1363.
- * - `signDigest` is EXPERIMENTAL; the production path is `sign`.
+ * - `sign` takes the message bytes (the UTF-8 of the JCS of the envelope), applies SHA-256 exactly once inside the
+ *   native layer and returns the ES256 signature as strict DER (ASN.1 SEQUENCE { r, s }) in base64url without padding.
+ *   It never returns P1363. It is the only signing entry point: there is no "sign this digest" function (ADR-021 §2;
+ *   owner resolution of 12-dic-2026, point 2), so the key never needs `DIGEST_NONE` and a caller cannot hash twice.
  */
 import type { ClockSnapshot } from './clock';
 import { mapNativeError } from './errors';
@@ -127,16 +128,6 @@ export async function sign(alias: string, messageBase64Url: string): Promise<str
     max: MAX_SIGN_MESSAGE_BYTES,
   });
   return invoke('sign', (native) => native.sign(validAlias, message), parseSignature);
-}
-
-/**
- * EXPERIMENTAL. Signs a SHA-256 digest of exactly 32 bytes that was computed outside the native module. Hardware may
- * refuse prehashed signing: then it rejects with `E_UNSUPPORTED`. Do not use it in production code; use {@link sign}.
- */
-export async function signDigest(alias: string, digestBase64Url: string): Promise<string> {
-  const validAlias = requireAlias(alias);
-  const digest = requireBase64Url(digestBase64Url, 'digestBase64Url', { exact: 32 });
-  return invoke('signDigest', (native) => native.signDigest(validAlias, digest), parseSignature);
 }
 
 /**

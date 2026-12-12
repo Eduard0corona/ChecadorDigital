@@ -112,10 +112,6 @@ export function createFakeNative(
         return encodeBase64Url(der);
       });
     },
-    signDigest(alias, digestBase64Url) {
-      calls.push({ method: 'signDigest', args: [alias, digestBase64Url] });
-      return Promise.reject(codedError('E_UNSUPPORTED'));
-    },
     getKeyAttestation(alias) {
       calls.push({ method: 'getKeyAttestation', args: [alias] });
       return Promise.reject(codedError('E_UNSUPPORTED_PLATFORM'));

@@ -23,7 +23,6 @@ export {
   hasKey,
   requestIntegrityToken,
   sign,
-  signDigest,
 } from './api';
 export type { AttestationBinding } from './attestation-binding';
 export { ENVELOPE_SHA256_HEX_LENGTH, deriveAttestationBinding } from './attestation-binding';

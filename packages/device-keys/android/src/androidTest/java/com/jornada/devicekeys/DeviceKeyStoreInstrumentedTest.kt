@@ -1,11 +1,14 @@
 package com.jornada.devicekeys
 
+import android.security.keystore.KeyInfo
+import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
 import java.io.ByteArrayInputStream
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
-import java.security.MessageDigest
+import java.security.KeyStore
+import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.Signature
 import java.security.cert.CertificateFactory
@@ -98,19 +101,16 @@ class DeviceKeyStoreInstrumentedTest {
   }
 
   @Test
-  fun signDigestEitherMatchesSignOrAnswersUnsupported() {
+  fun theKeyAuthorizesSha256OnlySoNoPrecomputedDigestCanBeSigned() {
+    // ADR-021 §2 (least privilege): sign(message) is the only signing path and the Keystore hashes once, so the key must
+    // not carry DIGEST_NONE in its authorizations (nor, therefore, in its Key Attestation).
     val alias = newAlias()
     val generated = store.generateKey(alias, null, preferStrongBox = true, requireHardware = false)
-    val digest = MessageDigest.getInstance("SHA-256").digest(message)
-    try {
-      val der = store.signDigest(alias, digest)
-      assertTrue(DerEcdsa.isCanonicalP256Signature(der))
-      assertTrue("a prehashed signature must verify as ES256 over the original message", verifies(generated.publicKeyJwk, message, der))
-      log("signDigest: level=${generated.level.wire}, prehash=supported")
-    } catch (failure: DeviceKeysFailure) {
-      assertEquals(ErrorCodes.UNSUPPORTED, failure.code)
-      log("signDigest: level=${generated.level.wire}, prehash=UNSUPPORTED (${failure.message})")
-    }
+    val keyStore = KeyStore.getInstance(DeviceKeyStore.ANDROID_KEYSTORE).apply { load(null) }
+    val key = keyStore.getKey(Arguments.storeAlias(alias), null) as PrivateKey
+    val info = KeyFactory.getInstance(key.algorithm, DeviceKeyStore.ANDROID_KEYSTORE).getKeySpec(key, KeyInfo::class.java)
+    assertArrayEquals(arrayOf(KeyProperties.DIGEST_SHA256), info.digests)
+    log("digests: level=${generated.level.wire}, digests=${info.digests.joinToString()}")
   }
 
   @Test

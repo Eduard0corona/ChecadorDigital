@@ -21,46 +21,14 @@ enum KeyStorageLevel: String {
   case software = "Software"
 }
 
-/// A SHA-256 digest of 32 bytes that was computed outside of CryptoKit.
-///
-/// CryptoKit's own `SHA256Digest` has no public initializer, and `signature(for:)` takes any `Digest`. This type exists
-/// only for the EXPERIMENTAL `signDigest`, which signs a digest that JavaScript already computed. The description never
-/// prints the bytes.
-struct PrehashedSha256Digest: Digest {
-  static var byteCount: Int { return 32 }
-
-  private let bytes: [UInt8]
-
-  /// `nil` unless `data` is exactly 32 bytes.
-  init?(_ data: Data) {
-    guard data.count == PrehashedSha256Digest.byteCount else {
-      return nil
-    }
-    self.bytes = [UInt8](data)
-  }
-
-  func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
-    return try bytes.withUnsafeBytes(body)
-  }
-
-  func makeIterator() -> IndexingIterator<[UInt8]> {
-    return bytes.makeIterator()
-  }
-
-  var description: String {
-    return "PrehashedSha256Digest(32 bytes)"
-  }
-}
-
 /// A non-exportable P-256 signing key. The private part is never exposed by this protocol.
 protocol DeviceSigningKey {
   var storageLevel: KeyStorageLevel { get }
   /// ANSI X9.63 uncompressed public key: `0x04 || X (32 bytes) || Y (32 bytes)`.
   var publicKeyX963: Data { get }
-  /// ES256 over `message` (CryptoKit hashes it with SHA-256). Returns the signature as DER.
+  /// ES256 over `message`: CryptoKit applies SHA-256 exactly once. Returns the signature as DER. There is deliberately
+  /// no variant that signs a digest computed outside (ADR-021 section 2).
   func signature(message: Data) throws -> Data
-  /// ECDSA over a SHA-256 digest that was already computed. Returns the signature as DER. EXPERIMENTAL.
-  func signature(prehashed: PrehashedSha256Digest) throws -> Data
 }
 
 /// A key held in software: the `WeakKeyStorage` path (05 section 6.1, 08 RR-12), used when the device has no Secure
@@ -94,10 +62,6 @@ struct SoftwareSigningKey: DeviceSigningKey {
 
   func signature(message: Data) throws -> Data {
     return try privateKey.signature(for: message).derRepresentation
-  }
-
-  func signature(prehashed: PrehashedSha256Digest) throws -> Data {
-    return try privateKey.signature(for: prehashed).derRepresentation
   }
 }
 

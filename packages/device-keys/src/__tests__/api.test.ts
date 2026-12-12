@@ -18,7 +18,6 @@ import {
   hasKey,
   requestIntegrityToken,
   sign,
-  signDigest,
 } from '../api';
 import { decodeBase64Url, encodeBase64Url } from '../base64url';
 import { DeviceKeysError, type DeviceKeysErrorCode } from '../errors';
@@ -91,7 +90,6 @@ describe('alias validation (every function that takes an alias)', () => {
     ['getPublicKeyJwk', getPublicKeyJwk],
     ['getKeyStorageLevel', getKeyStorageLevel],
     ['sign', (alias) => sign(alias, 'YWJj')],
-    ['signDigest', (alias) => signDigest(alias, B64_32)],
     ['getKeyAttestation', getKeyAttestation],
   ];
 
@@ -373,29 +371,11 @@ describe('sign', () => {
   });
 });
 
-describe('signDigest (EXPERIMENTAL)', () => {
-  it('requires exactly 32 bytes', async () => {
-    const fake = install();
-    await expectRejection(
-      signDigest(ALIAS, encodeBase64Url(new Uint8Array(31))),
-      'E_INVALID_ARGUMENT',
-    );
-    await expectRejection(
-      signDigest(ALIAS, encodeBase64Url(new Uint8Array(33))),
-      'E_INVALID_ARGUMENT',
-    );
-    await expectRejection(signDigest(ALIAS, ''), 'E_INVALID_ARGUMENT');
-    expect(fake.calls).toHaveLength(0);
-  });
-
-  it('forwards a 32-byte digest and returns the DER signature', async () => {
-    const fake = install({ signDigest: () => Promise.resolve(DER_SIGNATURE) });
-    await expect(signDigest(ALIAS, B64_32)).resolves.toBe(DER_SIGNATURE);
-    expect(fake.calls[0]).toEqual({ method: 'signDigest', args: [ALIAS, B64_32] });
-  });
-
-  it('surfaces E_UNSUPPORTED when the hardware cannot sign a prehashed digest', async () => {
-    await expectRejection(signDigest(ALIAS, B64_32), 'E_UNSUPPORTED');
+describe('signing surface (ADR-021 §2)', () => {
+  it('exposes sign(message) as the only signing function: no prehashed "signDigest" in the public API', async () => {
+    const publicApi: Record<string, unknown> = await import('../index');
+    expect(publicApi.sign).toBeTypeOf('function');
+    expect(Object.keys(publicApi).filter((name) => /digest/i.test(name))).toEqual([]);
   });
 });
 

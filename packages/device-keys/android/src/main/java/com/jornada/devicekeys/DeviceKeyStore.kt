@@ -3,13 +3,10 @@ package com.jornada.devicekeys
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
-import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
-import android.security.keystore.StrongBoxUnavailableException
 import android.util.Log
 import androidx.annotation.RequiresApi
 import java.security.GeneralSecurityException
-import java.security.InvalidKeyException
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -40,7 +37,6 @@ internal class GeneratedKey(
  *
  * Properties that BLK-F0-002 must prove on real devices and that cannot be proven here:
  * - which tier really holds the key (read back with `KeyInfo`, not assumed);
- * - whether each tier accepts `DIGEST_NONE` (signDigest, EXPERIMENTAL);
  * - that the attestation chain reaches a Google root and carries the challenge.
  *
  * Nothing in this class returns key material, and nothing it logs or throws contains key material, signatures,
@@ -98,36 +94,30 @@ internal class DeviceKeyStore {
   /** Returns true when the key was created in StrongBox. Throws `E_KEY_GENERATION_FAILED` when no attempt works. */
   private fun generatePair(storeAlias: String, challenge: ByteArray?, preferStrongBox: Boolean): Boolean {
     val tiers = if (preferStrongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) listOf(true, false) else listOf(false)
-    val prehashAttempts = if (ENABLE_PREHASH_SIGNING) listOf(true, false) else listOf(false)
     var lastError: Exception? = null
     for (strongBox in tiers) {
-      for (prehash in prehashAttempts) {
-        try {
-          createPair(storeAlias, challenge, strongBox, prehash)
-          Log.i(TAG, "Key created: strongBox=$strongBox, prehash=$prehash")
-          return strongBox
-        } catch (error: Exception) {
-          if (error !is GeneralSecurityException && error !is ProviderException) throw error
-          lastError = error
-          deleteQuietly(storeAlias)
-          // Only class names and numeric codes are logged, never the alias or the challenge.
-          Log.i(TAG, "Key generation attempt failed: strongBox=$strongBox, prehash=$prehash, ${describeFailure(error)}")
-          if (strongBox && isStrongBoxUnavailable(error)) break // no point in retrying digests on this tier
-        }
+      try {
+        createPair(storeAlias, challenge, strongBox)
+        Log.i(TAG, "Key created: strongBox=$strongBox")
+        return strongBox
+      } catch (error: Exception) {
+        if (error !is GeneralSecurityException && error !is ProviderException) throw error
+        lastError = error
+        deleteQuietly(storeAlias)
+        // Only class names and numeric codes are logged, never the alias or the challenge.
+        Log.i(TAG, "Key generation attempt failed: strongBox=$strongBox, ${describeFailure(error)}")
       }
     }
     throw failure(ErrorCodes.KEY_GENERATION_FAILED, "Key generation failed: ${describeFailure(lastError)}")
   }
 
-  private fun createPair(storeAlias: String, challenge: ByteArray?, strongBox: Boolean, prehash: Boolean) {
+  private fun createPair(storeAlias: String, challenge: ByteArray?, strongBox: Boolean) {
     val builder = KeyGenParameterSpec.Builder(storeAlias, KeyProperties.PURPOSE_SIGN)
       .setAlgorithmParameterSpec(ECGenParameterSpec(CURVE))
-    // The constants are written out (not spread from an array) so that Android Lint can check them (WrongConstant).
-    if (prehash) {
-      builder.setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_NONE)
-    } else {
-      builder.setDigests(KeyProperties.DIGEST_SHA256)
-    }
+    // Least privilege (ADR-021 §2): SHA-256 is the ONLY digest the key authorizes, so the Keystore itself applies
+    // SHA-256 once to the message and the key (and its Key Attestation) never allows signing a precomputed digest
+    // (`DIGEST_NONE`). There is no prehashed signing function in the module.
+    builder.setDigests(KeyProperties.DIGEST_SHA256)
     // Punching must never fail because of a sensor or a lock screen (05 section 6.1): no user authentication.
     builder.setUserAuthenticationRequired(false)
     if (challenge != null) builder.setAttestationChallenge(challenge)
@@ -188,35 +178,6 @@ internal class DeviceKeyStore {
       val signature = Signature.getInstance(SIGN_ALGORITHM)
       signature.initSign(key)
       signature.update(message)
-      signature.sign()
-    }
-    return checkedDer(der)
-  }
-
-  /**
-   * EXPERIMENTAL. Signs a SHA-256 digest that was already computed (`NONEwithECDSA`): the result is the same as `sign`
-   * over the original message. Rejects with `E_UNSUPPORTED` when the key does not allow `DIGEST_NONE` (the hardware
-   * refused it at generation time) or when the Keystore refuses to start the operation. The production path is `sign`.
-   */
-  fun signDigest(alias: String, digest: ByteArray): ByteArray {
-    val storeAlias = Arguments.storeAlias(alias)
-    val key = privateKey(loadKeyStore(ErrorCodes.SIGN_FAILED), storeAlias, ErrorCodes.SIGN_FAILED)
-    val granted = keystoreCall(ErrorCodes.SIGN_FAILED, "Could not read the key properties") { keyInfo(key, ErrorCodes.SIGN_FAILED).digests.toList() }
-    if (KeyProperties.DIGEST_NONE !in granted) {
-      throw failure(ErrorCodes.UNSUPPORTED, "This key does not allow signing a precomputed digest (DIGEST_NONE was not granted)")
-    }
-    val signature = try {
-      Signature.getInstance(PREHASH_SIGN_ALGORITHM).also { it.initSign(key) }
-    } catch (error: InvalidKeyException) {
-      if (error is KeyPermanentlyInvalidatedException) {
-        throw failure(ErrorCodes.SIGN_FAILED, "Signing failed: ${describeFailure(error)}")
-      }
-      throw failure(ErrorCodes.UNSUPPORTED, "The Keystore refused to sign a precomputed digest: ${describeFailure(error)}")
-    } catch (error: Exception) {
-      throw failure(ErrorCodes.SIGN_FAILED, "Signing failed: ${describeFailure(error)}")
-    }
-    val der = keystoreCall(ErrorCodes.SIGN_FAILED, "Signing failed") {
-      signature.update(digest)
       signature.sign()
     }
     return checkedDer(der)
@@ -292,31 +253,14 @@ internal class DeviceKeyStore {
     }
   }
 
-  private fun isStrongBoxUnavailable(error: Throwable): Boolean =
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && StrongBoxCompat.isUnavailable(error)
-
   companion object {
     const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val TAG = "JornadaDeviceKeys"
     private const val CURVE = "secp256r1"
     private const val SIGN_ALGORITHM = "SHA256withECDSA"
-    private const val PREHASH_SIGN_ALGORITHM = "NONEwithECDSA"
 
     /** OID of the Key Attestation extension (`KeyDescription`), present in the leaf of an attested key. */
     private const val KEY_ATTESTATION_OID = "1.3.6.1.4.1.11129.2.1.17"
-
-    /**
-     * Whether keys are created with `DIGEST_NONE` besides `DIGEST_SHA256`, which is what `signDigest` needs.
-     *
-     * SUPUESTO: true ONLY during the spike, to measure per tier whether prehashed signing works.
-     *
-     * BEFORE BLK-F1 this MUST be set to false unless ADR-021 adopts `signDigest` (production signs with `sign`, which
-     * only needs `DIGEST_SHA256`): `DIGEST_NONE` widens the authorization list of every new key, and therefore of
-     * its Key Attestation, beyond what production uses (least privilege; the server would see digest NONE in the
-     * attestation). With false, new keys only carry `DIGEST_SHA256` and `signDigest` answers `E_UNSUPPORTED`. The same
-     * warning is in `docs/android-notes.md` (section 6) and in the reuse table of the package README.
-     */
-    const val ENABLE_PREHASH_SIGNING = true
 
     /**
      * Maps what `KeyInfo` says to the three Android levels of the contract. API 31+ reads `securityLevel`; before that,
@@ -373,12 +317,10 @@ internal fun describeFailure(error: Throwable?): String {
   return parts.joinToString(" <- ")
 }
 
-/** `StrongBoxUnavailableException` and `setIsStrongBoxBacked` exist from API 28: kept out of the main class on purpose. */
+/** `setIsStrongBoxBacked` exists from API 28: kept out of the main class on purpose. */
 @RequiresApi(Build.VERSION_CODES.P)
 private object StrongBoxCompat {
   fun enable(builder: KeyGenParameterSpec.Builder): KeyGenParameterSpec.Builder = builder.setIsStrongBoxBacked(true)
-
-  fun isUnavailable(error: Throwable): Boolean = error is StrongBoxUnavailableException
 }
 
 /** `android.security.KeyStoreException` exists from API 33. */

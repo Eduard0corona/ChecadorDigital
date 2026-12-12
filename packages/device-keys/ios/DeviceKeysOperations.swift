@@ -3,7 +3,7 @@
 // `JornadaDeviceKeysModule.swift` turns them into Expo exceptions. Binary values are base64url without padding.
 //
 // Which code a Keychain failure gets depends on the operation: `hasKey`, `deleteKey`, `getPublicKeyJwk` and
-// `getKeyStorageLevel` answer `E_KEYSTORE_FAILURE`; `sign` and `signDigest` keep `E_SIGN_FAILED`; `generateKey` keeps
+// `getKeyStorageLevel` answer `E_KEYSTORE_FAILURE`; `sign` keeps `E_SIGN_FAILED`; `generateKey` keeps
 // `E_KEY_GENERATION_FAILED`.
 
 import Foundation
@@ -44,24 +44,14 @@ enum DeviceKeysOperations {
     return try DeviceKeyStore.storageLevel(alias: alias).rawValue
   }
 
-  /// ES256 over the bytes of `messageBase64Url` (the UTF-8 of the JCS of the envelope). CryptoKit hashes with SHA-256.
-  /// Returns the DER signature in base64url, never P1363.
+  /// ES256 over the bytes of `messageBase64Url` (the UTF-8 of the JCS of the envelope). CryptoKit applies SHA-256
+  /// exactly once. Returns the strict DER signature in base64url without padding, never P1363. It is the only signing
+  /// entry point of the module (ADR-021 section 2): no digest computed outside is ever signed.
   static func sign(alias: String, messageBase64Url: String) throws -> String {
     try Validation.requireAlias(alias)
     let message = try Validation.decodeBase64Url(
       messageBase64Url, name: "messageBase64Url", min: 1, max: Validation.maxSignMessageBytes)
     return Base64Url.encode(try DeviceKeyStore.sign(alias: alias, message: message))
-  }
-
-  /// EXPERIMENTAL: signs a 32-byte SHA-256 digest computed outside the module. `E_UNSUPPORTED` if the key refuses it.
-  static func signDigest(alias: String, digestBase64Url: String) throws -> String {
-    try Validation.requireAlias(alias)
-    let bytes = try Validation.decodeBase64Url(
-      digestBase64Url, name: "digestBase64Url", exact: Validation.sha256ByteCount)
-    guard let digest = PrehashedSha256Digest(bytes) else {
-      throw Validation.invalidArgument("digestBase64Url must decode to exactly \(Validation.sha256ByteCount) bytes")
-    }
-    return Base64Url.encode(try DeviceKeyStore.signDigest(alias: alias, digest: digest))
   }
 
   // MARK: - Android only

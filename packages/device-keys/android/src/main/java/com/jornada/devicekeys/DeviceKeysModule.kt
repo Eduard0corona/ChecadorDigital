@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  *
  * Every function runs inside [coded] with the code of ITS operation as the fallback for an exception nobody expected,
  * so the module never rejects with a code outside the contract:
- * - `generateKey`: `E_KEY_GENERATION_FAILED`; `sign` and `signDigest`: `E_SIGN_FAILED`;
+ * - `generateKey`: `E_KEY_GENERATION_FAILED`; `sign`: `E_SIGN_FAILED`;
  * - `hasKey`, `deleteKey`, `getPublicKeyJwk`, `getKeyStorageLevel`: `E_KEYSTORE_FAILURE`;
  * - `getKeyAttestation`: `E_ATTESTATION_FAILED`; `requestIntegrityToken`: `E_INTEGRITY_FAILED`;
  * - the clock functions: `E_UNSUPPORTED` (the app treats any clock failure as "no usable anchor", RN-007; iOS does the
@@ -73,21 +73,12 @@ class DeviceKeysModule : Module() {
 
     // --- Signing ---------------------------------------------------------------------------------------------------
 
-    // PRODUCTION PATH. ECDSA-P256-SHA256 over the bytes of the message (UTF-8 of JCS(envelope)): the module hashes with
-    // SHA-256 inside. DER signature in base64url. An empty message is rejected.
+    // The only signing function (ADR-021 §2). ECDSA-P256-SHA256 over the bytes of the message (UTF-8 of JCS(envelope)):
+    // the Keystore applies SHA-256 exactly once, inside. Strict DER signature in base64url. An empty message is rejected.
     AsyncFunction("sign") Coroutine { alias: String, messageBase64Url: String ->
       onIo(ErrorCodes.SIGN_FAILED) {
         val message = Arguments.signMessage(messageBase64Url)
         Base64Codec.encodeUrl(keys.sign(alias, message))
-      }
-    }
-
-    // EXPERIMENTAL: signs a SHA-256 digest that was already computed. It only measures the prehash variant of the plan;
-    // the production path is `sign`.
-    AsyncFunction("signDigest") Coroutine { alias: String, digestBase64Url: String ->
-      onIo(ErrorCodes.SIGN_FAILED) {
-        val digest = Arguments.sha256Digest(digestBase64Url)
-        Base64Codec.encodeUrl(keys.signDigest(alias, digest))
       }
     }
 

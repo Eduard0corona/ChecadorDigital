@@ -16,8 +16,8 @@
 //   device or to a backup restored elsewhere.
 //
 // Error codes of a failing Keychain: the queries (`hasKey`, `getPublicKeyJwk`, `getKeyStorageLevel`) and `deleteKey`
-// answer `E_KEYSTORE_FAILURE`, `sign` and `signDigest` `E_SIGN_FAILED`, `generateKey` `E_KEY_GENERATION_FAILED`. That is
-// why `readRecord` and `loadKey` take the code of the operation that is running.
+// answer `E_KEYSTORE_FAILURE`, `sign` `E_SIGN_FAILED`, `generateKey` `E_KEY_GENERATION_FAILED`. That is why
+// `readRecord` and `loadKey` take the code of the operation that is running.
 //
 // No logging, ever: nothing in this file prints or logs. Error messages carry status numbers only.
 
@@ -57,10 +57,6 @@ struct SecureEnclaveSigningKey: DeviceSigningKey {
 
   func signature(message: Data) throws -> Data {
     return try privateKey.signature(for: message).derRepresentation
-  }
-
-  func signature(prehashed: PrehashedSha256Digest) throws -> Data {
-    return try privateKey.signature(for: prehashed).derRepresentation
   }
 }
 
@@ -152,8 +148,8 @@ enum DeviceKeyStore {
   }
 
   /// The key of the alias. `E_KEY_NOT_FOUND` if there is no record or the record cannot be used on this device.
-  /// `failureCode` is the code for a Keychain that fails to answer: `E_SIGN_FAILED` for `sign` and `signDigest`,
-  /// `E_KEYSTORE_FAILURE` for `getPublicKeyJwk`.
+  /// `failureCode` is the code for a Keychain that fails to answer: `E_SIGN_FAILED` for `sign`, `E_KEYSTORE_FAILURE`
+  /// for `getPublicKeyJwk`.
   static func loadKey(alias: String, failureCode: DeviceKeysErrorCode) throws -> DeviceSigningKey {
     guard let stored = try readRecord(alias: alias, failureCode: failureCode) else {
       throw DeviceKeysFailure(.keyNotFound, "No key exists for the alias")
@@ -200,27 +196,6 @@ enum DeviceKeyStore {
       der = try key.signature(message: message)
     } catch {
       throw DeviceKeysFailure(.signFailed, "Signing failed (\(ErrorDiagnostics.describe(error)))")
-    }
-    return try requireDer(der)
-  }
-
-  /// EXPERIMENTAL: ECDSA over a SHA-256 digest that was computed outside. Returns canonical DER.
-  ///
-  /// If the signature fails it signs a one-byte probe message with the same key: if that works too, the key and the
-  /// device are fine and only the prehashed path is refused, so the error is `E_UNSUPPORTED` (the spike reports it per
-  /// storage level); if the probe also fails, the problem is not the digest and the error is `E_SIGN_FAILED`.
-  static func signDigest(alias: String, digest: PrehashedSha256Digest) throws -> Data {
-    let key = try loadKey(alias: alias, failureCode: .signFailed)
-    let der: Data
-    do {
-      der = try key.signature(prehashed: digest)
-    } catch {
-      let summary = ErrorDiagnostics.describe(error)
-      if (try? key.signature(message: Data([0x00]))) != nil {
-        throw DeviceKeysFailure(
-          .unsupported, "This key does not support signing a prehashed digest (\(summary)); use sign instead")
-      }
-      throw DeviceKeysFailure(.signFailed, "Signing failed (\(summary))")
     }
     return try requireDer(der)
   }

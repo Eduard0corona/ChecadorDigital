@@ -56,7 +56,6 @@ function createFakeModule(calls: Calls): JornadaDeviceKeysNativeModule {
         nodeSign('sha256', message, { key: privateKey, dsaEncoding: 'der' }).toString('base64url'),
       );
     },
-    signDigest: unexpected('signDigest'),
     getKeyAttestation: unexpected('getKeyAttestation'),
     requestIntegrityToken: (options) => {
       calls.requestHashes.push(options.requestHash);

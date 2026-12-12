@@ -8,7 +8,7 @@ import XCTest
 
 @testable import JornadaDeviceKeysCore
 
-/// ECDSA P-256 primitives of the module: DER signatures (never P1363), the JWK, and the prehashed digest. They use the
+/// ECDSA P-256 primitives of the module: DER signatures (never P1363) and the JWK. They use the
 /// software key; the Secure Enclave key goes through the same protocol but needs a device (see docs/ios-notes.md).
 final class EcdsaSigningTests: XCTestCase {
   private func publicKey(of key: SoftwareSigningKey) throws -> P256.Signing.PublicKey {
@@ -61,31 +61,15 @@ final class EcdsaSigningTests: XCTestCase {
     XCTAssertGreaterThan(lengths.count, 1, "the signatures should not all have the same length")
   }
 
-  func testPrehashedDigestSignatureVerifiesAgainstTheSha256OfTheMessage() throws {
+  /// SHA-256 is applied exactly once, inside the module: the signature verifies over the message, and NOT over the
+  /// SHA-256 of the message taken as if it were the message (that would be a double hash).
+  func testSha256IsAppliedExactlyOnce() throws {
     let key = SoftwareSigningKey()
     let verifier = try publicKey(of: key)
-    let message = Data("a message that was hashed in JavaScript".utf8)
-    let digestBytes = Data(SHA256.hash(data: message))
-    let digest = try XCTUnwrap(PrehashedSha256Digest(digestBytes))
-    let der = try key.signature(prehashed: digest)
-    XCTAssertTrue(DerSignature.isCanonicalP256(der))
-    let signature = try P256.Signing.ECDSASignature(derRepresentation: der)
-    // The prehashed path and the message path are the same ES256 signature scheme.
+    let message = Data("UTF-8 of JCS(envelope)".utf8)
+    let signature = try P256.Signing.ECDSASignature(derRepresentation: try key.signature(message: message))
     XCTAssertTrue(verifier.isValidSignature(signature, for: message))
-    XCTAssertTrue(verifier.isValidSignature(signature, for: SHA256.hash(data: message)))
-  }
-
-  func testPrehashedDigestRequiresExactly32Bytes() {
-    XCTAssertNil(PrehashedSha256Digest(Data(repeating: 0, count: 31)))
-    XCTAssertNil(PrehashedSha256Digest(Data(repeating: 0, count: 33)))
-    XCTAssertNil(PrehashedSha256Digest(Data()))
-    XCTAssertNotNil(PrehashedSha256Digest(Data(repeating: 0, count: 32)))
-  }
-
-  func testPrehashedDigestDoesNotPrintItsBytes() throws {
-    let digest = try XCTUnwrap(PrehashedSha256Digest(Data(repeating: 0xAB, count: 32)))
-    XCTAssertFalse(digest.description.lowercased().contains("ab"))
-    XCTAssertFalse("\(digest)".lowercased().contains("abab"))
+    XCTAssertFalse(verifier.isValidSignature(signature, for: Data(SHA256.hash(data: message))))
   }
 
   func testSoftwareKeyRoundTripsThroughItsRawRepresentation() throws {

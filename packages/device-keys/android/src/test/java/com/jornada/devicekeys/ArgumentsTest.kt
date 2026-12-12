@@ -65,14 +65,6 @@ class ArgumentsTest {
   }
 
   @Test
-  fun signDigestNeedsExactly32Bytes() {
-    assertEquals(32, Arguments.sha256Digest(Base64Codec.encodeUrl(ByteArray(32))).size)
-    assertInvalid { Arguments.sha256Digest("") }
-    assertInvalid { Arguments.sha256Digest(Base64Codec.encodeUrl(ByteArray(31))) }
-    assertInvalid { Arguments.sha256Digest(Base64Codec.encodeUrl(ByteArray(33))) }
-  }
-
-  @Test
   fun generateKeyOptionsDefaultsWhenThereAreNone() {
     for (options in listOf<Map<String, Any?>?>(null, emptyMap())) {
       val parsed = Arguments.generateKeyOptions(options)

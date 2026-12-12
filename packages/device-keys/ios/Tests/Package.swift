@@ -1,7 +1,7 @@
 // swift-tools-version:5.9
 //
 // SwiftPM package that compiles and tests the PLATFORM-INDEPENDENT part of the iOS module: encoding, validation, error
-// codes and the ECDSA primitives (DER, JWK, prehashed digest). It exists so this logic can be tested WITHOUT an iPhone, on
+// codes and the ECDSA primitives (DER, JWK). It exists so this logic can be tested WITHOUT an iPhone, on
 // macOS or on Linux: from this directory run `swift test`. It is not how the module is built for an app (the app builds it
 // through ../JornadaDeviceKeys.podspec, CocoaPods and autolinking).
 //

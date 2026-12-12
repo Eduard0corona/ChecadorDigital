@@ -18,7 +18,7 @@ internal object ErrorCodes {
 
   /**
    * The platform key store (the Android Keystore here, the Keychain on iOS) failed to query, read or delete a key:
-   * `hasKey`, `deleteKey`, `getPublicKeyJwk` and `getKeyStorageLevel`. It is NOT used by `sign` and `signDigest`
+   * `hasKey`, `deleteKey`, `getPublicKeyJwk` and `getKeyStorageLevel`. It is NOT used by `sign`
    * (`SIGN_FAILED`) nor by `generateKey` (`KEY_GENERATION_FAILED`), which keep their own codes even when the Keystore
    * is the cause.
    */

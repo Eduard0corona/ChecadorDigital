@@ -26,14 +26,9 @@ const phone: PhoneDescription = {
   extra: {},
 };
 
-async function writeInputs(
-  signDigestSignatureOf: 0 | 1,
-): Promise<{ results: string; vectors: string }> {
+async function writeInputs(): Promise<{ results: string; vectors: string }> {
   const key = createTestKey();
   const vectors = await signedVectors(key, 100);
-  const first = vectors[0];
-  const signatureSource = vectors[signDigestSignatureOf];
-  if (first === undefined || signatureSource === undefined) throw new Error('No vectors');
   const file = buildVectorFile({
     generator: 'test',
     createdAtEpochMs: Date.UTC(2026, 11, 1),
@@ -69,13 +64,6 @@ async function writeInputs(
     't2',
     entry('ok', {
       signLatencyMs: { p50Ms: 11, p95Ms: 20 },
-      // A valid ES256 signature over the JCS of `first` is exactly what a working signDigest must produce.
-      signDigest: {
-        supported: true,
-        vectorId: first.id,
-        jcsSha256: first.jcsSha256,
-        signature: signatureSource.signature,
-      },
     }),
   );
   results = withTestEntry(
@@ -97,11 +85,8 @@ async function writeInputs(
       openWithRightKey: { readable: true },
     }),
   );
-  const resultsPath = join(directory, `results-${String(signDigestSignatureOf)}.json`);
-  const vectorsPath = join(
-    directory,
-    `device-android-test-phone-20261201-${String(signDigestSignatureOf)}.json`,
-  );
+  const resultsPath = join(directory, 'results.json');
+  const vectorsPath = join(directory, 'device-android-test-phone-20261201.json');
   writeFileSync(resultsPath, JSON.stringify(results));
   writeFileSync(vectorsPath, serializeVectorFile(file));
   return { results: resultsPath, vectors: vectorsPath };
@@ -113,29 +98,21 @@ function run(...args: string[]): { status: number | null; stdout: string; stderr
 }
 
 describe('scripts/summarize-results.mjs', () => {
-  it('prints the table rows and confirms that a valid signDigest signature verifies', async () => {
-    const inputs = await writeInputs(0);
-    const output = run(inputs.results, inputs.vectors);
+  it('prints the rows of tables A and B, leaving the signature verification to dotnet test', async () => {
+    const inputs = await writeInputs();
+    const output = run(inputs.results);
     expect(output.status).toBe(0);
-    expect(output.stdout).toContain('signDigest: admitido y la firma VERIFICA');
     expect(output.stdout).toContain(
-      '| Test Phone | Android 15 (API 35) | TEE | TEE | 120 | 11 / 20 | created |',
+      '| Test Phone | Android 15 (API 35) | TEE | TEE | 120 | 11 / 20 | created | PENDIENTE: dotnet test | |',
     );
     expect(output.stdout).toContain(
       '| Test Phone | 120 min: 450 ms (pass) | sí | cifra (SQLCipher 4.6.1 community) |',
     );
+    expect(output.stdout).not.toContain('signDigest');
   });
 
-  it('fails when the phone claimed signDigest works but the signature does not verify', async () => {
-    const inputs = await writeInputs(1);
-    const output = run(inputs.results, inputs.vectors);
-    expect(output.status).toBe(1);
-    expect(output.stdout).toContain('NO verifica');
-  });
-
-  it('reports a missing vectors file without failing and rejects a file that is not a results file', async () => {
-    const inputs = await writeInputs(0);
-    expect(run(inputs.results).stdout).toContain('falta el archivo de vectores');
+  it('rejects a file that is not a results file and a missing argument', async () => {
+    const inputs = await writeInputs();
     const bad = run(inputs.vectors);
     expect(bad.status).toBe(1);
     expect(bad.stderr).toContain('no es un archivo de resultados');

@@ -1,17 +1,13 @@
 import {
-  canonicalizeJcs,
   deleteKey,
   encodeBase64Url,
-  encodeUtf8,
   generateKey,
   getKeyAttestation,
   getKeyStorageLevel,
   getPublicKeyJwk,
-  signDigest,
   signEnvelope,
 } from '@jornada/device-keys';
 import type { EcP256PublicJwk } from '@jornada/device-keys';
-import { sha256 } from '@noble/hashes/sha2.js';
 
 import { buildFictitiousEnvelope } from '../core/envelope';
 import { inspectLeafCertificate } from '../core/key-attestation';
@@ -103,8 +99,9 @@ async function collectKeyAttestation(
  * T2, signatures (BLK-F0-002: ".NET verifies the 100 signatures produced on the device and rejects an altered one").
  *
  * Creates a fresh key, signs 100 FICTITIOUS envelopes through the production path (`signEnvelope`: JCS -> UTF-8 ->
- * native ES256 -> DER), builds >= 5 negatives from the phone's own signatures, tries the experimental `signDigest`
- * and writes the vector file in the exact format of tests/vectors/envelope-v1 (`source: "device"`).
+ * native ES256 -> DER; SHA-256 is applied once, inside the native module), builds >= 5 negatives from the phone's own
+ * signatures and writes the vector file in the exact format of tests/vectors/envelope-v1 (`source: "device"`). There
+ * is no prehashed variant to measure: ADR-021 §2 keeps `sign(message)` as the only signing function.
  *
  * The key that signs the 100 vectors is created with an attestation challenge. On Android its Key Attestation chain is
  * exported with the results (`artifacts.t2KeyAttestation`, NOT inside the vector file, which is committed to the
@@ -174,35 +171,6 @@ export async function runT2(
   await deleteKey(T2_OTHER_ALIAS);
   const negative = buildNegatives(positives, otherKey);
 
-  // EXPERIMENTAL signDigest: sign SHA-256(JCS) that was computed outside the module. If the hardware admits it, the
-  // signature is also a valid ES256 signature of the same JCS; the evidence is exported to verify it on a computer.
-  const sample = positives[0];
-  let signDigestEvidence: Record<string, Json>;
-  if (sample === undefined) {
-    throw new Error('No vectors were produced');
-  }
-  const digest = sha256(encodeUtf8(canonicalizeJcs(sample.envelope)));
-  const digestStart = context.now();
-  try {
-    const signature = await signDigest(T2_ALIAS, encodeBase64Url(digest));
-    signDigestEvidence = {
-      supported: true,
-      keyStorageLevel: level,
-      durationMs: Math.round((context.now() - digestStart) * 10) / 10,
-      vectorId: sample.id,
-      jcsSha256: sample.jcsSha256,
-      signature,
-      verifyHint:
-        'Valid iff this signature verifies as ES256 over the JCS of the envelope of vectorId with publicKeyJwk',
-    };
-  } catch (error) {
-    signDigestEvidence = {
-      supported: false,
-      keyStorageLevel: level,
-      error: { ...describeError(error) },
-    };
-  }
-
   const file = buildVectorFile({
     generator: `@jornada/device-keys-example ${context.phone.appVersion} (BLK-F0-002 harness)`,
     createdAtEpochMs: lastClockMs,
@@ -234,7 +202,6 @@ export async function runT2(
     negatives: negative.length,
     negativeKinds: negative.map((item) => item.kind),
     signLatencyMs: { ...latency },
-    signDigest: signDigestEvidence,
     vectorFile: name,
     vectorFileProblems: problems,
     exportedAt: formatIsoUtc(lastClockMs),
@@ -247,7 +214,7 @@ export async function runT2(
     finishedAt: await finishedAt(context),
     summary:
       problems.length === 0
-        ? `${String(positives.length)} signatures + ${String(negative.length)} negatives exported as ${name}; sign p50 ${String(latency.p50Ms)} ms, p95 ${String(latency.p95Ms)} ms; signDigest ${signDigestEvidence.supported === true ? 'supported' : 'NOT supported'}; ${keyAttestation.artifact === undefined ? 'no Key Attestation exported' : 'Key Attestation of the signing key exported in artifacts'}; verification pending on the computer`
+        ? `${String(positives.length)} signatures + ${String(negative.length)} negatives exported as ${name}; sign p50 ${String(latency.p50Ms)} ms, p95 ${String(latency.p95Ms)} ms; ${keyAttestation.artifact === undefined ? 'no Key Attestation exported' : 'Key Attestation of the signing key exported in artifacts'}; verification pending on the computer`
         : `Export refused by the pre-flight check: ${problems.join(' | ')}`,
     data,
   };

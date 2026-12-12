@@ -17,7 +17,7 @@ import ExpoModulesCore
 import Foundation
 
 // The `fallback` code of `guarded` is the code of the function that is running, so that an error nobody expected still
-// leaves with a code of the contract: `generateKey` `E_KEY_GENERATION_FAILED`; `sign` and `signDigest` `E_SIGN_FAILED`;
+// leaves with a code of the contract: `generateKey` `E_KEY_GENERATION_FAILED`; `sign` `E_SIGN_FAILED`;
 // `hasKey`, `deleteKey`, `getPublicKeyJwk` and `getKeyStorageLevel` `E_KEYSTORE_FAILURE`; App Attest
 // `E_ATTESTATION_FAILED`; the clock `E_UNSUPPORTED`. The module never rejects with a code outside the contract.
 
@@ -88,18 +88,11 @@ public final class JornadaDeviceKeysModule: Module {
       try guarded(.keystoreFailure) { try DeviceKeysOperations.getKeyStorageLevel(alias: alias) }
     }.runOnQueue(DeviceKeysQueues.keys)
 
-    // PRODUCTION PATH: ES256 over the bytes of the message (UTF-8 of JCS(envelope)); CryptoKit hashes with SHA-256.
+    // The ONLY signing entry point (ADR-021 section 2): ES256 over the bytes of the message (UTF-8 of JCS(envelope));
+    // CryptoKit applies SHA-256 exactly once. There is no prehashed variant.
     AsyncFunction("sign") { (alias: String, messageBase64Url: String) throws -> String in
       try guarded(.signFailed) {
         try DeviceKeysOperations.sign(alias: alias, messageBase64Url: messageBase64Url)
-      }
-    }.runOnQueue(DeviceKeysQueues.keys)
-
-    // EXPERIMENTAL (see docs/ios-notes.md section 7, point 7): it only measures the prehash variant of the plan; the
-    // production path is `sign`.
-    AsyncFunction("signDigest") { (alias: String, digestBase64Url: String) throws -> String in
-      try guarded(.signFailed) {
-        try DeviceKeysOperations.signDigest(alias: alias, digestBase64Url: digestBase64Url)
       }
     }.runOnQueue(DeviceKeysQueues.keys)
 

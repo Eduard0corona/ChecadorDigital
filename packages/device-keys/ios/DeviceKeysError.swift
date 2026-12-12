@@ -21,9 +21,8 @@ enum DeviceKeysErrorCode: String, CaseIterable {
   case signFailed = "E_SIGN_FAILED"
   case keyGenerationFailed = "E_KEY_GENERATION_FAILED"
   /// The platform key store (the Keychain here, the Android Keystore on Android) failed to query, read or delete a
-  /// key: `hasKey`, `deleteKey`, `getPublicKeyJwk` and `getKeyStorageLevel`. It is NOT used by `sign` and
-  /// `signDigest` (`signFailed`) nor by `generateKey` (`keyGenerationFailed`), which keep their own codes even when the
-  /// Keychain is the cause. A Keychain that is locked until the first unlock after boot
+  /// key: `hasKey`, `deleteKey`, `getPublicKeyJwk` and `getKeyStorageLevel`. It is NOT used by `sign` (`signFailed`)
+  /// nor by `generateKey` (`keyGenerationFailed`), which keep their own codes even when the Keychain is the cause. A Keychain that is locked until the first unlock after boot
   /// (`errSecInteractionNotAllowed`, OSStatus -25308) is a `keystoreFailure` in the four queries, never `signFailed`.
   case keystoreFailure = "E_KEYSTORE_FAILURE"
 }
