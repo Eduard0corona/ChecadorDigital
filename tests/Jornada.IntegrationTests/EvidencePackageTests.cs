@@ -525,7 +525,8 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
     }
 
     /// <summary>
-    /// What a third party checks with nothing but the verifier and the ZIP: the manifest is its own canonical form and is valid; every file of the package
+    /// What a third party checks with nothing but the verifier and the ZIP: <c>jornada-verify</c> (<see cref="PackageVerifierV1"/>) finds nothing in steps 1
+    /// to 5; and, checked apart, the manifest is its own canonical form and is valid; every file of the package
     /// is in it with its SHA-256 and its size, and nothing else is; the signature verifies with the published keys; the anchors of the manifest are in the
     /// package and chain day after day; each proof proves its leaf in the anchor of its day; and each segment of the ledger, recomputed line by line from the
     /// leaf of its base proof (or the genesis), is of the tenant and the worker, has the rows the manifest says, gives the leaf of each proven day it holds
@@ -539,6 +540,23 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
         var manifest = reading.Manifest.ShouldNotBeNull();
         Files(manifest, package).ShouldBe(new FileVerification(manifest.Files.Count, null, null));
         ManifestSignatureV1.Verify(package.Content[PackageV1.SignaturePath], package.Content[PackageV1.ManifestPath], jwks).ShouldBe(new SignatureVerification(null, Kid));
+
+        // jornada-verify over the ZIP (05 §5.7; BLK-F1-031 31a-2): steps 1 to 5 find nothing, and step 6 (31c-2) is not evaluated yet, so the package is
+        // Incomplete and not Intact. The checks below are a second witness, written apart from PackageVerifierV1.
+        using (var archive = new ZipArchive(new MemoryStream(zip, writable: false), ZipArchiveMode.Read))
+        {
+            var entries = archive.Entries.Where(static entry => !entry.FullName.EndsWith('/')).ToList();
+            var report = PackageVerifierV1.Verify(new PackageSource([.. entries.Select(static entry => entry.FullName)], index => entries[index].Open()), jwks);
+            var written = Encoding.UTF8.GetString(report.Canonicalize());
+            report.Steps.Take(5).ShouldAllBe(static step => step.Status == VerifyStatus.Passed, written);
+            report.Steps[5].Reason.ShouldBe(VerifyReason.NotImplemented);
+            report.Verdict.ShouldBe(VerifyVerdict.Incomplete);
+            report.FirstBreak.ShouldBeNull();
+            report.ChainBreak.ShouldBeNull();
+            (report.Package.Folio, report.Package.Kid).ShouldBe((manifest.Folio, Kid));
+            report.AnchorStart?.Date.ShouldBe(manifest.Anchors!.From);
+            (report.AnchorStart is null).ShouldBe(manifest.Anchors is null);
+        }
 
         var anchors = new Dictionary<DateOnly, byte[]>();
         if (manifest.Anchors is { } range)

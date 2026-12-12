@@ -7,7 +7,7 @@ using Shouldly;
 namespace Jornada.Verifier.Tests;
 
 /// <summary>
-/// TST-045 (the verifier; RF-AUT-003, RF-AUT-004) for <c>jornada-verify</c> (BLK-F1-031 part 31a-1, ADR-IMP-012): the golden vectors of
+/// TST-041 and TST-045 (the verifier; RF-AUT-003, RF-AUT-004) for <c>jornada-verify</c> (BLK-F1-031 parts 31a-1 and 31a-2, ADR-IMP-012): the golden vectors of
 /// <c>vectors/verify-v1</c> are exactly what <see cref="VerifyVectors"/> builds, and <see cref="PackageVerifierV1"/> writes each of their reports byte for
 /// byte, from a source in memory and from a ZIP. The reference verifier in Python (<c>python/jornada_ledger_ref.py</c>) writes the same bytes on its own
 /// in CI. To regenerate them after a deliberate change: <c>JORNADA_WRITE_VECTORS=1 dotnet test --project tests/Jornada.Verifier.Tests</c>.
@@ -33,22 +33,40 @@ public sealed class VerifyGoldenVectorTests
     }
 
     [Fact]
-    public void TST_045_the_package_of_the_vectors_is_the_one_of_package_v1_signed_with_the_published_key_v1()
+    public void TST_045_the_package_of_the_vectors_is_signed_with_the_published_key_v1_and_lists_exactly_its_files()
     {
         var vectors = Load();
         vectors["spec"]!.GetValue<string>().ShouldBe(VerifyReportV1.Specification);
         VerifyReportV1.IsTool(vectors["tool"]!.GetValue<string>()).ShouldBeTrue();
-        var files = LoadFrom("package-v1", "files.json");
         var package = Pairs(vectors["package"]!);
-        package.Select(static entry => entry.Path)
-            .ShouldBe([.. files["package"]!.AsArray().Select(static entry => entry![0]!.GetValue<string>()), PackageV1.ManifestPath, PackageV1.SignaturePath]);
-        package.SkipLast(2).Select(static entry => Base64Url.EncodeToString(entry.Content))
-            .ShouldBe(files["package"]!.AsArray().Select(static entry => entry![1]!.GetValue<string>()));
-        Encoding.UTF8.GetString(package[^2].Content).ShouldBe(files["manifest"]!.GetValue<string>());
+        package[^2].Path.ShouldBe(PackageV1.ManifestPath);
+        package[^1].Path.ShouldBe(PackageV1.SignaturePath);
+        var manifest = ManifestV1.Parse(package[^2].Content);
+        var files = package.SkipLast(2).ToList();
+        ManifestV1.VerifyFiles(manifest, [.. files.Select(static entry => entry.Path)], path => new MemoryStream(files.Single(entry => entry.Path == path).Content))
+            .IsValid.ShouldBeTrue();
         vectors["jwks"]!["published"]!.GetValue<string>().ShouldBe(LoadFrom("signature-v1", "signature.json")["jwks"]!.GetValue<string>());
         var signature = ManifestSignatureV1.Verify(package[^1].Content, package[^2].Content, JwksV1.Parse(Encoding.UTF8.GetBytes(vectors["jwks"]!["published"]!.GetValue<string>())));
         signature.IsValid.ShouldBeTrue();
         signature.Kid.ShouldBe("export-signing-v1");
+    }
+
+    [Fact]
+    public void TST_041_TST_045_the_package_of_the_vectors_passes_steps_1_to_5_and_its_anchors_start_where_its_first_document_says()
+    {
+        var vectors = Load();
+        var vector = vectors["cases"]![0]!.AsObject();
+        vector["name"]!.GetValue<string>().ShouldBe("intact, with the published keys");
+        var report = PackageVerifierV1.Verify(VerifyVectors.Source(VerifyVectors.Entries(vectors, vector), []), VerifyVectors.Keys(vectors, vector));
+
+        report.Steps.Take(5).ShouldAllBe(static step => step.Status == VerifyStatus.Passed);
+        report.Steps[5].Reason.ShouldBe(VerifyReason.NotImplemented);
+        report.Verdict.ShouldBe(VerifyVerdict.Incomplete);
+        report.FirstBreak.ShouldBeNull();
+        report.ChainBreak.ShouldBeNull();
+        report.AnchorStart.ShouldNotBeNull();
+        report.AnchorStart.Date.ShouldBe(VerifyPackage.Day0);
+        report.AnchorStart.PrevAnchorSha256.ToArray().ShouldBe(VerifyPackage.StartAnchorSha256);
     }
 
     [Fact]
@@ -86,8 +104,8 @@ public sealed class VerifyGoldenVectorTests
         codes.Order(StringComparer.Ordinal).ShouldBe(Enum.GetNames<VerifyFindingCode>().Order(StringComparer.Ordinal));
         var reasons = steps.Select(static step => step!["reason"]?.GetValue<string>()).OfType<string>().ToHashSet();
         reasons.Order(StringComparer.Ordinal).ShouldBe(Enum.GetNames<VerifyReason>().Order(StringComparer.Ordinal));
-        // No case is Intact while steps 3 to 6 are not implemented: an intact package is Incomplete (3). The part that implements the last of them
-        // regenerates the vectors, and then every verdict has a case.
+        // No case is Intact while step 6 is not implemented: an intact package is Incomplete (3). The part that implements it (31c-2) regenerates the
+        // vectors, and then every verdict has a case.
         reports.Select(static report => report["verdict"]!.GetValue<string>()).ToHashSet().Order(StringComparer.Ordinal)
             .ShouldBe([nameof(VerifyVerdict.Incomplete), nameof(VerifyVerdict.Mismatch)]);
         steps.Where(static step => step!["omitted"]!.GetValue<long>() > 0).ShouldNotBeEmpty();
