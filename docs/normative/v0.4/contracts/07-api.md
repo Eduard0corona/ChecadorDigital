@@ -32,7 +32,7 @@
 | Registro probatorio | **No existen** `PUT`/`PATCH`/`DELETE` sobre `/punches/{id}`: responden **405** `PunchEditNotAllowed` y el intento va a bitácora (RF-MAR-017 CA1) |
 | JSON | Propiedades *camelCase*; enumeraciones como string en inglés (los mismos valores que 06); `null` explícito para ausencias; IDs UUID en minúsculas; duraciones en **minutos enteros** (sufijo `Minutes`) |
 | DTOs | Explícitos por operación (sin *mass assignment*, SEC-043); validación de forma con anotaciones (validación integrada de Minimal APIs .NET 10), reglas de negocio en handlers → Problem Details |
-| Tamaños | Cuerpo JSON ≤ 256 KB (lote de sincronización ≤ 512 KB); selfie ≤ 2 MB; adjuntos ≤ 10 MB por SAS; CSV ≤ 20,000 filas / 20 MB por SAS |
+| Tamaños | Cuerpo JSON ≤ 256 KB (lote de sincronización ≤ 512 KB); selfie ≤ 2 MB; adjuntos ≤ 10 MB por SAS; CSV ≤ 20,000 filas / 20 MB por la API con *streaming* (transporte ≤ 25 MB, D57) |
 
 ### 1.2 Contrato OpenAPI 3.1
 
@@ -109,6 +109,7 @@ Todas las respuestas 4xx/5xx usan `application/problem+json`:
 | `LegalHoldActive` | 409 | Operación de supresión o purga bloqueada por legal hold (D28) |
 | `ExportFileExpired` | 409 | Pedir enlace de un archivo de exportación ya vencido (7 días): hay que generar la exportación otra vez |
 | `DownloadLinkExpired` | 410 | Token de descarga vencido (≤ 24 h, D39): pedir uno nuevo con `/download-links` |
+| `ImportAlreadyExists` | 409 | `POST /imports` con un archivo (mismo `kind` y SHA-256) que ya tiene una importación viva o confirmada en el tenant; incluye `existingImportId` (§1.11, D57) |
 | `IdempotencyKeyReused` | 422 | Misma `Idempotency-Key` con cuerpo distinto |
 | `IdempotencyKeyRequired` | 428 | POST de creación sin `Idempotency-Key` |
 | `PreconditionRequired` | 428 | `PUT` sin `If-Match` |
@@ -125,6 +126,7 @@ Todas las respuestas 4xx/5xx usan `application/problem+json`:
 - **Marcajes y lotes:** clave natural `clientPunchId` (UUIDv7 del cliente), única por tenant (06 `UQ_Punch_TenantId_ClientPunchId`). Un reenvío devuelve el original con el mismo folio **solo si coinciden trabajador, dispositivo/kiosco y hash del sobre canónico**; si alguno difiere → `409 ClientPunchIdConflict` (en lote: `Rejected` con `reason: ClientPunchIdConflict`), **sin datos del marcaje original** (RN-023, RF-MAR-005). No usan `Idempotency-Key`.
 - **Avisos encolados offline:** `clientNoticeId` en el cuerpo, misma semántica.
 - **Resto de `POST` que crean recursos (201/202):** cabecera **`Idempotency-Key`** (UUID) **obligatoria**; se guarda 24 h en `api.IdempotencyRecord` con el hash canónico del cuerpo y la respuesta. Misma clave y mismo cuerpo → se repite la respuesta original (con `Idempotent-Replayed: true`); misma clave y cuerpo distinto → **422** `IdempotencyKeyReused`.
+- **`POST /imports` (D57):** `Idempotency-Key` obligatoria, pero el hash del registro **no** se calcula sobre el cuerpo *multipart* en memoria: es el SHA-256 de `kind` y `FileSha256`, que la API obtiene al leer el archivo en *streaming* (sin *buffering* ni copia del cuerpo completo). La comparación con `api.IdempotencyRecord` se hace al terminar esa lectura: misma clave con el mismo `kind` y `FileSha256` → se repite la respuesta original; misma clave con otro archivo → **422** `IdempotencyKeyReused`. En ambos casos el temporal recién escrito se borra y no se crea otro `ImportJob`.
 - **Acciones de transición** (`/approve`, `/accept`…): `Idempotency-Key` **recomendada** (obligatoria para la app móvil, que reintenta); sin ella, la máquina de estados protege (segunda llamada → 409 `RequestAlreadyResolved`).
 
 ### 1.5 Paginación, filtrado y orden
@@ -152,6 +154,7 @@ Todas las respuestas 4xx/5xx usan `application/problem+json`:
 | `read` | usuario | 600 por minuto | 3 |
 | `reports` | tenant | 120 por minuto | 4 |
 | `exports` | tenant | 20 solicitudes por hora; ≤ 3 en curso | 5 |
+| `imports` | tenant y global por instancia | 10 subidas por hora; ≤ 2 subidas en *streaming* a la vez por tenant y ≤ 4 por instancia de la API; ≤ 1 validación o confirmación en curso por tenant (las demás esperan en cola) (`SUPUESTO S-09`) | 5 |
 | `auth-sensitive` | IP + cuenta | 10 por 15 min (OTP, activación, emparejamiento, `/verify`) | — |
 
 El WAF limita por IP antes (SEC-055). Planes Empresarial pueden ampliar `tenant-write`, `reports` y `exports` (`plat.Plan.LimitsJson`).
@@ -190,7 +193,8 @@ El WAF limita por IP antes (SEC-055). Planes Empresarial pueden ampliar `tenant-
 ### 1.11 Archivos
 
 - **Selfie-evidencia:** `PUT /punches/{clientPunchId}/selfie` directo a la API (05 §6.4, §7.5): la API verifica tipo real, EXIF y hash, cifra con CEK por objeto y escribe en Blob. **No** se emiten URL SAS para selfies (el contenido se cifra en la aplicación; cumple la intención de SEC-035).
-- **Adjuntos e importaciones:** flujo de 3 pasos con **SAS de delegación de usuario** (Entra; las cuentas no tienen claves compartidas): `POST /attachments` o `POST /imports` → `{uploadUrl, expiresAt}` (≤ 5 min, solo `create`/`write`, contenedor `staging`, un blob) → el cliente sube → `POST …/{id}/complete` (la API valida tipo, tamaño, hash, cifra y mueve). Lo que no se completa en 15 min lo borra una regla de ciclo de vida.
+- **Importaciones CSV (D57):** **por la API, sin SAS**. `POST /imports` recibe el archivo en *streaming* (≤ 20 MB de CSV y ≤ 25 MB de cuerpo; el gateway aplica a esa ruta una política WAF propia, sin desactivar la inspección, ADR-009), calcula su SHA-256 mientras lo escribe en un contenedor Blob **privado** con prefijo `{tenantId}/`, crea el `ImportJob` en `Uploaded` y encola la validación (Outbox + Hangfire). La validación y la confirmación trabajan sobre esa versión exacta (`FileSha256`); el archivo temporal se borra al confirmar, al fallar o al expirar (a las 24 h de la subida sin llegar a `Committing`, 06 ENT-ImportJob), por un job y no por la caducidad de un enlace. **Mismo archivo otra vez** (mismo `kind` y `FileSha256`, con otra `Idempotency-Key`): si el tenant ya tiene una importación de ese archivo en `Uploaded`, `Validating`, `Validated`, `Committing` o `Committed`, se responde **409** `ImportAlreadyExists` con `existingImportId`, se borra el temporal y no se crea otro job (RF-ADM-007 CA2); dos subidas simultáneas del mismo archivo terminan igual, con la violación de la UQ traducida a ese `409` y nunca a un 500. Las importaciones en `Failed` o `Expired` no cuentan: el mismo archivo se puede volver a subir y crea un job nuevo (06 ENT-ImportJob). Límites de concurrencia por tenant y globales: política `imports` de §1.7 (una subida por encima del límite recibe `429` con `Retry-After` antes de leer el cuerpo, así que no ocupa la instancia que atiende `punch-online`); el CSV de errores se protege contra fórmulas.
+- **Adjuntos:** flujo de 3 pasos con **SAS de delegación de usuario** (Entra; las cuentas no tienen claves compartidas): `POST /attachments` → `{uploadUrl, expiresAt}` (≤ 5 min, solo `create`/`write`, contenedor `staging`, un blob) → el cliente sube → `POST …/{id}/complete` (la API valida tipo, tamaño, hash, cifra y mueve). Lo que no se completa en 15 min lo borra una regla de ciclo de vida.
 - **Descargas** (exportaciones, constancias, adjuntos, selfies): siempre *stream* por la API autenticada, con bitácora (`SensitiveDataAccessed` o `ExportDownloaded`) y `Cache-Control: no-store`. Los **enlaces de descarga** de exportaciones (`downloadUrl`) llevan un token firmado ligado a usuario, tenant y archivo que **caduca en ≤ 24 h** y se regenera bajo demanda mientras el archivo exista (7 días) (D39, SEC-054); el token se suma a la sesión, no la reemplaza.
 
 ---
@@ -687,10 +691,9 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
 | GET | `/employees/{employeeId}/effective-policy?date=` | Política efectiva por clave con su origen | HR, ADM | — | RN-220, RF-ADM-012 |
 | POST | `/employees/{employeeId}/invitations` · POST `/invitations/resend` | Invitación (correo, SMS, código impreso/QR); reenvío masivo | HR, ADM | K | RF-ADM-008 |
 | GET | `/invitations?status=Sent&olderThanDays=3` | Sin activar | HR, ADM | — | RF-ADM-008 CA2 |
-| POST | `/imports` | Crea importación (`kind`) y devuelve SAS de subida | HR, ADM | K | RF-ADM-007 |
-| POST | `/imports/{id}/complete` | Archivo subido → validación asíncrona | HR, ADM | — | RF-ADM-007 |
+| POST | `/imports` | Sube el CSV por la API (*streaming*, `kind` + archivo; §1.11, D57) y crea la importación → `202` con `Location`; la validación es asíncrona. `413` si excede el tamaño; `409` `ImportAlreadyExists` si el mismo archivo ya tiene una importación viva o confirmada (§1.11); `429` por la política `imports` (§1.7) | HR, ADM | K | RF-ADM-007 |
 | GET | `/imports/{id}` · `/imports/{id}/errors?cursor=` | Estado, conteos y errores por fila/columna | HR, ADM | — | RF-ADM-007 CA1 |
-| POST | `/imports/{id}/commit` | `{mode: ValidOnly\|AllOrNothing}`; idempotente por hash del archivo | HR, ADM | K | RF-ADM-007 CA2 |
+| POST | `/imports/{id}/commit` | `{mode: ValidOnly\|AllOrNothing}`; confirma sobre la versión validada (`FileSha256`) y responde `409 InvalidStateTransition` si la importación no está `Validated`, también si ya se confirmó. La idempotencia la dan `Idempotency-Key` y la máquina de estados de 06 ENT-ImportJob (D57) | HR, ADM | K | RF-ADM-007 CA2 |
 | GET | `/onboarding/checklist` | "Listo para operar" del asistente | ADM | — | RF-ADM-001 |
 
 ### API-Admin-Policies — políticas, reglas, horarios, modalidades y catálogos
@@ -1874,9 +1877,10 @@ Verificación aplicada a este fragmento (script de CI `tools/openapi/check_fragm
 - ~~`SUPUESTO S-06:` códigos de reporte provisionales~~ **Resuelto (revisión ola 3):** `reportCode` = `REP-###` de 04 (con alias legibles) y `metricCode` = `MET-###` (API-Reports y API-Metrics).
 - `SUPUESTO S-07:` webhooks con carga delgada (solo IDs); el detalle se obtiene por la API pública (Fase 2).
 - `SUPUESTO S-08:` los avisos encolados offline se firman con la llave del dispositivo cuando vienen de la app, para que la hora confiable de creación (RN-065) no sea falsificable.
+- `SUPUESTO S-09:` D57 pide límites de concurrencia de importación por tenant y globales sin fijar valores; los de la política `imports` (§1.7) son iniciales, como los demás de S-05, y BLK-F1-009 los valida con la prueba de 20 MB / 6,500 trabajadores midiendo que `punch-online` no salga de sus objetivos (05 §20).
 
 **Inconsistencias detectadas y cómo se resolvieron** — *historial; todas resueltas al 13-nov-2026 (registro global en README §5). No reabrir.*
-- `I-1` El encargo pide "subida de selfie con URL SAS de corta vida"; 05 §6.4/§7.5 y ADR-007 deciden subirla **por la API** (cifrado en la aplicación, verificación de EXIF y hash; sin SAS para selfies, intención de SEC-035). Se sigue 05; la SAS de ≤ 5 min se usa para adjuntos e importaciones (§1.11).
+- `I-1` El encargo pide "subida de selfie con URL SAS de corta vida"; 05 §6.4/§7.5 y ADR-007 deciden subirla **por la API** (cifrado en la aplicación, verificación de EXIF y hash; sin SAS para selfies, intención de SEC-035). Se sigue 05; la SAS de ≤ 5 min se usa para adjuntos (§1.11). Las importaciones CSV también se suben por la API desde D57.
 - `I-2` 05 §6.4 lista resultados `accepted/duplicate/rejected/retryLater`, pero 03 RN-144 crea `PunchAttempt` (atribuible) para empleo no vigente y otras causas: se agrega `AttemptRecorded` y se reserva `Rejected` para lo no atribuible (06 I-2).
 - `I-3` La bandeja unificada (`req.ApprovalStep`) requiere que `TimeTracking` y `Scheduling` consuman `Requests.Contracts` (`OpenApprovalV1`, `ApprovalDecidedV1`). **Resuelto por ADR-020** (puerto de aprobaciones; 05 §3.4).
 - `I-4` ~~La selfie que nunca llega no tiene señal~~ **Resuelto por D35:** `EvidenceNotReceived` (`Medium`) en el catálogo canónico de 06 §3.6.1.

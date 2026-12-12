@@ -364,6 +364,7 @@ flowchart LR
 - **Implementa:** RF-ADM-006, 007, 008; 05 §8.4; SEC-027; UX-001, UX-077, UX-079; `ENT-Invitation`, `ENT-ActivationCode`, `ENT-ImportJob`; API-Admin-Organization (`/imports`, invitaciones), API-Session (activación).
 - **Depende de:** BLK-F1-002, BLK-F0-011.
 - **Terminado cuando:** RF-ADM-007 y RF-ADM-008 CA; importación de 6,500 filas sintéticas sin errores de tiempo de espera; Maestro "activar con código QR"; límites de OTP probados.
+- **Resolución del 10-dic-2026 (D57, D58):** el CSV se sube **por la API** con *streaming* a Blob privado (20 MB de archivo, 25 MB de transporte, política WAF por ruta; 07 §1.11), se valida en segundo plano y se confirma sobre la misma versión, reutilizando el lector del CSV con memoria acotada. Se acredita con un archivo de 20 MB y 6,500 trabajadores, archivos inválidos, duplicados, exceso de tamaño, concurrencia, reintentos, caída durante el proceso (también a mitad de la confirmación, que se reanuda sin aplicar una fila dos veces), expiración y aislamiento, midiendo que no degrade el marcaje. Correo (ACS) y SMS (Twilio como candidato) quedan detrás de banderas, deshabilitados hasta aprovisionar cuentas; la invitación impresa con QR sigue como alternativa.
 
 #### BLK-F1-010 · Geocercas, ubicación y referencia local · `L` · mixto
 - **Objetivo:** verificar ubicación al marcar sin enviar coordenadas fuera de México.
