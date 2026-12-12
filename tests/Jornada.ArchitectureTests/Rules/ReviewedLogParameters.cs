@@ -235,6 +235,31 @@ internal static class ReviewedLogParameters
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
         new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.PlatformAnchorJob.LogWritten",
+            "platformDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the root of the platform for a day, of no tenant and no person (the counts are of tenants, never their ids)."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.PlatformAnchorJob.LogMismatch",
+            "platformDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the root of the platform for a day, of no tenant and no person."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.PlatformAnchorJob.LogBehind",
+            "nextDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the next day of the root of the platform, of no tenant and no person."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.PlatformAnchorJob.LogUnexpectedAnchor",
+            "platformDate",
+            "A UTC day as AnchorDocumentV1.FormatDate writes it (yyyy-MM-dd), computed by the job; the day of an anchor.json that is not canonical, whose tenant is not logged."),
+        new(
+            "Jornada.Modules.Integrity",
+            "Jornada.Modules.Integrity.Anchors.PlatformAnchorSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
             "Jornada.Modules.Platform",
             "Jornada.Modules.Platform.Anonymizers.AnonymizerNetworksJob.LogRejected",
             "reason",

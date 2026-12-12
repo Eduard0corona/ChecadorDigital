@@ -117,7 +117,7 @@ Los `SUPUESTO` de este ADR los decide el dueño; son el 20 y el 21 de la nota de
 
 ## Estado
 
-Propuesto, 2026-12-12 (BLK-F1-031 parte 31g-1). Lo decide el dueño (`PREGUNTA ABIERTA` en el PR y en la nota del bloque).
+Propuesto, 2026-12-12 (BLK-F1-031 parte 31g-1). Lo decide el dueño (`PREGUNTA ABIERTA` en el PR y en la nota del bloque). La parte 31g-2 lo usa: escribe el documento y el archivo de hojas en las rutas del punto 13 y sirve el documento en `GET /anchors/platform/{date}`; la ruta de la prueba (punto 10) espera esta decisión y llega con 31g-3 (§15 de la nota del bloque).
 
 ## Trazabilidad
 

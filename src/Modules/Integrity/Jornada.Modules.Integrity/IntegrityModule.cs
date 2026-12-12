@@ -55,12 +55,14 @@ public static class IntegrityModule
     /// <summary>
     /// Registers what only the worker host runs (05 §9.2; BLK-F1-015 parts 15d and 15e): the recurring <c>AnchorDailyRootsJob</c> of 00:10 UTC, which writes
     /// the <c>anchor.json</c> of every tenant with a ledger for the UTC day before, and the recurring <c>VerifyIntegrityJob</c> of 01:00 UTC, which verifies
-    /// the anchors still <c>Pending</c> against WORM and the ledger. Called after <see cref="AddIntegrityModule"/>, after
-    /// <c>AddJornadaAnchorStore</c> and after the host registered its <see cref="Application.ILedgerTenants"/>.
+    /// the anchors still <c>Pending</c> against WORM and the ledger. With the store of the root of the platform (<c>AddJornadaPlatformAnchorStore</c>), also
+    /// the recurring <c>PlatformAnchorJob</c> of 00:40 UTC (05 §5.6; BLK-F1-031 part 31g-2), which writes the <c>platform.json</c> of the UTC day before
+    /// from those anchors. Called after <see cref="AddIntegrityModule"/>, after <c>AddJornadaAnchorStore</c> and <c>AddJornadaPlatformAnchorStore</c>, and
+    /// after the host registered its <see cref="Application.ILedgerTenants"/>.
     /// </summary>
     /// <remarks>
     /// Without the WORM store (<c>Anchors:ContainerUri</c> unset: Development, the tests) it registers nothing: there is nowhere to write an anchor nor to
-    /// read one, and a day not anchored is anchored by the first run once the store exists (the job catches up the days behind).
+    /// read one, and a day not anchored is anchored by the first run once the store exists (the jobs catch up the days behind).
     /// </remarks>
     public static IServiceCollection AddIntegrityWorker(this IServiceCollection services)
     {
@@ -74,6 +76,13 @@ public static class IntegrityModule
             services.TryAddScoped<VerifyIntegrityJob>();
             services.TryAddScoped<VerifyIntegrityFanOut>();
             services.AddHostedService<VerifyIntegritySchedule>();
+        }
+
+        if (services.Any(static descriptor => descriptor.ServiceType == typeof(IAnchorBlobStore))
+            && services.Any(static descriptor => descriptor.ServiceType == typeof(IPlatformAnchorStore)))
+        {
+            services.TryAddScoped<PlatformAnchorJob>();
+            services.AddHostedService<PlatformAnchorSchedule>();
         }
 
         return services;
@@ -90,13 +99,13 @@ public static class IntegrityModule
 
     /// <summary>
     /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): the chain of a worker (07 API-Integrity, BLK-F1-003 part 3b-2), the daily
-    /// anchors of the tenant (BLK-F1-015 part 15f-1) and the proof of inclusion of a worker in one of them (part 15f-2). Returns the same builder to allow
-    /// chaining.
+    /// anchors of the tenant (BLK-F1-015 part 15f-1), the proof of inclusion of a worker in one of them (part 15f-2) and, anonymous and outside
+    /// <c>/api/v1</c>, the root of the platform of a day (07 API-PublicVerify, BLK-F1-031 part 31g-2). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapIntegrityEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapChainEndpoints().MapAnchorEndpoints().MapProofEndpoints();
+        return endpoints.MapChainEndpoints().MapAnchorEndpoints().MapProofEndpoints().MapPlatformAnchorEndpoints();
     }
 }

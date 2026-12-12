@@ -108,8 +108,10 @@ public static class WorkerHost
         builder.Services.AddJornadaManifestSigning(builder.Configuration, builder.Environment);
 
         // With the container anchors of the WORM account (Anchors:ContainerUri), where the daily anchors are written once (05 §5.6, BLK-F1-015 part 15c),
-        // the job of 00:10 UTC that writes them (part 15d), over the tenants with a ledger (all but the purged) that this host reads from Platform for it.
+        // the job of 00:10 UTC that writes them (part 15d), over the tenants with a ledger (all but the purged) that this host reads from Platform for it,
+        // and the job of 00:40 UTC that writes the root of the platform from them (BLK-F1-031 part 31g-2), the only one that writes outside a tenant.
         builder.Services.AddJornadaAnchorStore(builder.Configuration);
+        builder.Services.AddJornadaPlatformAnchorStore();
         builder.Services.TryAddScoped<ILedgerTenants, LedgerTenants>();
         builder.Services.AddIntegrityWorker();
         return builder;
