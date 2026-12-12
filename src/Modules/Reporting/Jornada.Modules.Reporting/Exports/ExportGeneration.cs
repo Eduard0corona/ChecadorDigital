@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Text.Json.Nodes;
 using Jornada.Application;
 using Jornada.Modules.Integrity.Contracts.Ledger;
+using Jornada.Modules.Platform.Contracts.PublicVerification;
 using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.Domain.Exports;
 using Jornada.Modules.Reporting.Persistence;
@@ -30,7 +31,8 @@ internal sealed record StoredExportFile(string FileName, string BlobPath, string
 
 /// <summary>
 /// The generation taken with <paramref name="Generation"/> wrote its package: the export is completed, with its cut, its rows and what identifies its
-/// signed manifest (06 ENT-ExportJob <c>ManifestSha256</c>, <c>ManifestKid</c>, <c>VerificationCode</c>; BLK-F1-030 part 30d-2).
+/// signed manifest (06 ENT-ExportJob <c>ManifestSha256</c>, <c>ManifestKid</c>, <c>VerificationCode</c>; BLK-F1-030 part 30d-2), and its code is
+/// registered in the public registry of verification with what a third party may read of it (BLK-F1-031 part 31d).
 /// </summary>
 /// <param name="ExportId">The export.</param>
 /// <param name="Generation">The row version of the export when the generation took it.</param>
@@ -40,6 +42,11 @@ internal sealed record StoredExportFile(string FileName, string BlobPath, string
 /// <param name="ManifestSha256">The SHA-256 of the <c>manifest.json</c> of the package (32 bytes).</param>
 /// <param name="ManifestKid">The key that signed it (<c>export-signing-v{n}</c>).</param>
 /// <param name="VerificationCode">The code of verification the manifest declares (<see cref="VerificationCodes"/>).</param>
+/// <param name="GeneratedAt">The <c>generatedAt</c> of the manifest: when its cut was taken.</param>
+/// <param name="EmployerLegalName">
+/// The name of the employer the public registry may show (<see cref="PublicVerifications.EmployerLegalName"/>): its legal name when it is a persona moral,
+/// null for a persona física.
+/// </param>
 internal sealed record CompleteExportGenerationCommand(
     Guid ExportId,
     byte[] Generation,
@@ -48,7 +55,9 @@ internal sealed record CompleteExportGenerationCommand(
     string CutoffJson,
     byte[] ManifestSha256,
     string ManifestKid,
-    string VerificationCode)
+    string VerificationCode,
+    Instant GeneratedAt,
+    string? EmployerLegalName)
     : ICommand<Guid>;
 
 /// <summary>The generation taken with <paramref name="Generation"/> could not generate the export: it failed, with the code that says why.</summary>
@@ -71,6 +80,27 @@ internal static class ExportGenerations
 
     /// <summary>The event of an export whose generation ended.</summary>
     public static ExportCompletedV1 Ended(ExportJob job, ExportJobOutcome outcome) => new(job.Id, Enum.Parse<ExportJobKind>(job.Kind), outcome);
+
+    /// <summary>
+    /// The command that registers the code of an export that completes in the public registry of verification of the platform (07 §5.2, BLK-F1-031 part
+    /// 31d): its code, its folio, the SHA-256 of its manifest, the rows of <c>datos/</c>, the <c>generatedAt</c> of its manifest and the name of its
+    /// employer only when it is a persona moral. The tenant travels in the envelope of the outbox.
+    /// </summary>
+    /// <remarks>
+    /// Only an export for the authority completes today (<see cref="GenerateExportJob"/> refuses the other kinds): its kind is
+    /// <see cref="PublicVerificationKind.AuthorityExport"/>. A kind without its kind of public verification is a fault of the deployment, never a package
+    /// whose code does not verify.
+    /// </remarks>
+    public static RegisterPublicVerificationV1 Registered(ExportJob job, CompleteExportGenerationCommand completion) => new(
+        completion.VerificationCode,
+        job.Id,
+        job.Kind == nameof(ExportJobKind.Authority)
+            ? PublicVerificationKind.AuthorityExport
+            : throw new InvalidOperationException($"An export of kind {job.Kind} has no kind of public verification yet."),
+        completion.ManifestSha256,
+        completion.EmployerLegalName,
+        completion.RowCount,
+        completion.GeneratedAt);
 
     /// <summary>Whether <paramref name="job"/> is still running in the generation that took it with <paramref name="generation"/>.</summary>
     public static bool IsRunningIn(ExportJob job, byte[] generation) =>
@@ -129,8 +159,8 @@ internal sealed class StartExportGenerationHandler(ReportingDbContext context, I
 /// <summary>
 /// Completes an export with its files (06 ENT-ExportFile, append-only), its rows, its cut, its manifest (its SHA-256, the key that signed it and its code
 /// of verification, BLK-F1-030 part 30d-2) and the 7 days of its files from now (D39, the first <c>SUPUESTO</c> of <see cref="ExportJobs"/>), and
-/// <see cref="ExportCompletedV1"/> in the outbox, in one transaction. Only the generation that took it: another one (taken back meanwhile) gets the 409
-/// and deletes its own files.
+/// <see cref="ExportCompletedV1"/> and <see cref="RegisterPublicVerificationV1"/> (07 §5.2, BLK-F1-031 part 31d) in the outbox, in one transaction: a
+/// completion that rolls back registers nothing. Only the generation that took it: another one (taken back meanwhile) gets the 409 and deletes its own files.
 /// </summary>
 internal sealed class CompleteExportGenerationHandler(ReportingDbContext context, IOutbox outbox, IClock clock)
     : ICommandHandler<CompleteExportGenerationCommand, Guid>
@@ -189,6 +219,7 @@ internal sealed class CompleteExportGenerationHandler(ReportingDbContext context
         job.UpdatedAtUtc = completed;
         job.UpdatedByUserId = null;
         outbox.Add(ExportGenerations.Ended(job, ExportJobOutcome.Completed));
+        outbox.Add(ExportGenerations.Registered(job, command));
         try
         {
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

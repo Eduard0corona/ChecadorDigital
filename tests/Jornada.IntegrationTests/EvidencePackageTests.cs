@@ -10,6 +10,7 @@ using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Integrity.Contracts.Evidence;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform;
 using Jornada.Modules.Platform.Contracts.Exports;
 using Jornada.Modules.Reporting.Domain.Exports;
 using Jornada.Modules.Reporting.Exports;
@@ -154,6 +155,9 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
         Convert.ToHexString(written.ManifestSha256).ShouldBe(Convert.ToHexString(SHA256.HashData(package.Content[PackageV1.ManifestPath])));
         Convert.ToHexString(written.Sha256).ShouldBe(Convert.ToHexString(SHA256.HashData(zip)));
         written.Cut.Keys.ShouldBe([Ana, Beto], ignoreOrder: true);
+
+        // What the public registry of verification may show of its employer (BLK-F1-031 part 31d): a persona moral, by its legal name.
+        written.EmployerLegalName.ShouldBe("Comercial del Norte, S.A. de C.V.");
     }
 
     [Fact]
@@ -407,8 +411,9 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
     }
 
     // The world of the remarks, with the receipts of each chain (index i is seq i + 1) and the keys of the signature; with the job, the module Reporting,
-    // its worker and a container of exports of its own too (EvidencePackageTests.Job.cs).
-    private async Task<World> WorldAsync(bool withJob = false)
+    // its worker and a container of exports of its own too (EvidencePackageTests.Job.cs); with the registry, the schema plat, the module Platform and its
+    // worker, whose consumer registers the code of a completed export (BLK-F1-031 part 31d).
+    private async Task<World> WorldAsync(bool withJob = false, bool withRegistry = false)
     {
         // The facts of the files of datos/: the employer, its three workers, and the workdays and punches of Ana of D3 and D4, each punch with its entry.
         var sources = new ExportSources(new EmployerProfile(
@@ -433,7 +438,20 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
         var keys = new LocalManifestKeys(Options(Kid));
         var exports = withJob ? await azurite.NewContainerAsync() : null;
         var anchors = await AnchorWorld.CreateAsync(
-            sql, azurite, At(D(0), 0), withReporting: withJob, configure: exports is null ? null : services => AddJob(services, sources, keys, exports));
+            sql,
+            azurite,
+            At(D(0), 0),
+            withReporting: withJob,
+            configure: exports is null ? null : services =>
+            {
+                AddJob(services, sources, keys, exports);
+                if (withRegistry)
+                {
+                    services.AddPlatformModule();
+                    services.AddPlatformWorker();
+                }
+            },
+            withPlatform: withRegistry);
         var chains = new Dictionary<(TenantId, EmployeeId), List<LedgerReceipt>>();
         async Task AppendAtAsync(TenantId tenant, EmployeeId employee, int day, int hour)
         {

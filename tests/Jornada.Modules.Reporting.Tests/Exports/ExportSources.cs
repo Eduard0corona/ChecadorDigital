@@ -245,6 +245,9 @@ internal static class Csv
 /// <summary>Organization as the export reads it (29f-1): the employer, the labels of its work sites, the relations by pages of workers and the names.</summary>
 internal sealed class OrganizationDouble(EmployerProfile? profile) : IOrganizationQueries
 {
+    /// <summary>The employer, which a test may change between two exports (a persona física instead of a moral one, BLK-F1-031 part 31d).</summary>
+    public EmployerProfile? Profile { get; set; } = profile;
+
     public List<EmployerEmployment> Employments { get; } = [];
 
     public Dictionary<Guid, WorkSiteLabel> Labels { get; } = [];
@@ -258,7 +261,7 @@ internal sealed class OrganizationDouble(EmployerProfile? profile) : IOrganizati
     public List<Guid> LabelsAsked { get; } = [];
 
     public ValueTask<EmployerProfile?> GetEmployerProfileAsync(Guid employer, CancellationToken cancellationToken) =>
-        ValueTask.FromResult(profile is not null && profile.EmployerId == employer ? profile : null);
+        ValueTask.FromResult(Profile is { } current && current.EmployerId == employer ? current : null);
 
     public ValueTask<IReadOnlyDictionary<Guid, WorkSiteLabel>> GetWorkSiteLabelsAsync(IReadOnlyCollection<Guid> workSites, CancellationToken cancellationToken)
     {
@@ -290,7 +293,7 @@ internal sealed class OrganizationDouble(EmployerProfile? profile) : IOrganizati
         // As the contract says: the relations that touch the dates, by worker in the order of the database (the Guid order of SQL Server is not that of
         // .NET, but any fixed order is an order), at most limit workers after the given one, and then by hire date.
         var touching = Employments
-            .Where(employment => profile is not null && profile.EmployerId == employer)
+            .Where(employment => Profile is { } current && current.EmployerId == employer)
             .Where(employment => employment.HireDate <= dates.End && (employment.TerminationDate is not { } last || dates.Start <= last))
             .OrderBy(static employment => employment.Employee.Value)
             .ThenBy(static employment => employment.HireDate)

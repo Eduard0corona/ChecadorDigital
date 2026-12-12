@@ -43,14 +43,16 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
     /// <param name="now">The instant of the clock.</param>
     /// <param name="withReporting">Whether the database has the schema <c>rep</c> too (the exports, BLK-F1-030 part 30d-2).</param>
     /// <param name="configure">What the test adds to the services, after those of the world.</param>
+    /// <param name="withPlatform">Whether the database has the schema <c>plat</c> too (the public registry of verification, BLK-F1-031 part 31d).</param>
     public static async Task<AnchorWorld> CreateAsync(
-        SqlServerFixture sql, TzdbBlobStoreTests.Azurite azurite, Instant now, bool withReporting = false, Action<IServiceCollection>? configure = null)
+        SqlServerFixture sql, TzdbBlobStoreTests.Azurite azurite, Instant now, bool withReporting = false, Action<IServiceCollection>? configure = null,
+        bool withPlatform = false)
     {
         ArgumentNullException.ThrowIfNull(azurite);
         var container = await azurite.NewContainerAsync();
         var clock = new FieldEncryptionTests.MutableClock(now);
         var logs = new CapturedLogs();
-        var database = await TestDatabase.CreateAsync(sql, withLedger: true, withOutbox: true, withReporting: withReporting, configure: services =>
+        var database = await TestDatabase.CreateAsync(sql, withLedger: true, withOutbox: true, withReporting: withReporting, withPlatform: withPlatform, configure: services =>
         {
             services.AddLogging(builder => builder.AddProvider(logs));
             services.AddMetrics();

@@ -16,6 +16,7 @@ using Jornada.Modules.Integrity.Contracts.Evidence;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Exports;
+using Jornada.Modules.Platform.Contracts.PublicVerification;
 using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.Modules.Reporting;
 using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
@@ -133,11 +134,22 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             .ShouldBe(new ExportCompletedV1(job, ExportJobKind.Authority, ExportJobOutcome.Completed));
         ended[0].TenantId.ShouldBe(TestDatabase.TenantA.Value);
 
+        // And in the same transaction, the command that registers its code in the public registry of verification (07 §5.2, BLK-F1-031 part 31d), in
+        // its tenant: its folio, the SHA-256 of its manifest, its rows, the generatedAt of its manifest and the legal name of its employer, a persona moral.
+        var registered = (await PunchPipelineTests.EventsAsync(world.Database)).Where(static message => message.Type == nameof(RegisterPublicVerificationV1)).ToList();
+        registered.ShouldHaveSingleItem().TenantId.ShouldBe(TestDatabase.TenantA.Value);
+        var registration = PunchPipelineTests.Read<RegisterPublicVerificationV1>(registered[0]);
+        (registration.Code, registration.ExportJobId, registration.Kind, registration.EmployerLegalName, registration.RecordCount, registration.GeneratedAt)
+            .ShouldBe((export.VerificationCode, job, PublicVerificationKind.AuthorityExport, "Comercial del Norte, S.A. de C.V.", 6, Now));
+        Convert.ToHexString(registration.ManifestSha256.Span).ShouldBe(Convert.ToHexString(export.ManifestSha256.ShouldNotBeNull()));
+        registered[0].PayloadJson.ShouldNotContain("CNO010101AB1", Case.Sensitive, "the RFC stays in the package");
+
         // A job of the same export run again (a delivery repeated) finds it finished and writes nothing.
         await RunAsync(world.Database, job);
         (await FilesAsync(world.Database, job)).Count.ShouldBe(1);
         (await BlobsAsync(world.Container)).Count.ShouldBe(1);
         (await PunchPipelineTests.EventsAsync(world.Database)).Count(static message => message.Type == nameof(ExportCompletedV1)).ShouldBe(1);
+        (await PunchPipelineTests.EventsAsync(world.Database)).Count(static message => message.Type == nameof(RegisterPublicVerificationV1)).ShouldBe(1);
         var again = await ExportAsync(world.Database, job);
         (again.CutoffJson, again.VerificationCode).ShouldBe((export.CutoffJson, export.VerificationCode));
     }
@@ -230,6 +242,48 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         (await FilesAsync(world.Database, job)).ShouldBeEmpty();
         (await BlobsAsync(world.Container)).ShouldBeEmpty("the files of the generation that lost it are nobody's");
         (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(static message => message.Type == nameof(ExportCompletedV1));
+        (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(
+            static message => message.Type == nameof(RegisterPublicVerificationV1), "the code of a package that is nobody's is never registered");
+    }
+
+    [Fact]
+    public async Task A_completion_that_rolls_back_registers_no_code_and_the_one_that_commits_registers_its_own_once()
+    {
+        await using var world = await WorldAsync();
+        var job = await RequestAsync(world.Database, coordinates: false);
+        byte[] generation;
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            generation = (await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(new StartExportGenerationCommand(job), Token)).Value!.RowVersion;
+        }
+
+        // The command is already in the buffer of the outbox when SQL Server refuses the file (a path out of the form of CK_ExportFile_BlobPath): the
+        // transaction rolls back, and with it the registration of the code (BLK-F1-031 part 31d).
+        var cutoff = ExportCutoffs.Json(Now, new Dictionary<EmployeeId, ChainCut>());
+        var refused = new CompleteExportGenerationCommand(
+            job, generation, [new StoredExportFile($"paquete-probatorio-{job:D}.zip", "not-a-path", "application/zip", new byte[32], 1)], 0, cutoff,
+            SHA256.HashData("refused"u8), "export-signing-v1", "AAAA-BBBB-CCCC", Now, "Comercial del Norte, S.A. de C.V.");
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            await Should.ThrowAsync<DbUpdateException>(() => scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(refused, Token));
+        }
+
+        (await ExportAsync(world.Database, job)).Status.ShouldBe(nameof(ExportJobStatus.Running));
+        (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(
+            static message => message.Type == nameof(RegisterPublicVerificationV1) || message.Type == nameof(ExportCompletedV1));
+
+        // The same generation with its file in form completes, and registers its own code, once.
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(refused with { Files = [], VerificationCode = "DDDD-EEEE-FFFF" }, Token))
+                .IsSuccess.ShouldBeTrue();
+        }
+
+        var registered = (await PunchPipelineTests.EventsAsync(world.Database)).Where(static message => message.Type == nameof(RegisterPublicVerificationV1));
+        PunchPipelineTests.Read<RegisterPublicVerificationV1>(registered.ShouldHaveSingleItem()).Code.ShouldBe("DDDD-EEEE-FFFF");
     }
 
     [Theory]
@@ -265,12 +319,14 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             files.Count.ShouldBe(1);
             blobs.Keys.ShouldBe(files.Select(static file => file.BlobPath), ignoreOrder: true, "the files of a completed export are never deleted");
             (await PunchPipelineTests.EventsAsync(world.Database)).Count(static message => message.Type == nameof(ExportCompletedV1)).ShouldBe(1);
+            (await PunchPipelineTests.EventsAsync(world.Database)).Count(static message => message.Type == nameof(RegisterPublicVerificationV1)).ShouldBe(1);
         }
         else
         {
             export.Status.ShouldBe(nameof(ExportJobStatus.Running), "the retry takes it back");
             files.ShouldBeEmpty();
             blobs.ShouldBeEmpty("the files of an attempt that did not complete are nobody's");
+            (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(static message => message.Type == nameof(RegisterPublicVerificationV1));
         }
     }
 
@@ -288,7 +344,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
 
         var before = await ExportAsync(world.Database, job);
         var valid = new CompleteExportGenerationCommand(
-            job, generation, [], 0, ExportCutoffs.Json(Now, new Dictionary<EmployeeId, ChainCut>()), new byte[32], "export-signing-v1", "V7Q2-K9M4-XP3D");
+            job, generation, [], 0, ExportCutoffs.Json(Now, new Dictionary<EmployeeId, ChainCut>()), new byte[32], "export-signing-v1", "V7Q2-K9M4-XP3D", Now, null);
 
         // A SHA-256 of 31 bytes, a kid out of form and a code with a letter Crockford's base32 does not have (U): each refused before the row is read.
         CompleteExportGenerationCommand[] refusals =

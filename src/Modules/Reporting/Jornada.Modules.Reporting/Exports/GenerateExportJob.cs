@@ -258,7 +258,9 @@ internal sealed partial class GenerateExportJob(IServiceScopeFactory scopes, ILo
                     ExportCutoffs.Json(written.TakenAt, written.Cut),
                     written.ManifestSha256,
                     written.ManifestKid,
-                    written.VerificationCode);
+                    written.VerificationCode,
+                    written.TakenAt,
+                    written.EmployerLegalName);
             }
         }
     }

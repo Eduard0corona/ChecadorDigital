@@ -51,18 +51,20 @@ internal sealed class IntegrityLedger(IntegrityDbContext context, ITenantContext
         EmployeeId employee, IReadOnlyCollection<long> seqs, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(seqs);
-        if (seqs.Count > IIntegrityLedger.MaxEntryHashes)
+
+        // A seq repeated counts once (the contract): the limit is on the distinct seqs, which is what the read asks SQL for.
+        long[] wanted = [.. seqs.Distinct()];
+        if (wanted.Length > IIntegrityLedger.MaxEntryHashes)
         {
             throw new ArgumentException($"At most {IIntegrityLedger.MaxEntryHashes} entry hashes are read at once.", nameof(seqs));
         }
 
-        if (seqs.Count == 0)
+        if (wanted.Length == 0)
         {
             return new Dictionary<long, ReadOnlyMemory<byte>>();
         }
 
         // The hash as the entry stores it: the read of the ledger of the package compares it with its bytes (SEC-006), not this one.
-        long[] wanted = [.. seqs.Distinct()];
         var entries = await context.LedgerEntries.AsNoTracking()
             .Where(entry => entry.EmployeeId == employee && wanted.Contains(entry.Seq))
             .Select(static entry => new { entry.Seq, entry.EntryHash })

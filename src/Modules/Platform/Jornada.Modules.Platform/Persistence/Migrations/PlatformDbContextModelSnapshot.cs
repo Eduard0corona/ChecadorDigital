@@ -19,7 +19,7 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("plat")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -157,6 +157,76 @@ namespace Jornada.Modules.Platform.Persistence.Migrations
                             t.HasCheckConstraint("CK_Municipality_Code", "[Code] LIKE '[0-3][0-9][0-9][0-9][0-9]'");
 
                             t.HasCheckConstraint("CK_Municipality_StateCode", "[StateCode] = LEFT([Code], 2) AND [StateCode] BETWEEN '01' AND '32'");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Platform.Persistence.PublicVerificationRow", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("EmployerLegalName")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("ExportJobId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("GeneratedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("ManifestSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<int>("RecordCount")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Code")
+                        .HasName("PK_PublicVerificationRecord");
+
+                    b.HasIndex("ExportJobId")
+                        .HasDatabaseName("IX_PublicVerificationRecord_ExportJobId");
+
+                    b.HasIndex("ManifestSha256")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PublicVerificationRecord_ManifestSha256");
+
+                    b.ToTable("PublicVerificationRecord", "plat", t =>
+                        {
+                            t.HasCheckConstraint("CK_PublicVerificationRecord_Code", "DATALENGTH([Code]) = 14 AND [Code] LIKE '[0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]-[0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]-[0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]'");
+
+                            t.HasCheckConstraint("CK_PublicVerificationRecord_EmployerLegalName", "[EmployerLegalName] IS NULL OR LEN([EmployerLegalName]) > 0");
+
+                            t.HasCheckConstraint("CK_PublicVerificationRecord_Kind", "[Kind] IN ('AuthorityExport', 'EmployeeCertificate', 'VacationStatement', 'PayrollExport')");
+
+                            t.HasCheckConstraint("CK_PublicVerificationRecord_RecordCount", "[RecordCount] >= 0");
+
+                            t.HasCheckConstraint("CK_PublicVerificationRecord_Validity", "[ExpiresAtUtc] IS NULL OR [ExpiresAtUtc] > [GeneratedAtUtc]");
                         });
                 });
 

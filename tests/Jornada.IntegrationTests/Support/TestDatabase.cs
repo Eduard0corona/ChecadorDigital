@@ -130,11 +130,16 @@ public sealed class TestDatabase : IAsyncDisposable
 
     public ServiceProvider Services { get; }
 
-    /// <summary>Creates the database, the sample table and runs the migrator (security scripts and gate), unless <paramref name="withRowLevelSecurity"/> is false.</summary>
+    /// <summary>
+    /// Creates the database, the sample table and runs the migrator (security scripts and gate), unless <paramref name="withRowLevelSecurity"/> is false.
+    /// <paramref name="withPlatform"/> migrates the <c>plat</c> schema alone (the public registry of verification, BLK-F1-031 part 31d), which
+    /// <paramref name="withRoles"/> and <paramref name="withIdentity"/> migrate too.
+    /// </summary>
     public static async Task<TestDatabase> CreateAsync(
         SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null,
         bool withJobs = false, bool withApi = false, bool withIdentity = false, bool withRoles = false, bool withPunches = false, bool readCommittedSnapshot = false,
-        bool withDataKeys = false, bool withLedger = false, bool withSchedules = false, bool withAttendance = false, bool withReporting = false, bool withRequests = false)
+        bool withDataKeys = false, bool withLedger = false, bool withSchedules = false, bool withAttendance = false, bool withReporting = false, bool withRequests = false,
+        bool withPlatform = false)
     {
         var connectionString = await sql.CreateDatabaseAsync(readCommittedSnapshot);
         if (connectionStringSuffix is not null)
@@ -155,7 +160,7 @@ public sealed class TestDatabase : IAsyncDisposable
             var migrations = new List<ISchemaMigration>();
             // The platform first (06 §9.1). Jornada.Identity reads the names of the tenants from its view plat.TenantName (05 §4.4), so a database of the
             // identity has it too.
-            if (withRoles || withIdentity)
+            if (withRoles || withIdentity || withPlatform)
             {
                 migrations.Add(new PlatformSchemaMigration());
             }
