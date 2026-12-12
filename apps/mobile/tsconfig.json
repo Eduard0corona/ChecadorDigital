@@ -1,0 +1,21 @@
+{
+  // The mobile app (BLK-F0-011): Expo's base (React Native resolution with the "react-native" condition, JSX, Metro), with the strictness
+  // of tsconfig.base.json of the workspace repeated here, since a tsconfig extends one base only.
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "allowJs": false,
+    // scripts/check-permissions.mts runs on Node with its type stripping, which needs the .ts extension in its imports.
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "include": ["app", "src", "scripts", "__tests__", "app.config.ts", "jest.setup.ts"]
+}

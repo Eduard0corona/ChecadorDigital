@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas de integración de la persistencia multi-tenant (BLK-F0-004, 06 §4.3): row-level security, filtros de EF Core, estampado de TenantId, unidad
+    de trabajo, contexto de sesión en el pool de conexiones y la compuerta de cobertura del DbMigrator, contra SQL Server 2022 real en un contenedor
+    (Testcontainers; necesita Docker, que los runners de GitHub tienen). Una base de datos nueva por prueba. xUnit v3 sobre Microsoft.Testing.Platform.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.IntegrationTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="Testcontainers.MsSql" />
+    <!-- El host Jornada.Identity real contra SQL (BLK-F0-006): WebApplicationFactory, registros de log y reloj de prueba. -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <!-- Design-time tools of EF Core: this project is the startup project of dotnet-ef (factories in Support/DesignTimeFactories.cs). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Jornada.DbMigrator\Jornada.DbMigrator.csproj" />
+    <!-- Alias: el Program del host está en el espacio global (como el del DbMigrator). -->
+    <ProjectReference Include="..\..\src\Hosts\Jornada.Identity\Jornada.Identity.csproj" Aliases="Identity" />
+    <ProjectReference Include="..\..\src\Hosts\Jornada.Api\Jornada.Api.csproj" Aliases="Api" />
+    <!-- La CLI jornada-verify (BLK-F1-031 parte 31b-2): sus archivos llegan a la salida de las pruebas, que la corren como proceso con el host dotnet (TST-045, TST-041). -->
+    <ProjectReference Include="..\..\src\Tools\Jornada.Verifier.Cli\Jornada.Verifier.Cli.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Los hechos de una exportación detrás de los contratos de los módulos (BLK-F1-029 parte 29f), para generarla de punta a punta (29g-3). -->
+    <Compile Include="..\Jornada.Modules.Reporting.Tests\Exports\ExportSources.cs" Link="Exports\ExportSources.cs" />
+    <!-- Un flujo que solo avanza, como la subida a Blob, para escribir el paquete probatorio sin posicionarse (BLK-F1-030 parte 30d-1). -->
+    <Compile Include="..\Jornada.Modules.Reporting.Tests\Exports\ForwardOnlyStream.cs" Link="Exports\ForwardOnlyStream.cs" />
+    <!-- La firma determinista (RFC 6979) con las llaves de prueba de los vectores, para los paquetes dorados de verify-v1 (BLK-F1-031 parte 31b-2). -->
+    <Compile Include="..\Jornada.Verifier.Tests\DeterministicEcdsa.cs" Link="Verifier\DeterministicEcdsa.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Una tzdb real anterior a la ley de 2022 (tests/fixtures/tzdb/README.md): otra versión y otros desplazamientos que la embebida (4f-2b). -->
+    <None Include="..\fixtures\tzdb\tzdb2022a.nzd" Link="Fixtures\tzdb2022a.nzd" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

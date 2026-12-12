@@ -1,0 +1,79 @@
+# PSRule for Azure sobre el Bicep de infra/ (ADR-016: bicep build, PSRule y what-if en cada PR). Lo corre el job
+# `Bicep (build, lint y PSRule)` de .github/workflows/ci-infra.yml sobre cada .bicepparam, que expande su plantilla con
+# los valores del entorno.
+requires:
+  PSRule: '@pre >=2.9.0'
+  PSRule.Rules.Azure: '>=1.47.0'
+
+include:
+  module:
+    - PSRule.Rules.Azure
+
+execution:
+  # Una regla que no aplica a ningún recurso no es un fallo.
+  ruleSuppressed: Warn
+  unprocessedObject: Ignore
+
+configuration:
+  # Expande cada .bicepparam con su plantilla, con el binario de Bicep que instala el job (PSRULE_AZURE_BICEP_PATH). La
+  # versión la fija la instalación (BICEP_VERSION del flujo): PSRule no la vuelve a comprobar.
+  AZURE_BICEP_PARAMS_FILE_EXPANSION: true
+  AZURE_BICEP_FILE_EXPANSION: false
+  AZURE_BICEP_CHECK_TOOL: false
+  # Residencia (D12, PRV-030): un recurso fuera de Mexico Central falla. Las zonas DNS privadas son globales.
+  AZURE_RESOURCE_ALLOWED_LOCATIONS:
+    - mexicocentral
+  AZURE_PARAMETER_FILE_EXPANSION: false
+
+output:
+  culture:
+    - es-MX
+
+rule:
+  exclude:
+    # Solo existen en el SKU Premium de Container Registry, que no hace falta: las imágenes no llevan datos personales
+    # (ADR-009) y el acceso es solo con Entra ID, sin usuario administrador ni pull anónimo.
+    - Azure.ACR.ExportPolicy
+    - Azure.ACR.GeoReplica
+    # La replicación del workspace guarda una copia en otra región, y Mexico Central no tiene región pareada: rompería
+    # la residencia (D12, PRV-030). La disponibilidad ante la falla de una zona la da la resiliencia de zona de Log
+    # Analytics en Mexico Central (05 §19.1).
+    - Azure.Log.Replication
+    # Mexico Central no ofrece ventanas de mantenimiento de Azure SQL distintas de la del sistema (17:00 a 08:00, hora
+    # local), ni con ni sin redundancia de zona (Feature availability by region, 2026-10-01). Se reevalúa cuando la región
+    # las ofrezca: la de días hábiles (22:00 a 06:00) evitaría el pico de la mañana (06:30 a 09:30, 05 §21), que la del
+    # sistema alcanza hasta las 08:00.
+    - Azure.SQL.MaintenanceWindow
+    # Las únicas propiedades administratorLogin son las del módulo de AVM de Azure SQL, que aquí no se usan: el servidor es
+    # solo Entra ID (Azure.SQL.AADOnly lo verifica) y no hay máquinas virtuales ni otro recurso con usuario administrador.
+    - Azure.Deployment.AdminUsername
+    # Las únicas llaves de la plantilla son las de firma de los manifiestos (export-signing-v{n}, BLK-F1-030 parte 30b), y no
+    # deben rotar solas: una versión nueva cambiaría la llave pública de un kid ya publicado en /.well-known/jwks.json y los
+    # paquetes que firmó dejarían de verificar (jornada-signature/v1, ADR-IMP-011). Se rotan con un nombre nuevo
+    # (docs/development/blk-f1-030-paquete-probatorio.md §3). Las KEK por tenant (ADR-004) no las crea la plantilla, sino el alta
+    # del tenant (BLK-F1-002 parte 2f).
+    - Azure.KeyVault.AutoRotationPolicy
+
+suppression:
+  # Falso positivo de los módulos de Azure Verified Modules: sus parámetros `secrets` y `keys` (Key Vault y Azure SQL) y
+  # `tokens` (Container Registry) no son secureString. Ninguno lleva un secreto aquí: `secrets` y `tokens` no se usan, y el
+  # `keys` de Key Vault solo describe las llaves de firma (nombre, tipo y operaciones; Key Vault genera la parte privada y nunca
+  # sale). Los parámetros propios de infra/ los vigila el linter de Bicep (secure-secrets-in-params como error,
+  # infra/bicepconfig.json).
+  Azure.Deployment.SecureParameter:
+    - kv-jornada-dev
+    - kv-jornada-staging
+    - kv-jornada-prod
+    - acrjornadadev
+    - acrjornadastaging
+    - acrjornadaprod
+    # El parámetro `keys` (llaves de TDE) del módulo de Azure SQL, que no se usa.
+    - sql-jornada-dev-mxc
+    - sql-jornada-staging-mxc
+    - sql-jornada-prod-mxc
+  # dev es una instancia P0v3 sin zonas (05 §18.1): se puede recrear y no tiene SLA. Staging y prod usan 2 instancias con
+  # redundancia de zona.
+  Azure.AppService.PlanInstanceCount:
+    - asp-jornada-dev
+  Azure.AppService.AvailabilityZone:
+    - asp-jornada-dev

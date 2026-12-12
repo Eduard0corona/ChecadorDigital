@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003), regla 6 (05 §3.4): contratos del módulo ficticio FxR6CycleA, que forma un ciclo con FxR6CycleB
+    (cada módulo referencia los contratos del otro; los contratos no se referencian entre sí, así que MSBuild no ve un ciclo de proyectos).
+    Tiene una consulta y un tipo del puerto "Approvals" para el caso de la regla de puerto.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>

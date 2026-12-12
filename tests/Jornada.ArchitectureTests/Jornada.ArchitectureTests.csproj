@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas de arquitectura (BLK-F0-003, 05 §3.4, ADR-001): hacen cumplir en CI las fronteras del monolito modular.
+    Dos clases de pruebas: SobreLaSolucionReal (las reglas contra los ensamblados de src/**: cero violaciones) y SobreFixtures
+    (cada regla contra un proyecto de tests/ArchitectureFixtures que la viola a propósito: la regla debe reportarlo; y contra un
+    fixture limpio: no debe reportar nada). Patrón de proyecto copiado de Jornada.Repo.Tests.
+  -->
+  <PropertyGroup>
+    <!-- xUnit v3: el proyecto de prueba es un ejecutable que hospeda Microsoft.Testing.Platform. -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.ArchitectureTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <!-- Modelo de tipos y dependencias (se usa el núcleo; el paquete .xUnitV3 solo aporta Check() y las reglas devuelven texto). -->
+    <PackageReference Include="TngTech.ArchUnitNET" />
+    <!-- Regla 3: construye el modelo de EF de cada DbContext (UseSqlServer con cadena ficticia; nunca se conecta). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+  </ItemGroup>
+
+  <ItemGroup Label="Solución real">
+    <!--
+      Todo proyecto de src/** (módulos, contratos, building blocks y hosts): el glob evita que un proyecto nuevo quede fuera de las reglas.
+      Las pruebas cargan los ensamblados por nombre desde la carpeta de salida y comprueban que todos se cargaron.
+    -->
+    <ProjectReference Include="..\..\src\**\*.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Label="Fixtures">
+    <!-- Proyectos que violan cada regla a propósito (y los limpios). Solo los referencia esta prueba; nada de src/ los usa. -->
+    <ProjectReference Include="..\ArchitectureFixtures\**\*.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

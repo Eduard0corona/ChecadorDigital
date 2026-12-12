@@ -1,0 +1,5 @@
+<Project>
+
+  <!-- Un archivo cuya extensión está en mayúsculas (ronda 4): las extensiones de los archivos MSBuild se comparan sin distinguir mayúsculas, como un sistema de archivos que no las distingue. -->
+
+</Project>

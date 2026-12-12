@@ -1,0 +1,925 @@
+# BLK-F1-032 — Reportes básicos y tableros del día (Reporting)
+
+> **Estado (10-dic-2026):** en curso. Parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) fusionada en [#318](https://github.com/Eduard0corona/ChecadorDigital/pull/318); parte 32b-3 (columnas nuevas del hecho diario, §4) fusionada en [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319); parte 32c-1 (tablero del día, §5) fusionada en [#320](https://github.com/Eduard0corona/ChecadorDigital/pull/320); parte 32c-2 (Mi equipo hoy, §6) fusionada en [#321](https://github.com/Eduard0corona/ChecadorDigital/pull/321); parte 32d-1 (reportes en pantalla, §7) fusionada en [#322](https://github.com/Eduard0corona/ChecadorDigital/pull/322); parte 32d-2 (calidad del registro y centros bajo umbral, §8) fusionada en [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324); parte 32d-1b (matriz de asistencia REP-004, §9, con los 2 MINOR de #324) fusionada en [#325](https://github.com/Eduard0corona/ChecadorDigital/pull/325); parte 32e-1 (exportación CSV de los reportes en pantalla, §10, con el MINOR de #325) fusionada en [#326](https://github.com/Eduard0corona/ChecadorDigital/pull/326); parte 32e-2 (CSV de "Mi equipo hoy", §11) fusionada en [#327](https://github.com/Eduard0corona/ChecadorDigital/pull/327); parte 32g-1 (inicio de RH con `KpiTile` y UX-070 básico, §12) fusionada en [#328](https://github.com/Eduard0corona/ChecadorDigital/pull/328); parte 32g-2 (Mi equipo hoy en la web, §13) fusionada en [#329](https://github.com/Eduard0corona/ChecadorDigital/pull/329); parte 32g-3 (reportes en la web, §14) fusionada en [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330); el MINOR 4877922726 de [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330) (el resultado de una exportación se limpia al cambiar la elección, §14) en este PR.
+>
+> El bloque (10 BLK-F1-032) da los reportes básicos y los tableros del día sobre el hecho diario: RF-REP-001, 003, 006, 010, 011 y 012 (parcial), D23, UX-050 (web), UX-070 básico y UX-111 básicos, con ENT-DailyEmployeeFact y ENT-WorkdayRecord y las API de 07 API-Reports, API-Team y API-Exports. Terminado cuando se cumplan los CA de esos RF, el tablero del día responda con p95 ≤ 2 s para 2,000 trabajadores sintéticos (RNF-011, escala piloto) y las fórmulas de 04 estén probadas con datos dorados (TST-091 en su parte de 032 y TST-099). Ya existen: `rep.DailyEmployeeFact` denso con su proyección, su consumidor y su barrido nocturno (BLK-F1-017 partes 17f-1…3), los permisos `Report.View` y `Team.View` sin ningún endpoint que los use, la política `Reports.min_cell_size` en el catálogo y, de BLK-F1-029, el escritor CSV con BOM. Las métricas `met/v1` que se pueden calcular con lo construido son MET-002, MET-004 (sin ausencias), MET-005 (solo los contadores con fuente), MET-017 (solo `HP`), MET-018, MET-020 (sin `JI_vencidas`), MET-041, MET-043 (solo `%JornadasCorregidas`), MET-044, MET-045, MET-058 y MET-059; las de ausencias, retardos, cumplimiento de jornada, resúmenes y latencia offline esperan a sus bloques. Plan de partes:
+>
+> 1. **32a — núcleo puro de métricas `met/v1`** (§1): la fila del hecho como la leen las métricas, los conjuntos de 04 §3.0, el valor de una métrica con `n_prov` y `n_disp`, una clase por familia, el tablero del día (estado por persona y orden por urgencia) y la supresión de grupos pequeños de D40. Sin esquema, entidades de EF ni endpoints.
+> 2. **32b-1 — el día de asistencia con jefe, horario y convenio** (contratos): el jefe directo con vigencia y las políticas de registro en `Organization.Contracts`, la situación del convenio en `Compliance.Contracts` (solo para Attendance) y `AttendanceDay` con jefe, tipo de horario, inicio de turno, inicio esperado, tolerancia de registro y convenio.
+> 3. **32b-2 — conteos de marcajes y presencia viva** (`TimeTracking.Contracts`): conteos por estado actual e inicial, invalidados y por corrección por fecha, y la presencia de hoy (estado de trabajo, primera entrada, marcajes en revisión), en lote.
+> 4. **32b-3 — columnas nuevas del hecho** (migración _expand_): jefe, horario, turno, inicio esperado, convenio y conteos de marcajes en `rep.DailyEmployeeFact`, nulas y sin _backfill_; el barrido crea también las filas de `d+1`.
+> 5. **32c-1 — tablero del día**: `GET /dashboards/today` con `Team.View`, política `reports`, caché de 30 s, ETag y 304.
+> 6. **32c-2 — `GET /team/today` y RNF-011**: la lista por urgencia con nombres por páginas de 200 y la prueba de 2,000 trabajadores con p95 ≤ 2 s y sin N+1.
+> 7. **32d-1 — `GET /reports/{reportCode}`**: filtros, alcance, asistencia (REP-004/005) y trabajado contra programado (REP-010), con `met/v1`, `n_prov` y `n_disp` en el encabezado.
+> 8. **32d-2 — calidad y defendibilidad** (§8): `record-quality` (REP-019 en su parte), con los centros bajo umbral destacados y TST-099 de punta a punta; **32d-1b** — la matriz de asistencia REP-004 (§9).
+> 9. **32e — exportación síncrona CSV**: **32e-1** (§10) `GET /reports/{reportCode}/export` con `Report.Export`, reautenticación, bitácora y ≤ 10,000 líneas; **32e-2** (§11) `GET /team/today/export`, el CSV de la lista del día (REP-003, la de `GET /team/today`), con `Team.Export`.
+> 10. **32f — `ExecutiveViewer` con agregados** (condicionada a DD-5): solo agregados por unidad con la supresión de 32a.
+> 11. **32g-1 — web: `KpiTile` y UX-070 básico** (§12): el mosaico de 09 §2.4 y el inicio de quien lee la organización, con las filas "Hoy" (`GET /dashboards/today` con ETag) y "Defendibilidad del registro" (REP-019 del mes).
+> 12. **32g-2 — web: UX-050 "Mi equipo hoy"** (§13): la página de inicio del jefe en `/equipo`, con contadores que filtran la lista, turno y alcance, la lista por urgencia releída con ETag y "Exportar lista (CSV)".
+> 13. **32g-3 — web: UX-111 básicos en `/reportes`** (§14): Asistencia con su matriz, horas trabajadas vs. programadas y calidad del registro, con los filtros en la dirección, filtros guardados en el navegador y "Exportar CSV".
+> 14. **32h — cierre**: TST-091 de punta a punta, registro de los RF, trazabilidad, evidencia de RNF-011 y cambios a docs consolidados (bloqueada por DD-3).
+>
+> Fuera del bloque (condicionado): `POST /exports/reports` asíncrono cuando existan 29g y 29i (BLK-F1-029) y las notificaciones de BLK-F1-021; ahí cierra RF-REP-012 CA1.
+>
+> **Decisiones del dueño pendientes (`PREGUNTA ABIERTA`), con lo que se asume mientras tanto:**
+>
+> - **DD-1 (no bloquea):** ¿quién ve los días anteriores a un traslado o a un cambio de jefe: la intersección del alcance actual con la estructura de la fecha, la estructura de la fecha (04 `U(d)`) o el alcance actual (05 §4.6)? Se avanza con la intersección, la más conservadora.
+> - **DD-2 (no bloquea):** ¿se muestran la asistencia y "programadas contra trabajadas" antes de BLK-F2-010, con la leyenda "las ausencias autorizadas aún no se registran", o se ocultan? Se avanza mostrándolas con la leyenda.
+> - **DD-3 (bloquea 32h):** RF-REP-001 CA1 ("2 con retardo avisado", BLK-F2-005), RF-REP-006 CA1 ("1 h autorizada", BLK-F2-011) y RF-REP-012 CA1 (asíncrono con notificación) no se pueden cumplir en F1. ¿Se cierra 032 con esos CA adaptados o diferidos y sin registrar esos RF, como RF-ADM-013 en BLK-F1-020?
+> - **DD-4 (no bloquea):** API-Timesheets (`GET /timesheets`) está en la fila de 032, pero `Timesheet` no existe (BLK-F1-028 sin empezar). ¿Se mueve a BLK-F1-028?
+> - **DD-5 (bloquea solo 32f):** ¿`ExecutiveViewer` entra en 032 o en BLK-F3-003 con UX-110 y TST-081? Mientras, su alcance es vacío y recibe respuestas vacías.
+> - **DD-6 (no bloquea 32a):** ¿se empieza 032 con 029 en curso en el mismo módulo? 32b-3 y 32e no se abren con una migración de `rep` de 029 sin fusionar.
+
+## 1. Núcleo puro de métricas `met/v1` (parte 32a)
+
+Todo vive en `src/Modules/Reporting/Jornada.Modules.Reporting/Domain/` y es puro: sin EF, sin ASP.NET, sin reloj (el instante lo da quien llama) y sin logs. Ningún parámetro legal ni política es una constante: lo que una métrica necesita de las políticas llega como argumento.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Fila del hecho | `Metrics/FactRow.cs` | Un record propio con las columnas de 04 §2.2 que leen las métricas de 032, no la entidad de EF: así las métricas nombran columnas que `rep.DailyEmployeeFact` todavía no tiene (jefe, tipo de horario, convenio, conteos de marcajes, partes 32b-1…3), y el lector de 32d decide cómo llegan. Una columna sin fuente o que una fila vieja no tiene es `null`, nunca 0. Enumeraciones propias para `DayKind`, `ScheduleKind`, `WorkMode` y `AgreementStatus` con los nombres de 04. Solo identificadores y minutos: sin nombre, hora de marcaje, lugar ni texto libre. |
+| Conjuntos | `Metrics/MetricSets.cs` | `E`, `R`, `PROG`, `AUT`, `EXP`, `ATT`, `ORPH` y `TRAB` de 04 §3.0 como pertenencia de una fila (el periodo y el alcance son las filas que recibe, cada una con la estructura de su fecha); `vig(e,d)` y quién cuenta en `n_prov`. Una pertenencia que necesita una columna que la fila no tiene es `null` (desconocida). `CERR` es `EvaluationClosing`: una fecha cierra al inicio del día siguiente en su zona más `open_workday_max_hours` más `absence_detection_delay_hours`. |
+| Valor de una métrica | `Metrics/MetricValue.cs` | Conteo, horas (minutos / 60) o tasa, con `n_prov` y `n_disp`. Una tasa guarda numerador y denominador, porque la tasa de varias unidades es el cociente de sus sumas (04 §1.2), nunca el promedio de sus tasas; sobre una base vacía no tiene valor ("—"). `Unavailable` es la métrica sin fuente: la UI la oculta. Nada se redondea aquí. `MetricVersion.Current` es `met/v1`. |
+| Asistencia | `Metrics/AttendanceMetrics.cs` | MET-002 (`DP = \|PROG\|`), MET-004 (`TA = \|ATT ∩ EXP ∩ CERR\| / \|EXP ∩ CERR\|`), MET-058 (`TJT`, siempre ≤ `TA`) y MET-059 (huérfanos actuales con su desglose abiertos + cerrados sin resolver, su tasa sobre `ATT ∩ EXP ∩ CERR`, la vista operativa sin `CERR` y `HuérfanosResueltos` no disponible hasta 32d-2). Además, los días "Sin registro" (`EXP ∩ CERR \ ATT`), que ocupan el lugar de `UNJ ∪ PND` en la identidad de control de MET-004. MET-004, MET-058 y MET-059 usan el mismo `CERR`. |
+| Trabajado contra programado | `Metrics/WorkedTimeMetrics.cs` | MET-017 `HP = Σ_PROG S_d / 60` (`HE` no disponible: necesita `X_d`) y MET-018 `HT = Σ_R W_d / 60` en todas las fechas, con `HT_prov`, `HT_disp` y `HT_porDía = HT / \|TRAB\|`. |
+| Calidad y defendibilidad | `Metrics/RecordQualityMetrics.cs` | MET-020 (`JI`, `DM`, `%JI`; `JI_vencidas` no disponible hasta 17d-3), MET-041 (`NM` y las tasas por estado actual e inicial, invalidados y por corrección; `IntentosRechazados` no disponible), MET-043 (`%JornadasCorregidas`), MET-044 (`JD`, `%JD`, `MinEnDisputa`; `SinConsentimiento` no disponible hasta el hecho de correcciones) y MET-045 (al corte: `%Convenio` sobre personas, pendientes de reaceptación y sin convenio; en el periodo: `%JornadasSinConvenio` sobre `TRAB`). |
+| Tablero del día | `Dashboards/PresenceClassifier.cs` | MET-005 y UX-050: el estado de cada persona (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy; ningún estado de falta), el orden por urgencia (sin registrar primero) y los contadores: programados, presentes (trabajando y en pausa), sin registrar, remotos, en revisión y la tasa de presencia. Los contadores sin bloque fuente (con retardo, avisos, ausentes justificados, de viaje, alertas) son `null`. La tolerancia de registro (`grace_in_minutes ?? reminder_in_minutes`) llega por persona desde sus políticas. |
+| Supresión de grupos pequeños | `Privacy/SmallCellSuppression.cs` | D40 y 04 §8.3: toda celda con menos de `k` personas distintas se suprime, con `k = max(5, Reports.min_cell_size)` y `max(10, Reports.min_cell_size)` en salud, licencias y suspensiones; luego, mientras una fila o columna tenga exactamente una celda suprimida, se suprime también la siguiente más pequeña. Cada celda suprimida dice por qué y, si es primaria, qué `k` no alcanzó (para "< 5" o "< 10"). |
+
+Las pruebas están en `tests/Jornada.Modules.Reporting.Tests/Metrics`, `…/Dashboards` y `…/Privacy` (54 nuevas). `LeonMarch2027Tests` (con `[Trait("TST", "TST-091")]`) calcula cada métrica sobre el ejemplo de referencia de 04 §3.0 adaptado (`FactRows.cs`: centro León, marzo de 2027, 85 trabajadores de lunes a viernes con `S_d` = 480 y el festivo del 15): `DP` = 1,870; `TA` = 1,792 / 1,870 = 95.83 % con 78 días "Sin registro" (los 60 de ausencias autorizadas de 04 más los 18 de `UNJ` y `PND`, porque sin BLK-F2-010 no hay ausencias); `TJT` = 1,785 / 1,870; 7 huérfanos (6 abiertos y 1 cerrado sin resolver) de 1,792; `HP` = 14,960 h; `HT` = 14,212 h y 7.93 h por día trabajado; 14 incompletas de 1,799 días con marcajes; 7,165 marcajes; 58 jornadas corregidas; 1 en disputa con 90 min; 80 de 85 con convenio y 66 de 1,792 jornadas sin convenio; en cada valor, su numerador, su denominador, `n_prov` y `n_disp`. TST-099 en su parte pura (`[Trait("TST", "TST-099")]`): el día con solo un `ClockOut` entra a `ATT` y a `ORPH` y no a `TRAB`; con el `ClockIn` agregado pasa a `TRAB`; con el `ClockOut` anulado sale de `ATT`; la identidad de control se mantiene en los tres casos, y los tres indicadores dejan fuera las mismas fechas abiertas. `MetricPropertiesTests` comprueba sobre 100 periodos aleatorios (con su semilla en el mensaje) `ORPH ⊆ ATT`, `ORPH ∩ TRAB = ∅`, `TRAB ∩ PROG ⊆ ATT`, `TJT ≤ TA`, que el desglose de MET-059 suma el contador y que las sumas por centro son los totales. Siete mutantes (`vig` sin `W_d`, `CERR` con `>`, `n_prov` sin los huérfanos abiertos, la tolerancia con `>=`, sin supresión complementaria, `k` de salud sin la política y la reaceptación pendiente contada como sin convenio) hacen fallar al menos una prueba cada uno.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Una métrica que necesita una columna que alguna de sus filas no tiene no está disponible (`null`), nunca 0** (mismo criterio que 17f-1). Las columnas nuevas de 32b-3 llegan sin _backfill_, así que un periodo con filas viejas da "no disponible" en MET-004, MET-059, las tasas sobre `DM` (MET-020, MET-043 y MET-044), MET-041 y MET-045 hasta que el barrido las reescribe; MET-002, MET-017, MET-018 y MET-058 solo leen columnas que ya existen.
+- `SUPUESTO:` **Sin ausencias (BLK-F2-010), `AUT = ∅` y `EXP = PROG`**: un día programado sin marcajes es "Sin registro", nunca "Falta" (RN-124 es de BLK-F2-010; art. 47 fr. X). Los días "Sin registro" ocupan el lugar de `UNJ ∪ PND`, y la identidad de control de MET-004 queda `|EXP ∩ CERR| = |ATT ∩ EXP ∩ CERR| + Sin registro`. MET-004 va con la leyenda "las ausencias autorizadas aún no se registran" (DD-2), que pone el reporte (32d-1).
+- `SUPUESTO:` **Sin exenciones (RN-241), `R = E`**: `IsExempt` es siempre `false` hasta su bloque; el núcleo ya lo respeta si llega.
+- `SUPUESTO:` **`CERR` cierra después, nunca antes**: una fecha `d` cierra al inicio de `d + 1` en su zona más `open_workday_max_hours` más `absence_detection_delay_hours` (16 h + 6 h por defecto), después de que cualquier jornada de `d` pudo terminar (RN-005) y pasó la detección de ausencias (RN-124); 04 §1.8 dice `ExpectedEndOrdinary + delay`. Vale también para el último día de un periodo recién terminado. Las dos son políticas: con varios grupos en el alcance, quien llama pasa la mayor de cada una.
+- `SUPUESTO:` **`vig(e,d)` también es verdadero cuando `W_d > 0`**, aunque los conteos de marcajes falten o se hayan leído en otro momento: un tramo trabajado se forma con marcajes vigentes (RN-022, RN-027). Así `TRAB ∩ PROG ⊆ ATT` y `TJT ≤ TA` se cumplen siempre (TST-099), y una fila vieja con minutos trabajados ya cuenta como asistida.
+- `SUPUESTO:` **Una fila sin `ScheduleKind` (escrita antes de 32b-3) está programada si `S_d > 0`** (RN-040: 0 si el día no es programado). Un día flexible sin minutos propios queda fuera hasta entonces, lo que solo quita días que podrían leerse "Sin registro".
+- `SUPUESTO:` **`n_prov` y `n_disp` cuentan los trabajador-días que el valor cuenta o suma** (en una tasa, los de su numerador: "incluye N provisionales"). Una fila es provisional si alguna jornada descansa en un marcaje en revisión (RN-030) o si es un huérfano cuyo `MissingPunch` sigue abierto (04 §3.0: cuenta "provisionalmente" mientras su caso esté abierto); es disputada con `IsDisputed`.
+- `SUPUESTO:` **MET-002, MET-017 y MET-018 cuentan todas las filas que reciben (las del periodo hasta el corte); solo MET-004, MET-058 y MET-059 filtran `CERR`**, como sus fórmulas.
+- `SUPUESTO:` **MET-020, MET-041, MET-043 y MET-044 suman sobre `R`**: 04 no nombra el conjunto de MET-041; con `R = E` no cambia nada.
+- `SUPUESTO:` **MET-045 cuenta personas en la fecha de corte que da quien llama** (el último día del periodo o hoy), una vez cada una; `PendingReacceptance` se muestra aparte y no cuenta como sin convenio (RN-168).
+- `SUPUESTO:` **El desglose de MET-059 es "abiertos" = huérfanos con `MissingPunchOpenCount > 0` y "cerrados sin resolver" = los demás**, así que suma exactamente el contador. `HuérfanosResueltos` necesita los casos del periodo y queda no disponible hasta 32d-2.
+- `SUPUESTO:` **En el tablero, `PROG_hoy` son los programados cuyo inicio ya llegó (o sin inicio fijo), o todos los del turno si se eligió uno**; "Presentes" incluye a quien trabaja sin estar programado, fuera del denominador de la tasa; "Remotos" cuenta a los programados y presentes en teletrabajo; "En revisión" cuenta personas con algún marcaje de hoy en revisión. Sin registrar exige que no haya `ClockIn`, como dice MET-005. Después de "sin registrar" (los avisos y retardos llegan con BLK-F2-005) el orden es por llegar, trabajando, en pausa, salió y no programado; dentro de cada estado, por inicio esperado (sin inicio, al final) y luego por persona, para que no dependa del orden de entrada.
+- `SUPUESTO:` **`k = max(5, Reports.min_cell_size)` y, en salud, licencias y suspensiones, `max(10, Reports.min_cell_size)`**: la política solo sube los pisos de D40, que son decisiones de privacidad y no parámetros legales. Una celda de 0 personas también se suprime (04: "menos de `k`"). Un total que la tabla muestre entra como una columna (o fila) más, así la supresión complementaria también lo protege. Una celda complementaria no dice "< k", porque no es pequeña. Los empates de "la siguiente más pequeña" se resuelven por la clave, en orden ordinal.
+- `SUPUESTO:` **Los datos dorados están en C#, no en _fixtures_ YAML** (`tests/fixtures/metrics/` no se crea): el proyecto de pruebas de Reporting no tiene lector de YAML (YamlDotNet solo lo referencia el de Attendance, y agregarlo cambia su `packages.lock.json`), y el ejemplo es una población generada por reglas (85 trabajadores × 31 días) que un YAML solo podría describir con un lenguaje de generación propio. Los casos legales de 03 §15 siguen en YAML; esto no es uno.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 04 §3.0 (conjuntos base; A-07: evidencia, presencia y trabajo) | `MetricSets` | `MetricSetsTests` |
+| 04 §1.2 (tasas = cociente de sumas) | `MetricValue.Rate`, las tres familias | `AttendanceMetricsTests.A_rate_of_several_units_is_the_quotient_of_their_sums_…`, `MetricPropertiesTests.The_sums_by_work_site_are_the_totals_…` |
+| 04 §1.3–1.4, G10 (`n_prov`, `n_disp`) | `MetricValue`, `MetricSets.IsProvisional` | `LeonMarch2027Tests`, `WorkedTimeMetricsTests.The_provisional_and_disputed_minutes_…` |
+| 04 §1.8 (`CERR`) | `EvaluationClosing` | `MetricSetsTests.A_date_closes_at_the_start_of_the_next_day_…`, `AttendanceMetricsTests.TST_099_MET_004_MET_058_and_MET_059_leave_out_the_same_open_dates_…` |
+| MET-002, MET-004, MET-058, MET-059; TST-091 (parte unitaria) | `AttendanceMetrics` | `LeonMarch2027Tests.MET_002_…`, `MET_004_…`, `MET_058_…`, `MET_059_…` |
+| TST-099 (parte pura: `ORPH ⊆ ATT`, `ORPH ∩ TRAB = ∅`, `TJT ≤ TA`, identidad de control, mismo `CERR`) | `MetricSets`, `AttendanceMetrics` | `MetricSetsTests.TST_099_…` (3), `AttendanceMetricsTests.TST_099_…` (2), `MetricPropertiesTests.TST_099_…` (de punta a punta en 32d-2) |
+| MET-017, MET-018 (REP-010 en su parte); TST-091 | `WorkedTimeMetrics` | `LeonMarch2027Tests.MET_017_…`, `MET_018_…`, `WorkedTimeMetricsTests` |
+| MET-020, MET-041, MET-043, MET-044, MET-045 (REP-019 en su parte); TST-091 | `RecordQualityMetrics` | `LeonMarch2027Tests.MET_020_…`, `MET_041_…`, `MET_043_and_MET_044_…`, `MET_045_…`, `RecordQualityMetricsTests` |
+| MET-005, UX-050 (RF-REP-001 CA1 adaptado; el CA de punta a punta en 32c-2, DD-3) | `PresenceClassifier` | `PresenceClassifierTests.The_shift_of_22_00_with_40_scheduled_…` y los demás de `PresenceClassifierTests` |
+| D40, 04 §8.3 (TST-081 en su parte pura; de punta a punta en 32f o BLK-F3-003, DD-5) | `SmallCellSuppression` | `SmallCellSuppressionTests` |
+| Un contador sin fuente es `null`, no 0 | `MetricValue.Unavailable`, `PresenceCounters` | `MetricValueTests.A_metric_without_its_source_…`, `AttendanceMetricsTests.Rows_without_the_counts_of_punches_…`, `RecordQualityMetricsTests.Rows_written_before_the_new_columns_…`, `PresenceClassifierTests.The_counters_without_a_source_are_null_never_zero` |
+
+## 2. El día de asistencia con jefe, horario y convenio (parte 32b-1)
+
+Contratos, sin migraciones ni columnas nuevas en `rep` (llegan en 32b-3). `AttendanceDay` gana los ocho valores de 04 §2.2 que 32a ya nombra en `FactRow` y que el hecho todavía no guarda; `DailyFactProjection` no los proyecta todavía. Cada valor sin fuente es `null` (S2).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Jefe directo con vigencia | `Organization.Contracts/EmployeePlacements.cs`, `OrganizationQueries.GetEmployeePlacementsAsync` | `EmployeePlacements` trae las filas de `org.ManagerAssignment` del trabajador (`ManagerPeriod`: primer día incluido, último excluido, como ENT-ManagerAssignment) y `ManagerOn(date)` da el jefe de la fecha (D38). Es la misma lectura de las adscripciones y los equipos: una consulta más por trabajador, no una por fecha. |
+| Tolerancia y recordatorio de entrada | `Organization.Contracts/WorkdayPolicies.cs`, `Policies/WorkdayPolicyValues.cs` | `GraceIn` (`Attendance.grace_in_minutes`, RN-061; `null` por defecto, NRM-047, y un nivel más específico puede volver a `null`) y `ReminderIn` (`Attendance.reminder_in_minutes`, RN-069; 10 min por defecto). Se leen con las otras siete claves en la misma consulta. No entran en `PolicyVersionsJson` ni en `RuleSetVersion` de la jornada: no la calculan. |
+| Tipo de la plantilla | `Scheduling.Contracts/DayContext.cs` (`ScheduleAssignmentOfDay.TemplateKind`), `Domain/EffectiveDay.cs`, `Schedules/EffectiveSchedules.cs` | El día de horario dice el tipo de su plantilla (`Fixed`, `WeeklyVariable`, `Flexible` o `Unscheduled`; 06 ENT-WorkSchedule), que el horario efectivo ya leía. Así `ScheduleKind` no se deduce de los minutos. |
+| Estado ante el convenio en cada corte | `Compliance.Contracts/AgreementStandingAt.cs`, `IComplianceQueries.GetAgreementStandingsAsync`, `Domain/Agreements/AgreementStanding.cs` (`Before`, `Contract`) | El estado justo antes de cada instante: `AgreementStandings.Of` (la regla de `/me/agreement` y del avance) sobre los actos registrados antes y las versiones publicadas antes, con la última publicada como la vigente entonces y las anteriores como sustituidas. Lee una vez las versiones del convenio del empleador (sin su texto) y los actos del trabajador sobre ellas, para todos los instantes del rango. Devuelve `WithoutAgreement`, `Accepted`, `PendingReacceptance` o `Declined` y el id y el número de la última versión aceptada. Solo identificadores y números. Lo consume solo Attendance: Reporting no puede leer Compliance (regla 6, sin cambios). |
+| Día de asistencia | `Attendance.Contracts/AttendanceDay.cs`, `AttendanceQueries.cs`, `AttendanceDays.cs` | `Manager` (`ManagerOn`), `ScheduleKind` (`None` sin asignación o con plantilla `Unscheduled`; `Fixed` para `Fixed` y `WeeklyVariable`; `Flexible`), `ScheduleTemplateId` (la plantilla asignada), `ShiftStartLocalMinute` (minuto del día del inicio programado en la zona de referencia), `ExpectedStart` (el instante), `RegistrationGraceMinutes` (`grace_in ?? reminder_in`, MET-005, S21), `AgreementStatus` y `AgreementVersion` (el estado al final de la fecha: el inicio de `d + 1` en su zona). Las políticas se leen solo en las fechas con horas programadas, y el convenio una vez por empleador del rango. |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Attendance.Tests/Attendance/AttendanceDaysTests.cs` (tipo de horario, minuto local a ambos lados del cambio de horario de Tijuana, el día de 23 horas, la tolerancia de cero que gana al recordatorio), `tests/Jornada.Modules.Compliance.Tests/Agreements/AgreementStandingBeforeTests.cs` (cada corte entre la publicación de v1, la aceptación, v2 sustancial y el rechazo; el retiro; los nombres del contrato), `tests/Jornada.Modules.Organization.Tests/Employees/EmployeePlacementsTests.cs` y `Policies/WorkdayPolicyValuesTests.cs`. De integración (SQL Server, en CI): `WorkdayEndToEndTests.MET_045_the_attendance_of_each_date_carries_its_manager_…` con los módulos reales (jefe asignado por la API desde el martes, convenio v1 el lunes, aceptado el martes, v2 sustancial el miércoles y rechazado el jueves) y SEC-002 desde el tenant B (sin colocación, sin días y sin convenio); `ReportingDailyFactTests.RN_031_the_attendance_of_a_range_…` extendida (jefe por fecha, plantilla, 540, `ExpectedStart`, tolerancia de 7, convenio aceptado a media fecha y un día sin horas); `StructureEndpointsTests.The_policies_of_a_workday_…` con `grace_in_minutes` y `reminder_in_minutes`; `DayContextTests` y `EffectiveScheduleTests` con el tipo de la plantilla.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El estado del convenio de una fecha es el de su final** (justo antes del inicio de `d + 1` en su zona de referencia). Para hoy coincide con "ahora" sin leer el reloj, y un día pasado no cambia con lo que pasó después. Una aceptación a media fecha cuenta para esa fecha (MET-045 cuenta personas al corte; RN-168 liga las jornadas por su instante, y eso ya lo hace `HasNoAgreement`).
+- `SUPUESTO:` **Una versión retirada cuenta como retirada en todo momento**: 06 guarda cuándo se publicó cada versión, no cuándo se retiró. Antes de su retiro, quien aceptó una versión anterior se lee `Accepted` y no `PendingReacceptance` ni `Declined`, igual que en la proyección `compl.EmployeeAgreementStatus`. Una versión sustituida sí se lee vigente hasta que se publicó la siguiente.
+- `SUPUESTO:` **`WeeklyVariable` es `Fixed` y ninguna plantilla es `Rotating`.** 06 tiene `Fixed`, `WeeklyVariable`, `Flexible` y `Unscheduled`; 04 §2.2 tiene `Fixed`, `Rotating`, `Flexible` y `None`. Una plantilla semanal variable repite las mismas horas cada semana y se conocen de antemano, que es lo que 04 distingue (MET-011 trata igual `Fixed` y `Rotating`). Un tipo que 06 no tiene se rechaza con una excepción, porque el `CHECK` de `sched.WorkSchedule` no lo admite.
+- `SUPUESTO:` **`ExpectedStart` es el inicio de las horas programadas.** Sin permisos por horas (BLK-F2-005) no hay otro inicio esperado. `ExpectedStartLocalMinute` de 04 sale de él en 32b-3, y `ShiftStartLocalMinute` es su minuto local.
+- `SUPUESTO:` **`RegistrationGraceMinutes` es `null` en una fecha sin horas programadas** (sin inicio esperado no hay "sin registrar"). No está en 04 §2.2 (S21).
+- `SUPUESTO:` **`ScheduleTemplateId` se da también con una plantilla `Unscheduled`** (la asignación existe; `ScheduleKind` es `None`). Es `null` solo sin asignación.
+- `SUPUESTO:` **`AgreementVersion` es el número de la última versión aceptada** (`int`, como 04 §2.2), no su id.
+- `SUPUESTO:` **Las políticas se leen por cada fecha con horas programadas** (una consulta de valores por fecha, como el recálculo). Para un mes son unas 22 lecturas por trabajador. Si el barrido nocturno o el tablero lo resienten, se cambia por una lectura por rango.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 04 §2.2 `ManagerEmployeeId`, D38 | `EmployeePlacements.ManagerOn`, `ManagerPeriod.Covers`, `OrganizationQueries.GetEmployeePlacementsAsync` | `EmployeePlacementsTests`, `WorkdayEndToEndTests.MET_045_…`, `ReportingDailyFactTests.RN_031_the_attendance_of_a_range_…` |
+| 04 §2.2 `ScheduleKind`, `ScheduleTemplateId`, `ShiftStartLocalMinute`; RN-044 | `ScheduleAssignmentOfDay.TemplateKind`, `AttendanceDays.ScheduleKind`, `AttendanceDays.LocalMinute` | `AttendanceDaysTests`, `DayContextTests`, `EffectiveScheduleTests`, `WorkdayEndToEndTests.MET_045_…` |
+| MET-005 (`ExpectedStart`, `grace_in ?? reminder_in`), RN-061, RN-069, S21 | `WorkdayPolicies.GraceIn`/`ReminderIn`, `WorkdayPolicyValues`, `AttendanceDays.RegistrationGrace` | `WorkdayPolicyValuesTests`, `AttendanceDaysTests.MET_005_…`, `StructureEndpointsTests.The_policies_of_a_workday_…` |
+| MET-045, 04 §2.2 `AgreementStatus`/`AgreementVersion`, RN-168, S10 | `IComplianceQueries.GetAgreementStandingsAsync`, `AgreementStandings.Before`/`Contract`, `AttendanceDays.EndOf` | `AgreementStandingBeforeTests`, `AttendanceDaysTests.The_end_of_a_date_…`, `WorkdayEndToEndTests.MET_045_…` |
+| SEC-002 (cada consulta nueva) | RLS + filtros de EF de `org`, `compl`, `sched` y `att` | `WorkdayEndToEndTests.MET_045_…` (tenant B: sin colocación, sin días, sin convenio), `StructureEndpointsTests.The_policies_of_a_workday_…` (tenant B) |
+
+### MINOR de la revisión de [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La prueba del orden del tablero nunca llegaba al desempate por persona: los dos "sin registrar" ya se separaban por inicio esperado, así que quitar el `ThenBy` por `Employee` no la hacía fallar | `tests/Jornada.Modules.Reporting.Tests/Dashboards/PresenceClassifierTests.cs` (`The_order_does_not_depend_on_the_order_of_the_input`) | Tres personas "sin registrar" comparten el inicio de las 22:00, como en un turno, y llegan desordenadas en ambos sentidos. La prueba afirma su orden por persona tanto en `forward` como en `backward`. Sin el desempate, la prueba falla. |
+
+## 3. Conteos de marcajes y presencia viva (parte 32b-2)
+
+Dos lecturas nuevas de `ITimeTrackingQueries` para Reporting, con un índice nuevo en `time.PunchView` (migración `PunchViewEffectiveTime`, solo aditiva). `rep` no cambia: las columnas de conteos llegan en 32b-3 y la presencia la lee el tablero (32c-1). Solo identificadores, conteos e instantes. Sin logs nuevos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Conteos de marcajes por fecha | `TimeTracking.Contracts/PunchTallies.cs` (`PunchCounts`), `ITimeTrackingQueries.CountPunchesByDateAsync`, `TimeTrackingQueries.CountedPunches`, `Punches/PunchTallying.ByDate`/`Count` | Quien llama da, por fecha, los ids de los marcajes que el cálculo puso en ella (RN-004: los `punches` y los `invalidated` de `SegmentsJson` de sus jornadas). Una sola lectura de `PunchView` con `Punch` para todos los ids, con el trabajador en el filtro. Cuenta el total, los vigentes por estado actual (`Valid`, `UnderReview`, `Invalidated`), los que entraron "en revisión" (`InitialStatus`, RN-144) y los que creó un `AddPunch` aceptado (`CorrectionId`, RN-162). Un id repetido cuenta una vez. Un id que no es marcaje del trabajador en el tenant no cuenta. Toda fecha pedida vuelve, con `PunchCounts.None` si no tiene marcajes. |
+| Presencia viva | `PunchTallies.cs` (`EmployeePresence`, `LiveWorkStateCode`), `ITimeTrackingQueries.GetPresenceAsync`, `TimeTrackingQueries.WorkStates`/`PunchesNear`, `PunchTallying.Presence`/`Window` | Dos lecturas por llamada, sea cual sea el número de trabajadores: `time.EmployeePunchState` (PK) y los marcajes cuya hora vigente cae en la ventana UTC de la fecha (inicio − 14 h, fin + 12 h: cualquier zona IANA), con su zona de referencia. En memoria se queda con los de la fecha en la zona de cada marcaje. El estado es el guardado, salvo `Off` desde que vence la jornada abierta sin salida (RN-005, la misma regla `OpenWorkday.Arrival` del siguiente marcaje). La primera entrada es el `ClockIn` más temprano no invalidado (RN-020; uno "en revisión" cuenta, D18). También cuenta los marcajes `UnderReview` de cualquier tipo. Devuelve una presencia por trabajador distinto, ordenada por id. Un id sin estado (nunca marcó, desconocido o de otro tenant) vuelve `Off`, sin entrada y con 0. |
+| Lote sin N+1 ni límite de 2,100 parámetros | `TimeTrackingQueries` (`EF.Parameter(ids).Contains(...)`) | Los ids van en un solo parámetro `OPENJSON`, como en `ListAuditEntries`. Sin `EF.Parameter`, EF 10 puede mandar un parámetro por elemento. Con 3,000 ids el SQL declara los mismos parámetros que con uno. |
+| Índice `IX_PunchView_Effective` | `TimeTrackingDbContext.ConfigurePunchView`, migración `20261210041610_PunchViewEffectiveTime` | `(TenantId, EmployeeId, EffectiveOccurredAtUtc) INCLUDE (EffectivePunchType, CurrentStatus)`. La clave agrupada va por la hora original (`CIX_PunchView`), pero la presencia y los marcajes vigentes del cálculo (`GetPunchesInForceAsync`) filtran por la hora vigente, que una corrección puede mover. Sin el índice, el tablero de 2,000 trabajadores (RNF-011) leería toda la historia de cada uno. El índice del plan (`(TenantId, WorkdayDate)`) no sirve: `PunchView.WorkdayDate` solo se llena con un `ReassignWorkdayDate` aceptado. |
+
+Pruebas: unitarias en `tests/Jornada.Modules.TimeTracking.Tests/PunchTallyingTests.cs`:
+
+- conteos por estado vigente, inicial y corrección, y un estado que 06 no tiene se rechaza;
+- ids repetidos y ajenos, y una fecha vacía da ceros;
+- la ventana de una fecha contiene su primer y último instante en todas las zonas de la tzdb;
+- presencia con la jornada abierta vigente y vencida, sin estado y con un estado que RN-022 no tiene;
+- la primera entrada sin invalidados, con la de revisión incluida;
+- la fecha local por la zona de referencia: el mismo instante es del 15 en CDMX y del 14 en Tijuana;
+- ids repetidos, y el orden.
+
+Además, `PunchTallyQueriesTests.cs` revisa el SQL de EF para SQL Server sin conectarse: `OPENJSON(@ids)` y `OPENJSON(@workers)`, y los mismos parámetros con 3,000 ids que con uno.
+
+De integración (SQL Server, en CI), en `tests/Jornada.IntegrationTests/PunchCountsAndPresenceTests.cs`:
+
+- `The_counts_of_a_date_…`: entrada válida, segunda entrada fuera de secuencia "en revisión" y la salida de un `AddPunch` que propone RH y acepta la trabajadora (`Channel` `Correction`, `CorrectionId`). Luego la entrada invalidada y la segunda validada, después reabierta. Cubre también el id de otro trabajador, una fecha vacía, 3,000 ids y SEC-002 desde el tenant B (todo `None`).
+- `The_presence_of_many_workers_…`: `Working`, `OnBreak`, `Working` con un marcaje en revisión y `Off` tras la salida de las 18:00 (00:00Z del 16, que es del 15 en CDMX, así que el 16 no tiene nada). Beto queda `Off` cuando vence su jornada abierta, con su entrada del 15. La entrada de las 09:00 invalidada deja como primera la de las 14:05 en revisión. Cubre también 3,000 trabajadores en una lectura y SEC-002 desde el tenant B (`Off`, `null`, 0).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Los marcajes de una fecha son los que el cálculo puso en ella** (RN-004), no los de la fecha local de su hora. Con una regla por fecha local, la salida de las 06:00 de un turno de 22:00 caería en el día siguiente y MET-059 contaría huérfanos falsos. Por eso la firma cambia respecto al plan (`dates` → ids por fecha). Un marcaje invalidado a más de `open_workday_max_hours` de toda jornada no pertenece a ninguna y no cuenta en ninguna fecha. **32b-3 debe pasar los ids:** Attendance los tiene en `att.WorkdayRecord.SegmentsJson`, pero `CalculatedWorkday` no los expone hoy.
+- `SUPUESTO:` **La presencia de una fecha usa la fecha local de cada marcaje en su zona de referencia** (Z7), sin seguir `ReassignWorkdayDate`. Es la vista viva de hoy, no la jornada calculada.
+- `SUPUESTO:` **El estado vivo es el de `time.EmployeePunchState` y no sigue las correcciones.** Una corrección no reescribe la secuencia guardada. Una jornada abierta vencida se lee `Off`, aunque la fila diga `Working` u `OnBreak`.
+- `SUPUESTO:` **La primera entrada excluye los marcajes invalidados e incluye los que están "en revisión"**, porque un marcaje en revisión es real (D18).
+- `SUPUESTO:` **Un id desconocido o de otro tenant vuelve `Off`, sin entrada y con 0**, igual que quien nunca marcó: la respuesta no deja distinguir si el id existe en otro tenant (SEC-002). El tablero solo pide ids de su alcance.
+- `SUPUESTO:` **El índice nuevo es `IX_PunchView_Effective`**, en lugar del `(TenantId, WorkdayDate)` del plan. La migración lo crea sin `ONLINE = ON`, como los demás índices del repositorio (sin datos productivos todavía).
+- `SUPUESTO:` **Los conteos son ceros reales, nunca `null`.** La fuente existe (los marcajes); `null` queda para lo que no tiene fuente (S2), y eso decide 32b-3 al proyectar.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 04 §2.2 `PunchCount`, `PunchValidCount`, `PunchUnderReviewCount`, `PunchInitialUnderReviewCount`, `PunchInvalidatedCount`, `PunchByCorrectionCount`; MET-041; RN-004, RN-144, RN-162 | `ITimeTrackingQueries.CountPunchesByDateAsync`, `PunchCounts`, `PunchTallying.ByDate`/`Count`, `TimeTrackingQueries.CountedPunches` | `PunchTallyingTests` (3), `PunchTallyQueriesTests.The_ids_of_the_punches_…`, `PunchCountsAndPresenceTests.The_counts_of_a_date_…` |
+| MET-005, UX-050 (presentes, en revisión); RN-005, RN-020, RN-022, D18 | `ITimeTrackingQueries.GetPresenceAsync`, `EmployeePresence`, `LiveWorkStateCode`, `PunchTallying.Presence`/`Window`, `TimeTrackingQueries.WorkStates`/`PunchesNear` | `PunchTallyingTests` (4), `PunchTallyQueriesTests.The_workers_of_the_presence_…`, `PunchCountsAndPresenceTests.The_presence_of_many_workers_…` |
+| RNF-011, D23 (sin N+1, límite de 2,100 parámetros) | `EF.Parameter(...)` en las tres lecturas, `IX_PunchView_Effective` | `PunchTallyQueriesTests` (2), 3,000 ids en las dos pruebas de integración |
+| SEC-002 (las dos lecturas nuevas) | RLS y filtros de EF de `time` | `PunchCountsAndPresenceTests` (tenant B: conteos `None`; presencia `Off`, `null`, 0) |
+
+### MINOR de la revisión de [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La aserción de `ScheduleTemplateId` no distinguía la plantilla de su versión ni de su asignación. En el mundo de las pruebas los tres ids valían `ScheduleVersion`, y la prueba de punta a punta solo afirmaba que el valor era único y no nulo. | `tests/Jornada.IntegrationTests/Support/WorkdayWorld.cs`, `ReportingDailyFactTests.cs`, `WorkdayEndToEndTests.AttendanceDay.cs` | El mundo da ids propios a la plantilla (`ScheduleTemplate`) y a la asignación (`ScheduleAssignmentId`), distintos del de la versión. `RN_031_…` afirma `ScheduleTemplate`. La de punta a punta compara el valor con el `WorkScheduleId` que `/schedule-assignments` guardó para la trabajadora. Ahora, si se proyectara la versión o la asignación, ambas pruebas fallarían. |
+
+## 4. Columnas nuevas del hecho diario (parte 32b-3)
+
+Migración _expand_ de `rep.DailyEmployeeFact` (`ReportingDailyFactColumns`): 16 columnas nuevas, todas nulas y sin _backfill_ (S18), con 7 CHECK con nombre. Attendance expone, por jornada, los ids de los marcajes que el cálculo puso en ella. La proyección los pasa a `CountPunchesByDateAsync` de 32b-2 y escribe lo nuevo de `AttendanceDay` (32b-1). El barrido nocturno cubre ahora `d−7..d+1` (S8). Solo identificadores, minutos, conteos e instantes. Sin endpoints ni logs nuevos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Columnas nuevas | `Persistence/DailyEmployeeFact.cs`, `ReportingDbContext`, migración `20261210044824_ReportingDailyFactColumns` | De 04 §2.2: `ManagerEmployeeId` (`uniqueidentifier`), `ScheduleKind` (`varchar(8)` BIN2), `ScheduleTemplateId` (`uniqueidentifier`), `ShiftStartLocalMinute`, `ExpectedStartLocalMinute`, `AgreementVersion` (`int`), `AgreementStatus` (`varchar(24)` BIN2), `NoAgreement` (`bit`) y los seis conteos (`PunchCount`, `PunchValidCount`, `PunchUnderReviewCount`, `PunchInitialUnderReviewCount`, `PunchInvalidatedCount`, `PunchByCorrectionCount`, `int`). Fuera de 04 §2.2: `ExpectedStartUtc` (`datetime2(3)`) y `RegistrationGraceMinutes` (`int`, S21). Todas nulas: una fila de antes, o la que escribe el código N-1 mientras corre la migración, dice "sin dato". |
+| CHECK con nombre | `ReportingDbContext.OnModelCreating`, `ReportingVocabulary.ScheduleKinds`/`AgreementStatuses` | `CK_DailyEmployeeFact_ScheduleKind` (`Fixed`, `Rotating`, `Flexible`, `None`) y `CK_DailyEmployeeFact_AgreementStatus` (`Accepted`, `PendingReacceptance`, `WithoutAgreement`, `Declined`). `CK_DailyEmployeeFact_LocalMinutes` (0..1439). `CK_DailyEmployeeFact_ExpectedStart` (el instante y su minuto local, los dos o ninguno). `CK_DailyEmployeeFact_RegistrationGraceMinutes` (≥ 0). `CK_DailyEmployeeFact_AgreementVersion` (≥ 1 y con estado). `CK_DailyEmployeeFact_PunchCounts`: los seis o ninguno (cada uno `IS NOT NULL`, para que una fila con solo algunos sea falsa y no desconocida), ≥ 0, `Valid + UnderReview + Invalidated ≤ PunchCount` y los dos subconjuntos ≤ `PunchCount`. Cada CHECK acepta `NULL`. |
+| Ids de marcajes por jornada | `Attendance.Contracts/AttendanceDay.cs` (`CalculatedWorkday.Punches`), `AttendanceQueries.Workday` | El último parámetro de `CalculatedWorkday` lleva los ids de `punches` y después los de `invalidated` de `att.WorkdayRecord.SegmentsJson`, con el lector privado que ya existía (`PunchIds`). Reporting no lee `att`. La regla 6 de arquitectura no cambia: Reporting ya consume `Attendance.Contracts` y `TimeTracking.Contracts`. |
+| Proyección | `DailyFacts/DailyFactProjection.Apply`/`PunchesOf`, `DailyFactWriter.CountPunchesAsync`/`Write` | Copia de `AttendanceDay` el jefe, el tipo y la plantilla del horario, el inicio de turno, la tolerancia y el convenio. El inicio esperado se guarda al milisegundo (`DailyFactWriter.Utc`) y con su minuto local en la zona de referencia de la fecha (`JornadaTzdb.Provider`). `NoAgreement` es la unión de las banderas de las jornadas de la fecha. Los ids de una fecha son los de todas sus jornadas, cada uno una vez (RN-005). Se cuentan en una lectura para todas las fechas. Un valor sin fuente queda `null`, nunca 0 (S2): una fecha que TimeTracking no devolvió deja los seis conteos en `null`. |
+| Consumidor y barrido | `WorkdayRecalculatedConsumer`, `DailyFactReconciliationJob` (`DaysAhead = 1`) | Los dos leen los conteos después de la asistencia, con las filas ya bloqueadas (`UPDLOCK, HOLDLOCK`). El barrido de las 02:00 de `d` escribe `d−7..d+1` (nueve fechas): la fila de `d+1` existe desde sus 00:00, con horario, inicio esperado y convenio, y conteos en 0. La corrida de la noche siguiente la vuelve a escribir como una de sus fechas. |
+| Cambio de estado de un marcaje | `DailyFacts/PunchStatusChangedConsumer` (`WorkdayInputsChangedV1`), `DailyFactWriter.RewriteAsync` | Attendance publica `WorkdayRecalculatedV1` solo si la jornada cambia, y `SegmentsJson` guarda el estado de los marcajes emparejados, no el de uno fuera de secuencia (P-4, RN-022) ni el de una salida suelta (`MissingPunch(ClockIn)`). Por eso Reporting también consume `WorkdayInputsChangedV1` con `PunchStatusChanged` o `CorrectionApplied` y reescribe las fechas del evento como el consumidor del recálculo: filas bloqueadas, asistencia y conteos del momento. `PunchRecorded` no se lee: el id nuevo llega con el recálculo que lo agrega, que siempre cambia la jornada. Las fechas vecinas del evento (`d−1..d+1` de un cambio de estado) quedan densas, sin jornada, como las deja el barrido. Sin esto, un marcaje en revisión se leería como válido (o al revés, RN-030, D18) hasta el barrido, y para siempre fuera de sus nueve fechas. |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/DailyFacts/DailyFactProjectionTests.cs`:
+
+- cada valor nuevo llega a su columna, con el inicio esperado al milisegundo y su minuto local en Tijuana;
+- un valor sin fuente es `null`, y una fecha contada sin marcajes da 0;
+- los ids de una fecha son los de todas sus jornadas, cada uno una vez;
+- una sola lectura a TimeTracking con los ids de cada fecha, incluida una fecha sin jornadas, y sin llamada si no hay días;
+- los vocabularios de las dos columnas de texto (y de `DayKind` y `WorkMode`) son los nombres de las enumeraciones de 32a.
+
+De integración (SQL Server, en CI):
+
+- `ReportingSchemaTests.RN_168_the_columns_of_part_32b_3_…`: pasan una fila sin columnas nuevas (S18), cada valor de los dos dominios, una fila completa, conteos en 0 y los minutos 0 y 1439. Cada CHECK nuevo rechaza lo suyo, revisado por nombre de restricción (17 casos, incluido un total sin sus partes). Los vocabularios son los de `AttendanceDays` y `Compliance.Contracts.AgreementStatus`.
+- `ReportingDailyFactTests.RN_168_the_daily_fact_carries_the_manager_the_shift_the_agreement_and_the_punches_of_its_date`: entrada nacida en revisión, salida invalidada por corrección dentro de la jornada y salida añadida por la corrección, en revisión; jefe desde el miércoles y convenio v3 aceptado el martes. Da `(3, 1, 1, 1, 1, 1)`. Sin jefe ni aceptación, la versión 2 dice `WithoutAgreement` y `NoAgreement = 1`. En un festivo sin horas ni marcajes, el turno queda `null` y los conteos en 0.
+- `DailyFactReconciliationTests`: `RN_031_a_run_reconciles_the_nine_dates_from_d_minus_7_to_d_plus_1_…` (la fila de `d+1` con sus columnas; métricas densas 8, 1, 0) y `S18_a_row_written_before_the_new_columns_is_filled_by_the_next_run_once` (8 _stale_ y luego nada). La primera prueba revisa además los conteos del miércoles y de las filas densas.
+- `ReportingDailyFactTests.RN_030_the_counts_of_the_daily_fact_follow_the_status_of_a_punch_out_of_sequence_…`: una segunda entrada fuera de secuencia pasa a revisión, el recálculo no publica nada (la jornada no cambió) y el evento del cambio de estado deja la fila en `(2, 3, 2, 1)`; `PunchRecorded` no la toca y `CorrectionApplied` la devuelve a válido. `The_worker_registers_…` revisa el registro del consumidor nuevo; `PunchStatusChangedConsumerTests` (unitarias) fija qué motivos reescriben.
+- `WorkdayEndToEndTests` y `WorkdayEndToEndTests.Corrections` con TimeTracking real: la jornada abierta y la incompleta cuentan 1; la de CP-26 cuenta 2, con 1 añadido por corrección.
+- `MigrationsModelTests` cubre `ReportingDesignTimeFactory`; `dotnet ef migrations has-pending-model-changes` de `ReportingDbContext` no da cambios.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **`ExpectedStartUtc` es una columna fuera de 04 §2.2 y 06.** El tablero la necesita para "sin registrar" (MET-005: inicio esperado más tolerancia antes de ahora) sin recalcular la zona de cada fila. Va con `RegistrationGraceMinutes` (S21) en "Cambios a docs propuestos" de 04 y 06.
+- `SUPUESTO:` **El barrido escribe `d+1`** (S8), más allá del `d−7..d` de 04 §2.7. Un alta de `d+1` posterior a la corrida no tiene fila hasta el barrido siguiente o su primer recálculo.
+- `SUPUESTO:` **Los ids de una fecha salen de sus jornadas.** Un invalidado a más de `open_workday_max_hours` de toda jornada no cuenta en ninguna fecha. Una fecha sin jornadas cuenta 0, no `null`: TimeTracking la contó y no encontró nada.
+- `SUPUESTO:` **`NoAgreement` es `0` en una fecha sin jornadas**: no hay registro sin convenio que marcar. La situación del convenio (`AgreementStatus`) sí se escribe en todas las fechas.
+- `SUPUESTO:` **Los conteos son `null` solo si TimeTracking no devolvió la fecha** (no pasa con la implementación de 32b-2, que devuelve toda fecha pedida) **o en una fila de antes.**
+- `SUPUESTO:` **La primera corrida después de desplegar reescribe las filas de `d−7..d+1` y las cuenta como _stale_ una vez** (S18). Sin producción todavía, el aviso de discrepancias de esa noche no indica un error. Las filas más antiguas quedan "sin dato".
+- `SUPUESTO:` **Los CHECK son conservadores:** `≤` en lugar de `=` para la suma de los tres estados (06 solo tiene tres, pero un estado nuevo no rompería el esquema). Entre `AgreementStatus` y la versión solo se exige que la versión tenga estado: `PendingReacceptance` y `Declined` llevan la versión aceptada antes, y `WithoutAgreement` puede no llevarla.
+- `SUPUESTO:` **Los conteos de un cambio de estado salen de TimeTracking al entregar el evento**, que sale en la transacción del cambio, así que ya lo ve. Los ids de cada fecha son los de las jornadas de Attendance en ese momento, que no cambian por el estado de un marcaje ya incluido.
+- `SUPUESTO:` **`ScheduleKind` es `varchar(8)` y `AgreementStatus` `varchar(24)`**: el primero es justo el largo de `Rotating` y `Flexible`, el segundo deja margen sobre `PendingReacceptance` (19). Los dos con intercalación BIN2, como las demás columnas de dominio.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 04 §2.2 (estructura, calendario, puntualidad, sujeción, banderas, calidad); 06 ENT-DailyEmployeeFact; S18 | `DailyEmployeeFact`, `ReportingDbContext` (7 CHECK), `ReportingVocabulary`, migración `ReportingDailyFactColumns` | `ReportingSchemaTests.RN_168_…`, `MigrationsModelTests` |
+| 04 §2.2 conteos; MET-041; RN-004, RN-005 | `CalculatedWorkday.Punches`, `AttendanceQueries.Workday`, `DailyFactProjection.PunchesOf`, `DailyFactWriter.CountPunchesAsync` | `DailyFactProjectionTests` (2), `ReportingDailyFactTests.RN_168_…`, `WorkdayEndToEndTests` (3 aserciones) |
+| RN-168, MET-045 (convenio); MET-005, MET-011 (inicio esperado, tolerancia); S2, S21 | `DailyFactProjection.Apply` | `DailyFactProjectionTests` (2), `ReportingDailyFactTests.RN_168_…` |
+| 04 §2.7 paso 6; S8; S18 | `DailyFactReconciliationJob` (`DaysAhead`), `WorkdayRecalculatedConsumer` | `DailyFactReconciliationTests` (3) |
+| 04 §2.7 (la fila como la fuente está ahora); RN-030, D18; MAJOR de la revisión de [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319) | `PunchStatusChangedConsumer`, `DailyFactWriter.RewriteAsync` | `ReportingDailyFactTests.RN_030_…`, `PunchStatusChangedConsumerTests` (4) |
+| 05 §3.4 (Reporting no lee `att`) | `Attendance.Contracts` | `Jornada.ArchitectureTests` |
+
+## 5. Tablero del día (parte 32c-1)
+
+`GET /api/v1/dashboards/today?scope=&workSiteId=&departmentId=` (API-Reports, `Dashboards_Today`): contadores de personas de hoy (MET-005, `met/v1`) de los trabajadores del alcance que tienen fila de hoy en `rep.DailyEmployeeFact`, con su presencia en vivo de TimeTracking (32b-2). Reutiliza el núcleo puro de 32a (`PresenceClassifier.Count` sin turno elegido, `MetricSets.InProg`, `MetricValue`). Sin migraciones ni logs nuevos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoint | `Dashboards/DashboardEndpoints.cs` | `Team.View` (x-roles MGR, HR, ADM, SUP), alcance de `IScopeResolver`, cuota `reports`, `Cache-Control: no-store`, `ETag` débil e `If-None-Match` → 304. 400 `ValidationFailed` (campo `scope`) y 404 `NotFound`, en es-MX y sin repetir la entrada. |
+| Consulta | `Dashboards/GetTodayBoard.cs` (`GetTodayBoardHandler`, `TodayBoardReader`) | Valida `scope` (`direct`, `chain` o nada) y que el centro (`GetWorkSiteNamesAsync`) y el área (`DepartmentExistsAsync`, contrato nuevo de Organization) sean del tenant. Con `scope`, el equipo de quien pregunta (por su registro de empleado) se interseca con el alcance del permiso: nunca lo amplía. Lee las filas de `d−1..d+1` (CDMX) con los filtros y el alcance en SQL (desde 32c-2, `DashboardRows.Between` con un solo parámetro OPENJSON aunque la lista pase de 2,100 ids; en 32c-1 el alcance se filtraba en memoria), elige la fila de hoy de cada trabajador y pide la presencia una vez por fecha de hoy (una o dos). |
+| Núcleo puro | `Dashboards/TodayBoard.cs`, `Persistence/DailyFactRows.cs` | `Today` (la fila cuya fecha es hoy en su zona de referencia; con dos, la posterior), `Input` (lo que lee el clasificador de 32a), `View` (contadores), `Tag`, `Matches` (comparación débil de RFC 9110 sobre una lista o `*`), `CacheKey`, `Describe` (el alcance como texto estable de ids) y, desde 32c-2, `ScopeKey` (ese texto resumido para la llave). `DailyFactRows.ToFactRow` convierte la fila en el `FactRow` de 32a. |
+| Contadores | `TodayBoard.View` | Con fuente: `scheduled`, `present` (`working` + `onBreak`), `notRegistered`, `remote`, `underReview`, `missingPunches` (filas de hoy con `MissingPunchOpenCount > 0`), `withoutAgreement` (MET-045: `WithoutAgreement` o `Declined`) y `presenceRate` con numerador y denominador. `late`, `lateNotified`, `absentJustified`, `traveling`, `alerts` y `kiosksOffline` van en `null` (S2). |
+| Caché | `ReportingModule`, `GetTodayBoardHandler`, `TodayBoard.EntryOptions` | `HybridCache` en memoria, 30 s (05 §11.2). Reporting la registra con `AddHybridCache` (idempotente, como Organization), para que un host o una prueba que carga Reporting sin Organization construya sus handlers, y referencia `Microsoft.Extensions.Caching.Hybrid`, ya fijado en `Directory.Packages.props`. Llave: `jornada:dashboards:today:{tenant}:Team.View:{alcance}:{equipo}:{centro}:{área}:{fecha ancla}`, solo ids. Desde 32c-2, `{alcance}` y `{equipo}` son `all`, `none` o el SHA-256 de `Describe` en base64url (43 caracteres, `ScopeKey`), así que la llave no crece con las unidades del alcance ni pasa el `MaximumKeyLength` de HybridCache (1,024 por defecto). La fábrica vuelve a abrir el `TenantScope` y su propio scope de DI, porque HybridCache no lleva el contexto de ejecución de quien llama. |
+| Cuota `reports` | `Jornada.Api/RateLimiting/ReportsLimits.cs`, `ReportsPolicy.cs`, `RateLimitingSetup` | 07 §1.7: cubeta de 120 por tenant que recupera una cada 0.5 s, sin cola; `RateLimiting:Reports:RequestsPerMinute` de 1 a 100,000 (otro valor detiene el host). Partición por el tenant del token, como `exports`. |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Dashboards/TodayBoardTests.cs` (27 casos):
+
+- `scope` válido e inválido; la intersección nunca amplía y `null` es todo el tenant;
+- la fila de hoy por zona: a las 00:30 de CDMX, Tijuana sigue en el día anterior; una zona desconocida cae en CDMX; un traslado entre zonas se queda con la fecha posterior;
+- la entrada del clasificador (inicio, tolerancia, modalidad y presencia; sin presencia, fuera y sin revisión; tolerancia nula o negativa, 0; día de descanso, no programado);
+- el escenario de las 09:20 con seis personas: 4 programados, 3 presentes (2 trabajando, 1 en pausa), 1 sin registrar, 1 remoto, 1 en revisión, 1 faltante, 2 sin convenio, tasa 2/4;
+- `withoutAgreement` en `null` si una fila no trae la columna; el tablero vacío; la fecha que comparten más filas;
+- el ETag no cambia con `asOf` y cambia con cualquier contador; `If-None-Match` débil, en lista y `*`;
+- `Describe` y `CacheKey`: el orden de las unidades no importa, el equipo y su alcance sí, la fecha cambia a medianoche de CDMX.
+
+En `tests/Jornada.Api.Tests/RateLimitingTests.cs`: los límites por defecto de `reports`, el 429 `RateLimited` con `RateLimit-Policy: "reports";q=2;w=60` por tenant (otro tenant y `exports` no se afectan) y la configuración inválida.
+
+De integración (SQL Server, en CI), `StructureEndpointsTests.TodayBoard.cs`:
+
+- `RF_REP_001_CA2_…`: el jefe derivado del cierre ve a sus dos reportes directos, no al reporte de su reporte ni a quien no tiene jefe; `chain` no amplía; el administrador ve 4 y, con `scope=direct`, 0; `scope=everyone` da 400 sin repetir la entrada; un trabajador sin reportes recibe 403.
+- `RF_REP_011_CA1_…`: RH de la razón social A sin filtro ve solo a A (2, 1 sin convenio); el centro de B le da 0; el área Ventas, 1 (el administrador, 2).
+- `SEC_002_…`: el administrador de otro tenant ve ceros y tasa `null`; el centro y el área de este tenant, y un centro inexistente, le dan 404 `NotFound` (SEC-003).
+- `The_board_is_never_stored_on_the_way_…`: `no-store` en 200 y 304, 304 con el ETag (también dentro de una lista), 200 con otro, y otro alcance trae otro ETag.
+- TST-050: fixture de `Dashboards_Today` (centro y área del tenant) y su entrada en la lista exacta de SEC-003; `ApiServer` sube la cuota `reports` como las demás.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **"Hoy" es la fecha de hoy en la zona de referencia de cada fila (S7 refinado)**, leída entre `d−1..d+1` de CDMX (la zona por defecto de un tenant, 06 §10.1). Un tenant con centros en dos zonas ve a cada quien con su propio hoy; la fecha de la respuesta es la que comparten más filas (empate: la posterior). Evita leer la zona del tenant, que no está en ningún contrato.
+- `SUPUESTO:` **S6 para hoy:** el alcance es el de hoy (`IEmployeeScopeFilter`) y la estructura de la fecha también, así que la intersección de 04 es el alcance mismo. `workSiteId` y `departmentId` filtran por el centro y el área de la fila del hecho; el área es exacta, sin su subárbol, hasta que el subárbol llegue a Reporting (32d-1).
+- `SUPUESTO:` **`scope=direct|chain` estrecha el alcance con el equipo de quien pregunta**, por su registro de empleado; sin registro, el tablero queda vacío. Un jefe cuyo `Team.View` llega a sus reportes directos ve lo mismo con `chain`.
+- `SUPUESTO:` **`DepartmentExistsAsync` es un contrato nuevo de Organization** para el 404 de un área de otro tenant (SEC-003); un área inactiva existe. El centro usa `GetWorkSiteNamesAsync`, que ya existía.
+- `SUPUESTO:` **Quien está en el alcance sin fila de hoy no aparece** (S8): el barrido crea las filas de hoy y mañana, y un alta del día aparece con el barrido o su primer marcaje.
+- `SUPUESTO:` **`missingPunches` cuenta personas con algún faltante abierto en su fila de hoy; `withoutAgreement` es `null` si alguna fila no trae la columna** (filas de antes de 32b-3, S18); `PendingReacceptance` no es "sin convenio" (MET-045). Una fila sin tolerancia cuenta con 0.
+- `SUPUESTO:` **La caché es la `HybridCache` en memoria, sin capa distribuida**, que Reporting registra con `AddHybridCache` igual que Organization (la segunda llamada no hace nada) y con el paquete ya fijado en `Directory.Packages.props`. Dos personas con el mismo alcance comparten la entrada; `asOf` dice cuándo se calculó (hasta 30 s antes).
+- `SUPUESTO:` **El ETag no incluye `asOf`**: un sondeo que encuentra los mismos contadores recibe su 304 aunque la caché haya renovado el tablero.
+- `SUPUESTO:` **La cuota `reports` no tiene ráfaga aparte**: la cubeta es el minuto entero. Toda petición cuenta, también un 304, un 400, un 403 o un 404; los límites por plan (`plat.Plan.LimitsJson`) llegan con los planes.
+- `SUPUESTO:` **El alcance se aplica en SQL con un solo parámetro OPENJSON** (desde 32c-2, §6): la lista de ids viene de Organization y puede pasar del límite de 2,100 parámetros de SQL Server. En 32c-1 se leían las filas de las tres fechas del tenant y el alcance se aplicaba en memoria. Con la caché de 30 s, una lectura por llave cada 30 s como mucho.
+- `SUPUESTO:` (S9) **`Team.View` es exactamente el permiso de los roles de 07** (MGR, HR, ADM); la matriz le suma SUP. `Report.View` abriría el tablero también a nómina, auditoría y el visor ejecutivo.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-001 CA2 (alcance del jefe); MET-005 | `DashboardEndpoints`, `GetTodayBoardHandler`, `TodayBoardReader`, `TodayBoard` | `StructureEndpointsTests.RF_REP_001_CA2_…`, `TodayBoardTests` |
+| RF-REP-011 CA1 (alcance de RH en el servidor) | `TodayBoardReader` (alcance, filtros) | `StructureEndpointsTests.RF_REP_011_CA1_…` |
+| SEC-002, SEC-003 | `GetTodayBoardHandler` (404), RLS de `rep`, llave de la caché por tenant | `StructureEndpointsTests.SEC_002_…`, `Tst050Tests.SEC_003_…` |
+| SEC-028, SEC-029 (TST-050) | `RequiredPermissionMetadata(Team.View)` | `Tst050Tests` (matriz de x-roles) |
+| MET-045; S2; S18 | `TodayBoard.View` | `TodayBoardTests` |
+| 05 §11.2 (caché 30 s); 07 `GET /dashboards/today` (304, no-store) | `GetTodayBoardHandler`, `TodayBoard.Tag`/`Matches`/`CacheKey` | `TodayBoardTests`, `StructureEndpointsTests.The_board_is_never_stored_on_the_way_…` |
+| 07 §1.7 (cuota `reports`) | `ReportsLimits`, `ReportsPolicy`, `RateLimitPolicies.Reports` | `RateLimitingTests` (3), `OpenApiDocumentTests` |
+
+## 6. Mi equipo hoy (parte 32c-2)
+
+`GET /api/v1/team/today?scope=&shift=&date=&limit=&cursor=` (API-Team, `Team_Today`, UX-050): los contadores y los turnos de todo el alcance, y la lista de personas ordenada por urgencia con su estado, su primera entrada, su inicio esperado, su modalidad y sus banderas. Reutiliza el núcleo de 32a (`PresenceClassifier.Count` con turno elegido y `PresenceClassifier.Order`) y lo de 32c-1 (`TodayBoard`, `DailyFactRows`, ETag y caché). Sin migraciones ni logs nuevos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoint | `Dashboards/DashboardEndpoints.cs` | `Team.View` (x-roles MGR, HR, ADM, SUP), alcance de `IScopeResolver`, cuota nueva `read`, `Cache-Control: no-store`, `ETag` débil e `If-None-Match` → 304. 400 `ValidationFailed` por campo (`scope`, `shift`, `date`, `limit`, `cursor`), en es-MX y sin repetir la entrada. Sin ids en la ruta ni en la consulta, así que no hay 404. |
+| Consulta | `Dashboards/GetTeamToday.cs` (`GetTeamTodayValidator`, `GetTeamTodayHandler`, `TeamTodayReader`) | El validador revisa los formatos; el handler, que `date` sea hoy o ayer. `scope=direct\|chain` estrecha con el equipo de quien pregunta, como en 32c-1. El tablero sin nombres sale de la caché. De la página se piden los nombres a Organization (`GetEmployeeDisplayNamesAsync`, una lectura de hasta 200). |
+| Núcleo puro | `Dashboards/TeamToday.cs` | `TryParseShift` (`HH:mm` → minuto del día), `TryParseDate` (ISO), `IsTodayOrYesterday` (zona por defecto del tenant), `Board` (turnos por `ShiftStartLocalMinute`, contadores y entradas por urgencia), `Page` (cursor por llave), `View` (nombres e iniciales), `Tag`, `CacheKey` e `Initials`. |
+| Filas comunes | `Dashboards/DashboardRows.cs`; `TodayBoard.SharedDate` | Lo comparten los dos tableros: el alcance intersecado con el equipo; las filas de un rango de fechas con el alcance en SQL (`EF.Parameter(ids).Contains`, un solo parámetro OPENJSON aunque la lista pase de 2,100 ids); la presencia una vez por fecha. `TodayBoardReader` de 32c-1 ya lo usa y deja de filtrar en memoria. |
+| Contadores y turnos | `TeamToday.Board` | `scheduled`, `present`, `working`, `onBreak`, `notRegistered`, `remote` y `underReview` del clasificador de 32a; `late`, `lateNotified`, `absentJustified`, `traveling` y `alerts` en `null` (S2). Con `shift`, los contadores son de ese turno. `shifts` lista cada hora de entrada (`HH:mm`) con cuántas personas tiene. |
+| Personas | `TeamToday.Board`, `Page`, `View` | Orden de `PresenceClassifier.Order`. Cada persona: `employeeId`, `displayName` e `initials` (`null` si Organization no tiene el nombre), `state`, `firstClockIn`, `expectedStart`, `workMode`, `flags` (`UnderReview`, `MissingPunch`, `WithoutAgreement`, en ese orden) y `local` (07 §1.8: zona de referencia y horas `HH:mm` de la fila). `nextCursor` mientras queden personas. |
+| Caché | `GetTeamTodayHandler`, `TodayBoard.EntryOptions` | La misma `HybridCache` de 30 s. Llave: `jornada:team:today:{tenant}:Team.View:{alcance}:{equipo}:{turno}:{fecha}`, solo ids, con el alcance y el equipo resumidos por `TodayBoard.ScopeKey` como en el tablero del día. La entrada no lleva nombres: se leen por página fuera de la caché. La fábrica abre el `TenantScope` y su scope de DI, como en 32c-1. |
+| ETag | `TeamToday.Tag` | SHA-256 de la fecha, la versión de métricas, el turno, el cursor, los contadores, los turnos y las personas de la página, sin nombres ni `asOf`. |
+| Cuota `read` | `Jornada.Api/RateLimiting/ReadLimits.cs`, `ReadPolicy.cs`, `RateLimitingSetup` | 07 §1.7: 600 por minuto por persona (partición tenant + sujeto, como `punch-online`), cubeta que recupera una cada 100 ms, sin cola; `RateLimiting:Read:RequestsPerMinute` de 1 a 100,000 (otro valor detiene el host). Por ahora solo la declara `/team/today`. |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Dashboards/TeamTodayTests.cs` (21 casos):
+
+- `shift` y `date` válidos e inválidos; hoy y ayer sí, anteayer y mañana no;
+- RF-REP-001 CA1 adaptado en el núcleo: 40 personas en el turno de 22:00 y 1 en el de 09:00, a las 22:15 con 35 trabajando: con `shift=22:00`, 40 programados, 35 presentes y 5 sin registrar, `late`/`lateNotified`/`absentJustified` en `null`; turnos `[09:00 = 1, 22:00 = 40]`; sin turno, 41 y 6;
+- el orden por urgencia, las horas locales de Tijuana y las banderas;
+- páginas de 3 sobre 7 personas, también con un cursor cuya persona ya no está;
+- el ETag no cambia con los nombres; las iniciales; la llave de la caché; el validador (campos y cursor de otros filtros).
+
+En `tests/Jornada.Api.Tests/RateLimitingTests.cs` (3): los límites por defecto de `read` (600, 100 ms), el 429 `RateLimited` con `RateLimit-Policy: "read";q=2;w=60` por persona (otra persona del mismo tenant no se afecta) y la configuración inválida que detiene el host.
+
+De integración (SQL Server, en CI), `StructureEndpointsTests.TeamToday.cs`:
+
+- `RF_REP_001_CA1_adapted_…`: 40 filas del turno de 22:00 y 1 del de 09:00, 35 con estado de marcaje abierto. A las 22:15 (`shift=22:00`): 40, 35 y 5. A las 00:30 del día siguiente, `date=` de ayer sigue el turno; sin `date`, el turno de hoy tiene 0; anteayer da 400.
+- `RF_REP_001_CA2_…`: el jefe con tres reportes directos (uno trabajando) recibe con `limit=2` dos personas con nombres e iniciales, y con el cursor la tercera; un cursor de otros filtros da 400 y `shift=noche` también, sin repetir la entrada; el administrador ve 4; un trabajador sin `Team.View`, 403.
+- `SEC_002_…`: el administrador de otro tenant no ve a ninguna de estas personas; `no-store` en 200 y 304; 304 con el ETag; otro turno trae un 200 nuevo.
+- TST-050: fixture de `Team_Today` (sin ids, así que no entra en la lista de SEC-003). `ApiServer` sube la cuota `read` como las demás.
+
+`TodayBoardPerformanceTests` (TST-103, RNF-011, informativa): siembra con SQL 2,000 trabajadores (razón social, centro, empleo y adscripción), su hecho de hoy y el estado de marcaje de la mitad. Hace 1 lectura de calentamiento y 50 medidas sin caché de cada tablero (`TodayBoardReader`, y `TeamTodayReader` más los nombres de una página de 200). Pide p95 ≤ 2 s y entre 1 y 10 comandos de EF por lectura, contados en todos los `DbContext` con un interceptor, así que un N+1 la hace fallar. Escribe p50, p95 y máximo en la salida.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` (S7) **Sin `date`, "hoy" es el de cada fila en su zona**, como en el tablero del día. **`date` acepta hoy y ayer en la zona por defecto del tenant** (CDMX, 06 §10.1), para seguir el turno de 22:00 después de medianoche, y lee las filas de esa fecha.
+- `SUPUESTO:` (S16) **Una página tiene hasta 200 personas y `limit` vale 200 por defecto** (lo que Organization lee de nombres a la vez), no los 50 de 07 §1.5. Los contadores y los turnos son de todo el alcance.
+- `SUPUESTO:` **El cursor va por llave en el orden de urgencia**: alguien cuyo estado cambia entre dos páginas puede salir dos veces o ninguna, y el siguiente sondeo lo pone en su lugar. Un cursor de otros filtros da 400.
+- `SUPUESTO:` **`notice` no va en la respuesta hasta BLK-F2-005** (DD-3), y las banderas son solo las que tienen fuente (sin `Late`).
+- `SUPUESTO:` **`displayName` e `initials` van en `null` si Organization no tiene el nombre.** Los nombres no entran en la caché, el ETag ni los logs: solo en la respuesta.
+- `SUPUESTO:` **El ETag no incluye los nombres**: un cambio de nombre, por sí solo, no cambia el ETag (y tampoco `asOf`, como en 32c-1).
+- `SUPUESTO:` **La respuesta añade `metricVersion`, `shift`, `shifts` y `nextCursor`, y la lista se llama `people`** (como el ejemplo de 07 `GET /team/today`), no `items` (07 §1.5).
+- `SUPUESTO:` **La cuota `read` no tiene ráfaga aparte** y toda petición cuenta, también 304, 400 y 403. Solo la declara `/team/today`; las demás lecturas de 07 se suman cuando se toquen.
+- `SUPUESTO:` **El alcance se filtra en SQL con un parámetro OPENJSON** en los dos tableros (sustituye el filtro en memoria de 32c-1).
+- `SUPUESTO:` (S8) **Quien está en el alcance sin fila de la fecha no aparece**, como en el tablero del día.
+- `SUPUESTO:` **La prueba de rendimiento llama a los lectores directamente** (sin HTTP ni caché) y su p95 ≤ 2 s corre en CI aunque el plan la llame informativa; si resulta inestable, se baja a solo reportar.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-001 CA1 adaptado (turno de 22:00, DD-3) | `TeamToday.Board` (turno elegido), `GetTeamTodayHandler` (`date`) | `TeamTodayTests`, `StructureEndpointsTests.RF_REP_001_CA1_adapted_…` |
+| RF-REP-001 CA2 (alcance del jefe, urgencia); UX-050 | `DashboardEndpoints`, `GetTeamTodayHandler`, `TeamTodayReader`, `TeamToday.Page`/`View` | `StructureEndpointsTests.RF_REP_001_CA2_…`, `TeamTodayTests` |
+| RF-REP-011 CA1 (alcance en el servidor) | `DashboardRows.Between` (OPENJSON) | `StructureEndpointsTests.RF_REP_001_CA2_…`, `TodayBoardPerformanceTests` |
+| SEC-002 | RLS de `rep`, llave de la caché por tenant | `StructureEndpointsTests.SEC_002_…` |
+| SEC-028, SEC-029 (TST-050) | `RequiredPermissionMetadata(Team.View)` | `Tst050Tests` (matriz de x-roles) |
+| RNF-011 (TST-103) | `DashboardRows`, `TeamTodayReader`, `TodayBoardReader` | `TodayBoardPerformanceTests` |
+| 07 §1.7 (cuota `read`) | `ReadLimits`, `ReadPolicy`, `RateLimitPolicies.Read` | `RateLimitingTests` (3), `OpenApiDocumentTests` |
+| 07 `GET /team/today` (304, no-store, §1.8 `local`) | `TeamToday.Tag`/`CacheKey`, `DashboardEndpoints` | `TeamTodayTests`, `StructureEndpointsTests.SEC_002_…` |
+
+### MINOR de la revisión de [#320](https://github.com/Eduard0corona/ChecadorDigital/pull/320)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La llave de la caché crecía con las unidades del alcance: con muchas unidades podía pasar del `MaximumKeyLength` de HybridCache (1,024 por defecto), que entonces no guarda la entrada y cada sondeo recalcula el tablero | `Dashboards/TodayBoard.cs` (`ScopeKey`), `Dashboards/TeamToday.cs` (`CacheKey`); `TodayBoardTests.The_key_of_the_cache_keeps_its_length_…` | `ScopeKey` deja `all` y `none` como están y resume cualquier otro alcance en el SHA-256 de `Describe` en base64url (43 caracteres). Las dos llaves lo usan para el alcance y el equipo. La prueba arma un alcance de 60 áreas cuyo `Describe` pasa de 1,024 caracteres: la llave de cada tablero queda por debajo de 256 y sigue distinguiendo el alcance y el equipo con un área menos. |
+| Ninguna prueba ejercía la presencia viva de `TodayBoardReader` (la lectura por fecha y la mezcla) | `tests/Jornada.Modules.Reporting.Tests/Dashboards/DashboardRowsTests.cs`; `StructureEndpointsTests.MET_005_the_board_counts_who_is_working_or_on_a_break_now_…`; `WorkingAsync` con `onBreak` | Unitaria: con un `ITimeTrackingQueries` falso que registra cada llamada, filas de dos fechas (hoy en CDMX y ayer en Tijuana) dan una lectura por fecha con sus trabajadores y el mismo instante, y las respuestas se mezclan; sin filas no se lee. De integración: con dos trabajando y una en pausa en `time.EmployeePunchState`, el tablero de las 12:00 da 4 programados, 3 presentes (2 trabajando, 1 en pausa), 1 sin registrar, 0 en revisión y tasa 3/4. |
+| La nota decía que la caché era la que registra Organization, "sin paquetes nuevos" | §5 (fila "Caché" y su `SUPUESTO:`) | Dice que Reporting llama a `AddHybridCache` (idempotente, como Organization) y referencia el paquete ya fijado en `Directory.Packages.props`. |
+
+## 7. Reportes en pantalla (parte 32d-1)
+
+`GET /api/v1/reports/{reportCode}?from=&to=&granularity=&groupBy=&mode=&employerId=&workSiteId=&departmentId=&teamId=&managerId=&managerReach=&employeeId=&workMode=&limit=&cursor=` (API-Reports, `Reports_Get`): asistencia (REP-005, alias `attendance`) y trabajado contra programado (REP-010, alias `worked-vs-scheduled`) con las métricas `met/v1` de 32a sobre `rep.DailyEmployeeFact`. Reutiliza `DailyFactRows.ToFactRow`, `DashboardRows.Between` (alcance en SQL con un parámetro OPENJSON) y `TodayBoard.InstantText` de 32c, y `NameCursor` de 29. Sin migraciones ni logs nuevos. La vista de matriz trabajador × día (`view=matrix`, REP-004) se separa en la parte 32d-1b para no pasar de ~1,500 líneas.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoint | `Reports/ReportEndpoints.cs` | `Report.View` con el alcance de `IScopeResolver`, cuota `reports`, `Cache-Control: no-store`. 400 `ValidationFailed` por campo, 404 (reporte desconocido o un id de filtro que el tenant no tiene) y 422. `x-rf`: RF-REP-003, RF-REP-006, RF-REP-011; `x-sec`: SEC-002, SEC-003, SEC-028, SEC-029. |
+| Catálogo y vocabularios | `Reports/ReportDefinitions.cs` | `REP-005`/`attendance` y `REP-010`/`worked-vs-scheduled`; cualquier otro código (también `record-quality`, que llega en 32d-2) es 404. Rango de 92 días a lo más y 10,000 filas a lo más. Granularidad `day`, `week`, `month` o ninguna (el periodo completo, `"period"` en la respuesta); `year` y `payPeriod` son válidas pero 422 `ReportOptionNotAvailable`; `mode=current` o ninguno, `asClosed` es 422 (S13). |
+| Validación | `Reports/GetReport.cs` (`GetReportValidator`) | Fechas ISO obligatorias, `to ≥ from`, rango ≤ 92 días, vocabularios de 07, `managerReach` solo con `managerId`, `limit` de 1 a 200 (50 sin él) y un cursor de esta misma consulta (los filtros van en el cursor). Mensajes en es-MX sin repetir la entrada. |
+| Filtros | `GetReportHandler.FilterAsync`, `ReportFilter` | Cada id se comprueba en el tenant (RLS de Organization): uno que no existe es 404 (SEC-003); uno del tenant fuera del alcance solo deja el reporte vacío. Área con su subárbol de hoy (S15); equipo por la vigencia de la membresía en la fecha de cada fila (D38); jefe con `direct` (jefe de la fecha de la fila) o `chain` (él y todos bajo él hoy); razón social, centro, trabajador y modalidad efectiva (RN-140) van a SQL. |
+| Alcance | `ReportReach` | Intersección (S6, DD-1): el trabajador debe estar en el alcance de hoy (`IEmployeeScopeFilter`) **y** su estructura de la fecha de la fila también: la razón social, el centro, el área (con su subárbol) o el equipo vigente de la fecha, o el jefe de la fecha para el alcance de equipo. Un traslado hacia el alcance muestra solo las fechas desde el traslado; hacia fuera, ninguna. |
+| Agrupación y periodos | `ReportPeriods`, `ReportBuilder.Lines` | Periodos recortados al rango; la semana empieza en el `week_start_day` del catálogo vigente en `from` (RN-006). `groupBy` por la unidad de la fecha de cada fila; con `team`, un trabajador en dos equipos cuenta en los dos y una sola vez en los totales; las filas sin la unidad van a un grupo con `groupId` nulo. Orden por id del grupo y fecha del periodo. |
+| Cifras | `ReportBuilder.Figures` | Trabajadores distintos y días-trabajador; asistencia con `AttendanceMetrics` (programados, tasa de asistencia, sin registro, tasa de días trabajados, huérfanos) y el cierre de evaluación (`CERR`) de las políticas más largas del rango (S5); horas con `WorkedTimeMetrics` (programadas, trabajadas, provisionales, en disputa, por día trabajado; esperadas en `null`, S3) más `differenceHours` = trabajadas − programadas y las jornadas incompletas (MET-020). Cada métrica lleva valor, numerador, denominador, provisionales y en disputa; una métrica sin fuente es `null` (S2). Banderas: días-trabajador provisionales, corregidos, en disputa y sin convenio (`null` si alguna fila no tiene la columna). |
+| Respuesta | `Reports/ReportViews.cs` | `reportCode`, `alias`, `metricVersion`, `asOf`, `dataAsOf` (la última actualización de las filas leídas), `from`, `to`, `granularity`, `groupBy`, `mode`, `weekStart`, `filters`, `notices` (`AuthorizedAbsencesNotRecorded`, y `AuthorizedOvertimeNotRecorded` en REP-010), `provisional` y `disputed` (n_prov, n_disp), `totals`, `rowCount`, `rows` (grupo, nombre, periodo y cifras) y `nextCursor`. |
+| Nombres | `GetReportHandler.NamesAsync` | Solo de la página: razones sociales, centros, áreas, equipos y personas. El nombre de un jefe fuera del alcance va en `null`. Nunca en logs. |
+| Organization | `IReportStructure` (`Organization.Contracts/ReportStructure.cs`), `ReportStructureQueries` | Subárbol de un área (de `DepartmentClosure`), membresías de equipos que se cruzan con el rango (de todos o de algunos), nombres de áreas y equipos (hasta 200 por lectura) y las políticas `Attendance` más largas de `open_workday_max_hours` y `absence_detection_delay_hours` vigentes en el rango, con sus valores por defecto. |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Reports/ReportTests.cs` (30 casos):
+
+- el catálogo por código y alias, los reportes que no existen, `year`/`payPeriod` válidas pero para después y los vocabularios de 07;
+- periodos recortados al rango y la semana que empieza en el día del catálogo;
+- RF-REP-011 CA1: RRHH de la razón social A solo ve las filas de A, y del trasladado solo las fechas desde el traslado (los 16 días hábiles del 10 al 31);
+- quien el alcance no alcanza hoy no se ve, ni en una fecha en que su unidad sí estaba en él;
+- el jefe ve las filas cuyo jefe de la fecha es él, más las suyas; directo y cadena;
+- una unidad del alcance se compara con la de la fecha de la fila; los filtros también;
+- RF-REP-006 CA1 adaptado: 46 h programadas y 47.5 h trabajadas dan +1.5 h (sin la parte autorizada, DD-3); CA2: con `workMode=remote` solo suman los días remotos (16 h);
+- la asistencia de la quincena de León: tasas con su numerador y denominador, huérfanos y banderas; sin la columna del convenio en alguna fila, su bandera es `null`;
+- grupos por equipo y semana (un trabajador en dos equipos cuenta en ambos y una vez en los totales), el grupo sin unidad y las páginas con cursor.
+
+De integración (SQL Server, en CI), `StructureEndpointsTests.Reports.cs`:
+
+- `RF_REP_011_CA1_…`: RRHH de Alfa ve 2 trabajadores y 8 días (el trasladado solo desde el miércoles), el administrador 15, `employerId` de Beta 7 (y 0 para RRHH de Alfa: un filtro nunca amplía); `groupBy=employer&granularity=day` da 10 filas, en páginas de 3 con cursor; un cursor de otra consulta es 400. `no-store`, `REP-005` y `met/v1`.
+- `RF_REP_006_…`: 40 h programadas y 41.5 h trabajadas dan +1.5 h, `expectedHours` en `null`; con `workMode=remote`, 16 h.
+- `SEC_002_…`: el área filtra con su subárbol; el administrador de otro tenant ve 0 filas y `dataAsOf` nulo, y cada filtro con un id de este tenant (razón social, centro, área, trabajador y jefe) le da 404 (SEC-003).
+- `The_options_without_a_source_…`: `asClosed`, `year` y `payPeriod` son 422 `ReportOptionNotAvailable`; `record-quality` es 404; la validación da 400 por campo sin repetir la entrada; 110 trabajadores × 92 días por trabajador y día pasan de 10,000 filas: 422 `ReportTooLarge` (por trabajador sin día, 110 filas).
+
+En `StructureEndpointsTests.ReportStructure.cs`: el subárbol, las membresías con vigencia, los nombres y el cierre más largo (16 h y 6 h por defecto; con un valor de equipo de 20 h desde el 15 de noviembre, 20 h en un rango de otoño y 16 h en octubre). TST-050: fixture de `Reports_Get` con todos sus ids y entrada en la lista de SEC-003.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` (S1) **Sin `rep.PeriodUnitFact` ni caché**: una lectura de las filas del rango por consulta (búsqueda por fecha con el alcance en un parámetro OPENJSON y los filtros que tienen columna) y el resto en memoria con la estructura de la fecha de cada fila. Un reporte se pide, no se sondea.
+- `SUPUESTO:` **Un reporte en pantalla abarca 92 días a lo más** (una quincena, un mes o un trimestre); más es 400.
+- `SUPUESTO:` (S6, DD-1) **El alcance es la intersección**: el alcance de hoy y la estructura de la fecha de la fila. Un trasladado fuera del alcance ya no muestra sus fechas pasadas a quien lo tenía; uno dado de baja sigue visible en la unidad de su última adscripción.
+- `SUPUESTO:` **Una fila sin jefe (escrita antes de 32b-1) nunca es del equipo de nadie**, ni para el alcance ni para el filtro `managerId`.
+- `SUPUESTO:` **La semana empieza en el `week_start_day` vigente en `from`** para todo el reporte, leído del catálogo normativo (RN-006) en vez de un contrato nuevo de Organization.
+- `SUPUESTO:` (S5) **El cierre de evaluación usa las políticas más largas vigentes en el rango** en todo el reporte: cierra después, nunca antes.
+- `SUPUESTO:` **El nombre de un jefe solo se muestra si está en el alcance** de quien pregunta; si no, el grupo va con su id y nombre `null`.
+- `SUPUESTO:` **Las filas van por id del grupo y luego por periodo**, no por nombre: el cursor no depende de nombres que pueden cambiar.
+- `SUPUESTO:` **Las banderas son conteos de días-trabajador** (provisionales, corregidos, en disputa, sin convenio), y `provisional`/`disputed` del encabezado son los del total.
+- `SUPUESTO:` **`differenceHours` = trabajadas − programadas** (RF-REP-006 CA1 sin la parte autorizada, DD-3).
+- `SUPUESTO:` (S13) **`mode=asClosed`, `year` y `payPeriod` son 422 `ReportOptionNotAvailable`** mientras no existan `PayPeriod` (BLK-F3-001) ni `rep.PeriodUnitFact` (BLK-F3-003).
+- `SUPUESTO:` **`managerReach` sin `managerId` es 400**; `managerId` sin `managerReach` es `direct`.
+- `SUPUESTO:` **Los avisos van como códigos** (`AuthorizedAbsencesNotRecorded`, `AuthorizedOvertimeNotRecorded`); la web los traduce (S3).
+- `SUPUESTO:` (DD-5) **`ExecutiveViewer` tiene alcance `Nothing`**: recibe un reporte vacío, no un 403.
+- `SUPUESTO:` **Un id de filtro del tenant fuera del alcance da un reporte vacío**, no 404: solo un id que el tenant no tiene es 404 (SEC-003).
+- `SUPUESTO:` **La vista de matriz (`view=matrix`, REP-004, RF-REP-003 CA1) va en la parte 32d-1b** (§9).
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-011 CA1 (alcance por razón social; traslado, DD-1) | `ReportReach`, `GetReportHandler.ReadAsync` | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpointsTests.RF_REP_011_CA1_…` |
+| RF-REP-006 CA1 adaptado (DD-3) y CA2 (filtro remoto) | `ReportBuilder.Figures`, `ReportFilter` | `ReportTests.RF_REP_006_CA1_adapted_…`, `ReportTests.RF_REP_006_CA2_…`, `StructureEndpointsTests.RF_REP_006_…` |
+| RF-REP-003 (REP-005: asistencia con totales) | `ReportBuilder`, `AttendanceMetrics` | `ReportTests.The_attendance_of_a_fortnight_…`; la matriz y su CA1, en §9 (32d-1b) |
+| SEC-002, SEC-003 | RLS de `rep` y de `org`; `FilterAsync` | `StructureEndpointsTests.SEC_002_…`, `Tst050Tests` (lista de SEC-003) |
+| SEC-028, SEC-029 (TST-050) | `RequiredPermissionMetadata(Report.View)` | `Tst050Tests` (matriz de x-roles y fixture `Reports_Get`) |
+| 07 `GET /reports/{reportCode}` (§1.5 cursor, 422 `ReportTooLarge`, S13) | `GetReportValidator`, `GetReportHandler`, `ReportBuilder.Page` | `StructureEndpointsTests.The_options_without_a_source_…`, `ReportTests.The_pages_…` |
+| RN-006 (inicio de semana), S5 (cierre), S15 (subárbol), D38 (vigencia) | `ReportPeriods`, `IReportStructure` | `ReportTests.The_periods_…`, `StructureEndpointsTests.A_report_reads_the_subtree_…` |
+
+## 8. Calidad del registro y centros bajo umbral (parte 32d-2)
+
+`GET /api/v1/reports/record-quality` (o `REP-019`; API-Reports, `Reports_Get`): la calidad y defendibilidad del registro con las métricas `met/v1` de 32a sobre `rep.DailyEmployeeFact`, más los centros bajo el umbral de convenio aceptado con sus trabajadores. Reutiliza todo el armado de 32d-1 (catálogo, validación, filtros, `ReportReach`, periodos, grupos, páginas y nombres); solo agrega el reporte al catálogo, sus cifras y los destacados. Sin migraciones, contratos nuevos de Organization ni logs nuevos. La lista de presencia del día (REP-003) no entra aquí: su forma (personas, no grupos × periodos) no cabe en `ReportView`, la lista en pantalla ya existe como `/team/today` (UX-050, 32c-2) y lo que falta es su CSV, que va en la parte 32e-2.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Catálogo | `Reports/ReportDefinitions.cs` | `ReportKind.RecordQuality`: `REP-019`/`record-quality`. `REP-003` y los demás códigos de 04 siguen en 404. |
+| Cifras | `ReportBuilder.Figures`, `ReportRecordQualityView` | En los totales y en cada fila: MET-020 (jornadas incompletas, días con marcaje y su tasa; las vencidas en `null`), MET-041 (marcajes y tasas de válidos, en revisión, que entraron en revisión, anulados y por corrección; los intentos rechazados en `null`), MET-043 parcial (tasa de jornadas corregidas), MET-044 (jornadas, tasa y minutos en disputa; sin consentimiento en `null`), MET-045 al corte (`agreementCut`, tasa de convenio aceptado, pendientes de reaceptación, sin convenio y tasa de jornadas sin convenio), MET-058 y MET-059 con su desglose (abiertos, cerrados sin resolver y resueltos en `null`). Una métrica sin fuente es `null` (S2). |
+| Corte de MET-045 | `ReportBuilder.CutOf` | La última fecha del periodo, o hoy (zona por defecto del tenant, S7) en un periodo en curso; el de los totales es el del rango y el de cada fila, el de su periodo. |
+| Destacados | `Reports/RecordQualityHighlights.cs`, `GetReportHandler.HighlightsAsync` | Sobre las filas del alcance al corte de los totales, por el centro de la fila de cada trabajador ese día: los centros con `aceptados × 100 < personas × 95` (razón `AgreementBelowThreshold`), del peor al mejor (y por id), hasta 200; cada uno con su MET-045, cuántos no tienen el convenio aceptado y quiénes, por urgencia (sin convenio, rechazado, pendiente de reaceptación) y por id, hasta 200 entre todos los centros. Nombres del centro y de los trabajadores de Organization en una lectura cada uno; un centro sin columna de convenio al corte no se destaca. |
+| Respuesta | `Reports/ReportViews.cs` | `highlights` (solo en REP-019; `null` en los otros) con `workSiteId`, `workSiteName`, `reasons`, `agreementRate`, `withoutAcceptedAgreement` y `workers` (`employeeId`, `displayName`, `agreementStatus`). `notices` de REP-019: `AuthorizedAbsencesNotRecorded` y `EnforceabilityNotEvaluated`. |
+| Endpoint | `Reports/ReportEndpoints.cs` | La descripción nombra REP-019, sus métricas y su audiencia; `x-rf` suma RF-REP-010. |
+| Audiencia de REP-019 | `ReportCatalog.AudienceOf`, `IScopeResolver.ResolveAmongAsync` (`EffectivePermissions`), `ReportEndpoints.GetAsync` | 04 §4 deja REP-019 a "RH · Dir (agregado) · Aud", más estrecho que los roles con `Report.View` (también jefe, nómina, trabajador y soporte). El endpoint lo lee solo con el alcance de los roles de su audiencia que cuentan en la sesión (RH, `TenantAdmin`, auditor y dirección, con el segundo factor de SEC-024); si ninguno tiene el permiso, 404 `NotFound` como un reporte que no existe (SEC-003), nunca 403 (SEC-029: los `x-roles` del endpoint no cambian). El equipo de un jefe que además es RH no entra al reporte. Dirección no alcanza a ningún trabajador (agregados, D40) y lo lee vacío. |
+| Corrección a 32a | `Domain/Metrics/RecordQualityMetrics.cs` (`RateOverDays`) | Una tasa sobre `DM` solo cuenta en su numerador los días que están en `DM`: un día cuyo único marcaje se anuló por corrección puede quedar corregido sin marcaje vigente, y antes hacía que `MetricValue.Rate` lanzara (numerador > denominador) y el reporte diera 500 (TST-099). |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Reports/RecordQualityReportTests.cs` (8 casos), 3 filas nuevas en `ReportTests` y una en `tests/Jornada.Api.Tests/ScopeAuthorizationTests.cs`:
+
+- las cifras de REP-019 contra los *fixtures* de León, marzo de 2027 (32a): cada métrica con su numerador y denominador, el corte, los provisionales y las que no tienen fuente en `null` (TST-091);
+- **RF-REP-010 CA1:** un centro con 3 de 25 sin convenio aceptado (12 %) se destaca con los tres, por urgencia;
+- un centro en 95 % exacto o sin la columna de convenio no se destaca; los bordes de `IsUnder`;
+- el orden del peor al mejor y los topes de 200 trabajadores entre todos los centros;
+- el corte: la última fecha de un periodo pasado u hoy en uno en curso; sin cierre, `ArgumentException` (sin corte, desde 32d-1b, MET-045 no disponible);
+- RRHH de una razón social ve las cifras y los destacados de su alcance solamente; la audiencia de REP-019 es RH, `TenantAdmin`, auditor y dirección, y los otros reportes son de todos los roles de `Report.View`;
+- `ResolveAmongAsync`: un jefe que además es RH de una razón social alcanza solo la razón social; nómina, jefe, trabajador y soporte dan `null`; dirección, `Nothing`; sin segundo factor RH no cuenta; un rol de la audiencia sin el permiso o un permiso inexistente, `null`; anónimo, `null`;
+- **TST-099** en el reporte: el día huérfano, con la entrada agregada y con la salida anulada; la identidad de control de MET-004, `ORPH ⊆ ATT`, `ORPH ∩ TRAB = ∅` y el desglose de MET-059 en los tres.
+
+De integración (SQL Server, en CI):
+
+- `StructureEndpointsTests.RecordQuality.cs`, `RF_REP_010_CA1_…`: con 25 personas al corte en el centro A (22 aceptados; Carla aceptó hasta que llegó una versión nueva el viernes) y 20 en el B (19, 95 %), solo A se destaca, con "Ana Zamora" sin convenio, "Bruno Arias" rechazado y "Carla Mena" pendiente; totales 41 de 45, 2 pendientes y 2 sin convenio; los avisos, `no-store` y `REP-019`; por centro, cada fila con su MET-045; `attendance` sin destacados.
+- `RF_REP_011_…`: nómina de todo el tenant y Elena como trabajadora reciben 404 `NotFound` en `record-quality` y en `REP-019` (sin ningún nombre) y siguen leyendo `attendance`; Ana, jefa de Bruno y Carla y RRHH de Beta, ve en REP-019 solo a Darío (su equipo no cuenta) y en REP-005 a los tres; RRHH de Alfa ve a Elena y Bruno (1 de 3), nunca a Darío; el administrador y el auditor ven los dos centros, el peor (B, 0 de 1) primero.
+- `WorkdayEndToEndTests.OrphanPunch.cs`, **TST-099 de punta a punta** con los módulos reales: un día programado con solo un `ClockOut` a las 18:00 por la API se lee en `attendance` y `record-quality` como RRHH: asistió sin trabajar y es huérfano; la entrada de las 09:00 que propone RRHH y acepta el trabajador lo lleva a `TRAB` (8 h, corregido) y fuera de `ORPH`; en otra prueba, la anulación aceptada de la salida lo saca de `ATT` ("Sin registro") y el marcaje sigue en `time.Punch`. En cada paso, la identidad de control y los invariantes de conjuntos.
+- `StructureEndpointsTests.Reports.cs`: el código que da 404 ahora es `punctuality` (`record-quality` ya existe).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El umbral de convenio aceptado es el 95 % por defecto de 04** (MET-045, rojo < 95 %), comparado exacto en enteros, sin política del tenant todavía (S-05 dice que los semáforos son configurables): se propone una política `Reports.agreement_threshold_percent` en 04/06.
+- `SUPUESTO:` **Solo MET-045 produce destacados** (RF-REP-010 CA1); los demás semáforos de 04 van como valores en el reporte.
+- `SUPUESTO:` **Un trabajador cuenta en el centro de su fila al corte**, no en el de hoy ni en el de su adscripción actual.
+- `SUPUESTO:` **Los destacados van del peor centro al mejor, hasta 200 centros y 200 trabajadores entre todos** (los topes de nombres de `IOrganizationQueries`, S16), por urgencia (sin convenio, rechazado, pendiente) y luego por id.
+- `SUPUESTO:` **La exigibilidad de cada razón social (`MandatoryFrom`, gracia, G6, RN-240/243) no se evalúa todavía**: el semáforo neutro de G6 necesita `EmployerRegistrationProfile`, que no tiene contrato fuera de Platform. El aviso `EnforceabilityNotEvaluated` lo dice.
+- `SUPUESTO:` **El corte de MET-045 es la última fecha del periodo, u hoy en la zona por defecto del tenant (S7) en uno en curso**; las filas de d+1 (S8) no son un corte; un periodo que todavía no empieza no tiene corte y MET-045 sale "no disponible" (MINOR de #324, atendido en 32d-1b).
+- `SUPUESTO:` (S2) **Las métricas sin fuente van en `null`**: vencidas de MET-020 (hasta el escalamiento de faltantes, 17d-3), intentos rechazados de MET-041 (hasta que su conteo llegue al hecho), sin consentimiento de MET-044 (hasta `rep.CorrectionFact`) y huérfanos resueltos de MET-059 (los casos del periodo aún no llegan a Reporting).
+- `SUPUESTO:` **Una tasa sobre `DM` restringe su numerador a `DM`** (corrección a 32a): un día sin marcaje vigente no cuenta como corregido.
+- `SUPUESTO:` **REP-003 (lista de presencia del día) no es un reporte de `GET /reports/{reportCode}`**: su pantalla es `/team/today` y su CSV va en la parte 32e-2; `GET /reports/REP-003` es 404.
+- `SUPUESTO:` **REP-019 es de RH, `TenantAdmin`, auditor y dirección** (04 §4: "RH · Dir (agregado) · Aud"; ADM tiene todo el alcance de RH en la matriz); para jefe, delegado, nómina, trabajador y soporte es 404, como un reporte que no existe. Se lee solo con el alcance de esos roles.
+- `SUPUESTO:` **REP-005 y REP-010 siguen abiertos a todos los roles de `Report.View`** aunque 04 §4 los deja a "J · RH · Dir" y "J · RH · Nom" (sin trabajador ni soporte; sin nómina en REP-005; sin auditor en ninguno de los dos). Basta con declarar su audiencia en `ReportCatalog.AudienceOf`; queda como PREGUNTA ABIERTA para el dueño.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-010 CA1 (centro con 12 % sin convenio, destacado con su lista) | `RecordQualityHighlights`, `GetReportHandler.HighlightsAsync` | `RecordQualityReportTests.RF_REP_010_CA1_…`, `StructureEndpointsTests.RF_REP_010_CA1_…` |
+| RF-REP-011 (alcance de RRHH en REP-019) | `ReportReach` (32d-1) | `RecordQualityReportTests.Human_resources_of_an_employer_…`, `StructureEndpointsTests.RF_REP_011_human_resources_and_the_auditor_…` |
+| 04 §4 audiencia de REP-019 (RH · Dir · Aud), SEC-003, SEC-024 | `ReportCatalog.AudienceOf`, `IScopeResolver.ResolveAmongAsync`, `ReportEndpoints.GetAsync` | `RecordQualityReportTests.REP_019_is_for_human_resources_…`, `ScopeAuthorizationTests.The_reach_among_an_audience_…`, `StructureEndpointsTests.RF_REP_011_human_resources_and_the_auditor_…` |
+| TST-091 (REP-019 contra los datos dorados) | `ReportBuilder.Figures`, `RecordQualityMetrics`, `AttendanceMetrics` | `RecordQualityReportTests.The_record_quality_of_Leon_March_2027_…` |
+| TST-099 (huérfano con entrada agregada y salida anulada) | `RecordQualityMetrics.RateOverDays`, `AttendanceMetrics` | `RecordQualityReportTests.TST_099_on_the_report_…`, `WorkdayEndToEndTests.TST_099_…` (dos pruebas) |
+| 04 REP-019, MET-045 (corte, umbral), G6 (aviso) | `ReportBuilder.CutOf`, `RecordQualityHighlights.IsUnder` | `RecordQualityReportTests.The_cut_of_MET_045_…`, `RecordQualityReportTests.A_work_site_at_95_percent_…`, `RecordQualityReportTests.The_highlights_go_from_the_worst_…` |
+| 07 `GET /reports/{reportCode}` (alias `record-quality`) | `ReportCatalog.TryFind` | `ReportTests` (filas de REP-019), `StructureEndpointsTests.The_options_without_a_source_…` |
+
+### MINOR de la revisión de [#322](https://github.com/Eduard0corona/ChecadorDigital/pull/322)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| El validador aceptaba cualquier fecha que leyera `LocalDatePattern.Iso`: con `from=9999-12-27&to=9999-12-31&granularity=week`, la semana de `PlusDays(6)` (o `PreviousOrSame` cerca del año 1) salía del calendario de NodaTime y la respuesta era 500, no 400 | `Reports/ReportDefinitions.cs` (`ReportCatalog.MinDate`, `MaxDate`), `Reports/GetReport.cs` (`GetReportValidator`); `ReportTests.A_date_outside_2000_to_2099_is_a_400_…` | `SUPUESTO:` un reporte pide fechas del 1-ene-2000 al 31-dic-2099 (ningún registro de un tenant es más viejo ni más lejano); fuera de ese rango, `from` o `to` es 400 con "Un reporte abarca fechas del 1 de enero de 2000 al 31 de diciembre de 2099." antes de calcular semanas o meses. La teoría cubre los dos extremos del calendario, cada borde del rango por su lado y dos semanas válidas en los bordes. |
+
+### MAJOR de la revisión de [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| REP-019 y su lista nominal de destacados (trabajadores sin convenio aceptado, con nombre y estado) quedaban abiertos a todos los roles de `Report.View`, aunque 04 §4 deja REP-019 a "RH · Dir (agregado) · Aud": un jefe, nómina o el trabajador podían leerlos | `IScopeResolver.ResolveAmongAsync` y `EffectivePermissions`, `ReportCatalog.AudienceOf` y `Unknown`, `ReportEndpoints.GetAsync` | El endpoint lee REP-019 solo con el alcance de los roles de su audiencia que cuentan en la sesión; si ninguno tiene `Report.View`, 404 `NotFound`. Pruebas: `ScopeAuthorizationTests.The_reach_among_an_audience_…`, `RecordQualityReportTests.REP_019_is_for_…` y `StructureEndpointsTests.RF_REP_011_human_resources_and_the_auditor_…`, que antes daba por buena la lectura de la jefa. |
+
+## 9. Matriz de asistencia (parte 32d-1b)
+
+`GET /api/v1/reports/REP-004` o `GET /api/v1/reports/attendance?view=matrix` (API-Reports, `Reports_Get`; 07 da al alias `attendance` los dos reportes, REP-005 resumen y REP-004 matriz): la matriz trabajador × fecha de 04 REP-004 con un estado por celda, la leyenda, los totales de cada trabajador y los de cada fecha (RF-REP-003 CA1). Reutiliza todo el armado de 32d-1 (validación, filtros, `ReportReach`, nombres y páginas): una matriz es el reporte de asistencia con `groupBy=employee` sobre el rango completo, más las celdas de cada fila y los totales por fecha sobre todas las filas leídas. Sin migraciones, contratos nuevos ni logs nuevos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Estados | `Reports/AttendanceMatrix.cs` (`MatrixStatus`, `StatusOf`) | Los de la leyenda de 04 que el hecho diario sabe decir en F1, en su orden: Asistió, Incompleta, En revisión, Sin registro (donde 04 tiene "Falta", S3), Pendiente, Descanso, Festivo, Remoto, Sin horario, Exento y No vigente. Con los conjuntos de 04 §3.0 que ya usan las métricas de 32a (`E`, `R`, `PROG`, marcaje vigente, `ORPH`, `CERR`), así que una celda nunca contradice a MET-002, MET-004 o MET-058 de las mismas filas. Una fila sin los conteos de marcajes ni minutos trabajados (anterior a 32b-3) tiene estado `null`. |
+| Celdas | `AttendanceMatrix.Cells` | Una por fecha del rango, para un solo trabajador (otro trabajador en las filas lanza `ArgumentException`): estado, `worked` (`TRAB`, también en descanso o festivo), `provisional` (cuenta en `n_prov`), `corrected`, `disputed` y `noAgreement` (`null` sin la columna). Una fecha sin fila (sin relación vigente, antes de su alta o fuera del alcance de quien pregunta) es No vigente. |
+| Totales de la fila | `AttendanceMatrix.Counts`, `ReportBuilder.Attendance` | Los días de cada estado en el orden de la leyenda, sin los que no aparecen ("días por categoría"), más las cifras de asistencia de 32d-1 con MET-003 nuevo (`expectedDays` = `\|EXP\|`, igual a MET-002 hasta BLK-F2-010) junto a MET-002 y la tasa con sus asistidos. |
+| Totales por fecha | `AttendanceMatrix.Columns` | Sobre todas las filas del reporte, no solo las de la página: programados (`PROG`), presentes (Asistió, Incompleta, En revisión o Remoto: `ATT`) y sin registro (donde 04 cuenta los ausentes, S3). |
+| Vista | `ReportCatalog.TryParseView`, `GetReportValidator` | `view=summary` (o sin él) o `matrix`; otra palabra es 400. `REP-004` es la matriz y con `view=summary` es 400; `attendance` con `view=matrix` es la matriz; `REP-005` y los demás reportes con `view=matrix` son 400. La matriz va por día y por trabajador: `granularity` distinta de `day` o `groupBy` distinto de `employee` es 400. Mensajes en es-MX sin repetir la entrada. |
+| Respuesta | `Reports/ReportViews.cs` | `view` (`summary` o `matrix`) en todos los reportes; en la matriz, `reportCode` `REP-004`, `granularity` `day`, `groupBy` `employee`, `legend` (los estados en orden), `columns` (`date`, `scheduled`, `present`, `withoutRecord`) y en cada fila `matrix` con `cells` (`date`, `status`, `worked`, `provisional`, `corrected`, `disputed`, `noAgreement`) y `statusCounts` (`status`, `days`). En el resumen, `legend`, `columns` y `matrix` son `null`. `expectedDays` se agrega a las cifras de asistencia de todos los reportes. |
+| Endpoint y cliente | `Reports/ReportEndpoints.cs`, `openapi/v1.json`, `packages/api-client` | Parámetro `view`; la descripción nombra REP-004. Cliente regenerado. |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Reports/AttendanceMatrixTests.cs` (6 casos y una teoría de 9) y una fila nueva en `ReportTests`:
+
+- **RF-REP-003 CA1** en la quincena de León (32a): los estados del trabajador 0 con sus días por estado, MET-002 y MET-003 de 10 y la tasa de 4 de 10; los trabajadores 13 y 19 Incompleta el día 9, el 20 Incompleta, el 72 Descanso con `worked`, el 84 sin convenio;
+- los totales de cada fecha suman lo mismo que `AttendanceMetrics` sobre las mismas filas (850 programados, 772 presentes y 78 sin registro);
+- la precedencia: no vigente, exento, festivo, descanso y sin horario antes que el marcaje (un festivo que el trabajador fue designado a laborar sí está programado, art. 75); incompleta antes que en revisión, en revisión antes que remoto; sin marcaje, pendiente antes del cierre y sin registro después; sin conteos, `null`;
+- una fecha sin fila es No vigente, y las filas de dos trabajadores lanzan;
+- la leyenda en el orden de 04, y la vista con cada código y palabra (la teoría) y una palabra fuera del vocabulario.
+
+De integración (SQL Server, en CI), `StructureEndpointsTests.Reports.cs`, `RF_REP_003_CA1_…`: Ana trabajó lunes y jueves en el centro y el miércoles en remoto, sin marcajes martes y viernes; Bruno tiene filas desde el miércoles. `attendance?view=matrix` da REP-004 con la leyenda, Ana `[Asistió, Sin registro, Remoto, Asistió, Sin registro]` con sus días por estado, MET-002 y MET-003 de 5 y la tasa con 3 asistidos, Bruno `[No vigente ×2, Asistió ×3]`, y los totales de cada fecha. `REP-004` sin vista es la matriz y `REP-005` el resumen sin `legend`, `columns` ni `matrix`; seis combinaciones de vista, agrupación y granularidad que no van juntas son 400 en su campo.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **`view=summary|matrix` distingue los dos reportes del alias `attendance`** (07 da al alias REP-005 y REP-004 sin decir cómo se elige); sin `view`, `attendance` es el resumen y `REP-004` la matriz. Se propone agregar `view` a la fila de `GET /reports/{reportCode}` de 07.
+- `SUPUESTO:` **Un estado por celda, el primero que aplica**: no vigente; exento; sin programar (festivo, descanso, sin horario); y en un día programado con marcaje vigente, incompleta, luego en revisión, luego remoto, luego asistió (MET-004 cuenta los cuatro como asistidos, RN-030). Las banderas de la celda conservan lo que el estado no muestra (trabajado en descanso, provisional, corregido, en disputa, sin convenio).
+- `SUPUESTO:` **Un día programado con solo marcajes huérfanos es Incompleta** (04 §3.0, A-07: un huérfano cuyo día cierra sin resolverse cuenta como jornada incompleta).
+- `SUPUESTO:` (S3) **Sin las ausencias de BLK-F2-010 ni la puntualidad de BLK-F2-005 no hay Retardo, Falta preliminar, Falta, Avisó, Vacaciones, Incapacidad, Permiso, Licencia, Suspensión ni Viaje**: un día esperado cerrado sin marcaje vigente es "Sin registro" (nunca "Falta"), y uno sin cerrar es "Pendiente" (`CERR`, el mismo cierre de las métricas). Por lo mismo, no hay etiquetas enmascaradas para el jefe ("Aus" de Incapacidad y Suspensión) ni totales de retardos y faltas por fila.
+- `SUPUESTO:` **Una fecha sin fila del trabajador, o fuera del alcance de quien pregunta (RF-REP-011), es No vigente**: la matriz no distingue "no tenía relación" de "no lo ves en esa fecha".
+- `SUPUESTO:` **Las filas van por id del trabajador**, como en 32d-1 (el cursor no depende de nombres); 10,000 filas a lo más cuentan trabajadores.
+- `SUPUESTO:` **La matriz solo va por día y por trabajador**; `granularity` o `groupBy` distintos son 400, no se ignoran.
+- `SUPUESTO:` **Los totales por fecha son programados, presentes y sin registro** (donde 04 dice "presentes y ausentes"), sobre todo el reporte y no solo la página.
+- `SUPUESTO:` **MET-003 (`DE = |EXP|`) es igual a MET-002 hasta BLK-F2-010**, porque `AUT` es vacío.
+- `SUPUESTO:` **REP-004 se lee con todos los roles de `Report.View`, como REP-005 y REP-010** (32d-2): 04 §4 le da "J · RH · Aud", pero su audiencia frente a la matriz de permisos queda para el dueño junto con la de esos dos reportes (PREGUNTA ABIERTA de 32d-2). `ReportCatalog.AudienceOf` va por tipo de reporte, así que fijarla es una línea.
+- `SUPUESTO:` **El filtro por estado de REP-004 ("comunes + estado") no va en esta parte**: la web filtra las filas de la página; un filtro en el servidor necesita decidir si es "algún día con ese estado" o "solo esas celdas".
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-003 CA1 (la matriz de una quincena con leyenda y totales por trabajador) | `AttendanceMatrix`, `GetReportHandler` | `AttendanceMatrixTests.RF_REP_003_CA1_…`, `StructureEndpointsTests.RF_REP_003_CA1_…` |
+| 04 REP-004 (estados con icono y abreviatura, totales por fila y por columna) | `MatrixStatus`, `AttendanceMatrix.Counts`, `AttendanceMatrix.Columns` | `AttendanceMatrixTests.The_totals_of_each_date_…`, `AttendanceMatrixTests.A_cell_takes_the_first_status_…`, `AttendanceMatrixTests.The_legend_…` |
+| 04 MET-003 | `ReportBuilder.Attendance` | `AttendanceMatrixTests.RF_REP_003_CA1_…`, `StructureEndpointsTests.RF_REP_003_CA1_…` |
+| 07 alias `attendance` (REP-005 · REP-004), vista | `ReportCatalog.TryFind`, `ReportCatalog.TryParseView`, `GetReportValidator` | `AttendanceMatrixTests.The_view_goes_with_the_report`, `ReportTests` (fila de REP-004), `StructureEndpointsTests.RF_REP_003_CA1_…` |
+| RF-REP-011 (una fecha fuera del alcance es No vigente) | `ReportReach` (32d-1), `AttendanceMatrix.Cells` | `AttendanceMatrixTests.A_date_without_a_row_…` |
+
+### MINOR de la revisión de [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| El corte de MET-045 de un periodo que todavía no empieza era hoy, una fecha fuera del periodo: las semanas futuras de un mes en curso (o un `from` posterior a hoy) daban `%Convenio` sobre 0 personas y `PendReaceptación`/`SinConvenio` en 0, que parece "nadie sin convenio" (04 §1: sin fuente no es 0). | `ReportBuilder.CutOf`, `RecordQualityMetrics.Calculate`, `ReportBuilder.Figures`, `GetReportHandler` (`HighlightsAsync`), `ReportRecordQualityView.AgreementCut` | Un periodo cuyo inicio es posterior a hoy no tiene corte (`null`): `agreementCut` es `null`, `agreementRate`, `pendingReacceptance` y `withoutAgreement` son `null` ("no disponible") y no hay destacados. `%JornadasSinConvenio`, que no lee el corte, sigue igual. Un periodo que empieza hoy está en curso. `agreementCut` pasa a admitir `null` en el contrato (cliente regenerado). Prueba `RecordQualityReportTests.A_period_that_has_not_started_…`. |
+| El tope de 200 centros de los destacados no tenía prueba. | `RecordQualityHighlights.Of` | `RecordQualityReportTests.The_highlights_are_at_most_200_work_sites_…`: con 201 centros bajo el umbral quedan 200, fuera el de mejor tasa aunque tenga el id menor; con los 201 en 0 % queda fuera el de id mayor. |
+
+## 10. Exportación CSV de los reportes en pantalla (parte 32e-1)
+
+`GET /api/v1/reports/{reportCode}/export` (API-Reports, `Reports_Export`): el mismo reporte que `GET /reports/{reportCode}` con los mismos parámetros (salvo `limit` y `cursor`: van todas las filas) en un CSV UTF-8 con BOM y CR LF (RF-REP-012 en su parte síncrona, CA2). Exige autenticación reciente (≤ 10 min, 07 §2.2 "exportaciones") y deja una entrada `ReportExported` en la bitácora con los filtros, las líneas y el SHA-256 del archivo. Sin migraciones ni logs nuevos; un permiso nuevo en la matriz (`Report.Export`, versión 7).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Permiso | `Permissions.ReportExport`, `PermissionMatrix` (versión 7) | `Report.Export` con los roles de la fila `POST /exports/reports` de 07 (MGR, HR, ADM, PAY, AUD): jefe con su equipo (T), RH (O), administrador (A), nómina (O) y auditor (O). No es una fila de 07 §2.3, como la aceptación en papel de 20g; el trabajador con solo sus registros y `ExecutiveViewer` (solo agregados, D40) no lo tienen, así que la matriz responde 403 y SEC-029 lo comprueba. |
+| Endpoint | `Reports/ReportEndpoints.cs` | Ruta propia `…/export` (07 no define una ruta síncrona; ver supuestos): `RequireRecentAuthentication()` (401 `ReauthenticationRequired` con el reto de RFC 9470), cuota `reports`, `no-store`, `text/csv` y `Content-Disposition` con `REP-###_desde_hasta.csv` (sin datos personales). `format=csv` (o nada); `xlsx` y `pdf` son 422 `ReportOptionNotAvailable`; `separator=comma\|semicolon\|tab` (`comma` sin él). REP-019 se exporta con el alcance de los roles de su audiencia (`ScopeForAsync`, el mismo que la lectura desde 32d-2): RH, el administrador y el auditor; el jefe y nómina reciben 404 como un reporte que no existe. |
+| Comando | `Reports/ExportReport.cs` (`ExportReportCommand`, `ExportReportValidator`, `ExportReportHandler`) | Un comando para que la bitácora vaya en la transacción del comando (`IAuditTrail` al final). El validador es el del reporte más el formato y el separador. El handler pide el reporte a `GetReportHandler` con `EveryRow` (sin página ni cursor), corta en 10,000 líneas de datos (422 `ReportTooLarge`, sin bitácora), escribe en memoria y calcula el SHA-256. El handler no rechaza a un rol de la matriz (SEC-029): un alcance que no llega a nadie (un jefe sin expediente de trabajador) exporta el reporte vacío que le muestra la pantalla, con su encabezado y su línea `Total`. |
+| Todas las filas | `Reports/GetReport.cs` | `GetReportQuery.EveryRow` (no es parte del cursor ni de la API) devuelve todas las filas en una página; los nombres se leen en lotes de 200 (`ReportStructureLimits.MaxNames`, el tope de las lecturas de Organización). |
+| Tabla | `Reports/ReportCsv.cs` | Un resumen lleva las columnas del grupo (`Id del centro de trabajo`, `Centro de trabajo`, …; `Id del grupo`/`Grupo` sin `groupBy`), `Desde`, `Hasta`, `Trabajadores`, `Días-trabajador`, las métricas del tipo de reporte con encabezados en es-MX y los días de cada bandera; una línea por fila y una última línea `Total` con los totales de la pantalla. La matriz va en formato largo: una línea por trabajador y fecha con `Estado` (Asistió, Incompleta, En revisión, Sin registro, Pendiente, Descanso, Festivo, Remoto, Sin horario, Exento, No vigente), `Abreviatura` (A, I, ?, SR, …, D, Fe, Rm, SH, Ex, —), `Trabajó` y las banderas en `Sí`/`No`. |
+| Escritura | `Domain/Exports/CsvExportWriter.cs` | Una sobrecarga para una tabla que no es de plantilla, con el mismo BOM, CR LF, comillas de RFC 4180 y apóstrofo ante `=`, `+`, `-`, `@`, tabulador o retorno al inicio, solo en las columnas de texto que escribe una persona (el nombre del grupo). Las cifras van con punto, sin separador de miles (cultura invariante): una diferencia negativa sigue siendo número. |
+| Cliente | `openapi/v1.json`, `packages/api-client` | Operación `Reports_Export` (`x-permission: Report.Export`); cliente regenerado. |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Reports/ReportExportTests.cs` (13 casos y 5 teorías, 36 en total) y la fila de `Report.Export` en `PermissionMatrixTranscriptionTests`:
+
+- **RF-REP-012 CA2**: el BOM `EF BB BF`, los encabezados con acentos y el archivo completo de un resumen por centro con su línea `Total`;
+- **TST-091** (en su parte): la línea `Total` lleva los totales de la pantalla, no la suma de sus filas (un trabajador en dos centros cuenta una vez);
+- una métrica sin fuente es una celda vacía, nunca 0; las columnas del grupo según `groupBy`; las de cada tipo de reporte (REP-010 con la diferencia negativa, REP-019 con el corte del convenio);
+- un nombre que empieza como fórmula no se ejecuta y una cifra negativa no se protege; el separador configurable (`;` y tabulador);
+- la matriz en formato largo con sus etiquetas, abreviaturas y banderas; cada estado de la leyenda con su etiqueta y una abreviatura propia (RNF-014: nunca solo color);
+- el formato, el separador y el validador;
+- el handler: todas las filas sin página, el nombre del archivo, las líneas, el SHA-256 del contenido y la entrada de bitácora con el código, el rango, el separador, los filtros y los cambios `lines` y `sha256`, sin nombres; las líneas de la matriz; un error del reporte se devuelve tal cual; un alcance vacío exporta el encabezado y `Total`, sin 403; 422 para XLSX y PDF; 10,100 líneas son 422 sin bitácora y 10,000 son un archivo; una fila con otro número de celdas lanza.
+
+De integración (SQL Server, en CI), `StructureEndpointsTests.ReportExport.cs`, con el reloj real (la autenticación reciente compara el inicio de sesión del token con él): el resumen por centro con `;` es `text/csv; charset=utf-8`, `REP-005_2026-11-02_2026-11-06.csv`, `no-store`, con BOM, una línea del centro y `Total` con los trabajadores y días-trabajador de la pantalla; la matriz trae 10 líneas (2 trabajadores × 5 fechas) con No vigente antes del alta de Bruno; dos entradas `ReportExported` con sus filtros y el SHA-256 del archivo, sin nombres; XLSX 422, un separador fuera de 07 400; `ExecutiveViewer` 403; nómina exporta asistencia pero `record-quality` y `REP-019` le dan 404 sin datos ni entrada en la bitácora, y el administrador exporta `REP-019_2026-11-02_2026-11-06.csv`; once minutos después del inicio de sesión, 401 `ReauthenticationRequired` sin otra entrada en la bitácora. TST-050: fixture de `Reports_Export` en `OperationFixtures` (los mismos filtros que `Reports_Get`) y la operación en la lista de SEC-003.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Ruta propia `GET /reports/{reportCode}/export` en lugar de `?format=csv` sobre `GET /reports/{reportCode}`** (el plan decía lo segundo): la reautenticación y el permiso son metadatos del endpoint, la respuesta es otro tipo (`text/csv`, no `ReportView`) y el cliente generado queda limpio. 07 solo define `POST /exports/reports` asíncrono; se propone agregar la fila síncrona a 07.
+- `SUPUESTO:` **Permiso `Report.Export` con los roles de `POST /exports/reports` en 07** (MGR, HR, ADM, PAY, AUD), no `Report.View`: el trabajador (S propios) y `ExecutiveViewer` (G, D40: "nunca exportación para EXE") tienen `Report.View` pero no exportan, y la matriz de SEC-029 exige que un rol dentro de `x-roles` no reciba 403. Se propone agregar la fila "API-Exports (reportes)" a 07 §2.3.
+- `SUPUESTO:` **REP-019 se exporta solo con la audiencia de 04 §4** ("RH · Dir (agregado) · Aud", más el administrador; 32d-2): de quienes tienen `Report.Export`, RH, el administrador y el auditor; el jefe y nómina reciben 404, igual que al leerlo. Dirección no exporta (D40). Los otros reportes siguen con todos los roles de `Report.Export` mientras el dueño no fije sus audiencias (PREGUNTA ABIERTA de 32d-2).
+- `SUPUESTO:` **10,000 líneas de datos como tope síncrono** (10 BLK-F1-032, "exportación síncrona ≤ 10,000 filas"); la matriz cuenta una por trabajador y fecha. Más es 422 `ReportTooLarge`: el `POST /exports/reports` asíncrono (07) llega cuando existan las piezas de 029 que necesita.
+- `SUPUESTO:` **XLSX y PDF son 422 `ReportOptionNotAvailable`** hasta que entren MiniExcel y QuestPDF (29h, revisión G2b pendiente).
+- `SUPUESTO:` **Un resumen lleva una última línea `Total`** con los totales del rango tal como los muestra la pantalla (cada trabajador-día una vez), y **la matriz va en formato largo** (04: "trabajador–fecha–estado") sin repetir sus totales.
+- `SUPUESTO:` **Una métrica va como su valor** (tasa de 0 a 1, horas o conteo) y una métrica sin fuente como celda vacía; numerador, denominador, `n_prov` y `n_disp` de cada métrica no van en el archivo (sí los días de cada bandera).
+- `SUPUESTO:` **El archivo se escribe en memoria** (10,000 líneas son unos pocos megabytes) para que su SHA-256 vaya en la bitácora antes de responder; el archivo no se guarda.
+- `SUPUESTO:` **La entrada de bitácora es `ReportExported` sobre la entidad `Report` con el código de 04 como id**; su alcance lleva código, rango, granularidad, agrupación, vista, formato, separador y los ids de los filtros, y sus cambios las líneas y el SHA-256 (PRV-035: nada personal).
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-012 CA2 (acentos de un CSV en es-MX) | `CsvExportWriter.WriteAsync` (tabla), `ReportCsv` | `ReportExportTests.RF_REP_012_CA2_…`, `StructureEndpointsTests.RF_REP_012_…` |
+| RF-REP-012 (separador configurable, bitácora con filtros) | `ReportExports.TryParseSeparator`, `ExportReportHandler` | `ReportExportTests.RF_REP_012_the_separator_…`, `ReportExportTests.An_export_writes_every_row_…`, `StructureEndpointsTests.RF_REP_012_…` |
+| 10 BLK-F1-032 (síncrona ≤ 10,000 filas), 07 `ReportTooLarge` | `ExportReportHandler` | `ReportExportTests.More_than_10000_lines_…` |
+| 07 §2.2 (reautenticación para exportaciones), SEC-054 | `ReportEndpoints` (`RequireRecentAuthentication`) | `StructureEndpointsTests.RF_REP_012_…` |
+| 07 `POST /exports/reports` (roles), D40, SEC-028, SEC-029 | `Permissions.ReportExport`, `PermissionMatrix` | `PermissionMatrixTranscriptionTests`, `ReportExportTests.SEC_029_…`, `StructureEndpointsTests.RF_REP_012_…`, TST-050 (`Reports_Export`) |
+| 04 §4 (audiencia de REP-019) en la exportación | `ReportEndpoints.ScopeForAsync`, `ReportCatalog.AudienceOf` | `StructureEndpointsTests.RF_REP_012_…` (nómina 404, administrador 200) |
+| TST-091 (en su parte: el archivo suma como la pantalla) | `ReportCsv.Summary` | `ReportExportTests.TST_091_…`, `StructureEndpointsTests.RF_REP_012_…` |
+| RNF-014 (estado con texto y abreviatura, nunca solo color) | `ReportCsv.Text` | `ReportExportTests.RNF_014_…` |
+| SEC-003 (ids de otro tenant) | `GetReportHandler` (32d-1) | TST-050 `SEC_003_…` con `Reports_Export` |
+
+### MINOR de la revisión de [#325](https://github.com/Eduard0corona/ChecadorDigital/pull/325)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Ninguna prueba pedía la matriz con `granularity=day` y `groupBy=employee` explícitos: solo se probaban los rechazos, así que quitar `"day"` o `"employee"` del validador dejaba la suite en verde y daba 400 a la web que los manda. | `GetReportValidator` (32d-1b) | `AttendanceMatrixTests.The_matrix_is_by_day_and_by_worker_and_saying_so_is_no_error` (teoría de 8 filas: aceptados sin valor, vacíos o con `day`/`employee`; rechazos por campo; el resumen sigue aceptando otra granularidad y agrupación) y, en `StructureEndpointsTests.RF_REP_003_CA1_…`, `attendance?view=matrix&granularity=day&groupBy=employee` da 200 con REP-004 y sus 2 filas. |
+
+## 11. CSV de la lista de "Mi equipo hoy" (parte 32e-2)
+
+`GET /api/v1/team/today/export` (API-Team, `Team_TodayExport`): la lista de `GET /team/today` (32c-2) con los mismos parámetros `scope`, `shift` y `date` (sin `limit` ni `cursor`: van todas las personas, en el orden de urgencia de la pantalla) en un CSV UTF-8 con BOM y CR LF (04 REP-003, "CSV de la lista"; UX-050 "Exportar lista (CSV)"; RF-REP-012 en su parte síncrona). Como 32e-1, exige autenticación reciente y deja una entrada `ReportExported` en la bitácora. Sin migraciones ni logs nuevos; un permiso nuevo en la matriz (`Team.Export`, versión 8).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Permiso | `Permissions.TeamExport`, `PermissionMatrix` (versión 8) | `Team.Export` con los roles de `GET /team/today` en 07 (MGR, HR, ADM): jefe con su equipo (T), RH (O) y administrador (A). El soporte lee `Team.View` (`Support()`) pero no exporta. |
+| Endpoint | `Dashboards/DashboardEndpoints.cs` | Ruta propia `…/export` junto a la lista (07 no la define; ver supuestos): `RequireRecentAuthentication()`, cuota `reports`, `no-store`, `text/csv` y `Content-Disposition` con `REP-003_fecha.csv` o `REP-003_fecha_HHmm.csv` con turno (sin datos personales). `separator=comma\|semicolon\|tab` (`comma` sin él). |
+| Tablero compartido | `Dashboards/GetTeamToday.cs` (`ITeamTodayBoards`, `TeamTodayBoards`) | La lectura del tablero de 32c-2 (validación de `scope`, `shift` y `date` de hoy o ayer, armado del equipo y caché de 30 s) sale del handler de la lista a un servicio con alcance de petición, para que la lista y el CSV lean el mismo tablero en caché. La lista no cambia. |
+| Comando | `Dashboards/ExportTeamToday.cs` (`ExportTeamTodayCommand`, `ExportTeamTodayValidator`, `ExportTeamTodayHandler`) | Un comando para que la bitácora vaya en su transacción. El validador es el de la lista más el separador. El handler lee el tablero una vez, corta en 10,000 personas (422 `ReportTooLarge` antes de leer un nombre, sin bitácora), lee los nombres en lotes de 200 (`IOrganizationQueries.MaxEmployeeDisplayNames`), escribe en memoria y calcula el SHA-256. Como 32e-1, no rechaza a un rol de la matriz (SEC-029): un alcance que no llega a nadie exporta el encabezado solo. |
+| Tabla | `TeamTodayCsv` | `Id del trabajador`, `Trabajador`, `Estado` (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy: las palabras de UX-050, nunca "Falta"), `Entrada` y `Entrada programada` en `HH:mm` de la zona del centro de cada persona, `Zona horaria`, `Modalidad` (Presencial, Remoto, Campo) y `En revisión`, `Marcaje faltante` y `Sin convenio` en `Sí`/`No`. Solo el nombre es texto que escribe una persona: solo él lleva el apóstrofo ante una fórmula. Los contadores del encabezado no van. |
+| Cliente | `openapi/v1.json`, `packages/api-client` | Operación `Team_TodayExport` (`x-permission: Team.Export`, `x-roles: MGR, HR, ADM`); cliente regenerado. TST-050: fixture de `Team_TodayExport` en `OperationFixtures` (sin ids, como `Team_Today`). |
+
+Pruebas: unitarias en `tests/Jornada.Modules.Reporting.Tests/Dashboards/TeamTodayExportTests.cs` (9 casos y 1 teoría, 15 en total) y la fila de `Team.Export` en `PermissionMatrixTranscriptionTests`:
+
+- **RF-REP-012 CA2**: el archivo exacto con BOM, encabezados con acentos, "Ñandú Pérez", la hora en la zona de Tijuana y las banderas en es-MX;
+- cada estado con su palabra de UX-050 y un estado fuera del vocabulario lanza; una modalidad desconocida pasa tal cual;
+- un nombre que empieza como fórmula no se ejecuta y uno con el separador va entre comillas; el nombre del archivo es código, fecha y turno;
+- el handler: 450 personas leen el tablero una vez y los nombres en lotes de 200, 200 y 50, y la entrada de bitácora va al final con el código, la fecha, el alcance, el turno, el formato y el separador, y los cambios `lines` y `sha256`, sin nombres; un tablero rechazado es ese error sin nombres ni bitácora; 10,001 personas son 422 sin leer un nombre y 10,000 son un archivo; un alcance vacío exporta el encabezado, sin 403;
+- el validador.
+
+De integración (SQL Server, en CI), `StructureEndpointsTests.TeamTodayExport.cs`, con el reloj real: la lista de un jefe con tabulador es `text/csv`, `REP-003_fecha.csv`, `no-store`, con BOM, encabezado y una línea por persona en el orden de la pantalla (Bruno sin registrar antes que Ana trabajando); una entrada `ReportExported` con la fecha, el separador y el SHA-256, sin nombres; `separator=pipe` y una fecha de hace tres días son 400; el trabajador 403; once minutos después del inicio de sesión, 401 sin otra entrada en la bitácora.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Ruta propia `GET /team/today/export`** junto a la lista, como `…/export` de 32e-1, en lugar de `GET /reports/REP-003` (que sigue siendo 404): REP-003 es una lista de personas, no grupos × periodos, y su pantalla ya es `/team/today`. Se propone agregar la fila a 07 API-Team.
+- `SUPUESTO:` **Permiso `Team.Export` con los roles de `GET /team/today` en 07** (MGR, HR, ADM) sin el soporte, que lee `Team.View` para atender un caso pero no se lleva la lista. Se propone agregar la fila "API-Team (exportación)" a 07 §2.3.
+- `SUPUESTO:` **El archivo es el tablero completo leído una vez, sin los contadores del encabezado**: cada línea es una persona de la pantalla; los contadores ya están en el tablero del día (32c-1) y no son filas.
+- `SUPUESTO:` **10,000 personas como tope síncrono**, como las líneas de 32e-1; más es 422 `ReportTooLarge` con el mensaje "elige un turno o tu equipo directo".
+- `SUPUESTO:` **Nunca un 403 a un rol de la matriz** (SEC-029): un jefe sin expediente de trabajador exporta el encabezado solo, como la pantalla le muestra la lista vacía.
+- `SUPUESTO:` **La entrada de bitácora es `ReportExported` sobre `Report` con id `REP-003`**; su alcance lleva la fecha del tablero y la pedida, el alcance, el turno del tablero, el formato y el separador, y sus cambios las líneas y el SHA-256 (PRV-035: nada personal).
+- `SUPUESTO:` **Una modalidad fuera del vocabulario pasa tal cual** (una modalidad nueva no rompe la exportación); un estado fuera del vocabulario lanza: es un error de programación, porque los estados salen del mismo módulo.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 04 REP-003 (CSV de la lista), RF-REP-012 CA2 | `TeamTodayCsv`, `CsvExportWriter.WriteAsync` (tabla) | `TeamTodayExportTests.RF_REP_012_CA2_…`, `StructureEndpointsTests.RF_REP_012_…` |
+| UX-050 (palabras del estado; "Exportar lista (CSV)") | `TeamTodayCsv.State` | `TeamTodayExportTests.S3_…`, `TeamTodayExportTests.A_state_or_a_work_mode_outside_the_vocabulary` |
+| RF-REP-012 (separador configurable, bitácora con filtros) | `ExportTeamTodayHandler` | `TeamTodayExportTests.An_export_reads_the_board_once_…`, `StructureEndpointsTests.RF_REP_012_…` |
+| 10 BLK-F1-032 (síncrona ≤ 10,000 filas), 07 `ReportTooLarge` | `ExportTeamTodayHandler` | `TeamTodayExportTests.More_than_10000_people_…` |
+| 07 §2.2 (reautenticación para exportaciones), SEC-054 | `DashboardEndpoints` (`RequireRecentAuthentication`) | `StructureEndpointsTests.RF_REP_012_…` |
+| 07 `GET /team/today` (roles), SEC-028, SEC-029 | `Permissions.TeamExport`, `PermissionMatrix` | `PermissionMatrixTranscriptionTests`, `TeamTodayExportTests.SEC_029_…`, `StructureEndpointsTests.RF_REP_012_…`, TST-050 (`Team_TodayExport`) |
+| OWASP, inyección de fórmulas en CSV (como el escritor de 29a) | `CsvExportWriter` (texto protegido) | `TeamTodayExportTests.SEC_a_name_that_starts_a_formula_…` |
+
+## 12. Inicio de RH: `KpiTile` y UX-070 básico (parte 32g-1)
+
+El inicio de la web (`/`) de quien tiene `Organization.View` sobre otros (RH, el administrador y el auditor) es ahora UX-070 básico: la fila **Hoy** con el tablero del día de 32c-1 (`GET /api/v1/dashboards/today`) y la fila **Defendibilidad del registro** con REP-019 de 32d-2 (`GET /api/v1/reports/record-quality`), las dos con el compuesto nuevo `KpiTile` (09 §2.4). Solo web: sin cambios en el backend, sin migraciones, sin permisos nuevos y sin dependencias npm nuevas. El cliente generado ya tenía las dos operaciones; para el ETag se agrega una función escrita a mano en el _mutator_ del cliente.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Compuesto | `packages/ui-web/src/compounds/KpiTile.tsx` (exportado en `index.ts`) | Etiqueta, cifra con `tabular-nums` y, si la hay, la variación en texto con su flecha (`delta`, `trendText`), nunca solo color. Con `href`, la tarjeta entera es el enlace y su nombre accesible es completo: "Sin registrar: 3. Ver lista" (UX-070 A11y; empieza con la etiqueta visible, WCAG 2.5.3); `actionText` ("Ver detalle" por omisión) y `linkComponent` para el `Link` del router. Sin `href` es un `role="group"` con el mismo nombre, sin la acción. `value: null` se ve "—" y se dice "sin dato", nunca 0; `valueText` dice "412 de 440" donde se ve "412/440", solo sin enlace: un enlace dice su cifra como se ve. Las partes van separadas por espacios que no se dibujan, para que el texto visible ("Sin registrar 3") quede dentro del nombre (WCAG 2.5.3, regla `label-content-name-mismatch` de axe). |
+| Página de referencia | `apps/web/src/pages/reference/ReferencePage.tsx` (sección "Indicadores"), `apps/web/REFERENCE.md` (patrón "Indicador") | Cuatro mosaicos de ejemplo: con `valueText`, con enlace a la lista de la misma página, con tendencia y sin dato. El paso 6 de `web-sign-in.spec.ts` ya recorre la página con axe. |
+| Inicio por rol | `apps/web/src/app/menu.ts` (`startsOnHrDashboard`), `apps/web/src/pages/pages.tsx` (`HomePage`) | S19: `Organization.View` sobre otros → UX-070. El trabajador sigue yendo a `/mi`; una sesión de plataforma (`Platform.View`) nunca cae en el tablero de un tenant; un jefe conserva el inicio que tenía (ver supuestos). Los permisos solo dan forma a la página: la API autoriza cada lectura (05 §8.5). |
+| Fila "Hoy" | `apps/web/src/pages/home/dashboard.ts` (`useTodayBoard`, `nextBoardState`, `todayTiles`, `updatedText`), `HrDashboardPage.tsx` (`TodayRow`) | Solo con `Team.View` sobre otros: el auditor no la ve ni la pide. Presentes / Programados ("3/4", dicho "3 de 4"), Sin registrar, Retardos, En revisión y Kioscos sin conexión, en el orden de UX-070; un contador en `null` (S2) no lleva mosaico. La fecha del tablero y "Actualizado hace 20 s" (09 §6.5), recalculado cada segundo con el reloj del servidor y sin región viva. Se vuelve a leer cada 30 s (la caché de 32c-1) con `If-None-Match`: un 304 conserva las cifras y solo mueve "Actualizado hace…". Una relectura fallida conserva las cifras con un aviso (`role="status"`); un error sin cifras es `ErrorState` con "Reintentar" y el código de soporte. |
+| Lectura condicional | `packages/api-client/src/mutator/fetch.ts` (`apiFetchConditional`, `ConditionalAnswer`), exportada en `index.ts` | El cliente generado no expone los encabezados. Junto a `apiFetch`, con su mismo transporte, reloj del servidor y `ApiProblem`, manda `If-None-Match` con la etiqueta anterior y devuelve el cuerpo con su ETag, o `notModified` en un 304. Un 304 sin etiqueta enviada es un error. `apiFetch` no cambia (solo se separan `send` y `bodyOf`); el código generado no se toca. |
+| Fila "Defendibilidad del registro" | `dashboard.ts` (`monthToDate`, `qualityTiles`, `readsRecordQuality`), `HrDashboardPage.tsx` (`QualityRow`) | Con `Report.View` y un rol de la audiencia de REP-019 (RH, el administrador, el auditor o dirección; 04 §4 y 32d-2): soporte, que lee la organización, no la ve ni la pide. REP-019 del mes en curso hasta hoy en la Ciudad de México, por el reloj del servidor, pedido al abrir (S1). % con convenio aceptado (MET-045 al corte), jornadas en disputa (MET-044) y jornadas incompletas (MET-020), en el orden de UX-070; una métrica en `null` no lleva mosaico y una tasa sin base es "—". El encabezado dice "Del 01/12/2026 al 10/12/2026 · calculado 08:45" (`asOf` en la zona de referencia). |
+| Tenant nuevo | `isEmptyTenant`, `HrDashboardPage` | En lugar de filas en cero: "Aún no hay registros. Completa el asistente para empezar." con "Ir al asistente" (`/configuracion/asistente`, UX-090) solo para quien tiene `Employer.Manage`. |
+| Estados y textos | `HrDashboardPage`, `packages/i18n/src/es-MX.ts` (`kpi.*`, `page.home.today.*`, `page.home.quality.*`, `page.home.empty.*`, `page.home.zone`, `reference.kpi.*`) | Carga con `LoadingRows` mientras llega lo primero; cada fila con su propio error. Todos los textos con selectores tipados (RNF-015); las cifras con `Intl.NumberFormat` de es-MX ("1,204", "91.1%"). Nada de la persona en las direcciones: el reporte lleva solo `from` y `to`. |
+
+Pruebas (Vitest; 37 nuevas):
+
+- `packages/ui-web/src/compounds/KpiTile.test.tsx` (8): el enlace con su nombre completo, su `href`, `tabular-nums` y el texto visible "Sin registrar 3" dentro del nombre; un enlace con `valueText` dice la cifra como se ve; "Ver detalle" por omisión; el grupo sin enlace; un valor `null` es "—" y "sin dato", nunca 0; la variación en la tarjeta y en el nombre; `valueText`; `linkComponent` recibe `href` y `aria-label`;
+- `packages/api-client/src/mutator/web.test.ts` (5 nuevas, 26 en el archivo): la primera lectura sin etiqueta devuelve el cuerpo y el ETag con las credenciales del mismo origen; con etiqueta, un 304 es `notModified`; un 304 sin ETag conserva la enviada; un 200 trae el cuerpo nuevo; un 429 y un 304 sin etiqueta enviada son `ApiProblem`;
+- `apps/web/src/pages/home/dashboard.test.ts` (12): los mosaicos de "Hoy" en orden y sin los contadores en `null`; un conteo int64 como texto con miles ("1,204/1,250"), un cero como "0", Retardos y Kioscos cuando llegan; nunca "Ausentes" ni "Falta"; los mosaicos de defendibilidad, una métrica sin fuente fuera y una tasa sin base sin valor; quién lee REP-019 (los cuatro roles de su audiencia, también junto a otro rol, y ningún otro); el tenant nuevo (y que el tablero solo no basta); un 200 toma `asOf`, un 304 conserva el tablero con el momento de la respuesta y un 304 sin tablero lanza; "Actualizado hace…" en momento, segundos, minutos y "a las 09:00"; el mes en curso en la Ciudad de México (el 30-nov a las 23:30 ya es 1-dic en UTC); `countOf`;
+- `apps/web/src/pages/home/HrDashboard.test.tsx` (11, con la app completa y una API falsa): RH ve las dos filas con los nombres completos de sus mosaicos, la fecha, "Actualizado hace 20 s", el periodo con "calculado 08:45", una sola lectura de REP-019 con `from=2026-12-01&to=2026-12-10`, ningún mosaico como enlace y nunca "Falta"; el auditor no tiene la fila "Hoy" ni pide el tablero; soporte, con `Report.View` pero fuera de la audiencia de REP-019, no tiene la fila "Defendibilidad del registro" ni la pide; el jefe y la plataforma conservan el inicio anterior sin pedir nada; los mosaicos sin fuente fuera y "Convenio aceptado: sin dato" con "—"; cada 30 s con el ETag: un 304 conserva las cifras y pasa a "Actualizado hace un momento", un 200 posterior las cambia ("4 de 4", "Actualizado hace 5 s") y la lectura siguiente manda el ETag nuevo; una relectura con 429 conserva las cifras con el aviso; un error inicial es `ErrorState` con "Código: 4BF9-2F35" sin afectar la otra fila, y "Reintentar" trae las cifras; el tenant nuevo con "Ir al asistente" para el administrador y sin el enlace para RH;
+- `apps/web/src/pages/reference/ReferencePage.test.tsx` (1 nueva): la sección "Indicadores" con el enlace, `valueText`, la tendencia y el valor sin dato.
+
+E2E: el paso 14 de `tests/e2e/specs/web-admin.spec.ts` abre "Inicio" desde el menú, espera los 200 de `GET /dashboards/today` y de `GET /reports/record-quality` (solo `from` y `to` en la dirección), ve el estado vacío o las filas, pasa axe y deja la captura `admin-inicio`. Corre en el job `e2e` de CI; no se corrió en local porque necesita SQL Server y los _hosts_.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Inicio por rol según S19, sin UX-050 todavía**: con `Organization.View` sobre otros, UX-070. Mientras no exista UX-050 "Mi equipo hoy" (parte 32g-2), quien tiene `Team.View` sin `Organization.View` (un jefe) conserva el inicio que tenía. Una sesión de plataforma nunca cae en el tablero de un tenant, aunque lea la organización. **Cerrado en la parte 32g-2 (§13):** el jefe empieza en UX-050.
+- `SUPUESTO:` **Ningún mosaico es enlace todavía**: sus pantallas de destino (UX-050 en 32g-2, UX-111 en 32g-3, UX-071 y UX-072 con sus bloques) no existen, y un enlace a una sección que "llega con los siguientes pasos" no abre nada útil. `KpiTile` ya acepta `href` y `linkComponent`; las partes siguientes agregan el destino con el filtro aplicado (UX-070, "Acciones").
+- `SUPUESTO:` **Sin `ScopeFilterBar` en esta parte**: el tablero del día filtra por centro y departamento pero no por razón social, y las opciones del alcance necesitan sus propias lecturas. La API ya aplica el alcance de cada persona (RF-REP-011, en el servidor). La fecha es siempre "Hoy".
+- `SUPUESTO:` **Solo los mosaicos con fuente**: Retardos y Kioscos sin conexión aparecen solos cuando la API dé un valor (hoy llegan en `null`, S2); "Ausentes" no tiene contador hasta BLK-F2-010; correcciones esperando al trabajador, resúmenes semanales sin respuesta, excesos de jornada semanal y menores con tiempo excedente no tienen métrica en REP-019 todavía, así que tampoco hay indicador de severidad que mostrar (UX-070 lo pide con icono y palabra cuando exista). El banner normativo, "Pendientes de RH" y "Próximo cierre" quedan para sus bloques.
+- `SUPUESTO:` **Qué dice "Actualizado hace…"**: tras un 200, el `asOf` del cuerpo (el momento de las cifras); tras un 304, el momento de la respuesta por el reloj del servidor, porque la API confirma que las cifras siguen vigentes. Menos de 5 s es "hace un momento"; después, segundos, minutos y, pasada una hora sin respuesta, "a las HH:mm" de la Ciudad de México.
+- `SUPUESTO:` **El sondeo de 30 s se detiene con la página en segundo plano** (React Query sin `refetchIntervalInBackground`), y una relectura fallida conserva las cifras con un aviso en lugar de vaciar la fila.
+- `SUPUESTO:` **La defendibilidad es el mes en curso al día** (04 §5: RH, "Hoy; mes"), en la zona de referencia y por el reloj del servidor, pedida al abrir y sin sondeo (S1); "calculado HH:mm" es el `asOf` de REP-019. Los `highlights` (con nombres de trabajadores) llegan en la respuesta pero no se muestran: son de UX-111 (32g-3).
+- `SUPUESTO:` **Tenant nuevo = REP-019 sin días-trabajador en el mes y, para quien lee el tablero, nadie programado, presente ni sin registrar hoy.** El tablero solo no distingue un tenant nuevo de un día de descanso. El enlace al asistente solo con `Employer.Manage`, que es lo que exige su ruta.
+- `SUPUESTO:` **Las horas y fechas de la página son de la zona de referencia** (`America/Mexico_City`, la de la exportación para la autoridad), y la página lo dice: "Las horas son de la Ciudad de México."
+- `SUPUESTO:` **`apiFetchConditional` vive en el _mutator_ del cliente** (escrito a mano, no generado) y no en la página: reutiliza el transporte, el reloj del servidor y `ApiProblem` de `apiFetch`. Los _hooks_ generados siguen igual; el tablero usa su propia llave de caché (`TODAY_BOARD_KEY`), porque guarda el cuerpo con su ETag.
+- `SUPUESTO:` **La fila "Defendibilidad del registro" sigue la audiencia de REP-019** (04 §4: RH, dirección agregada y auditoría, más el administrador; 32d-2): la web la pide solo si la sesión tiene uno de esos roles (`roles` de la sesión) además de `Report.View`, porque la API contesta 404 a cualquier otro. La lista de roles vive en `readsRecordQuality` y la reutiliza UX-111 (32g-3); la API sigue siendo la barrera.
+- `SUPUESTO:` **En el E2E de CI la página muestra el estado vacío**: el job no corre `Jornada.Worker`, así que no se proyecta ningún hecho diario. El paso acepta también las filas, para una base local con el Worker.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| UX-070 (filas "Hoy" y "Defendibilidad del registro", estado vacío → UX-090) | `HrDashboardPage`, `dashboard.ts` | `HrDashboard.test.tsx`, `dashboard.test.ts`, `web-admin.spec.ts` (paso 14) |
+| 09 §2.4 `KpiTile`; UX-070 A11y (mosaico con nombre completo) | `KpiTile` | `KpiTile.test.tsx`, `ReferencePage.test.tsx` |
+| RF-REP-001 (contadores del día, ≤ 60 s) | `todayTiles`, `useTodayBoard`, `TodayRow` | `dashboard.test.ts` (fila "Hoy"), `HrDashboard.test.tsx` |
+| RF-REP-010 (defendibilidad: convenio aceptado, incompletas, en disputa) | `qualityTiles`, `monthToDate`, `QualityRow` | `dashboard.test.ts` (fila "Defendibilidad"), `HrDashboard.test.tsx` |
+| RF-REP-011 y 05 §8.5 (alcance en el servidor; la UI no es la barrera); S19 | `startsOnHrDashboard`, `useHoldsOverOthers` | `HrDashboard.test.tsx` (auditor, jefe y plataforma) |
+| 04 §4 (audiencia de REP-019: RH · Dir · Aud) | `readsRecordQuality`, `HrDashboardPage` | `dashboard.test.ts`, `HrDashboard.test.tsx` (soporte) |
+| 09 §6.5 ("Actualizado hace 20 s"); 07 ETag y 304 del tablero | `apiFetchConditional`, `nextBoardState`, `updatedText`, `UpdatedAgo` | `web.test.ts` (lectura condicional), `dashboard.test.ts`, `HrDashboard.test.tsx` (304) |
+| S2 (sin fuente no es 0); "Sin registro", nunca "Falta" | `todayTiles`, `qualityTiles`, `KpiTile` | `dashboard.test.ts`, `HrDashboard.test.tsx`, `KpiTile.test.tsx` |
+| 09 §2.5 (carga, error con código de soporte, vacío) | `HrDashboardPage`, `TodayRow`, `QualityRow` | `HrDashboard.test.tsx` |
+| RNF-014, RNF-015, TST-111 | `KpiTile`, `es-MX.ts` | `KpiTile.test.tsx`, `jornada/no-literal-ui-text`, axe en `web-admin.spec.ts` (paso 14) y `web-sign-in.spec.ts` (paso 6) |
+
+## 13. Mi equipo hoy en la web (parte 32g-2)
+
+La web tiene ahora UX-050 "Mi equipo hoy" en `/equipo`. Es la página de inicio del jefe (S19: con `Team.View` y sin `Organization.View`, UX-050) y una sección del menú para quien tiene `Team.View` sobre otros (jefe, RH, administrador y soporte). Lee `GET /api/v1/team/today` (32c-2) por páginas, con ETag cada 30 s, y exporta la lista con `GET /api/v1/team/today/export` (32e-2). Solo web: sin cambios en el backend, sin migraciones, sin permisos nuevos y sin dependencias npm nuevas. Para el CSV se agrega al _mutator_ del cliente una función escrita a mano que entrega el archivo tal como llega.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Ruta, menú e inicio por rol | `apps/web/src/app/menu.ts` (`TEAM_TODAY_PATH`, `startsOnTeamToday`), `apps/web/src/app/App.tsx`, `apps/web/src/pages/pages.tsx` (`HomePage`) | Entrada "Mi equipo hoy" (ícono `users-round`) con `Team.View` sobre otros, después de "Inicio". `/` lleva al jefe a `/equipo`, y su menú no muestra "Inicio" (09 §3.4: "Mi equipo hoy — página de inicio del jefe"). RH, el administrador y el auditor siguen en UX-070, el trabajador en `/mi`, y una sesión de plataforma nunca cae en un tenant. La ruta pide `Team.View` como las demás secciones, pero la API decide qué lee cada quien (05 §8.5). |
+| Lista | `apps/web/src/pages/team/team.ts` (`useTeamToday`, `nextTeamPage`, `previousPage`, `peopleOf`), `TeamTodayPage.tsx` | `useInfiniteQuery` con páginas de hasta 200 personas; "Cargar más personas" sigue `nextCursor`. Cada 30 s (09 §6.5, la caché de 32c-2) se releen las páginas cargadas, cada una con el ETag de su respuesta anterior (`apiFetchConditional` de 32g-1). Un 304 conserva la página y solo mueve "Actualizado hace…". Una persona que llega dos veces entre páginas se muestra una sola vez. Al cambiar de turno o de alcance, la lista anterior se queda en pantalla ("Actualizando…") hasta que llega la nueva, así que los selectores no se desmontan bajo el foco. |
+| Turno y alcance | `ChoiceForm` | El turno aparece solo si la fecha tiene turnos ("Todo el día", "Turno 22:00 · 2 personas"). El alcance ofrece "Todas las personas que alcanzas", "Solo tu equipo directo" y "Toda tu cadena de mando". Van a la API como `shift` y `scope`, y no hay nada más en la dirección. |
+| Contadores | `teamTiles`, `KpiTile` (`onToggle`, `pressed`, `detail`) | En el orden de UX-050 y solo los que tienen fuente (S2). Presentes ("1 trabajando · 1 en pausa"), Sin registrar y En revisión filtran la lista al tocarlos: la tarjeta es un botón de alternar (`aria-pressed`) que dice "Filtro aplicado" con una palomita. La lista dice "Solo «Sin registrar»: 1 de 6 personas cargadas." y ofrece "Quitar el filtro", que devuelve el foco al encabezado "Personas". Cada contador tiene su nombre completo: "Sin registrar: 3 personas. Filtrar la lista", y "Sin registrar: 3 personas. Filtro aplicado. Filtrar la lista" cuando está activo. El botón no lleva `aria-label`: su nombre es su propio texto, la frase entera solo para el lector de pantalla y las partes dibujadas ocultas a él, porque un `aria-label` debe contener el texto visible como una sola frase (WCAG 2.5.3, regla `label-content-name-mismatch` de axe) y "3 personas, 1 trabajando" no contiene "3 1 trabajando". |
+| Personas | `PeopleTable`, `PresenceBadge`, `PersonTime`, `WorkMode`, `Flags` | Una tabla con encabezados, en el orden de urgencia de la API. Las iniciales son decorativas y el nombre no es enlace (S17). El estado va con ícono y la palabra de UX-050 (Sin registrar, Por llegar, Trabajando, En pausa, Salió, No programado hoy; nunca "Falta"). La hora es "Entrada 08:57" o "Entrada programada 08:30", con `TimeWithZone` en la zona del centro de cada persona. La modalidad va con ícono y palabra, y las banderas como palabras (En revisión, Marcaje faltante, Sin convenio aceptado) o "Ninguna". |
+| Región viva | `useNotRegisteredAnnouncement` | Una sola región `aria-live="polite"`, siempre en la página. Dice "Sin registrar: ahora 2 personas" cuando ese contador cambia entre dos lecturas del mismo turno y alcance (UX-050 A11y). No se anuncian la primera lectura, otro turno o alcance, los demás contadores, "Actualizado hace…" ni la nota de relectura fallida. |
+| Exportar | `ExportList`, `ExportFailureView`; `packages/api-client/src/mutator/fetch.ts` (`apiFetchFile`, `fileNameOf`, `ApiFile`), exportados en `index.ts` | "Exportar lista (CSV)" solo con `Team.Export` sobre otros, así que el soporte no lo ve. Pide el CSV del turno y el alcance elegidos con el separador por omisión de la API (coma). Lo guarda tal como llega, BOM incluido, con el nombre de `Content-Disposition` (`REP-003_2026-12-10_2200.csv`), y lo confirma en un `role="status"` propio. Errores: un 401 muestra el aviso de reautenticación existente (`ReauthNotice`, "Confirmar mi identidad", que vuelve a `/equipo`); un 422 `ReportTooLarge`, "La lista es demasiado grande"; un 429, "Espera un momento" con los segundos de `Retry-After`; sin red, un 403 o cualquier otro error, `ErrorState` (con código de soporte en el último caso). El `teamTodayExport` generado lee el cuerpo como texto y perdería el BOM; por eso existe `apiFetchFile`. |
+| Estados y textos | `TeamTodayPage`, `packages/i18n/src/es-MX.ts` (`nav.teamToday`, `kpi.filter`, `kpi.applied`, `page.teamToday.*`) | Carga con `LoadingRows`. Un error muestra "Reintentar" y el código de soporte (un 403, "Sin acceso"). El estado vacío dice "Hoy no hay nadie programado en tu equipo.". Si una relectura falla, la lista se queda con una nota. Todos los textos usan selectores tipados (RNF-015), y las cifras, `Intl.NumberFormat` de es-MX. |
+| Referencia | `apps/web/REFERENCE.md` (patrón "Indicador") | Documenta el modo filtro de `KpiTile` y `detail`. |
+
+Pruebas (Vitest; 50 nuevas):
+
+- `apps/web/src/pages/team/TeamToday.test.tsx` (18, con la app completa y una API falsa):
+  - el jefe llega de `/` a `/equipo`, su menú no tiene "Inicio", y ve:
+    - los nombres completos de los contadores (sin los que vienen en `null`) y "Actualizado hace 20 s";
+    - cada fila con palabra, hora en su zona (Tijuana 07:02), modalidad y banderas, y "Nombre no disponible";
+    - ningún enlace en la tabla, nunca "Falta", y una primera lectura sin parámetros ni `If-None-Match`;
+  - el filtro por contador: `aria-pressed`, "Filtro aplicado" visible y en el nombre del botón, el texto del filtro, el cambio de un contador a otro, otro toque para quitarlo, y "Quitar el filtro" con el foco en "Personas";
+  - turno y alcance:
+    - las opciones del turno y las lecturas `shift=22%3A00` y `scope=direct&shift=22%3A00`, sin el ETag de otra elección;
+    - sin turnos, no hay selector de turno;
+  - "Cargar más personas" con `cursor=c2`, sin duplicados, y la nota del filtro mientras hay más páginas;
+  - el estado vacío;
+  - el error con "Código: 4BF9-2F35" y "Reintentar";
+  - el sondeo con relojes falsos (con la sesión del soporte):
+    - una sola región viva, y nada que exportar;
+    - un 304 con `If-None-Match` conserva la lista;
+    - un cambio de Presentes no se anuncia y uno de Sin registrar sí, con el ETag nuevo en la lectura siguiente;
+    - una relectura con 429 conserva la lista con su nota, sin `role`;
+  - exportar:
+    - el camino feliz: `scope=chain&shift=22%3A00` aunque haya un filtro aplicado, `Accept` con `text/csv`, `saveFile` con `REP-003_2026-12-10_2200.csv` y los mismos bytes del servidor, que empiezan con EF BB BF, y "Descargamos REP-003_2026-12-10_2200.csv.". Los bytes se leen con `bytesOf` (`apps/web/src/test/bytesOf.ts`): con Node 24 (CI) el `Blob` de la respuesta es el de jsdom, sin `arrayBuffer()`, y un `FileReader` lo lee;
+    - un 401 muestra el aviso, `browser.assign` va a `/api/v1/bff/login?returnUrl=%2Fequipo&reauthenticate=true`, y nada se guarda;
+    - un 422 sin "Reintentar";
+    - un 429 con `Retry-After: 30`, y "Reintentar" exporta;
+    - un 500 con su código;
+  - RH y el auditor siguen en UX-070 sin pedir la lista; el menú de RH lleva "Inicio" y "Mi equipo hoy"; el auditor, sin `Team.View`, recibe la página informativa en `/equipo`;
+- `apps/web/src/pages/team/team.test.ts` (12):
+  - `teamParams`;
+  - los contadores en orden, con "1,204 personas", el cero como valor y solo tres que filtran; sin fuente, fuera; nunca "Falta";
+  - `inFilter`; `peopleOf` sin duplicados; `previousPage`;
+  - `nextTeamPage` con 200, 304, un 304 sin página y un `asOf` ilegible;
+  - las palabras de estado y de modalidad ("Sin dato" para lo desconocido), los nombres de los filtros y `peopleText`;
+- `apps/web/src/app/App.test.tsx` (2 nuevas):
+  - `menuFor` del jefe (`/equipo`, `/reportes/descargas`), de quien además lee la organización, y de `Team.View` solo propio;
+  - el jefe en `/` llega a "Mi equipo hoy" con el menú "Mi equipo hoy, Mi jornada, Reportes, Descargas";
+- `apps/web/src/pages/home/HrDashboard.test.tsx` (1 cambiada): el jefe ya no conserva el inicio anterior; llega a `/equipo` sin pedir el tablero de RH ni REP-019. La plataforma, igual que antes;
+- `packages/ui-web/src/compounds/KpiTile.test.tsx` (2 nuevas, 10 en el archivo):
+  - `detail` debajo de la cifra y en el nombre;
+  - el botón de alternar: `type="button"`, `aria-pressed`, "Filtrar la lista" por omisión y `actionText`, "Filtro aplicado" solo cuando está activo y también en el nombre, antes de la acción; lo dibujado, oculto al lector de pantalla; y clic y Enter llaman a `onToggle`;
+- `packages/api-client/src/mutator/web.test.ts` (16 nuevas, 42 en el archivo):
+  - `apiFetchFile`:
+    - entrega los bytes con su BOM y el nombre, con `Accept: text/csv, application/problem+json` y credenciales del mismo origen;
+    - sin nombre, `null`;
+    - un 401 `ReauthenticationRequired` y un 422 son `ApiProblem`;
+    - sin red, `ApiProblem` de red;
+  - `fileNameOf` (RFC 6266/8187), en 12 casos: `filename*` con prioridad, comillas y escapes, UTF-8 con acento, codificación rota (vale `filename`), rutas recortadas a su último segmento, y `null` sin nombre o con uno vacío.
+
+E2E: el paso 15 de `tests/e2e/specs/web-admin.spec.ts` abre "Mi equipo hoy" desde el menú y espera el 200 de `GET /team/today` sin nada en la dirección. Ve el estado vacío (el job no corre `Jornada.Worker`) o, en una base local con el Worker, los contadores. Comprueba que no aparece "Falta", pasa axe y deja la captura `admin-equipo-hoy`. Después exporta:
+
+- dentro de la autenticación reciente del segundo inicio de sesión (paso 10), espera una descarga `REP-003_aaaa-mm-dd.csv` que empieza con BOM y lleva "Id del trabajador";
+- pasada esa ventana, espera el 401 con el código `ReauthenticationRequired` y el reto `WWW-Authenticate` (`insufficient_user_authentication`), no cualquier 401, el aviso para confirmar la identidad y que no se guarde ningún archivo (desde la parte 32g-3, por el MINOR de [#329](https://github.com/Eduard0corona/ChecadorDigital/pull/329)). La rama que corrió queda como anotación de la prueba.
+
+El tiempo del test sube a 9 min. Corre en el job `e2e` de CI; no se corrió en local porque necesita SQL Server y los _hosts_.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Solo Presentes, Sin registrar y En revisión filtran.** Cada persona de la lista dice por sí misma si cuenta en ellos (estado o bandera). Programados y Remotos no se pueden derivar por persona: Programados depende de si su entrada ya llegó o de si hay turno elegido (MET-005), y Remotos cuenta presentes sin horario que la lista no trae. Un filtro que no suma su contador confundiría. Se quedan como grupos con nombre, sin botón.
+- `SUPUESTO:` **El filtro se aplica en la pantalla sobre las páginas ya cargadas**, porque la API no filtra por estado. Cuando hay más páginas, la página lo dice y ofrece "Cargar más personas".
+- `SUPUESTO:` **El CSV es la lista completa del turno y el alcance**, aunque haya un filtro de contador aplicado (REP-003 es "la lista"; 32e-2 no filtra por estado). El texto de ayuda del botón lo dice.
+- `SUPUESTO:` **Separador coma**: la web no tiene una preferencia de separador, así que se usa el valor por omisión de la API.
+- `SUPUESTO:` **El botón de exportar se ve aunque la lista esté vacía** (un alcance sin nadie exporta el encabezado solo, 32e-2), y antes de que llegue la lista.
+- `SUPUESTO:` **Sin selector de fecha**: siempre es "hoy" según la API. Seguir el turno de las 22:00 después de medianoche con `date` de ayer queda para cuando 09 lo pida.
+- `SUPUESTO:` **El selector de alcance se muestra siempre con sus tres opciones.** A RH y al administrador, `direct` y `chain` les muestran su propio equipo de jefe (el de su expediente), que puede estar vacío; la API decide.
+- `SUPUESTO:` **El turno se muestra solo si la fecha tiene turnos** (o si ya se eligió uno), y su etiqueta es la hora de entrada ("Turno 22:00 · 2 personas"), porque la API no da la hora de salida.
+- `SUPUESTO:` **El jefe no tiene "Inicio" en el menú**: su página de inicio es "Mi equipo hoy" (09 §3.4). Quien lee la organización conserva "Inicio" (UX-070) y además ve "Mi equipo hoy".
+- `SUPUESTO:` **Cualquier 401 de la exportación muestra el aviso de reautenticación**, como las demás exportaciones de la web: una sesión vencida del todo también se resuelve iniciando sesión otra vez.
+- `SUPUESTO:` **El resultado de la exportación se anuncia en su propio `role="status"`** (WCAG 4.1.3: es la respuesta a lo que la persona pidió), aparte de la región viva de la lista, que solo anuncia Sin registrar. La nota de relectura fallida no se anuncia.
+- `SUPUESTO:` **Las horas van en la zona del centro de cada persona** (`local.referenceTimeZone`, con `TimeWithZone`), y una nota al pie lo dice. La API ya da `HH:mm` local, pero `TimeWithZone` lleva el instante en `datetime`.
+- `SUPUESTO:` **Los mosaicos de UX-070 (§12) siguen sin enlace a UX-050**: la página de RH no pasa un filtro en la dirección, y "Mi equipo hoy" ya está en el menú. Agregar `href` con filtro queda para una parte posterior.
+- `SUPUESTO:` **El sondeo relee todas las páginas cargadas** (React Query relee en orden, con el cursor de la página anterior), cada una con su ETag. Si alguien cambia de lugar entre páginas, se muestra en su primer lugar.
+- `SUPUESTO:` **Un estado o una modalidad desconocidos se dicen "Sin dato"**, y una bandera desconocida no se muestra, para que un valor nuevo de la API no rompa la página.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| UX-050 (contadores que filtran, turno, lista por urgencia, palabras del estado, estado vacío) | `TeamTodayPage`, `team.ts` (`teamTiles`, `inFilter`, `stateLabel`, `workModeLabel`) | `TeamToday.test.tsx`, `team.test.ts`, `web-admin.spec.ts` (paso 15) |
+| S19 (inicio por rol: si no, `Team.View` → UX-050); 09 §3.4 | `startsOnTeamToday`, `menuFor`, `HomePage` | `App.test.tsx`, `HrDashboard.test.tsx`, `TeamToday.test.tsx` (inicio por rol) |
+| RF-REP-001 (lista del día), RF-REP-011 y 05 §8.5 (alcance en el servidor; la UI no es la barrera) | `useTeamToday`, `teamParams`, `useHoldsOverOthers` | `TeamToday.test.tsx` (turno y alcance, soporte sin exportar), `team.test.ts` |
+| 09 §6.5 ("Actualizado hace…"); 07 ETag y 304 de `GET /team/today`; cursor | `useTeamToday`, `nextTeamPage`, `previousPage`, `peopleOf`, `UpdatedAgo` | `TeamToday.test.tsx` (sondeo, "Cargar más personas"), `team.test.ts` |
+| UX-050 A11y (anuncia solo los cambios de Sin registrar; contador con nombre completo) | `useNotRegisteredAnnouncement`, `KpiTile` | `TeamToday.test.tsx`, `KpiTile.test.tsx` |
+| RF-REP-012 (CSV de la lista), 04 REP-003, 07 `GET /team/today/export` (x-reauth, `ReportTooLarge`, 429) | `ExportList`, `exportFailure`, `apiFetchFile`, `fileNameOf` | `TeamToday.test.tsx` (exportar), `web.test.ts`, `web-admin.spec.ts` (paso 15) |
+| 09 §2.4 `KpiTile` (filtro con `aria-pressed`, nunca solo color) | `KpiTile` (`onToggle`, `pressed`, `detail`) | `KpiTile.test.tsx`, `TeamToday.test.tsx` |
+| S17 (sin enlace a UX-055); S2 (sin fuente no es 0); "Sin registrar", nunca "Falta" | `PeopleTable`, `teamTiles` | `TeamToday.test.tsx`, `team.test.ts` |
+| SEC-047 (nada de la persona en las direcciones, que llegan a los registros) | `teamParams`, `ExportList` | `TeamToday.test.tsx` (consultas), `web-admin.spec.ts` (paso 15) |
+| RNF-014, RNF-015, TST-111 | `TeamTodayPage`, `es-MX.ts` | `jornada/no-literal-ui-text`, axe en `web-admin.spec.ts` (paso 15) |
+
+## 14. Reportes en la web (parte 32g-3)
+
+La web tiene ahora UX-111 "básicos" en `/reportes`, la entrada "Reportes" que el menú ya daba con `Report.View`. Lee `GET /api/v1/reports/{reportCode}` (32d-1, 32d-2 y 32d-1b) por páginas y exporta con `GET /api/v1/reports/{reportCode}/export` (32e-1). Ofrece Asistencia (REP-005) y su matriz por persona y día (REP-004), Horas trabajadas vs. programadas (REP-010) y Calidad y defendibilidad del registro (REP-019). Solo web: sin cambios en el backend, sin migraciones, sin permisos nuevos y sin dependencias npm nuevas. `DataTable` de `@jornada/ui-web` gana `rowHeader`, para fijar la primera columna.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Ruta y página | `apps/web/src/app/App.tsx` (`'/reportes'` en `sectionPages`), `apps/web/src/pages/reports/ReportsPage.tsx` (`ReportsPage`) | La ruta pide `Report.View`, como la entrada del menú. Orden de la página: h1 "Reportes" y su introducción, lo que se ve (`ChoiceForm`), los filtros (`ScopeFilters`), los filtros guardados, "Exportar CSV" y el resultado. Los permisos solo dan forma a la página; la API decide qué lee cada quien (05 §8.5, RF-REP-011). |
+| Qué se ve | `ChoiceForm`, `PeriodControl`; `reports.ts` (`ReportChoice`, `splitsFor`, `periodRange`, `useWeekStart`) | Selects con etiqueta: Reporte; Vista ("Resumen" o "Matriz por persona y día", solo en Asistencia); Tipo de periodo (Día, Semana o Mes) con `PeriodPicker` y ‹ ›; Desglose (solo lo que el periodo admite: nada en un día, por día en una semana, por día o semana en un mes); y Agrupar por (razón social, centro, área, equipo, jefe o persona). La matriz no lleva desglose ni agrupación (07). Sin parámetros, se abre la asistencia del mes en curso. El periodo en curso termina hoy, con "(hasta hoy)". La semana empieza en el día del tenant: la página lo lee del `weekStart` del reporte semanal de hoy (`limit=1`), nunca de una constante. Mientras lo lee, el periodo lo dice; si no puede, avisa y ofrece "Reintentar". |
+| Filtros en la dirección | `reports.ts` (`choiceFromSearch`, `searchOf`, `normalized`, `reportParams`) | La dirección lleva la elección con parámetros en español, códigos e ids, nunca nombres: `reporte` (`asistencia`, `horas`, `calidad`), `vista=matriz`, `periodo` (`dia`, `semana`, `mes`), `fecha`, `desglose`, `agrupar`, `razonSocial`, `centro`, `area`, `equipo` y `modalidad` (`presencial`, `remoto`, `campo`). Solo se escribe lo que difiere de lo predeterminado, siempre en el mismo orden, y se reemplaza la entrada del historial en vez de agregar una. Al leerla se valida: un valor desconocido, una fecha fuera de 2000–2099 o un id que no es GUID se ignoran, y un cambio de reporte o de periodo quita lo que el nuevo no admite. A la API van `from`, `to`, `view`, `granularity`, `groupBy`, los ids, `workMode` y `limit=100`, más `cursor` en las páginas siguientes. |
+| Filtros por unidad y modalidad | `ScopeFilters` (`ScopeFilterBar`), `useScopeCatalog` | Quien lee la organización (`Organization.View`: RH, administrador, soporte y auditor) recibe razón social, centro, área y equipo del catálogo del tenant (páginas de 200, ordenadas por nombre), con la nota "Las listas muestran las unidades de toda la empresa; una unidad fuera de tu alcance da un reporte vacío.". Un id de la dirección que el catálogo no tiene se muestra como "La unidad elegida". El jefe y nómina solo filtran por modalidad. Si un enlace los filtra por una unidad, la página dice "Este reporte está filtrado por una unidad de la organización cuyo nombre no puedes ver." y la API decide. "Limpiar filtros" (ícono `funnel-x`) quita las unidades y la modalidad, conserva el reporte y el periodo, y lleva el foco al encabezado del resultado. |
+| Filtros guardados (S14, RF-REP-011 CA2) | `savedFilters.ts` (`savedFiltersKey`, `readSavedFilters`, `writeSavedFilters`, `withSaved`, `useSavedFilters`), `SavedFiltersPanel.tsx` | En `localStorage`, con la clave `jornada.reports.filters.v1:{tenantId}:{userId}`, así que cada persona de cada tenant ve solo los suyos. Cada lectura y escritura va en `try`/`catch`. Se guarda la dirección sin la fecha, con un nombre de hasta 60 caracteres y hasta 20 filtros. Un nombre igual (sin distinguir mayúsculas ni acentos) se reemplaza, y la lista se ordena por nombre. "Aplicar el filtro «x»" y "Borrar el filtro «x»" son botones con nombre completo; al borrar, el foco va al encabezado "Filtros guardados". El resultado se dice en un `role="status"`. Si el navegador no deja guardar (ventana privada), la página lo dice y sugiere los favoritos. |
+| Encabezado del reporte | `ReportResults.tsx` (`ReportMeta`, `Totals`) | "Del 01/12/2026 al 10/12/2026 (hasta hoy) · Definiciones met/v1 · calculado a las 12:30". Después, "Incluye 3 días provisionales: pueden cambiar mientras sus jornadas no cierren." (`n_prov`) y los días en disputa (`n_disp`). Los avisos de la API se dicen en palabras en la lista "Avisos del reporte" ("Las ausencias autorizadas aún no se registran…", DD-2). Los totales van en `KpiTile` dentro de la lista "Totales del periodo": las tasas con "41 de 50" y las horas como "41 h 30 min". |
+| Resumen | `SummaryTable` (`DataTable` con `rowHeader`), `metricsOf`, `shownMetrics`, `formatMetric` | Una columna por métrica con fuente, con los nombres del CSV de 32e-1. La primera columna (grupo o periodo) es encabezado de fila (`th scope="row"`) y queda fija al desplazarse a lo ancho. La región que se desplaza tiene nombre y se alcanza con el teclado (axe `scrollable-region-focusable`). Una métrica sin fuente (S2) no tiene columna ni mosaico, nunca 0. Un valor nulo se ve "—" y se lee "Sin dato"; una fila sin fuente para esa métrica dice "No disponible". Los grupos sin unidad dicen "Sin centro de trabajo" (y similares) y los que no tienen nombre visible, "Nombre no disponible". REP-019 muestra 13 métricas en pantalla; el CSV las lleva todas. |
+| Matriz (REP-004) | `MatrixLegend`, `MatrixTable`, `MatrixCell`, `StatusChip`, `DateTotals`; `matrixStatus`, `legendOf` | Una fila por persona con su nombre como encabezado de fila fijo, una columna por fecha (día de la semana y número a la vista, la fecha completa para el lector de pantalla), los días por estado y la asistencia. Cada celda lleva ícono y abreviatura sobre el color de su token (09 §2.2) y se lee como palabra con sus marcas ("Asistió, Provisional"). La "Leyenda" da ícono + abreviatura + palabra en el orden de la API, y "Marcas" explica `*` provisional, `✎` corregido, `⚖` en disputa y `+` trabajó en un día sin programar. Un día programado sin marcaje es "Sin registro", nunca "Falta" (S3). Debajo, "Totales por fecha" (programados, presentes y sin registro de cada fecha) en una región con desplazamiento que se alcanza con el teclado. |
+| Centros bajo umbral (REP-019) | `Highlights`, `HighlightCard` | "Centros con menos de 95 % de convenio aceptado", al corte de la API. Cada centro es una tarjeta con su nombre (h4), "Convenio aceptado: 82% (41 de 50)", cuántas personas no lo tienen, el motivo en palabras y esas personas con la situación de su convenio, sin enlace (S17). Si la lista de la API (hasta 200 personas entre todos los centros) no las trae todas, una nota lo dice. Sin centros bajo el umbral, "Ningún centro de tu alcance está por debajo de 95 % de convenio aceptado.". |
+| Páginas, carga y anuncios | `useReport` (`useInfiniteQuery` con `keepPreviousData`), `rowsOf`, `MoreRows`, `Results` | Páginas de 100 filas. "Cargar más filas" sigue `nextCursor`; "Mostrando 100 de 140 filas." es el contador, y al cargar la última página el foco pasa a él. Solo esa lectura mueve el foco, una vez: `MoreRows` se monta de nuevo con cada elección (`key`), así que un reporte de una sola página que llega después de cambiar un filtro deja el foco en el control que lo cambió (WCAG 3.2.2; MINOR 4877448570 de [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330)). Una fila repetida entre páginas se muestra una vez. Al cambiar la elección, el reporte anterior se queda en pantalla con " · Actualizando…" en su encabezado hasta que llega el nuevo, y entonces un `role="status"` oculto dice una vez "Reporte listo: N filas." (WCAG 4.1.3); el foco se queda en el control que se cambió. No hay sondeo (S1). |
+| Estados | `ReportFailureView`, `reportFailure` | Carga con `LoadingRows`. Estado vacío: "No hay datos para este periodo y estos filtros.". Un 403 dice "Sin acceso". Un 404 de un reporte filtrado (la unidad ya no existe) ofrece "Limpiar filtros"; un 422 `ReportTooLarge` (más de 10,000 filas) pide acotar, sin reintento; cualquier otro error, `ErrorState` con "Reintentar" y código de soporte. |
+| Exportar | `ExportReport`, `ExportFailureView`, `exportFailure`, `exportFileName`; `apiFetchFile` (32g-2) | "Exportar CSV" solo con `Report.Export` sobre otros (el soporte no lo ve). Exporta el reporte con la misma elección, sin `limit` ni `cursor`, y con el separador por omisión de la API (coma). El archivo se guarda tal como llega, BOM incluido, con el nombre de `Content-Disposition` (`REP-005_2026-12-01_2026-12-10.csv`; REP-004 para la matriz, REP-010 y REP-019); si no llega nombre, la web lo arma igual. El resultado se dice en su propio `role="status"`. `ExportReport` se monta de nuevo con cada elección (`key`, como `MoreRows`): al cambiar el reporte o un filtro desaparecen el resultado y el error de la exportación anterior, que nunca hablan de otro reporte (WCAG 3.3.1 y 4.1.3; MINOR 4877922726 de [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330)). Una exportación que sigue en curso al cambiar la elección guarda su archivo, el que la persona pidió y con su nombre, pero la página ya no la anuncia. Errores: un 401 muestra `ReauthNotice` ("Confirmar mi identidad", que vuelve a la misma dirección con los mismos filtros); un 422 `ReportTooLarge` pide acotar; un 429 dice cuántos segundos esperar (`Retry-After`) y ofrece "Reintentar"; sin red, un 403 o cualquier otro error, `ErrorState`. |
+| Textos | `packages/i18n/src/es-MX.ts` (`page.reports.*`) | Todos los textos usan selectores tipados (RNF-015), y las cifras `Intl.NumberFormat` de es-MX. Un aviso, un estado, un motivo o una situación de convenio desconocidos no se muestran o se dicen "Sin dato", para que un valor nuevo de la API no rompa la página. |
+| Referencia | `apps/web/REFERENCE.md` (patrones "Lista larga", "Filtros por alcance" y "Filtros en la dirección"), `packages/ui-web/src/compounds/DataTable.tsx` (`rowHeader`) | Documenta `rowHeader` de `DataTable` y el patrón de filtros en la dirección con filtros guardados en el navegador. |
+
+Pruebas (Vitest; 64 nuevas):
+
+- `apps/web/src/pages/reports/Reports.test.tsx` (34, con la app completa, una API falsa y el reloj en 2026-12-10):
+  - RH abre la asistencia del mes en curso hasta hoy, sin nada en la dirección y con `from=2026-12-01&to=2026-12-10&limit=100`. Ve:
+    - las fechas, "(hasta hoy)", las definiciones y la hora del cálculo;
+    - "Incluye N días provisionales", los días en disputa y los avisos en palabras;
+    - los totales;
+    - la tabla, cuya primera columna son encabezados de fila;
+    - las métricas nulas sin columna ni mosaico;
+  - agrupar y desglosar desde los selects: la elección en la dirección (`agrupar=`, `desglose=`) y en la consulta. Los grupos sin unidad y sin nombre llevan su texto;
+  - un enlace a horas trabajadas vs. programadas de una semana pasada, filtrado por un centro. La semana empieza en domingo según el `weekStart` de la API, y ‹ › va al periodo siguiente;
+  - la espera del primer día de la semana, el aviso cuando la API no lo da y "Reintentar";
+  - la matriz:
+    - ícono, abreviatura y palabra en la leyenda;
+    - las marcas en la celda y en su texto;
+    - días por estado, asistencia y totales por fecha;
+    - nunca "Falta";
+  - los centros bajo 95 % con sus personas y el aviso de exigibilidad, y el texto cuando ningún centro está bajo el umbral;
+  - el estado vacío;
+  - "Cargar más filas" con `cursor`, sin duplicados, y el foco en el contador al final;
+  - después de "Cargar más filas" de un reporte, cambiar "Agrupar por" a un reporte de una sola página deja el foco en el select, no en el contador;
+  - fallas: 403 "Sin acceso"; 404 de un reporte filtrado con "Limpiar filtros", que lee todo el alcance y lleva el foco al encabezado; 422 sin reintento; 400 con código de soporte y "Reintentar";
+  - RF-REP-011 (`RF_REP_011`):
+    - el jefe y nómina, sin catálogo, filtran solo por modalidad, no leen el catálogo y ven las filas que da la API;
+    - el jefe con un enlace filtrado por una unidad recibe la nota y la API decide;
+    - RH filtra por un centro del catálogo (páginas de 200): el id va en la dirección y en la consulta, nunca el nombre;
+  - `RF_REP_012`: el soporte, sin `Report.Export`, no ve "Exportar CSV"; el auditor sí;
+  - la audiencia de REP-019 (04 §4): el jefe, nómina y el soporte no lo tienen en "Reporte", y un enlace con `reporte=calidad` abre asistencia con sus filtros sin pedir REP-019; RH, el auditor y la dirección sí lo tienen, y el enlace lo lee;
+  - filtros guardados (`RF_REP_011_CA2`):
+    - guardar "Planta — turno noche", reusarlo después de volver a montar la página y borrarlo, con el foco en "Filtros guardados";
+    - el nombre es obligatorio, un nombre igual se reemplaza, y los filtros de otra persona no se muestran;
+    - el navegador que no deja guardar;
+  - exportar:
+    - el camino feliz: los parámetros de la elección sin `limit`, `Accept` con `text/csv`, `saveFile` con el nombre del servidor y los mismos bytes con su BOM (leídos con `bytesOf`, igual con Node 22 que con Node 24, el de CI), y "Descargamos …";
+    - un 401 con el aviso y la vuelta a la misma dirección, sin guardar nada;
+    - un 422 sin reintento;
+    - un 422 y después otro valor en "Agrupar por": el aviso desaparece y "Exportar CSV" queda disponible (MINOR 4877922726 de [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330));
+    - un 429 con los segundos de `Retry-After`, y "Reintentar" exporta otra vez;
+- `apps/web/src/pages/reports/reports.test.ts` (23):
+  - la elección en la dirección: sin parámetros; cada parámetro en español con los ids en minúsculas; lo desconocido se ignora; matriz solo con asistencia y sin desglose ni agrupación; desgloses por periodo; escritura mínima, en orden y sin fecha para un filtro guardado; lo que un cambio deja fuera; limpiar filtros;
+  - las fechas: hoy en la Ciudad de México con el reloj del servidor; día, semana desde el primer día del tenant y mes, recortados a hoy; un periodo futuro completo; la espera del primer día; `isoWeekStart`;
+  - los parámetros de 07 y el nombre del CSV;
+  - las cifras de `met/v1` (conteos, tasas, duraciones y el signo de la diferencia; sin fuente fuera, nunca 0; los nombres de grupo; la leyenda en el orden de la API);
+  - `reportFailure` y `exportFailure`;
+  - los reportes de cada rol: REP-019 solo para RH, el administrador, el auditor y la dirección, con la misma lista cada vez, y una elección de un reporte que la sesión no tiene abre asistencia con los filtros que admite;
+- `apps/web/src/pages/reports/savedFilters.test.ts` (5): la clave por tenant y usuario; la lectura que solo acepta filtros y nada de un texto que no es JSON; agregar y reemplazar sin distinguir mayúsculas ni acentos; el límite de 20; leer y escribir en el navegador, y el aviso cuando el navegador no deja;
+- `packages/ui-web/src/compounds/more-compounds.test.tsx` (2 nuevas): con `rowHeader`, encabezados de fila fijos, la esquina fija y las demás columnas no, y una región "Registros" con `tabindex="0"`; sin `rowHeader`, ni encabezados de fila ni región.
+
+E2E: el paso 16 de `tests/e2e/specs/web-admin.spec.ts` abre "Reportes" desde el menú. Espera el 200 de `GET /reports/attendance` con solo `from`, `limit` y `to`, sin nada en la dirección de la página. Ve el estado vacío (el job no corre `Jornada.Worker`) o, en una base local con el Worker, la tabla. Comprueba que no aparece "Falta", pasa axe y deja la captura `admin-reportes`. Después elige "Calidad y defendibilidad del registro" (`?reporte=calidad`) y exporta, como el paso 15:
+
+- dentro de la autenticación reciente del segundo inicio de sesión, espera una descarga `REP-019_aaaa-mm-dd_aaaa-mm-dd.csv` que empieza con BOM y lleva "Total";
+- pasada esa ventana, espera el mismo 401 `ReauthenticationRequired` con su reto, el aviso para confirmar la identidad y que no se guarde ningún archivo. La rama que corrió queda como anotación de la prueba.
+
+El tiempo del test sube a 10 min. Corre en el job `e2e` de CI; no se corrió en local porque necesita SQL Server y los _hosts_.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Los filtros por unidad salen del catálogo del tenant y solo los ve quien lee la organización** (`Organization.View`). La API todavía no da "las unidades de mi alcance", y el jefe y nómina no pueden leer el catálogo. Para ellos solo hay Modalidad, y la API aplica su alcance (RF-REP-011). Quien ve el catálogo recibe una nota: una unidad fuera de su alcance da un reporte vacío.
+- `SUPUESTO:` **Sin filtros por persona ni por jefe, sin selector de columnas, sin elegir zona horaria, sin "incluir dados de baja", sin XLSX ni PDF y sin ir de una fila a UX-055.** Son lo que UX-111 tiene fuera de "básicos", y algunos piden datos personales en la dirección (SEC-047). Quedan para partes posteriores.
+- `SUPUESTO:` **"Calidad y defendibilidad del registro" (REP-019) solo se ofrece a quien tiene un rol de su audiencia de 04 §4** (RH, `TenantAdmin`, auditor o dirección, los `roles` de la sesión): la API responde 404 a los demás roles de `Report.View` desde la parte 32d-2. Una dirección o un filtro guardado con `reporte=calidad` abre asistencia, con los filtros que admite, para el jefe, nómina, el trabajador y soporte. La lista de roles es la de `readsRecordQuality` del inicio de RH (32g-1), no una copia.
+- `SUPUESTO:` **El primer día de la semana se lee del `weekStart` del reporte semanal de hoy** (`granularity=week`, `limit=1`), porque la web no tiene otra fuente de `week_start_day` y no puede ser una constante (RN-006).
+- `SUPUESTO:` **El periodo en curso se recorta a hoy** ("hasta hoy"), para que los días futuros no aparezcan como programados. Un periodo futuro se pide completo, y la API responde lo que tenga.
+- `SUPUESTO:` **Los filtros guardados viven en `localStorage` por tenant y usuario**, sin la fecha (cada vez muestran el periodo actual), hasta 20 y con nombres de hasta 60 caracteres. Un nombre igual sin distinguir mayúsculas ni acentos se reemplaza, y la lista se ordena por nombre. Son una comodidad de este navegador: no viajan a otro equipo ni a otra persona.
+- `SUPUESTO:` **Los parámetros de la dirección van en español y con códigos** (`?reporte=calidad&periodo=semana`), con `replace`, para no dejar un paso del historial por cada select. Un valor desconocido se ignora.
+- `SUPUESTO:` **Sin exportación asíncrona**: más de 10,000 filas es 422 `ReportTooLarge`, y la página pide acotar el reporte. `POST /exports/reports` todavía no existe (fuera del bloque, 29g/29i).
+- `SUPUESTO:` **Separador coma**, el valor por omisión de la API, como en 32g-2.
+- `SUPUESTO:` **REP-019 muestra en pantalla 13 de sus métricas**, las de defendibilidad y convenio, para que la tabla se pueda leer. El CSV las lleva todas.
+- `SUPUESTO:` **Las marcas de la matriz son provisional, corregido, en disputa y "trabajó en un día sin programar"** (marcajes en un día de descanso, festivo o sin horario). La falta de convenio no se marca en la celda: está en REP-019.
+- `SUPUESTO:` **Colores de la matriz**: "Sin registro" e "Incompleta" usan el token de incompleto (naranja, nunca rojo: no son error ni ausencia); "Asistió" y "Remoto", el de válido; "En revisión", el de revisión; Pendiente, Descanso, Festivo, Sin horario, Exento y No vigente son neutros. El estado nunca depende solo del color: siempre lleva ícono, abreviatura y palabra.
+- `SUPUESTO:` **Un 404 se dice "No encontramos alguno de los filtros" solo cuando el reporte está filtrado**. Sin filtros, un 404 es una falla más, con código de soporte.
+- `SUPUESTO:` **El umbral de 95 % es la definición de REP-019 en la API**: la web solo lo dice en el texto y no lo calcula.
+- `SUPUESTO:` **Sin sondeo** (S1): el reporte se lee al abrir y al cambiar la elección.
+- `SUPUESTO:` **"Reporte listo: N filas." se anuncia una vez por reporte nuevo**, y no por cada página ni mientras se ve el reporte anterior. El resultado de exportar y el de los filtros guardados van en sus propios `role="status"`.
+- `SUPUESTO:` **En la celda de la matriz se ven ícono y abreviatura; la palabra se lee y está en la leyenda.** Una celda con la palabra completa haría la matriz ilegible en 31 columnas.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| UX-111 básicos (selector D/S/M, desglose, agrupación, tabla con primera columna fija, estado vacío) | `ReportsPage`, `ChoiceForm`, `SummaryTable`, `DataTable` (`rowHeader`) | `Reports.test.tsx`, `reports.test.ts`, `more-compounds.test.tsx`, `web-admin.spec.ts` (paso 16) |
+| RF-REP-003 y 04 REP-004/005 (asistencia y matriz); S3 ("Sin registro", nunca "Falta") | `MatrixTable`, `MatrixCell`, `MatrixLegend`, `DateTotals`, `matrixStatus` | `Reports.test.tsx` (matriz), `reports.test.ts` (leyenda), `web-admin.spec.ts` (paso 16) |
+| RF-REP-006 y 04 REP-010 (trabajado contra programado); RN-006 (inicio de semana del tenant) | `useWeekStart`, `isoWeekStart`, `periodRange` | `Reports.test.tsx` (semana), `reports.test.ts` (fechas) |
+| RF-REP-010 y 04 REP-019 (calidad, centros bajo umbral) | `Highlights`, `HighlightCard` | `Reports.test.tsx` (centros bajo 95 %), `web-admin.spec.ts` (paso 16) |
+| 04 §4 audiencia de REP-019 (RH · Dir · Aud; 404 de la API a los demás, parte 32d-2) | `reportsFor` (con `readsRecordQuality` de 32g-1), `withinReports`, `ChoiceForm` | `Reports.test.tsx` (REP-019 por rol), `reports.test.ts` (reportes de cada rol) |
+| RF-REP-011 y 05 §8.5 (alcance en el servidor; la UI no es la barrera) | `ScopeFilters`, `useScopeCatalog`, `reportParams` | `Reports.test.tsx` (`RF_REP_011`) |
+| RF-REP-011 CA2 y S14 (filtros guardados) | `savedFilters.ts`, `SavedFiltersPanel` | `Reports.test.tsx` (`RF_REP_011_CA2`), `savedFilters.test.ts` |
+| RF-REP-012, 07 `GET /reports/{reportCode}/export` (x-reauth, `ReportTooLarge`, 429) | `ExportReport`, `exportFailure`, `exportFileName`, `apiFetchFile` | `Reports.test.tsx` (exportar, `RF_REP_012`), `reports.test.ts`, `web-admin.spec.ts` (paso 16) |
+| 04 §1.3 (`n_prov`, `n_disp`, avisos); S2 (sin fuente no es 0); DD-2 | `ReportMeta`, `Totals`, `metricsOf`, `shownMetrics` | `Reports.test.tsx`, `reports.test.ts` (cifras) |
+| SEC-047 (solo ids y códigos en las direcciones) | `choiceFromSearch`, `searchOf`, `reportParams` | `reports.test.ts`, `Reports.test.tsx` (RH filtra por un centro), `web-admin.spec.ts` (paso 16) |
+| RNF-014, RNF-015, TST-111 (ícono + abreviatura + palabra, encabezados, foco, regiones con teclado) | `StatusChip`, `MoreRows`, `es-MX.ts` | `jornada/no-literal-ui-text`, `Reports.test.tsx`, axe en `web-admin.spec.ts` (paso 16) |

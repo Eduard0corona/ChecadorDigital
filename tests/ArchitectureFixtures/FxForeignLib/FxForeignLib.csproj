@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003, ronda 4), reglas 1 y de inspección: un proyecto PROPIO cuyo nombre no empieza por Jornada. (FxForeignLib) y que vive fuera de src/ (como
+    lo haría tools/Evil/Evil.csproj). Lo referencia Jornada.Modules.FxR1Foreign: a nivel de metadatos del ensamblado un nombre sin el prefijo Jornada. es "un paquete o el marco de
+    trabajo" y no se juzga, pero un ProjectReference es siempre código del repositorio. Ninguna regla inspecciona este proyecto (no está en src/): su código llega al producto sin que
+    R5, R8 ni R9 lo lean.
+    CA1812/CA1822: el tipo existe solo para ser analizado.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812;CA1822</NoWarn>
+  </PropertyGroup>
+
+</Project>

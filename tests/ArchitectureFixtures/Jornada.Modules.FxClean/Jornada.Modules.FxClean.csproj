@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture limpio de arquitectura (BLK-F0-003): un módulo ficticio que cumple las reglas 1, 2, 3, 5 y la forma de 05 §3.3. Referencia SharedKernel y
+    los contratos de otro módulo (permitido), tiene un Domain/ puro, un DbContext que mapea solo su esquema, un *Reader que sí puede usar SQL
+    crudo (ExecuteSqlRawAsync, con un método async: su máquina de estados es un tipo anidado del Reader) y consultas con FromSql parametrizado.
+    Su DbContext usa también las formas que ponen un segundo objeto de almacén en una entidad (SplitToTable, SplitToView, tablas temporales con la
+    tabla de historial explícita y por omisión), todas DENTRO del esquema del módulo. Las tablas temporales se declaran con las anotaciones por nombre que
+    escribe IsTemporal del proveedor de SQL Server, sin referenciarlo (arrastraría SqlClient y paquetes de licencia no permisiva; ver Directory.Packages.props).
+    Ninguna regla debe reportarle nada: evita los falsos positivos.
+    CA1812: los tipos internal existen solo para ser analizados; nadie los instancia.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\Jornada.Modules.FxClean.Contracts\Jornada.Modules.FxClean.Contracts.csproj" />
+    <ProjectReference Include="..\Jornada.Modules.FxProvider.Contracts\Jornada.Modules.FxProvider.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

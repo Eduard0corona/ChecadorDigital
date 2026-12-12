@@ -1,0 +1,80 @@
+using Jornada.Application.Auditing;
+using Jornada.Infrastructure.Encryption;
+using Jornada.Modules.Compliance.Agreements;
+using Jornada.Modules.Compliance.Auditing;
+using Jornada.Modules.Compliance.Contracts;
+using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
+using Jornada.Modules.Compliance.Dpa;
+using Jornada.Modules.Compliance.Persistence;
+using Jornada.Modules.Compliance.PrivacyNotices;
+using Jornada.Modules.Organization.Contracts.Dpa;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Jornada.Modules.Compliance;
+
+/// <summary>
+/// Compliance module (05 §3.2): the time-recording agreement, privacy notice, consents, DPA, ARCO requests, retention, blocking, legal hold and the audit log. It is the only public entry point of the
+/// assembly; every other type in it is internal (05 §3.3).
+/// </summary>
+public static class ComplianceModule
+{
+    /// <summary>
+    /// SQL schema owned by this module (05 §3.2). Architecture rule 3 (05 §3.4) compares it with the schema its DbContext maps, so
+    /// the value here is the single source of truth for the schema name.
+    /// </summary>
+    internal const string Schema = "compl";
+
+    /// <summary>
+    /// Registers the module in the container: the store of the data keys of the envelope encryption (<see cref="ITenantDataKeyStore"/> over
+    /// <c>compl.TenantDataKey</c>, ADR-004), on a connection of its own outside the unit of work; the business audit log (<see cref="IAuditTrail"/> over
+    /// <c>compl.AuditEntry</c>, BLK-F1-003 part 3c-2b), on the shared connection in the transaction of the command; whether the tenant accepted the data
+    /// processing agreement (<see cref="IDpaStatus"/>, the guard of PRV-001 that Organization declares and asks, BLK-F1-020 part 20c; it replaces the
+    /// answer of Organization without Compliance, whatever the order of the modules); the projection of the standings before the agreement and its
+    /// consumer of the changes of the versions in force (<see cref="AgreementStandingProjector"/>, part 20d-2); the queries of other modules
+    /// (<see cref="IComplianceQueries"/>: the versions a worker accepted, which Attendance ties each workday to, part 20h); and the command and query handlers and
+    /// validators of this assembly (the query of the audit log, part 3c-3c). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock
+    /// (<c>AddJornadaTime</c>), the encryption (<c>AddJornadaEncryption</c>, which uses the store), the chain of the audit log (the Integrity module), the
+    /// actor of the audit log (<see cref="IAuditActorAccessor"/>: without one, recording fails instead of naming the system) and, for the query, the scope
+    /// of the caller and the members of the tenant (<c>IEmployeeScopeFilter</c> and <c>ITenantMembers</c>, from Organization and the host).
+    /// </summary>
+    public static IServiceCollection AddComplianceModule(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddStandaloneTenantDbContextOptions<ComplianceDbContext>(Schema);
+        services.AddTenantDbContext<ComplianceDbContext>(Schema);
+        services.AddSingleton<ITenantDataKeyStore, SqlTenantDataKeyStore>();
+        services.TryAddScoped<IAuditTrail, AuditTrail>();
+        services.Replace(ServiceDescriptor.Scoped<IDpaStatus, DpaStatus>());
+        services.AddScoped<AgreementStandingProjector>();
+        services.AddIntegrationEventConsumer<AgreementVersionPublishedV1, AgreementVersionsChangedConsumer>();
+        services.AddIntegrationEventConsumer<AgreementVersionRetiredV1, AgreementVersionsChangedConsumer>();
+        services.AddScoped<IComplianceQueries, ComplianceQueries>();
+        return services.AddJornadaApplication(typeof(ComplianceModule).Assembly);
+    }
+
+    /// <summary>Applies the migrations of the <c>compl</c> schema (06 §9.1: after <c>plat</c>, <c>identity</c> and <c>org</c>). Called by the DbMigrator.</summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="cancellationToken">Cancels the migration.</param>
+    public static Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        return ComplianceDatabase.MigrateAsync(connectionString, cancellationToken);
+    }
+
+    /// <summary>
+    /// Maps the module endpoints under its own <c>MapGroup</c> (05 §3.3): the audit log (<c>GET /audit-entries</c>, BLK-F1-003 part 3c-3c), the data
+    /// processing agreement (<c>GET /dpa</c>, <c>POST /dpa/accept</c>, BLK-F1-020 part 20c), the agreements of the employers (<c>/agreements</c>, part
+    /// 20d), their privacy notices (<c>/privacy-notices</c>, part 20e) and the agreement as the person answers it (<c>/me/agreement</c>, part 20f-1).
+    /// Returns the same builder to allow chaining.
+    /// </summary>
+    public static IEndpointRouteBuilder MapComplianceEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        return endpoints.MapAuditEndpoints().MapDpaEndpoints().MapAgreementEndpoints().MapPrivacyNoticeEndpoints().MapMyAgreementEndpoints()
+            .MapMyPrivacyNoticeEndpoints();
+    }
+}

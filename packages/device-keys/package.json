@@ -20,17 +20,18 @@
     "@noble/hashes": "catalog:"
   },
   "peerDependencies": {
-    "expo": "catalog:",
-    "expo-modules-core": "catalog:",
-    "react-native": "catalog:"
+    "expo": "catalog:mobile",
+    "expo-modules-core": "catalog:mobile",
+    "react-native": "catalog:mobile"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "eslint": "catalog:",
-    "expo": "catalog:",
-    "expo-modules-core": "catalog:",
-    "react": "catalog:",
-    "react-native": "catalog:",
+    "expo": "catalog:mobile",
+    "expo-modules-core": "catalog:mobile",
+    "react": "catalog:mobile",
+    "react-dom": "catalog:mobile",
+    "react-native": "catalog:mobile",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

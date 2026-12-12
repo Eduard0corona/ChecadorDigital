@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003, ronda 4), regla 5 (05 §3.4): un ensamblado cuyo NOMBRE es el de la familia Dapper (Dapper.FxContrib, como Dapper.Contrib) pero que
+    declara sus tipos en un espacio de nombres que no empieza por Dapper (FxContrib.Extensions). La regla reconoce Dapper por el espacio de nombres O por el nombre del ensamblado;
+    el fixture FxR5Dapper (cuyos tipos locales sí están en el espacio de nombres Dapper) no distingue entre las dos formas, y este sí: una regla que mirara solo el espacio
+    de nombres no vería una llamada a este ensamblado. Es un tipo local: Dapper no está referenciado en el repositorio (ni como paquete ni en Directory.Packages.props) y no se agrega.
+    CA1812/CA1822/IDE0060: el tipo imita a la biblioteca y nunca se ejecuta.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812;CA1822;IDE0060</NoWarn>
+  </PropertyGroup>
+
+</Project>

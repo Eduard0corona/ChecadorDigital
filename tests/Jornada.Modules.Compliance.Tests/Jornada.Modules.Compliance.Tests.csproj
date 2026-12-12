@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas unitarias del módulo Compliance (05 §3.3: tests/Jornada.Modules.<X>.Tests; xUnit v3 sobre Microsoft.Testing.Platform, con Shouldly). Desde
+    BLK-F1-020 (parte 20a): el núcleo puro del convenio y del aviso de privacidad (Domain/): secciones obligatorias (NRM-015, PRV-004), plantillas y hash del
+    documento exacto, versiones (RN-189), estado del trabajador ante el convenio (RN-168) y consentimientos (RF-ADM-014). Lo que toque SQL vive en
+    tests/Jornada.IntegrationTests.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.Modules.Compliance.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Compliance\Jornada.Modules.Compliance\Jornada.Modules.Compliance.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

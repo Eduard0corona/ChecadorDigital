@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas de Jornada.SharedKernel (BLK-F0-003): igualdad de entidades y objetos de valor, IDs fuertes (UUIDv7), Result/Error y el
+    adaptador IClock sobre TimeProvider. xUnit v3 sobre Microsoft.Testing.Platform, como tests/Jornada.Repo.Tests.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.SharedKernel.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Una tzdb real anterior a la ley de 2022 (tests/fixtures/tzdb/README.md): otra versión y otros desplazamientos que la embebida (4f-2b). -->
+    <None Include="..\fixtures\tzdb\tzdb2022a.nzd" Link="Fixtures\tzdb2022a.nzd" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

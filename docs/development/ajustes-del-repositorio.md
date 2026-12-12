@@ -80,8 +80,10 @@ Repositorio → **Settings** → **Rules** → **Rulesets** → **New ruleset** 
 | Check requerido | Workflow | Qué garantiza |
 |---|---|---|
 | `Docs (paquete normativo, pins, separación docs/código)` | CI Docs (`ci-docs.yml`) | Paquete normativo válido (`VALIDATION_OK`), actions fijadas a SHA, el paquete normativo no se mezcla con código y versión de docs sin hallazgos |
-| `Backend (restore, build, pruebas)` | CI Backend (`ci-backend.yml`) | restore, paquetes prohibidos (incluidos transitivos), build `-warnaserror` y pruebas .NET |
+| `Backend (restore, build, pruebas)` | CI Backend (`ci-backend.yml`) | restore bloqueado por lockfile, paquetes prohibidos (incluidos transitivos), build `-warnaserror` y pruebas .NET |
 | `Frontend (install, typecheck, lint, pruebas, build)` | CI Frontend (`ci-frontend.yml`) | install con lockfile congelado, typecheck, lint, pruebas y formato |
+| `E2E web (Playwright + axe)` | CI Frontend (`ci-frontend.yml`) | Inicio de sesión web con MFA de punta a punta contra los *hosts* reales y axe en las páginas de identidad (BLK-F0-006). Agregarlo al *ruleset* lo decide el dueño (pregunta abierta de la parte 3c de BLK-F0-006). |
+| `Mobile (typecheck, Jest, permisos TST-077)` | CI Mobile (`ci-mobile.yml`) | La app Expo: typecheck, Jest y la verificación estática de permisos de TST-077 sobre la configuración nativa de release (BLK-F0-011; 11 §5.1 "PR móvil": bloquea merge). Agregarlo al *ruleset* tras su primera corrida (BLK-F0-011, parte 11a). |
 | `Paquetes prohibidos` | CI Guards (`ci-guards.yml`) | Sin MediatR, MassTransit, AutoMapper, FluentAssertions ni Polly directo |
 | `rf-sec-gates` | CI Guards | Gates TST-090 y TST-093 |
 | `conventions` | CI Guards | Conventional Commits con ID de bloque y título `[BLK-F#-###] Título` |
@@ -120,7 +122,7 @@ Disponible en todos los planes. Repositorio → **Settings** → **Security and 
 1. **Dependency graph**: **Enable** (en repositorios privados hay que activarlo; las alertas de Dependabot lo necesitan).
 2. **Dependabot alerts**: **Enable**.
 3. **Dependabot security updates**: **Enable** (PR automáticos que corrigen dependencias con vulnerabilidades conocidas). Opcional: **Grouped security updates**.
-4. **Dependabot version updates**: ya está configurado por `.github/dependabot.yml` (NuGet, npm, pip —el PyYAML con hashes de `tools/requirements.txt`— y GitHub Actions, semanal, lunes 06:00 hora de Ciudad de México, con menores y parches agrupados y 3 días de cuarentena). No hay que crear nada; tras fusionar, revisa **Insights** → **Dependency graph** → **Dependabot** para ver la última ejecución y usar **Check for updates** si quieres adelantarla.
+4. **Dependabot version updates**: ya está configurado por `.github/dependabot.yml` (NuGet, npm, pip —PyYAML, `openapi-spec-validator` y sus transitivas, con hashes, de `tools/requirements.txt`— y GitHub Actions, semanal, lunes 06:00 hora de Ciudad de México, con menores y parches agrupados y 3 días de cuarentena). No hay que crear nada; tras fusionar, revisa **Insights** → **Dependency graph** → **Dependabot** para ver la última ejecución y usar **Check for updates** si quieres adelantarla.
 5. Los PR de Dependabot usan los ámbitos `build(deps)`, `build(deps-dev)` y `ci(deps)`, que `tools/check_conventional_commits.py` acepta. Los fusiona el dueño; nunca se fusionan solos.
 
 SLA de SEC-050: vulnerabilidad crítica 7 días, alta 30, media 90.

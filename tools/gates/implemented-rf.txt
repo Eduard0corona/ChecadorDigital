@@ -9,3 +9,94 @@
 #
 # Quién lo edita: el PR del bloque que implementa el RF, en el mismo PR que agrega sus pruebas (10 §4.2, sección 8).
 # Con el registro vacío el gate pasa con un aviso explícito. Ver tools/README.md.
+
+# BLK-F1-002 (parte 2d-1): alta con datos mínimos, solo kiosco sin correo ni celular (CA1) y número único por razón social (CA2). El jefe directo
+# vigente (parte 2e), la baja (parte 2d-2), la modalidad, el horario y los grupos llegan con sus bloques; sus CA ya tienen prueba.
+RF-ADM-006 BLK-F1-002
+
+# BLK-F1-002 (partes 2e-2 y 2e-3): roles con alcance y vigencia (CA1: el auditor vencido ya no entra) y el alcance real sobre los trabajadores (CA2: RH
+# de un centro recibe 403 por un trabajador de otro). La revisión periódica de accesos llega con el reporte de su bloque.
+RF-ADM-011 BLK-F1-002
+
+# BLK-F1-004 (partes 4b-2 y 4g): las advertencias del máximo semanal del año (RF-TUR-002 CA1) y del diario del art. 61 (CA2) al guardar una
+# distribución, que la web muestra y deja aceptar con autor (4g-1).
+RF-TUR-002 BLK-F1-004
+
+# BLK-F1-004 (partes 4a, 4b-2 y 4g): la pausa que computa no se descuenta (RF-TUR-006 CA1) y el turno continuo sin descanso se advierte (CA2, art.
+# 63); la comida se captura en la web (4g-1).
+RF-TUR-006 BLK-F1-004
+
+# BLK-F1-005 (partes 5e-1 y 5e-2): la regla de verificación por nivel. La regla efectiva con su origen (CA3), el marcaje web que la regla del centro
+# no permite (CA1) y la regla de la modalidad del día de un híbrido (CA2). La parte 5g sustituye en la web el botón de un canal no permitido.
+RF-VER-010 BLK-F1-005
+
+# BLK-F1-006 (partes 6d a 6i-2): el marcaje en línea. RF-MAR-001: la entrada válida abre la jornada y responde su comprobante (CA1); con la
+# verificación fallida queda en revisión con su motivo, la web lo dice y RH la encuentra entre los marcajes en revisión (CA2); sin relación laboral
+# vigente se guarda el intento (CA3). Los 2 s del CA1 no se miden en una prueba. RF-MAR-005: la misma llave y el mismo sobre responden el original
+# con su folio, y cualquier diferencia da 409 sin sus datos (CA1; el dispositivo entra con la app, BLK-F1-013); la web no envía otro del mismo tipo
+# dentro de la ventana de la política (CA2).
+RF-MAR-001 BLK-F1-006
+RF-MAR-005 BLK-F1-006
+
+# BLK-F1-006 parte 6f y BLK-F1-003 (registrado en el cierre de BLK-F1-015, 15g): la inmutabilidad del marcaje. Editarlo o borrarlo por la API no
+# existe (405) y el intento queda en la bitácora (CA1). Un marcaje cambiado en la base, en su fila y en su entrada, rompe la cadena del trabajador en
+# esa entrada, la primera inconsistente (CA2, el verificador interno de BLK-F1-003); VerifyIntegrityJob (BLK-F1-015) lo corre cada día y da la alerta
+# (TST-041). Un cambio solo en la fila, sin tocar su entrada, no rompe la cadena: es una pregunta abierta de 15g.
+RF-MAR-017 BLK-F1-006
+
+# BLK-F1-007 (partes 7c-1 y 7e): el marcaje desde la web. Una regla que permite la web sin restricción registra el marcaje con canal Web, la IP y el
+# user-agent (CA1); una regla sin la web no ofrece el botón y dice dónde marcar (CA2, el portal /mi).
+RF-MAR-016 BLK-F1-007
+
+# BLK-F1-007 (partes 7c-1 y 7d): el marcaje web con restricción por IP. Desde un rango permitido es válido con WebIp (CA1); fuera de los rangos queda
+# en revisión con IpNotAllowed, y desde un anonimizador lleva además la señal AnonymizerIp (CA2).
+RF-VER-009 BLK-F1-007
+
+# BLK-F1-002 (parte 2a) y BLK-F1-008 (partes 8c-1 y 8c-2): las razones sociales. Un RFC con formato inválido no se guarda: la API responde 400 y la web
+# no lo envía (CA1). Una razón social solo se desactiva, nunca se elimina, y de una inactiva no cuelga nada nuevo (CA2). Sus registros patronales del
+# IMSS se agregan y se desactivan en la web (8c-2). El logotipo para PDF no está en la API de BLK-F1-002.
+RF-ADM-002 BLK-F1-008
+
+# BLK-F1-010 (partes 10b-1, 10d-2 y 10g-1): las geocercas de un centro. Un polígono de 8 vértices se guarda con su geography y su GeoJSON (10b-1) y se
+# muestra en el mapa del centro en la web (10g-1) (CA1). Un cambio de radio es una versión nueva que conserva la anterior con su periodo, y un marcaje
+# anterior conserva el resultado, la versión y la distancia con que se evaluó (10d-2), en su fila, en su detalle y en su asiento (CA2).
+RF-ADM-004 BLK-F1-010
+
+# BLK-F1-010 (parte 10b-3): al guardar una regla que pide la ubicación en la zona, o al asignarla, se advierte cada centro al que llega sin geocerca
+# activa (CA2). CA1 (la zona sugerida en Hermosillo) tiene sus pruebas desde BLK-F1-002.
+RF-ADM-003 BLK-F1-010
+
+# BLK-F1-010 (partes 10a-1, 10b-2, 10d-2 y 10h-2): la geocerca. A 120 m del centro de un círculo de 150 m con 20 m de precisión, Inside y Valid (CA1);
+# a 400 m, Outside a 250 m del borde y UnderReview (CA2); se evalúa la versión vigente a la hora confiable, y el contexto del marcaje da las geocercas
+# vigentes del centro (CA3; la sincronización offline que la usa llega con BLK-F1-013).
+RF-VER-002 BLK-F1-010
+
+# BLK-F1-010 (partes 10c-2, 10d-1 y 10h-2): la ubicación libre. En Culiacán el marcaje es Valid con "Culiacán, Sin." y zona America/Mazatlan, de la base
+# local de municipios, sin llamadas HTTP salientes (CA1); una ubicación simulada pasa el método y queda UnderReview con MockLocationDetected (CA2).
+# RF-VER-001 no se registra aquí: BLK-F1-010 implementa su parte del servidor y la web, y su CA1 (permisos del paquete de la app) cierra con BLK-F1-012.
+RF-VER-003 BLK-F1-010
+
+# BLK-F1-019 (partes 19e, 19h-2…19h-4 y 19j): el trabajador acepta la salida que RH propone y queda Accepted con su evidencia y el valor vigente
+# (CA1); rechaza con "salí a las 19:30", la contrapropuesta llega a RH y la jornada no cambia (CA2, CP-26). La pantalla y la notificación del
+# trabajador (UX-023, BLK-F1-021/022) no se registran aquí: sus pruebas llegan con sus bloques.
+RF-COR-003 BLK-F1-019
+
+# BLK-F1-019 (partes 19h-2…19h-4 y 19j): la salida que el trabajador solicita a las 18:05 y su jefe aprueba sin cambios queda Accepted con origen
+# del trabajador (CA1); aprobada a las 18:00 vuelve al trabajador como contrapropuesta, que la acepta (CA2, CP-27).
+RF-COR-004 BLK-F1-019
+
+# BLK-F1-020 partes 20e, 20f-2, 20i-3 y 20j-1 (registrado en el cierre, 20k, con la prueba de su CA1): el aviso de privacidad por razón social
+# y los consentimientos separados y revocables. Un aviso nuevo se presenta en el siguiente inicio de sesión del portal y "Entendido" registra
+# la versión vista (CA1); el CA2 es de Fase 2 (biometría, D11). RF-ADM-013 no se registra todavía: su CA1 y su CA2 ya tienen prueba, pero su
+# CA3 (la exportación para la autoridad con la versión aceptada y la evidencia) es de BLK-F1-030, que lo registra con esa prueba.
+RF-ADM-014 BLK-F1-020
+
+# BLK-F1-029 (registrado en el cierre, 29l): la exportación para la autoridad. RF-AUT-002: cada jornada con inicio y fin en ISO 8601 con
+# desplazamiento (CA1, 29g); las coordenadas exactas solo con justificación, que queda en la bitácora (CA2, 29b, 29e-1, 29f-2, 29g y la web de
+# 29j-1). RF-AUT-005: sin motivo o referencia no se genera, ni en la API (29e-1) ni en la web (CA1, 29j-1). RF-AUT-006: la plantilla ficticia
+# "STPS-prueba" que la plataforma publica es con la que el tenant genera desde ese día, sin desplegar (CA1, 29c-2 y 29l). RF-AUT-001 no se
+# registra todavía: su CA1 ya tiene prueba, pero su CA2 (5,000 trabajadores × 1 mes ≤ 15 min, RNF-012) es la prueba de rendimiento TST-104
+# (BLK-F3-002), que lo registra con ella; el paquete ZIP con su manifiesto es de BLK-F1-030.
+RF-AUT-002 BLK-F1-029
+RF-AUT-005 BLK-F1-029
+RF-AUT-006 BLK-F1-029

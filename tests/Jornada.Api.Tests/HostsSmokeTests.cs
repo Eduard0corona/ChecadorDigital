@@ -1,0 +1,193 @@
+extern alias DbMigrator;
+extern alias Identity;
+extern alias Worker;
+
+using System.Net;
+using DbMigrator::Jornada.DbMigrator;
+using Jornada.Application;
+using Jornada.Application.Auditing;
+using Jornada.Modules.Integrity.Contracts.Evidence;
+using Jornada.Modules.Platform.Contracts.Tenants;
+using Jornada.SharedKernel;
+using Worker::Jornada.Worker;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using NodaTime;
+using Shouldly;
+
+namespace Jornada.Api.Tests;
+
+/// <summary>
+/// The other three hosts of BLK-F0-003 start and do what the block promises: Identity answers its probes, the Worker composes the
+/// ten modules into a valid container and serves only its probes (App Service, BLK-F0-008), and the DbMigrator logs and ends by itself. They live in this project because the Api tests
+/// already carry the host infrastructure.
+/// </summary>
+public sealed class HostsSmokeTests
+{
+    [Fact]
+    public void The_telemetry_settings_of_the_machine_are_neutralized_before_any_host_of_this_assembly_is_built()
+    {
+        // TelemetryIsolation runs before every test of the assembly; Identity and the Worker are built here without ApiFactory, so they rely on it too.
+        Environment.GetEnvironmentVariable("APPLICATIONINSIGHTS_CONNECTION_STRING").ShouldBeNullOrEmpty();
+        Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT").ShouldBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Identity_answers_health_and_alive_with_200()
+    {
+        await using var factory = new WebApplicationFactory<Identity::Program>();
+        using var client = factory.CreateClient();
+
+        using var health = await client.GetAsync("/health", TestContext.Current.CancellationToken);
+        using var alive = await client.GetAsync("/alive", TestContext.Current.CancellationToken);
+
+        health.StatusCode.ShouldBe(HttpStatusCode.OK);
+        alive.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task The_Api_and_Identity_hosts_do_not_advertise_the_web_server_in_a_Server_header()
+    {
+        // The in-memory TestServer does not write the header, so the setting is what is checked: Kestrel adds "Server: Kestrel" in
+        // the real host unless AddServerHeader is off.
+        await using var api = new ApiFactory();
+        using var apiClient = api.CreateClient();
+        await using var identity = new WebApplicationFactory<Identity::Program>();
+        using var identityClient = identity.CreateClient();
+
+        api.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value.AddServerHeader.ShouldBeFalse("Api");
+        identity.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value.AddServerHeader.ShouldBeFalse("Identity");
+    }
+
+    [Fact]
+    public async Task The_worker_builds_a_valid_container_with_the_ten_modules_and_starts_and_stops()
+    {
+        var builder = WorkerHost.CreateBuilder(["--environment", "Development"]);
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseTestServer();
+
+        // Development validates scopes and the whole dependency graph when the host is built, so a module that registers something
+        // it cannot resolve fails here.
+        await using var host = WorkerHost.Build(builder);
+        await host.StartAsync(TestContext.Current.CancellationToken);
+
+        using var scope = host.Services.CreateScope();
+        scope.ServiceProvider.GetService(typeof(IDispatcher)).ShouldNotBeNull("the application layer");
+        scope.ServiceProvider.GetService(typeof(IClock)).ShouldNotBeNull("the time services (ADR-015)");
+        scope.ServiceProvider.GetService(typeof(HealthCheckService)).ShouldNotBeNull("the service defaults (health checks)");
+        scope.ServiceProvider.GetService(typeof(IAuditActorAccessor)).ShouldBeOfType<SystemAuditActorAccessor>("what the worker records names the system (BLK-F1-003)");
+        // Registered and validated with the container (its contexts need a database to be created, which this test has not).
+        host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IAuditTrail)).ShouldBeTrue("the audit log of Compliance over the chain of Integrity");
+        host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(ILedgerTenants)).ShouldBeTrue("the tenants of the jobs of Integrity (BLK-F1-015)");
+        host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(Jornada.Infrastructure.Exports.IManifestSigner))
+            .ShouldBeTrue("the signature of the manifests of the evidence packages (BLK-F1-030 part 30b)");
+
+        await host.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task The_worker_with_the_container_of_the_exports_composes_the_job_that_writes_the_evidence_packages()
+    {
+        // With Exports:ContainerUri the worker registers the generation of the exports (BLK-F1-029 part 29g-3), which writes the evidence package of each
+        // one with the evidence of Integrity and the signer of the manifests (BLK-F1-030 part 30d-2). Development validates the whole graph when the host
+        // is built, so a dependency of the writer the worker does not register fails here; the host is not started (its container is not reachable).
+        var builder = WorkerHost.CreateBuilder(
+            ["--environment", "Development", "--Exports:ContainerUri", "https://stjornadatest.blob.core.windows.net/exports"]);
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseTestServer();
+        await using var host = WorkerHost.Build(builder);
+
+        var services = host.Services.GetRequiredService<IServiceProviderIsService>();
+        var reporting = typeof(Jornada.Modules.Reporting.ReportingModule).Assembly;
+        foreach (var name in new[] { "Jornada.Modules.Reporting.Exports.GenerateExportJob", "Jornada.Modules.Reporting.Exports.EvidencePackageWriter" })
+        {
+            services.IsService(reporting.GetType(name, throwOnError: true)!).ShouldBeTrue(name);
+        }
+
+        services.IsService(typeof(IIntegrityEvidence)).ShouldBeTrue("the chains, proofs and anchors of the package (BLK-F1-030 part 30c)");
+        services.IsService(typeof(Jornada.Infrastructure.Exports.IManifestSigner)).ShouldBeTrue("the signature of its manifest (part 30b)");
+    }
+
+    [Fact]
+    public async Task The_jobs_of_integrity_in_the_worker_run_for_the_tenants_with_a_ledger_not_only_for_the_ones_in_operation()
+    {
+        TenantId[] withLedger = [TenantId.From(Guid.Parse("0199c000-0000-7000-8000-000000000901")), TenantId.From(Guid.Parse("0199c000-0000-7000-8000-000000000902"))];
+        var tenants = new LedgerTenants(new Directory(withLedger));
+
+        (await tenants.ListAsync(TestContext.Current.CancellationToken)).ShouldBe(withLedger);
+    }
+
+    [Fact]
+    public async Task The_worker_answers_its_probes_and_nothing_else()
+    {
+        // App Service restarts a container that does not answer its HTTP ping, and its health check reads /alive (BLK-F0-008).
+        await using var factory = new WebApplicationFactory<Worker::Program>();
+        using var client = factory.CreateClient();
+        var cancellation = TestContext.Current.CancellationToken;
+
+        using var health = await client.GetAsync("/health", cancellation);
+        using var alive = await client.GetAsync("/alive", cancellation);
+        using var post = await client.PostAsync("/alive", content: null, cancellation);
+        using var root = await client.GetAsync("/", cancellation);
+        using var api = await client.GetAsync("/api/v1/me", cancellation);
+
+        health.StatusCode.ShouldBe(HttpStatusCode.OK);
+        alive.StatusCode.ShouldBe(HttpStatusCode.OK);
+        post.StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed, "the probes take only GET and HEAD");
+        root.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        api.StatusCode.ShouldBe(HttpStatusCode.NotFound, "the worker maps no endpoint of the Api");
+        factory.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value.AddServerHeader.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_worker_registers_the_same_ten_modules_as_the_api_each_from_its_own_assembly()
+    {
+        // The container of the worker cannot show a missing module today (every AddXModule scans an assembly without handlers), so the list itself is checked.
+        WorkerHost.Modules.Select(static m => m.Name).ShouldBe(Jornada.Api.ModuleRegistration.Modules.Select(static m => m.Name));
+        WorkerHost.Modules.Count.ShouldBe(10);
+        foreach (var (name, add) in WorkerHost.Modules)
+        {
+            add.Method.DeclaringType!.Assembly.GetName().Name.ShouldBe($"Jornada.Modules.{name}");
+        }
+    }
+
+    [Fact]
+    public async Task The_migrator_without_a_connection_string_reports_the_failure_and_ends_by_itself()
+    {
+        // The run against a real database (exit codes, gate) is in Jornada.IntegrationTests; here, only that the host ends by itself and records the failure.
+        var logs = new CapturingLoggerProvider();
+        var builder = MigratorHost.CreateBuilder(["--ConnectionStrings:Sql="]);
+        builder.Logging.ClearProviders();
+        builder.Logging.AddProvider(logs);
+
+        using var host = builder.Build();
+        var outcome = host.Services.GetRequiredService<MigrationOutcome>(); // RunAsync disposes the host when it stops
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+
+        // RunAsync returns only when the host stops: the runner must stop it, otherwise the token above cancels and the test fails.
+        await host.RunAsync(timeout.Token);
+
+        timeout.IsCancellationRequested.ShouldBeFalse("the migrator must end by itself, not because the test gave up waiting");
+        logs.Entries.ShouldContain(static e => e.Message == "La migración falló; el despliegue no debe continuar.");
+        outcome.ExitCode.ShouldBe(1, "the process ends with a non-zero exit code");
+    }
+
+    private sealed class Directory(IReadOnlyList<TenantId> withLedger) : ITenantDirectory
+    {
+        public Task<IReadOnlyList<TenantId>> ListOperatingAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Integrity anchors every tenant with a ledger, not only the ones in operation.");
+
+        public Task<IReadOnlyList<OperatingTenant>> ListOperatingWithZonesAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Integrity needs no zones.");
+
+        public Task<IReadOnlyList<TenantId>> ListWithLedgerAsync(CancellationToken cancellationToken) => Task.FromResult(withLedger);
+    }
+}

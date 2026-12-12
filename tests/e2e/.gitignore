@@ -1,0 +1,4 @@
+# Playwright output (reports and failure context), never versioned.
+/test-results/
+/playwright-report/
+/blob-report/

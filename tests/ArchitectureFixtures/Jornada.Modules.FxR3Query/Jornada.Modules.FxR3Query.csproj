@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003), regla 3 (05 §3.4): un DbContext de módulo que mapea entidades con ToSqlQuery, ToFunction y un
+    procedimiento almacenado de inserción. El SQL que hay detrás no se puede comparar con el esquema del módulo, así que la regla debe
+    reportar las tres (salvo que estén en la lista revisada). La tabla propia (own_rows) no debe reportarse.
+    CA1812: la regla instancia el DbContext por reflexión; nadie más lo hace.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+</Project>

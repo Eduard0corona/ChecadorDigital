@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003, ronda 2), reglas 1 y 6 (05 §3.4) a nivel de archivo de proyecto: una referencia prohibida OCULTA en una lista de
+    Include. MSBuild lee Include="A;B;C" como tres elementos (también repartidos en varias líneas); la regla debe partirlo y no tomarlo por una sola ruta
+    (antes solo sobrevivía el último elemento).
+      - Jornada.Modules.FxProvider (el proyecto INTERNO de otro módulo): la regla 1 debe reportarlo.
+      - Jornada.Modules.FxClean.Contracts (contratos de otro módulo): con una tabla vacía, la regla 6 debe reportar la arista.
+      - Jornada.SharedKernel (permitido) va ÚLTIMO a propósito: es el único elemento que la lectura antigua veía.
+    El código no usa ninguna de las tres: el compilador elimina la referencia sin uso y los metadatos del ensamblado no la traen, así que solo el
+    archivo de proyecto delata las dos primeras. Por eso la prueba afirma también que no hay referencia de ensamblado ni dependencia de tipo.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jornada.Modules.FxProvider\Jornada.Modules.FxProvider.csproj;
+                               ..\Jornada.Modules.FxClean.Contracts\Jornada.Modules.FxClean.Contracts.csproj;
+                               ..\..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+  </ItemGroup>
+
+</Project>

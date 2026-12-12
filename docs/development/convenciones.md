@@ -25,10 +25,10 @@ tipo(BLK-F#-###): descripción en inglés, en imperativo
 |---|---|
 | Tipos | `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert` (siempre en minúsculas) |
 | Ámbito | `BLK-F[0-4]-###` obligatorio y en mayúsculas, con tres dígitos |
-| Excepciones | `docs` y `chore` pueden ir sin ámbito cuando el cambio no pertenece a un bloque (`docs: clarify the README`); y los ámbitos `deps` y `deps-dev` de Dependabot (`build(deps): ...`, `build(deps-dev): ...`, `ci(deps): ...`) |
+| Excepciones | `docs`, `ci` y `chore` pueden ir sin ámbito o con uno libre cuando el cambio no pertenece a un bloque (`docs: clarify the README`, `docs(D52): record the decision`, `ci: make claude-review fail on drafts`); `fix(ci)`; y los ámbitos `deps` y `deps-dev` de Dependabot (`build(deps): ...`, `build(deps-dev): ...`, `ci(deps): ...`) |
 | Cambio incompatible | `!` antes de los dos puntos: `feat(BLK-F1-006)!: change punch contract` |
 | Fusiones | Los commits de merge se ignoran |
-| Reverts | El asunto que generan `git revert` y el botón de GitHub, `Revert "<asunto válido>"`, es válido si el asunto revertido lo es; lo mismo vale para el título del PR (`Revert "[BLK-F#-###] Título"`) |
+| Reverts | El asunto que generan `git revert` y el botón de GitHub, `Revert "<asunto válido>"`, es válido si el asunto revertido lo es. Con *squash*, el commit revertido de un bloque es el título del PR con ` (#N)`, así que `Revert "[BLK-F#-###] Título (#N)"` también es válido (es el rollback de AGENTS.md regla 8); lo mismo vale para el título del PR |
 | Idioma | Commits y código en inglés (AGENTS.md regla 2); documentación en español de México |
 
 Correctos: `feat(BLK-F0-001): add root build props` · `fix(BLK-F1-013): reject replayed ClientPunchId` · `docs: clarify the README`.
@@ -59,17 +59,18 @@ Los *gates* por fase (F0 → F1, F1 → piloto, ...) están en 10 §5.3. El de F
 
 ## 5. Cómo correr cada *gate* en local
 
-Desde la raíz del repositorio. Requisitos: .NET SDK 10.0.404 o un parche posterior de la banda 10.0.4xx (`global.json`), Node 24 (`.nvmrc`), pnpm 10, Python 3.10 o superior y PyYAML (solo para validar los docs: `python3 -m pip install --require-hashes -r tools/requirements.txt`). Código de salida `0` es éxito; `1`, hallazgos. Las herramientas de `tools/` **fallan cerradas**: si no pueden verificar algo (por ejemplo, falta el `restore`), salen con `1` en lugar de pasar en silencio. Detalle en [`tools/README.md`](../../tools/README.md).
+Desde la raíz del repositorio. Requisitos: .NET SDK 10.0.404 o un parche posterior de la banda 10.0.4xx (`global.json`), Node 24 (`.nvmrc`), pnpm 10, Python 3.10 o superior, y PyYAML y `openapi-spec-validator` (solo para validar los docs: `python3 -m pip install --require-hashes -r tools/requirements.txt`). Código de salida `0` es éxito; `1`, hallazgos. Las herramientas de `tools/` **fallan cerradas**: si no pueden verificar algo (por ejemplo, falta el `restore`), salen con `1` en lugar de pasar en silencio. Detalle en [`tools/README.md`](../../tools/README.md).
 
 | Qué verifica | Comando | Notas |
 |---|---|---|
-| Restauración | `dotnet restore Jornada.slnx` | Antes de compilar y de revisar licencias de NuGet |
+| Restauración | `dotnet restore Jornada.slnx --locked-mode` | Falla si la resolución difiere de `packages.lock.json` (SEC-053); tras cambiar un paquete, `dotnet restore Jornada.slnx` sin la opción y subir los lockfiles. Antes de compilar y de correr el gate de paquetes prohibidos sobre lo resuelto |
 | Compilación sin advertencias | `dotnet build Jornada.slnx -c Release --no-restore -warnaserror` | `TreatWarningsAsErrors` ya está en `Directory.Build.props` |
 | Pruebas .NET | `dotnet test --solution Jornada.slnx -c Release --no-build` | xUnit v3 sobre Microsoft.Testing.Platform (modo nativo de .NET 10) |
+| Vectores de `jornada-ledger/v1`, `jornada-audit/v1`, `jornada-anchor/v1`, del paquete probatorio, su firma, el reporte de `jornada-verify` y la raíz de plataforma `jornada-platform-anchor/v1` (TST-043, TST-044, TST-045) | `python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/v1` (y lo mismo con `vectors/audit-v1`, `vectors/anchor-v1`, `vectors/package-v1`, `vectors/signature-v1`, `vectors/verify-v1` y `vectors/platform-anchor-v1`) | Verificador Python de referencia, solo biblioteca estándar; la implementación C# los comprueba en las pruebas .NET (`Jornada.Verifier.Tests`) |
 | Dependencias npm | `pnpm install --frozen-lockfile` | Falla si `pnpm-lock.yaml` no coincide con los `package.json` |
 | Tipos, lint y pruebas | `pnpm -r typecheck` · `pnpm -r lint` · `pnpm -r test` | Un script por paquete del workspace |
 | Formato | `pnpm run format:check` | Para corregir: `pnpm run format` |
-| Paquetes prohibidos (05 §3.4 regla 4) | `python3 tools/check_banned_packages.py` | MediatR, MassTransit, AutoMapper, FluentAssertions y Polly directo; archivo sin extensión |
+| Paquetes prohibidos (05 §3.4 regla 4) | `python3 tools/check_banned_packages.py` | MediatR, MassTransit, AutoMapper, FluentAssertions y Polly directo |
 | Una prueba por CA de RF (TST-090) | `python3 tools/check_rf_tests.py` | Solo los RF del registro `tools/gates/implemented-rf.txt`; con el registro vacío pasa con un aviso |
 | Prueba o evidencia por SEC/PRV (TST-093) | `python3 tools/check_sec_tests.py` | Registro `tools/gates/implemented-sec.txt`; evidencia fechada en `docs/security/evidence/` |
 | Commits y título del PR | `python3 tools/check_conventional_commits.py --base "$(git merge-base origin/main HEAD)" --head HEAD --pr-title "[BLK-F0-001] Título"` | Necesita `origin/main` en tu clon |
@@ -81,7 +82,7 @@ Al terminar un bloque que implementa RF, SEC o PRV, el **mismo PR** agrega los I
 
 `SUPUESTO:` los gates TST-090 y TST-093 operan sobre esos registros declarados a mano, no sobre el estado de los bloques fusionados (TST-090 dice "RF MVP con bloque terminado"; nada une aún el registro con el plan). Es lo más simple que falla cerrado y que no inventa el estado de los bloques; si el dueño prefiere derivar el registro del plan, es un cambio de diseño de `tools/` (véase la `PREGUNTA ABIERTA` correspondiente en el PR de BLK-F0-001). BLK-F0-001 es la excepción a "el mismo PR": sus SEC-037, SEC-050 y SEC-053 dependen de ajustes de GitHub que solo hace el dueño; se registran, con evidencia fechada en `docs/security/evidence/`, cuando el dueño complete [`ajustes-del-repositorio.md`](ajustes-del-repositorio.md) (sección 9).
 
-**Límites conocidos de los gates** (están en `tools/README.md`): la detección de pruebas es textual, de modo que una prueba dentro de `describe.skip(...)` o de un bloque `#if false` cuenta como activa; las referencias `Include="$(Propiedad)"` en referencias de paquetes se reportan como no verificables y se escribe el nombre literal. La garantía fuerte contra un paquete prohibido es el paso posterior al `restore` (lee `obj/project.assets.json`, con los transitivos), no el escaneo estático previo.
+**Límites conocidos de los gates** (están en `tools/README.md`): la detección de pruebas es textual, de modo que una prueba dentro de `describe.skip(...)` o de un bloque `#if false` cuenta como activa, igual que una que se omite en tiempo de ejecución desde su cuerpo (`ctx.skip()`, `test.skip(condición)` de Playwright, `Assert.Skip*` de xUnit v3); las referencias `Include="$(Propiedad)"` en referencias de paquetes se reportan como no verificables y se escribe el nombre literal. La garantía fuerte contra un paquete prohibido es el paso posterior al `restore` (`check_banned_packages.py --require-assets`: lee los `project.assets.json`, con los transitivos, y falla si a algún proyecto le falta), no el escaneo estático previo.
 
 **Telemetría en local:** `dotnet test` con xUnit v3 arrastra `Microsoft.Testing.Extensions.Telemetry` y `Microsoft.ApplicationInsights`, que envían telemetría de uso de las herramientas a Microsoft (el CI la desactiva). En tu máquina define `DOTNET_CLI_TELEMETRY_OPTOUT=1` y `TESTINGPLATFORM_TELEMETRY_OPTOUT=1` (AI-01 §4, invariante 10: sin telemetría con datos personales; esta no los lleva, pero conviene apagarla).
 
@@ -94,10 +95,13 @@ Ningún workflow filtra por `paths:`: sus jobs son *checks* requeridos de `main`
 | **CI Docs** | `ci-docs.yml` | `Docs (paquete normativo, pins, separación docs/código)` | actions e imágenes fijadas (`check-pins.py`), el paquete normativo no se mezcla con código, `validate_contracts.py` (0 referencias rotas, matriz 12 al día, manifiesto, checksums y fragmento OpenAPI; debe terminar en `VALIDATION_OK`) y `check_doc_version.py` |
 | **CI Backend** | `ci-backend.yml` | `Backend (restore, build, pruebas)` | restore → paquetes prohibidos (ya resueltos) → build `-warnaserror` → pruebas, con caché de NuGet |
 | **CI Frontend** | `ci-frontend.yml` | `Frontend (install, typecheck, lint, pruebas, build)` | `pnpm install --frozen-lockfile` → typecheck → lint → pruebas → formato, con caché de pnpm |
+| **CI Frontend** | `ci-frontend.yml` | `E2E web (Playwright + axe)` | SQL Server 2022, migraciones, siembra de la cuenta de prueba, `Jornada.Identity` y `Jornada.Api` con HTTPS, y Playwright + axe sobre el inicio de sesión web con MFA (BLK-F0-006; [`tests/e2e/README.md`](../../tests/e2e/README.md)) |
+| **CI Mobile** | `ci-mobile.yml` | `Mobile (typecheck, Jest, permisos TST-077)` | install filtrado a `@jornada/mobile...` → typecheck → Jest → `check:permissions` (TST-077, PRV-014, SEC-041: lista de permisos, sin respaldo y solo HTTPS en la configuración nativa que Expo resuelve para la variante de release; BLK-F0-011) |
 | **CI Guards** | `ci-guards.yml` | `Paquetes prohibidos`, `rf-sec-gates`, `conventions`, `tools-selftest` | paquetes prohibidos; gates TST-090 y TST-093; commits y título del PR (solo en PR); autopruebas de `tools/` |
 | **Claude Code Review** | `claude-code-review.yml` | `claude-review` | revisión de seguridad y de código por agentes de IA en los PR marcados como listos (D52); en borrador termina en rojo a propósito. **No hay CodeQL ni escáner de licencias en el CI** (D52) |
 | **License watch** | `license-watch.yml` | — (programado; en un PR solo sus pruebas) | revisión semanal por IA de cambios de licencia de las dependencias directas (05 §3.4.1) |
-| **Dependabot** | `dependabot.yml` | — (no es un check) | PR semanales (lunes 06:00, hora de Ciudad de México) para NuGet, npm, pip (PyYAML de `tools/requirements.txt`) y GitHub Actions, con menores y parches agrupados y cuarentena de 3 días |
+| **Verificador publicable** | `verifier-release.yml` | — (solo a mano, `workflow_dispatch`; no corre en los PR ni es un check) | los seis binarios autocontenidos de `jornada-verify`, la herramienta `.nupkg` y `SHA256SUMS` como artefacto del run, con humo en Windows, macOS y Linux; no publica ni firma nada ([BLK-F1-031 §16](blk-f1-031-verificador.md#16-parte-31i-material-publicable-sin-publicar)) |
+| **Dependabot** | `dependabot.yml` | — (no es un check) | PR semanales (lunes 06:00, hora de Ciudad de México) para NuGet, npm, pip (PyYAML, `openapi-spec-validator` y sus transitivas de `tools/requirements.txt`) y GitHub Actions, con menores y parches agrupados y cuarentena de 3 días |
 
 Reglas que el CI hace cumplir y que conviene conocer antes de abrir el PR:
 

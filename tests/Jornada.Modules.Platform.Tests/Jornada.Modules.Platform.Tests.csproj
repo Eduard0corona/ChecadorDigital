@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas unitarias del módulo Platform (05 §3.3: tests/Jornada.Modules.<X>.Tests; xUnit v3 sobre Microsoft.Testing.Platform, con Shouldly). Desde
+    BLK-F1-001: el catálogo normativo puro (reglas de festivos de RN-048, versión vigente por fecha de RN-222, semana que cruza un cambio de RN-006) y su
+    caché (RNF-027). Lo que toca SQL vive en tests/Jornada.IntegrationTests.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.Modules.Platform.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Platform\Jornada.Modules.Platform\Jornada.Modules.Platform.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003), regla 6 (05 §3.4): FxR6CycleA consume los contratos de FxR6CycleB, y FxR6CycleB los de FxR6CycleA:
+    un ciclo. Además FxR6CycleA usa un tipo de FxR6CycleB.Contracts que está fuera del puerto "Approvals".
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!-- CA1812: el tipo internal existe solo para ser analizado. -->
+    <NoWarn>$(NoWarn);CA1812</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jornada.Modules.FxR6CycleB.Contracts\Jornada.Modules.FxR6CycleB.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

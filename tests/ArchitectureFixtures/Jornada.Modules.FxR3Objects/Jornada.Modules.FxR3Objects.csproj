@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003, ronda 3), regla 3 (05 §3.4): objetos de almacén que NINGUNA entidad mapea. Las tablas del DbContext están todas en el
+    esquema del módulo, pero el modelo declara secuencias (HasSequence, que es lo que también agregan UseHiLo y UseSequence) y funciones de base de datos
+    (HasDbFunction y [DbFunction]) en el esquema "org" de otro módulo y una secuencia sin esquema (dbo). La regla debe leer GetSequences() y GetDbFunctions() del
+    modelo, no solo las tablas, y no reportar lo propio ni una función nativa del servidor (IsBuiltIn) de nombre simple. Ronda 4: una función IsBuiltIn con el nombre
+    calificado (HasName("org.fn_people").IsBuiltIn()) sí se reporta: EF escribe el nombre de una función nativa tal cual y la consulta llama a la función del esquema "org".
+    No referencia el proveedor de SQL Server (UseHiLo es del proveedor; HasSequence es la declaración del modelo que UseHiLo agrega): arrastraría SqlClient y
+    paquetes de licencia no permisiva (ver Directory.Packages.props).
+    CA1812: la regla instancia el DbContext por reflexión; nadie más lo hace. CA1822/IDE0060: los métodos de función de base de datos solo se mapean; nunca se llaman.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1812;CA1822;IDE0060</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+</Project>

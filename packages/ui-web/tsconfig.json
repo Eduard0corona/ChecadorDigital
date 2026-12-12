@@ -1,0 +1,10 @@
+{
+  // Components of the browser: DOM and JSX (React 19 automatic runtime).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["node", "@testing-library/jest-dom/vitest"]
+  },
+  "include": ["src", "vitest.config.ts", "vitest.setup.ts"]
+}

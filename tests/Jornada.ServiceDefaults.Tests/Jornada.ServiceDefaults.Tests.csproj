@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pruebas de Jornada.ServiceDefaults (BLK-F0-003): health checks, falla cerrada de la llave HMAC, seudonimización, redacción de
+    excepciones y la parte base de TST-076 (logs y telemetría sin datos personales). Patrón de proyecto copiado de Jornada.Repo.Tests.
+  -->
+  <PropertyGroup>
+    <!-- xUnit v3: el proyecto de prueba es un ejecutable que hospeda Microsoft.Testing.Platform. -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Jornada.ServiceDefaults.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Los hosts mínimos de prueba son WebApplication reales sobre Kestrel (puerto efímero en loopback). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <!--
+      Sin referencia directa a Microsoft.Extensions.Telemetry: el generador de LoggerMessage con clasificación (Microsoft.Gen.Logging)
+      llega por Jornada.SharedKernel (ver su .csproj), igual que a cualquier módulo. Si dejara de llegar, PunchLog y la prueba del
+      fixture Jornada.ModuleLogging.Fixtures registrarían los datos personales en claro y las pruebas de redacción fallarían.
+    -->
+    <!-- Exportadores en memoria de OpenTelemetry: permiten comprobar lo que de verdad recibe un exportador (TST-076). -->
+    <PackageReference Include="OpenTelemetry.Exporter.InMemory" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Hosts\Jornada.ServiceDefaults\Jornada.ServiceDefaults.csproj" />
+    <!-- Despachador real con AddJornadaApplication: prueba de punta a punta de las métricas command.*/query.* exportadas. -->
+    <ProjectReference Include="..\..\src\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <!-- Proyecto que solo referencia SharedKernel y declara un log clasificado (SEC-047): ver su .csproj. -->
+    <ProjectReference Include="..\Jornada.ModuleLogging.Fixtures\Jornada.ModuleLogging.Fixtures.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

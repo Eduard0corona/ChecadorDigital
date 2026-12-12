@@ -124,8 +124,81 @@ class TypeScriptDeclarationTests(unittest.TestCase):
         // it('RF_MAR_005_CA1_commented', () => {});
         /* test('RF_MAR_005_CA2_block', () => {}); */
         describe('RF_MAR_005_CA3_only_describe', () => {});
+        test.describe('RF_MAR_005_CA4_playwright_describe', () => {});
+        test.describe.serial('RF_MAR_005_CA5_serial', () => {});
+        test.step('RF_MAR_005_CA6_step', async () => {});
+        test.beforeEach('RF_MAR_005_CA7_hook', async () => {});
         """
         self.assertEqual(declared(text, ".ts"), [])
+
+    def test_options_object_that_skips_counts_as_skipped(self):
+        text = """
+        test('RF_MAR_005_CA1_a', { skip: true }, () => {});
+        it("RF_MAR_005_CA2_b", { todo: true }, () => {});
+        test('RF_MAR_005_CA3_c', { fails: true }, () => {});
+        test('RF_MAR_005_CA4_d', { skip }, () => {});
+        test('RF_MAR_005_CA5_e', { timeout: 1000, skip: process.env.CI }, () => {});
+        test('RF_MAR_005_CA6_f', { skip: false, timeout: 1000 }, () => {});
+        test('RF_MAR_005_CA7_g', { timeout: 1000 }, () => {});
+        test('RF_MAR_005_CA8_h', { annotation: { type: 'skip', description: 'x' } }, async () => {});
+        test('RF_MAR_005_CA9_i', { skipDb: true }, () => {});
+        """
+        self.assertEqual(declared(text, ".ts"), [
+            ("RF_MAR_005_CA1_a", True), ("RF_MAR_005_CA2_b", True), ("RF_MAR_005_CA3_c", True),
+            ("RF_MAR_005_CA4_d", True), ("RF_MAR_005_CA5_e", True), ("RF_MAR_005_CA6_f", False),
+            ("RF_MAR_005_CA7_g", False), ("RF_MAR_005_CA8_h", False), ("RF_MAR_005_CA9_i", False)])
+
+    def test_options_that_cannot_be_verified_count_as_skipped(self):
+        long_comment = "// reactivar cuando el servicio de hora esté disponible en el runner de CI (ver ticket del CI)"
+        text = (
+            "test('RF_MAR_005_CA1_a', skipEnCi, () => {});\n"
+            "test('RF_MAR_005_CA2_b', { ...skipEnCi }, () => {});\n"
+            "test('RF_MAR_005_CA3_c', opciones(), () => {});\n"
+            f"test('RF_MAR_005_CA4_d', {long_comment}\n  {{ skip: true }}, () => {{}});\n"
+            "test('RF_MAR_005_CA5_e');\n"
+            "test('RF_MAR_005_CA6_f', () => {});\n"
+            "test('RF_MAR_005_CA7_g', async ({ page }) => {});\n"
+            "test('RF_MAR_005_CA8_h', function () {});\n"
+            "test('RF_MAR_005_CA9_i', ctx => {});\n"
+            f"test('RF_MAR_005_CA10_j', {long_comment}\n  () => {{}});\n"
+            "test('RF_MAR_005_CA11_k' + ' regresa el original', { skip: true }, () => {});\n"
+            "test('RF_MAR_005_CA12_l' as string, () => {});\n"
+            "test('RF_MAR_005_CA13_m', (skipEnCi), () => {});\n"
+            "test('RF_MAR_005_CA14_n', (cond ? { skip: true } : {}), () => {});\n"
+            "test('RF_MAR_005_CA15_o', (done) => {});\n"
+            "test('RF_MAR_005_CA16_p', ({ page }) => {});\n"
+            "test('RF_MAR_005_CA17_q', { ['skip']: true }, () => {});\n"
+            "test('RF_MAR_005_CA18_r', { [`todo`]: true }, () => {});\n"
+            "test('RF_MAR_005_CA19_s', { get skip() { return true; } }, () => {});\n"
+            "test('RF_MAR_005_CA20_t', (): void => {});\n"
+            "test('RF_MAR_005_CA21_u', async ({ page }): Promise<void> => {});\n"
+            "test('RF_MAR_005_CA22_v', ({ page }): Promise<void> => {});\n"
+            "test('RF_MAR_005_CA23_w', <T,>(x: T): void => {});\n"
+            "test('RF_MAR_005_CA24_x', { tags: ['@fast', '@smoke'], timeout: 5 }, () => {});\n"
+            "test('RF_MAR_005_CA25_y', (opts): ReturnType, () => {});\n"
+            "test('RF_MAR_005_CA26_z', { skip() { return true; } }, () => {});\n"
+            "test('RF_MAR_005_CA27_aa', { async skip() {} }, () => {});\n"
+            "test('RF_MAR_005_CA28_ab', { timeout: calcular(5) }, () => {});\n"
+        )
+        self.assertEqual(declared(text, ".ts"), [
+            ("RF_MAR_005_CA1_a", True), ("RF_MAR_005_CA2_b", True), ("RF_MAR_005_CA3_c", True),
+            ("RF_MAR_005_CA4_d", True), ("RF_MAR_005_CA5_e", True), ("RF_MAR_005_CA6_f", False),
+            ("RF_MAR_005_CA7_g", False), ("RF_MAR_005_CA8_h", False), ("RF_MAR_005_CA9_i", False),
+            ("RF_MAR_005_CA10_j", False), ("RF_MAR_005_CA11_k", True), ("RF_MAR_005_CA12_l", True),
+            ("RF_MAR_005_CA13_m", True), ("RF_MAR_005_CA14_n", True), ("RF_MAR_005_CA15_o", False),
+            ("RF_MAR_005_CA16_p", False), ("RF_MAR_005_CA17_q", True), ("RF_MAR_005_CA18_r", True),
+            ("RF_MAR_005_CA19_s", True), ("RF_MAR_005_CA20_t", False), ("RF_MAR_005_CA21_u", False),
+            ("RF_MAR_005_CA22_v", False), ("RF_MAR_005_CA23_w", False), ("RF_MAR_005_CA24_x", False),
+            ("RF_MAR_005_CA25_y", True), ("RF_MAR_005_CA26_z", True), ("RF_MAR_005_CA27_aa", True),
+            ("RF_MAR_005_CA28_ab", False)])
+
+    def test_unclosed_title_counts_as_skipped(self):
+        text = "test('RF_MAR_005_CA1_a" + " x" * (common.MAX_TS_TITLE) + "', { skip: true }, () => {});\n"
+        self.assertEqual(declared(text, ".ts"), [("RF_MAR_005_CA1_a", True)])
+
+    def test_unclosed_options_object_fails_closed(self):
+        text = "test('RF_MAR_005_CA1_a', { timeout: 1" + " " * (common.MAX_TS_OPTIONS + 10) + "\n"
+        self.assertEqual(declared(text, ".ts"), [("RF_MAR_005_CA1_a", True)])
 
     def test_each(self):
         text = "it.each([[1, 2], [3, 4]])('RF_MAR_005_CA1_sums %i', (a, b) => {});\n"
@@ -140,8 +213,10 @@ class TypeScriptDeclarationTests(unittest.TestCase):
           test('RF_MAR_005_CA4_after the regex', () => {});
         });
         """
-        self.assertEqual([n for n, _ in declared(text, ".ts")], [
-            "RF_MAR_005_CA1_conditional", "RF_MAR_005_CA2_conditional", "RF_MAR_005_CA3_regex", "RF_MAR_005_CA4_after"])
+        # skipIf/runIf pueden omitir la prueba en el CI: cuentan como omitidas (falla cerrado), no como evidencia.
+        self.assertEqual(declared(text, ".ts"), [
+            ("RF_MAR_005_CA1_conditional", True), ("RF_MAR_005_CA2_conditional", True),
+            ("RF_MAR_005_CA3_regex", False), ("RF_MAR_005_CA4_after", False)])
 
     def test_generic_and_template_title(self):
         text = "test<Fixture>(`RF_MAR_005_CA1_template title`, async () => {});\n"

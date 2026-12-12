@@ -1,0 +1,30 @@
+@page
+@model Jornada.Identity.Pages.Account.EnterCodeModel
+@{
+    ViewData["Title"] = "Escribe tu código";
+}
+<h1>Escribe tu código</h1>
+<p role="status">Si hay una cuenta con ese correo o celular, te enviamos un código de 6 dígitos. Vence en 5 minutos.</p>
+@if (Model.Info is not null)
+{
+    <p role="status">@Model.Info</p>
+}
+@if (Model.Error is not null)
+{
+    <p class="alert" role="alert">@Model.Error</p>
+}
+<form method="post" novalidate>
+    <input type="hidden" asp-for="ReturnUrl" />
+    <label asp-for="Input.Code">Código</label>
+    <input asp-for="Input.Code" type="text" inputmode="numeric" autocomplete="one-time-code" required
+           aria-describedby="code-error" aria-invalid="@(Model.HasCodeError ? "true" : "false")" />
+    <span asp-validation-for="Input.Code" class="error" id="code-error"></span>
+    <button type="submit">Entrar</button>
+</form>
+<form method="post" asp-page-handler="Resend" novalidate>
+    <input type="hidden" asp-for="ReturnUrl" />
+    <p class="hint" id="resend-hint">Puedes pedir otro código un minuto después del anterior.</p>
+    <button type="submit" class="secondary" aria-describedby="resend-hint">Reenviar código</button>
+</form>
+<p>¿No te llegó? Revisa la carpeta de correo no deseado o pide ayuda a RH.</p>
+<p><a asp-page="./LoginWithCode" asp-route-ReturnUrl="@Model.ReturnUrl">Usar otro correo o celular</a> · <a asp-page="./Login" asp-route-ReturnUrl="@Model.ReturnUrl">Entrar con contraseña</a></p>

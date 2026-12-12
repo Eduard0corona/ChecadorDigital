@@ -1,4 +1,4 @@
-# Prettier formats the frontend only (apps/ and packages/) plus the root configuration files that belong to the
+# Prettier formats the frontend only (apps/, packages/ and the E2E tests in tests/e2e) plus the root configuration files that belong to the
 # Node workspace. Everything else in the repository (the normative docs, which are protected by checksums, .NET, SQL,
 # workflows, Python, infrastructure, generated OpenAPI) has its own format and must NOT be touched by Prettier.
 # This is an allow list (ignore everything, then re-include what applies) so that a new top-level directory can never
@@ -6,6 +6,9 @@
 /*
 !/apps
 !/packages
+!/tests
+/tests/*
+!/tests/e2e
 !/package.json
 !/pnpm-workspace.yaml
 !/tsconfig.base.json
@@ -19,11 +22,11 @@
 **/coverage
 **/.expo
 **/.turbo
-# packages/api-client/src/generated (Orval output; add it when the package is created)
-# Native projects, by EXACT path (an `ios/` or `android/` folder elsewhere may hold TypeScript to format): the
-# Kotlin/Swift sources and Gradle/Xcode files of packages/device-keys, and what `expo prebuild` generates in the
-# example app. Their formats are not Prettier's, and generated JSON/plist must not be touched. Add the exact paths of
-# apps/mobile and apps/kiosk when they appear.
+# The Orval output (BLK-F0-010): generated from openapi/v1.json and checked by CI, not formatted.
+/packages/api-client/src/generated
+# Native projects of packages/device-keys (BLK-F0-002), by EXACT path (an `ios/` or `android/` folder elsewhere may hold
+# TypeScript to format): its Kotlin/Swift sources and Gradle/Xcode files, and what `expo prebuild` generates in its example
+# app. Their formats are not Prettier's, and generated JSON/plist must not be touched.
 /packages/device-keys/android
 /packages/device-keys/ios
 /packages/device-keys/example/android

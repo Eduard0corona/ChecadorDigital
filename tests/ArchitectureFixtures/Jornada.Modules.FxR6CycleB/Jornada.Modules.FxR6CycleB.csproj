@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003), regla 6 (05 §3.4): FxR6CycleB consume los contratos de FxR6CycleA (el otro lado del ciclo) y usa
+    solo un tipo de su puerto "Approvals".
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jornada.Modules.FxR6CycleA.Contracts\Jornada.Modules.FxR6CycleA.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

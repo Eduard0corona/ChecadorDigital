@@ -1,0 +1,189 @@
+{
+  "spec": "jornada-audit/v1",
+  "description": "Bitácora de auditoría de un tenant (SEC-045, RF-ADM-017): un rol otorgado, el cambio de una geocerca con antes y después, un dato personal enmascarado con su digest, un acceso asistido de soporte y un cambio de política hecho por el sistema. Hashes en hex minúscula; 'canonical' es el texto cuyo UTF-8 se hashea. Los compromisos de IP y el digest son valores de prueba derivados de una etiqueta, no HMAC reales.",
+  "tenant": "0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11",
+  "genesis": "713ccdb428ddfce0c8afc6c4d25191cec4c12fb0b3cb2f3eac4a5f0c3be5ef91",
+  "entries": [
+    {
+      "seq": 1,
+      "entry": {
+        "v": 1,
+        "tenant": "0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11",
+        "seq": 1,
+        "occurredAt": "2027-01-14T16:20:05.117Z",
+        "actor": {
+          "kind": "User",
+          "user": "0193b0a1-2c3d-7e4f-8a5b-6c7d8e9f0a12",
+          "role": "TenantAdmin",
+          "supportGrant": null
+        },
+        "action": "RoleGranted",
+        "entity": {
+          "type": "RoleAssignment",
+          "id": "0193c2e0-7a8b-7c9d-8e0f-1a2b3c4d5e6f"
+        },
+        "scope": {
+          "userId": "0193b0a2-3d4e-7f50-9a6b-7c8d9e0f1a23",
+          "role": "HrGeneralist",
+          "orgUnitId": "0193c1f0-4c5d-7e6f-8a70-8192a3b4c5d6",
+          "validFrom": "2027-01-15"
+        },
+        "changes": null,
+        "reason": null,
+        "ipCommitment": "9791c3d93bb564042a6521b78373e997d5213c2b3cffe2a2f53984488eca5a9c"
+      },
+      "canonical": "{\"action\":\"RoleGranted\",\"actor\":{\"kind\":\"User\",\"role\":\"TenantAdmin\",\"supportGrant\":null,\"user\":\"0193b0a1-2c3d-7e4f-8a5b-6c7d8e9f0a12\"},\"changes\":null,\"entity\":{\"id\":\"0193c2e0-7a8b-7c9d-8e0f-1a2b3c4d5e6f\",\"type\":\"RoleAssignment\"},\"ipCommitment\":\"9791c3d93bb564042a6521b78373e997d5213c2b3cffe2a2f53984488eca5a9c\",\"occurredAt\":\"2027-01-14T16:20:05.117Z\",\"reason\":null,\"scope\":{\"orgUnitId\":\"0193c1f0-4c5d-7e6f-8a70-8192a3b4c5d6\",\"role\":\"HrGeneralist\",\"userId\":\"0193b0a2-3d4e-7f50-9a6b-7c8d9e0f1a23\",\"validFrom\":\"2027-01-15\"},\"seq\":1,\"tenant\":\"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11\",\"v\":1}",
+      "prevHash": "713ccdb428ddfce0c8afc6c4d25191cec4c12fb0b3cb2f3eac4a5f0c3be5ef91",
+      "entryHash": "6ecd52155e33fcc3cc9a970389808845a3fb0d87bd03aab9c1c42b65d02ca91d"
+    },
+    {
+      "seq": 2,
+      "entry": {
+        "v": 1,
+        "tenant": "0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11",
+        "seq": 2,
+        "occurredAt": "2027-01-15T14:03:41.902Z",
+        "actor": {
+          "kind": "User",
+          "user": "0193b0a2-3d4e-7f50-9a6b-7c8d9e0f1a23",
+          "role": "HrGeneralist",
+          "supportGrant": null
+        },
+        "action": "GeofenceChanged",
+        "entity": {
+          "type": "Geofence",
+          "id": "0193a0b1-c2d3-7e4f-8a5b-6c7d8e9f0a1b"
+        },
+        "scope": {
+          "workCenterId": "0193c1e0-2b3c-7d4e-8f50-61728394a5b6"
+        },
+        "changes": [
+          {
+            "field": "radiusM",
+            "before": 150,
+            "after": 200
+          },
+          {
+            "field": "geofenceVersion",
+            "before": "0193a0b1-c2d3-7e4f-8a5b-6c7d8e9f0a1b",
+            "after": "0193d4c3-b2a1-7f0e-9d8c-7b6a5f4e3d2c"
+          }
+        ],
+        "reason": null,
+        "ipCommitment": "21d5a3df1bca583ccba1535340597a9f64ce88b26a2ec7faf73972de7251c724"
+      },
+      "canonical": "{\"action\":\"GeofenceChanged\",\"actor\":{\"kind\":\"User\",\"role\":\"HrGeneralist\",\"supportGrant\":null,\"user\":\"0193b0a2-3d4e-7f50-9a6b-7c8d9e0f1a23\"},\"changes\":[{\"after\":200,\"before\":150,\"field\":\"radiusM\"},{\"after\":\"0193d4c3-b2a1-7f0e-9d8c-7b6a5f4e3d2c\",\"before\":\"0193a0b1-c2d3-7e4f-8a5b-6c7d8e9f0a1b\",\"field\":\"geofenceVersion\"}],\"entity\":{\"id\":\"0193a0b1-c2d3-7e4f-8a5b-6c7d8e9f0a1b\",\"type\":\"Geofence\"},\"ipCommitment\":\"21d5a3df1bca583ccba1535340597a9f64ce88b26a2ec7faf73972de7251c724\",\"occurredAt\":\"2027-01-15T14:03:41.902Z\",\"reason\":null,\"scope\":{\"workCenterId\":\"0193c1e0-2b3c-7d4e-8f50-61728394a5b6\"},\"seq\":2,\"tenant\":\"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11\",\"v\":1}",
+      "prevHash": "6ecd52155e33fcc3cc9a970389808845a3fb0d87bd03aab9c1c42b65d02ca91d",
+      "entryHash": "2232bbd69f7cd9d6e48b994c6539f3d84128de629c50a11a89963f7699733263"
+    },
+    {
+      "seq": 3,
+      "entry": {
+        "v": 1,
+        "tenant": "0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11",
+        "seq": 3,
+        "occurredAt": "2027-01-15T17:45:00.000Z",
+        "actor": {
+          "kind": "User",
+          "user": "0193b0a2-3d4e-7f50-9a6b-7c8d9e0f1a23",
+          "role": "HrGeneralist",
+          "supportGrant": null
+        },
+        "action": "EmployeeUpdated",
+        "entity": {
+          "type": "Employee",
+          "id": "0193c1d0-3b4c-7d5e-9f60-718293a4b5c6"
+        },
+        "scope": null,
+        "changes": [
+          {
+            "field": "Email",
+            "changed": true,
+            "digest": "56672d042b7e3b155a3e99630b5fe2a1b097aebaf8cb7bacc9e91c22ce92e64c"
+          },
+          {
+            "field": "ScheduleId",
+            "before": "0193c3a0-1111-7222-8333-944455566677",
+            "after": "0193c3a0-8888-7999-8aaa-bbbbcccdddee"
+          }
+        ],
+        "reason": "Corrección de datos de contacto",
+        "ipCommitment": "2998a8991c9084aaa58376defa6470c5c6fcad4aafaf985009abb44e81194c08"
+      },
+      "canonical": "{\"action\":\"EmployeeUpdated\",\"actor\":{\"kind\":\"User\",\"role\":\"HrGeneralist\",\"supportGrant\":null,\"user\":\"0193b0a2-3d4e-7f50-9a6b-7c8d9e0f1a23\"},\"changes\":[{\"changed\":true,\"digest\":\"56672d042b7e3b155a3e99630b5fe2a1b097aebaf8cb7bacc9e91c22ce92e64c\",\"field\":\"Email\"},{\"after\":\"0193c3a0-8888-7999-8aaa-bbbbcccdddee\",\"before\":\"0193c3a0-1111-7222-8333-944455566677\",\"field\":\"ScheduleId\"}],\"entity\":{\"id\":\"0193c1d0-3b4c-7d5e-9f60-718293a4b5c6\",\"type\":\"Employee\"},\"ipCommitment\":\"2998a8991c9084aaa58376defa6470c5c6fcad4aafaf985009abb44e81194c08\",\"occurredAt\":\"2027-01-15T17:45:00.000Z\",\"reason\":\"Corrección de datos de contacto\",\"scope\":null,\"seq\":3,\"tenant\":\"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11\",\"v\":1}",
+      "prevHash": "2232bbd69f7cd9d6e48b994c6539f3d84128de629c50a11a89963f7699733263",
+      "entryHash": "4a9e6b75b2f8f06f08070d6d437239673991db486d04ff487b43f1c04408e86e"
+    },
+    {
+      "seq": 4,
+      "entry": {
+        "v": 1,
+        "tenant": "0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11",
+        "seq": 4,
+        "occurredAt": "2027-01-16T10:12:33.250Z",
+        "actor": {
+          "kind": "Support",
+          "user": "0193b0f0-1e2d-7c3b-8a49-5867a6b5c4d3",
+          "role": "PlatformSupport",
+          "supportGrant": "0193e7a0-5b6c-7d8e-9f01-a2b3c4d5e6f7"
+        },
+        "action": "SensitiveDataAccessed",
+        "entity": {
+          "type": "PunchSelfie",
+          "id": "0193f2aa-1b2c-7d3e-8f40-5a6b7c8d9e0f"
+        },
+        "scope": {
+          "employeeId": "0193c1d0-3b4c-7d5e-9f60-718293a4b5c6",
+          "fields": [
+            "selfie"
+          ]
+        },
+        "changes": null,
+        "reason": "Revisión solicitada por el empleador",
+        "ipCommitment": "a768ab31ac4d275b210bb3d3390cdf3f2c98f324c6a77a4ea7e24512966be506"
+      },
+      "canonical": "{\"action\":\"SensitiveDataAccessed\",\"actor\":{\"kind\":\"Support\",\"role\":\"PlatformSupport\",\"supportGrant\":\"0193e7a0-5b6c-7d8e-9f01-a2b3c4d5e6f7\",\"user\":\"0193b0f0-1e2d-7c3b-8a49-5867a6b5c4d3\"},\"changes\":null,\"entity\":{\"id\":\"0193f2aa-1b2c-7d3e-8f40-5a6b7c8d9e0f\",\"type\":\"PunchSelfie\"},\"ipCommitment\":\"a768ab31ac4d275b210bb3d3390cdf3f2c98f324c6a77a4ea7e24512966be506\",\"occurredAt\":\"2027-01-16T10:12:33.250Z\",\"reason\":\"Revisión solicitada por el empleador\",\"scope\":{\"employeeId\":\"0193c1d0-3b4c-7d5e-9f60-718293a4b5c6\",\"fields\":[\"selfie\"]},\"seq\":4,\"tenant\":\"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11\",\"v\":1}",
+      "prevHash": "4a9e6b75b2f8f06f08070d6d437239673991db486d04ff487b43f1c04408e86e",
+      "entryHash": "d437a1932d2745a8d0dd3a012aaba6d26adb1eca80310918c704e2b6f04617c0"
+    },
+    {
+      "seq": 5,
+      "entry": {
+        "v": 1,
+        "tenant": "0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11",
+        "seq": 5,
+        "occurredAt": "2027-01-17T06:00:00.004Z",
+        "actor": {
+          "kind": "System",
+          "user": null,
+          "role": null,
+          "supportGrant": null
+        },
+        "action": "PolicyChanged",
+        "entity": {
+          "type": "TenantPolicy",
+          "id": "Punch.offline_window_hours"
+        },
+        "scope": {
+          "level": "Tenant"
+        },
+        "changes": [
+          {
+            "field": "value",
+            "before": 72,
+            "after": 48
+          }
+        ],
+        "reason": null,
+        "ipCommitment": null
+      },
+      "canonical": "{\"action\":\"PolicyChanged\",\"actor\":{\"kind\":\"System\",\"role\":null,\"supportGrant\":null,\"user\":null},\"changes\":[{\"after\":48,\"before\":72,\"field\":\"value\"}],\"entity\":{\"id\":\"Punch.offline_window_hours\",\"type\":\"TenantPolicy\"},\"ipCommitment\":null,\"occurredAt\":\"2027-01-17T06:00:00.004Z\",\"reason\":null,\"scope\":{\"level\":\"Tenant\"},\"seq\":5,\"tenant\":\"0193c1c4-5f0a-7b3e-9d2a-4c1e8f6a0b11\",\"v\":1}",
+      "prevHash": "d437a1932d2745a8d0dd3a012aaba6d26adb1eca80310918c704e2b6f04617c0",
+      "entryHash": "10396c6bb01f9629ba52bdb8b77ad22aa01a3849249da7f79685fb948215d636"
+    }
+  ],
+  "head": {
+    "lastSeq": 5,
+    "lastEntryHash": "10396c6bb01f9629ba52bdb8b77ad22aa01a3849249da7f79685fb948215d636"
+  }
+}

@@ -3,6 +3,8 @@
 packages:
   - apps/*
   - packages/*
+  # The E2E web tests (BLK-F0-006): typecheck and lint with the rest; they run only in the `e2e` job, never in `pnpm -r test`.
+  - tests/e2e
   # The BLK-F0-002 device harness is an Expo app that lives inside the package it exercises. It is a workspace member so
   # that Metro and the autolinking of Expo see @jornada/device-keys through the workspace link (disposable spike code).
   - packages/device-keys/example
@@ -20,50 +22,136 @@ packages:
 #   peer eslint <=9, and eslint-plugin-react-native-a11y 3.5.1 (TST-111) <=8. jsx-a11y and react were run on ESLint
 #   10.14 and work, so when they are added they need peerDependencyRules.allowedVersions here, justified in that PR.
 # - @types/node ^24.19.2: must match the Node line of the project (24 LTS), not the newest one (26.x).
-# - vite ^7.3.8: a mandatory peer of vitest 5 (accepts ^6.4 || ^7 || ^8); the web app (BLK-F0-010) will use it too.
-#   Vite 8 is deliberately not used: it has a hard dependency on lightningcss, which is MPL-2.0, and that license is
-#   MPL-2.0 is only allowed with conditions in 05 section 3.4.1 (AGENTS.md rule 4), so it needs an owner decision. Vite 7 (all MIT) depends on esbuild,
-#   whose install script is ignored on purpose (see below). Revisit when BLK-F0-010 picks the Vite major.
-# - expo ~58.0.0, expo-modules-core ~58.0.30, react 19.3.0, react-native 0.88.1 (BLK-F0-002; ADR-017 and 05 §15.1 pick
-#   Expo SDK 58 with React Native 0.88): the last three are the exact versions that expo@58.0.23 lists in its
-#   bundledNativeModules.json, and react and react-native are PINNED (no range) because React Native ships a renderer
-#   built for exactly one React version (the renderer inside react-native 0.88.1 reports 19.3.0), so react 19.3.1 would
-#   fail at runtime. Checked with `npm view` on 2026-11-14: expo 58.0.25 (published 2026-11-12) and expo-modules-core
-#   58.1.0 (2026-11-11) are still inside the minimumReleaseAge quarantine, so pnpm resolves expo 58.0.23 until they
-#   age out. Bump all four together, with the SDK, never one by one.
-# - @noble/hashes ^2.4.0: runtime dependency of packages/device-keys (justification in its README.md): MIT, no
-#   dependencies, npm provenance; it gives SHA-256 in Hermes and Node. (@babel/runtime is NOT a dependency: the Expo
-#   SDK 58 bundles of the BLK-F0-002 harness build and run without it; see the node-linker note in .npmrc.)
-# - @types/react ~19.3.0: type definitions that react-native 0.88.1 requires (peer "@types/react ^19.1.1") and that the
-#   expo-template-blank-typescript of SDK 58 uses. Only the BLK-F0-002 harness (packages/device-keys/example) needs it.
-# - expo-* modules of the BLK-F0-002 harness (packages/device-keys/example): the ranges are the ones listed in
-#   bundledNativeModules.json of expo 58.0.23 (the SDK 58 compatible line); pnpm resolves the newest release that is
-#   outside the quarantine. Justification of each one: packages/device-keys/example/README.md.
+# - vite ^7.3.8: a mandatory peer of vitest 5 (accepts ^6.4 || ^7 || ^8); the web app (BLK-F0-010) uses it too. Vite 8 is not
+#   needed (Vite 7 is enough for the app). Its hard dependency on lightningcss (MPL-2.0) was the reason it was kept out; Tailwind 4
+#   brings lightningcss anyway (BLK-F0-010), as a transitive build tool used unmodified, which 05 §3.4.1 allows "con condición".
+#   Vite 7 (all MIT) depends on esbuild, whose install script is ignored on purpose (see below).
 # - prettier ^3.9.1 and the other ranges resolve to the newest release that is at least minimumReleaseAge old
 #   (see below), which can be older than the current "latest" (for example Prettier 3.10.x was only 2 days old).
+# - i18next ^27.2.10 (MIT; BLK-F0-010): the i18n engine of 05 §15.2 for web, mobile and kiosk (packages/i18n).
+# - orval ^8.50.0 (MIT; BLK-F0-010): generates packages/api-client from openapi/v1.json (D7, ADR-017). A build tool only.
+# - react ^19.2.0 and @types/react ^19.2.0 (MIT), @tanstack/react-query ^5.90.0 (MIT), zod ^4.1.0 (MIT): the web stack of
+#   05 §15.2; in packages/api-client react and react-query are peers (the app provides them) and dev dependencies for the
+#   typecheck of the generated hooks.
+# - The web app (BLK-F0-010, 05 §15.1-§15.2, 09 §2.1), all MIT unless said: react-dom ^19.2.0, react-router ^7.9.0 (React Router 7
+#   of 05 §15.1, not 8), @vitejs/plugin-react ^5.1.0 (the 6.x line requires Vite 8), tailwindcss and @tailwindcss/vite ^4.1.0,
+#   react-i18next ^18.0.0, class-variance-authority ^0.7.1 (Apache-2.0), clsx ^2.1.1, tailwind-merge ^3.3.0, lucide-react ^1.0.0
+#   (ISC), @radix-ui/react-slot ^1.2.0, @fontsource-variable/inter ^5.2.0 (OFL-1.1: the font of 09 §2.3, self-hosted, allowed for
+#   fonts by 05 §3.4.1). Tailwind 4 brings lightningcss (MPL-2.0, transitive, build only, unmodified: "con condición" in 05 §3.4.1).
+# - The compounds of 09 §2.4 (BLK-F0-010, part 10d), all MIT: @tanstack/react-table ^8.21.0 and @tanstack/react-virtual ^3.13.0 (the virtualized table of 09 §2.1; the 9.x line of the
+#   table is a new major), react-hook-form ^7.60.0 (09 §2.1; the resolver for Zod is ours, so no @hookform/resolvers and its peers). The dialog with a reason is a native
+#   <dialog>: the modal of Radix injects an inline <style> to lock the scroll, which the CSP of the host forbids (SEC-044).
+# - Tests of the UI: jsdom, @testing-library/react, @testing-library/dom, @testing-library/jest-dom, @testing-library/user-event.
+# - Lint of the UI: eslint-plugin-react-hooks ^7.0.0 and eslint-plugin-jsx-a11y ^6.10.2 (09 §8; see peerDependencyRules below).
+# - qrcode-generator ^2.0.4 (MIT, no dependencies; BLK-F1-009 part 9c): the QR of the printed activation sheets (05 §8.4), drawn by the web as an
+#   SVG from its modules, so the codes never leave the browser in an image or a file of the server. Checked with `npm view` on 2026-12-05 (2.0.4 is
+#   of 2025-08-07); it ships its own types.
+# - The map of the web (ADR-022, D45; BLK-F1-010, part 10f-2), only in packages/map, checked with `npm view` on 2026-12-06 and at least
+#   two weeks old: maplibre-gl ~6.19.0 (BSD-3-Clause; 6.20 and 6.21 were 9 and 2 days old), pmtiles ^4.5.0 (BSD-3-Clause; the protocol that reads
+#   the archive by ranges), @protomaps/basemaps ^5.7.2 (BSD-3-Clause code, CC0 design: the layers of the style), terra-draw ~1.40.0 and
+#   terra-draw-maplibre-gl-adapter ~1.5.0 (MIT; drawing and editing circles and polygons, the choice that ADR-022 §1 leaves to this block).
+#   Their transitive dependencies are MIT, ISC, BSD-2/3-Clause or Apache-2.0 (listed in the PR).
+# - @noble/hashes ~2.4.0 (MIT, no dependencies, npm provenance; BLK-F0-002): SHA-256 that runs the same in Hermes and Node, the
+#   runtime dependency of packages/device-keys (justification in its README.md). Held at the 2.4 line vetted in the spike
+#   (2.4.0 is of 2026-08-27); 2.5.0 was 6 days old on 2026-12-12.
 catalog:
+  '@noble/hashes': ~2.4.0
   '@eslint/js': ^10.0.1
-  '@noble/hashes': ^2.4.0
+  '@fontsource-variable/inter': ^5.2.0
+  '@radix-ui/react-slot': ^1.2.0
+  '@tailwindcss/vite': ^4.1.0
+  '@tanstack/react-query': ^5.90.0
+  '@tanstack/react-table': ^8.21.0
+  '@tanstack/react-virtual': ^3.13.0
+  '@testing-library/dom': ^10.4.0
+  '@testing-library/jest-dom': ^6.6.0
+  '@testing-library/react': ^16.3.0
+  '@testing-library/user-event': ^14.6.0
   '@types/node': ^24.19.2
-  '@types/react': ~19.3.0
+  '@types/react': ^19.2.0
+  '@types/react-dom': ^19.2.0
+  '@vitejs/plugin-react': ^5.1.0
+  '@protomaps/basemaps': ^5.7.2
+  class-variance-authority: ^0.7.1
+  clsx: ^2.1.1
   eslint: ^10.14.0
-  expo: ~58.0.0
-  expo-clipboard: ~58.0.4
-  expo-constants: ~58.0.15
-  expo-crypto: ~58.0.7
-  expo-dev-client: ~58.0.18
-  expo-file-system: ~58.0.13
-  expo-modules-core: ~58.0.30
-  expo-secure-store: ~58.0.2
-  expo-sharing: ~58.0.22
-  expo-sqlite: ~58.0.15
+  eslint-plugin-jsx-a11y: ^6.10.2
+  eslint-plugin-react-hooks: ^7.0.0
+  i18next: ^27.2.10
+  jsdom: ^27.0.0
+  lucide-react: ^1.0.0
+  maplibre-gl: ~6.19.0
+  orval: ^8.50.0
+  pmtiles: ^4.5.0
+  qrcode-generator: ^2.0.4
+  react: ^19.2.0
+  react-dom: ^19.2.0
+  react-hook-form: ^7.60.0
+  react-i18next: ^18.0.0
+  react-router: ^7.9.0
+  tailwind-merge: ^3.3.0
+  tailwindcss: ^4.1.0
+  terra-draw: ~1.40.0
+  terra-draw-maplibre-gl-adapter: ~1.5.0
+  zod: ^4.1.0
   prettier: ^3.9.1
-  react: 19.3.0
-  react-native: 0.88.1
   typescript: ~6.0.3
   typescript-eslint: ^8.72.2
   vite: ^7.3.8
   vitest: ^5.1.0
+
+# The mobile app (BLK-F0-011, D6, 05 §15.3): its own catalog, because Expo fixes the versions of React, React Native and of
+# every Expo module that one SDK supports (expo/bundledNativeModules.json of the SDK in use). Expo SDK 58 (expo 58.1.0, checked
+# with `npm view` and its bundledNativeModules.json on 2026-12-02) brings React 19.3.0 and React Native 0.88.1; the web keeps
+# its own React line (catalog above). Bump all of them together with `npx expo install --check`. All MIT:
+# expo, expo-router, expo-build-properties, expo-constants, expo-linking, expo-localization, expo-screen-capture,
+# expo-status-bar, @expo/vector-icons, react-native, react-native-paper, react-native-safe-area-context, react-native-screens,
+# expo-auth-session, expo-crypto (its PKCE), expo-web-browser and expo-secure-store (the sign-in of 05 §8.2 and the tokens of SEC-039),
+# jest-expo, jest, @jest/globals (the test functions imported, not global), @testing-library/react-native and test-renderer (its peer). react-dom 19.3.0 (MIT) is the one of the SDK: an optional peer
+# of expo-router (for the web, which the app does not target) that pnpm would otherwise resolve to a newer React line.
+# expo-camera ~58.0.14 (MIT, the one of SDK 58, published 2026-10-28; BLK-F1-009 part 9j-2): reads the QR of the printed activation sheet
+# (UX-001 "Escanear código impreso") with the scanner of the system, without a library of its own; the photo of evidence (D27) will use it too.
+# Its only dependency, barcode-detector (MIT), is the polyfill of its web variant, which the app does not build; it is held at 3.2.4
+# (published 2026-11-15, with zxing-wasm 3.1.7, MIT) by `overrides` below: 3.2.5 was 11 days old, and a new dependency comes in with releases at least two weeks old.
+# The device-keys module and its harness (BLK-F0-002; packages/device-keys and packages/device-keys/example) use this same catalog, and add,
+# with the ranges of bundledNativeModules.json of expo 58.1.0 (checked with `npm pack` on 2026-12-12; every resolved release is at least two
+# weeks old), all MIT: expo-modules-core (the Expo Modules API of the native module), expo-sqlite (the SQLCipher queue, 05 §6.3),
+# expo-dev-client (ADR-005 asks for a development build, not Expo Go), expo-file-system, expo-sharing and expo-clipboard (the harness
+# exports its results and vectors). Justification of each one: packages/device-keys/example/README.md. expo-device is NOT used (its
+# dependency ua-parser-js 0.7.x fails trustPolicy: no-downgrade; see docs/development/blk-f0-002-spike-llaves-de-dispositivo.md §5).
+catalogs:
+  mobile:
+    '@expo/vector-icons': ^15.0.2
+    '@jest/globals': ^30.5.2
+    '@testing-library/react-native': ~14.1.0
+    expo: ~58.1.0
+    expo-auth-session: ~58.0.20
+    expo-build-properties: ~58.0.12
+    expo-camera: ~58.0.14
+    expo-clipboard: ~58.0.4
+    expo-constants: ~58.0.16
+    expo-crypto: ~58.0.9
+    expo-dev-client: ~58.0.22
+    expo-file-system: ~58.0.15
+    expo-linking: ~58.0.17
+    expo-localization: ~58.0.5
+    expo-modules-core: ~58.2.0
+    expo-router: ~58.0.33
+    expo-screen-capture: ~58.0.6
+    expo-secure-store: ~58.0.3
+    expo-sharing: ~58.0.24
+    expo-sqlite: ~58.0.18
+    expo-status-bar: ~58.0.5
+    expo-web-browser: ~58.1.0
+    jest: ^30.5.2
+    jest-expo: ~58.0.16
+    react: 19.3.0
+    react-dom: 19.3.0
+    react-native: 0.88.1
+    react-native-paper: ^5.15.5
+    react-native-safe-area-context: ~5.11.1
+    react-native-screens: ~4.30.1
+    test-renderer: ^1.3.1
 
 # --- Install security (SEC-050; 05 §3.4) ------------------------------------------------------------------------------
 # No third-party dependency runs install scripts (postinstall, etc.). An empty list means none is allowed. If a package
@@ -73,7 +161,11 @@ onlyBuiltDependencies: []
 # optimization; the binary also arrives through its @esbuild/<platform> optional packages, so the script is skipped on
 # purpose (verified: esbuild transforms TypeScript without it). Listing it here records that decision, so strictDepBuilds
 # does not fail on it. Any other package with an install script still fails the install.
+# @parcel/watcher (MIT; a dependency of jest-haste-map, BLK-F0-011) is the same case: its install script only builds from source
+# with node-gyp when the prebuilt binary of the platform is missing, and that binary arrives through its
+# @parcel/watcher-<platform> optional packages. Skipped on purpose.
 ignoredBuiltDependencies:
+  - '@parcel/watcher'
   - esbuild
 # An unapproved install script fails the install instead of only warning.
 strictDepBuilds: true
@@ -88,3 +180,13 @@ minimumReleaseAge: 4320
 # typical sign of a hijacked maintainer account). Only applies when resolving (add/update), not to a frozen install.
 # If a legitimate package trips it, allow it by name and version with trustPolicyExclude, justified in the PR.
 trustPolicy: no-downgrade
+
+# A transitive version held below the newest one that its range would take, until that one is two weeks old; remove
+# the line once the range resolves to a release that old. barcode-detector: see expo-camera in the mobile catalog.
+overrides:
+  barcode-detector: 3.2.4
+
+# eslint-plugin-jsx-a11y 6.10.2 declares the peer "eslint <=9"; it was run on ESLint 10.14 and works (see the catalog notes).
+peerDependencyRules:
+  allowedVersions:
+    eslint-plugin-jsx-a11y>eslint: '10'

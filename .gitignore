@@ -98,14 +98,18 @@ expo-env.d.ts
 playwright-report/
 test-results/
 blob-report/
-# SUPUESTO: no se ignoran ios/ ni android/ en general: packages/device-keys contiene fuentes nativas (Kotlin/Swift) que
-# sí se versionan. Solo se ignoran, por ruta exacta, los proyectos nativos que `expo prebuild` GENERA (BLK-F0-002: el
-# arnés de dispositivos; los directorios se regeneran a partir de app.config.ts y no se versionan). Cuando lleguen
-# apps/mobile y apps/kiosk (BLK-F0-010 y siguientes) se agregan aquí sus rutas exactas (por ejemplo /apps/mobile/ios/).
+# No se ignoran ios/ ni android/ en general: packages/device-keys contendrá fuentes nativas (Kotlin/Swift) que sí se
+# versionan (BLK-F0-002). La app móvil (BLK-F0-011) usa generación nativa continua: `expo prebuild` crea sus proyectos
+# nativos en cada build de EAS a partir de app.config.ts y de los config plugins, que son la única fuente de la
+# configuración nativa (y lo que revisa la verificación de permisos de TST-077), así que esos dos directorios no se versionan.
+/apps/mobile/android/
+/apps/mobile/ios/
+# BLK-F0-002: el arnés de dispositivos (packages/device-keys/example) también genera sus proyectos nativos con
+# `expo prebuild` a partir de app.config.ts. Y la salida de Gradle del módulo nativo: la app del arnés compila el módulo
+# en su lugar (packages/device-keys/android) al autolinkearlo, así que `build/`, `.gradle/` y `.cxx/` aparecen dentro de
+# la carpeta versionada.
 /packages/device-keys/example/android/
 /packages/device-keys/example/ios/
-# Salida de Gradle del módulo nativo: la app del arnés compila el módulo en su lugar (packages/device-keys/android) al
-# autolinkearlo, así que `build/`, `.gradle/` y `.cxx/` aparecen dentro de la carpeta versionada.
 /packages/device-keys/android/build/
 /packages/device-keys/android/.gradle/
 /packages/device-keys/android/.cxx/
@@ -142,3 +146,6 @@ CLAUDE.local.md
 *.log
 *.tmp
 *.bak
+
+# The build of apps/web (BLK-F0-010): Jornada.Api serves it, it is never versioned.
+src/Hosts/Jornada.Api/wwwroot/

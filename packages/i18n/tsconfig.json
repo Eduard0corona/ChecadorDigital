@@ -1,0 +1,5 @@
+{
+  // Runs on web, Hermes (Expo) and Node: the platform-neutral base. Intl (with IANA zones) is part of ES2022.
+  "extends": "../../tsconfig.base.json",
+  "include": ["src"]
+}

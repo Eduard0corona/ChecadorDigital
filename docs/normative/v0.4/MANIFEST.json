@@ -2,14 +2,14 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-11-19",
+  "date": "2026-12-12",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
     {
       "path": "AI-00_README_FIRST.md",
       "bytes": 4055,
-      "sha256": "6212a7f7bc483101f2a425da155a9c2b06e3e27d0b91f9c1e7197600debf5697"
+      "sha256": "217dd554d9b81efa739113694b2d8fd8077b9b5900b2a4c30a4c5a768609d31d"
     },
     {
       "path": "AI-01_AGENT_OPERATING_CONTRACT.md",
@@ -28,38 +28,38 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 5132,
-      "sha256": "acd13b4efe017759b854d1be0159c98b2f4079d308f641d31e7a7770dbb6dfdc"
+      "bytes": 8423,
+      "sha256": "c69df0dde292e91ffe34538a2db0b9e140bece2dc5e82d3a012ff25a8a58ddd3"
     },
     {
       "path": "README.md",
-      "bytes": 49212,
-      "sha256": "6461c0d2703ea58fabe514e731b311903ee50ac131fd20004e697a410c2c1c4e"
+      "bytes": 69016,
+      "sha256": "dbc1635607ab4a56f18721d0c8c9b1a12e5f1202639a8f453ec95ee8be0ef27e"
     },
     {
       "path": "VALIDATION_RESULTS.txt",
       "bytes": 679,
-      "sha256": "362dc1ee2ce5aa943cd01d5b180b2891c172dcf2958370527aaae85fbbf4e6dc"
+      "sha256": "fc8495b5822dc66d900c9e8c5dd4c68bd83766b738de987ac1666e8972a00119"
     },
     {
       "path": "contracts/07-api.md",
       "bytes": 142647,
-      "sha256": "cc7d506ba81fc026d37bf94f287a676a5221b11fe9ee04427b9b49067fbd63b4"
+      "sha256": "34fb5d9df91c56fca17dce17d0cd95e60058f8f31b64551b5bccfc079b7e10b9"
     },
     {
       "path": "database/06-modelo-de-datos.md",
       "bytes": 188409,
-      "sha256": "d27b8984338c4dacc3be8edebef6f10b59b2e85b181459c9e20c708a5e2b3189"
+      "sha256": "411d42c07cab6b370f680867cc2597ce0cf8b5eb67c9dabda4319b3fedd9bdca"
     },
     {
       "path": "decision-log.md",
-      "bytes": 2041,
-      "sha256": "25de696d6c7dc9037ea8bee438c30f648ad926b37f66649fb908c2f050e63d59"
+      "bytes": 4628,
+      "sha256": "ad8274e3f956611652d021456d9a8f7c525f10116fb26b68912e3f61a86f4285"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
-      "bytes": 4445,
-      "sha256": "edd9766bbf34e0ef2ef0ec9f161ac8d24f067c3048ac1ad1a7376fca818244f1"
+      "bytes": 4530,
+      "sha256": "e01d040ac87ec73366b32d8bbf171ac127df22a23cc87d71f9c3783b2cd0a951"
     },
     {
       "path": "docs/adr/ADR-002-multi-tenancy-rls-session-context.md",
@@ -163,38 +163,38 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 7934,
-      "sha256": "427d7ee59edcec0886fd8b91a23076cc64fd3f33d4af5aeed6336728959af585"
+      "bytes": 14704,
+      "sha256": "59b66cdb76d5d80257d1fedd03775f9ead791ee13dd8ee0c179242154782ec19"
     },
     {
       "path": "specs/01-marco-normativo.md",
       "bytes": 96091,
-      "sha256": "76b94caf8a3df6b9a3e9aed3c5b799637b54b662eee0e495faf53e9db88d31ef"
+      "sha256": "2d3ab8eb295610e66557b9d45a5813a3b2db7e787a1e8e886181bf6d9f1f1b90"
     },
     {
       "path": "specs/02-vision-y-requisitos.md",
       "bytes": 226182,
-      "sha256": "f7ad8bc78da5abdad1bc1d842e66d203afbb2ba1a720851e926ff34158d1e07a"
+      "sha256": "655a7fcc8d4b24cd6a7530f00cf2db916ea4b6bcc0c5a0ffba06b9f051f72e9e"
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
       "bytes": 153085,
-      "sha256": "fe0b6721ba062a3f492191d8af4f84239290a0127941df993873a761d86aa6c5"
+      "sha256": "78f5f6e58121967c17ebf298abed8d4eddca7e7c886352cb7d0e25ca43c75cbb"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
       "bytes": 139125,
-      "sha256": "1124d761473c46a0ab62a3500602f1c5290565e3bc71b99abf7e5dc8afa9c8f2"
+      "sha256": "71c87027317e200c1eccabd436fc17716247a94d6b643daf93ff4ff705d75fc6"
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 165329,
-      "sha256": "6989c4ddb8ef1806da62c8d2a30157199358a9462684e74cfc0333ef31a8d8b5"
+      "bytes": 165385,
+      "sha256": "4b3d09200b464c9153a07389253814634b230221d29b60d0167eeefc5eca8d27"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
-      "bytes": 124745,
-      "sha256": "3d1c591ee22e0b3372e216411364301da69818146840ac50644bc3b6d32b13ae"
+      "bytes": 124771,
+      "sha256": "5d29c33cb769d4a37f5918283ac4fea22e62cd0c7b7897b967bd14599694df9e"
     },
     {
       "path": "specs/09-ux-flujos-y-pantallas.md",
@@ -203,23 +203,23 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 159838,
-      "sha256": "310eb0a8281154087a4907b7cb85967f28c3724b46f128a98b32393255b9f4f2"
+      "bytes": 161374,
+      "sha256": "e12dc5f821274c41ba95798dac20abf487433e8da34ac534e412bb15cd4fd385"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29674,
-      "sha256": "cf6170301e8914597e8bc2220759cae9a63208ed85c2ff2c9692f1b350e4efe4"
+      "sha256": "c0e607c9dc46bf0a3cc330e02013d03e2e754d68765700fc911ecc7fb103348b"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 84902,
-      "sha256": "76171e2a94b20fbce9e23d06f69975557d974b40f3dc2261330f3a8d19d535f3"
+      "bytes": 84910,
+      "sha256": "43dff2e7e154ab20141a11119b100b5ade3b150bf83b8b780b3bebc2196e76dd"
     },
     {
       "path": "tools/build_matrix.py",
       "bytes": 19206,
-      "sha256": "22334654290653c52df07ee91119e7d38e04d14887ed0de237fecea289bfb9d0"
+      "sha256": "7a5943dc9cd97a63ac453c230b095946131624e40bbbde95d648cd06810f9a01"
     },
     {
       "path": "tools/check_doc_version.py",

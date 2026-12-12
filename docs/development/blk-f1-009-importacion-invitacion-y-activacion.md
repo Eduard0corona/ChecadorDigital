@@ -1,0 +1,474 @@
+# BLK-F1-009 — Importación CSV, invitación y activación
+
+> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1, 9j-2 y 9i-1 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202, Eduard0corona/ChecadorDigital#203 y Eduard0corona/ChecadorDigital#204), y la parte 9i-2 es este PR.
+>
+> **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
+>
+> El bloque (10 BLK-F1-009) busca "dar de alta la plantilla de un piloto en minutos y activar trabajadores con o sin correo": RF-ADM-006, RF-ADM-007 y RF-ADM-008 con el flujo de 05 §8.4, sobre la organización de BLK-F1-002, la identidad de BLK-F0-006 y la app de BLK-F0-011. Se entrega en partes, cada una en su PR:
+>
+> 1. **9a** (§1): el esquema de la invitación y del código de activación, el generador y la normalización del código, y su HMAC con la pimienta de la plataforma.
+> 2. **9b** (§2): la emisión de códigos en `Jornada.Api` (la pimienta validada al arrancar, falla cerrada), imprimir los códigos de un lote de trabajadores (`POST /invitations/print`) y el seguimiento (`GET /invitations`).
+> 3. **9c** (§7): las hojas por lote con el código y su QR, a partir de la respuesta de 9b. Las arma la web y las imprime el navegador, que también las guarda en PDF.
+> 4. **9d**: el canje en `Jornada.Identity`, con el diseño de ADR-IMP-005, en tres partes:
+   - **9d-1** (§3): el contacto del trabajador por procedimiento, el boleto de activación y las rutas `POST /api/activation/start` y `POST /api/activation/verify-otp` (OTP de 5 min, ≤ 5 intentos, SEC-027).
+   - **9d-2** (§4): el MFA por rol. Antes toda cuenta exigía TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-024). Identity lee los roles con otro procedimiento acotado.
+   - **9d-3** (§5): la página de activación (`login_hint=activation:{boleto}`), la contraseña, la cuenta y la membresía con su `EmployeeId`, y el canje con un `UPDATE` condicionado en un procedimiento con permisos del dueño (Identity no puede marcar `RedeemedAtUtc` por su cuenta), que publica `MembershipActivatedV1`.
+   - **9d-4** (§6): el consumidor de `MembershipActivatedV1` en Organización: la invitación pasa a `Activated` y el trabajador recibe el rol `Employee` con alcance `Self`. Va justo después de 9d-3 y antes de cualquier despliegue: sin él, el *worker* no conoce el tipo y lo reintentaría hasta marcarlo como veneno.
+> 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
+> 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007), en tres partes:
+   - **9f-1** (§8): el lector del CSV de trabajadores: la codificación y el separador, el encabezado contra la plantilla, cada fila convertida y validada con sus errores por fila y columna, y la fecha de nacimiento convertida en los días de 16 y 18 (TST-088). Puro, sin base de datos.
+   - **9f-2**: `org.ImportJob` y `org.ImportJobRow`, la subida del archivo, la validación asíncrona con las claves resueltas (razón social, centro, área, jefe), `GET /imports/{id}` y sus errores. Espera la decisión del dueño sobre la subida (§8, "La subida del archivo").
+   - **9g**: confirmar (`ValidOnly` o `AllOrNothing`), las altas y actualizaciones por número de empleado, y la prueba de 6,500 filas sintéticas.
+> 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador:
+   - **9i-1** (§11): la pestaña "Activación" de UX-077 como página propia, `/personas/invitaciones`: quién no ha activado, cuántos días lleva y volver a imprimir su invitación, uno por uno o todos (RF-ADM-008 CA2).
+   - **9i-2** (este PR; §12): la columna "Cuenta" en la lista de trabajadores, con el estado de la invitación de cada uno en `GET /employees`.
+   - Quedan para después: "Reenviar a todos" por correo o SMS, que llega con 9e y 9k; el embudo (invitados → abrieron → activos), que necesita saber quién abrió; y UX-079 (9h), que espera a 9f-2.
+> 8. **9j**: la app, UX-001, en dos partes:
+   - **9j-1** (§9): activar con el código y el número tecleados, el OTP en la app y la página "Activa tu cuenta" en el navegador del sistema con el boleto verificado.
+   - **9j-2** (§10): "Escanear código impreso" con la cámara, con el permiso pedido en contexto y sin micrófono (TST-077).
+   - Quedan para después: el enlace `…/activar/{código}`, que necesita el dominio de la app y sus archivos de verificación (`apple-app-site-association`, `assetlinks.json`), y el flujo de Maestro "activar con código QR", que llega con las pruebas en dispositivos de BLK-F0-011.
+> 9. **9k**: el SMS por `ISmsSender` detrás de bandera. Espera al proveedor (05 Q-02).
+
+## Decisiones del bloque
+
+Valen para todas las partes; cada una se aplica en la parte que la usa.
+
+- **Un trabajador solo de kiosco no recibe invitación ni cuenta** (05 §8.4, RF-ADM-006 CA1): sin correo ni teléfono, RH le entrega constancias en papel o PDF. Se puede invitar por código impreso a quien tenga teléfono pero no correo.
+- **La pimienta** (`Activation:CodePepper`, base64 de 32 bytes o más) es la misma para `Jornada.Api`, que emite los códigos, y `Jornada.Identity`, que los canjea. Llega de Key Vault como la llave de seudonimización (guía del dueño §7). En Development y Test es aleatoria por arranque, y las E2E le pasan la misma a los dos *hosts*. Cambiarla invalida los códigos abiertos: RH los reenvía.
+- **La API nunca lee el hash ni los intentos** (06 ENT-ActivationCode: "lo inserta `jornada_api`, lo canjea `jornada_identity`"). Emitir un código es insertarlo; reemplazarlo o cancelar la invitación es revocar los abiertos del trabajador.
+
+## 1. El esquema y el código de activación (parte 9a)
+
+- **`identity.ActivationCode`** (06 ENT-ActivationCode), en `JornadaIdentityDbContext`: el hash de 32 bytes (UQ), el canal, el vencimiento, el canje o la revocación y los intentos. Sin valores generados por la base, así que el `INSERT` de EF no lee nada de vuelta. CHECKs: el canal de su dominio (binario, sensible a mayúsculas), intentos ≥ 0 y nunca canjeado y revocado a la vez. IX `(TenantId, EmployeeId)` para revocar los abiertos de un trabajador.
+- **Permisos** (`db/security/050_identity.sql`): `jornada_app_role` puede `INSERT`, `UPDATE (RevokedAtUtc)` y `SELECT` de `Id`, `TenantId`, `EmployeeId`, `RedeemedAtUtc` y `RevokedAtUtc`; nunca de `CodeHash`, `Attempts`, `Channel` ni `ExpiresAtUtc`. `jornada_identity_role` tiene todo el esquema, como antes (la parte 9d-1 lo recorta en esta tabla: ver §3). Fuera de RLS: `identity` es un esquema exento y la tabla está en la lista cerrada de 06 §4.2.
+- **`org.Invitation`** (06 ENT-Invitation), en `OrganizationDbContext`, bajo RLS y clase `Mutable`: el canal, el código (`ActivationCodeId`, sin FK porque vive en otro esquema), el estado, el envío, el vencimiento, la activación y los recordatorios. CHECKs: canal y estado de sus enumeraciones (generados con `Enum.GetNames`), el vencimiento después del envío, `ActivatedAtUtc` solo y siempre en `Activated`, recordatorios ≥ 0. FK al trabajador. IX `(TenantId, Status, ExpiresAtUtc)` de 06; UQ filtrado de una invitación `Sent` por trabajador; UQ de un código por invitación.
+- **`ActivationCodes`** (`Jornada.Infrastructure.Identity.Activation`): el generador (8 símbolos del base32 de Crockford con `RandomNumberGenerator`), la normalización de lo que la persona teclea (sin espacios ni guiones, en mayúsculas, O → 0 e I/L → 1; cualquier otro símbolo lo rechaza), la forma impresa `XXXX-XXXX` y la normalización del número de empleado con la regla de Organización (`^[A-Z0-9][A-Z0-9_./-]{0,31}$`).
+- **`ActivationCodeHasher`**: `HMAC-SHA256(pimienta, "jornada-activation-code/v1\n" + código + "\n" + número)`, con vectores dorados calculados fuera de .NET. Solo acepta un código canónico y un número ya normalizado, y guarda su propia copia de la pimienta.
+- **E2E** (MINOR 4811918493 de Eduard0corona/ChecadorDigital#192): la siembra registra al trabajador con el número de `E2E_EMPLOYEE_NUMBER`, nuevo en cada corrida, y la prueba del administrador lo busca y lo elige por ese número. Antes elegía el primer "Persona E2E", que en una base local reutilizada podía ser el de otra corrida.
+
+### Decisiones y `SUPUESTO:` (parte 9a)
+
+- `SUPUESTO:` el alfabeto es el base32 de Crockford (sin I, L, O ni U). 05 §8.4 dice "base32" sin más; este evita los símbolos que se confunden al leer un papel, y la normalización acepta O, I y L como 0 y 1. 8 símbolos son 40 bits.
+- `SUPUESTO:` el HMAC cubre el código **y** el número de empleado. 06 dice "HMAC del código con pimienta de plataforma" y 05 §8.4 dice "8 caracteres base32 + número de empleado". Así el código no sirve sin el número, la búsqueda sigue siendo por el hash solo (UQ) y Identity nunca necesita el número en claro: lo recibe de la persona y lo pasa por el HMAC. El prefijo de dominio versiona el mensaje.
+- `SUPUESTO:` `SELECT` de las columnas del `WHERE` para `jornada_app_role`. 06 dice "`INSERT` + `UPDATE (RevokedAtUtc)`", pero SQL Server exige `SELECT` de las columnas que filtra un `UPDATE` y la API revoca por `Id` o por `(TenantId, EmployeeId)` y los abiertos. Se concede solo de esas cinco columnas, ninguna con el hash.
+- `SUPUESTO:` el IX `(TenantId, EmployeeId)` de `identity.ActivationCode` no está en 06; sirve a la revocación de los códigos abiertos de un trabajador.
+- `SUPUESTO:` una sola invitación `Sent` por trabajador (UQ filtrado) y un código por invitación (UQ). 06 no lo dice; reenviar reemplaza el código de la invitación abierta, cuenta un recordatorio (RF-ADM-008 CA2) y revoca el anterior. Las cerradas son el historial.
+- `SUPUESTO:` la tabla `identity.ActivationCode` tiene `Channel` (06 lo lista) aunque la invitación también lo tenga: Identity decide con él si envía OTP sin leer `org`.
+- La retención R-OPS (30 días tras vencer) llega con el canje (9d-3), cuando haya filas reales que purgar.
+
+### Tensiones abiertas
+
+- **El contacto del trabajador en el canje (9d).** 05 §8.4 paso 2: "si hay teléfono, envía OTP por SMS", y para entrar después con contraseña la cuenta necesita un identificador (correo o celular). Ambos viven en `org.Employee` (datos personales, en claro bajo RLS; 06 ENT-Employee), y `Jornada.Identity` no lee `org`. 05 §4.4 le da a Identity "`SELECT` sobre vistas mínimas de `org` vía procedimiento". Opciones: (a) la API copia el contacto a `identity` al emitir el código (deja un dato personal ahí antes de activar); (b) un procedimiento que Identity ejecuta y que solo responde por el trabajador de un código abierto; (c) la persona teclea su correo o celular y se confirma con un código. Se decide en 9d con un ADR; mientras, el SMS queda detrás de bandera (05 Q-02). **Resuelta en 9d-1 con la opción (b): ADR-IMP-005, §3.** *(Corrige la versión de 9a, que decía que el teléfono está cifrado: 06 lo marca como dato personal, no cifrado.)*
+
+### Trazabilidad (parte 9a)
+
+- RF-ADM-008: `ActivationCodesTests` (generador, normalización, forma impresa, número de empleado, HMAC con vectores dorados); `ActivationCodeSchemaTests` y `InvitationSchemaTests` (CHECKs, UQ y FK).
+- SEC-004 (permisos mínimos por *host*): `ActivationCodeSchemaTests.SEC_004_…` (la API inserta y revoca sin leer el hash; el *worker* tampoco; Identity lee, cuenta intentos y canjea).
+- SEC-002 (aislamiento): `InvitationSchemaTests.SEC_002_…` (otro tenant no ve ni escribe invitaciones); `TestDatabase` clasifica `org.Invitation` como `Mutable`.
+- 06 §4.2 (lista cerrada de exentas): `IdentitySchemaTests`.
+
+### Cambios a docs propuestos (parte 9a)
+
+- 06 ENT-ActivationCode: "HMAC del código **y el número de empleado** con pimienta de plataforma"; `SELECT` de `Id`, `TenantId`, `EmployeeId`, `RedeemedAtUtc` y `RevokedAtUtc` para `jornada_api`; IX `(TenantId, EmployeeId)`.
+- 06 ENT-Invitation: UQ filtrado de una invitación `Sent` por trabajador y UQ `(TenantId, ActivationCodeId)`.
+- 05 §8.4: el alfabeto (base32 de Crockford) y la normalización de O, I y L.
+
+## 2. Imprimir los códigos y seguir las invitaciones (parte 9b)
+
+- **Emisión** (`Jornada.Infrastructure.Identity.Activation`): `IActivationCodeIssuer` revoca los códigos abiertos del trabajador e inserta uno nuevo de 7 días **dentro de la transacción del comando** (`ActivationCodeDbContext` se enlista en `UnitOfWorkConnection`, como los contextos de los módulos): la invitación y su código se confirman juntos o ninguno. Fuera de un comando, sin tenant o con una hora que no sea UTC, falla. El código en claro existe solo en el resultado; `IssuedActivationCode.ToString()` lo omite.
+- **El mapeo de `identity.ActivationCode`** pasa a `ActivationCodeMapping`, compartido por `JornadaIdentityDbContext` (migraciones e Identity) y `ActivationCodeDbContext` (la API), así que los dos lo ven igual.
+- **La pimienta en el *host*** (`AddActivationCodeIssuing`, solo en `Jornada.Api`): `Activation:CodePepper` se valida al arrancar (presente, base64, ≥ 32 bytes; los mensajes nunca repiten el valor). En Development, `Test` y `Testing` se genera en memoria si falta, como la llave de seudonimización; en cualquier otro ambiente el *host* no arranca. El *worker* registra `NoActivationCodeIssuer`, que falla: no emite códigos.
+- **`POST /invitations/print`** (RF-ADM-008, 05 §8.4 "código de activación impreso/QR"; `Organization.Manage`): de 1 a 100 trabajadores, todo o nada. Bloquea a cada trabajador en orden (06 §1.4), exige que exista (404) y que esté en el alcance de quien imprime (403); ninguno solo de kiosco (422 `EmployeeKioskOnly`), dado de baja ni con la cuenta ya activada (409); el problema identifica al trabajador que detuvo el lote por su id (`employeeId`). Para cada uno emite un código (`Printed`) y la invitación abierta lo sigue (un recordatorio más) o se abre una. Responde, en el orden pedido, la hoja de cada trabajador: nombre, número, el código impreso `XXXX-XXXX`, el contenido del QR `JACT1:{código}:{número}` y el vencimiento; con `Cache-Control: no-store`. La auditoría registra `InvitationSent` por invitación, sin código ni hash.
+- **`GET /invitations`** (RF-ADM-008 CA2, 07): las invitaciones de los trabajadores del alcance, la más antigua primero (las que hay que recordar), con su nombre, canal, estado, envío, vencimiento, activación y recordatorios; nunca el código. Filtros `status` y `olderThanDays` (0 a 366), páginas por cursor ligado a los filtros (07 §1.5).
+- **Pruebas:** `StructureEndpointsTests.Invitations` (integración con la API, Identity y SQL reales) y `ProductionHostTests` (sin pimienta, el *host* de producción no arranca).
+
+### Decisiones y `SUPUESTO:` (parte 9b)
+
+- `SUPUESTO:` imprimir es `POST /invitations/print`, **sin `Idempotency-Key`**, en lugar del `POST /employees/{employeeId}/invitations` con `K` de 07. El almacén de llaves guarda la respuesta 24 h (07 §1.4) y aquí la respuesta son los códigos en claro: guardarla rompería "el código nunca se guarda en claro" (06 ENT-ActivationCode). Repetir la impresión emite códigos nuevos y los del primer lote dejan de servir; el trabajador sigue con una sola invitación abierta. El *middleware* de idempotencia ignora la llave en esta ruta porque no la declara.
+- `SUPUESTO:` el QR lleva `JACT1:{código canónico}:{número de empleado}` (versión 1, como `JQR1` del QR del kiosco): lo que la app necesita para llenar los dos campos y nada más; sin tenant, porque el hash lo encuentra.
+- `SUPUESTO:` imprimir otra vez cuenta como recordatorio de la misma invitación (RF-ADM-008 CA2 "recordatorio") y reemplaza su canal y su código.
+- `SUPUESTO:` un lote es todo o nada y de hasta 100 trabajadores: un error en uno detiene el lote, y RH lo corrige antes de imprimir hojas que no sirven. El PDF de 9c pagina sobre esta respuesta.
+- `SUPUESTO:` se puede imprimir el código de quien tiene correo o teléfono (Decisiones del bloque); solo se excluye a quien marca solo en kiosco, porque no tiene cuenta que activar.
+- Los mensajes de error nunca nombran al trabajador (un `Error` no lleva datos personales: puede llegar a un registro). El problema lo identifica por su id en la extensión `employeeId`, para que RH sepa cuál corregir.
+
+### Trazabilidad (parte 9b)
+
+- RF-ADM-008 (imprimir; un código abierto por trabajador; HMAC; 7 días; recordatorio; auditoría): `StructureEndpointsTests.RF_ADM_008_human_resources_print_a_code_of_7_days_per_worker_and_printing_again_revokes_the_one_before`.
+- RF-ADM-008 y RF-ADM-006 CA1 (kiosco, baja, ya activada, todo o nada, forma): `StructureEndpointsTests.RF_ADM_008_a_worker_of_the_kiosk_only_terminated_or_already_active_gets_no_code_and_then_nobody_does`.
+- RF-ADM-008 CA2 (filtros y páginas): `StructureEndpointsTests.RF_ADM_008_CA2_the_follow_up_filters_by_state_and_by_the_days_without_activating_and_pages`.
+- SEC-029 (matriz y alcance): `StructureEndpointsTests.RF_ADM_008_SEC_029_printing_and_the_follow_up_need_Organization_Manage_and_stay_in_the_scope_of_the_caller`; el generador TST-050 cubre las dos rutas nuevas.
+- Pimienta que falla cerrada: `ProductionHostTests.Without_a_pepper_of_the_activation_codes_the_Production_host_refuses_to_start`.
+
+### Cambios a docs propuestos (parte 9b)
+
+- 07 (tabla de Organización): `POST /invitations/print` sin `K` para el código impreso/QR (la respuesta lleva los códigos en claro), y `POST /employees/{employeeId}/invitations` con `K` para correo y SMS, cuya respuesta (202) no lleva código.
+- 05 §8.4: el contenido del QR de activación (`JACT1:{código}:{número}`).
+
+## 3. El inicio de la activación (parte 9d-1)
+
+El diseño está en [ADR-IMP-005](../adr/ADR-IMP-005-canje-del-codigo-de-activacion.md) (propuesto; lo decide el dueño).
+
+- **El contacto del trabajador** (`db/security/055_identity_activation.sql`): `[identity].ActivationContact(@ActivationCodeId, @AtUtc)` solo responde por un código abierto a esa hora. Fija su `TenantId` en `SESSION_CONTEXT`, lee de `org.Employee` el nombre, el correo, el celular y si tiene una relación laboral sin baja (solo si no es solo de kiosco y está `Active`), y borra el contexto al terminar, también si falla. `jornada_identity_role` recibe solo `EXECUTE`. El script corre después de las migraciones de todos los esquemas y no hace nada si falta alguna de sus tablas, así que la base de las pruebas que solo migra plataforma e identidad sigue arrancando.
+- **Lo que Identity puede escribir en `ActivationCode`** (`db/security/050_identity.sql`, hallazgo de seguridad de la revisión de Eduard0corona/ChecadorDigital#195): el procedimiento solo vale tanto como la fila que lo limita, así que el `GRANT` del esquema se recorta en esa tabla. Identity lee todas sus columnas y actualiza solo `Attempts`. Tiene `DENY INSERT, DELETE` y `DENY UPDATE` de cada otra columna por nombre. Así, un *host* comprometido no puede emitir un código, ni reabrir uno vencido, canjeado o revocado, ni moverlo a otro trabajador o tenant, y por lo tanto tampoco puede hacer que el procedimiento le dé el contacto de un trabajador sin un código abierto emitido por la API. El `DENY` es por columna (gana al `GRANT` del esquema) y no de tabla con un `GRANT` de `Attempts`, porque que un `GRANT` de columna anule un `DENY` de tabla es una excepción de SQL Server que el modo de criterios comunes quita. Una prueba exige que `Attempts` sea la única columna que Identity puede actualizar, para que una columna nueva no herede el `UPDATE` del esquema sin que nadie lo note.
+- **`ActivationContactReader`** ejecuta el procedimiento en la conexión de `JornadaIdentityDbContext` (único SQL a mano del *host*, en un `*Reader`, regla 5 de 05 §3.4). `ActivationContact.ToString()` omite el correo y el celular.
+- **El boleto** (`ActivationTickets`): una carga de Data Protection con propósito `Jornada.Identity.Activation.v1`: el código, la etapa, la hora de emisión (`TimeProvider`) y, con OTP pendiente, el canal y el SHA-256 del OTP ligado al código. Vence a los 5 minutos con OTP pendiente y a los 15 ya verificado; cualquier alteración, etapa equivocada, vencimiento o cadena de más de 2,048 caracteres lo invalida.
+- **`ActivationFlow`**:
+  - `start` normaliza el código y el número, busca la fila por su HMAC y exige que siga abierta, con intentos y con un trabajador en activo.
+  - Un código que llegó por correo o SMS ya prueba ese canal y devuelve el boleto verificado.
+  - Uno impreso envía un OTP de 6 dígitos (`RandomNumberGenerator`) por SMS si hay celular y el SMS entrega; si no, por correo si hay correo y el correo entrega; si ninguno entrega, el código es la prueba.
+  - `verify-otp` cuenta el intento antes de comparar (en tiempo constante) y devuelve el boleto verificado.
+  - Cada OTP enviado o tecleado suma uno a `Attempts` con un `UPDATE` condicionado; con 5, el código ya no activa nada.
+- **Las rutas** (`ActivationEndpoints`): `POST /api/activation/start` y `POST /api/activation/verify-otp`, anónimas, con `Cache-Control: no-store` y la cuota `auth-sensitive` de 07 §1.7: 10 por 15 minutos por **IP y cuenta** en cada ruta (`ActivationAttemptLimiter`). Antes de que la cuenta exista, la cuenta es el código: en `start`, el HMAC del código y su número (el mismo que guarda su fila); en `verify-otp`, el código del boleto; lo que no puede ser código ni boleto comparte una partición por IP. Así una planta detrás de una sola IP (NAT, CGNAT) activa a su gente a la vez y nadie en esa IP gasta la cuota del código de otro. Al agotarse, `429 RateLimited` con `Retry-After` (07 §1.3). Cualquier fallo responde el mismo `422 ActivationCodeInvalid` (07 §1.3), con el mismo cuerpo.
+- **Los remitentes declaran si entregan** (`IIdentityEmailSender.Delivers` e `ISmsSender.Delivers`); los de hoy (`Unsent…`) dicen que no, así que en los ambientes reales un código impreso no envía OTP hasta que haya proveedor (ACS, D42; SMS, 05 Q-02).
+- **La pimienta en Identity**: `AddActivationCodeHashing` (antes privada de la emisión) valida `Activation:CodePepper` al arrancar con las mismas reglas que la API; fuera de Development, `Test` y `Testing` el *host* no arranca sin ella. Las pruebas de integración le pasan la misma pimienta a los dos *hosts*.
+- **Lo que quedó de la revisión de 9b** (Eduard0corona/ChecadorDigital#194):
+  - La hoja lleva el número de empleado de la relación **vigente hoy** en la zona del centro de su adscripción (de su ingreso a su último día, ambos incluidos): el que el trabajador usa en el kiosco. El número de un traslado programado todavía no es suyo, y su código vence antes. Quien empieza después (ingreso o reingreso futuro) no tiene relación vigente: su hoja lleva la que empieza. Una baja, aunque sea en un día futuro, sigue deteniendo el lote.
+  - `GET /invitations`: una invitación `Sent` cuyo código ya venció se filtra y se muestra como `Expired`, porque nada escribe ese estado (el código solo deja de servir). `status=Sent` ya no la incluye y `status=Expired` la devuelve.
+  - Una prueba del "todo o nada" de la impresión: si la invitación falla después de emitir, el código anterior sigue vigente y no queda ninguno nuevo. También prueba las guardas del emisor (sin tenant, fuera de un comando, hora que no es UTC).
+
+### Decisiones y `SUPUESTO:` (parte 9d-1)
+
+- `SUPUESTO:` el contacto se lee con un procedimiento acotado al código abierto (ADR-IMP-005, decisión 1), la opción (b) de las tensiones abiertas de 9a. El nombre del procedimiento y su esquema (`identity`) no están en 05 §4.4.
+- `SUPUESTO:` el `GRANT` del esquema `identity` a `jornada_identity_role` (050) se recorta en `ActivationCode` a `SELECT` y `UPDATE (Attempts)`. 05 §4.4 le da DML en todo el esquema; la tabla es de la API (06 ENT-ActivationCode: «lo inserta `jornada_api`»), e Identity solo la lee y cuenta intentos.
+- `SUPUESTO:` el OTP solo va a un canal que el código no haya probado ya y que entregue (ADR-IMP-005, decisión 3). 05 §8.4 paso 2 dice "si hay teléfono, envía OTP por SMS"; sin un SMS que entregue, el correo hace sus veces, y sin ninguno el código y el número son la prueba, como para el trabajador sin teléfono.
+- `SUPUESTO:` SEC-027 ("≤ 5 intentos") cuenta los OTP enviados **y** los tecleados sobre `ActivationCode.Attempts`, para acotar los SMS que alguien con el papel puede provocar. Un número de empleado equivocado no encuentra fila (el HMAC lo incluye), así que no se puede contar en su fila: lo detienen los 40 bits del código, el número, `auth-sensitive` y el WAF por IP (SEC-055).
+- `SUPUESTO:` el `{id}` del `login_hint=activation:{id}` de 07 es el boleto verificado (`activationId`), no el ID de la fila: así la página de 9d-3 no consulta estado y el ID nunca sale del servidor.
+- `SUPUESTO:` las respuestas, que 07 no define: `start` → `{ activationId, otpChannel, otpDestination }` (canal `Sms` o `Email`, o `null` sin OTP; el destino como `••78` o `b•••@example.com`) y `verify-otp` → `{ activationId }`.
+- `SUPUESTO:` `auth-sensitive` también en `verify-otp`, con su propia partición por IP y código. 07 lo marca solo como "Anónimo". La partición de `start` es el HMAC del código y la de `verify-otp` el id de su fila, que sin leer la base no se pueden unir; los intentos de cada código ya se cuentan en su fila (≤ 5, SEC-027).
+- `SUPUESTO:` la cuota se toma en la ruta, ya leído el cuerpo, y no con una política de `Microsoft.AspNetCore.RateLimiting`: la política parte la petición antes de leer el cuerpo y no ve el código. Usa el mismo `PartitionedRateLimiter` de ventana fija, en memoria por instancia (05 §14.7).
+- `SUPUESTO:` el OTP reutiliza `SendSignInCodeAsync` de los remitentes del inicio de sesión con código (BLK-F0-006): el mensaje es el mismo ("tu código es…") y los dos expiran a los 5 minutos.
+- El boleto lleva su hora y la valida con `TimeProvider`, en lugar de `ITimeLimitedDataProtector`, que vence con el reloj del sistema (ADR-IMP-005, alternativas).
+
+### Trazabilidad (parte 9d-1)
+
+- RF-ADM-008 (código impreso sin canal que entregue): `StructureEndpointsTests.RF_ADM_008_a_printed_code_with_its_number_starts_the_activation_and_without_a_channel_that_delivers_the_code_is_the_proof`.
+- RF-ADM-008 y SEC-027 (OTP de 5 min, ≤ 5 intentos que cuentan envíos y tecleos): `StructureEndpointsTests.RF_ADM_008_SEC_027_a_printed_code_asks_for_a_one_time_password_and_each_one_sent_or_typed_spends_one_of_its_5_attempts`, `ActivationTicketsTests` (la vida del boleto) y `StructureEndpointsTests.SEC_027_wrong_passwords_typed_at_the_same_time_never_count_past_the_5_attempts_of_the_code` (9d-2).
+- RF-ADM-008 (el canal del código y el respaldo por correo): `StructureEndpointsTests.RF_ADM_008_a_code_that_came_by_email_proves_that_channel_and_a_mobile_whose_sms_does_not_deliver_gets_the_password_by_email`.
+- SEC-027 (mensajes genéricos sin enumeración): `StructureEndpointsTests.RF_ADM_008_SEC_027_a_wrong_number_or_code_a_revoked_expired_redeemed_or_spent_code_and_a_worker_who_left_get_the_same_answer`.
+- 07 §1.7 (`auth-sensitive`): `StructureEndpointsTests.SEC_027_the_activation_takes_10_requests_per_15_minutes_per_IP_and_code_so_workers_behind_one_address_do_not_block_each_other`.
+- SEC-004 (Identity solo ve al trabajador de un código abierto y nunca `org`): `StructureEndpointsTests.SEC_004_the_identity_host_reads_the_worker_of_an_open_code_through_its_procedure_and_never_org_itself`.
+- SEC-004 (Identity lee los códigos y solo cuenta sus intentos: sin `INSERT`, `DELETE` ni `UPDATE` de otra columna): `ActivationCodeSchemaTests.SEC_004_the_api_inserts_and_revokes_codes_without_reading_their_hash_and_the_identity_host_only_counts_their_attempts`.
+- Pimienta que falla cerrada en Identity: `StructureEndpointsTests.SEC_004_outside_development_the_identity_host_without_the_pepper_of_the_activation_codes_refuses_to_start`.
+- RF-ADM-008 (el número vigente hoy, con un traslado programado y un ingreso futuro): `StructureEndpointsTests.RF_ADM_008_the_sheet_carries_the_employee_number_in_force_today_never_the_one_of_a_transfer_on_a_later_day`.
+- RF-ADM-008 CA2 (una invitación vencida se lee `Expired`): `StructureEndpointsTests.RF_ADM_008_CA2_the_follow_up_filters_by_state_and_by_the_days_without_activating_and_pages`.
+- RF-ADM-008 (el código y la invitación se confirman juntos; guardas del emisor): `StructureEndpointsTests.RF_ADM_008_a_print_that_fails_after_issuing_leaves_the_codes_as_they_were_and_the_issuer_works_only_inside_a_command`.
+
+### Cambios a docs propuestos (parte 9d-1)
+
+- 05 §8.4 paso 2: el OTP va al celular si el SMS entrega, si no al correo; un código recibido por correo o SMS no pide OTP; sin canal que entregue, el código y el número son la prueba. Los intentos de SEC-027 cuentan envíos y tecleos.
+- 05 §4.4: el procedimiento `[identity].ActivationContact`, acotado al código abierto, como la "vista mínima de `org` vía procedimiento" del canje; y en `identity.ActivationCode`, Identity solo con `SELECT` y `UPDATE (Attempts)`.
+- 07 API-Session: las respuestas de `start` y `verify-otp`, `auth-sensitive` en las dos rutas y el `{id}` del `login_hint` como boleto opaco.
+
+## 4. El segundo factor por rol (parte 9d-2)
+
+- **`[identity].AccountRequiresMfa(@UserId, @AtUtc)`** (`db/security/056_identity_mfa.sql`) responde una fila con `RequiresMfa` y nada más. Pide el factor salvo que la cuenta sea solo de trabajador en todas sus membresías activas:
+  - sin membresías activas, o con una sin trabajador vinculado (personal de RH o de plataforma, o una cuenta sin activar), lo pide;
+  - en el tenant de cada membresía activa, lo pide si la persona tiene una asignación sin revocar y vigente cuyo rol no esté en `plat.Role` con `RequiresMfa = 0` (un código desconocido cuenta como que lo exige), o si su trabajador tiene un subordinado directo en `org.ManagerClosure` (el jefe directo, rol derivado).
+  - Fija el `TenantId` de cada membresía en `SESSION_CONTEXT`, lo borra al terminar (también si falla) y `jornada_identity_role` solo tiene `EXECUTE`. Sin las tablas de `org` (una base de pruebas solo de identidad), el script crea una versión que siempre lo pide; la siguiente corrida de `db/security` con `org` la reemplaza por la completa.
+- **`RoleBasedMfaPolicy`** sustituye a `EveryAccountRequiresMfa` en `Jornada.Identity` (con alcance por solicitud). Pregunta con `AccountMfaReader` (el `*Reader` del SQL a mano), y cualquier respuesta que no sea un "no" claro cuenta como "sí". La usan las tres consultas de siempre:
+  - el inicio con contraseña, que pide el enrolamiento o el segundo paso;
+  - la autorización: una sesión sin `mfa` de una cuenta que lo exige vuelve a iniciar sesión;
+  - el inicio con código, solo para cuentas que no lo exigen.
+- **La API no cambia:** sigue contando un rol de personal solo con `mfa` en `amr` (BLK-F0-007), así que un rol asignado después de iniciar sesión espera a una sesión con el factor.
+- **E2E:** la cuenta del trabajador de la siembra ya no enrola TOTP.
+  - `web-sign-in.spec.ts` comprueba que entra solo con contraseña (`amr` sin `mfa`), cierra sesión y vuelve a entrar.
+  - El enrolamiento, con sus 10 códigos de recuperación y axe en cada página, y el segundo inicio con el código de la app pasan a `web-admin.spec.ts`, con la cuenta de `TenantAdmin`.
+- **Los cuatro MINOR de la parte 9d-1** (Eduard0corona/ChecadorDigital#195):
+  - `start` envía un OTP solo mientras quede un intento para teclearlo: el `UPDATE` condicionado del envío exige menos de 4 intentos, y el del tecleo menos de 5. Antes, el quinto envío gastaba el último intento en un OTP que ya no servía.
+  - Pruebas nuevas: la vida del boleto (5 minutos con OTP pendiente, 15 ya verificado) con un `TimeProvider` falso, y ocho OTP equivocados a la vez que nunca cuentan más allá del quinto intento.
+  - Ocho `start` a la vez con la misma hoja, cada uno desde su IP (y así con su propia cuota): solo 4 envían OTP, `Attempts` queda en 4 y salen 4 SMS.
+  - `[identity].ActivationContact` no responde por un código revocado ni canjeado, ni por un trabajador bloqueado o disociado. Son los predicados que limitan SEC-004, y `ActivationFlow` descarta esos códigos antes de llamar al procedimiento, así que solo esta prueba los ejerce.
+  - Dos más de la segunda revisión: ADR-IMP-005 y el plan de 9d-3 ya no dicen que Identity marca `RedeemedAtUtc` (el canje es de un procedimiento, porque 050 se lo niega), y la prueba lee los intentos del código abierto más reciente por su vencimiento, no por un `Id` que SQL Server no ordena por fecha.
+
+### Decisiones y `SUPUESTO:` (parte 9d-2)
+
+- `SUPUESTO:` el factor es por cuenta, no por tenant: quien es trabajador en un tenant y RH en otro lo necesita en los dos. La sesión de Identity es una para todos sus tenants (05 §8.1).
+- `SUPUESTO:` una membresía activa sin trabajador pide el factor aunque no tenga roles. Es personal (alta asistida, RF-PLT-001) o una cuenta que aún no se activa, y SEC-024 prefiere pedirlo de más.
+- `SUPUESTO:` una asignación cuenta desde que existe hasta un día después de su `ValidTo` (fecha UTC menos un día), sin leer la zona del tenant. Así cubre todas las zonas de México y solo puede pedir el factor de más. Una que empieza en el futuro ya lo pide.
+- `SUPUESTO:` el rol derivado `Delegate` (02 §5.2) todavía no existe en la base. Cuando llegue la delegación, este procedimiento también la contará (lo dice el script).
+- Cada inicio de sesión y cada autorización consultan el procedimiento, sin caché: son pocas filas por persona, y un rol revocado deja de pedir el factor en el siguiente inicio.
+
+### Trazabilidad (parte 9d-2)
+
+- SEC-024 (MFA para Jefe, RH, Admin, Auditor y Superadmin, no para el trabajador): `StructureEndpointsTests.SEC_024_only_a_worker_signs_in_without_a_second_factor_and_a_role_over_others_or_a_team_asks_for_it`. Cubre:
+  - la base solo de identidad;
+  - el trabajador que entra solo con contraseña hasta el código de autorización;
+  - la cuenta sin membresía y la membresía sin trabajador;
+  - el rol vigente, revocado, vencido, que vence hoy y futuro;
+  - el jefe directo;
+  - otra membresía, activa o suspendida.
+- SEC-004 (Identity solo ejecuta el procedimiento, no lee `org` y no deja el tenant en la sesión; la API no lo ejecuta): `StructureEndpointsTests.SEC_004_the_identity_host_learns_whether_an_account_needs_a_second_factor_through_its_procedure_and_never_reads_the_roles`.
+- SEC-027 (los 5 intentos con peticiones a la vez): `StructureEndpointsTests.SEC_027_wrong_passwords_typed_at_the_same_time_never_count_past_the_5_attempts_of_the_code` y `StructureEndpointsTests.SEC_027_starts_at_the_same_time_from_many_addresses_never_send_more_passwords_than_the_attempts_of_the_code_leave_to_type`.
+- SEC-004 (el contacto solo por un código abierto de un trabajador activo): `StructureEndpointsTests.SEC_004_the_identity_host_reads_the_worker_of_an_open_code_through_its_procedure_and_never_org_itself`.
+- SEC-024 y TST-111 de punta a punta: `web-sign-in.spec.ts` (trabajador sin factor) y `web-admin.spec.ts` (enrolamiento, códigos de recuperación y segundo inicio con el código de la app, con axe).
+
+### Cambios a docs propuestos (parte 9d-2)
+
+- 05 §4.4: el procedimiento `[identity].AccountRequiresMfa`, que responde un bit, como segunda "vista mínima de `org` vía procedimiento".
+- 08 SEC-024: el factor se exige por cuenta cuando cualquier membresía activa tiene un rol con datos de otros, es de un jefe directo o no tiene trabajador vinculado.
+
+## 5. La cuenta y el canje (parte 9d-3)
+
+- **La autorización con `login_hint=activation:{boleto}`** (`OidcEndpoints.AuthorizeAsync`): si el boleto verificado todavía activa, guarda el boleto en una *cookie* corta (`__Host-jornada-activation`, `PendingActivation`) y manda a `/Account/Activate`.
+  - Lo hace aunque el navegador ya tenga una sesión: la cuenta que entra es la del boleto.
+  - La dirección de regreso es la misma autorización sin el `login_hint`, así que el boleto no vuelve a viajar en una URL.
+  - Con `prompt=none` responde `interaction_required`. Un boleto que ya no activa es solo una pista, y el inicio de sesión sigue como siempre.
+- **"Activa tu cuenta"** (`ActivateModel`) saluda con el nombre que registró RH y pide la contraseña dos veces, con las reglas de siempre (longitud y lista de contraseñas filtradas, SEC-023).
+  - Un boleto vencido, canjeado o revocado, o un trabajador dado de baja, reciben el mismo mensaje genérico (SEC-027).
+  - Si el correo o el celular ya tienen cuenta, la página lo dice y manda a iniciar sesión; vincular esa cuenta queda para después.
+- **`ActivationAccounts.ActivateAsync`** crea en una transacción la cuenta, su membresía activa con el `EmployeeId` del código y el canje:
+  - la cuenta lleva el nombre, el correo y el celular de RH; un canal queda confirmado solo si el canje lo probó (el código llegó por ahí o el OTP fue ahí);
+  - un fallo de contraseña, una cuenta que ya existe o un canje que llegó tarde revierten todo, y el código sigue abierto.
+- **`[identity].RedeemActivationCode`** (`db/security/057_identity_redeem.sql`, ADR-IMP-005 decisión 6):
+  - marca el código con un `UPDATE` condicionado (sin canjear, sin revocar y sin vencer): de dos activaciones con el mismo boleto, solo una canjea;
+  - exige que la cuenta ya tenga la membresía activa del trabajador del código;
+  - publica `MembershipActivatedV1` (`userId`, `employeeId`) en `outbox.OutboxMessage` con el `TenantId` del código;
+  - fuera de una transacción falla. `jornada_identity_role` solo tiene `EXECUTE`; `ActivationRedemptionReader` es el `*Reader` que lo llama.
+- **Al terminar**, la sesión abre con `amr` = `pwd` y vuelve a la autorización, que da a la app su código. Si el trabajador ya tiene un rol que exige segundo factor (un jefe directo, por ejemplo), enrola el factor antes, como en el inicio con contraseña (SEC-024).
+
+### Decisiones y `SUPUESTO:` (parte 9d-3)
+
+- `SUPUESTO:` el método de acceso de la activación es la contraseña. El inicio con código ya sirve después para quien tenga correo o celular confirmado; la passkey de la app llega con UX-001 (9j).
+- `SUPUESTO:` el boleto pasa de la autorización a la página en una *cookie* `SameSite=Lax`, no `Strict`: la cadena de redirecciones empieza en la app (navegación entre sitios) y una `Strict` no llegaría. El formulario lleva su token *antiforgery*.
+- `SUPUESTO:` un correo o celular que ya tiene cuenta detiene la activación con un mensaje que lo dice. Es el dato del propio trabajador, que ya probó el código y su número, así que no enumera a terceros.
+- `SUPUESTO:` Identity publica `MembershipActivatedV1` con un procedimiento de `EXECUTE`, no con `INSERT` sobre `outbox`. 05 §4.4 le da DML solo en `identity`; el procedimiento arma el mensaje con los IDs del código, así que Identity no elige ni el tipo ni el contenido.
+
+### Trazabilidad (parte 9d-3)
+
+- RF-ADM-008, 05 §8.4 paso 3 (la página, la cuenta, la membresía, el canje, el código de autorización): `StructureEndpointsTests.RF_ADM_008_the_verified_ticket_opens_the_activation_and_the_password_creates_the_account_its_membership_and_the_redemption_in_one_step`. Cubre las contraseñas que no coinciden o son cortas (SEC-023), el mensaje de `MembershipActivatedV1` solo con IDs, el boleto gastado y que el boleto nunca viaja en otra URL.
+- RF-ADM-008 y SEC-027 (cuenta existente, baja entre el boleto y la contraseña, página sin boleto, boleto falso): `StructureEndpointsTests.RF_ADM_008_an_email_that_already_has_an_account_or_a_ticket_that_stopped_working_leave_no_account_and_the_code_open`.
+- SEC-004 (Identity no escribe `outbox`; el procedimiento exige transacción y la membresía del trabajador del código, canjea una sola vez y no canjea un código vencido; la API no lo ejecuta): `StructureEndpointsTests.SEC_004_the_identity_host_publishes_the_activation_only_through_its_procedure_inside_the_transaction_of_the_account`.
+
+### Cambios a docs propuestos (parte 9d-3)
+
+- 05 §4.4: el procedimiento `[identity].RedeemActivationCode` como la única escritura de Identity fuera de su esquema (el mensaje `MembershipActivatedV1` del canje).
+- 05 §8.4 paso 3 y 07 API-Session: la página de activación detrás de `login_hint=activation:{boleto}`, la contraseña como método de la activación y el mensaje cuando el correo o el celular ya tienen cuenta.
+
+## 6. La activación en la organización (parte 9d-4)
+
+- **`MembershipActivatedV1(UserId, EmployeeId)`** vive en `Jornada.Modules.Organization.Contracts.IntegrationEvents`: solo IDs (05 §3.5), con los mismos nombres que escribe el procedimiento de 9d-3. El tenant viaja en el sobre del mensaje.
+- **`MembershipActivatedConsumer`** se registra en `AddOrganizationModule`. Solo el *worker* lo ejecuta; la API solo lo registra, como todo *host* que agrega el módulo. Manda `RecordActivationCommand`, que entra en la transacción de la entrega; si falla, lanza y la entrega se reintenta.
+- **`RecordActivationHandler`** corre bajo el candado de los roles del tenant (el mismo de `POST /role-assignments`):
+  - la invitación `Sent` del trabajador pasa a `Activated`, con `ActivatedAtUtc` en el momento del canje;
+  - la cuenta recibe `Employee` con alcance `Self` desde hoy, salvo que ya tenga uno vigente;
+  - la bitácora guarda `InvitationActivated` y `RoleGranted`, hechos por el sistema.
+- **Una segunda entrega** del mismo mensaje no cambia nada: la bandeja de entrada (*inbox*) la salta.
+- **El rol tarda en verse:** la API guarda los roles de una persona hasta 60 segundos. Si la app pregunta antes de que el *worker* entregue el mensaje, el rol aparece en la siguiente lectura después de ese plazo.
+
+### Decisiones y `SUPUESTO:` (parte 9d-4)
+
+- `SUPUESTO:` el contrato vive en Organización, su único consumidor: quien lo publica es un *host* sin proyecto de contratos, y el mensaje lo escribe un procedimiento en SQL.
+- `SUPUESTO:` el rol lo otorga (`GrantedByUserId`) quien envió la invitación por última vez, su RH; sin invitación, la propia cuenta. Las filas que cambian quedan con la cuenta como autora, porque su activación las cambió.
+- `SUPUESTO:` el consumidor no vuelve a comprobar la membresía: Identity publicó el mensaje en la transacción que la creó, activa y con el trabajador. El *worker* no tiene el puerto de membresías (`ITenantMembers` falla cerrado ahí).
+
+### Trazabilidad (parte 9d-4)
+
+- RF-ADM-008 CA2 (estado `Activated`), 07 §5.2 (`MembershipActivatedV1` → Organización) y 05 §4.6 (el rol `Employee` sobre sí mismo): `StructureEndpointsTests.RF_ADM_008_CA2_the_worker_turns_an_activation_into_an_activated_invitation_and_the_role_Employee_once`. Cubre:
+  - la activación de punta a punta y el despachador real del *outbox*;
+  - la invitación activada y la de otro trabajador intacta;
+  - el rol `Self` otorgado por quien imprimió el código, visible en `/me/session`;
+  - la bitácora del sistema sin nombres;
+  - la segunda entrega sin efecto y la reimpresión rechazada.
+
+### Cambios a docs propuestos (parte 9d-4)
+
+- 07 §5.2: `MembershipActivatedV1` también da a la cuenta el rol `Employee` (`Self`), y su contrato vive en los de Organización.
+
+## 7. Las hojas de activación (parte 9c)
+
+- **Elegir en Personas** (`PeoplePage`): la lista gana la columna "Elegir". Solo se ofrece a quien está vigente y no marca solo en kiosco (`canInvite`); los demás dicen "No aplica". La selección sobrevive a los filtros y a las páginas, y la barra dice cuántos van, con "Imprimir invitaciones" y "Quitar selección". Con más de 100 (el tope de `POST /invitations/print`), el botón se apaga y dice cuántos quitar.
+- **La página de las hojas** (`/personas/invitaciones/imprimir`, `InvitationSheetsPage`, con `Organization.Manage`): recibe a los elegidos en el estado de la ruta. Primero dice para quién y avisa que las hojas nuevas anulan las de antes, y solo el botón "Generar las hojas" emite los códigos. Abrirla por su dirección o recargarla no emite nada: dice que no hay nadie elegido y regresa a Personas.
+- **Una hoja por trabajador**: nombre, código, número de empleado, QR, vencimiento con la hora y la zona nombrada, los tres pasos de la app y "personal, de un solo uso". Cada hoja ocupa su página al imprimir (`print:break-after-page`), y el marco de la aplicación, la barra de la página y los botones no salen en el papel (`print:hidden`). "Imprimir" abre el diálogo del navegador, que también guarda en PDF. "Listo" vuelve a Personas y los códigos se pierden.
+- **El QR** (`QrCode`, `qrPath`): un SVG dibujado en la página con `qrcode-generator` (MIT, sin dependencias), con corrección M y zona tranquila de 4 módulos. Es negro sobre blanco en cualquier tema y no usa estilos en línea (CSP). El código nunca sale del navegador en una petición, una imagen ni un archivo.
+- **Una hoja impresa entre el canje y la entrega** (MINOR de la parte 9d-4, Eduard0corona/ChecadorDigital#198): mientras el *worker* no entrega `MembershipActivatedV1`, la invitación sigue `Sent` y RH puede volver a imprimirla, lo que emite otro código sobre la misma invitación. Al entregar la activación, Organización revoca los códigos del trabajador que siguen abiertos (`IActivationCodeRevoker`, con el `UPDATE (RevokedAtUtc)` que ya tienen la API y el *worker*): la hoja nueva no sirve, y el código canjeado conserva su canje sin revocación.
+- **Los rechazos dicen quién**: `EmployeeKioskOnly` y los 409 de `POST /invitations/print` nombran al trabajador por su `employeeId`, con el nombre que ya tiene la página. Para distinguir los dos 409, la API les agrega su razón (`EmployeeTerminated`, `AccountActivated`); un 409 sin razón es otra impresión que terminó antes. Un error del servidor o de red ofrece reintentar.
+
+### Decisiones y `SUPUESTO:` (parte 9c)
+
+- `SUPUESTO:` las hojas se arman en la web y las imprime el navegador, no un PDF del servidor (QuestPDF). Los códigos ya llegan en claro a la web en la respuesta de 9b (`no-store`), así que el servidor no guarda ni arma otro archivo con ellos. Además, sin QuestPDF no hay que resolver su licencia (condición de A-07), y "Guardar como PDF" del navegador da el PDF por lote de 10 BLK-F1-009.
+- `SUPUESTO:` el vencimiento se escribe en la zona del navegador que imprime, con su nombre largo en el instante del vencimiento (el de verano o el de invierno, según la fecha). La respuesta de 9b no trae la zona del centro de cada trabajador, y RH entrega las hojas donde las imprime.
+- `SUPUESTO:` los dos 409 de la impresión llevan `reason` (07 §4, como `PunchNotRecorded`): `EmployeeTerminated` y `AccountActivated`. El código sigue siendo `InvalidStateTransition`, así que ningún cliente que ya lo lea cambia.
+- `SUPUESTO:` la invitación activada conserva el código y el envío de su última hoja, así que su `ActivatedAtUtc` (el canje) puede quedar antes de su `SentAtUtc`. El código canjeado es el que tiene `RedeemedAtUtc` en `identity.ActivationCode`: el mensaje solo lleva la cuenta y el trabajador (07 §5.2).
+- Dependencia nueva: `qrcode-generator` 2.0.4 (MIT, sin dependencias, con sus tipos, publicada el 7-ago-2025), justificada en `pnpm-workspace.yaml`.
+
+### Trazabilidad (parte 9c)
+
+- RF-ADM-008 (elegir a quién, sin emitir al abrir; hojas con código, QR, número y vencimiento; imprimir): `People.test.tsx` › "RF-ADM-008, the printed invitations" (`RF_ADM_008_offers_to_choose_only…`, `RF_ADM_008_generates_one_sheet_per_worker…`, `RF_ADM_008_a_print_refused_for_%s…`, el reintento, la página sin nadie elegido y el permiso).
+- El QR y el estado de la ruta: `invitations.test.ts` (los tres patrones de búsqueda, la zona tranquila, lo determinista, y los estados que no traen a nadie).
+- Las razones de los 409: `StructureEndpointsTests.Invitations` (`reason` `EmployeeTerminated` y `AccountActivated`).
+- La hoja impresa entre el canje y la entrega, y la hora exacta de la activación: `StructureEndpointsTests.ActivationOrganization` (`RF_ADM_008_CA2_a_sheet_printed_between_the_redemption_and_its_delivery_is_revoked_when_the_activation_arrives`; `activatedAt` igual al `RedeemedAtUtc` del código).
+- TST-111 de punta a punta, con axe en la lista con selección, en la página antes de emitir y en la hoja: `web-admin.spec.ts`, paso 7 (captura `admin-hojas-de-activacion`).
+
+### Cambios a docs propuestos (parte 9c)
+
+- 10 BLK-F1-009 y 05 §8.4: "PDF por lote" se cumple imprimiendo desde la web (el navegador guarda en PDF); QuestPDF no hace falta en el MVP para las hojas.
+- 07 `POST /invitations/print`: los 409 llevan `reason` (`EmployeeTerminated`, `AccountActivated`) y el `employeeId` del trabajador que detuvo el lote.
+
+## 8. El lector del CSV de trabajadores (parte 9f-1)
+
+- **`CsvText`** lee el texto como lo guarda una hoja de cálculo (UX-079: "detección de codificación y separador"):
+  - UTF-8 o UTF-16 por su marca de orden de bytes; sin marca, UTF-8 si los bytes lo son, y si no Windows-1252 (Excel en español guarda así su CSV);
+  - el separador es el más frecuente del encabezado fuera de comillas: coma, punto y coma (Excel en español) o tabulador ("Texto Unicode");
+  - RFC 4180: valores entre comillas con separadores, saltos de línea y comillas dobles. Las filas se numeran como en la hoja (el encabezado es la 1); una fila en blanco se salta y conserva su número;
+  - rechaza el archivo entero si pasa de 20 MB o de 20,000 filas (07 §1), si no es texto, si está vacío o si unas comillas nunca cierran.
+- **`EmployeeImportColumns`**: las 21 columnas de la plantilla en su orden, con su descripción para "Ver descripción de columnas" (RF-ADM-007: "plantilla descargable con columnas documentadas"). Siete son obligatorias: `numero_empleado`, `rfc_razon_social`, `nombre`, `primer_apellido`, `fecha_ingreso`, `periodicidad_pago` y `centro`.
+- **`EmployeeImportReader`** convierte cada fila al vocabulario de la API y la valida:
+  - fechas `aaaa-mm-dd` o `dd/mm/aaaa`; el celular de 10 dígitos con +52; "sí" y "no"; la periodicidad en español (semanal, catorcenal, quincenal, mensual); CURP y RFC en mayúsculas; el NSS sin espacios ni guiones; el número de empleado con la normalización de Organización;
+  - después, las reglas de un trabajador nuevo (`EmployeeRules`: longitudes, caracteres, CURP con dígito verificador, RFC, NSS, correo, antigüedad no posterior al ingreso), con el primer problema de cada columna;
+  - un número repetido en la misma razón social, o una CURP repetida, es error de la fila posterior: un archivo nunca da dos trabajadores (CA2);
+  - las claves (razón social, centro, área, jefe) se quedan como texto: se resuelven contra la organización en 9f-2.
+- **La fecha de nacimiento** (`fecha_nacimiento`, TST-088, D36) se convierte en el día en que cumple 16 y el día en que cumple 18, solo si aún no los cumple, con el "hoy" de la organización. La fila nunca la guarda.
+- **Los dos MINOR de la parte 9c** (Eduard0corona/ChecadorDigital#199):
+  - una impresión rechazada dice "ya no existe" solo con un 404; un 401 dice que la sesión terminó y cualquier otro rechazo sin código conocido (un 400, por ejemplo) dice que la selección no se pudo imprimir y pide elegir de nuevo, sin culpar a un trabajador;
+  - una prueba con 101 trabajadores elegibles: con 100 elegidos el botón sirve y no hay aviso; con 101 se apaga y dice "quita 1 de la selección"; al quitar uno vuelve a servir.
+
+### Decisiones y `SUPUESTO:` (parte 9f-1)
+
+- `SUPUESTO:` los encabezados van en español, en minúsculas y con guion bajo. Se comparan sin mayúsculas, sin acentos y sin importar si las palabras se unen con espacio, guion o guion bajo.
+- `SUPUESTO:` una columna que no es de la plantilla rechaza el archivo, para no ignorar en silencio un nombre mal escrito. Las columnas opcionales pueden faltar, y las vacías al final del encabezado se ignoran.
+- `SUPUESTO:` sin correo ni celular, la fila es de un trabajador solo de kiosco (RF-ADM-006 CA1) sin columna de confirmación. El reporte de 9f-2 lo dirá por fila.
+- `SUPUESTO:` el año de dos dígitos se rechaza: la hoja de cálculo oculta el siglo.
+- `SUPUESTO:` quien nació un 29 de febrero cumple años el 1 de marzo en un año no bisiesto. Es el día de 18 más tardío, así que nunca trata como mayor de edad a un menor.
+- `SUPUESTO:` los mensajes nunca llevan el valor de la celda. Una columna desconocida se nombra por su posición, porque la primera fila podría ser de datos. Van al reporte y a `ImportJobRow`; la web mostrará el valor junto al motivo leyéndolo del archivo que el usuario tiene (9h).
+- El espacio de nombres es `Importing` y no `Imports`, que es palabra reservada de Visual Basic (CA1716).
+
+### La subida del archivo (pregunta para el dueño)
+
+07 §1.11 pide que el navegador suba el CSV con una SAS de delegación de usuario directo al contenedor `staging`. Tal como está la infraestructura, eso no funciona:
+
+- la cuenta de Storage del entorno no tiene acceso público (`publicNetworkAccess: Disabled`, solo *private endpoint*, `infra/modules/storage.bicep`), y no tiene contenedor `staging`;
+- el WAF limita el cuerpo a 2 MB y la subida de archivos a 10 MB (`infra/modules/gateway.bicep`), menos que los 20 MB de un CSV.
+
+Opciones:
+
+- **A.** Una cuenta de Storage aparte, solo para `staging`, con acceso público limitado a la SAS, CORS para el origen de la web, borrado a los 15 minutos y sin datos en reposo más allá de eso.
+- **B (recomendada).** Subir por la API, como la selfie (D33): `PUT /imports/{id}/file` en `multipart/form-data` de hasta 20 MB, con el límite de subida del WAF en 20 MB. La API valida, calcula el hash, cifra y escribe en el contenedor `imports`, que ya existe. No abre ninguna cuenta a internet.
+
+Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f-2 espera la decisión.
+
+### Trazabilidad (parte 9f-1)
+
+- RF-ADM-007 CA1 (500 filas con 12 errores, con fila, columna y motivo, y el resto válidas): `EmployeeImportReaderTests.RF_ADM_007_CA1_a_file_of_500_rows_with_12_errors_shows_the_12_with_their_row_column_and_reason_and_the_rest_are_valid`.
+- RF-ADM-007 (un número o una CURP repetidos en el archivo nunca dan dos trabajadores): `…RF_ADM_007_a_number_or_a_curp_repeated_in_the_file_is_an_error_of_the_later_row_and_never_two_workers`.
+- TST-088 (solo los días de 16 y 18; la fecha de nacimiento en ninguna fila): `…TST_088_a_date_of_birth_in_the_file_becomes_only_the_days_of_16_and_18_and_is_never_kept`.
+- RF-ADM-007 (codificación, separador, comillas, encabezado, límites, conversiones, mensajes sin valores, 20,000 filas en segundos): el resto de `EmployeeImportReaderTests`.
+
+### Cambios a docs propuestos (parte 9f-1)
+
+- 07 §1.11 y 05 (Blob): la subida de importaciones según la decisión del dueño (A o B, arriba).
+- 02 RF-ADM-007 o 09 UX-079: las columnas de la plantilla de trabajadores y sus formatos aceptados (fechas, celular, periodicidad, "sí"/"no").
+
+## 9. La activación en la app (parte 9j-1)
+
+- **"Activar mi cuenta"** en la pantalla de inicio de sesión abre UX-001 (`ActivationScreen`), con "Paso 1 de 5" y "Activa tu cuenta" (09 F-01). "Ya tengo cuenta" regresa al inicio de sesión.
+- **El código y el número** se teclean como vienen en la hoja (9c) o en el mensaje: el código acepta su guion y minúsculas, y Identity lo normaliza (9a). `POST {issuer}/api/activation/start` los valida (`createActivationClient`, `src/auth/activation.ts`).
+  - Si salió un OTP, la pantalla dice a dónde: "al celular terminado en 21" o "a a•••@example.com", con la máscara que da Identity (9d-1). El campo de 6 dígitos usa `textContentType="oneTimeCode"` y `autoComplete="sms-otp"`, acepta lo pegado y descarta lo que no es dígito. "Reenviar código" se habilita a los 60 s con su cuenta regresiva y vuelve a llamar a `start`.
+  - `POST …/verify-otp` devuelve el boleto verificado. Sin OTP (una cuenta sin canal, 9d-1), `start` ya lo devuelve verificado y la pantalla pasa directo.
+- **La contraseña** se crea en "Activa tu cuenta" de Identity (9d-3): la app abre la autorización OIDC con PKCE de siempre en el navegador del sistema, con `login_hint=activation:{boleto}` (`Session.signIn(loginHint)`). El código de autorización vuelve con la sesión, como en el inicio de sesión (05 §8.4 paso 3).
+  - Si la persona cierra el navegador o la página no abre, la pantalla se queda en ese paso con "Crear mi contraseña" para intentarlo otra vez: el boleto dura 15 minutos, y la pantalla lo dice.
+  - **"Volver a escribir el código"**, en el paso del OTP y en el de la contraseña, regresa al primer paso con el código y el número como se teclearon. Sirve cuando el boleto venció (Identity vuelve a mostrar la página sin boleto y la app no puede saberlo), cuando el OTP fue a un canal que ya no es de la persona o cuando el navegador nunca abrió. Volver a pulsar "Continuar" pide un boleto nuevo.
+- **Los errores** se anuncian (`accessibilityLiveRegion`): un código o un número que no sirven reciben el mismo mensaje, sin decir cuál falló ni por qué (422, SEC-027); un OTP que no sirve tiene su propio mensaje; demasiados intentos (429) piden esperar; cualquier otra falla, una red caída incluida, dice "Necesitas conexión para activar tu cuenta.".
+- **El MINOR de la parte 9f-1** (Eduard0corona/ChecadorDigital#201): la prueba de los repetidos dentro del archivo ya no lleva el prefijo `RF_ADM_007_CA2_`. CA2 pide que importar dos veces el mismo archivo no duplique trabajadores, y eso solo lo prueba la confirmación contra SQL Server. Si la prueba lo llevara, el gate TST-090 daría CA2 por cubierto antes de tiempo. `RF_ADM_007_CA2_` queda para la prueba de integración de 9g, que importará el mismo archivo dos veces; hasta entonces RF-ADM-007 no entra a `tools/gates/implemented-rf.txt`.
+
+### Decisiones y `SUPUESTO:` (parte 9j-1)
+
+- `SUPUESTO:` UX-001 pide también el número de empleado. El código solo no identifica al trabajador: su hash lleva el número (9a), y la hoja impresa trae los dos (9c).
+- `SUPUESTO:` un mismo mensaje para el código vencido, el usado, el incorrecto o el de un trabajador dado de baja, en lugar de los mensajes por estado de UX-001: Identity responde igual en todos los casos (SEC-027). Por lo mismo, la pantalla no dice cuántos intentos quedan ("Te quedan 3 intentos").
+- `SUPUESTO:` sin el logotipo de la empresa en el paso 1: antes de activar no hay sesión ni empresa conocida, y mostrarlo exigiría una lectura anónima por código.
+- `SUPUESTO:` al terminar, la app muestra la sesión activa. Los pasos 2 a 5 de F-01 (aviso, convenio, permisos y foto, listo) llegan con sus bloques; el método de acceso de la activación es la contraseña (9d-3), y la passkey de la app queda para después.
+- `SUPUESTO:` la app sin configuración de servidor no muestra "Activar mi cuenta" (`activation: null`), igual que el inicio de sesión.
+
+### Trazabilidad (parte 9j-1)
+
+- RF-ADM-008 CA1 y UX-001 (código y número, OTP enviado al celular, "Reenviar código" a los 60 s, el boleto verificado como `login_hint` y la sesión activa): `app.test.tsx` › "RF_ADM_008_CA1 checks the code and the number, verifies the password sent to the mobile and opens the page of the password with the verified ticket".
+- UX-001 (OTP al correo, sin OTP, errores 422/429/red, OTP incorrecto sin contar intentos, navegador cerrado, volver al código desde la contraseña o el OTP, "Ya tengo cuenta"): el resto del `describe` "UX-001…" de `app.test.tsx`.
+- 05 §8.4 y ADR-IMP-005 (las rutas, el cuerpo JSON sin caché, el QR `JACT1:{código}:{número}` para 9j-2, el `login_hint`): `activation.test.ts` y `oidc.test.ts` › "sends the activation of an account to the authorization as its login_hint (9d-3, 9j-1)".
+
+### Cambios a docs propuestos (parte 9j-1)
+
+- 09 UX-001: el campo "Número de empleado", el mensaje único de SEC-027 en lugar de los mensajes por estado y de "Te quedan 3 intentos", y el paso 1 sin logotipo.
+- 09 UX-001 "Notas": el OTP vive en la app con la API JSON de Identity (05 §8.4, 07 API-Session, ADR-IMP-005), no en la página alojada; la página alojada es la de la contraseña.
+
+## 10. Escanear la hoja impresa (parte 9j-2)
+
+- **"Escanear código impreso"** en el paso del código (UX-001) abre `InvitationQrScanner`. Lee el QR de la hoja de 9c (`JACT1:{código}:{número}`, `parseInvitationQr` de 9j-1), llena el código y el número, y empieza la activación como si la persona los hubiera tecleado.
+- **El permiso se pide en contexto** (09 F-01): primero la pantalla dice para qué es la cámara ("Solo la usa en esta pantalla y no guarda fotos"), y solo "Permitir la cámara" le pregunta al sistema.
+  - Si la persona dice que no, la cámara no se muestra y "Escribir el código" regresa al campo: la cámara nunca es una barrera.
+  - Si la negó para siempre, la pantalla lo dice y ofrece "Abrir Ajustes". Al volver a la app, el permiso se lee otra vez.
+- **El escáner** es el del sistema que trae `expo-camera` (`CameraView` con `barcodeTypes: ['qr']`), sin biblioteca propia. Solo la primera hoja leída cuenta, aunque el escáner la reporte varias veces. Un QR que no es de una hoja dice "Ese código QR no es de una hoja de activación de Jornada." y sigue leyendo.
+- **Permisos de la app** (TST-077): `android.permission.CAMERA` entra a `ALLOWED_ANDROID_PERMISSIONS` con su justificación. El *plugin* de `expo-camera` va sin micrófono (`microphonePermission: false`, `recordAudioAndroid: false`), así que ni `NSMicrophoneUsageDescription` ni `RECORD_AUDIO` llegan a la configuración resuelta. `check:permissions` lo comprueba contra la configuración real.
+- **Dependencia nueva:** `expo-camera` ~58.0.14 (MIT, la del SDK 58, publicada el 28-oct-2026). Su única dependencia, `barcode-detector` (MIT), es el *polyfill* de su variante web, que la app no construye. Queda fija en 3.2.4 con `overrides` porque 3.2.5 tenía 11 días; las dos se justifican en `pnpm-workspace.yaml`.
+
+### Decisiones y `SUPUESTO:` (parte 9j-2)
+
+- `SUPUESTO:` el QR leído empieza la activación de inmediato, sin pedir "Continuar": es lo mismo que teclear los dos datos y oprimir el botón, y la persona ve el siguiente paso (el OTP) o el error en la misma pantalla.
+- `SUPUESTO:` el texto del permiso de iOS (`NSCameraUsageDescription`) habla solo del QR. Cuando llegue la foto de evidencia (D27), su bloque lo amplía.
+- `SUPUESTO:` el enlace universal `…/activar/{código}` de UX-001 queda fuera de esta parte. Ese enlace solo trae el código y no el número, así que la pantalla tendría que pedir el número de todos modos; además necesita el dominio de la app.
+
+### Trazabilidad (parte 9j-2)
+
+- RF-ADM-008 CA1 y UX-001 "Escanear código impreso" (para qué es la cámara, el permiso pedido solo al oprimir, un QR ajeno, la hoja leída una sola vez y la activación con su código y número): `app.test.tsx` › "RF_ADM_008_CA1 says what the camera is for, asks for it only then, and starts the activation with the code and the number of the QR".
+- El permiso ya dado, negado o negado para siempre (con "Abrir Ajustes" y "Escribir el código"): el resto del `describe` "UX-001, the QR of the printed sheet" de `app.test.tsx`.
+- TST-077 (la cámara permitida y justificada; sin micrófono): `permissions.test.ts` y `check:permissions` en el CI.
+
+### Cambios a docs propuestos (parte 9j-2)
+
+- 09 UX-001: el QR de la hoja lleva el código y el número (`JACT1:{código}:{número}`), y leerlo empieza la activación sin "Continuar".
+- 09 UX-001 "Notas": el enlace universal `…/activar/{código}` necesita el número de empleado o un QR con los dos datos; se define cuando exista el dominio de la app.
+
+## 11. Quién no ha activado (parte 9i-1)
+
+- **La página "Invitaciones"** (`/personas/invitaciones`, `InvitationsPage`, con `Organization.Manage`) es la pestaña "Activación" de UX-077. Se llega desde Personas con el botón "Invitaciones", junto a "Nuevo trabajador".
+- **Lo que muestra por omisión** es la lista de RF-ADM-008 CA2: las invitaciones sin activar enviadas hace 3 días o más, la más antigua primero (el orden de `GET /invitations`, 9b), de 200 en 200 con "Cargar más". Cada fila lleva el nombre (con enlace a su ficha), el estado, el tiempo sin activar en días completos, el medio, cuándo se envió, cuándo vence y cuántos recordatorios lleva.
+- **Los filtros** son el estado (sin activar, vencidas, activadas, canceladas o todas) y los días desde el envío (cualquier día, 3, 7, 14 o 30 o más). Van tal cual a la API (`status` y `olderThanDays`), que respeta el alcance de la persona y nunca devuelve un código. Sin resultados, la página dice quién aparecería ahí o, con otros filtros, que nada coincide.
+- **Volver a imprimir**: se puede elegir una invitación sin activar o vencida, una por una o con "Elegir a todos (n)" sobre las que hay en pantalla. "Volver a imprimir" lleva a los elegidos a la página de las hojas de 9c, que avisa que las hojas nuevas anulan las anteriores y emite los códigos solo con su botón. Una invitación activada o cancelada dice "No aplica": la activada ya no hace falta y la cancelada ya fue reemplazada. Se imprimen hasta 100 a la vez, como en Personas.
+- **Los días** se cuentan con el reloj del servidor (`serverNow`, el encabezado `Date` de la API), el mismo que responde `olderThanDays`. Así, la fila y el filtro no se contradicen aunque el reloj del equipo esté mal.
+
+### Decisiones y `SUPUESTO:` (parte 9i-1)
+
+- `SUPUESTO:` la pestaña "Activación" de UX-077 es una página propia con su dirección, enlazada desde Personas, y no una pestaña dentro de la lista. Así se puede guardar y compartir, y la lista de trabajadores no carga dos tablas.
+- `SUPUESTO:` mientras no haya correo (9e) ni SMS (9k), "Reenviar a todos (30)" de UX-077 se cumple volviendo a imprimir: hoy todas las invitaciones son impresas. Cuando llegue 9e, la página agrega "Reenviar" para las de correo, con `POST /invitations/resend`.
+- `SUPUESTO:` el filtro de días ofrece 0, 3, 7, 14 y 30 en lugar de un número libre. La API acepta de 0 a 366, y una lista corta basta para "sin activar después de N días" (RF-ADM-008) sin validar lo que se teclea.
+- `SUPUESTO:` el embudo de UX-077 (invitados → abrieron → activos) queda fuera: la invitación no registra cuándo se abrió. Se propone medirlo con el inicio de la activación de 9d-1 (el boleto), sin datos personales.
+
+### Trazabilidad (parte 9i-1)
+
+- RF-ADM-008 CA2 (la lista de sin activar a los 3 días y volver a imprimir en lote): `People.test.tsx` › "RF-ADM-008 CA2, the invitations without activation" (`RF_ADM_008_CA2_lists_who_has_not_activated_after_3_days…` y `RF_ADM_008_CA2_filters_by_status_and_days…`), más "Cargar más" con la selección conservada, el error con reintento y el permiso.
+- TST-111 de punta a punta, con axe en la página: `web-admin.spec.ts`, paso 7 (la invitación recién impresa aparece con "0 días" y se puede elegir).
+
+### Cambios a docs propuestos (parte 9i-1)
+
+- 09 UX-077: la pestaña "Activación" es la página `/personas/invitaciones`. Mientras solo haya invitaciones impresas, "Reenviar a todos" es "Elegir a todos" y "Volver a imprimir". El embudo espera a que se registre quién abrió la invitación.
+- 02 RF-ADM-008: "sin activar después de N días" se filtra con N = 3, 7, 14 o 30.
+
+## 12. La cuenta de cada trabajador (parte 9i-2)
+
+- **`GET /employees`** agrega `invitation` a cada trabajador: `{ status, sentAt }` de la invitación que dice cómo va su cuenta, o `null` si nunca se le invitó.
+  - Esa invitación es la activada si la hay; si no, la abierta (un trabajador tiene una a la vez); si no, la última enviada.
+  - Una enviada cuyo código ya venció se lee `Expired`, igual que en `GET /invitations`, porque nada escribe ese estado.
+  - Nunca lleva el código, el medio ni a dónde se envió.
+  - Se leen con una consulta por página, acotada a los trabajadores de esa página (≤ 200).
+- **La columna "Cuenta"** en Personas (UX-077). Se revisa en este orden y gana lo primero que aplique:
+  1. "Baja" si el trabajador tiene la baja;
+  2. "Sin cuenta (kiosco)" si marca solo en kiosco;
+  3. "Sin invitar" si nunca se le invitó;
+  4. si no, según su invitación: "Activa", "Invitación enviada", "Sin activar, n días" (a partir de 3 días completos por el reloj del servidor, como el filtro de la página de invitaciones), "Invitación vencida" o "Invitación cancelada".
+- **Quien ya activó no se elige para imprimir**: su fila dice "No aplica", igual que quien marca solo en kiosco. La API ya lo rechazaba con `AccountActivated`, pero la lista no lo sabía.
+- El umbral de 3 días es `LATE_AFTER_DAYS`, compartido con el filtro por omisión de la página de invitaciones (RF-ADM-008 CA2). No es un parámetro legal.
+
+### Decisiones y `SUPUESTO:` (parte 9i-2)
+
+- `SUPUESTO:` el estado de la cuenta se deduce de la invitación, no de la membresía de Identity. Organización no lee `[identity]`, y `MembershipActivatedV1` (9d-4) ya deja la invitación en `Activated`. Una cuenta creada sin invitación (el primer TenantAdmin, RF-PLT-001) no es de un trabajador, así que no aparece en la lista.
+- `SUPUESTO:` "Baja" gana sobre el estado de la invitación, como en UX-077: quien tiene la baja ya no entra a la app (RF-ADM-015).
+- `SUPUESTO:` la columna va al final de la tabla, después de "Situación". UX-077 la pone antes del convenio, que todavía no existe.
+
+### Trazabilidad (parte 9i-2)
+
+- RF-ADM-008 (la cuenta de cada trabajador y nada que imprimir para quien ya activó): `People.test.tsx` › "UX-077, the account of each worker (part 9i-2)" (`RF_ADM_008_shows_where_the_account_of_each_worker_stands…`) y las filas completas de `RF_ADM_006_lists_the_current_workers…`.
+- La invitación de cada trabajador en `GET /employees`, sin su código: `StructureEndpointsTests.Invitations` › `RF_ADM_008_the_list_of_workers_says_where_the_invitation_of_each_one_stands_without_its_code`.
+- TST-111: `web-admin.spec.ts`, paso 7 (la invitación recién impresa aparece como "Invitación enviada" en Personas).
+
+### Cambios a docs propuestos (parte 9i-2)
+
+- 07 `GET /employees`: cada trabajador lleva `invitation` (`status`, `sentAt`), o `null` si nunca se le invitó. Se elige la activada, si no la abierta, si no la última enviada.
+- 09 UX-077 "cuenta": se agregan "Sin invitar", "Sin cuenta (kiosco)", "Invitación vencida" e "Invitación cancelada" a "Invitado / Activo / Sin activar n días / Baja".

@@ -1,0 +1,10 @@
+{
+  // The rule is plain JavaScript (the root eslint.config.mjs imports it without a build); tsc checks it through its JSDoc.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

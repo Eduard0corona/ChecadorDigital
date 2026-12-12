@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Infrastructure (05 §3.3, BLK-F0-004): la base de persistencia multi-tenant que usan los módulos y los hosts. TenantDbContext (filtro con
+    nombre "Tenant" de EF Core 10 sobre toda entidad ITenantOwned), los interceptores que fijan el SESSION_CONTEXT de la conexión y estampan
+    el TenantId al guardar, el ámbito de tenant (AsyncLocal) y la unidad de trabajo con una conexión y una transacción compartidas por comando
+    (05 §3.5). A diferencia de SharedKernel y Application, no es un building block puro: lleva EF Core y el proveedor de SQL Server (la regla
+    de pureza de 05 §3.4 no lo incluye). Outbox y Hangfire llegaron con BLK-F0-005; el cifrado de sobre con sus KEK en Key Vault, con
+    BLK-F1-002 (Encryption/); Blob, con el contenedor tzdb de BLK-F1-004 (TimeZones/).
+  -->
+  <PropertyGroup>
+    <RootNamespace>Jornada.Infrastructure</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      El proveedor de SQL Server trae Microsoft.Data.SqlClient y Microsoft.Data.SqlClient.SNI.runtime, cuya licencia no es permisiva: entra al
+      runtime bajo la excepción de versión exacta que aprobó el dueño en BLK-F0-003 (ver Directory.Packages.props).
+    -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Hangfire.Core" />
+    <PackageReference Include="Hangfire.SqlServer" />
+    <PackageReference Include="Hangfire.NetCore" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="OpenIddict.EntityFrameworkCore" />
+    <!-- Cifrado de sobre (ADR-004): las KEK por tenant viven en Key Vault y la app entra con su identidad administrada. -->
+    <PackageReference Include="Azure.Security.KeyVault.Keys" />
+    <PackageReference Include="Azure.Identity" />
+    <!-- El contenedor tzdb (05 §12): los .nzd que publica TzdbUpdateJob y que las instancias cargan al arrancar. -->
+    <PackageReference Include="Azure.Storage.Blobs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      ASP.NET Core para Http/: la traducción de un Result a la respuesta (ToProblem, ToHttpResult) y los metadatos del contrato de cada operación
+      (ContractExtensions), que usan los endpoints de los módulos sin conocer el host (BLK-F0-012). El host registra quién escribe el Problem
+      Details (IErrorResponseWriter). Los módulos ya llevan esta misma referencia para su Map…Endpoints.
+    -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+    <ProjectReference Include="..\Jornada.Application\Jornada.Application.csproj" />
+    <!--
+      La firma del manifiesto de los paquetes probatorios (BLK-F1-030 parte 30b, Exports/): jornada-signature/v1 (ADR-IMP-011) fija la entrada de la
+      firma, el archivo manifest.jws y el JWKS, y Key Vault firma ese resumen sin exportar la llave. La biblioteca solo depende de .NET
+      (LedgerSpecificationTests), así que no agrega camino a ningún módulo.
+    -->
+    <ProjectReference Include="..\..\Tools\Jornada.Verifier\Jornada.Verifier.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
+    <!-- El registro de eventos de integración del worker real, para la prueba de que todo evento publicado tiene consumidor o declaración (ADR-IMP-008). -->
+    <InternalsVisibleTo Include="Jornada.Api.Tests" />
+  </ItemGroup>
+
+</Project>

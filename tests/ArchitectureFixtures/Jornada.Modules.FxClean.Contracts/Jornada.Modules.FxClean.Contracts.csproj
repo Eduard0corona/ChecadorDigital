@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture limpio de arquitectura (BLK-F0-003): contratos del módulo ficticio FxClean con un evento de integración que solo lleva lo permitido
+    (ids fuertes, Guid, enumeración, Instant, bool, número, colecciones de esos y opcionales). La regla 7 no debe reportarle nada.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
+  </ItemGroup>
+
+</Project>

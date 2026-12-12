@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fixture de arquitectura (BLK-F0-003), regla 7 (05 §3.5, PRV-002), evasión por MAYÚSCULAS: la carpeta y el espacio de nombres de los eventos se
+    llaman "integrationevents" (en minúsculas). Cumplen la regla de carpeta = espacio de nombres, así que esa regla no dice nada, pero la regla 7
+    buscaba el prefijo "{ensamblado}.IntegrationEvents" con comparación exacta y no veía el evento, que sale con datos personales. La regla 7 debe
+    reportarlo. Va en un proyecto propio: en un sistema de archivos que no distingue mayúsculas (Windows, macOS), "integrationevents/" y
+    "IntegrationEvents/" serían la misma carpeta dentro de FxR7Violator.Contracts.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>
