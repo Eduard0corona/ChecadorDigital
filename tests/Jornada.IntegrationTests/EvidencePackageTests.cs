@@ -506,10 +506,13 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
         return (written, target is MemoryStream memory ? memory.ToArray() : ((ForwardOnlyStream)target).Bytes);
     }
 
-    private static EvidencePackageWriter Writer(World world, IServiceProvider services, IManifestSigner signer) => new(
-        new AuthorityExportGenerator(
-            world.Sources.Organization, world.Sources.Attendance, world.Sources.TimeTracking, services.GetRequiredService<IIntegrityLedger>()),
-        world.Sources.Corrections,
+    private static EvidencePackageWriter Writer(World world, IServiceProvider services, IManifestSigner signer) => Writer(world.Sources, services, signer);
+
+    // The writer over the doubles of an employer and the database of the scope (the chains, the evidence and the snapshot).
+    private static EvidencePackageWriter Writer(ExportSources sources, IServiceProvider services, IManifestSigner signer) => new(
+        new AuthorityExportGenerator(sources.Organization, sources.Attendance, sources.TimeTracking, services.GetRequiredService<IIntegrityLedger>()),
+        sources.Corrections,
+        services.GetRequiredService<IIntegrityLedger>(),
         services.GetRequiredService<IIntegrityEvidence>(),
         services.GetRequiredService<ISnapshotReader>(),
         signer,

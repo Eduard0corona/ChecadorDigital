@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Nodes;
 using Jornada.Application;
 using Jornada.Infrastructure.Anchors;
 using Jornada.Infrastructure.Exports;
@@ -30,7 +31,8 @@ namespace Jornada.IntegrationTests;
 /// corrections of TimeTracking (<see cref="CorrectionExportQueriesTests.CorrectionWorldAsync"/>: one of each status, made through the API) and the real
 /// chain of Integrity, anchored: every entry a row references is in a segment of <c>ledger/</c> that the verifier alone recomputes to the cut, even those
 /// far after the period (a resolution today of a workday of last week, a punch reassigned from the day after the margin), and its hash in the row is the one
-/// the lines of <c>ledger/</c> recompute; the texts are the reason and the justification, and no other.
+/// the lines of <c>ledger/</c> recompute; the texts are the reason and the justification, and no other. An <c>AddPunch</c> not applied is in the package of
+/// the employer its proposal was chained with, not of the one of its workday.
 /// </summary>
 public sealed partial class EvidencePackageTests
 {
@@ -83,6 +85,7 @@ public sealed partial class EvidencePackageTests
             var writer = new EvidencePackageWriter(
                 new AuthorityExportGenerator(sources.Organization, sources.Attendance, sources.TimeTracking, services.GetRequiredService<IIntegrityLedger>()),
                 services.GetRequiredService<ICorrectionExportQueries>(),
+                services.GetRequiredService<IIntegrityLedger>(),
                 services.GetRequiredService<IIntegrityEvidence>(),
                 services.GetRequiredService<ISnapshotReader>(),
                 keys,
@@ -236,6 +239,62 @@ public sealed partial class EvidencePackageTests
     }
 
     [Fact]
+    [Trait("TST", "TST-026")]
+    [Trait("RF", "RF-COR-005")]
+    public async Task An_AddPunch_not_applied_is_in_the_package_of_the_employer_its_proposal_was_chained_with_and_not_of_the_one_of_its_workday()
+    {
+        // Ana works for the employer of the world until D3 and for another one from D4, at Mexico City. Her shift of D3 ends at 06:00 of D4 and she forgot
+        // that exit: HR proposed it for the workday of D3, but CorrectionWindow placed it at the proposed time, under the new employer, and chained its
+        // proposal with it (today, seq 9 of her chain). Pending, so it has no punch yet.
+        await using var world = await WorldAsync();
+        var other = Guid.Parse("0199e000-0000-7000-8000-0000000000e2");
+        var centro = Guid.Parse("0199e000-0000-7000-8000-0000000005a2");
+        var employments = world.Sources.Organization.Employments;
+        var index = employments.FindIndex(static employment => employment.Employee == Ana);
+        employments[index] = employments[index] with
+        {
+            TerminationDate = L(3),
+            Adscriptions = [new AdscriptionPeriod(Monterrey, Mty, new LocalDate(2020, 1, 1), L(4))],
+        };
+        var next = new ExportSources(new EmployerProfile(other, "Servicios del Centro, S.A. de C.V.", "SCE020202CD3", []));
+        next.Organization.Labels[centro] = new WorkSiteLabel(centro, "CDMX", "Planta Centro");
+        next.Add(new EmployerEmployment(Ana, Guid.CreateVersion7(), "B-77", L(4), null, [new AdscriptionPeriod(centro, "America/Mexico_City", L(4), null)]), "Ana Torres");
+        var proposal = Guid.CreateVersion7();
+        var chained = await ProposalAsync(world, Ana, other, proposal);
+        chained.Seq.ShouldBe(9);
+        var night = AddPunch(Ana, L(3), At(D(4), 12), proposal, chained.Seq);
+        world.Sources.Corrections.Corrections.Add(night);
+        next.Corrections.Corrections.Add(night);
+
+        // The package of the employer of the world (D2 to D4 at Monterrey): its relation and its adscription cover the workday of D3, but the chain says
+        // the correction is not of it, so neither it nor its entry is in the package.
+        var (_, first) = await WriteAsync(world, TestDatabase.TenantA, Job(TestDatabase.TenantA), world.Keys);
+        var mine = VerifyWithTheVerifierAlone(first, await PublishedAsync(world.Keys));
+        Csv.Read(mine.Content["datos/correcciones.csv"]).ShouldBeEmpty();
+        mine.Manifest.Ledger.ShouldHaveSingleItem().Segments.ShouldAllBe(segment => segment.ToSeq < chained.Seq);
+
+        // The package of the new employer (D2 to D4 at Mexico City) holds it: in the zone of the adscription at the proposed time, with the number of Ana
+        // there, and its proposal in a segment of ledger/ whose hash the verifier alone recomputes.
+        var plan = new AuthorityExportPlan(other, new HashSet<Guid> { centro }, new HashSet<EmployeeId>(), new DateInterval(L(2), L(4)), false, Template.Definition);
+        var request = new EvidencePackageRequest(Guid.CreateVersion7(), Code, "Inspection", "Orden 12/2027", Requester, Template, plan);
+        byte[] second;
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Anchors.Database.Services.CreateAsyncScope();
+            using var output = new MemoryStream();
+            await Writer(next, scope.ServiceProvider, world.Keys).WriteAsync(request, output, Token);
+            second = output.ToArray();
+        }
+
+        var theirs = VerifyWithTheVerifierAlone(second, await PublishedAsync(world.Keys));
+        var row = Csv.Read(theirs.Content["datos/correcciones.csv"]).ShouldHaveSingleItem();
+        (row["seccion"], row["correccion_id"], row["numero_trabajador"], row["fecha_jornada"], row["zona_referencia"], row["propuesto_hora"])
+            .ShouldBe(("pendiente", night.CorrectionId.ToString("D"), "B-77", "2027-03-04", "America/Mexico_City", "2027-03-05T06:00:00-06:00"));
+        (row["evento_id"], row["evento_seq"]).ShouldBe((proposal.ToString("D"), "9"));
+        row["evento_entry_hash"].ShouldBe(EntryHashes(theirs, TestDatabase.TenantA.Value, Ana.Value)[chained.Seq]);
+    }
+
+    [Fact]
     public async Task A_template_with_a_file_named_as_the_corrections_is_refused_before_anything_is_read_or_written()
     {
         await using var world = await WorldAsync();
@@ -284,6 +343,39 @@ public sealed partial class EvidencePackageTests
         }
 
         return hashes;
+    }
+
+    // Chains in tenant A, at the clock of the world, the proposal of a correction of a worker under an employer, as ProposeCorrection does: the package
+    // reads its type, its source and its employer.
+    private static async Task<LedgerReceipt> ProposalAsync(World world, EmployeeId employee, Guid employer, Guid source)
+    {
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        await using var scope = world.Anchors.Database.Services.CreateAsyncScope();
+        var ledger = scope.ServiceProvider.GetRequiredService<IIntegrityLedger>();
+        LedgerReceipt? receipt = null;
+        var result = await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync<int>(
+            async cancellationToken =>
+            {
+                receipt = await ledger.AppendAsync(
+                    new LedgerFact(
+                        employee, employer, Jornada.Modules.Integrity.Contracts.Ledger.LedgerEntryTypes.CorrectionProposed, source, new JsonObject { ["kind"] = "AddPunch" }),
+                    cancellationToken);
+                return 1;
+            },
+            Token);
+        result.IsSuccess.ShouldBeTrue();
+        return receipt.ShouldNotBeNull();
+    }
+
+    // A pending AddPunch of HR of the exit of a worker at the time given, whose proposal is the event at the seq given.
+    private static CorrectionForExport AddPunch(EmployeeId employee, LocalDate workday, Instant at, Guid proposal, long seq)
+    {
+        var hr = UserId.From(Guid.CreateVersion7());
+        return new CorrectionForExport(
+            Guid.CreateVersion7(), employee, workday, "AddPunch", "Hr", CorrectionStatusCode.PendingEmployee, null, "ForgotToPunch", "cmVhc29u",
+            new NoteTextForExport("Olvidé registrar mi salida"), hr, Now, Now + Duration.FromDays(3), null,
+            PunchTypeCode.ClockOut, at, null, null, null, null,
+            [new CorrectionEventForExport(proposal, "Proposed", null, "PendingEmployee", "Proposer", hr, null, Now, seq, "c2hh", null, null, null)]);
     }
 
     // A rejected change of time of HR of the entry of a worker at Monterrey (seq 5, at 14:00 UTC of the day), with an event at each seq given.

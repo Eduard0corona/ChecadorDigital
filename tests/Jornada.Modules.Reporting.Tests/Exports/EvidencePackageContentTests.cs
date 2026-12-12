@@ -93,6 +93,8 @@ public sealed class EvidencePackageContentTests
         text.ShouldContain("TEXTOS DE LAS CORRECCIONES");
         text.ShouldContain("con motivo_suprimido o justificacion_suprimida en true", Case.Sensitive);
         text.ShouldContain("La sal de los compromisos no va en el paquete", Case.Sensitive);
+        text.ShouldContain("apóstrofo (') para que una hoja de cálculo no lo ejecute como fórmula. En datos/correcciones.csv también lo lleva un valor en base64url", Case.Sensitive);
+        text.ShouldContain("Ese apóstrofo no es parte del\r\nvalor: para comparar un compromiso con la cadena, se quita el apóstrofo inicial.", Case.Sensitive);
 
         // The same request, the same bytes.
         EvidencePackageContent.Readme(

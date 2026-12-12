@@ -29,11 +29,12 @@ internal sealed record CorrectionSection(string Code, IReadOnlyList<CorrectionSt
 /// <para>
 /// The conventions of <see cref="CsvExportWriter"/>: UTF-8 with BOM, CR LF, RFC 4180 and the separator <c>,</c>. The codes are the names of 06
 /// (<c>ChangeTime</c>, <c>Accepted</c>, <c>AffectedEmployee</c>); the instants are ISO 8601 with the offset of <c>zona_referencia</c>, the zone of the
-/// punch it touches (or of the adscription of the worker that day, for an <c>AddPunch</c> not applied); the dates are ISO 8601. The commitments and the
-/// SHA-256 of a content are base64url without padding, as the chain writes them (05 §5.3); each <c>*_entry_hash</c> is the <c>entryHash</c> of the entry
-/// of its <c>*_seq</c> in lowercase hex, as the manifest and <c>anchor.json</c> write a hash. Their alphabets cannot start a formula, so they are written
-/// as they are, to compare them with the chain. The text a person typed (<c>numero_trabajador</c>, <c>motivo_texto</c>, <c>justificacion_texto</c>) is
-/// guarded against formulas as every text of the files of a template.
+/// punch it touches (or of the adscription of the worker at the proposed time, for an <c>AddPunch</c> not applied); the dates are ISO 8601. The text a
+/// person typed (<c>numero_trabajador</c>, <c>motivo_texto</c>, <c>justificacion_texto</c>) is guarded against formulas as every text of the files of a
+/// template. So are the commitments and the SHA-256 of a content, in base64url without padding as the chain writes them (05 §5.3): that alphabet has
+/// <c>-</c>, which starts a formula, so a value that starts with it carries the leading apostrophe, which is not part of the value. Each
+/// <c>*_entry_hash</c> is the <c>entryHash</c> of the entry of its <c>*_seq</c> in lowercase hex, as the manifest and <c>anchor.json</c> write a hash:
+/// that alphabet cannot start a formula, so it is written as it is.
 /// </para>
 /// <para>
 /// The texts are only those REP-028 names: the reason of the correction and the justification of a resolution by the employer (RN-164), on the row of its
@@ -117,20 +118,50 @@ internal static class CorrectionsExportFile
         "evidencia_compromiso",
     ];
 
-    /// <summary>For each column, whether a person typed its text (the number of the worker, the reason, the justification), guarded against formulas.</summary>
-    public static IReadOnlyList<bool> Text { get; } =
-        [.. Headers.Select(static header => header is "numero_trabajador" or "motivo_texto" or "justificacion_texto")];
+    /// <summary>
+    /// For each column, whether its cells are guarded against formulas (<see cref="CsvExportWriter"/>): the text a person typed (the number of the worker,
+    /// the reason, the justification) and the values in base64url (the commitments and the SHA-256 of a content), whose alphabet has <c>-</c>. The
+    /// <c>*_entry_hash</c> in hex are not: their alphabet cannot start a formula.
+    /// </summary>
+    public static IReadOnlyList<bool> Guarded { get; } =
+    [
+        .. Headers.Select(static header => header
+            is "numero_trabajador" or "motivo_texto" or "justificacion_texto"
+            or "motivo_compromiso" or "evento_contenido_sha256" or "nota_compromiso" or "evidencia_compromiso"),
+    ];
+
+    /// <summary>
+    /// Whether <paramref name="correction"/> is an <c>AddPunch</c> not applied: no punch says where it was recorded yet, so <see cref="Zone"/> needs the
+    /// employer its proposal was chained with.
+    /// </summary>
+    /// <param name="correction">The correction.</param>
+    public static bool PlacedByProposal(CorrectionForExport correction)
+    {
+        ArgumentNullException.ThrowIfNull(correction);
+        return (correction.Target ?? correction.Created) is null;
+    }
 
     /// <summary>
     /// The reference zone of <paramref name="correction"/> when the export holds it, null when it does not: of the employer of the export, on a work site it
     /// reaches, with the workday it corrects (or the one a reassignment proposes) in the period (04 REP-028: "solo sus días bajo ese patrón"). The punch it
-    /// touches says where it was recorded; an <c>AddPunch</c> not applied has no punch yet, and the adscription of the worker that day under the employer
-    /// says it.
+    /// touches says where it was recorded. An <c>AddPunch</c> not applied has no punch yet: it is of the employer its proposal was chained with
+    /// (<paramref name="proposalEmployer"/>, as TimeTracking answers it), and the adscription of the worker at the proposed time says where, as
+    /// <c>CorrectionWindow</c> placed it; never the adscription of its workday, which may be under another employer (a night shift that ends on the first
+    /// day of a new relation).
     /// </summary>
+    /// <remarks>
+    /// The adscription at the proposed time is the latest one that had started by the date of that instant in its own zone, as
+    /// <c>IOrganizationQueries.GetPunchContextAsync</c> reads it. Its end does not count: the export sees only the adscriptions within the period, so the
+    /// one that follows may be out of sight, and an end recorded after the proposal must not leave the correction without a place.
+    /// </remarks>
     /// <param name="plan">The export.</param>
     /// <param name="worker">The worker, with their relations with the employer.</param>
     /// <param name="correction">The correction.</param>
-    public static DateTimeZone? Zone(AuthorityExportPlan plan, AuthorityExportGenerator.ExportWorker worker, CorrectionForExport correction)
+    /// <param name="proposalEmployer">The employer of the entry <c>CorrectionProposed</c> of an <c>AddPunch</c> not applied (<see cref="PlacedByProposal"/>);
+    /// null for any other correction, which its punch places.</param>
+    /// <exception cref="ArgumentException">An <c>AddPunch</c> not applied without <paramref name="proposalEmployer"/> or without its proposed time.</exception>
+    public static DateTimeZone? Zone(
+        AuthorityExportPlan plan, AuthorityExportGenerator.ExportWorker worker, CorrectionForExport correction, Guid? proposalEmployer)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(worker);
@@ -141,14 +172,19 @@ internal static class CorrectionsExportFile
             return dates.Any(date => plan.Holds(punch.EmployerId, punch.WorkSiteId, date)) ? ExportZones.Of(punch.ReferenceTimeZone) : null;
         }
 
-        var adscription = dates
-            .Where(plan.Dates.Contains)
-            .SelectMany(date => worker.Employments
-                .Where(employment => employment.HireDate <= date && (employment.TerminationDate is not { } last || date <= last))
-                .SelectMany(static employment => employment.Adscriptions)
-                .Where(adscription => adscription.Covers(date) && plan.Reaches(adscription.WorkSiteId)))
-            .FirstOrDefault();
-        return adscription is null ? null : ExportZones.Of(adscription.TimeZone);
+        var employer = proposalEmployer
+            ?? throw new ArgumentException("An added punch not applied is of the employer its proposal was chained with.", nameof(proposalEmployer));
+        var at = correction.ProposedOccurredAt ?? throw new ArgumentException("An added punch has its proposed time.", nameof(correction));
+        if (employer != plan.EmployerId || !dates.Any(plan.Dates.Contains))
+        {
+            return null;
+        }
+
+        var placed = worker.Employments
+            .SelectMany(static employment => employment.Adscriptions)
+            .Where(adscription => adscription.ValidFrom <= at.InZone(ExportZones.Of(adscription.TimeZone)).Date)
+            .MaxBy(static adscription => adscription.ValidFrom);
+        return placed is not null && plan.Reaches(placed.WorkSiteId) ? ExportZones.Of(placed.TimeZone) : null;
     }
 
     /// <summary>The rows of <paramref name="correction"/>: one per event, by <c>seq</c>; one without event columns if it had none.</summary>

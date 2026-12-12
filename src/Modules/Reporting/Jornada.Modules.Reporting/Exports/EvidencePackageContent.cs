@@ -145,7 +145,9 @@ internal static class EvidencePackageContent
         Add("compromiso se conserva; un texto no suprimido nunca va vacío.");
         Add("La sal de los compromisos no va en el paquete: un texto no se puede comprobar contra su compromiso con los archivos del paquete.");
         Add("En los CSV, un texto escrito por una persona que empieza con =, +, -, @, un tabulador o un retorno de carro lleva antepuesto un");
-        Add("apóstrofo (') para que una hoja de cálculo no lo ejecute como fórmula.");
+        Add("apóstrofo (') para que una hoja de cálculo no lo ejecute como fórmula. En datos/correcciones.csv también lo lleva un valor en base64url");
+        Add("que empieza con - (motivo_compromiso, evento_contenido_sha256, nota_compromiso, evidencia_compromiso). Ese apóstrofo no es parte del");
+        Add("valor: para comparar un compromiso con la cadena, se quita el apóstrofo inicial. Los *_entry_hash, en hexadecimal, nunca lo llevan.");
         Add();
         Add("NOTA DE ALCANCE PROBATORIO");
         Add("Las horas de los marcajes capturados sin conexión son estimaciones: no son tiempos certificados ni prueba independiente de cuándo");
