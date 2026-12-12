@@ -135,6 +135,10 @@ public sealed partial class StructureEndpointsTests
         lines.Length.ShouldBe(2_635 + 2, "the header, a line for each worker and date and the end of the last line");
         lines.Count(static line => line.Contains(",Sin registro,SR,", StringComparison.Ordinal)).ShouldBe(78);
         cells.Text.ShouldNotContain("Falta");
+        lines[1..^1].Select(static line => string.Join('|', line.Split(',')[^8..]))
+            .ShouldBe(
+                matrix.Body["rows"]!.AsArray().SelectMany(static row => row!["matrix"]!["cells"]!.AsArray()).Select(MatrixCsvCells),
+                "the CSV of REP-004 is the screen, date by date and in its order: status, abbreviation and flags");
 
         // The scope is applied in the server: HR of another employer, the executive viewer (D55: an empty scope until BLK-F3-003), the administrator of
         // another tenant and a filter outside the scope see none of these rows, in any report or CSV (the three are in the audience of REP-019).
@@ -332,6 +336,26 @@ public sealed partial class StructureEndpointsTests
 
     private static object CsvCell(string cell) =>
         decimal.TryParse(cell, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number) ? number : cell;
+
+    /// <summary>The label and abbreviation of each status of the matrix as 04 REP-004 writes them (an oracle apart from <c>ReportCsv</c>).</summary>
+    private static readonly Dictionary<string, (string Label, string Abbreviation)> MatrixTexts = new(StringComparer.Ordinal)
+    {
+        ["Attended"] = ("Asistió", "A"), ["Incomplete"] = ("Incompleta", "I"), ["UnderReview"] = ("En revisión", "?"),
+        ["WithoutRecord"] = ("Sin registro", "SR"), ["Pending"] = ("Pendiente", "…"), ["Rest"] = ("Descanso", "D"), ["Holiday"] = ("Festivo", "Fe"),
+        ["Remote"] = ("Remoto", "Rm"), ["NoSchedule"] = ("Sin horario", "SH"), ["Exempt"] = ("Exento", "Ex"), ["NotInForce"] = ("No vigente", "—"),
+    };
+
+    /// <summary>The last eight cells a line of the CSV of REP-004 must carry for a cell of the screen (date, status, abbreviation and the five flags), joined by |.</summary>
+    private static string MatrixCsvCells(JsonNode? cell)
+    {
+        var (label, abbreviation) = cell!["status"]?.GetValue<string>() is { } status ? MatrixTexts[status] : (string.Empty, string.Empty);
+        return string.Join(
+            '|',
+            cell["date"]!.GetValue<string>(), label, abbreviation, YesNo(cell["worked"]), YesNo(cell["provisional"]), YesNo(cell["corrected"]),
+            YesNo(cell["disputed"]), cell["noAgreement"] is { } none ? YesNo(none) : string.Empty);
+
+        static string YesNo(JsonNode? flag) => flag!.GetValue<bool>() ? "Sí" : "No";
+    }
 
     private static string?[] Notices(JsonObject report) => [.. report["notices"]!.AsArray().Select(static notice => notice!.GetValue<string>())];
 
