@@ -269,9 +269,11 @@ public sealed partial class EvidencePackageTests
     }
 
     // The export of the class (D2..D4 at Monterrey), queued as RequestAuthorityExportHandler leaves it (part 29e-1), with an id of its own.
-    private static async Task<Guid> QueueAsync(World world)
+    private static Task<Guid> QueueAsync(World world) => QueueAsync(world, Job(TestDatabase.TenantA));
+
+    // An export queued as RequestAuthorityExportHandler leaves it, with an id of its own.
+    private static async Task<Guid> QueueAsync(World world, ExportJob job)
     {
-        var job = Job(TestDatabase.TenantA);
         job.Id = Guid.CreateVersion7();
         job.Status = nameof(ExportJobStatus.Queued);
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);

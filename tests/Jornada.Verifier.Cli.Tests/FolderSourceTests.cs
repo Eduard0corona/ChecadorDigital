@@ -14,7 +14,7 @@ public sealed class FolderSourceTests
     public void Every_file_is_listed_hidden_ones_too_in_ordinal_order_of_UTF_16_code_units()
     {
         using var folder = new TempFolder();
-        string[] names = ["b.txt", "B.txt", "a/z.txt", "a/.oculto", ".git/config", "á.txt", "z.txt", "z\U0001F600.txt", "datos/marcajes.csv"];
+        string[] names = ["b.txt", "B.txt", "a/z.txt", "a/.oculto", ".git/config", "á.txt", "z\uE000.txt", "z\U0001F600.txt", "datos/marcajes.csv"];
         foreach (var name in names)
         {
             folder.Write(name, Encoding.UTF8.GetBytes(name));

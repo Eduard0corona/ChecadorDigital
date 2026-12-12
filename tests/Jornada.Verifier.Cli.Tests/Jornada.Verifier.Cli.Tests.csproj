@@ -6,7 +6,8 @@
     del ZIP (ADR-IMP-012 punto 14: nombres, CRC, cifrado, métodos, entradas repetidas y de directorio, "..", Zip64 y una bomba de
     descompresión) y de la carpeta, y la paridad con el verificador Python de referencia
     (tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py), que corre como proceso con python3 -I: sin Python la prueba se omite en
-    local y falla en CI. Lee los vectores de tests/Jornada.Verifier.Tests/vectors/verify-v1, enlazados aquí.
+    local y falla en CI. Lee los vectores de tests/Jornada.Verifier.Tests/vectors/verify-v1, enlazados aquí, con los paquetes dorados del
+    escritor real y sus casos (packages/*.zip y packages.json, parte 31b-2).
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -25,6 +26,8 @@
 
   <ItemGroup>
     <None Include="..\Jornada.Verifier.Tests\vectors\verify-v1\verify.json" Link="vectors\verify-v1\verify.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Jornada.Verifier.Tests\vectors\verify-v1\packages.json" Link="vectors\verify-v1\packages.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Jornada.Verifier.Tests\vectors\verify-v1\packages\*.zip" Link="vectors\verify-v1\packages\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -9,9 +9,10 @@ namespace Jornada.Verifier.Cli;
 /// </summary>
 /// <remarks>
 /// Exit codes: the one of the report (0 intact, 1 mismatch, 3 incomplete); 2 for usage, a JWK Set that cannot be read or is not valid, and a package
-/// path that does not exist, a file that cannot be opened or a folder that cannot be listed; 1 without a report for a file that is not a ZIP that can
-/// be read; 3 for <c>--online</c> until part 31h. An entry that cannot be read inside the package is a finding of the report. Messages go to the
-/// standard error, in es-MX; nothing is written to the standard output unless there is a report, a version or the help.
+/// path that does not exist, a file that cannot be opened, a path that is not a file one can seek in (a pipe: SUPUESTO 51 of the plan) or a folder that
+/// cannot be listed; 1 without a report for a file that is not a ZIP that can be read; 3 for <c>--online</c> until part 31h. An entry that cannot be
+/// read inside the package is a finding of the report. Messages go to the standard error, in es-MX; nothing is written to the standard output unless
+/// there is a report, a version or the help.
 /// </remarks>
 internal static class VerifyCommand
 {
@@ -19,6 +20,11 @@ internal static class VerifyCommand
     internal const int UsageExitCode = 2;
 
     private const string JwksResource = "Jornada.Verifier.Cli.jwks.json";
+
+    private const string NotAFile = "el paquete debe ser un archivo, no una tubería.";
+
+    /// <summary>How long the command waits for the package to open (a pipe without a writer never opens; a file opens at once).</summary>
+    private static readonly TimeSpan OpenDeadline = TimeSpan.FromSeconds(10);
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
@@ -32,7 +38,10 @@ internal static class VerifyCommand
     /// <param name="arguments">The arguments, without the name of the command.</param>
     /// <param name="output">The standard output: the report, the version or the help.</param>
     /// <param name="error">The standard error: why there is no report, in es-MX.</param>
-    internal static int Run(IReadOnlyList<string> arguments, Stream output, Stream error)
+    internal static int Run(IReadOnlyList<string> arguments, Stream output, Stream error) => Run(arguments, output, error, OpenDeadline);
+
+    /// <summary>Runs the command with a deadline of its own to open the package (the tests of a pipe without a writer).</summary>
+    internal static int Run(IReadOnlyList<string> arguments, Stream output, Stream error, TimeSpan openDeadline)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
@@ -88,14 +97,10 @@ internal static class VerifyCommand
         }
         else if (File.Exists(package))
         {
-            FileStream archive;
-            try
+            var (archive, openProblem) = OpenFile(package, openDeadline);
+            if (archive is null)
             {
-                archive = new FileStream(package, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.RandomAccess);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                Write(error, "jornada-verify: no se pudo abrir el paquete.\n");
+                Write(error, $"jornada-verify: {openProblem}\n");
                 return UsageExitCode;
             }
 
@@ -166,6 +171,56 @@ internal static class VerifyCommand
         using var copy = new MemoryStream();
         stream.CopyTo(copy);
         return JwksV1.Read(copy.ToArray()).Jwks ?? throw new InvalidOperationException("The embedded JWK Set is not valid.");
+    }
+
+    /// <summary>
+    /// The package file opened to read it at any position, or the reason in es-MX it cannot be (review of #361; SUPUESTO 51 of the plan). Before it is
+    /// opened, .NET cannot tell a pipe (<c>mkfifo</c>, <c>&lt;(...)</c>, <c>/dev/stdin</c>) from a file: it has the attributes of a file and opening it for
+    /// reading waits for a writer, maybe forever. So the file is opened on a thread of its own and the command waits until <paramref name="deadline"/>; a
+    /// stream that opens later is closed then. What opened is used only if one can seek in it: a ZIP is read from its end (ADR-IMP-012 point 14).
+    /// </summary>
+    internal static (FileStream? Archive, string? Problem) OpenFile(string path, TimeSpan deadline)
+    {
+        var opening = Task.Factory.StartNew(
+            () => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.RandomAccess),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        try
+        {
+            if (!opening.Wait(deadline))
+            {
+                _ = opening.ContinueWith(
+                    static late =>
+                    {
+                        if (late.IsCompletedSuccessfully)
+                        {
+                            late.Result.Dispose();
+                        }
+                        else
+                        {
+                            _ = late.Exception;
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+                return (null, NotAFile + " No se abrió a tiempo.");
+            }
+        }
+        catch (AggregateException exception) when (exception.InnerException is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            return (null, "no se pudo abrir el paquete.");
+        }
+
+        var archive = opening.Result;
+        if (archive.CanSeek)
+        {
+            return (archive, null);
+        }
+
+        archive.Dispose();
+        return (null, NotAFile);
     }
 
     private static VerifyReportV1 Verify(PackageSource source, JwksV1 jwks) =>

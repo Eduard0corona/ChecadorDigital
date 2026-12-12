@@ -27,6 +27,8 @@
 
   <ItemGroup>
     <None Include="vectors\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Los paquetes dorados del escritor real (BLK-F1-031 parte 31b-2): los ZIP que leen packages.json y sus pruebas. -->
+    <None Include="vectors\**\*.zip" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

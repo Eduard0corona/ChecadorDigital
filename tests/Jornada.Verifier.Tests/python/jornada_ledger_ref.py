@@ -47,6 +47,7 @@ import io
 import json
 import os
 import re
+import stat
 import struct
 import sys
 import tempfile
@@ -2349,6 +2350,67 @@ def _check_verify_vectors(directory):
     failures += _check_late_failure(vectors, intact, published)
     failures += _check_verify_command(vectors, intact)
     failures += _check_zip_source()
+    failures += _check_package_cases(directory, vectors)
+    return failures
+
+
+def _check_package_cases(directory, verify_vectors):
+    """31b-2: the cases of packages.json over the golden packages that the real writer wrote (packages/*.zip, each with its SHA-256). The entries of a
+    package are those zip_source reads from its ZIP, in their order; a case removes, adds or replaces entries as in verify.json, then flips the lowest
+    bit of a byte ('flip': path and offset). Each report is the one the case expects, byte for byte; a case that changes nothing is also the report of
+    the ZIP itself."""
+    failures = []
+    vectors = json.loads((directory / "packages.json").read_text(encoding="utf-8"))
+    if vectors["spec"] != VERIFY_SPEC:
+        failures.append(f"packages: spec {vectors['spec']}")
+    if vectors["jwks"]["published"] != verify_vectors["jwks"]["published"]:
+        failures.append("packages: the published JWK Set is not the one of verify.json")
+    packages = {}
+    for package in vectors["packages"]:
+        data = (directory / package["path"]).read_bytes()
+        if hashlib.sha256(data).hexdigest() != package["sha256"]:
+            failures.append(f"packages: {package['path']} is not the ZIP packages.json names (regenerate packages.json after the ZIPs)")
+            continue
+        source = zip_source(io.BytesIO(data))
+        entries = []
+        for index, path in enumerate(source.paths):
+            with source.open(index) as stream:
+                content = bytearray()
+                while chunk := stream.read(1 << 16):
+                    content += chunk
+                entries.append((path, bytes(content)))
+        packages[package["name"]] = (data, entries)
+    for case in vectors["cases"]:
+        name = case["name"]
+        if case["package"] not in packages:
+            failures.append(f"package case {name}: no package {case['package']}")
+            continue
+        data, entries = packages[case["package"]]
+        removed = set(case["remove"])
+        replaced = {path: _base64url(content) for path, content in case["replace"]}
+        changed = [(path, replaced.get(path, content)) for path, content in entries if path not in removed]
+        changed += [(path, _base64url(content)) for path, content in case["add"]]
+        for path, offset in case["flip"]:
+            changed = [(entry, bytes(content[:offset]) + bytes([content[offset] ^ 0x01]) + bytes(content[offset + 1:])) if entry == path else (entry, content)
+                       for entry, content in changed]
+        jwks = None
+        if case["jwks"] is not None:
+            jwks, error = read_jwks(vectors["jwks"][case["jwks"]].encode("utf-8"))
+            if error is not None:
+                failures.append(f"package case {name}: the JWK Set is {error}")
+                continue
+        expected = case["expected"]["report"]
+        report = verify_package(_verify_case_source(changed, set()), jwks, vectors["tool"])
+        if report_bytes(report).decode("utf-8") != expected:
+            failures.append(f"package case {name}: the report is {report_bytes(report).decode('utf-8')}")
+        if report_exit_code(report) != case["expected"]["exitCode"]:
+            failures.append(f"package case {name}: exit code {report_exit_code(report)} != {case['expected']['exitCode']}")
+        if not (case["remove"] or case["add"] or case["replace"] or case["flip"]):
+            zipped = verify_package(zip_source(io.BytesIO(data)), jwks, vectors["tool"])
+            if report_bytes(zipped).decode("utf-8") != expected:
+                failures.append(f"package case {name}: the report of the ZIP is {report_bytes(zipped).decode('utf-8')}")
+    if len(vectors["cases"]) < 20 or {case["package"] for case in vectors["cases"]} != set(packages):
+        failures.append("packages: fewer than 20 cases, or a golden package without a case")
     return failures
 
 
@@ -2576,7 +2638,13 @@ def _check_verify_command(vectors, intact):
         damaged = Path(folder, "danado.zip")
         damaged.write_bytes(b"PK\x03\x04 no es un ZIP")
         missing = str(Path(folder, "no-existe"))
-        for arguments, expected, report in [
+        # A pipe is never opened (opening it for reading would wait for a writer): usage, as for jornada-verify (review of #361).
+        pipes = []
+        if hasattr(os, "mkfifo"):
+            pipe = Path(folder, "tuberia.zip")
+            os.mkfifo(pipe)
+            pipes.append(([str(pipe), "--json"], 2, b""))
+        for arguments, expected, report in pipes + [
             ([str(package), "--jwks", str(jwks)], 3, written),
             (["--json", "--jwks", str(jwks), str(package)], 3, written),
             ([str(unfolded), "--jwks", str(jwks), "--json"], 3, written),
@@ -2622,9 +2690,10 @@ def _verify_usage(message=None):
 def _verify_command(arguments):
     """verify <package.zip | folder> [--jwks <file>] [--json]: prints the canonical report and gives its exit code. The options go in any order, each
     once, and "--" ends them; --json is the option of jornada-verify that asks for the report, and this command writes only the report. 2 is usage
-    (ADR-IMP-012): arguments out of their form, a JWK Set that cannot be read or is not valid, a package path that does not exist or a folder that
-    cannot be listed. A file that is not a ZIP that can be read (zip_source) is 1, without a report; an entry that cannot be read inside a package is a
-    finding of the report, not an error of the command."""
+    (ADR-IMP-012): arguments out of their form, a JWK Set that cannot be read or is not valid, a package path that does not exist, a path that is not a
+    file one can seek in (a pipe, which is never opened: opening it for reading waits for a writer; SUPUESTO 51 of the plan) or a folder that cannot be
+    listed. A file that is not a ZIP that can be read (zip_source) is 1, without a report; an entry that cannot be read inside a package is a finding of
+    the report, not an error of the command."""
     package, jwks_path, options, rest = None, None, set(), list(arguments)
     while rest:
         argument = rest.pop(0)
@@ -2665,9 +2734,15 @@ def _verify_command(arguments):
         report = verify_package(source, jwks)
     else:
         try:
-            handle = open(package, "rb")
+            mode = os.stat(package).st_mode
+            handle = None if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) else open(package, "rb")
         except OSError as error:
             print(f"no se pudo abrir el paquete: {error.strerror or error}", file=sys.stderr)
+            return 2
+        if handle is None or not handle.seekable():
+            if handle is not None:
+                handle.close()
+            print("el paquete debe ser un archivo, no una tubería", file=sys.stderr)
             return 2
         with handle:
             try:

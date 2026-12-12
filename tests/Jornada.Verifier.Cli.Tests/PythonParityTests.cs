@@ -30,6 +30,25 @@ public sealed class PythonParityTests
 
     public static TheoryData<string> Names => [.. Cases];
 
+    public static TheoryData<string> GoldenPackages => ["tramos", "sin-prueba", "segunda-razon-social"];
+
+    [Theory]
+    [MemberData(nameof(GoldenPackages))]
+    public void TST_045_the_CLI_and_the_reference_verifier_give_the_same_report_of_a_golden_package_of_the_real_writer(string name)
+    {
+        // BLK-F1-031 part 31b-2: the ZIP as the writer of Reporting wrote it (not written again by .NET), the report of its intact case in packages.json.
+        var package = Path.Combine(AppContext.BaseDirectory, "vectors", "verify-v1", "packages", name + ".zip");
+        using var folder = new TempFolder();
+        var jwks = folder.Write("jwks.json", Encoding.UTF8.GetBytes(Vectors.Jwks("published")));
+        var (code, output, error) = Cli.Run(package, "--json", "--jwks", jwks);
+        var vector = Vectors.PackageCase($"{name}: intact, with the published keys");
+        (code, error).ShouldBe((vector["expected"]!["exitCode"]!.GetValue<int>(), string.Empty));
+        Cli.Text(output).ShouldBe(Vectors.Report(vector, VerifyCommand.Tool) + "\n");
+
+        Python.RequireIt();
+        Same([package, "--json", "--jwks", jwks]);
+    }
+
     [Theory]
     [MemberData(nameof(Names))]
     public void TST_045_the_CLI_and_the_reference_verifier_give_the_same_report_of_a_ZIP_written_by_dotnet(string name)

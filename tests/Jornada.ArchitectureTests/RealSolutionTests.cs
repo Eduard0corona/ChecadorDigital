@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ArchUnitNET.Domain;
 using Jornada.ArchitectureTests.Rules;
 using Jornada.ArchitectureTests.Support;
@@ -122,6 +123,24 @@ public class RealSolutionTests
             .Select(reference => reference.Name)
             .Where(name => name is not null && name.StartsWith("Jornada.", StringComparison.OrdinalIgnoreCase))
             .ShouldBe(["Jornada.Verifier"]);
+
+        // Every assembly the CLI references, not only those of the repository (review of #361): the library and the base library of .NET, so that no
+        // package reaches the CLI through a transitive reference that the filter above would not see.
+        cli.GetReferencedAssemblies()
+            .Select(reference => reference.Name!)
+            .ShouldAllBe(name => name == "Jornada.Verifier" || name == "System" || name == "netstandard" || name.StartsWith("System.", StringComparison.Ordinal));
+
+        // And what NuGet resolved for it (SEC-053 keeps a lockfile per project): the project of the library and the analyzer that Directory.Build.props
+        // gives every project, nothing else.
+        using var lockFile = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(project)!, "packages.lock.json")));
+        var framework = lockFile.RootElement.GetProperty("dependencies").EnumerateObject().ShouldHaveSingleItem("the CLI targets one framework");
+        framework.Value.EnumerateObject()
+            .Select(dependency => $"{dependency.Name}: {dependency.Value.GetProperty("type").GetString()}")
+            .ShouldBe(["Microsoft.CodeAnalysis.BannedApiAnalyzers: Direct", "jornada.verifier: Project"]);
+        RepoFiles.MsBuild.Single(file => file.RelativePath == "Directory.Build.props").Document
+            .Descendants("PackageReference")
+            .Select(reference => (string?)reference.Attribute("Include"))
+            .ShouldBe(["Microsoft.CodeAnalysis.BannedApiAnalyzers"], "the analyzer every project gets is the only package Directory.Build.props adds");
     }
 
     [Fact]
