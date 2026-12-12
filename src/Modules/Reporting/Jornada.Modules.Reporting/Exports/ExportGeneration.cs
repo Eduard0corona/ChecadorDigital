@@ -146,13 +146,14 @@ internal sealed class CompleteExportGenerationHandler(ReportingDbContext context
         ArgumentNullException.ThrowIfNull(command);
 
         // What identifies the manifest is written once and then shown and verified (07 GET /exports/{exportId}, BLK-F1-031): never a value out of form.
+        // Refused before the row is read, so the export stays as it was; the job fails it at once (GenerateExportJob).
         if (command.ManifestSha256 is not { Length: Sha256Length }
             || !ManifestSignatureV1.IsKid(command.ManifestKid)
             || command.ManifestKid.Length > MaxKidLength
             || !VerificationCodes.IsValid(command.VerificationCode))
         {
-            throw new ArgumentException(
-                "A completed export has the SHA-256 of its manifest, the kid export-signing-v{n} that signed it and a code of verification.", nameof(command));
+            throw new ExportCompletionRefusedException(
+                "A completed export has the SHA-256 of its manifest, the kid export-signing-v{n} that signed it and a code of verification.");
         }
 
         var job = await context.ExportJobs.SingleOrDefaultAsync(job => job.Id == command.ExportId, cancellationToken).ConfigureAwait(false);
@@ -199,6 +200,36 @@ internal sealed class CompleteExportGenerationHandler(ReportingDbContext context
         }
 
         return job.Id;
+    }
+}
+
+/// <summary>
+/// The completion of an export refused what its package declares of its manifest (<see cref="CompleteExportGenerationHandler"/>): a SHA-256 that is not
+/// 32 bytes, a kid out of the form <c>export-signing-v{n}</c> or a code of verification out of its form. It is refused before the row is read, so the
+/// export stays as it was. The same package is refused again, so <see cref="GenerateExportJob"/> fails the export at once instead of retrying it (MINOR
+/// of the review of #356, BLK-F1-030 part 30e); an explicit type, so the job never mistakes another <see cref="ArgumentException"/> for it.
+/// </summary>
+internal sealed class ExportCompletionRefusedException : ArgumentException
+{
+    /// <summary>Creates the exception.</summary>
+    public ExportCompletionRefusedException()
+        : this("The completion of an export refused what its package declares of its manifest.")
+    {
+    }
+
+    /// <summary>Creates the exception with a message.</summary>
+    /// <param name="message">The message, in English and without personal data.</param>
+    public ExportCompletionRefusedException(string message)
+        : base(message, "command")
+    {
+    }
+
+    /// <summary>Creates the exception with a message and an inner exception.</summary>
+    /// <param name="message">The message, in English and without personal data.</param>
+    /// <param name="innerException">The cause.</param>
+    public ExportCompletionRefusedException(string message, Exception innerException)
+        : base(message, "command", innerException)
+    {
     }
 }
 

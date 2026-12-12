@@ -12,10 +12,12 @@ namespace Jornada.Modules.Integrity.Contracts.Evidence;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The calls of one export, in this order: <see cref="GetChainsAsync"/> for each page of the workers of its cut; <see cref="ReadLedgerAsync"/> for each
-/// chain that has segments; <see cref="ReadProofsAsync"/> with every chain of the export; and <see cref="GetAnchorsAsync"/> with the same chains. Every call
-/// reads in the tenant of the scope (row-level security), locks nothing and joins the <c>SNAPSHOT</c> read of the export when there is one. The same cut,
-/// days and referenced entries give the same segments, the same bytes and the same order (TST-080).
+/// The calls of one export: first <see cref="GetChainsAsync"/> for each page of the workers of its cut; then, with the chains it gave and in any order,
+/// <see cref="ReadLedgerAsync"/> for each chain that has segments, <see cref="ReadProofsAsync"/> with every chain of the export and
+/// <see cref="GetAnchorsAsync"/> with the same chains (the package of Reporting reads the proofs before the ledger: the leaf of the base day of a segment is
+/// the hash its lines chain from, BLK-F1-030 part 30e). No call keeps state for the next one. Every call reads in the tenant of the scope (row-level
+/// security), locks nothing and joins the <c>SNAPSHOT</c> read of the export when there is one. The same cut, days and referenced entries give the same
+/// segments, the same bytes and the same order (TST-080).
 /// </para>
 /// <para>
 /// Nothing is given that would not verify: an entry missing, a chain whose hashes do not link, a ledger that no longer gives the anchored roots or an

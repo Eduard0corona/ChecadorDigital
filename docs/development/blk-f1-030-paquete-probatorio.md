@@ -269,6 +269,8 @@ Integrity es dueño de la cadena, de los anclajes y de las pruebas, así que da 
 
 Una exportación las hace en este orden. Todas leen en el tenant del scope (RLS y filtros de EF), no bloquean nada y se suman a la lectura `SNAPSHOT` del job.
 
+> **30e cambia el orden:** `GetChainsAsync` sigue primero, pero el paquete lee las pruebas antes que el ledger, porque la hoja del día base es el hash del que parte cada tramo. Ninguna llamada guarda estado para la siguiente; el contrato ahora lo dice (ver §7).
+
 1. **`GetChainsAsync(days, chains)`** recibe una página de hasta 200 cadenas (`MaxChains`, igual que `IIntegrityLedger.MaxChainHeads`).
    - **Entrada:** `EvidenceDays(From, To)` son los días UTC del periodo con el margen, que pone quien llama. Cada `ChainEvidenceRequest(Employee, Cut, ReferencedSeqs)` lleva el corte del trabajador y los `seq` que referencian las filas del paquete.
    - **Salida:** un `ChainEvidence` por cadena, ordenadas por `AnchorV1.CompareIds` (el orden del manifiesto). Cada uno trae:
@@ -429,6 +431,8 @@ Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
 - **Fallas.** Una falla se propaga tal cual: `EvidenceIntegrityException`, un error de una fuente o de `ExportGenerationException`, `CryptographicException` del firmante o la cancelación. El ZIP queda sin su registro final, y ningún lector lo abre. Nunca sale un paquete parcial que parezca completo. No se registra nada personal.
 
 ### Orden de las entradas
+
+> **30e cambia este orden:** `pruebas/` va antes de `ledger/`, y `datos/correcciones.csv` va después de `ledger/` y antes de `anclajes/` (ver §7).
 
 1. `LEEME.txt`: UTF-8 con BOM y CR LF, en es-MX. Contiene el folio, el código, el periodo, el motivo y la referencia (en una línea), qué es el paquete, su contenido, los cuatro pasos de la verificación (con `/.well-known/jwks.json` del sitio de verificación) y la nota de alcance probatorio: las horas sin conexión son estimaciones, y los días sin prueba lo dicen.
 2. `plantilla/{id de la versión}.json`: la forma canónica (JCS) de la definición, con `"schema":"jornada-export-template/v1"`.
@@ -664,3 +668,152 @@ Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
 - **"Metadatos de generación" (TST-080).** Además del folio, el código y el instante, incluyen `LEEME.txt` y su hash en `files`, porque las notas nombran el folio y el código.
 - **Escrituras inertes después de una falla** (la corrección de `PackageZipWriter`).
 - **La evidencia de `ExportGenerationTests` es un doble sin tramos.** La evidencia real se prueba en `EvidencePackageTests`.
+
+## 7. `correcciones.csv` (parte 30e)
+
+`datos/correcciones.csv` es la bitácora de toda corrección del periodo, con su sección de 04 REP-028, incluidas las no aceptadas (RN-164, RF-COR-005 CA2, TST-026 en su parte de exportación). Cada fila lleva el `seq` y el `entryHash` de las entradas de la cadena del trabajador que la respaldan, y esas entradas viajan en `ledger/` aunque caigan fuera del periodo. Lleva dos textos: el motivo y la justificación de la resolución del patrón. No hay migración: el contrato solo lee tablas que ya existen.
+
+### El contrato de TimeTracking
+
+- **`ICorrectionExportQueries.GetCorrectionsForExportAsync(employees, workdays, statuses)`**, en `TimeTracking.Contracts`. Es un contrato aparte de `ITimeTrackingQueries` para no romper sus dobles. La arista Reporting → TimeTracking es Core y admite cualquier tipo de `TimeTracking.Contracts`: no cambia `ContractWhitelist` ni R6 de `RealSolutionTests`.
+- **Qué devuelve.** Las correcciones de una página de hasta `MaxEmployees` = 200 trabajadores distintos (con más, `ArgumentOutOfRangeException` antes de leer) cuyo `WorkdayDate`, o el `ProposedWorkdayDate` de una reasignación, cae en el periodo, en los estados pedidos. Por cada una:
+  - lo que REP-028 escribe: tipo, origen, estado, padre, motivo (código, texto y compromiso), quién y cuándo la propuso, plazo, cuándo se aplicó y el valor propuesto;
+  - el marcaje que corrige, como se registró (tipo, hora, `seq` de su `PunchRecorded`) y como está vigente (tipo, hora, estado, jornada de `PunchView`); el de un `AddPunch` aplicado es el que creó;
+  - `ApplicationSeq`, la entrada que la aplicó: el `PunchRecorded` del marcaje que creó un `AddPunch`, o el `PunchStatusChanged` (`InvalidatedByCorrection`) de una invalidación. Un cambio de hora, de tipo o una reasignación no escriben una entrada propia: su aplicación es el evento que la aceptó o la resolvió;
+  - sus eventos por `seq`: tipo, estados, rol, autor, a nombre de quién, instante, `seq`, `ContentSha256` y los compromisos de su nota y su evidencia, en base64url sin relleno, como los escribe la cadena; el evento `EmployerResolved` lleva además el texto de su justificación.
+- **Solo los dos textos que nombra REP-028.** `Reason` (la nota `CorrectionReason` de la propuesta) y `Justification` (la nota `EmployerResolution` de una resolución, RN-164; `null` en cualquier otro evento) son `NoteTextForExport(Text)`: el texto tal como se escribió, o `null` cuando la retención lo suprimió (`Suppressed`). Una nota nunca tiene texto vacío (`CK_PunchNote_Text`), así que `null` significa suprimido y nada más (`CK_PunchNote_Suppression`). El compromiso sigue igual en los dos casos.
+- **Los demás textos no se leen.** La respuesta del trabajador (`CorrectionResponse`), un `ReviewComment` y la evidencia (`ResolutionEvidence`) solo llegan por su compromiso. La consulta de textos pide `Id` y `Text` solo de las notas de los motivos y de las justificaciones, filtradas además por `Kind` (`CorrectionReason` o `EmployerResolution`): la columna `Text` de ninguna otra nota sale de la base. Ningún texto va a logs ni a mensajes de excepción.
+- **Cómo lee.** Seis lecturas sin seguimiento, sea cual sea el número de trabajadores, cada lista como un solo parámetro (`OPENJSON`): correcciones, eventos, marcajes con su vista, cambios de estado de las invalidaciones aplicadas, compromisos de las notas y textos del motivo y de la justificación. Bajo el filtro de EF y RLS del tenant del alcance (sin tenant no devuelve nada) y dentro de la lectura `SNAPSHOT` de quien llama. Una resolución sin justificación, o una nota de motivo o de justificación que falta, es `InvalidOperationException` (un invariante roto de la base).
+- **Orden.** Por la posición del trabajador en la página, luego por jornada, por cuándo se propuso y por id; los eventos por `seq`.
+
+### Columnas y secciones
+
+- **Secciones, en el orden de REP-028:** `aceptada` (`Accepted`), `no_aceptada_resuelta_por_empleador` (`EmployerResolved`), `rechazada` (`Rejected`), `sin_respuesta` (`NoResponse`), `pendiente` (`PendingEmployee` y `PendingApproval`) y `retirada` (`Withdrawn`). Una corrección va en la sección de su estado vigente: la rechazada que RH resolvió va en `no_aceptada_resuelta_por_empleador`, con su rechazo entre sus eventos.
+- **Una fila por evento** (la bitácora de RF-COR-007), con las columnas de la corrección repetidas. Una corrección sin eventos tendría una fila con las celdas del evento vacías.
+- **Las 48 columnas:** `seccion`, `correccion_id`, `correccion_padre_id`, `trabajador_id`, `numero_trabajador`, `fecha_jornada`, `zona_referencia`, `tipo`, `origen`, `estado`, `motivo`, `motivo_texto`, `motivo_suprimido`, `motivo_compromiso`, `propuesta_por`, `propuesta_en`, `plazo_respuesta`, `aplicada_en`, `marcaje_id`, `marcaje_folio`, `original_tipo`, `original_hora`, `original_seq`, `original_entry_hash`, `propuesto_tipo`, `propuesto_hora`, `propuesto_fecha_jornada`, `vigente_tipo`, `vigente_hora`, `vigente_estado`, `vigente_fecha_jornada`, `aplicacion_seq`, `aplicacion_entry_hash`, `evento_id`, `evento`, `evento_estado_anterior`, `evento_estado`, `evento_rol`, `evento_autor`, `evento_en_nombre_de`, `evento_en`, `evento_seq`, `evento_entry_hash`, `evento_contenido_sha256`, `nota_compromiso`, `justificacion_texto`, `justificacion_suprimida`, `evidencia_compromiso`.
+- **Los textos.** `motivo_texto` en todas las filas de la corrección; `justificacion_texto` solo en la fila de su evento `EmployerResolved`. Un texto que la retención suprimió va vacío, con `motivo_suprimido` o `justificacion_suprimida` en `true`; si no, `false`. `justificacion_suprimida` va vacía en las filas de los demás eventos, que no tienen justificación. La respuesta del trabajador y la evidencia van solo en `nota_compromiso` y `evidencia_compromiso`.
+- **Los hashes.** Cada `*_entry_hash` es el `entryHash` de la entrada de su `*_seq`, en hexadecimal en minúsculas, como los escriben el manifiesto (`cutoff.chains[].entryHash`) y `anchor.json`. Va vacío cuando su `seq` va vacío.
+- **Formato.** El de `CsvExportWriter`: UTF-8 con BOM, CR LF, RFC 4180 y separador `,`. Los instantes en ISO 8601 con el desplazamiento de `zona_referencia`; las fechas en ISO 8601; los ids en minúsculas con guiones; los códigos, los nombres de 06; los booleanos `true`/`false`, como un sí/no de la plantilla sin formato. El texto que escribió una persona (`numero_trabajador`, `motivo_texto`, `justificacion_texto`) lleva la misma defensa contra fórmulas que los archivos de la plantilla (un apóstrofo delante de `=`, `+`, `-`, `@`, tabulador o retorno de carro) y se entrecomilla si lleva una coma, una comilla o un salto de línea. Los compromisos y los hashes no la llevan: su alfabeto no ejecuta nada y se comparan tal cual con la cadena.
+- **Qué corrección entra** (REP-028: "solo sus días bajo ese patrón"):
+  - la que toca un marcaje del patrón de la exportación, en un centro que alcanza, con su jornada o la propuesta en el periodo;
+  - un `AddPunch` aún sin marcaje, por la adscripción del trabajador ese día, dentro de una relación vigente, en un centro alcanzado;
+  - la zona es la del marcaje (`ReferenceTimeZone`) o la de esa adscripción.
+- **El archivo se escribe siempre**, con solo el encabezado si no hay correcciones. Va después de `ledger/` y antes de `anclajes/`; su entrada en `files[]` del manifiesto lleva `rows`, y `RowCount` de la exportación suma sus filas.
+- **Nombre reservado.** Una plantilla con un archivo llamado `correcciones` se rechaza antes de leer o escribir nada, con el código nuevo `ExportTemplateFileReserved`. `ErrorCode` no tiene lista cerrada en la base: no hay migración.
+
+### Cómo llegan los `seq` y sus hashes al archivo
+
+El escritor lee todo dentro de la misma lectura `SNAPSHOT`, en este orden:
+
+1. `AuthorityExportGenerator` escribe los archivos de la plantilla y devuelve además la población de su primera pasada (`GeneratedAuthorityExport.Workers`).
+2. El escritor lee las correcciones de esos trabajadores, una pasada por sección y página de 200, y las guarda en memoria con su trabajador y su zona (las que la exportación no incluye se descartan).
+3. Junta por trabajador los `seq` de sus eventos, el del marcaje que corrige y el de la entrada que la aplicó. Si uno pasa del corte de su cadena, o su trabajador no tiene corte, el paquete falla (`InvalidOperationException`): solo podría venir de otro momento que el del corte.
+4. `GetChainsAsync` con esos `seq` como `ChainEvidenceRequest.ReferencedSeqs`. Integrity agrega el día UTC completo de cada uno a los tramos (parte 30c), y el escritor comprueba que cada uno quedó dentro de un tramo.
+5. `ReadProofsAsync` escribe `pruebas/`. De las cadenas con `seq` referenciados, el escritor lee la hoja de la prueba del día base de cada tramo que no empieza en la génesis (`ProofV1.Parse`). Esa hoja debe ser de ese trabajador y de la entrada `fromSeq − 1`; si no, es `InvalidOperationException`.
+6. `ReadLedgerAsync` escribe `ledger/`, cadena por cadena. En las cadenas con `seq` referenciados, el escritor recalcula el `entryHash` de cada línea al pasar, como `jornada-verify` (`LedgerV1.EntryHash`): desde la génesis (`LedgerV1.Genesis`) o desde la hoja de su día base. Guarda los de los `seq` referenciados, y comprueba que el tramo que termina en el corte termina en el hash del corte. Las líneas son las que Integrity ya verificó (§4), así que el hash es el mismo que recalcula el verificador en el paso 3 de `LEEME.txt`.
+7. Escribe `datos/correcciones.csv`. Un `seq` referenciado sin hash guardado es `InvalidOperationException`.
+8. `GetAnchorsAsync` escribe `anclajes/`.
+
+Así, una resolución de hoy sobre una jornada de la semana pasada, o el marcaje de las 18:00 de Ciudad de México (00:00 UTC del día siguiente al margen) que toca una reasignación, quedan en `ledger/` con su base anclada o desde la génesis, con su hash en la fila. El verificador los recalcula hasta el corte.
+
+El contrato `IIntegrityEvidence` decía "en este orden" para las cuatro llamadas. Ahora dice que `GetChainsAsync` va primero y las otras tres en cualquier orden: `IntegrityEvidence` no guarda estado entre llamadas, y ninguna depende de otra.
+
+`LEEME.txt` cambia en dos partes:
+
+- **El paso 5 de "Cómo verificar":** cada `evento_seq`, `original_seq` y `aplicacion_seq` está en un tramo de `ledger/{trabajador_id}.jsonl`, y su `*_entry_hash` (en hexadecimal) es el de esa entrada recalculado en el paso 3. La entrada de un `evento_seq` tiene por `source` el `evento_id`, y la de un `original_seq`, el `marcaje_id`. Aclara que `jornada-verify` y el verificador Python hacen los pasos 1 a 4; el 5 se hace con los archivos.
+- **La sección nueva "Textos de las correcciones":**
+  - el paquete lleva el motivo y la justificación como texto;
+  - la respuesta del trabajador y la evidencia van solo como compromiso;
+  - un texto suprimido va vacío, con su columna `*_suprimido(a)` en `true`, y un texto no suprimido nunca va vacío;
+  - la sal no va en el paquete, así que un texto no se puede comprobar contra su compromiso;
+  - el apóstrofo de la defensa contra fórmulas.
+
+### Qué hace el job con una `InvalidOperationException` del escritor
+
+Lo revisé y no lo cambié. `GenerateExportJob` atrapa por separado:
+
+- `ArgumentException` del escritor, y la convierte en `ExportGenerationException`;
+- `ExportGenerationException`;
+- `EvidenceIntegrityException`, que es `ExportEvidenceIntegrity` con un log P1.
+
+Las tres fallan de inmediato. Cualquier otra excepción cae en el `catch` genérico, `InvalidOperationException` incluida. Ese `catch` registra el reintento, borra los blobs y relanza. Hangfire reintenta (`AutomaticRetry`, 3 veces, a los 60, 300 y 900 s), y en el último intento la exportación falla con `ExportGenerationFailed`.
+
+Los invariantes internos del paquete son deterministas: el mismo corte da la misma falla. Entonces los tres reintentos se gastan, aunque no hacen daño: cada intento borra lo escrito, y el resultado final es el mismo código. Estos invariantes son:
+
+- un `seq` después del corte;
+- un `seq` fuera de los tramos;
+- la hoja de una prueba que no es la base;
+- una cadena que no termina en su corte;
+- un hash que falta;
+- una corrección de un trabajador que no se pidió.
+
+Atrapar toda `InvalidOperationException` sería un error: `SqlClient` la lanza también por fallas transitorias (por ejemplo, el agotamiento del pool), que sí deben reintentarse. Para fallar de inmediato habría que crear un tipo propio, por ejemplo `ExportPackageInvariantException`. El escritor lo lanzaría en estos casos, y el job lo atraparía junto a `ArgumentException`, con su código y un log P1 como `ExportEvidenceIntegrity`. No es un cambio de una línea, así que queda como propuesta para la revisión.
+
+### El MINOR de la revisión de #356
+
+- **El problema.** La validación de `CompleteExportGenerationCommand` no tenía prueba, y su `ArgumentException` caía en el `catch (Exception)` del envío de la compleción: `HoldsFilesAsync` daba falso, se relanzaba y Hangfire reintentaba tres veces el mismo paquete rechazado.
+- **El cambio.** `CompleteExportGenerationHandler` lanza `ExportCompletionRefusedException` (deriva de `ArgumentException`) antes de leer la fila, por un SHA-256 que no es de 32 bytes, un `kid` fuera de `export-signing-v{n}` o un código fuera de su forma. `GenerateExportJob` la atrapa antes del `catch` genérico y la convierte en `ExportGenerationException`: la exportación falla de inmediato con `ExportGenerationFailed`, sin reintento, y se borra el paquete ya subido. Cualquier otra falla de la compleción sigue el camino de una respuesta perdida (`HoldsFilesAsync`).
+- **Un hallazgo.** Un `kid` como `foo` que da el firmante ya lo rechaza antes `ManifestSignatureV1.Canonicalize()` en el escritor, y también falla de inmediato. El cambio cubre el camino del manejador: la prueba de job lo ejerce con un despachador que altera el `kid` de la compleción.
+
+### Pruebas
+
+- **`Jornada.Modules.Reporting.Tests`:**
+  - `CorrectionsExportFileTests` (22 casos):
+    - las 48 columnas, únicas, cada `*_entry_hash` junto a su `*_seq`, solo `motivo_texto` y `justificacion_texto` como textos, y solo ellos y `numero_trabajador` con defensa contra fórmulas;
+    - las secciones en el orden de REP-028, con cada estado de RN-187 en una sola;
+    - `RF_COR_005_CA2`: la resuelta por el empleador va en `no_aceptada_resuelta_por_empleador`, una fila por evento con su rechazo, el marcaje original, el propuesto y el vigente en la hora de su zona; el motivo y la justificación como texto (esta solo en su evento), y el comentario del rechazo y la evidencia solo como compromiso;
+    - un motivo y una justificación suprimidos: vacíos, con `true` en su columna y el compromiso intacto;
+    - el `entryHash` de cada `seq` en hexadecimal en minúsculas: solo se piden los `seq` referenciados, van vacíos sin `seq`, y uno que falta detiene el archivo;
+    - un motivo y una justificación con `=1+1`, `+52…`, `-HYPERLINK(…)`, `@SUMA(…)`, una coma, comillas, `\n` y `\r\n`, con el escritor real: el apóstrofo, el entrecomillado RFC 4180 y la lectura de vuelta sin mover columnas;
+    - cada estado no aplicado en su sección, con el vigente igual al registrado y sin aplicación;
+    - un `AddPunch` aplicado y una corrección sin eventos;
+    - el archivo vacío con su encabezado, el escape RFC 4180 y la defensa del número con el escritor real;
+    - la regla de inclusión: otro patrón, un centro no alcanzado, una reasignación hacia o desde el periodo, y la adscripción de un `AddPunch` sin marcaje.
+  - `CorrectionsDouble` en `ExportSources`: el doble del contrato, que valida el límite de 200 y registra cada lectura.
+  - `EvidencePackageContentTests`: el paso 5 de `LEEME.txt` con los hashes, y la sección de los textos (suprimidos, sin sal).
+- **`CorrectionExportQueriesTests`** (3 casos, nuevos). Corren sobre SQL Server real, con correcciones hechas por la API "en el presente" (la resolución pide una autenticación reciente):
+  - cada estado de RN-187 con su marcaje registrado y vigente, su aplicación (`AddPunch` e invalidación), sus eventos con la entrada de la cadena cuyo `source` es el evento, el compromiso del motivo igual al de la cadena, el texto del motivo de cada una y el de la justificación solo en el evento `EmployerResolved`, y nunca el texto del rechazo ni de la evidencia;
+  - el periodo (una reasignación desde fuera entra; los eventos posteriores no traen una corrección), los estados pedidos, la página de 200 (un repetido cuenta una vez, 201 se rechaza); ni el tenant B ni una lectura sin tenant ven nada;
+  - la retención (como `jornada_retention_role`) suprime el motivo de una corrección y la justificación de la resolución: llegan con `Text` nulo y `Suppressed`, con el mismo compromiso, y los demás motivos siguen con su texto.
+- **`EvidencePackageTests`** (4 casos nuevos; el primero y el del job ahora esperan `pruebas/` antes de `ledger/` y `datos/correcciones.csv` después, con su encabezado, `Entries` 19, y el `RF_AUT_003_CA1` del job también lo altera):
+  - `RF_COR_005_CA2` de punta a punta: las correcciones reales de TimeTracking y la cadena real anclada por `AnchorDailyRootsJob` (un aceptado, un resuelto por el empleador, un rechazado, uno sin respuesta, tres pendientes y un retirado). Se verifica con `Jornada.Verifier` solo:
+    - el orden pruebas, ledger, correcciones, anclajes;
+    - cada `seq` del CSV está en un tramo recalculado hasta el corte, con el `source` de su evento o marcaje;
+    - cada `*_entry_hash` es el hash que se recalcula de `ledger/` para su `seq`;
+    - el texto del motivo en cada fila y la justificación solo en la de la resolución, nunca el del rechazo ni el de la evidencia;
+    - el marcaje que toca la reasignación y la resolución de hoy quedan fuera del periodo ±1 día y aun así en sus tramos;
+    - un byte cambiado en `datos/correcciones.csv` da `Sha256Mismatch` con su nombre;
+  - con los dobles, un tramo que no empieza en la génesis: el ledger de Ana va de `seq` 3 a 8, con la hoja de D0 (su `seq` 2) como base, y los hashes de las filas son los que se recalculan desde esa hoja;
+  - con los dobles: un `seq` referenciado antes del margen lleva la cadena a la génesis (`[(1, 8, null)]`, con los hashes desde la génesis), una corrección de otro patrón no entra, y un `seq` después del corte detiene el paquete y lo escrito no abre como ZIP;
+  - una plantilla con un archivo `correcciones` se rechaza con `ExportTemplateFileReserved` sin leer ni escribir nada.
+- **`ExportGenerationTests`** (2 casos nuevos, 3 ejecuciones, del MINOR): la compleción con un SHA-256 de 31 bytes, el `kid` `foo` o un código inválido se rechaza y la fila queda `Running` sin cambios; un paquete cuyo `kid` está fuera de forma (del firmante o de la compleción) falla de inmediato con `ExportGenerationFailed`, sin reintento y sin blob.
+
+### Lo que queda
+
+- **RF-COR-005 no entra al registro de gates.** Su CA1 (la resolución y la marca de disputa) es de BLK-F1-019 y BLK-F1-022; la prueba `RF_COR_005_CA2` ya existe para cuando se registre.
+- **La sección "correcciones no aceptadas" destacada en `reporte.pdf`** espera QuestPDF, como el resto del PDF.
+- **El SHA-256 de un adjunto de evidencia** espera los adjuntos (BLK-F2-010, `PA-019-2`). Hoy la evidencia es un texto con su compromiso.
+- **Un tipo propio para los invariantes del paquete**, para que el job no los reintente (ver arriba).
+- **30f:** `datos/convenios.csv` agrega sus propios `seq` referenciados.
+
+### `SUPUESTO:` de esta parte
+
+Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
+
+- **Motivo y justificación como texto; la respuesta y la evidencia, solo como compromiso.** El motivo y la justificación son contenido de la corrección que REP-028 nombra, no "comentarios libres" de la regla de minimización. La respuesta del trabajador y la evidencia van solo como compromiso. `PREGUNTA ABIERTA`: ¿Confirmas que el texto del motivo y de la justificación va por defecto en `correcciones.csv`, y que la respuesta del trabajador y el texto de la evidencia quedan fuera salvo una opción con justificación (como las coordenadas, RF-AUT-002 CA2)?
+- **Sin la sal de los compromisos.** El paquete lleva el texto y el compromiso, pero no la sal, así que la autoridad no puede comprobar con el paquete que el texto es el comprometido en la cadena. `PREGUNTA ABIERTA`: ¿incluir la sal para que la autoridad compruebe el texto contra el compromiso de la cadena?
+- **Suprimido se distingue de vacío con columnas explícitas**: `motivo_suprimido` y `justificacion_suprimida` (`true`/`false`), y no con un texto vacío junto a su compromiso. Una nota nunca tiene texto vacío, pero la columna lo dice sin que el lector tenga que saberlo; `LEEME.txt` lo explica.
+- **El `entryHash` en hexadecimal en minúsculas**, como el manifiesto y `anchor.json`, y no en base64url como los compromisos de la cadena: es el mismo valor que el verificador recalcula y que el manifiesto declara en el corte. Va en una columna junto a cada `seq`, que se queda.
+- **El nuevo orden de las entradas:** `LEEME.txt`, `plantilla/`, `datos/` de la plantilla, `pruebas/`, `ledger/`, `datos/correcciones.csv`, `anclajes/`, `manifest.json` y `manifest.jws`. Las pruebas van antes del ledger porque la hoja del día base es el hash del que parte cada tramo, y `correcciones.csv` va después porque escribe los hashes que el ledger da. Sigue siendo determinista (TST-080): el mismo corte da los mismos bytes. Las correcciones se guardan en memoria entre su lectura y su escritura; son las de la población y el periodo de una exportación.
+- **Las personas por su id de usuario** (`propuesta_por`, `evento_autor`, `evento_en_nombre_de`), sin nombre; el trabajador, por su id y su número.
+- **Las secciones como columna** de un solo archivo, en el orden de REP-028, con una fila por evento.
+- **La regla de inclusión** de arriba: la jornada, o la propuesta por una reasignación, en el periodo; una corrección propuesta en el periodo para una jornada de fuera no entra.
+- **El archivo se escribe aunque esté vacío**, para que su ausencia nunca signifique nada.
+- **`pendiente` reúne `PendingEmployee` y `PendingApproval`**; la columna `estado` los distingue.
+- **El separador es `,`**, no el de la plantilla: el archivo no es de la plantilla.
+- **Los códigos son los nombres de 06** (`ChangeTime`, `Accepted`, `AffectedEmployee`), sin traducir.
+- **Los instantes en la zona de referencia del marcaje** (o de la adscripción), con su desplazamiento y la columna `zona_referencia`; no en la zona de captura.
+- **`aplicacion_seq` vacío** en un cambio de hora, de tipo o una reasignación aplicados: no escriben entrada propia; los aplica el evento que los aceptó o resolvió.
+- **El nombre reservado `correcciones`** y su código `ExportTemplateFileReserved`.
+- **Sin columna del SHA-256 de un adjunto** hasta BLK-F2-010.
+- **"Un marcaje fuera del periodo ±1 día"** de TST-026 se prueba con el marcaje de las 18:00 que toca la reasignación (su entrada cae en el día UTC siguiente al margen) y con los eventos que respondieron días después.

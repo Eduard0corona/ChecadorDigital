@@ -109,6 +109,62 @@ internal static class CsvExportWriter
         return count;
     }
 
+    /// <summary>
+    /// Writes a table that is not of a template and whose rows are read as they are written (<c>datos/correcciones.csv</c> of the package for the authority,
+    /// BLK-F1-030 part 30e) to <paramref name="output"/>, which stays open: the same BOM, line ends, quotes and guard against formulas as
+    /// <see cref="WriteAsync(Stream, char, IReadOnlyList{string}, IReadOnlyList{bool}, IEnumerable{IReadOnlyList{string}}, CancellationToken)"/>.
+    /// </summary>
+    /// <param name="output">Where to write; the BOM goes first when nothing was written to it.</param>
+    /// <param name="separator">The separator of the cells.</param>
+    /// <param name="headers">The header line.</param>
+    /// <param name="text">For each column, whether it holds text a person wrote, guarded against formulas.</param>
+    /// <param name="rows">The rows, each with a cell for each header.</param>
+    /// <param name="cancellationToken">Cancels the writing.</param>
+    /// <returns>How many rows it wrote, the header not counted.</returns>
+    /// <exception cref="ArgumentException">A row or <paramref name="text"/> has not a cell for each header.</exception>
+    public static async Task<long> WriteAsync(
+        Stream output,
+        char separator,
+        IReadOnlyList<string> headers,
+        IReadOnlyList<bool> text,
+        IAsyncEnumerable<IReadOnlyList<string>> rows,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(headers);
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(rows);
+        if (text.Count != headers.Count)
+        {
+            throw new ArgumentException("The table has a guard for each header.", nameof(text));
+        }
+
+        var guarded = text.ToArray();
+        var line = new StringBuilder();
+        long count = 0;
+        var writer = new StreamWriter(output, Utf8WithBom, bufferSize: 64 * 1024, leaveOpen: true);
+        await using (writer.ConfigureAwait(false))
+        {
+            AppendLine(line, headers, separator, guarded: null);
+            await writer.WriteAsync(line, cancellationToken).ConfigureAwait(false);
+            await foreach (var row in rows.WithCancellation(cancellationToken).ConfigureAwait(false))
+            {
+                if (row.Count != headers.Count)
+                {
+                    throw new ArgumentException("Each row of the table has a cell for each header.", nameof(rows));
+                }
+
+                AppendLine(line.Clear(), row, separator, guarded);
+                await writer.WriteAsync(line, cancellationToken).ConfigureAwait(false);
+                count++;
+            }
+
+            await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return count;
+    }
+
     /// <summary>The text of a cell as it goes in the file, guarded against formulas when <paramref name="guard"/> and quoted when it must be.</summary>
     internal static string Cell(string value, char separator, bool guard)
     {

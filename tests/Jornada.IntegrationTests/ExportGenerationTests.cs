@@ -275,6 +275,86 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
     }
 
     [Fact]
+    public async Task A_completion_whose_manifest_is_out_of_form_is_refused_and_the_export_stays_running_and_unchanged()
+    {
+        await using var world = await WorldAsync();
+        var job = await RequestAsync(world.Database, coordinates: false);
+        byte[] generation;
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            generation = (await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(new StartExportGenerationCommand(job), Token)).Value!.RowVersion;
+        }
+
+        var before = await ExportAsync(world.Database, job);
+        var valid = new CompleteExportGenerationCommand(
+            job, generation, [], 0, ExportCutoffs.Json(Now, new Dictionary<EmployeeId, ChainCut>()), new byte[32], "export-signing-v1", "V7Q2-K9M4-XP3D");
+
+        // A SHA-256 of 31 bytes, a kid out of form and a code with a letter Crockford's base32 does not have (U): each refused before the row is read.
+        CompleteExportGenerationCommand[] refusals =
+            [valid with { ManifestSha256 = new byte[31] }, valid with { ManifestKid = "foo" }, valid with { VerificationCode = "V7Q2-K9M4-XP3U" }];
+        foreach (var refused in refusals)
+        {
+            using (TenantScope.Begin(TestDatabase.TenantA))
+            {
+                await using var scope = world.Database.Services.CreateAsyncScope();
+                await Should.ThrowAsync<ExportCompletionRefusedException>(() => scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(refused, Token));
+            }
+
+            var after = await ExportAsync(world.Database, job);
+            (after.Status, after.CompletedAtUtc, after.RowCount, after.CutoffJson, after.ManifestSha256, after.ManifestKid, after.VerificationCode, after.UpdatedAtUtc)
+                .ShouldBe((nameof(ExportJobStatus.Running), null, null, before.CutoffJson, null, null, null, before.UpdatedAtUtc));
+            after.RowVersion.ShouldBe(before.RowVersion, "the row is not written");
+            (await FilesAsync(world.Database, job)).ShouldBeEmpty();
+            (await PunchPipelineTests.EventsAsync(world.Database)).ShouldNotContain(static message => message.Type == nameof(ExportCompletedV1));
+        }
+
+        // The same completion with every value in form completes it: the refusals were for the values only.
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(valid, Token)).IsSuccess.ShouldBeTrue();
+        }
+
+        (await ExportAsync(world.Database, job)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_package_whose_kid_is_out_of_form_fails_the_export_at_once_without_a_retry_and_leaves_no_blob(bool refusedByTheCompletion)
+    {
+        await using var world = await WorldAsync();
+
+        // The signer names a kid out of form (the writer refuses it when it writes manifest.jws), or the package is whole and committed and its
+        // completion carries one (the handler refuses it): either way the same package fails again, so not even an attempt before the last one retries.
+        if (refusedByTheCompletion)
+        {
+            world.Faults.CompletionKid = "foo";
+        }
+        else
+        {
+            world.Signer.Kid = "foo";
+        }
+
+        var job = await RequestAsync(world.Database, coordinates: false);
+
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = world.Database.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<GenerateExportJob>().GenerateAsync(job, lastAttempt: false, Token);
+        }
+
+        var export = await ExportAsync(world.Database, job);
+        (export.Status, export.ErrorCode, export.ManifestKid, export.ManifestSha256, export.VerificationCode)
+            .ShouldBe((nameof(ExportJobStatus.Failed), ExportGenerationErrors.GenerationFailed, null, null, null));
+        (await FilesAsync(world.Database, job)).ShouldBeEmpty();
+        (await BlobsAsync(world.Container)).ShouldBeEmpty("the package of a refused completion is deleted, and a refused signature is never committed");
+        var ended = (await PunchPipelineTests.EventsAsync(world.Database)).Single(static message => message.Type == nameof(ExportCompletedV1));
+        PunchPipelineTests.Read<ExportCompletedV1>(ended).Status.ShouldBe(ExportJobOutcome.Failed);
+    }
+
+    [Fact]
     public async Task A_transient_failure_reading_the_template_is_retried_and_only_a_definition_that_no_longer_fits_fails_the_export_at_once()
     {
         await using var world = await WorldAsync();
@@ -562,6 +642,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             services.AddSingleton<IOrganizationQueries>(sources.Organization);
             services.AddSingleton<IAttendanceQueries>(sources.Attendance);
             services.AddSingleton<ITimeTrackingQueries>(sources.TimeTracking);
+            services.AddSingleton<ICorrectionExportQueries>(sources.Corrections);
             services.AddSingleton<IIntegrityLedger>(sources.Ledger);
             services.AddSingleton<IIntegrityEvidence>(evidence);
             services.AddSingleton<IManifestSigner>(signer);
@@ -757,15 +838,21 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         }
     }
 
-    /// <summary>The signer of the platform (<see cref="LocalManifestKeys"/>), during whose signature the worker stops when a test says so.</summary>
+    /// <summary>
+    /// The signer of the platform (<see cref="LocalManifestKeys"/>), during whose signature the worker stops when a test says so, and which names another
+    /// kid in its signature when a test says so.
+    /// </summary>
     private sealed class StoppableSigner(LocalManifestKeys keys) : IManifestSigner
     {
         public Action? WhileSigning { get; set; }
 
-        public Task<ManifestSignatureV1> SignAsync(ReadOnlyMemory<byte> manifest, CancellationToken cancellationToken)
+        public string? Kid { get; set; }
+
+        public async Task<ManifestSignatureV1> SignAsync(ReadOnlyMemory<byte> manifest, CancellationToken cancellationToken)
         {
             WhileSigning?.Invoke();
-            return keys.SignAsync(manifest, cancellationToken);
+            var signature = await keys.SignAsync(manifest, cancellationToken);
+            return Kid is { } kid ? signature with { Kid = kid } : signature;
         }
     }
 
@@ -780,13 +867,24 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
     private sealed class Faults
     {
         public LostAnswer LostCompletion { get; set; }
+
+        /// <summary>The kid a completion carries to its handler instead of its own, when a test says so.</summary>
+        public string? CompletionKid { get; set; }
     }
 
-    /// <summary>The dispatcher of a scope, which cuts the connection of a completion before or after its commit when a test says so.</summary>
+    /// <summary>
+    /// The dispatcher of a scope, which cuts the connection of a completion before or after its commit, or gives the handler a completion with another
+    /// kid, when a test says so.
+    /// </summary>
     private sealed class FaultyDispatcher(IDispatcher inner, Faults faults) : IDispatcher
     {
         public async Task<Result<TResult>> Send<TResult>(ICommand<TResult> command, CancellationToken cancellationToken)
         {
+            if (command is CompleteExportGenerationCommand completion && faults.CompletionKid is { } kid)
+            {
+                return await inner.Send((ICommand<TResult>)(object)(completion with { ManifestKid = kid }), cancellationToken);
+            }
+
             if (command is not CompleteExportGenerationCommand || faults.LostCompletion == LostAnswer.None)
             {
                 return await inner.Send(command, cancellationToken);

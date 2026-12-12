@@ -88,6 +88,11 @@ public sealed class EvidencePackageContentTests
         text.ShouldContain("/.well-known/jwks.json");
         text.ShouldContain("Las horas de los marcajes capturados sin conexión son estimaciones", Case.Sensitive);
         text.ShouldContain("no llevan prueba de inclusión");
+        text.ShouldContain("5. Cada seq de datos/correcciones.csv (evento_seq, original_seq, aplicacion_seq) está en un tramo de ledger/", Case.Sensitive);
+        text.ShouldContain("(evento_entry_hash, original_entry_hash, aplicacion_entry_hash, en hexadecimal) es el de esa entrada recalculado en el paso 3", Case.Sensitive);
+        text.ShouldContain("TEXTOS DE LAS CORRECCIONES");
+        text.ShouldContain("con motivo_suprimido o justificacion_suprimida en true", Case.Sensitive);
+        text.ShouldContain("La sal de los compromisos no va en el paquete", Case.Sensitive);
 
         // The same request, the same bytes.
         EvidencePackageContent.Readme(
