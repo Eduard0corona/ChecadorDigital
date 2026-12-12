@@ -81,8 +81,9 @@ internal static class EvidencePackageContent
     }
 
     /// <summary>
-    /// The bytes of <c>LEEME.txt</c> (04 REP-028): what the package is, its scope, reason and reference, its contents, how to verify it and the note of
-    /// probative scope on the hours of the punches captured offline (RN-007), in Spanish of Mexico, UTF-8 with BOM and CRLF like the CSV files. Fixed
+    /// The bytes of <c>LEEME.txt</c> (04 REP-028): what the package is, its scope, reason and reference, its contents, how to verify it, the texts of the
+    /// corrections and the note of probative scope on the hours of the punches captured offline (RN-007), in Spanish of Mexico, UTF-8 with BOM and CRLF
+    /// like the CSV files. Fixed
     /// text but for the folio, the code of verification, the period, the reason and the reference, the same values as <c>manifest.json</c>: no name, no
     /// RFC, no id of a worker. The reference is written on one line (a control character becomes a space).
     /// </summary>
@@ -116,7 +117,8 @@ internal static class EvidencePackageContent
         Add("CONTENIDO");
         Add("- manifest.json: el manifiesto (jornada-manifest/v1).");
         Add("- manifest.jws: la firma JWS ES256 de los bytes exactos de manifest.json, con la carga separada (jornada-signature/v1).");
-        Add("- datos/: los archivos de la plantilla de formato; los CSV van en UTF-8 con BOM.");
+        Add("- datos/: los archivos de la plantilla de formato y correcciones.csv, la bitácora de toda corrección del periodo por sección con el seq");
+        Add("  y el hash de la entrada de la cadena de cada evento; los CSV van en UTF-8 con BOM.");
         Add("- plantilla/: la versión de la plantilla de formato usada.");
         Add("- ledger/{id}.jsonl: los tramos de la cadena canónica de cada persona trabajadora (jornada-ledger/v1), una entrada por línea.");
         Add("- pruebas/{fecha}/{id}.json: la prueba de inclusión de la última entrada de una persona trabajadora en un día UTC anclado (jornada-proof/v1).");
@@ -129,8 +131,21 @@ internal static class EvidencePackageContent
         Add("3. Cada tramo de ledger/ se recalcula línea por línea desde la hoja de la prueba de su día base (o desde la génesis si empieza en la");
         Add("   entrada 1); el tramo que termina en el corte termina en el hash que declara manifest.json.");
         Add("4. Cada prueba de pruebas/ verifica contra el anclaje de su día en anclajes/, y cada anclaje está encadenado al del día anterior.");
-        Add("La herramienta jornada-verify y el verificador de referencia en Python hacen todos estos pasos. El folio o el código de verificación");
-        Add("permiten consultar el paquete en el sitio de verificación.");
+        Add("5. Cada seq de datos/correcciones.csv (evento_seq, original_seq, aplicacion_seq) está en un tramo de ledger/{trabajador_id}.jsonl, y su");
+        Add("   hash (evento_entry_hash, original_entry_hash, aplicacion_entry_hash, en hexadecimal) es el de esa entrada recalculado en el paso 3; la");
+        Add("   entrada de un evento_seq tiene por source el evento_id, y la de un original_seq, el marcaje_id.");
+        Add("La herramienta jornada-verify y el verificador de referencia en Python hacen los pasos 1 a 4; el paso 5 se hace con los archivos de");
+        Add("datos/correcciones.csv y ledger/. El folio o el código de verificación permiten consultar el paquete en el sitio de verificación.");
+        Add();
+        Add("TEXTOS DE LAS CORRECCIONES");
+        Add("datos/correcciones.csv lleva el texto del motivo de cada corrección (motivo_texto) y el de la justificación de la resolución del patrón");
+        Add("(justificacion_texto, en la fila de su evento EmployerResolved; en las demás filas, justificacion_texto y justificacion_suprimida van");
+        Add("vacías). La respuesta de la persona trabajadora y la evidencia van solo como compromiso (nota_compromiso, evidencia_compromiso), sin");
+        Add("su texto. Un texto que la política de retención suprimió va vacío, con motivo_suprimido o justificacion_suprimida en true, y su");
+        Add("compromiso se conserva; un texto no suprimido nunca va vacío.");
+        Add("La sal de los compromisos no va en el paquete: un texto no se puede comprobar contra su compromiso con los archivos del paquete.");
+        Add("En los CSV, un texto escrito por una persona que empieza con =, +, -, @, un tabulador o un retorno de carro lleva antepuesto un");
+        Add("apóstrofo (') para que una hoja de cálculo no lo ejecute como fórmula.");
         Add();
         Add("NOTA DE ALCANCE PROBATORIO");
         Add("Las horas de los marcajes capturados sin conexión son estimaciones: no son tiempos certificados ni prueba independiente de cuándo");

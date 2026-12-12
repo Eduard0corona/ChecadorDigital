@@ -28,11 +28,14 @@ internal sealed record GeneratedExportFile(string FileName, string ContentType, 
 /// <param name="Employer">The employer, as it was read for the files.</param>
 /// <param name="RuleSetVersions">The <c>RuleSetVersion</c> of the workdays written (RN-222), sorted by ordinal text without repeating any; empty when
 /// the template has no file of workdays or none was in the export.</param>
+/// <param name="Workers">The population of the export with their relations, in the order of the pages, as the first pass read it with the cut: what the
+/// rest of the package reads in the same snapshot (the corrections of <c>datos/correcciones.csv</c>, BLK-F1-030 part 30e).</param>
 internal sealed record GeneratedAuthorityExport(
     IReadOnlyList<GeneratedExportFile> Files,
     IReadOnlyDictionary<EmployeeId, ChainCut> Cut,
     EmployerProfile Employer,
-    IReadOnlyList<string> RuleSetVersions)
+    IReadOnlyList<string> RuleSetVersions,
+    IReadOnlyList<AuthorityExportGenerator.ExportWorker> Workers)
 {
     /// <summary>The rows of every file (06 ENT-ExportJob <c>RowCount</c>).</summary>
     public int RowCount => Files.Sum(static file => file.RowCount);
@@ -72,6 +75,12 @@ internal static class ExportGenerationErrors
     /// anchor read for the package does not hold. An integrity incident: generating it again fails again, and no package that does not verify is written.
     /// </summary>
     public const string EvidenceIntegrity = "ExportEvidenceIntegrity";
+
+    /// <summary>
+    /// A file of the template has the name of a file the package writes itself (<c>datos/correcciones.csv</c>, BLK-F1-030 part 30e): the package would
+    /// hold two files with one path. Generating it again fails again, until the platform publishes a version of the template with another name.
+    /// </summary>
+    public const string TemplateFileReserved = "ExportTemplateFileReserved";
 }
 
 /// <summary>An export that cannot be generated, with the code the job records (06 ENT-ExportJob <c>ErrorCode</c>); generating it again fails again.</summary>
@@ -163,6 +172,7 @@ internal sealed class AuthorityExportGenerator(
         var labels = new WorkSiteLabelCache(organization);
         var ruleSets = new SortedSet<string>(StringComparer.Ordinal);
         Dictionary<EmployeeId, ChainCut> cut = [];
+        List<ExportWorker> population = [];
         List<GeneratedExportFile> files = [];
         foreach (var file in plan.Template.Files)
         {
@@ -172,7 +182,9 @@ internal sealed class AuthorityExportGenerator(
             await using (upload.ConfigureAwait(false))
             {
                 using var hashed = new ExportFileStream(upload.Content);
-                var rows = Rows(plan, employer, layout, labels, ruleSets, files.Count == 0 ? cut : null, cancellationToken);
+                var rows = files.Count == 0
+                    ? Rows(plan, employer, layout, labels, ruleSets, new FirstPass(cut, population), cancellationToken)
+                    : Rows(plan, employer, layout, labels, ruleSets, null, cancellationToken);
                 var count = await CsvExportWriter.WriteAsync(hashed, layout, rows, cancellationToken).ConfigureAwait(false);
                 await hashed.FlushAsync(cancellationToken).ConfigureAwait(false);
                 var written = new GeneratedExportFile(name, CsvContentType, checked((int)count), hashed.Sha256(), hashed.Length);
@@ -183,7 +195,7 @@ internal sealed class AuthorityExportGenerator(
             }
         }
 
-        return new GeneratedAuthorityExport(files, cut, employer, [.. ruleSets]);
+        return new GeneratedAuthorityExport(files, cut, employer, [.. ruleSets], population);
     }
 
     /// <summary>
@@ -230,7 +242,7 @@ internal sealed class AuthorityExportGenerator(
         ExportLayout layout,
         WorkSiteLabelCache labels,
         ISet<string> ruleSets,
-        Dictionary<EmployeeId, ChainCut>? cut,
+        FirstPass? first,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         EmployeeId? after = null;
@@ -251,12 +263,14 @@ internal sealed class AuthorityExportGenerator(
             }
 
             EmployeeId[] ids = [.. workers.Select(static worker => worker.Employee)];
-            if (cut is not null)
+            if (first is not null)
             {
                 foreach (var (employee, head) in await ledger.GetChainHeadsAsync(ids, cancellationToken).ConfigureAwait(false))
                 {
-                    cut[employee] = head;
+                    first.Cut[employee] = head;
                 }
+
+                first.Population.AddRange(workers);
             }
 
             var names = await organization.GetEmployeeDisplayNamesAsync(ids, cancellationToken).ConfigureAwait(false);
@@ -379,6 +393,11 @@ internal sealed class AuthorityExportGenerator(
             (Employments.FirstOrDefault(employment => employment.HireDate <= date && (employment.TerminationDate is not { } last || date <= last))
                 ?? Employments[^1]).EmployeeNumber;
     }
+
+    /// <summary>What the first pass reads besides its rows: the cut by <c>seq</c> and the population, of the same moment as every pass.</summary>
+    /// <param name="Cut">The head of the chain of each worker that has one.</param>
+    /// <param name="Population">The workers of the export, in the order of the pages.</param>
+    private sealed record FirstPass(Dictionary<EmployeeId, ChainCut> Cut, List<ExportWorker> Population);
 
     /// <summary>What the rows of one worker need.</summary>
     private sealed record WorkerContext(
