@@ -158,7 +158,8 @@ internal static class LegalHolds
     /// Whether <paramref name="hold"/> covers, at <paramref name="at"/>, the datum of <paramref name="category"/> of <paramref name="subject"/> about
     /// <paramref name="dataDays"/>: the rule of <c>IsHeld()</c> (D28). A hold covers when it is in force at that instant, names the category, its period
     /// meets the days of the datum and its subject is the person, a work site or legal entity where the person was on one of those days, or the tenant.
-    /// A hold on a work site or legal entity also covers a person with no adscriptions or no employments to place them: it fails closed.
+    /// A hold on a work site or legal entity also covers a person Organization cannot place on a day of the datum (no adscription or employment that
+    /// day, or none at all): it fails closed.
     /// </summary>
     /// <param name="hold">The hold.</param>
     /// <param name="subject">The person the datum is about, with where they were placed over time (Organization).</param>
@@ -184,15 +185,20 @@ internal static class LegalHolds
             return false;
         }
 
-        // A person Organization cannot place (no adscriptions, no employments: an incomplete history, a dissociated record) cannot be told apart from
-        // one who was in the work site or legal entity, so a hold on either freezes the datum instead of letting it be suppressed (D28, D56).
+        // A person Organization cannot place on a day of the datum (no adscriptions or employments at all, or none on that day: an incomplete history,
+        // a gap, a punch after the termination, which D18 never discards) cannot be told apart from one who was in the work site or legal entity, so a
+        // hold on either freezes the datum instead of letting it be suppressed (D28, D56). Only a person placed somewhere else on every day is free.
         return scope.Type switch
         {
             LegalHoldScopeType.Employee => subject.Employee.Value == scope.ScopeId,
-            LegalHoldScopeType.WorkSite => subject.Adscriptions.Count == 0 || subject.Adscriptions.Any(adscription =>
-                adscription.WorkSiteId == scope.ScopeId && days.Meets(adscription.ValidFrom, adscription.ValidTo?.PlusDays(-1))),
-            LegalHoldScopeType.Employer => subject.Employments.Count == 0 || subject.Employments.Any(employment =>
-                employment.EmployerId == scope.ScopeId && days.Meets(employment.HireDate, employment.TerminationDate)),
+            LegalHoldScopeType.WorkSite =>
+                HasUnplacedDay(days, dataDays is not null, subject.Adscriptions.Select(adscription => new Days(adscription.ValidFrom, adscription.ValidTo?.PlusDays(-1))))
+                || subject.Adscriptions.Any(adscription =>
+                    adscription.WorkSiteId == scope.ScopeId && days.Meets(adscription.ValidFrom, adscription.ValidTo?.PlusDays(-1))),
+            LegalHoldScopeType.Employer =>
+                HasUnplacedDay(days, dataDays is not null, subject.Employments.Select(employment => new Days(employment.HireDate, employment.TerminationDate)))
+                || subject.Employments.Any(employment =>
+                    employment.EmployerId == scope.ScopeId && days.Meets(employment.HireDate, employment.TerminationDate)),
             LegalHoldScopeType.Tenant => true,
 
             // Fails closed: a kind of scope this code does not know freezes rather than lets a suppression through.
@@ -238,6 +244,51 @@ internal static class LegalHolds
     }
 
     /// <summary>A range of days, inclusive at both ends; a null end is unbounded.</summary>
+    /// <summary>
+    /// Whether the person cannot be placed by <paramref name="periods"/> (inclusive days, each <see cref="Days.First"/> set) on some day of
+    /// <paramref name="days"/>: with no period at all, always; for a datum with days of its own (<paramref name="dated"/>), when one of them is in no period;
+    /// for a datum without days of its own, never otherwise (it is placed wherever the person ever was).
+    /// </summary>
+    private static bool HasUnplacedDay(Days days, bool dated, IEnumerable<Days> periods)
+    {
+        var placed = periods.Where(period => !period.IsEmpty).OrderBy(period => period.First).ToList();
+        if (placed.Count == 0)
+        {
+            return true;
+        }
+
+        if (!dated || days.First is not { } cursor)
+        {
+            return false;
+        }
+
+        foreach (var period in placed)
+        {
+            if (period.Last is { } periodLast && periodLast < cursor)
+            {
+                continue;
+            }
+
+            if (period.First!.Value > cursor)
+            {
+                return true;
+            }
+
+            if (period.Last is not { } last)
+            {
+                return false;
+            }
+
+            cursor = last.PlusDays(1);
+            if (days.Last is { } daysLast && cursor > daysLast)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private readonly record struct Days(LocalDate? First, LocalDate? Last)
     {
         public bool IsEmpty => First is { } first && Last is { } last && last < first;

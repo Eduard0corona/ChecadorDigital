@@ -120,6 +120,34 @@ public sealed class LegalHoldsTests
     }
 
     [Fact]
+    public void D28_a_datum_on_a_day_the_person_cannot_be_placed_is_held_by_a_work_site_or_legal_entity_hold()
+    {
+        // At site A until 2026-03-31, at site B from 2026-04-10: nobody can place the person from 04-01 to 04-09.
+        var withGap = Worker with
+        {
+            Adscriptions =
+            [
+                new AdscriptionPeriod(SiteA, "America/Mexico_City", new LocalDate(2026, 1, 1), new LocalDate(2026, 4, 1)),
+                new AdscriptionPeriod(SiteB, "America/Mexico_City", new LocalDate(2026, 4, 10), null),
+            ],
+        };
+        var onSiteA = Place(LegalHoldScopeType.WorkSite, SiteA, [DataCategory.Selfie]);
+        var onSiteB = Place(LegalHoldScopeType.WorkSite, SiteB, [DataCategory.Selfie]);
+        var onEmployerY = Place(LegalHoldScopeType.Employer, EmployerY, [DataCategory.Selfie]);
+
+        LegalHolds.Covers(onSiteA, withGap, DataCategory.Selfie, Day(2026, 4, 5), PlacedAt).ShouldBeTrue("in the gap: it may come from site A");
+        LegalHolds.Covers(onSiteB, withGap, DataCategory.Selfie, Day(2026, 4, 5), PlacedAt).ShouldBeTrue("in the gap: it may come from site B");
+        LegalHolds.Covers(onSiteA, withGap, DataCategory.Selfie, Days(2026, 4, 8, 2026, 4, 12), PlacedAt).ShouldBeTrue("one of its days is in the gap");
+        LegalHolds.Covers(onSiteA, withGap, DataCategory.Selfie, Day(2026, 4, 10), PlacedAt).ShouldBeFalse("placed at site B that day");
+        LegalHolds.Covers(onSiteA, withGap, DataCategory.Selfie, Day(2025, 12, 31), PlacedAt).ShouldBeTrue("before any adscription");
+        LegalHolds.Covers(onEmployerY, Worker, DataCategory.Selfie, Day(2026, 7, 15), PlacedAt).ShouldBeTrue("between two relations");
+        LegalHolds.Covers(onEmployerY, Worker, DataCategory.Selfie, Day(2026, 3, 2), PlacedAt).ShouldBeFalse("placed with employer X that day");
+        LegalHolds.Covers(onSiteA, withGap, DataCategory.Selfie, null, PlacedAt).ShouldBeTrue("a datum without days of its own: ever at site A");
+        LegalHolds.Covers(onEmployerY, Worker with { Employments = [Worker.Employments[0]] }, DataCategory.Selfie, null, PlacedAt)
+            .ShouldBeFalse("a datum without days of its own and never with employer Y");
+    }
+
+    [Fact]
     public void D56_TST_098_d_a_hold_covers_only_the_categories_it_names()
     {
         var hold = Place(LegalHoldScopeType.Employee, Worker.Employee.Value, [DataCategory.Selfie, DataCategory.Location]);
@@ -162,7 +190,7 @@ public sealed class LegalHoldsTests
 
         LegalHolds.Covers(hold, Worker, DataCategory.Requests, Day(2026, 1, 1), PlacedAt).ShouldBeTrue("the hire date");
         LegalHolds.Covers(hold, Worker, DataCategory.TimeRecord, Day(2026, 6, 30), PlacedAt).ShouldBeTrue("the termination date is included");
-        LegalHolds.Covers(hold, Worker, DataCategory.TimeRecord, Day(2026, 7, 15), PlacedAt).ShouldBeFalse("between two relations");
+        LegalHolds.Covers(hold, Worker, DataCategory.TimeRecord, Day(2026, 7, 15), PlacedAt).ShouldBeTrue("between two relations nobody can place the person: held");
         LegalHolds.Covers(hold, Worker, DataCategory.TimeRecord, Day(2026, 8, 5), PlacedAt).ShouldBeFalse("the relation of that day is with employer Y");
         LegalHolds.Covers(hold, Worker, DataCategory.TimeRecord, null, PlacedAt).ShouldBeTrue("a datum without a day of its own");
         LegalHolds.Covers(hold, Colleague, DataCategory.TimeRecord, null, PlacedAt).ShouldBeFalse("never with employer X");
