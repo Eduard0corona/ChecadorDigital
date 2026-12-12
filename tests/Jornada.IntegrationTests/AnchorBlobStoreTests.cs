@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using Azure.Core;
+using Azure.Core.Pipeline;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Jornada.Application;
@@ -54,7 +56,10 @@ public sealed class AnchorBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
     [Fact]
     public async Task A_written_blob_is_in_the_container_without_the_first_segment_with_its_type_and_reads_back_with_its_etag_and_version()
     {
-        var container = await azurite.NewContainerAsync();
+        var requests = new RequestRecorder();
+        var options = new BlobClientOptions();
+        options.AddPolicy(requests, HttpPipelinePosition.PerRetry);
+        var container = await azurite.NewContainerAsync(options);
         var store = new BlobAnchorStore(container, new FixedTenant(Tenant));
         var anchor = Encoding.UTF8.GetBytes("""{"v":1}""");
         var leaves = new byte[] { 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 1, 2, 3 };
@@ -73,8 +78,18 @@ public sealed class AnchorBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
 
         var properties = (await container.GetBlobClient("v1/0199a000-0000-7000-8000-00000000000a/2027/01/05/anchor.json").GetPropertiesAsync(cancellationToken: Token)).Value;
         properties.ContentType.ShouldBe("application/json");
-#pragma warning disable CA5351 // Not a security hash: the Content-MD5 the service checked against the bytes it received (the anchor is SHA-256).
-        properties.ContentHash.ShouldBe(MD5.HashData(anchor), "the MD5 the service checked when it received the blob");
+#pragma warning disable CA5351 // Not a security hash: the Content-MD5 the service checks against the bytes it receives (the anchor is SHA-256).
+        // The service computes and keeps an MD5 even without the header, so only the request tells that the store sent it for the service to check: a byte
+        // changed on the way is refused (400 Md5Mismatch) and never anchored.
+        requests.Snapshot()
+            .Where(static request => request.Method == "PUT" && request.Path.EndsWith("/anchor.json", StringComparison.Ordinal))
+            .ShouldHaveSingleItem()
+            .ContentMd5.ShouldBe(Convert.ToBase64String(MD5.HashData(anchor)), "the store sends Content-MD5 (TransferValidation)");
+        requests.Snapshot()
+            .Where(static request => request.Method == "PUT" && request.Path.EndsWith(".jsonl.gz", StringComparison.Ordinal))
+            .ShouldHaveSingleItem()
+            .ContentMd5.ShouldBe(Convert.ToBase64String(MD5.HashData(leaves)), "the leaves file too");
+        properties.ContentHash.ShouldBe(MD5.HashData(anchor), "the MD5 the service kept");
 #pragma warning restore CA5351
         properties.Metadata.ShouldBeEmpty("no personal data in metadata (05 §13.5)");
         written.Blob.ETag.ShouldBe(properties.ETag.ToString());
@@ -114,6 +129,30 @@ public sealed class AnchorBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
         other.Blob.ETag.ShouldBe(first.Blob.ETag);
         (await store.ReadAsync(path, Token)).ShouldNotBeNull().Content.ToArray().ShouldBe("first"u8.ToArray());
         (await BlobsAsync(container)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task The_first_anchor_day_of_the_tenant_is_its_earliest_document_whatever_the_leaves_and_the_other_tenants_hold()
+    {
+        var container = await azurite.NewContainerAsync();
+        var store = new BlobAnchorStore(container, new FixedTenant(Tenant));
+        var otherStore = new BlobAnchorStore(container, new FixedTenant(OtherTenant));
+        (await store.FirstAnchorDayAsync(Token)).ShouldBeNull("no document yet");
+
+        // Leaves of an earlier day without its document, a document of the other tenant earlier still, and the documents of this tenant across a month and
+        // a year, written out of order.
+        (await store.WriteOnceAsync(store.LeavesPath(Day.AddDays(-3), Employer), "x"u8.ToArray(), Token)).Created.ShouldBeTrue();
+        (await otherStore.WriteOnceAsync(otherStore.AnchorPath(Day.AddDays(-10)), "x"u8.ToArray(), Token)).Created.ShouldBeTrue();
+        (await store.FirstAnchorDayAsync(Token)).ShouldBeNull("leaves are not a document, and the other tenant is not this one");
+
+        foreach (var day in new[] { new DateOnly(2027, 2, 1), new DateOnly(2026, 12, 31), new DateOnly(2027, 1, 10) })
+        {
+            (await store.WriteOnceAsync(store.AnchorPath(day), "x"u8.ToArray(), Token)).Created.ShouldBeTrue();
+        }
+
+        (await store.FirstAnchorDayAsync(Token)).ShouldBe(new DateOnly(2026, 12, 31));
+        (await otherStore.FirstAnchorDayAsync(Token)).ShouldBe(Day.AddDays(-10));
+        await Should.ThrowAsync<InvalidOperationException>(() => new BlobAnchorStore(container, new FixedTenant(null)).FirstAnchorDayAsync(Token));
     }
 
     [Fact]
@@ -238,6 +277,29 @@ public sealed class AnchorBlobStoreTests(TzdbBlobStoreTests.Azurite azurite) : I
         }
 
         return names;
+    }
+
+    // Records the method, the path and the Content-MD5 of every request the client sends, after the SDK has added its headers.
+    private sealed class RequestRecorder : HttpPipelineSynchronousPolicy
+    {
+        private readonly List<(string Method, string Path, string? ContentMd5)> _requests = [];
+
+        public IReadOnlyList<(string Method, string Path, string? ContentMd5)> Snapshot()
+        {
+            lock (_requests)
+            {
+                return [.. _requests];
+            }
+        }
+
+        public override void OnSendingRequest(HttpMessage message)
+        {
+            message.Request.Headers.TryGetValue("Content-MD5", out var contentMd5);
+            lock (_requests)
+            {
+                _requests.Add((message.Request.Method.ToString(), message.Request.Uri.Path, contentMd5));
+            }
+        }
     }
 
     private sealed class FixedTenant(TenantId? tenant) : ITenantContext

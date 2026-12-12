@@ -62,6 +62,7 @@
   </Folder>
   <Folder Name="/src/Tools/">
     <Project Path="src/Tools/Jornada.Verifier/Jornada.Verifier.csproj" />
+    <Project Path="src/Tools/Jornada.Verifier.Cli/Jornada.Verifier.Cli.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Jornada.Repo.Tests/Jornada.Repo.Tests.csproj" />
@@ -81,6 +82,7 @@
     <Project Path="tests/Jornada.Api.Tests/Jornada.Api.Tests.csproj" />
     <Project Path="tests/Jornada.ArchitectureTests/Jornada.ArchitectureTests.csproj" />
     <Project Path="tests/Jornada.Verifier.Tests/Jornada.Verifier.Tests.csproj" />
+    <Project Path="tests/Jornada.Verifier.Cli.Tests/Jornada.Verifier.Cli.Tests.csproj" />
   </Folder>
   <Folder Name="/tests/ArchitectureFixtures/">
     <Project Path="tests/ArchitectureFixtures/Jornada.Modules.FxR3Tenant/Jornada.Modules.FxR3Tenant.csproj" />

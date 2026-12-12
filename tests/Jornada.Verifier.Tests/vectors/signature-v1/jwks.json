@@ -1,0 +1,837 @@
+{
+  "spec": "jornada-signature/v1 jwks",
+  "description": "JWK Sets (BLK-F1-030, ADR-IMP-011) con su lectura: 'error' (null si el lector lo acepta; si no, InvalidJson: no es JSON con las restricciones de la forma canónica; Malformed: no es un objeto con 'keys' arreglo de objetos; DuplicateKid: dos entradas con el mismo kid), 'kids' (el kid de cada entrada que lo tiene como texto, en orden ordinal) y 'keys' (los kid de las entradas que son exactamente una llave del perfil: EC P-256 para ES256 con kid export-signing-v{n}, solo kty, crv, kid, x, y y opcionalmente alg ES256 y use sig, x e y de 32 bytes en base64url estricto, menores que p y en la curva). Una firma que nombra un kid listado que no es llave da MalformedKey. Cada caso cambia el JWK Set publicado de signature.json.",
+  "cases": [
+    {
+      "name": "published: v1 and v2",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "with whitespace and the members in another order",
+      "jwks": "{\n  \"keys\": [\n    {\n      \"y\": \"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\",\n      \"x\": \"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\n      \"use\": \"sig\",\n      \"kty\": \"EC\",\n      \"kid\": \"export-signing-v1\",\n      \"crv\": \"P-256\",\n      \"alg\": \"ES256\"\n    },\n    {\n      \"y\": \"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\",\n      \"x\": \"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\n      \"use\": \"sig\",\n      \"kty\": \"EC\",\n      \"kid\": \"export-signing-v2\",\n      \"crv\": \"P-256\",\n      \"alg\": \"ES256\"\n    }\n  ]\n}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v2 before v1",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "with members of the set the reader ignores",
+      "jwks": "{\"cacheSeconds\":3600,\"issuer\":\"https://verify.jornada.mx\",\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "with an RSA key of another kid",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"e\":\"AQAB\",\"kid\":\"legacy-rsa-1\",\"kty\":\"RSA\",\"n\":\"sXch\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2",
+          "legacy-rsa-1"
+        ]
+      }
+    },
+    {
+      "name": "with a P-384 key of another kid",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"crv\":\"P-384\",\"kid\":\"export-signing-p384\",\"kty\":\"EC\",\"x\":\"AA\",\"y\":\"AA\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-p384",
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "with an entry without kid",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"k\":\"c2VjcmV0\",\"kty\":\"oct\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "with an entry whose kid is a number",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"kid\":3,\"kty\":\"EC\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "with an entry whose kid is null",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"kid\":null,\"kty\":\"EC\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "an empty set",
+      "jwks": "{\"keys\":[]}",
+      "expected": {
+        "error": null,
+        "keys": [],
+        "kids": []
+      }
+    },
+    {
+      "name": "v1 without alg and use",
+      "jwks": "{\"keys\":[{\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with its kid escaped in the JSON",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v\\u0031\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v3 with an x below 2^224",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v3\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAU\",\"y\":\"RZJDuapYGAb-kTvOmYF63hHKUDxk2aPFM0FcCDJI-8w\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2",
+          "export-signing-v3"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2",
+          "export-signing-v3"
+        ]
+      }
+    },
+    {
+      "name": "v1 as its opposite point (x, p - y): another key of the curve",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"jnSzffXY_LYO8s4yMy3BIsTtwAFxDnMTq4pTlHhe1dg\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with alg ES384",
+      "jwks": "{\"keys\":[{\"alg\":\"ES384\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with alg none",
+      "jwks": "{\"keys\":[{\"alg\":\"none\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with use enc",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"enc\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with key_ops",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"key_ops\":[\"verify\"],\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with a member d (not the one of v1)",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"d\":\"iBDZUF8Hcevr4NFI7TEFQv5IZK3qApEcdIw8Q3OSsWk\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with x5c",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"x5c\":[\"bm90IGEgY2VydGlmaWNhdGU=\"],\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with kty RSA",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"RSA\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with kty null",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":null,\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with crv P-384",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-384\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with crv p-256 in lowercase",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"p-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with alg as a number",
+      "jwks": "{\"keys\":[{\"alg\":7,\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 without crv",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 without x",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with x as a number",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":1,\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with an x of 31 bytes",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"pGw2QRxrN_mD5VQhbIAl0X_wRYlRXKTRyb_6OollbA\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with an x of 33 bytes (a leading zero)",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"AJGkbDZBHGs3-YPlVCFsgCXRf_BFiVFcpNHJv_o6iWVs\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with x padded (=)",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw=\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with bits beyond the bytes in x",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWx\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with bits beyond the bytes in y",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKid\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with a + in x (standard base64)",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"+aRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with a space in x",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\" aRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 off the curve (y + 1)",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKig\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with x and y swapped",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\",\"y\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with x and y zero",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"y\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with x = p",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"_____wAAAAEAAAAAAAAAAAAAAAD_______________8\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v1 with a kid in uppercase",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"EXPORT-SIGNING-V1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v2"
+        ],
+        "kids": [
+          "EXPORT-SIGNING-V1",
+          "export-signing-v2"
+        ]
+      }
+    },
+    {
+      "name": "v3 with its x written as x + p (the same point if the coordinate were reduced)",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v3\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"_____wAAAAEAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAQ\",\"y\":\"RZJDuapYGAb-kTvOmYF63hHKUDxk2aPFM0FcCDJI-8w\"}]}",
+      "expected": {
+        "error": null,
+        "keys": [
+          "export-signing-v1",
+          "export-signing-v2"
+        ],
+        "kids": [
+          "export-signing-v1",
+          "export-signing-v2",
+          "export-signing-v3"
+        ]
+      }
+    },
+    {
+      "name": "not JSON",
+      "jwks": "not a key set",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "an empty file",
+      "jwks": "",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "a BOM before the set",
+      "jwks": "\uFEFF{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "x twice in v1",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"AA\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "keys twice",
+      "jwks": "{\"keys\":[],\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "a fraction in a member the reader ignores",
+      "jwks": "{\"cacheSeconds\":1.5,\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "an integer above 2^53-1 in a member the reader ignores",
+      "jwks": "{\"cacheSeconds\":9007199254740992,\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "a member name outside ASCII",
+      "jwks": "{\"año\":1,\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "a lone surrogate in a member the reader ignores",
+      "jwks": "{\"note\":\"\\ud800\",\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "65 levels in a member the reader ignores",
+      "jwks": "{\"deep\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "two JSON values",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]}{}",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "an array of keys, not a set",
+      "jwks": "[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"}]",
+      "expected": {
+        "error": "Malformed",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "a string",
+      "jwks": "\"export-signing-v1\"",
+      "expected": {
+        "error": "Malformed",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "null",
+      "jwks": "null",
+      "expected": {
+        "error": "Malformed",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "without keys",
+      "jwks": "{\"key\":[]}",
+      "expected": {
+        "error": "Malformed",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "keys as an object",
+      "jwks": "{\"keys\":{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"}}",
+      "expected": {
+        "error": "Malformed",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "keys null",
+      "jwks": "{\"keys\":null}",
+      "expected": {
+        "error": "Malformed",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "an entry that is a string",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},\"export-signing-v3\"]}",
+      "expected": {
+        "error": "Malformed",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "an entry that is null",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},null]}",
+      "expected": {
+        "error": "Malformed",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "an entry that is an array",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},[]]}",
+      "expected": {
+        "error": "Malformed",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "v1 twice",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"}]}",
+      "expected": {
+        "error": "DuplicateKid",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "v1 as an EC key and as an RSA key",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"e\":\"AQAB\",\"kid\":\"export-signing-v1\",\"kty\":\"RSA\",\"n\":\"sXch\"}]}",
+      "expected": {
+        "error": "DuplicateKid",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "v1 twice, the second one off the curve",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\"}]}",
+      "expected": {
+        "error": "DuplicateKid",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "two entries that are not keys with the same kid",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"kid\":\"a\",\"kty\":\"oct\"},{\"kid\":\"a\",\"kty\":\"oct\"}]}",
+      "expected": {
+        "error": "DuplicateKid",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "v1 twice, once with its kid escaped",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v\\u0031\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"}]}",
+      "expected": {
+        "error": "DuplicateKid",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "a fraction and v1 twice",
+      "jwks": "{\"cacheSeconds\":1.5,\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"}]}",
+      "expected": {
+        "error": "InvalidJson",
+        "keys": null,
+        "kids": null
+      }
+    },
+    {
+      "name": "an entry that is a string and v1 twice",
+      "jwks": "{\"keys\":[{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v2\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"wGz7zy2-MwJWuQ62R6Yae_u4cA7lfONIGuFWMuQqKhY\",\"y\":\"oKpd8EuoFPGnrCJE2zNlMaZ9WxPjzPGgEZffuF2lGbw\"},{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"export-signing-v1\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"kaRsNkEcazf5g-VUIWyAJdF_8EWJUVyk0cm_-jqJZWw\",\"y\":\"cYtMgQonA0rxDTHNzNI-3TsSP_-O8YzsVHWsa4ehKic\"},\"x\"]}",
+      "expected": {
+        "error": "Malformed",
+        "keys": null,
+        "kids": null
+      }
+    }
+  ]
+}

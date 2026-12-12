@@ -20,6 +20,7 @@ public static class OpenApiSetup
             options.AddOperationTransformer<IdempotencyKeyOperationTransformer>();
             options.AddOperationTransformer<EntityTagOperationTransformer>();
             options.AddOperationTransformer<NoStoreOperationTransformer>();
+            options.AddOperationTransformer<HtmlPageOperationTransformer>();
             options.AddOperationTransformer<AuthenticationOperationTransformer>();
             options.AddOperationTransformer<ContractExtensionsOperationTransformer>();
             options.AddOperationTransformer<RateLimitOperationTransformer>();

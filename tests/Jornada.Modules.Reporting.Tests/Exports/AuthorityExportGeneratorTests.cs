@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Integrity.Contracts.Evidence;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Exports;
@@ -336,6 +337,147 @@ public sealed class AuthorityExportGeneratorTests
     }
 
     [Fact]
+    [Trait("RF", "RF-AUT-002")]
+    public async Task A_template_with_the_references_writes_the_entryHash_the_chain_stores_for_each_punch_and_for_the_punches_of_each_workday()
+    {
+        sources.Ledger.Chain(Ana, 1, 2, 3, 4, 5, 6, 7);
+        sources.Ledger.Chain(Carla, 1, 2);
+
+        var (export, files) = await GenerateAsync(Plan(workSites: [Monterrey]) with { Template = ExportSources.EveryFieldWithReferences });
+
+        // Each punch written: the hash of the entry of its LedgerSeq as the chain stores it, in lowercase hexadecimal (as the entry_hash of 30e).
+        files.Rows("marcajes.csv").Select(static row => (row["employee.number"], row["punch.folio"], row["punch.entryHash"])).ShouldBe(
+        [
+            ("001", punch.ClockIn.Folio, Hex(Ana, 1)),
+            ("001", punch.ClockOut.Folio, Hex(Ana, 2)),
+            ("001", punch.Uncalculated.Folio, Hex(Ana, 4)),
+            ("001", punch.AfterMidnight.Folio, Hex(Ana, 7)),
+            ("001", punch.Reassigned.Folio, Hex(Ana, 5)),
+            ("003", "J-00002-00000", Hex(Carla, 2)),
+        ]);
+
+        // Each workday: those of the punches the calculation put in it; one without punches (Beto's open day, Carla's) references none.
+        files.Rows("jornadas.csv").Select(static row => (row["employee.number"], row["workday.date"], row["workday.entryHashes"])).ShouldBe(
+        [
+            ("001", "2027-03-03", $"{Hex(Ana, 1)}|{Hex(Ana, 2)}"),
+            ("001", "2027-03-31", Hex(Ana, 7)),
+            ("002", "2027-03-10", string.Empty),
+            ("003", "2027-03-12", string.Empty),
+        ]);
+
+        // The seqs of the rows, by worker, which the package carries (ChainEvidenceRequest.ReferencedSeqs): not Ana's seq 3 (28 February) nor her seq 6
+        // (another employer), which no row names; each read is of one worker and only for the files with the column.
+        export.References.Keys.ShouldBe([Ana, Carla], ignoreOrder: true);
+        export.References[Ana].ShouldBe([1, 2, 4, 5, 7]);
+        export.References[Carla].ShouldBe([2]);
+        sources.Ledger.AskedHashes.Select(static asked => (asked.Employee, string.Join(',', asked.Seqs)))
+            .ShouldBe([(Ana, "1,2,7"), (Ana, "1,2,4,5,7"), (Carla, "2")]);
+    }
+
+    [Fact]
+    public async Task Without_a_column_of_references_no_entryHash_is_read_and_nothing_is_referenced()
+    {
+        var (export, files) = await GenerateAsync(Plan(workSites: [Monterrey]));
+
+        files.Rows("marcajes.csv")[0].ContainsKey(ExportVocabulary.PunchEntryHash).ShouldBeFalse("control: EveryField leaves the references out");
+        sources.Ledger.AskedHashes.ShouldBeEmpty();
+        export.References.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_references_of_a_workday_are_every_punch_in_it_the_invalidated_ones_included_in_ascending_seq_and_once_each()
+    {
+        var closing = ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 3, 20, 23, 0), Mty, Mty, PunchTypeCode.ClockOut, seq: 9);
+        var opening = ExportFacts.Punch(Employer, Monterrey, Instant.FromUtc(2027, 3, 20, 14, 0), Mty, Mty, seq: 8);
+        var invalidated = opening with { Punch = opening.Punch with { Status = PunchStatusCode.Invalidated } };
+        sources.TimeTracking.Add(Ana, closing);
+        sources.TimeTracking.Add(Ana, invalidated);
+        sources.Attendance.Add(Ana, ExportFacts.Workday(
+            new LocalDate(2027, 3, 20), Employer, Monterrey, Mty, closing.Punch.At, closing.Punch.At,
+            [closing.Punch.PunchId, invalidated.Punch.PunchId, closing.Punch.PunchId]));
+        sources.Ledger.Chain(Ana, 1, 2, 7, 8, 9);
+        var plan = Plan(workSites: [Monterrey]) with
+        {
+            Template = new ExportTemplateDefinition([ExportSources.File("jornadas", ExportVocabulary.Workdays, withReferences: true)]),
+        };
+
+        var (export, files) = await GenerateAsync(plan);
+
+        files.Rows("jornadas.csv").Single(static row => row["workday.date"] == "2027-03-20")["workday.entryHashes"]
+            .ShouldBe($"{Hex(Ana, 8)}|{Hex(Ana, 9)}", "the order of the chain, not that of the calculation, and the invalidated punch too");
+        export.References[Ana].ShouldBe([1, 2, 7, 8, 9]);
+    }
+
+    [Fact]
+    public async Task More_references_than_a_read_takes_are_read_in_ascending_pages_of_at_most_1000_distinct_seqs_and_merged()
+    {
+        // Ana's 2,500 more punches of March (seqs 100 to 2599, one each 15 minutes from the 5th): with her 5 of the world in the period, 2,505 references,
+        // more than two reads of IIntegrityLedger.MaxEntryHashes (MINOR of the review of #363).
+        var start = Instant.FromUtc(2027, 3, 5, 15, 0);
+        var many = Enumerable.Range(0, 2500)
+            .Select(index => ExportFacts.Punch(Employer, Monterrey, start + Duration.FromMinutes(15 * index), Mty, Mty, seq: 100 + index))
+            .ToList();
+        foreach (var each in many)
+        {
+            sources.TimeTracking.Add(Ana, each);
+        }
+
+        sources.Ledger.Chain(Ana, [1, 2, 4, 5, 7, .. many.Select(static each => each.LedgerSeq)]);
+        sources.Ledger.Chain(Carla, 2);
+        sources.Ledger.Heads[Ana] = new ChainCut(2599, new byte[32]);
+        var plan = Plan(workSites: [Monterrey]) with
+        {
+            Template = new ExportTemplateDefinition([ExportSources.File("marcajes", ExportVocabulary.Punches, withReferences: true)]),
+        };
+
+        var (export, files) = await GenerateAsync(plan);
+
+        long[] expected = [1, 2, 4, 5, 7, .. Enumerable.Range(100, 2500).Select(static seq => (long)seq)];
+        var pages = sources.Ledger.AskedHashes.Where(asked => asked.Employee == Ana).Select(static asked => asked.Seqs).ToList();
+        pages.Select(static page => page.Length).ShouldBe([1000, 1000, 505], "three reads, none of more than 1000 seqs");
+        pages.ShouldAllBe(page => page.Distinct().Count() == page.Length, "each read asks a seq once");
+        pages.SelectMany(static page => page).ShouldBe(expected, "the pages are the seqs in ascending order, each in one page");
+        export.References[Ana].ShouldBe(expected);
+
+        // Every row has the hash of its own seq, whichever page read it.
+        var rows = files.Rows("marcajes.csv").Where(static row => row["employee.number"] == "001").ToList();
+        rows.Count.ShouldBe(expected.Length);
+        rows.Select(static row => row["punch.entryHash"]).Order(StringComparer.Ordinal)
+            .ShouldBe(expected.Select(seq => Hex(Ana, seq)).Order(StringComparer.Ordinal));
+        rows.Single(row => row["punch.folio"] == many[1000].Folio)["punch.entryHash"].ShouldBe(Hex(Ana, 1100), "a seq of the second page");
+        rows.Single(row => row["punch.folio"] == many[^1].Folio)["punch.entryHash"].ShouldBe(Hex(Ana, 2599), "the last seq, of the third page");
+    }
+
+    [Fact]
+    public async Task A_punch_whose_entry_the_chain_does_not_have_fails_as_an_integrity_incident_instead_of_writing_an_empty_reference()
+    {
+        sources.Ledger.Chain(Ana, 1, 2, 4, 5, 7);
+        var plan = Plan(workSites: [Monterrey]) with
+        {
+            Template = new ExportTemplateDefinition([ExportSources.File("marcajes", ExportVocabulary.Punches, withReferences: true)]),
+        };
+
+        var failure = await Should.ThrowAsync<EvidenceIntegrityException>(() => GenerateAsync(plan));
+
+        (failure.Employee, failure.Seq, failure.Day).ShouldBe((Carla, 2L, (LocalDate?)null));
+        failure.Message.Contains(Carla.Value.ToString(), StringComparison.OrdinalIgnoreCase).ShouldBeFalse("no personal data, not even the id of the worker, in the message");
+    }
+
+    [Fact]
+    public async Task A_workday_with_a_punch_outside_the_read_of_its_punches_fails_instead_of_writing_its_references_without_it()
+    {
+        sources.Attendance.Add(Ana, ExportFacts.Workday(
+            new LocalDate(2027, 3, 20), Employer, Monterrey, Mty, Instant.FromUtc(2027, 3, 20, 14, 0), null, [Guid.CreateVersion7()]));
+        sources.Ledger.Chain(Ana, 1, 2, 3, 4, 5, 6, 7);
+        var plan = Plan(workSites: [Monterrey]) with
+        {
+            Template = new ExportTemplateDefinition([ExportSources.File("jornadas", ExportVocabulary.Workdays, withReferences: true)]),
+        };
+
+        (await Should.ThrowAsync<InvalidOperationException>(() => GenerateAsync(plan))).Message.ShouldContain("entryHash");
+    }
+
+    [Fact]
     public void The_number_of_a_worker_is_that_of_the_relation_in_force_on_the_day_or_of_the_latest_one()
     {
         var worker = new AuthorityExportGenerator.ExportWorker(
@@ -349,6 +491,8 @@ public sealed class AuthorityExportGeneratorTests
         worker.NumberOn(new LocalDate(2027, 3, 20)).ShouldBe("A-2");
         worker.NumberOn(new LocalDate(2027, 3, 15)).ShouldBe("A-2", "between relations, the latest one");
     }
+
+    private static string Hex(EmployeeId employee, long seq) => Convert.ToHexStringLower(LedgerDouble.HashOf(employee, seq));
 
     private static AuthorityExportGenerator Generator(ExportSources sources) =>
         new(sources.Organization, sources.Attendance, sources.TimeTracking, sources.Ledger);

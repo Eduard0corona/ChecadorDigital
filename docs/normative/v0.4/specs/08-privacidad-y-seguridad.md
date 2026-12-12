@@ -1,7 +1,7 @@
 # 08 — Privacidad y seguridad
 
 > **Dueño de los IDs** `PRV-###` (privacidad / protección de datos) y `SEC-###` (seguridad).
-> **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Corte de investigación:** 12-nov-2026. Si este documento contradice al `README.md` (D1–D53), prevalece el README. Los nombres de señales de riesgo son los del catálogo canónico de 06 §3.6.1 (D35), reproducido en 03 RN-143.
+> **Estado editorial:** v0.4 — sigue la versión del README (historial de cambios en README §5) · **Corte de investigación:** 12-nov-2026. Si este documento contradice al `README.md` (D1–D63), prevalece el README. Los nombres de señales de riesgo son los del catálogo canónico de 06 §3.6.1 (D35), reproducido en 03 RN-143.
 > **Advertencia:** análisis técnico-regulatorio para diseño. No sustituye la opinión de un abogado en protección de datos y en derecho laboral, que debe revisarlo antes del lanzamiento (GA).
 > **Relación con otros documentos:** `01` (NRM, conservación laboral, convenio de registro), `03` (reglas de geocerca, tolerancias y correcciones), `05` (arquitectura y ADR), `06` (esquema, RLS, retención), `07` (API y sincronización offline), `09` (pantallas de avisos y consentimientos), `11` (pruebas de seguridad).
 
@@ -198,7 +198,7 @@ Retención por defecto (todo configurable por el responsable dentro de los lími
 
 **Diseño propuesto (MVP)**
 1. **Eventos append-only:** las tablas de eventos (`time.Punch`, `time.PunchCorrectionEvent`, `time.RiskSignal`, `compl.AuditEntry` y demás tablas **AO** de 06) solo admiten INSERT. Al principal de la aplicación se le aplica DENY UPDATE/DELETE, y un trigger INSTEAD OF bloquea cualquier modificación. Las correcciones son **eventos nuevos** (`PunchCorrection` con sus `PunchCorrectionEvent`: `Proposed`, `Accepted`, `Rejected`…) que referencian al original. La vista "jornada efectiva" se calcula y no se edita.
-2. **Cadena de hashes por trabajador:** `hash = SHA-256(canonical(evento) ‖ prevHash)`, con JSON canónico (RFC 8785 o equivalente), `seq` monotónico por trabajador e inserción serializada por trabajador. El evento incluye el `payloadHash` (selfie, coordenadas), así que el payload puede borrarse más tarde sin romper la cadena.
+2. **Cadena de hashes por trabajador:** la especificación única es `jornada-ledger/v1`, en 05 §5.3 (forma canónica, orden de concatenación y génesis), con `seq` monotónico por trabajador e inserción serializada por trabajador. El evento incluye el `payloadHash` (selfie, coordenadas), así que el payload puede borrarse más tarde sin romper la cadena.
 3. **Anclaje diario por tenant:** un worker calcula la **raíz Merkle** de los hashes del día y la escribe en **Blob Storage con política de inmutabilidad** (WORM, retención por tiempo) en una cuenta separada con RBAC distinto. Cada evento puede probarse con su ruta Merkle.
 4. **Verificador:** endpoint y herramienta CLI que recalculan la cadena y comparan con los anclajes. La exportación para la autoridad incluye un manifiesto de hashes, las pruebas de inclusión y la firma del paquete (`SEC-009`, `SEC-054`).
 

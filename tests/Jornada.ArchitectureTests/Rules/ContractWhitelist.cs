@@ -14,7 +14,7 @@ internal enum ContractEdgeKind
 
     /// <summary>
     /// A port: the consumer may use only the types under the given namespaces of the provider's contracts (the approvals port of ADR-020, the
-    /// retention part of Compliance, the export request of Reporting, the events and requests of Notifications, the ledger of Integrity). Not counted in the cycle check either.
+    /// retention part of Compliance, the export request of Reporting, the events and requests of Notifications, the ledger and the evidence of Integrity). Not counted in the cycle check either.
     /// </summary>
     Port,
 }
@@ -78,9 +78,10 @@ internal sealed class ContractWhitelist
     /// Notifications only through <c>NotificationRequests</c>. SUPUESTO: the namespaces <c>Recipients</c> and <c>NotificationRequests</c> are named
     /// by this block (05 §3.4 names the contracts, not their namespaces; <c>IntegrationEvents</c> is fixed by 05 §3.5).
     /// Integrity: 05 §3.4 draws TimeTracking, Compliance and Attendance using the port <c>IIntegrityLedger</c>, so those three reach only
-    /// <c>Integrity.Contracts.Ledger</c> (BLK-F1-003 3b-1). SUPUESTO / PREGUNTA ABIERTA: Organization ("bitácora") and Reporting ("manifiestos")
-    /// stay transversal (any type of <c>Integrity.Contracts</c>) until the blocks that create the audit chain (3c) and the manifests fix the
-    /// namespace of those contracts; then their edges become ports too.
+    /// <c>Integrity.Contracts.Ledger</c> (BLK-F1-003 3b-1). Reporting ("manifiestos") reaches only <c>Integrity.Contracts.Ledger</c> (the cut of an
+    /// export) and <c>Integrity.Contracts.Evidence</c> (the evidence of its package, BLK-F1-030 part 30c). SUPUESTO / PREGUNTA ABIERTA: Organization
+    /// ("bitácora") stays transversal (any type of <c>Integrity.Contracts</c>) until a block fixes the namespace of its contract; then its edge becomes a
+    /// port too.
     /// </summary>
     public static ContractWhitelist Official { get; } = BuildOfficial();
 
@@ -124,7 +125,7 @@ internal sealed class ContractWhitelist
             .Port("Attendance", "Requests", "Approvals");
 
         table.Core("Reporting", "Platform", "Organization", "TimeTracking", "Requests", "Attendance")
-            .Transversal("Reporting", "Integrity")
+            .Port("Reporting", "Integrity", Ledger, "Evidence")
             .Port("Reporting", "Notifications", NotificationRequests)
             .Port("Reporting", "Compliance", "Retention");
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -9,6 +10,7 @@ using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Reporting.Exports;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
+using Jornada.Verifier;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
@@ -38,9 +40,12 @@ public sealed partial class StructureEndpointsTests
         var platform = new PlatformPeople();
         await using var api = await platform.StartApiAsync(identity, services =>
         {
-            // The store of the worker over the emulator, and the generation of the worker (ReportingModule.AddReportingWorker) next to the API.
+            // The store of the worker over the emulator, and the generation of the worker (ReportingModule.AddReportingWorker) next to the API, with the
+            // signer of the worker over the keys the API publishes (AddJornadaManifestSigning).
             services.Replace(ServiceDescriptor.Scoped<IExportBlobStore>(provider => new BlobExportStore(container, provider.GetRequiredService<ITenantContext>())));
+            services.TryAddSingleton<IManifestSigner>(static provider => provider.GetRequiredService<ManifestKeys>());
             services.TryAddScoped<AuthorityExportGenerator>();
+            services.TryAddScoped<EvidencePackageWriter>();
             services.TryAddScoped<GenerateExportJob>();
         });
         var (_, author) = await platform.PersonAsync(identity, api, Roles.PlatformAdmin);
@@ -85,8 +90,8 @@ public sealed partial class StructureEndpointsTests
                 .Single(entry => entry.EntityType == "ExportJob" && entry.EntityId == export && entry.Action == "ExportRequested");
             requested.ChangesJson.ShouldNotBeNull().ShouldContain("STPS-prueba");
 
-            // The worker generates it with the files, the headers, the fields and the format of "STPS-prueba": the number of the worker and the date as
-            // dd/MM/yyyy, where a column without a format writes it as yyyy-MM-dd (ExportCellFormatter).
+            // The worker generates its package with the files, the headers, the fields and the format of "STPS-prueba": the number of the worker and the
+            // date as dd/MM/yyyy, where a column without a format writes it as yyyy-MM-dd (ExportCellFormatter).
             using (TenantScope.Begin(TestDatabase.TenantA))
             {
                 await using var scope = api.Factory.Services.CreateAsyncScope();
@@ -96,7 +101,8 @@ public sealed partial class StructureEndpointsTests
             var (status, view, _) = await SendAsync(hr, HttpMethod.Get, $"/api/v1/exports/{export}");
             status.ShouldBe(HttpStatusCode.OK, view.ToJsonString());
             ((string?)view["summary"]!["status"]).ShouldBe("Completed", view.ToJsonString());
-            view["files"]!.AsArray().Select(static file => (string?)file!["name"]).ShouldBe(["jornadas.csv"]);
+            var package = $"paquete-probatorio-{export}.zip";
+            view["files"]!.AsArray().Select(static file => (string?)file!["name"]).ShouldBe([package]);
 
             var blobs = new List<string>();
             await foreach (var blob in container.GetBlobsAsync(cancellationToken: Token))
@@ -104,12 +110,32 @@ public sealed partial class StructureEndpointsTests
                 blobs.Add(blob.Name);
             }
 
-            var path = blobs.ShouldHaveSingleItem();
-            path.ShouldStartWith($"{TestDatabase.TenantA.Value:D}/");
-            var content = (await container.GetBlobClient(path).DownloadContentAsync(Token)).Value.Content.ToArray();
+            blobs.ShouldHaveSingleItem().ShouldStartWith($"{TestDatabase.TenantA.Value:D}/");
+
+            // The package is what the link downloads, as application/zip under its name; its manifest names the template and is signed with a key that
+            // /.well-known/jwks.json publishes.
+            var (linked, link, _, _) = await IssueLinkAsync(hr, export, package);
+            linked.ShouldBe(HttpStatusCode.OK, link.ToJsonString());
+            var download = await DownloadFileAsync(hr, (string)link["downloadUrl"]!);
+            (download.Status, download.ContentType, download.FileName).ShouldBe((HttpStatusCode.OK, "application/zip", package));
+            using var archive = new ZipArchive(new MemoryStream(download.Bytes, writable: false), ZipArchiveMode.Read);
             var day = string.Create(CultureInfo.InvariantCulture, $"{yesterday.Day:00}/{yesterday.Month:00}/{yesterday.Year:0000}");
-            Encoding.UTF8.GetString(content).ShouldBe($"\uFEFFNúmero de empleado,Fecha\r\nE-001,{day}\r\n");
+            Encoding.UTF8.GetString(Entry(archive, "datos/jornadas.csv")).ShouldBe($"\uFEFFNúmero de empleado,Fecha\r\nE-001,{day}\r\n");
+            var manifest = Entry(archive, PackageV1.ManifestPath);
+            (ManifestV1.Parse(manifest).Template.Code, ManifestV1.Parse(manifest).Folio).ShouldBe(("STPS-prueba", Guid.Parse(export)));
+            var jwks = JwksV1.Read(await hr.GetByteArrayAsync(new Uri("/.well-known/jwks.json", UriKind.Relative), Token));
+            jwks.Error.ShouldBeNull();
+            ManifestSignatureV1.Verify(Entry(archive, PackageV1.SignaturePath), manifest, jwks.Jwks.ShouldNotBeNull()).IsValid.ShouldBeTrue();
         }
+    }
+
+    // The bytes of an entry of a package.
+    private static byte[] Entry(ZipArchive archive, string path)
+    {
+        using var content = archive.GetEntry(path).ShouldNotBeNull(path).Open();
+        using var copy = new MemoryStream();
+        content.CopyTo(copy);
+        return copy.ToArray();
     }
 
     // A calculated workday of 09:00 to 18:00 in Mexico City (UTC−6) on the given date, as the recalculation writes it (BLK-F1-017 part 17c-1).
