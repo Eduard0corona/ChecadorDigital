@@ -102,14 +102,16 @@ jobs:
       # TST-044 (05 §5.3, §18.4; BLK-F1-003): el verificador Python de referencia, solo con la biblioteca estándar, recalcula los vectores
       # dorados de jornada-ledger/v1, de jornada-audit/v1 (la bitácora por tenant, SEC-045) y de jornada-anchor/v1 (el anclaje diario con su
       # árbol de Merkle de RFC 6962, BLK-F1-015, TST-043 sin almacenamiento) y del paquete probatorio (jornada-proof/v1, jornada-manifest/v1 y
-      # los archivos de un paquete contra su manifiesto, BLK-F1-030, ADR-IMP-010) y de su firma (jornada-signature/v1: manifest.jws en ES256 y el
-      # JWKS, ADR-IMP-011, con un verificador de P-256 propio). La implementación C# los comprueba en el paso "Pruebas"
-      # (Jornada.Verifier.Tests): dos implementaciones que no comparten código dan los mismos bytes, hashes y rupturas. -I aísla al
-      # intérprete del directorio de trabajo.
-      - name: Verificador Python de jornada-ledger/v1, jornada-audit/v1, jornada-anchor/v1 y del paquete probatorio y su firma
+      # los archivos de un paquete contra su manifiesto, BLK-F1-030, ADR-IMP-010), de su firma (jornada-signature/v1: manifest.jws en ES256 y el
+      # JWKS, ADR-IMP-011, con un verificador de P-256 propio) y del reporte de jornada-verify (jornada-verify-report/v1, pasos 1 y 2,
+      # BLK-F1-031, ADR-IMP-012: los bytes exactos de cada reporte, desde memoria, desde un ZIP y desde una carpeta). La implementación C# los
+      # comprueba en el paso "Pruebas" (Jornada.Verifier.Tests): dos implementaciones que no comparten código dan los mismos bytes, hashes y
+      # rupturas. -I aísla al intérprete del directorio de trabajo.
+      - name: Verificador Python de jornada-ledger/v1, jornada-audit/v1, jornada-anchor/v1, del paquete probatorio, su firma y el reporte
         run: |
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/v1
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/audit-v1
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/anchor-v1
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/package-v1
           python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/signature-v1
+          python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1

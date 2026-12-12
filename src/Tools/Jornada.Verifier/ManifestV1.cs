@@ -174,15 +174,54 @@ public sealed partial record ManifestV1(
     /// </remarks>
     /// <param name="manifest">The manifest, as <see cref="Parse"/> gives it.</param>
     /// <param name="packagePaths">The path of each file of the package, once per entry (a repeated entry is repeated here).</param>
-    /// <param name="open">Opens the bytes of a path of the package, or gives null when it cannot be found. Each stream is read to its end and disposed.
-    /// An exception it throws (an I/O error) is not a verdict and propagates.</param>
+    /// <param name="open">Opens the bytes of a path of the package, or gives null when it cannot be found. Each stream is read to its end, or to one byte
+    /// past the size the manifest lists (a longer file is <see cref="FileBreak.SizeMismatch"/> whatever follows), and disposed. An exception it throws
+    /// (an I/O error) is not a verdict and propagates: <see cref="PackageVerifierV1"/> turns it into a finding.</param>
     /// <exception cref="ArgumentException">The manifest lists a path twice (a manifest built by hand; <see cref="Parse"/> refuses it).</exception>
     public static FileVerification VerifyFiles(ManifestV1 manifest, IReadOnlyCollection<string> packagePaths, Func<string, Stream?> open)
+    {
+        ArgumentNullException.ThrowIfNull(open);
+        var count = 0;
+        foreach (var (path, file, copies) in FileUnion(manifest, packagePaths))
+        {
+            if (Presence(path, file, copies) is { } absent)
+            {
+                return new FileVerification(count, path, absent);
+            }
+
+            if (file is null)
+            {
+                // manifest.json or manifest.jws, once: not compared.
+                continue;
+            }
+
+            using var stream = open(path);
+            if (stream is null)
+            {
+                return new FileVerification(count, path, FileBreak.MissingFile);
+            }
+
+            if (CompareBytes(file, stream, copy: null) is { } mismatch)
+            {
+                return new FileVerification(count, path, mismatch);
+            }
+
+            count++;
+        }
+
+        return new FileVerification(count, null, null);
+    }
+
+    /// <summary>
+    /// The walk of <see cref="VerifyFiles"/>, shared with <see cref="PackageVerifierV1"/>: the paths of the manifest and of the package together, in
+    /// ordinal order of UTF-16 code units, each one with its entry in the manifest (or null) and how many entries of the package have it.
+    /// </summary>
+    /// <exception cref="ArgumentException">The manifest lists a path twice.</exception>
+    internal static List<(string Path, ManifestFileV1? File, int Copies)> FileUnion(ManifestV1 manifest, IEnumerable<string> packagePaths)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(manifest.Files);
         ArgumentNullException.ThrowIfNull(packagePaths);
-        ArgumentNullException.ThrowIfNull(open);
         var listed = new Dictionary<string, ManifestFileV1>(StringComparer.Ordinal);
         foreach (var file in manifest.Files)
         {
@@ -199,51 +238,32 @@ public sealed partial record ManifestV1(
 
         var paths = listed.Keys.Union(copies.Keys, StringComparer.Ordinal).ToList();
         paths.Sort(string.CompareOrdinal);
-        var count = 0;
-        foreach (var path in paths)
-        {
-            var present = copies.GetValueOrDefault(path);
-            if (!listed.TryGetValue(path, out var file))
-            {
-                if (present > 1 || path is not (PackageV1.ManifestPath or PackageV1.SignaturePath))
-                {
-                    return new FileVerification(count, path, FileBreak.ExtraFile);
-                }
+        return [.. paths.Select(path => (path, listed.GetValueOrDefault(path), copies.GetValueOrDefault(path)))];
+    }
 
-                continue;
-            }
+    /// <summary>
+    /// What the presence of a path says before its bytes are read: <see cref="FileBreak.ExtraFile"/> when the package has it but the manifest does not
+    /// list it (<c>manifest.json</c> and <c>manifest.jws</c> are not listed, and only twice are they extra) or when the package has it more than once;
+    /// <see cref="FileBreak.MissingFile"/> when the manifest lists it and the package does not have it; null when its bytes are compared (listed and
+    /// present once, <paramref name="file"/> not null) or when it is <c>manifest.json</c> or <c>manifest.jws</c> once (<paramref name="file"/> null).
+    /// </summary>
+    internal static FileBreak? Presence(string path, ManifestFileV1? file, int copies) =>
+        file is null ? (copies > 1 || path is not (PackageV1.ManifestPath or PackageV1.SignaturePath) ? FileBreak.ExtraFile : null)
+        : copies == 0 ? FileBreak.MissingFile
+        : copies > 1 ? FileBreak.ExtraFile
+        : null;
 
-            if (present == 0)
-            {
-                return new FileVerification(count, path, FileBreak.MissingFile);
-            }
-
-            if (present > 1)
-            {
-                return new FileVerification(count, path, FileBreak.ExtraFile);
-            }
-
-            using var stream = open(path);
-            if (stream is null)
-            {
-                return new FileVerification(count, path, FileBreak.MissingFile);
-            }
-
-            var (length, sha256) = Measure(stream);
-            if (length != file.Bytes)
-            {
-                return new FileVerification(count, path, FileBreak.SizeMismatch);
-            }
-
-            if (!sha256.AsSpan().SequenceEqual(file.Sha256.Span))
-            {
-                return new FileVerification(count, path, FileBreak.Sha256Mismatch);
-            }
-
-            count++;
-        }
-
-        return new FileVerification(count, null, null);
+    /// <summary>
+    /// Compares the bytes of a file with its entry in the manifest: <see cref="FileBreak.SizeMismatch"/>, <see cref="FileBreak.Sha256Mismatch"/> or null.
+    /// The stream is read with incremental SHA-256 up to one byte past the size the manifest lists, never further: a longer file is another size whatever
+    /// follows. <paramref name="copy"/>, when given, receives the bytes read.
+    /// </summary>
+    internal static FileBreak? CompareBytes(ManifestFileV1 file, Stream stream, Stream? copy)
+    {
+        var (length, sha256) = Measure(stream, file.Bytes + 1, copy);
+        return length != file.Bytes ? FileBreak.SizeMismatch
+            : !sha256.AsSpan().SequenceEqual(file.Sha256.Span) ? FileBreak.Sha256Mismatch
+            : null;
     }
 
     internal static bool IsText(string? text, int maxLength)
@@ -268,15 +288,17 @@ public sealed partial record ManifestV1(
         return true;
     }
 
-    private static (long Length, byte[] Sha256) Measure(Stream stream)
+    // Reads to the end of the stream or to limit bytes, whichever comes first.
+    private static (long Length, byte[] Sha256) Measure(Stream stream, long limit, Stream? copy)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[81_920];
         long length = 0;
         int read;
-        while ((read = stream.Read(buffer)) > 0)
+        while ((read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, limit - length))) > 0)
         {
             hash.AppendData(buffer.AsSpan(0, read));
+            copy?.Write(buffer, 0, read);
             length += read;
         }
 
