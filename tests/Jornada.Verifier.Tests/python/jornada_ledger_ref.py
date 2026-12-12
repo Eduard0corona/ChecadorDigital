@@ -2638,12 +2638,15 @@ def _check_verify_command(vectors, intact):
         damaged = Path(folder, "danado.zip")
         damaged.write_bytes(b"PK\x03\x04 no es un ZIP")
         missing = str(Path(folder, "no-existe"))
-        # A pipe is never opened (opening it for reading would wait for a writer): usage, as for jornada-verify (review of #361).
+        # A pipe is never opened (opening it for reading would wait for a writer): usage, as for jornada-verify (review of #361). A device one can seek
+        # in (/dev/null) is read as a file: empty, it is not a ZIP, so 1 without a report (review of #362). Both only where the platform has them.
         pipes = []
         if hasattr(os, "mkfifo"):
             pipe = Path(folder, "tuberia.zip")
             os.mkfifo(pipe)
             pipes.append(([str(pipe), "--json"], 2, b""))
+        if os.path.exists("/dev/null"):
+            pipes.append((["/dev/null", "--json"], VERIFY_EXIT_MISMATCH, b""))
         for arguments, expected, report in pipes + [
             ([str(package), "--jwks", str(jwks)], 3, written),
             (["--json", "--jwks", str(jwks), str(package)], 3, written),
@@ -2677,7 +2680,38 @@ def _check_verify_command(vectors, intact):
                 failures.append(f"verify command {arguments}: the entry that cannot be read is not in the report")
             if report == b"" and not err.getvalue():
                 failures.append(f"verify command {arguments}: no message on stderr")
+        # What opens and does not let one seek (a pipe that is not a FIFO to os.stat, such as /dev/stdin from a pipe on some systems): usage, closed and
+        # without a report; the stream is replaced so that the case runs the same on every platform (review of #362).
+        unseekable = []
+
+        def opener(path, mode):
+            unseekable.append(_Unseekable())
+            return unseekable[-1]
+
+        out, err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), io.StringIO()
+        saved = sys.stdout, sys.stderr
+        sys.stdout, sys.stderr = out, err
+        try:
+            code = _verify_command([str(package), "--json"], opener=opener)
+        finally:
+            sys.stdout, sys.stderr = saved
+        out.flush()
+        if code != 2 or out.buffer.getvalue() or not err.getvalue() or len(unseekable) != 1 or not unseekable[0].closed:
+            failures.append(f"verify command on a stream one cannot seek in: exit code {code}, closed {[stream.closed for stream in unseekable]}")
     return failures
+
+
+class _Unseekable(io.RawIOBase):
+    """A stream that opens and reads nothing, in which one cannot seek: what a pipe gives once a writer opens it."""
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return False
+
+    def readinto(self, buffer):
+        return 0
 
 
 def _verify_usage(message=None):
@@ -2687,13 +2721,14 @@ def _verify_usage(message=None):
     return 2
 
 
-def _verify_command(arguments):
+def _verify_command(arguments, opener=open):
     """verify <package.zip | folder> [--jwks <file>] [--json]: prints the canonical report and gives its exit code. The options go in any order, each
     once, and "--" ends them; --json is the option of jornada-verify that asks for the report, and this command writes only the report. 2 is usage
     (ADR-IMP-012): arguments out of their form, a JWK Set that cannot be read or is not valid, a package path that does not exist, a path that is not a
     file one can seek in (a pipe, which is never opened: opening it for reading waits for a writer; SUPUESTO 51 of the plan) or a folder that cannot be
     listed. A file that is not a ZIP that can be read (zip_source) is 1, without a report; an entry that cannot be read inside a package is a finding of
-    the report, not an error of the command."""
+    the report, not an error of the command. opener opens the package file; check-vectors replaces it to give a stream one cannot seek in on any
+    platform."""
     package, jwks_path, options, rest = None, None, set(), list(arguments)
     while rest:
         argument = rest.pop(0)
@@ -2735,7 +2770,7 @@ def _verify_command(arguments):
     else:
         try:
             mode = os.stat(package).st_mode
-            handle = None if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) else open(package, "rb")
+            handle = None if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) else opener(package, "rb")
         except OSError as error:
             print(f"no se pudo abrir el paquete: {error.strerror or error}", file=sys.stderr)
             return 2

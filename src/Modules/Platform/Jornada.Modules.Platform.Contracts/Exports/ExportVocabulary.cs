@@ -26,6 +26,18 @@ public enum ExportFieldType
 
     /// <summary>The flags of a workday (RN-031), which are always exported.</summary>
     Flags,
+
+    /// <summary>
+    /// The <c>entryHash</c> of an entry of the chain of the worker (04 REP-028, 05 §5.3): 32 bytes, written in lowercase hexadecimal, as the
+    /// <c>*_entry_hash</c> of <c>datos/correcciones.csv</c> (BLK-F1-031 part 31c-1).
+    /// </summary>
+    EntryHash,
+
+    /// <summary>
+    /// The <c>entryHash</c> of several entries of the chain of the worker, in ascending <c>seq</c> and without repeating one, each in lowercase hexadecimal
+    /// and joined like the flags (BLK-F1-031 part 31c-1).
+    /// </summary>
+    EntryHashes,
 }
 
 /// <summary>A field the generator knows how to fill, with its kind and whether it is minimised by default (PRV-035, RF-AUT-002).</summary>
@@ -45,9 +57,16 @@ public sealed record ExportField(string Key, ExportFieldType Type, bool Sensitiv
 /// keys and no other. It lives in the contract because both modules read it, and the platform consumes no business module (05 §3.4).
 /// </summary>
 /// <remarks>
+/// <para>
 /// <c>SUPUESTO</c> (BLK-F1-029 part 29a): the first version covers what the code already records. The corrections, the answers to the weekly
 /// summary, the absences and incidences, the agreement with its evidence and the identity of the worker (CURP) join when their sources reach
 /// Reporting (block note §1).
+/// </para>
+/// <para>
+/// The vocabulary only grows: a template saved with the fields of today stays valid, and <c>jornada-export-template/v1</c> keeps its shape. The references
+/// to the chain (<see cref="PunchEntryHash"/>, <see cref="WorkdayEntryHashes"/>; BLK-F1-031 part 31c-1) go into a file only when its template names them
+/// (<c>SUPUESTO</c> 12 and 58 of the BLK-F1-031 note).
+/// </para>
 /// </remarks>
 public static class ExportVocabulary
 {
@@ -59,6 +78,18 @@ public static class ExportVocabulary
 
     /// <summary>One row per employment and assignment that touches the period, the workers who left included (RF-AUT-001 CA1).</summary>
     public const string Employees = "employees";
+
+    /// <summary>
+    /// The <c>entryHash</c> of the entry that recorded a punch (its <c>LedgerSeq</c>): the reference of its row to the chain of the worker (04 REP-028:
+    /// "<c>datos/marcajes.csv</c> … <c>entryHash</c>"; BLK-F1-031 part 31c-1).
+    /// </summary>
+    public const string PunchEntryHash = "punch.entryHash";
+
+    /// <summary>
+    /// The <c>entryHash</c> of the entries that recorded the punches of a workday, the invalidated ones included (04 REP-028: "<c>datos/jornadas.csv</c>
+    /// con … <c>entryHash</c> de los marcajes que la componen"; BLK-F1-031 part 31c-1).
+    /// </summary>
+    public const string WorkdayEntryHashes = "workday.entryHashes";
 
     private static readonly ExportField[] Common =
     [
@@ -93,6 +124,7 @@ public static class ExportVocabulary
         new("workday.flags", ExportFieldType.Flags),
         new("workday.exempt", ExportFieldType.Boolean),
         new("workday.noAgreement", ExportFieldType.Boolean),
+        new(WorkdayEntryHashes, ExportFieldType.EntryHashes),
     ];
 
     private static readonly ExportField[] PunchFields =
@@ -118,6 +150,7 @@ public static class ExportVocabulary
         new("punch.geofenceResult", ExportFieldType.Text),
         new("punch.latitude", ExportFieldType.DecimalNumber, Sensitive: true),
         new("punch.longitude", ExportFieldType.DecimalNumber, Sensitive: true),
+        new(PunchEntryHash, ExportFieldType.EntryHash),
     ];
 
     private static readonly ExportField[] EmployeeFields =

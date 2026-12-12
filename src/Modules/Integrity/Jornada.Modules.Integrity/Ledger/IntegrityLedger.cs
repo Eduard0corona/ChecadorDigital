@@ -47,6 +47,30 @@ internal sealed class IntegrityLedger(IntegrityDbContext context, ITenantContext
         return entries.ToDictionary(static entry => entry.Seq, static entry => LedgerV1.Fingerprint(entry.EntryHash));
     }
 
+    public async Task<IReadOnlyDictionary<long, ReadOnlyMemory<byte>>> GetEntryHashesAsync(
+        EmployeeId employee, IReadOnlyCollection<long> seqs, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(seqs);
+        if (seqs.Count > IIntegrityLedger.MaxEntryHashes)
+        {
+            throw new ArgumentException($"At most {IIntegrityLedger.MaxEntryHashes} entry hashes are read at once.", nameof(seqs));
+        }
+
+        if (seqs.Count == 0)
+        {
+            return new Dictionary<long, ReadOnlyMemory<byte>>();
+        }
+
+        // The hash as the entry stores it: the read of the ledger of the package compares it with its bytes (SEC-006), not this one.
+        long[] wanted = [.. seqs.Distinct()];
+        var entries = await context.LedgerEntries.AsNoTracking()
+            .Where(entry => entry.EmployeeId == employee && wanted.Contains(entry.Seq))
+            .Select(static entry => new { entry.Seq, entry.EntryHash })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return entries.ToDictionary(static entry => entry.Seq, static entry => (ReadOnlyMemory<byte>)entry.EntryHash);
+    }
+
     public async Task<ChainedFact?> GetFactAsync(EmployeeId employee, long seq, CancellationToken cancellationToken)
     {
         var entry = await context.LedgerEntries.AsNoTracking()

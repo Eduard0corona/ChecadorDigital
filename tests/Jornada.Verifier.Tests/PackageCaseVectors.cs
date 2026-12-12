@@ -90,7 +90,8 @@ internal static class PackageCaseVectors
             return [(PackageV1.ManifestPath, bytes), (PackageV1.SignaturePath, Signed(bytes))];
         }
 
-        // The digit of the units of the hour of occurredAt in the line of a seq: XOR 0x01 moves 14:00 to 15:00 and 23:00 to 22:00.
+        // The digit of the units of the hour of occurredAt in the line of a seq: XOR 0x01 moves 14:00 to 15:00, 16:00 to 17:00, 15:00 to 14:00 and 23:00
+        // to 22:00, so the name of each case says which way its hour moves.
         (string Path, int Offset) Hour(string package, Guid employee, long seq)
         {
             var path = PackageV1.LedgerPath(employee);
@@ -158,7 +159,7 @@ internal static class PackageCaseVectors
             new(Chains, VerifyFindingCode.LeafMismatch, ledgerAna, 8, 7), new(Chains, VerifyFindingCode.LeafMismatch, ledgerAna, 8, 7),
             flip: [anaEight], replace: Flipped("sin-prueba", anaEight));
         var betoFive = Hour("sin-prueba", Beto, 5);
-        Add("sin-prueba: Beto's seq 5 (D6, no anchor; his segment ends at the cut) one hour later, listed and signed: seen at the cut", "sin-prueba", Mismatch,
+        Add("sin-prueba: Beto's seq 5 (D6, no anchor; his segment ends at the cut) one hour earlier, listed and signed: seen at the cut", "sin-prueba", Mismatch,
             new(Chains, VerifyFindingCode.CutoffMismatch, ledgerBeto, 5, 5), new(Chains, VerifyFindingCode.CutoffMismatch, ledgerBeto, 5, 5),
             flip: [betoFive], replace: Flipped("sin-prueba", betoFive));
 

@@ -98,6 +98,30 @@ public sealed class CsvExportWriterTests
     }
 
     [Fact]
+    public async Task The_references_to_the_chain_are_not_guarded_and_a_list_of_them_is_quoted_when_the_separator_is_the_vertical_bar()
+    {
+        byte[] first = [.. Enumerable.Range(0, 32).Select(static value => (byte)value)];
+        byte[] second = [.. Enumerable.Range(0xe0, 32).Select(static value => (byte)value)];
+        var hex = (Convert.ToHexStringLower(first), Convert.ToHexStringLower(second));
+        var file = File(
+            ExportVocabulary.Workdays,
+            new ExportColumnDefinition("employee.number", "Número"),
+            new ExportColumnDefinition(ExportVocabulary.WorkdayEntryHashes, "Hashes"));
+        var row = new DictionaryRow(new()
+        {
+            ["employee.number"] = "E-1",
+            [ExportVocabulary.WorkdayEntryHashes] = (IReadOnlyList<ReadOnlyMemory<byte>>)[first, second],
+        });
+
+        var (comma, _) = await Write(file, Async(row));
+        var (bar, _) = await Write(file with { Separator = '|' }, Async(row));
+
+        // 31c-2 reads the cell with RFC 4180 and splits it at the vertical bar (SUPUESTO 60 of the BLK-F1-031 note), whatever the separator of the file.
+        Encoding.UTF8.GetString(comma, 3, comma.Length - 3).ShouldBe($"Número,Hashes\r\nE-1,{hex.Item1}|{hex.Item2}\r\n");
+        Encoding.UTF8.GetString(bar, 3, bar.Length - 3).ShouldBe($"Número|Hashes\r\nE-1|\"{hex.Item1}|{hex.Item2}\"\r\n");
+    }
+
+    [Fact]
     public async Task It_writes_to_a_stream_that_cannot_seek_and_leaves_it_open()
     {
         var file = File(ExportVocabulary.Employees, new ExportColumnDefinition("employee.number", "Número"));

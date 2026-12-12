@@ -108,6 +108,16 @@ internal sealed record WrittenEvidencePackage(
 /// referenced ones is in <c>cutoff.chains</c> but not in <c>ledger</c> (a chain of the ledger has at least one segment) and has no <c>ledger/</c> file.
 /// The agreements (30f) will add theirs.
 /// </para>
+/// <para>
+/// The columns <c>punch.entryHash</c> and <c>workday.entryHashes</c> of the files of the template (BLK-F1-031 part 31c-1) reference entries too: the
+/// generator writes the hash each entry stores, read in the same snapshot before <c>ledger/</c> (<see cref="IIntegrityLedger.GetEntryHashesAsync"/>), and
+/// gives their <c>seq</c> (<see cref="GeneratedAuthorityExport.References"/>). They join the references of the corrections in
+/// <see cref="ChainEvidenceRequest.ReferencedSeqs"/> and in the same checks (at most the cut, inside a segment), so the whole UTC day of each one is in
+/// <c>ledger/</c>, and the read of the ledger, which compares the stored hash of every entry with the one its bytes give
+/// (<see cref="IIntegrityEvidence.ReadLedgerAsync"/>), fails with an <see cref="EvidenceIntegrityException"/> when a stored hash is not the one its line
+/// gives (SEC-006): the package is left without its end record, so no package names in <c>datos/</c> a hash that its <c>ledger/</c> does not give. The
+/// writer does not recompute them: it keeps only their <c>seq</c>, not their hashes.
+/// </para>
 /// </remarks>
 /// <param name="generator">The files of <c>datos/</c>, the cut and the population.</param>
 /// <param name="corrections">The corrections of <c>datos/correcciones.csv</c>.</param>
@@ -145,7 +155,7 @@ internal sealed class EvidencePackageWriter(
     /// <param name="output">Where the ZIP goes, forward only; it stays open, and it holds a ZIP only when this returns.</param>
     /// <param name="cancellationToken">Cancels the writing.</param>
     /// <exception cref="ArgumentException">The code of verification is not one.</exception>
-    /// <exception cref="InvalidOperationException">There is no tenant scope, or an invariant of the package is broken: a correction references an entry
+    /// <exception cref="InvalidOperationException">There is no tenant scope, or an invariant of the package is broken: a row references an entry
     /// after the cut or outside the segments Integrity gave, the proof of a base day is not of the entry before its segment, a chain recomputed from its
     /// lines does not end at its cut, or a referenced entry has no hash.</exception>
     /// <exception cref="ExportGenerationException">The export cannot be generated (the generator says why), or a file of its template has the name of
@@ -277,15 +287,23 @@ internal sealed class EvidencePackageWriter(
 
             // The corrections, read before the chains: their rows say which entries outside the period the package carries, and write the hash of each one.
             var found = await ReadCorrectionsAsync(plan, generated.Workers, cancellationToken).ConfigureAwait(false);
-            Dictionary<EmployeeId, SortedSet<long>> referenced = [];
+            Dictionary<EmployeeId, SortedSet<long>> corrected = [];
             foreach (var row in found)
             {
-                if (!referenced.TryGetValue(row.Correction.Employee, out var seqs))
-                {
-                    referenced[row.Correction.Employee] = seqs = [];
-                }
+                Add(corrected, row.Correction.Employee, CorrectionsExportFile.ReferencedSeqs(row.Correction));
+            }
 
-                seqs.UnionWith(CorrectionsExportFile.ReferencedSeqs(row.Correction));
+            // Every entry a row of the package references: those of the corrections and those whose stored hash the files of datos/ wrote (31c-1). The read
+            // of the ledger checks each stored hash against its bytes (IIntegrityEvidence.ReadLedgerAsync), so all of them must be inside its segments.
+            Dictionary<EmployeeId, SortedSet<long>> referenced = [];
+            foreach (var (employee, seqs) in corrected)
+            {
+                Add(referenced, employee, seqs);
+            }
+
+            foreach (var (employee, seqs) in generated.References)
+            {
+                Add(referenced, employee, seqs);
             }
 
             foreach (var (employee, seqs) in referenced)
@@ -293,7 +311,7 @@ internal sealed class EvidencePackageWriter(
                 if (seqs.Count > 0 && (!generated.Cut.TryGetValue(employee, out var head) || seqs.Max > head.LastSeq))
                 {
                     throw new InvalidOperationException(
-                        "A correction of the package references an entry after the cut of its chain: the cut and the corrections are read in one snapshot.");
+                        "A row of the package references an entry after the cut of its chain: the cut and the rows are read in one snapshot.");
                 }
             }
 
@@ -318,7 +336,7 @@ internal sealed class EvidencePackageWriter(
             }
 
             // The proofs before the ledger: the leaf of the base day of a segment is the hash its lines chain from.
-            var bases = Bases(chains, referenced);
+            var bases = Bases(chains, corrected);
             Dictionary<(EmployeeId Employee, long Seq), byte[]> leaves = [];
             await foreach (var proof in evidence.ReadProofsAsync(chains, cancellationToken).ConfigureAwait(false))
             {
@@ -336,7 +354,7 @@ internal sealed class EvidencePackageWriter(
             foreach (var chain in chains.Where(static chain => chain.Segments.Count > 0))
             {
                 Dictionary<long, byte[]>? captured = null;
-                if (referenced.TryGetValue(chain.Employee, out var seqs) && seqs.Count > 0)
+                if (corrected.TryGetValue(chain.Employee, out var seqs) && seqs.Count > 0)
                 {
                     hashes[chain.Employee] = captured = [];
                 }
@@ -360,6 +378,16 @@ internal sealed class EvidencePackageWriter(
             await zip.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    private static void Add(Dictionary<EmployeeId, SortedSet<long>> referenced, EmployeeId employee, IEnumerable<long> seqs)
+    {
+        if (!referenced.TryGetValue(employee, out var set))
+        {
+            referenced[employee] = set = [];
+        }
+
+        set.UnionWith(seqs);
     }
 
     // The rows of the files of datos/: those of the template and the corrections.
