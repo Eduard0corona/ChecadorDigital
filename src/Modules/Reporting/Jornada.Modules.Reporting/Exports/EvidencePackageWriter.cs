@@ -77,7 +77,8 @@ internal sealed record WrittenEvidencePackage(
 /// Every read happens inside one <c>SNAPSHOT</c> read (<see cref="ISnapshotReader"/>, 05 §11.4): the files of <c>datos/</c>
 /// (<see cref="AuthorityExportGenerator"/>, which also reads the cut and the population), the corrections of the population
 /// (<see cref="ICorrectionExportQueries"/>, one read per section and page of <see cref="ICorrectionExportQueries.MaxEmployees"/> workers, held in memory
-/// until their file is written), and the evidence of Integrity (<see cref="IIntegrityEvidence"/>): <see cref="IIntegrityEvidence.GetChainsAsync"/> for each
+/// until their file is written) with the entry <c>CorrectionProposed</c> of each <c>AddPunch</c> not applied (<see cref="IIntegrityLedger.GetFactAsync"/>:
+/// its employer says whose it is), and the evidence of Integrity (<see cref="IIntegrityEvidence"/>): <see cref="IIntegrityEvidence.GetChainsAsync"/> for each
 /// page of <see cref="IIntegrityEvidence.MaxChains"/> chains of the cut, by the canonical text of the worker id;
 /// <see cref="IIntegrityEvidence.ReadProofsAsync"/> with every chain; <see cref="IIntegrityEvidence.ReadLedgerAsync"/> for each chain with segments;
 /// <see cref="IIntegrityEvidence.GetAnchorsAsync"/> with every chain. The proofs go before the ledger because the leaf of the base day of a segment is
@@ -110,6 +111,7 @@ internal sealed record WrittenEvidencePackage(
 /// </remarks>
 /// <param name="generator">The files of <c>datos/</c>, the cut and the population.</param>
 /// <param name="corrections">The corrections of <c>datos/correcciones.csv</c>.</param>
+/// <param name="ledger">The employer each <c>AddPunch</c> not applied was proposed under.</param>
 /// <param name="evidence">The chains, proofs and anchors.</param>
 /// <param name="snapshot">The read of one point in time.</param>
 /// <param name="signer">The signature of the manifest.</param>
@@ -118,6 +120,7 @@ internal sealed record WrittenEvidencePackage(
 internal sealed class EvidencePackageWriter(
     AuthorityExportGenerator generator,
     ICorrectionExportQueries corrections,
+    IIntegrityLedger ledger,
     IIntegrityEvidence evidence,
     ISnapshotReader snapshot,
     IManifestSigner signer,
@@ -381,7 +384,8 @@ internal sealed class EvidencePackageWriter(
     }
 
     // Every correction of the export, by section and then by page of the population, with its worker and its reference zone; those the export does not
-    // hold (another employer, a site out of the scope) are left out. In memory: the rows are written after the ledger, with the hashes it gives.
+    // hold (another employer, a site out of the scope) are left out. An AddPunch not applied is of the employer of its proposal, read from the chain. In
+    // memory: the rows are written after the ledger, with the hashes it gives.
     private async Task<List<CorrectionRow>> ReadCorrectionsAsync(
         AuthorityExportPlan plan, IReadOnlyList<AuthorityExportGenerator.ExportWorker> workers, CancellationToken cancellationToken)
     {
@@ -398,7 +402,10 @@ internal sealed class EvidencePackageWriter(
                     var worker = byEmployee.TryGetValue(correction.Employee, out var known)
                         ? known
                         : throw new InvalidOperationException("TimeTracking gave a correction of a worker the export did not ask for.");
-                    if (CorrectionsExportFile.Zone(plan, worker, correction) is { } zone)
+                    var proposalEmployer = CorrectionsExportFile.PlacedByProposal(correction)
+                        ? await ProposalEmployerAsync(correction, cancellationToken).ConfigureAwait(false)
+                        : (Guid?)null;
+                    if (CorrectionsExportFile.Zone(plan, worker, correction, proposalEmployer) is { } zone)
                     {
                         rows.Add(new CorrectionRow(section.Code, worker, correction, zone));
                     }
@@ -407,6 +414,20 @@ internal sealed class EvidencePackageWriter(
         }
 
         return rows;
+    }
+
+    // The employer an AddPunch not applied was proposed under: the one its first event, the proposal, was chained with (CorrectionWindow took it from
+    // the placement of the worker at the proposed time). As TimeTracking answers it (CorrectionAnswers.EmployerAsync), never derived again from the
+    // structure in force, so the package agrees with the line of that entry in ledger/.
+    private async Task<Guid> ProposalEmployerAsync(CorrectionForExport correction, CancellationToken cancellationToken)
+    {
+        var proposal = correction.Events.Count > 0
+            ? correction.Events[0]
+            : throw new InvalidOperationException("A correction has its proposal as its first event.");
+        var fact = await ledger.GetFactAsync(correction.Employee, proposal.LedgerSeq, cancellationToken).ConfigureAwait(false);
+        return fact is not null && fact.Type == Integrity.Contracts.Ledger.LedgerEntryTypes.CorrectionProposed && fact.SourceId == proposal.EventId
+            ? fact.EmployerId
+            : throw new InvalidOperationException("The first event of a correction is chained as its proposal.");
     }
 
     // datos/correcciones.csv, hashed on the way to the ZIP; written even without a correction (its header).
@@ -422,7 +443,7 @@ internal sealed class EvidencePackageWriter(
                 hashed,
                 CorrectionsExportFile.Separator,
                 CorrectionsExportFile.Headers,
-                CorrectionsExportFile.Text,
+                CorrectionsExportFile.Guarded,
                 CorrectionRows(found, hashes).ToAsyncEnumerable(),
                 cancellationToken).ConfigureAwait(false);
             await hashed.FlushAsync(cancellationToken).ConfigureAwait(false);

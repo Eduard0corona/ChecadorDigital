@@ -13,8 +13,8 @@ namespace Jornada.Modules.Reporting.Tests.Exports;
 /// <summary>
 /// The file <c>datos/correcciones.csv</c> of the package for the authority (<see cref="CorrectionsExportFile"/>, 04 REP-028, RN-164, RF-COR-005 CA2;
 /// BLK-F1-030 part 30e): its columns, its sections, one row per event of the bitácora, the punch as recorded, proposed and in force, the reference zone,
-/// the texts of the reason and the justification (and only those), what is guarded against formulas and which entries of the chain its rows reference,
-/// with their hash.
+/// the texts of the reason and the justification (and only those), what is guarded against formulas (the texts and the values in base64url, not the
+/// hashes in hex), which entries of the chain its rows reference, with their hash, and whose an <c>AddPunch</c> not applied is.
 /// </summary>
 public sealed class CorrectionsExportFileTests
 {
@@ -46,9 +46,11 @@ public sealed class CorrectionsExportFileTests
 
     private static readonly DateTimeZone MtyZone = DateTimeZoneProviders.Tzdb[Mty];
 
+    private static readonly DateTimeZone TijuanaZone = DateTimeZoneProviders.Tzdb["America/Tijuana"];
+
     [Fact]
     [Trait("TST", "TST-026")]
-    public void The_header_has_the_columns_of_REP_028_in_spanish_once_each_and_only_the_texts_a_person_typed_are_guarded_against_formulas()
+    public void The_header_has_the_columns_of_REP_028_in_spanish_once_each_and_the_texts_and_the_values_in_base64url_are_guarded_against_formulas()
     {
         CorrectionsExportFile.Headers.Count.ShouldBe(48);
         CorrectionsExportFile.Headers.Distinct(StringComparer.Ordinal).Count().ShouldBe(CorrectionsExportFile.Headers.Count);
@@ -72,8 +74,12 @@ public sealed class CorrectionsExportFileTests
         }
 
         CorrectionsExportFile.Headers.Where(static header => header.EndsWith("_texto", StringComparison.Ordinal)).ShouldBe(["motivo_texto", "justificacion_texto"]);
-        CorrectionsExportFile.Text.Count.ShouldBe(CorrectionsExportFile.Headers.Count);
-        CorrectionsExportFile.Headers.Where((_, index) => CorrectionsExportFile.Text[index]).ShouldBe(["numero_trabajador", "motivo_texto", "justificacion_texto"]);
+        // The texts a person typed and the values in base64url, whose alphabet has "-"; never a hash in hex, whose alphabet cannot start a formula.
+        CorrectionsExportFile.Guarded.Count.ShouldBe(CorrectionsExportFile.Headers.Count);
+        CorrectionsExportFile.Headers.Where((_, index) => CorrectionsExportFile.Guarded[index]).ShouldBe(
+        [
+            "numero_trabajador", "motivo_texto", "motivo_compromiso", "evento_contenido_sha256", "nota_compromiso", "justificacion_texto", "evidencia_compromiso",
+        ]);
         (CorrectionsExportFile.FileName, CorrectionsExportFile.ReservedTemplateName, CorrectionsExportFile.Separator).ShouldBe(("correcciones.csv", "correcciones", ','));
     }
 
@@ -271,14 +277,14 @@ public sealed class CorrectionsExportFileTests
 
     [Fact]
     [Trait("TST", "TST-026")]
-    public async Task The_file_is_the_csv_of_an_export_with_its_header_even_without_rows_and_only_the_number_of_the_worker_is_guarded()
+    public async Task The_file_is_the_csv_of_an_export_with_its_header_even_without_rows_and_the_number_of_the_worker_and_a_commitment_are_guarded()
     {
         var (empty, none) = await WriteAsync([]);
         none.ShouldBe(0);
         empty.ShouldBe([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(string.Join(',', CorrectionsExportFile.Headers) + "\r\n")]);
 
-        // A number of worker that a spreadsheet would run, another with the separator; a commitment in base64url that starts with "-" is not text a
-        // person typed, and it stays as the chain has it, to compare them.
+        // A number of worker that a spreadsheet would run, another with the separator; a commitment in base64url that starts with "-", which a
+        // spreadsheet would run too: the apostrophe goes before it, and the reader drops it to compare it with the chain (LEEME.txt).
         var worker = new AuthorityExportGenerator.ExportWorker(Ana, [Worker.Employments[0] with { EmployeeNumber = "=1+1" }]);
         var other = new AuthorityExportGenerator.ExportWorker(Ana, [Worker.Employments[0] with { EmployeeNumber = "7,8" }]);
         var correction = Correction(CorrectionStatusCode.Rejected, target: null, applied: null) with { Kind = "AddPunch", ReasonCommitment = "-cmVhc29u" };
@@ -291,10 +297,10 @@ public sealed class CorrectionsExportFileTests
         count.ShouldBe(2);
         var lines = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3).Split("\r\n");
         lines.Length.ShouldBe(4, "the header, two rows and the end of the last line");
-        lines[1].ShouldContain($",{Ana.Value:D},'=1+1,2027-03-03,{Mty},AddPunch,Hr,Rejected,ForgotToPunch,{ReasonText},false,-cmVhc29u,");
+        lines[1].ShouldContain($",{Ana.Value:D},'=1+1,2027-03-03,{Mty},AddPunch,Hr,Rejected,ForgotToPunch,{ReasonText},false,'-cmVhc29u,");
         lines[2].ShouldContain($",{Ana.Value:D},\"7,8\",2027-03-03,");
         var rows = Csv.Read(bytes);
-        (rows[0]["numero_trabajador"], rows[1]["numero_trabajador"], rows[0]["motivo_compromiso"]).ShouldBe(("'=1+1", "7,8", "-cmVhc29u"));
+        (rows[0]["numero_trabajador"], rows[1]["numero_trabajador"], rows[0]["motivo_compromiso"]).ShouldBe(("'=1+1", "7,8", "'-cmVhc29u"));
     }
 
     [Theory]
@@ -333,6 +339,40 @@ public sealed class CorrectionsExportFileTests
         row.Count.ShouldBe(CorrectionsExportFile.Headers.Count, "a separator, a quote or a line end inside a text does not move a column");
     }
 
+    [Theory]
+    [Trait("TST", "TST-026")]
+    [InlineData("-ZXZpZGVuY2lh_", "'-ZXZpZGVuY2lh_")]
+    [InlineData("ZXZpZGVuY2lh-_", "ZXZpZGVuY2lh-_")]
+    [InlineData("_ZXZpZGVuY2lh-", "_ZXZpZGVuY2lh-")]
+    public async Task A_value_in_base64url_that_starts_with_a_dash_is_guarded_against_formulas_and_one_that_starts_otherwise_goes_as_it_is(
+        string value, string written)
+    {
+        // The alphabet of base64url has "-", which starts a formula in a spreadsheet: about one commitment or SHA-256 in 64 starts with it.
+        var correction = Correction(CorrectionStatusCode.EmployerResolved, target: null, applied: At(10, 17)) with
+        {
+            Kind = "AddPunch",
+            ReasonCommitment = value,
+            Events =
+            [
+                Event(15, "EmployerResolved", "Rejected", "EmployerResolved", "Hr", Hr, At(10, 17), note: value, evidence: value) with
+                {
+                    ContentSha256 = value,
+                    Justification = new NoteTextForExport("Registró su salida en el kiosco de la planta."),
+                },
+            ],
+        };
+
+        var (bytes, count) = await WriteAsync([.. CorrectionsExportFile.Rows("no_aceptada_resuelta_por_empleador", Worker, correction, MtyZone, Hash)]);
+
+        count.ShouldBe(1);
+        Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3).ShouldContain($",false,{written},{Hr.Value:D},", Case.Sensitive, "the commitment of the reason");
+        var row = Csv.Read(bytes).ShouldHaveSingleItem();
+        (row["motivo_compromiso"], row["evento_contenido_sha256"], row["nota_compromiso"], row["evidencia_compromiso"]).ShouldBe((written, written, written, written));
+
+        // The hash in hex of the same row goes as it is: its alphabet cannot start a formula.
+        row["evento_entry_hash"].ShouldBe(string.Concat(Enumerable.Repeat("af", 32)));
+    }
+
     [Fact]
     [Trait("TST", "TST-026")]
     public void The_export_holds_a_correction_of_its_employer_at_a_work_site_it_reaches_with_its_workday_or_the_one_it_proposes_in_the_period()
@@ -349,20 +389,81 @@ public sealed class CorrectionsExportFileTests
         ZoneOf(Correction(CorrectionStatusCode.Rejected, mine, null) with { Kind = "ReassignWorkdayDate", ProposedWorkdayDate = new LocalDate(2027, 3, 5) })
             .ShouldBe(MtyZone);
 
-        // A punch it proposes to add and that does not exist yet: the adscription of the worker that day under the employer says where.
+        // A punch it proposes to add and that does not exist yet: of the employer its proposal was chained with, and the adscription of the worker at the
+        // proposed time (07:00 of Monterrey of 3 March) says where.
         var added = Correction(CorrectionStatusCode.Rejected, null, null) with { Kind = "AddPunch" };
+        CorrectionsExportFile.PlacedByProposal(added).ShouldBeTrue();
         ZoneOf(added).ShouldBe(MtyZone);
-        CorrectionsExportFile.Zone(Plan, Tij(), added).ShouldBeNull("adscribed to a work site the export does not reach");
-        CorrectionsExportFile.Zone(Plan, Ended(), added).ShouldBeNull("the relation ended before the day");
+        CorrectionsExportFile.Zone(Plan, Worker, added, OtherEmployer).ShouldBeNull("proposed under another employer");
+        CorrectionsExportFile.Zone(Plan, Tij(), added, Employer).ShouldBeNull("adscribed to a work site the export does not reach");
         ZoneOf(added with { WorkdayDate = new LocalDate(2027, 3, 5) }).ShouldBeNull("its workday is outside the period");
+
+        // An end of the relation and of the adscription before the proposed time, recorded after the proposal: the chain still says whose it is, and the
+        // adscription it started under says where.
+        CorrectionsExportFile.Zone(Plan, Ended(), added, Employer).ShouldBe(MtyZone);
+
+        // Without the employer of its proposal or its proposed time it has no place; a correction with a punch, applied or not, does not need them.
+        Should.Throw<ArgumentException>(() => CorrectionsExportFile.Zone(Plan, Worker, added, null));
+        Should.Throw<ArgumentException>(() => CorrectionsExportFile.Zone(Plan, Worker, added with { ProposedOccurredAt = null }, Employer));
+        CorrectionsExportFile.PlacedByProposal(Correction(CorrectionStatusCode.Rejected, mine, null)).ShouldBeFalse();
+        CorrectionsExportFile.PlacedByProposal(added with { Status = CorrectionStatusCode.Accepted, Created = mine }).ShouldBeFalse();
+        CorrectionsExportFile.Zone(Plan, Worker, added with { Status = CorrectionStatusCode.Accepted, Created = mine }, null).ShouldBe(MtyZone);
 
         static AuthorityExportGenerator.ExportWorker Tij() =>
             new(Ana, [Worker.Employments[0] with { Adscriptions = [new AdscriptionPeriod(Tijuana, "America/Tijuana", new LocalDate(2020, 1, 1), null)] }]);
 
-        static AuthorityExportGenerator.ExportWorker Ended() => new(Ana, [Worker.Employments[0] with { TerminationDate = new LocalDate(2027, 3, 2) }]);
+        static AuthorityExportGenerator.ExportWorker Ended() => new(
+            Ana,
+            [
+                Worker.Employments[0] with
+                {
+                    TerminationDate = new LocalDate(2027, 3, 2),
+                    Adscriptions = [new AdscriptionPeriod(Monterrey, Mty, new LocalDate(2020, 1, 1), new LocalDate(2027, 3, 3))],
+                },
+            ]);
     }
 
-    private static DateTimeZone? ZoneOf(CorrectionForExport correction) => CorrectionsExportFile.Zone(Plan, Worker, correction);
+    [Fact]
+    [Trait("TST", "TST-026")]
+    [Trait("RF", "RF-COR-005")]
+    public void An_AddPunch_not_applied_is_of_the_employer_it_was_proposed_under_at_the_proposed_time_and_not_of_the_one_of_its_workday()
+    {
+        // Ana works for the employer until 3 March and for another one from 4 March, at Tijuana. Her shift of 3 March ends at 06:00 of 4 March and she
+        // forgot that exit: the correction is of the workday of 3 March, but CorrectionWindow placed it at the proposed time, under the new employer, and
+        // chained its proposal with it. Pending, so it has no punch yet.
+        var change = new LocalDate(2027, 3, 4);
+        var hired = new LocalDate(2020, 1, 1);
+        var first = new AuthorityExportGenerator.ExportWorker(
+            Ana, [new EmployerEmployment(Ana, Guid.CreateVersion7(), "001", hired, change.PlusDays(-1), [new AdscriptionPeriod(Monterrey, Mty, hired, change)])]);
+        var second = new AuthorityExportGenerator.ExportWorker(
+            Ana, [new EmployerEmployment(Ana, Guid.CreateVersion7(), "B-77", change, null, [new AdscriptionPeriod(Tijuana, TijuanaZone.Id, change, null)])]);
+        var other = Plan with { EmployerId = OtherEmployer, WorkSites = new HashSet<Guid> { Tijuana } };
+        var night = Correction(CorrectionStatusCode.PendingEmployee, null, null) with
+        {
+            Kind = "AddPunch",
+            WorkdayDate = change.PlusDays(-1),
+            ProposedType = PunchTypeCode.ClockOut,
+            ProposedOccurredAt = (change + new LocalTime(6, 0)).InZoneStrictly(TijuanaZone).ToInstant(),
+        };
+
+        // In the package of the employer it was proposed under, in the zone of the adscription at the proposed time; not in the package of the employer
+        // of its workday, although its relation and its adscription cover that day (they said where before this fix).
+        CorrectionsExportFile.Zone(other, second, night, OtherEmployer).ShouldBe(TijuanaZone);
+        CorrectionsExportFile.Zone(Plan, first, night, OtherEmployer).ShouldBeNull("the employer of its workday did not register it");
+
+        var row = CorrectionsExportFile.Rows("pendiente", second, night, TijuanaZone, Hash).ShouldHaveSingleItem();
+        var cells = CorrectionsExportFile.Headers.Zip(row).ToDictionary(static pair => pair.First, static pair => pair.Second, StringComparer.Ordinal);
+        (cells["numero_trabajador"], cells["fecha_jornada"], cells["zona_referencia"], cells["propuesto_tipo"], cells["propuesto_hora"])
+            .ShouldBe(("B-77", "2027-03-03", "America/Tijuana", "ClockOut", "2027-03-04T06:00:00-08:00"));
+
+        // Its day is its workday, as for a punch: a period of the new employer that starts on 4 March does not hold it.
+        CorrectionsExportFile.Zone(other with { Dates = new DateInterval(change, change.PlusDays(27)) }, second, night, OtherEmployer)
+            .ShouldBeNull("its workday, 3 March, is before the period");
+    }
+
+    // The employer of the proposal of an AddPunch not applied is the one of the export, as the writer reads it from the chain.
+    private static DateTimeZone? ZoneOf(CorrectionForExport correction) =>
+        CorrectionsExportFile.Zone(Plan, Worker, correction, CorrectionsExportFile.PlacedByProposal(correction) ? Employer : null);
 
     private static List<Dictionary<string, string>> Rows(string section, CorrectionForExport correction, Func<long, byte[]>? entryHash = null) =>
     [
@@ -377,7 +478,7 @@ public sealed class CorrectionsExportFileTests
     {
         using var output = new MemoryStream();
         var count = await CsvExportWriter.WriteAsync(
-            output, CorrectionsExportFile.Separator, CorrectionsExportFile.Headers, CorrectionsExportFile.Text, rows.ToAsyncEnumerable(),
+            output, CorrectionsExportFile.Separator, CorrectionsExportFile.Headers, CorrectionsExportFile.Guarded, rows.ToAsyncEnumerable(),
             TestContext.Current.CancellationToken);
         return (output.ToArray(), count);
     }
