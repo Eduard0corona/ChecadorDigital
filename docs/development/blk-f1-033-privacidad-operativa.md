@@ -76,11 +76,11 @@ public interface IPersonalDataHandler : IRetentionHandler
 // Los contextos llevan tenant, titular o selección, folio o corrida, dry-run y el filtro de retención legal; la tubería escribe PurgeLogEntry y AuditEntry.
 ```
 
-**Categorías y almacenes hoy** (lo que la entrega parcial cubre; verificado en los `DbContext` de `main` al 12-dic-2026 y tabla por tabla contra `db/security/table-classes.json`):
+**Categorías y almacenes hoy** (lo que la entrega parcial cubre). Se verificó contra `main` al 12-dic-2026 en dos pasadas: tabla por tabla contra `db/security/table-classes.json`, y columna por columna en las instantáneas de los modelos EF (`*ModelSnapshot.cs`), buscando toda columna que nombre a una persona: `EmployeeId`, `UserId`, `OwnerId`/`TargetId` de tipo `Employee`, nombres, contacto, IP y dispositivo.
 
 | Categoría | Almacenes que existen | Pendiente (bloque) |
 |---|---|---|
-| `TimeRecord` | `time.Punch`, `PunchAttempt`, `PunchAnnotation`, `PunchStatusChange`, `PunchCorrection`, `PunchCorrectionEvent`, `PunchNote`, `EmployeePunchState`, `PunchView` (proyección); `integ.LedgerEntry`; `att.WorkdayRecord`, `att.MissingPunch`; `compl.AgreementAcceptance`, `ConsentEvent`, `EmployeeAgreementStatus`; la identificación de `org.Employee`; los agregados de `rep.DailyEmployeeFact` | resumen semanal y objeciones (BLK-F1-028) |
+| `TimeRecord` | `time.Punch`, `PunchAttempt`, `PunchAnnotation`, `PunchStatusChange`, `PunchCorrection`, `PunchCorrectionEvent`, `PunchNote`, `EmployeePunchState`, `PunchView` (proyección); `integ.LedgerEntry` y su `integ.ChainHead` por trabajador; `att.WorkdayRecord`, `att.MissingPunch`; `compl.AgreementAcceptance`, `ConsentEvent`, `EmployeeAgreementStatus`; la identificación de `org.Employee`; los agregados de `rep.DailyEmployeeFact` | resumen semanal y objeciones (BLK-F1-028) |
 | `Requests` | `req.ApprovalStep`, `req.RequestNote` | solicitudes e incidencias (BLK-F2-004, F2-005, F2-008) |
 | `Location` | `time.PunchLocation` | — |
 | `Selfie` | — | BLK-F1-023 |
@@ -88,15 +88,29 @@ public interface IPersonalDataHandler : IRetentionHandler
 | `RiskSignals` | `time.RiskSignal` | — |
 | `HealthDocuments` | — | BLK-F2-010 |
 | `Audit` | `compl.AuditEntry` | — |
-| `Account` | `identity` (`JornadaIdentityDbContext`), `org.Invitation`, el contacto de `org.Employee` | tokens de push y credenciales de kiosco (BLK-F1-021, BLK-F2-002) |
+| `Account` | el esquema `identity` completo (usuarios, membresías, códigos de activación, inicios de sesión, passkeys y tokens de OpenIddict), `org.Invitation`, el contacto de `org.Employee` | tokens de push y credenciales de kiosco (BLK-F1-021, BLK-F2-002) |
 | `Notifications` | — | BLK-F1-021 |
 | Dispositivos (06 §8, sin valor en `DataCategory`) | — | BLK-F1-011 (§6) |
 
-Las demás tablas de `table-classes.json` que nombran a un trabajador o a un usuario y no tienen fila arriba:
+Las demás tablas que nombran a una persona y no tienen fila arriba:
 
+- **Asignaciones de Scheduling a una persona**:
+  - `sched.ScheduleAssignment` con `TargetType = 'Employee'`;
+  - `sched.HybridPattern` con `OwnerType = 'Employee'`;
+  - `sched.WorkModeAssignment` (`EmployeeId`, la modalidad y `TeleworkAgreementRef`, la referencia al convenio de teletrabajo del art. 330-B).
+
+  `SUPUESTO:` son parte del registro de jornada (el horario y la modalidad pactados): el handler de Scheduling (33c) las entrega en el acceso ARCO dentro de `TimeRecord`. La disociación conserva las filas seudónimas y borra `TeleworkAgreementRef`, que puede identificar a la persona.
+- **Relaciones seudónimas de `org`**:
+  - `Employment` (con `EmployeeNumber`), `EmployeeAssignment`, `ManagerAssignment` y `ManagerClosure`;
+  - `TeamMembership` y el líder de `Team` (`LeaderEmployeeId`);
+  - el responsable de `WorkSite` (`ResponsibleEmployeeId`);
+  - `RoleAssignment` y `PolicyGroupMembership`.
+
+  La disociación de 06 §8 las conserva (solo borra los datos personales de `Employee`). `SUPUESTO:` el handler de Organization (33c) las incluye en el acceso ARCO dentro de `TimeRecord`, junto con la identificación de `org.Employee`.
 - **Operativas de 06 §8** (sin valor en `DataCategory`): `api.IdempotencyRecord` (24 h), `rep.ExportJob` y `rep.ExportFile` (los archivos, 7 días), `att.RecalcQueue` y el `outbox`/`inbox`. Conservan su limpieza propia y no entran a una resolución ARCO por categoría. `SUPUESTO:` 33c las lista en el inventario como operativas, para que el gate las conozca y ningún handler las reclame.
-- **Relaciones seudónimas de `org`**: `Employment`, `EmployeeAssignment`, `ManagerAssignment`, `TeamMembership`, `RoleAssignment` y `PolicyGroupMembership`. La disociación de 06 §8 las conserva (solo borra los datos personales de `Employee`). `SUPUESTO:` el handler de Organization (33c) las incluye en el acceso ARCO dentro de `TimeRecord`, junto con la identificación de `org.Employee`.
-- **`compl.DpaAcceptance`**: la acepta un administrador del tenant, no un trabajador. Entra en `Account` con su cuenta.
+- **Columnas de atribución** de quien hizo algo en tablas de configuración o de otra persona: `CreatedByUserId`, `UpdatedByUserId`, `PublishedByUserId`, `GrantedByUserId`, `RevokedByUserId`, `AcceptedWarningsByUserId`, `LegalWarningAcceptedByUserId`, `RequestedByUserId`, `DecidedByUserId`, `FirstApprovedByUserId` y `SecondApprovedByUserId`. `SUPUESTO:` pertenecen a `Audit`. El acceso ARCO del usuario las lista, y la supresión no las borra mientras dure la bitácora (5 años, 06 §8), porque sostienen quién hizo cada acto.
+- **`compl.DpaAcceptance`**: la acepta un administrador del tenant (`AcceptedByUserId`, `SignatoryName`), no un trabajador. Entra en `Account` con su cuenta.
+- **El empleador persona física y su representante legal** (`org.Employer.LegalName` con `PersonType` física, `LegalRepresentativeName`; `plat.PublicVerificationRecord.EmployerLegalName`): no son datos de un trabajador. Quedan con las finalidades propias de Jornada como responsable, que siguen como `PREGUNTA ABIERTA` (§5).
 
 ## 3. Lo que ya existe y se reutiliza (verificado contra `main` en `bd04e67`)
 
