@@ -28,7 +28,8 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         tables.ShouldBe(
             [
                 "[api].[IdempotencyRecord]", "[compl].[AuditEntry]", "[compl].[AuditEntryNetwork]", "[compl].[TenantDataKey]", "[integ].[AuditChainHead]",
-                "[integ].[ChainHead]", "[integ].[LedgerEntry]", "[sample].[SampleCorrection]", "[sample].[SampleEvent]", "[sample].[SampleRecord]",
+                "[integ].[ChainHead]", "[integ].[LedgerEntry]", "[integ].[DailyAnchor]", "[integ].[DailyMerkleRoot]", "[sample].[SampleCorrection]",
+                "[sample].[SampleEvent]", "[sample].[SampleRecord]",
                 "[time].[Punch]", "[time].[PunchAttempt]", "[time].[PunchView]", "[time].[EmployeePunchState]", "[time].[RejectedSubmission]",
                 "[time].[PunchNote]", "[time].[PunchAnnotation]", "[time].[PunchStatusChange]", "[time].[PunchNetwork]",
                 "[time].[PunchLocation]", "[time].[RiskSignal]", "[time].[PunchCorrection]", "[time].[PunchCorrectionEvent]",
@@ -37,7 +38,7 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
                 "[compl].[DpaAcceptance]",
             ],
             ignoreOrder: true,
-            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003), and the attempts, the projections of the punch, the rejected submissions, the notes of the worker and the changes of status (BLK-F1-006), the network of a web punch (BLK-F1-007), its location (BLK-F1-010), its signals (BLK-F1-018), its corrections (BLK-F1-019), and the agreement, the privacy notice, the consents and the data processing agreement (BLK-F1-020)");
+            "control: the tables of the sample module, of the api schema, the data keys (BLK-F1-002), the punches (BLK-F0-012), the chains and the audit log (BLK-F1-003), and the attempts, the projections of the punch, the rejected submissions, the notes of the worker and the changes of status (BLK-F1-006), the network of a web punch (BLK-F1-007), its location (BLK-F1-010), its signals (BLK-F1-018), its corrections (BLK-F1-019), the agreement, the privacy notice, the consents and the data processing agreement (BLK-F1-020), and the daily anchors with their roots (BLK-F1-015)");
         foreach (var table in tables)
         {
             (await TenantsInAsync(connectionA, table)).ShouldBe([TestDatabase.TenantA.Value], $"{table} with the session of A shows its rows and none of another tenant");
@@ -149,6 +150,23 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
             VALUES (@tenant, @employee, 99, 'PunchRecorded', NEWID(), NEWID(), SYSUTCDATETIME(), 0x7B7D, CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32));
             """, TestDatabase.TenantB.Value, headOfB))).Number.ShouldBe(33504, "an entry of another tenant");
 
+        // And for the daily anchors (BLK-F1-015): neither an anchor nor a root of another tenant can be written, with the paths of that tenant so that only
+        // the block predicate can refuse them. The root hangs from the anchor B has (SeededAsync), so its foreign key, checked without row-level security,
+        // holds. Moving either is refused first: the tenant of an anchor is content (its trigger) and a root is append-only (AnchorSchemaTests).
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            INSERT INTO integ.DailyAnchor (TenantId, AnchorDate, AnchorSha256, PrevAnchorSha256, TenantRoot, AuditSeq, AuditEntryHash, LeafTotal, BlobPath,
+                BlobETag, GeneratedAtUtc, Generator)
+            VALUES (@tenant, '2027-01-16', CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32), CRYPT_GEN_RANDOM(32), 0, CRYPT_GEN_RANDOM(32), 0,
+                'anchors/v1/' + LOWER(CONVERT(char(36), @tenant)) + '/2027/01/16/anchor.json', 'etag', SYSUTCDATETIME(), 'Jornada.Worker/1.0.0');
+            """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "an anchor of another tenant");
+        (await Should.ThrowAsync<SqlException>(() => ExecuteAsync(connection, """
+            DECLARE @employer uniqueidentifier = NEWID();
+            INSERT INTO integ.DailyMerkleRoot (TenantId, AnchorDate, EmployerId, LeafCount, MerkleRoot, LeavesBlobPath, LeavesSha256, CreatedAtUtc)
+            VALUES (@tenant, '2027-01-15', @employer, 1, CRYPT_GEN_RANDOM(32),
+                'anchors/v1/' + LOWER(CONVERT(char(36), @tenant)) + '/2027/01/15/leaves/' + LOWER(CONVERT(char(36), @employer)) + '.jsonl.gz',
+                CRYPT_GEN_RANDOM(32), SYSUTCDATETIME());
+            """, TestDatabase.TenantB.Value))).Number.ShouldBe(33504, "a root of another tenant");
+
         // And for the audit log (BLK-F1-003 part 3c-2b): an entry of another tenant, and the network of an entry of another tenant that has none yet, with
         // the tenant of that entry (its key and its foreign key hold, so only the block predicate can refuse it) and with the tenant of the session (the
         // block predicate admits it; the foreign key, checked without row-level security, refuses it because it carries the tenant: MINOR of #120).
@@ -193,8 +211,8 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
     }
 
     // Rows of both tenants in every tenant table: the sample module through EF Core (the stamping interceptor sets the tenant of each row),
-    // api.IdempotencyRecord through its store, and the tables of time, the chains of integ, the heads of the audit logs, the audit log of compl, its data
-    // keys and its agreements, notices and consents with plain SQL (their contexts are internal to their modules).
+    // api.IdempotencyRecord through its store, and the tables of time, the chains of integ, the heads of the audit logs, the daily anchors, the audit log of
+    // compl, its data keys and its agreements, notices and consents with plain SQL (their contexts are internal to their modules).
     private async Task<TestDatabase> SeededAsync()
     {
         var database = await TestDatabase.CreateAsync(
@@ -212,6 +230,8 @@ public sealed class TenantIsolationTests(SqlServerFixture sql)
         await TestDatabase.AddDataKeyRowAsync(database.ConnectionString, TestDatabase.TenantB, keyYear: 2027);
         await TestDatabase.AddAgreementRowsAsync(database.ConnectionString, TestDatabase.TenantA);
         await TestDatabase.AddAgreementRowsAsync(database.ConnectionString, TestDatabase.TenantB);
+        await TestDatabase.AddDailyAnchorAsync(database.ConnectionString, TestDatabase.TenantA, new DateOnly(2027, 1, 15), Guid.CreateVersion7(), Guid.CreateVersion7());
+        await TestDatabase.AddDailyAnchorAsync(database.ConnectionString, TestDatabase.TenantB, new DateOnly(2027, 1, 15), Guid.CreateVersion7());
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantA, "a1", "a2");
         await database.AddRowsInEveryTableAsync(TestDatabase.TenantB, "b1");
         foreach (var tenant in new[] { TestDatabase.TenantA, TestDatabase.TenantA, TestDatabase.TenantB })

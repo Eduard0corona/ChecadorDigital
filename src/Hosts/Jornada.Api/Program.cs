@@ -6,6 +6,7 @@ using Jornada.Api.OpenApi;
 using Jornada.Api.Problems;
 using Jornada.Api.RateLimiting;
 using Jornada.Api.Session;
+using Jornada.Api.Verification;
 using Jornada.Api.Web;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.TimeZones;
@@ -57,6 +58,13 @@ builder.Services.AddActivationCodeIssuing();
 builder.Services.AddJornadaExportFiles(builder.Configuration);
 builder.Services.AddReportingDownloads();
 
+// The daily anchors of the WORM account (Anchors:ContainerUri), read with the identity of the app for the proofs of /integrity (05 §5.6, BLK-F1-015 part 15c).
+builder.Services.AddJornadaAnchorStore(builder.Configuration);
+
+// The public keys that verify the manifest.jws of the evidence packages (05 §5.7, ADR-IMP-011): the keys export-signing-v{n} of Key Vault
+// (Exports:Signing), local keys only in Development. The API publishes them at /.well-known/jwks.json and never signs: the worker does (BLK-F1-030 part 30b).
+builder.Services.AddJornadaManifestKeys(builder.Configuration, builder.Environment);
+
 // The access tokens of Jornada.Identity and the BFF of the web (05 §8.1–§8.2), and the session endpoints of the person (07 §3).
 builder.Services.AddJornadaApiAuthentication(builder.Configuration, builder.Environment);
 
@@ -66,7 +74,8 @@ builder.Services.AddJornadaAuditActor();
 // Authorization by permission (05 §8.5): the roles from SQL with a cache of 60 seconds, the matrix, and the denial of whatever declares nothing.
 builder.Services.AddJornadaPermissions();
 
-// The rate limiting of 07 §1.7 (partitioned token buckets in the memory of each instance, 05 §14.7): punch-online and exports.
+// The rate limiting of 07 §1.7 (partitioned token buckets in the memory of each instance, 05 §14.7): punch-online, exports, reports, read and
+// auth-sensitive.
 builder.Services.AddJornadaRateLimiting();
 builder.Services.AddJornadaSessionEndpoints(builder.Configuration);
 builder.Services.AddJornadaBffEndpoints();
@@ -95,8 +104,8 @@ app.UseJornadaWebApp();
 // Who calls and in which tenant (from the token only, TST-053), before anything that touches data of a tenant.
 app.UseJornadaApiAuthentication();
 
-// The quotas of 07 §1.7 on the endpoints that name a policy, after the authorization (the partition is the person; a request without a session gets
-// its 401 first) and before the idempotency: a 429 is never stored as the answer of a key.
+// The quotas of 07 §1.7 on the endpoints that name a policy, after the authorization (the partition is the person, and a request without a session gets
+// its 401 first; the anonymous ones of auth-sensitive, by address) and before the idempotency: a 429 is never stored as the answer of a key.
 app.UseJornadaRateLimiting();
 
 // A recent authentication on the operations that declare it (05 §8.3), after the authorization and before the idempotency: its 401 is never stored.
@@ -115,6 +124,9 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapDefaultEndpoints();
+
+// The public keys of the signature of the evidence packages (07 API-PublicVerify, SEC-054): anonymous, outside /api/v1, with no session nor tenant.
+app.MapJornadaJwks();
 
 // Every endpoint of the API in one group, so the permission each one declares joins its policy (RequireDeclaredPermissions).
 var api = app.MapGroup(string.Empty).RequireDeclaredPermissions();

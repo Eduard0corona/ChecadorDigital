@@ -85,7 +85,7 @@
       Eleva la versión transitiva (Azure.Monitor → Azure.Identity → MSAL pide 4.5.0, cuyo nuspec solo trae licenseUrl: el escáner de
       licencias de entonces, retirado por D52, la marcaba como licencia desconocida). 10.0.x declara MIT como expresión SPDX. MIT.
     -->
-    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup Label="BuildingBlocks (BLK-F0-003)">
     <!-- Tiempo del dominio: Instant, LocalDate, zonas IANA (ADR-015, 05 §12). Apache-2.0. -->
@@ -97,9 +97,9 @@
     -->
     <PackageVersion Include="NetTopologySuite" Version="2.6.0" />
     <!-- IServiceCollection y TryAdd* para AddJornadaTime y AddJornadaApplication (línea .NET 10). MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />
     <!-- ILogger y LoggerMessage generado para el sumidero de auditoría por omisión, que solo registra el tipo del comando. MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <!--
       Atributos y taxonomía de clasificación de datos de SharedKernel ([PersonalData], [SensitiveData], [PseudonymizedId]; SEC-047, PRV-002):
       DataClassificationAttribute y DataClassification. Es la única dependencia de clasificación que ve un módulo; los redactores se
@@ -113,8 +113,8 @@
     -->
     <PackageVersion Include="Microsoft.Extensions.Telemetry.Abstractions" Version="10.11.0" />
     <!-- Solo pruebas: contenedor real de DI y AddLogging para ejercitar el despachador y sus decorators de punta a punta. MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
     <!-- Solo pruebas: FakeTimeProvider para avanzar el reloj de forma determinista (ADR-015). MIT. -->
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.0" />
     <!-- Solo pruebas: FakeLogger para comprobar qué registra el sumidero de auditoría (SEC-047). MIT. -->
@@ -122,15 +122,15 @@
   </ItemGroup>
   <ItemGroup Label="Hosts (BLK-F0-003)">
     <!-- Generador de OpenAPI 3.1 en tiempo de ejecución (AddOpenApi("v1")) de Jornada.Api, línea .NET 10 (05 §14.1, ADR-017). MIT. -->
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <!-- Escribe el documento OpenAPI en openapi/v1.json durante el build (GenerateDocumentsOnBuild). MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.16" />
     <!-- Solo pruebas: WebApplicationFactory para ejercitar el host Api completo en memoria. MIT. -->
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
     <!-- Host genérico de Jornada.DbMigrator (consola sin ASP.NET Core): ciclo de vida, configuración y logging. MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <!-- IHostedService e IHostEnvironment para Jornada.Infrastructure (el guardián que no deja arrancar Production sin unidad de trabajo transaccional). MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup Label="Pruebas de integración (BLK-F0-004)">
     <!--
@@ -146,23 +146,23 @@
     <!--
       El proveedor de SQL Server de EF Core (MIT). Lo usan Jornada.Infrastructure, Api, Worker y DbMigrator (BLK-F0-004) y Jornada.ArchitectureTests
       (regla 3 de 05 §3.4: el modelo de cada DbContext de módulo se construye con UseSqlServer y una cadena ficticia, sin conectar).
-      Arrastra Microsoft.Data.SqlClient 6.1.7 y, con él, Microsoft.Data.SqlClient.SNI.runtime 6.0.3 y Microsoft.Identity.Client.NativeInterop
-      0.20.6, de licencia de Microsoft no permisiva (fila «No listada» de 05 §3.4.1). El dueño aprobó una excepción de versión exacta para los dos
-      el 2026-11-29, declarada en la descripción del PR #46 (D52: las licencias se revisan por dependencia en el PR). Cada actualización de
-      SqlClient vuelve a pedir aprobación.
+      Arrastra Microsoft.Data.SqlClient 6.1.8 (MIT; la 10.0.16 lo pide, antes era 6.1.7) y, con él, Microsoft.Data.SqlClient.SNI.runtime 6.0.3 y
+      Microsoft.Identity.Client.NativeInterop 0.20.6, de licencia de Microsoft no permisiva (fila «No listada» de 05 §3.4.1). El dueño aprobó una
+      excepción de versión exacta para los dos el 2026-11-29, declarada en la descripción del PR #46 (D52: las licencias se revisan por dependencia
+      en el PR). Cada actualización de SqlClient vuelve a pedir aprobación: el dueño aprobó la 6.1.8, que no cambia esas dos versiones, el 2026-12-11 (PR #343).
     -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
     <!--
       El tipo geography de SQL Server en EF Core (MIT; publicada el 2026-11-10): org.GeofenceVersion.Area (06 ENT-GeofenceVersion, BLK-F1-010 parte 10b-1)
       y plat.Municipality.Boundary (06 ENT-Municipality, parte 10c-2). La referencian Organization y Platform. Arrastra NetTopologySuite 2.6.0 (ya fijada arriba) y NetTopologySuite.IO.SqlServerBytes 2.1.0 (BSD-3-Clause,
       publicada el 2022-02-16, sin otras dependencias), que lee y escribe el formato binario de geography; ninguna trae otra licencia.
     -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer.NetTopologySuite" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer.NetTopologySuite" Version="10.0.16" />
     <!--
       Herramientas de diseño de EF Core (MIT) para generar las migraciones con dotnet-ef (herramienta local en .config/dotnet-tools.json). Solo la
       referencia Jornada.IntegrationTests, que es el proyecto de arranque de diseño (fábricas IDesignTimeDbContextFactory en Support/); nunca un host.
     -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
     <!--
       Hangfire 1.8 (ADR-012, 05 §9.2): jobs diferidos y recurrentes del Worker con almacenamiento en el esquema hangfire. Núcleo LGPL-3.0 (doble licencia
       con la comercial): fila «Con condición» de 05 §3.4.1, solo en el servidor, sin modificarlo y sin distribuirlo (nunca en la app ni en el bundle web).
@@ -180,7 +180,7 @@
       «Permitidas» de 05 §3.4.1) en el esquema identity (06 §3.2). OpenIddict.Server.AspNetCore: el servidor OIDC de Jornada.Identity, sin el metapaquete
       OpenIddict.AspNetCore (que arrastra el cliente OIDC y sus integraciones web, que no se usan).
     -->
-    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
     <PackageVersion Include="OpenIddict.Server.AspNetCore" Version="7.10.0" />
     <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.10.0" />
     <!-- Jornada.Api valida localmente los access tokens de Jornada.Identity (05 §8.1: OpenIddict.Validation). Apache-2.0, mismo proveedor y versión
@@ -189,7 +189,7 @@
     <PackageVersion Include="OpenIddict.Validation.AspNetCore" Version="7.10.0" />
     <!-- El BFF de Jornada.Api es cliente confidencial OIDC de Jornada.Identity (05 §8.2: Code + PKCE, cookie __Host-jornada). El manejador de Microsoft
          (MIT, misma versión que el runtime): el cliente de OpenIddict necesitaría su integración System.Net.Http, que arrastra Polly (05 §3.4 regla 4). -->
-    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
     <!-- Pins transitivos (CentralPackageTransitivePinningEnabled): OpenIddict sube Microsoft.IdentityModel.Tokens/Logging a 8.23.0, y
          Microsoft.Data.SqlClient pide JsonWebTokens, Protocols.OpenIdConnect y System.IdentityModel.Tokens.Jwt 7.7.1, que quedarían compilados contra
          Tokens 7.x. Microsoft solo admite la familia IdentityModel en una misma versión; se alinean en 8.23.0. MIT. -->
@@ -205,7 +205,7 @@
       (DbContext, ToTable con esquema, FromSqlRaw/ExecuteSqlRaw/SqlQueryRaw), no el proveedor de SQL Server; así no arrastran SqlClient ni sus
       paquetes de licencia no permisiva. Solo pruebas. MIT.
     -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
     <!--
       Solo el fixture de la regla 2 (Domain no referencia Azure SDK): un tipo bajo Domain/ que usa Azure.Core. Azure.Core ya llega transitivo desde el
       Azure Monitor Distro (misma versión resuelta, así no hay degradación NU1605). Solo pruebas. MIT.

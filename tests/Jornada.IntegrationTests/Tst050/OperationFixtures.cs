@@ -265,6 +265,14 @@ internal static class OperationFixtures
         ["Map_GetGlyphs"] = new() { Seed = static (_, _) => PathOf(("fontstack", "Noto Sans Regular"), ("range", "0-255")) },
         ["Map_GetSprite"] = new() { Seed = static (_, _) => PathOf(("file", "light.json")) },
 
+        // API-PublicVerify (BLK-F1-031 part 31e): anonymous, no tenant and no ids. A code and a manifest the registry does not have: NoMatch.
+        ["PublicVerify_Get"] = new() { Seed = static (_, _) => PathOf(("code", "V7Q2-K9M4-XP3D")) },
+        ["PublicVerify_CheckManifest"] = new() { Body = static (_, _) => new { manifestJson = "e30=", manifestJws = "e30=" } },
+
+        // API-PublicVerify, the root of the platform (BLK-F1-031 part 31g-2): anonymous, no tenant and no ids, only a UTC day. Without the WORM container
+        // (the tests) every day is 404 to whoever gets through.
+        ["PublicVerify_GetPlatformAnchor"] = new() { Seed = static (_, _) => PathOf(("date", "2027-01-15")) },
+
         // API-Platform, the regulatory catalogue (BLK-F1-001): global data of the platform, no tenant (PlatformData). No tenant role reaches them.
         ["RegulatoryParameterSets_List"] = new(),
         ["RegulatoryParameterSets_Get"] = new() { Seed = static (database, _) => DraftSetAsync(database), PlatformData = true },
@@ -557,6 +565,17 @@ internal static class OperationFixtures
 
         // API-Integrity (BLK-F1-003 part 3b-2): the chain of a worker, which exists from their first fact.
         ["IntegrityLedger_List"] = new() { Seed = static (database, tenant) => ChainAsync(database, tenant) },
+
+        // API-Integrity (BLK-F1-015 part 15f-1): the daily anchors of the tenant; a tenant without anchors reads an empty page (200).
+        ["IntegrityAnchors_List"] = new(),
+
+        // API-Integrity (BLK-F1-015 part 15f-2): the proof of a worker whose only entry is on a day anchored with it, a day of its own per seed so that the
+        // entries of the other fixtures never change its roots (200).
+        ["IntegrityProofs_Get"] = new()
+        {
+            Seed = static (database, tenant) => AnchoredChainAsync(database, tenant),
+            Query = static ids => new Dictionary<string, string>(StringComparer.Ordinal) { ["date"] = ids["date"] },
+        },
 
         // API-Admin-Policies (BLK-F1-003 part 3c-3c): the audit log, filtered by a person of the tenant and an entity with an entry.
         ["AuditEntries_List"] = new() { Seed = static (database, tenant) => AuditedActionAsync(database, tenant) },
@@ -958,6 +977,9 @@ internal static class OperationFixtures
 
     /// <summary>The first day of the next work mode of the fixture: each call one day later, so each one starts after the last mode of the worker.</summary>
     private static int workModeDays;
+
+    /// <summary>The day of the next anchored chain of the fixture: each call one day later, so each one has its own anchor and only its own leaf.</summary>
+    private static int anchoredDays;
 
     /// <summary>The day of the next calendar of the fixture: each call one day later, so no calendar of the team overlaps the one before it.</summary>
     private static int hybridPatternDays;
@@ -1764,6 +1786,16 @@ internal static class OperationFixtures
             ["assignment.departmentId"] = department["departmentId"],
             [Etag] = EntityTags.Format(version),
         };
+    }
+
+    /// <summary>A worker whose first entry is on a day of its own, anchored in SQL with it as the only leaf; the day goes as <c>date</c>.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> AnchoredChainAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await EmployeeAsync(database, tenant), StringComparer.Ordinal);
+        var day = new DateOnly(2027, 3, 1).AddDays(Interlocked.Increment(ref anchoredDays));
+        await TestDatabase.AddAnchoredChainAsync(database.ConnectionString, tenant, Guid.Parse(ids["employeeId"]), Guid.Parse(ids["employment.employerId"]), day);
+        ids["date"] = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        return ids;
     }
 
     /// <summary>

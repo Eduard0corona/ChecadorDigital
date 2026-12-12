@@ -6,6 +6,9 @@ using System.Net;
 using DbMigrator::Jornada.DbMigrator;
 using Jornada.Application;
 using Jornada.Application.Auditing;
+using Jornada.Modules.Integrity.Contracts.Evidence;
+using Jornada.Modules.Platform.Contracts.Tenants;
+using Jornada.SharedKernel;
 using Worker::Jornada.Worker;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -82,8 +85,43 @@ public sealed class HostsSmokeTests
         scope.ServiceProvider.GetService(typeof(IAuditActorAccessor)).ShouldBeOfType<SystemAuditActorAccessor>("what the worker records names the system (BLK-F1-003)");
         // Registered and validated with the container (its contexts need a database to be created, which this test has not).
         host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IAuditTrail)).ShouldBeTrue("the audit log of Compliance over the chain of Integrity");
+        host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(ILedgerTenants)).ShouldBeTrue("the tenants of the jobs of Integrity (BLK-F1-015)");
+        host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(Jornada.Infrastructure.Exports.IManifestSigner))
+            .ShouldBeTrue("the signature of the manifests of the evidence packages (BLK-F1-030 part 30b)");
 
         await host.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task The_worker_with_the_container_of_the_exports_composes_the_job_that_writes_the_evidence_packages()
+    {
+        // With Exports:ContainerUri the worker registers the generation of the exports (BLK-F1-029 part 29g-3), which writes the evidence package of each
+        // one with the evidence of Integrity and the signer of the manifests (BLK-F1-030 part 30d-2). Development validates the whole graph when the host
+        // is built, so a dependency of the writer the worker does not register fails here; the host is not started (its container is not reachable).
+        var builder = WorkerHost.CreateBuilder(
+            ["--environment", "Development", "--Exports:ContainerUri", "https://stjornadatest.blob.core.windows.net/exports"]);
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseTestServer();
+        await using var host = WorkerHost.Build(builder);
+
+        var services = host.Services.GetRequiredService<IServiceProviderIsService>();
+        var reporting = typeof(Jornada.Modules.Reporting.ReportingModule).Assembly;
+        foreach (var name in new[] { "Jornada.Modules.Reporting.Exports.GenerateExportJob", "Jornada.Modules.Reporting.Exports.EvidencePackageWriter" })
+        {
+            services.IsService(reporting.GetType(name, throwOnError: true)!).ShouldBeTrue(name);
+        }
+
+        services.IsService(typeof(IIntegrityEvidence)).ShouldBeTrue("the chains, proofs and anchors of the package (BLK-F1-030 part 30c)");
+        services.IsService(typeof(Jornada.Infrastructure.Exports.IManifestSigner)).ShouldBeTrue("the signature of its manifest (part 30b)");
+    }
+
+    [Fact]
+    public async Task The_jobs_of_integrity_in_the_worker_run_for_the_tenants_with_a_ledger_not_only_for_the_ones_in_operation()
+    {
+        TenantId[] withLedger = [TenantId.From(Guid.Parse("0199c000-0000-7000-8000-000000000901")), TenantId.From(Guid.Parse("0199c000-0000-7000-8000-000000000902"))];
+        var tenants = new LedgerTenants(new Directory(withLedger));
+
+        (await tenants.ListAsync(TestContext.Current.CancellationToken)).ShouldBe(withLedger);
     }
 
     [Fact]
@@ -140,5 +178,16 @@ public sealed class HostsSmokeTests
         timeout.IsCancellationRequested.ShouldBeFalse("the migrator must end by itself, not because the test gave up waiting");
         logs.Entries.ShouldContain(static e => e.Message == "La migración falló; el despliegue no debe continuar.");
         outcome.ExitCode.ShouldBe(1, "the process ends with a non-zero exit code");
+    }
+
+    private sealed class Directory(IReadOnlyList<TenantId> withLedger) : ITenantDirectory
+    {
+        public Task<IReadOnlyList<TenantId>> ListOperatingAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Integrity anchors every tenant with a ledger, not only the ones in operation.");
+
+        public Task<IReadOnlyList<OperatingTenant>> ListOperatingWithZonesAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Integrity needs no zones.");
+
+        public Task<IReadOnlyList<TenantId>> ListWithLedgerAsync(CancellationToken cancellationToken) => Task.FromResult(withLedger);
     }
 }

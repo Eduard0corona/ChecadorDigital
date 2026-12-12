@@ -38,6 +38,20 @@ public sealed class ExportVocabularyTests
     }
 
     [Fact]
+    public void The_references_to_the_chain_are_the_last_field_of_the_workdays_and_of_the_punches_and_no_other_data_set_has_them()
+    {
+        // 04 REP-028; BLK-F1-031 part 31c-1. Last, so the vocabulary only grows: the fields before them keep their order.
+        ExportVocabulary.FieldsOf(ExportVocabulary.Workdays)!.Values.Last().ShouldBe(new ExportField("workday.entryHashes", ExportFieldType.EntryHashes));
+        ExportVocabulary.FieldsOf(ExportVocabulary.Punches)!.Values.Last().ShouldBe(new ExportField("punch.entryHash", ExportFieldType.EntryHash));
+        (ExportVocabulary.WorkdayEntryHashes, ExportVocabulary.PunchEntryHash).ShouldBe(("workday.entryHashes", "punch.entryHash"));
+        ExportVocabulary.Datasets
+            .SelectMany(static dataset => ExportVocabulary.FieldsOf(dataset)!.Values)
+            .Where(static field => field.Type is ExportFieldType.EntryHash or ExportFieldType.EntryHashes)
+            .Select(static field => field.Key)
+            .ShouldBe(["workday.entryHashes", "punch.entryHash"]);
+    }
+
+    [Fact]
     public void Only_the_exact_coordinates_of_a_punch_are_sensitive()
     {
         var sensitive = ExportVocabulary.Datasets

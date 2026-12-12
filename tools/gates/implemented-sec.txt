@@ -22,6 +22,11 @@ SEC-002 BLK-F0-004
 SEC-004 BLK-F0-004
 SEC-005 BLK-F0-004
 
+# BLK-F1-003 (registrado en el cierre de BLK-F1-015, 15g): la cadena de hashes por trabajador. Con 10,000 entradas en la base, un byte cambiado por el
+# dueño rompe la cadena en su seq exacto (el CA de 08); los vectores dorados y la consulta de la cadena lo verifican desde los bytes. BLK-F1-015 la
+# recalcula cada día con VerifyIntegrityJob. SEC-007 espera a TST-043 en staging, y SEC-009 a la CLI con un paquete exportado (BLK-F1-031).
+SEC-006 BLK-F1-003
+
 # BLK-F0-006 (identidad: OpenIddict, BFF y MFA): contraseñas filtradas, MFA obligatorio, sesiones y revocación (refresh con rotación y familia,
 # revalidación de la sesión web), protecciones de la cuenta (mensaje genérico, bloqueo, límites) y HSTS con preload en los hosts de Jornada.Api y
 # Jornada.Identity (TLS ≥ 1.2, solo HTTPS y Encrypt=True de SQL son configuración de la plataforma, BLK-F0-008).

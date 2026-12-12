@@ -18,7 +18,7 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("compl")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -236,6 +236,8 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
 
                     b.HasIndex("TenantId", "EntityType", "EntityId")
                         .HasDatabaseName("IX_AuditEntry_TenantId_EntityType_EntityId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "EntityType", "EntityId"), new[] { "Seq", "OccurredAtUtc", "ActorUserId", "Action" });
 
                     b.ToTable("AuditEntry", "compl", t =>
                         {

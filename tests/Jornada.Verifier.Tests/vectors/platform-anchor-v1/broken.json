@@ -1,0 +1,947 @@
+{
+  "spec": "jornada-platform-anchor/v1",
+  "cases": [
+    {
+      "name": "intact-without-leaves",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-17\",\"generatedAt\":\"2027-01-18T00:40:10.152Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"e8109ea79feb092004e692fa95b86e2760e1297b4407fe1ff567d80217e02662\",\"root\":\"c2181cbe2e3ade30708ce161da5e44af8b87f082f179198128cf1a501fdd252f\",\"v\":1}"
+        }
+      ],
+      "throughDate": "2027-01-17",
+      "expected": {
+        "count": 4,
+        "brokenAt": null,
+        "break": null
+      }
+    },
+    {
+      "name": "intact-with-leaves",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-17\",\"generatedAt\":\"2027-01-18T00:40:10.152Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"e8109ea79feb092004e692fa95b86e2760e1297b4407fe1ff567d80217e02662\",\"root\":\"c2181cbe2e3ade30708ce161da5e44af8b87f082f179198128cf1a501fdd252f\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"b4e7ad15cd5217a22eafcf239d073e1dcebd421da2efaeb82b58144b0ffee3ea\",\"tenant\":\"2c72eb6d9c8f395399e88fbd7e654f188f779f654c16be20727667da0ccb2542\"}\n{\"anchorSha256\":\"e26f3e89b88b37c45d80a49340c02b21d9ecff50039a69621094e9e98571e067\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"58888338af5229ecdf2a983ddae3c24e7a48661739903ba66caf9cc114ce2225\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"6077edbc0eb2e890418e3aa797298e97c2f2ad73fd44638bb0cfc1c7ad6b9d80\",\"tenant\":\"a2eb39ab9d6c116e64678b1ccebb9ffe9dbff15970b1e7ca51e2715530e8c559\"}\n"
+        }
+      ],
+      "throughDate": "2027-01-17",
+      "expected": {
+        "count": 4,
+        "brokenAt": null,
+        "break": null
+      }
+    },
+    {
+      "name": "intact-range-after-a-trusted-day",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-17\",\"generatedAt\":\"2027-01-18T00:40:10.152Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"e8109ea79feb092004e692fa95b86e2760e1297b4407fe1ff567d80217e02662\",\"root\":\"c2181cbe2e3ade30708ce161da5e44af8b87f082f179198128cf1a501fdd252f\",\"v\":1}"
+        }
+      ],
+      "fromDate": "2027-01-16",
+      "previousPlatformSha256": "2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555",
+      "throughDate": "2027-01-17",
+      "expected": {
+        "count": 2,
+        "brokenAt": null,
+        "break": null
+      }
+    },
+    {
+      "name": "intact-day-without-tenants-with-its-empty-leaves",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        }
+      ],
+      "throughDate": "2027-01-14",
+      "expected": {
+        "count": 1,
+        "brokenAt": null,
+        "break": null
+      }
+    },
+    {
+      "name": "range-without-its-trusted-start",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-17\",\"generatedAt\":\"2027-01-18T00:40:10.152Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"e8109ea79feb092004e692fa95b86e2760e1297b4407fe1ff567d80217e02662\",\"root\":\"c2181cbe2e3ade30708ce161da5e44af8b87f082f179198128cf1a501fdd252f\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": "2027-01-16",
+        "break": "PrevPlatformMismatch"
+      }
+    },
+    {
+      "name": "first-document-chained-to-the-genesis-of-a-tenant",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"3839547e541762c555b0759281627cd56a01c396dbadb2edc8b5ac6627e61421\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": "2027-01-14",
+        "break": "PrevPlatformMismatch"
+      }
+    },
+    {
+      "name": "first-document-chained-to-zeros",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": "2027-01-14",
+        "break": "PrevPlatformMismatch"
+      }
+    },
+    {
+      "name": "missing-day",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 1,
+        "brokenAt": "2027-01-15",
+        "break": "DayGap"
+      }
+    },
+    {
+      "name": "repeated-day",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 1,
+        "brokenAt": "2027-01-15",
+        "break": "DayGap"
+      }
+    },
+    {
+      "name": "days-out-of-order",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-17\",\"generatedAt\":\"2027-01-18T00:40:10.152Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"e8109ea79feb092004e692fa95b86e2760e1297b4407fe1ff567d80217e02662\",\"root\":\"c2181cbe2e3ade30708ce161da5e44af8b87f082f179198128cf1a501fdd252f\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "DayGap"
+      }
+    },
+    {
+      "name": "ends-before-the-last-day-expected",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}"
+        }
+      ],
+      "throughDate": "2027-01-17",
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "DayGap"
+      }
+    },
+    {
+      "name": "no-document-at-all",
+      "platforms": [],
+      "throughDate": "2027-01-14",
+      "expected": {
+        "count": 0,
+        "brokenAt": "2027-01-14",
+        "break": "DayGap"
+      }
+    },
+    {
+      "name": "rewritten-day-breaks-the-next-link",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:41:00.000Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-17\",\"generatedAt\":\"2027-01-18T00:40:10.152Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"e8109ea79feb092004e692fa95b86e2760e1297b4407fe1ff567d80217e02662\",\"root\":\"c2181cbe2e3ade30708ce161da5e44af8b87f082f179198128cf1a501fdd252f\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "PrevPlatformMismatch"
+      }
+    },
+    {
+      "name": "root-altered-in-the-middle-without-leaves",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"050f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-17\",\"generatedAt\":\"2027-01-18T00:40:10.152Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"e8109ea79feb092004e692fa95b86e2760e1297b4407fe1ff567d80217e02662\",\"root\":\"c2181cbe2e3ade30708ce161da5e44af8b87f082f179198128cf1a501fdd252f\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 3,
+        "brokenAt": "2027-01-17",
+        "break": "PrevPlatformMismatch"
+      }
+    },
+    {
+      "name": "root-altered-in-the-last-day-without-leaves",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-17\",\"generatedAt\":\"2027-01-18T00:40:10.152Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"e8109ea79feb092004e692fa95b86e2760e1297b4407fe1ff567d80217e02662\",\"root\":\"02181cbe2e3ade30708ce161da5e44af8b87f082f179198128cf1a501fdd252f\",\"v\":1}"
+        }
+      ],
+      "throughDate": "2027-01-17",
+      "expected": {
+        "count": 4,
+        "brokenAt": null,
+        "break": null
+      }
+    },
+    {
+      "name": "root-altered-with-its-leaves",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"050f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "RootMismatch"
+      }
+    },
+    {
+      "name": "root-of-the-leaves-in-the-order-they-were-found",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"24c063d1db024323383951d1112c3e1fe0d9e5f30cb13836824b0d4d581f4ad0\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "RootMismatch"
+      }
+    },
+    {
+      "name": "leaves-reordered",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "MalformedLeaves"
+      }
+    },
+    {
+      "name": "leaves-in-the-order-they-were-found",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "MalformedLeaves"
+      }
+    },
+    {
+      "name": "leaf-repeated",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "MalformedLeaves"
+      }
+    },
+    {
+      "name": "leaf-removed",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "RootMismatch"
+      }
+    },
+    {
+      "name": "leaf-with-another-anchor",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "RootMismatch"
+      }
+    },
+    {
+      "name": "leaves-not-canonical",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\", \"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "MalformedLeaves"
+      }
+    },
+    {
+      "name": "leaves-without-the-last-line-feed",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "MalformedLeaves"
+      }
+    },
+    {
+      "name": "leaves-with-crlf",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\r\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\r\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\r\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\r\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\r\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "MalformedLeaves"
+      }
+    },
+    {
+      "name": "leaves-with-an-uppercase-hash",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"E5DB20B6A469246084C6D4774B5B2C814B795F7CCD7D641AEBB2510117D49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "MalformedLeaves"
+      }
+    },
+    {
+      "name": "leaf-with-the-tenant-id-in-clear",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"0193c1c4-5555-7000-8000-000000000001\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "MalformedLeaves"
+      }
+    },
+    {
+      "name": "leaf-with-an-extra-key",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"date\":\"2027-01-16\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "MalformedLeaves"
+      }
+    },
+    {
+      "name": "leaves-of-another-day",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"b4e7ad15cd5217a22eafcf239d073e1dcebd421da2efaeb82b58144b0ffee3ea\",\"tenant\":\"2c72eb6d9c8f395399e88fbd7e654f188f779f654c16be20727667da0ccb2542\"}\n{\"anchorSha256\":\"e26f3e89b88b37c45d80a49340c02b21d9ecff50039a69621094e9e98571e067\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"58888338af5229ecdf2a983ddae3c24e7a48661739903ba66caf9cc114ce2225\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"6077edbc0eb2e890418e3aa797298e97c2f2ad73fd44638bb0cfc1c7ad6b9d80\",\"tenant\":\"a2eb39ab9d6c116e64678b1ccebb9ffe9dbff15970b1e7ca51e2715530e8c559\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 2,
+        "brokenAt": "2027-01-16",
+        "break": "RootMismatch"
+      }
+    },
+    {
+      "name": "leaf-of-a-tenant-without-an-anchor-that-day",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": ""
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-16\",\"generatedAt\":\"2027-01-17T00:40:09.135Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"2caef8d203becb91e538a3b55174ce94a21e893bbafbb359357fb10e651d5555\",\"root\":\"450f15a8cf8c08c42ab1fc49e9a281ac0e8fc0ea1bc7fd7ddfbb8f2b3ef4fc09\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"e5db20b6a469246084c6d4774b5b2c814b795f7ccd7d641aebb2510117d49923\",\"tenant\":\"5a26cc6150e53fedde688d4c805ffbd22ba317a8675d306e815d46ee0d9da558\"}\n{\"anchorSha256\":\"ca3745f34d9d6127d5afddee0f41c0af662e0542cfb5b433b5b2575d7c8e72df\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"bf92245c8d68a5f8f3a4b97668fa4cc22326c6e17fe5186c196b245db6f25127\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"ff801e5ada5f39a671bd9537499b86b856933363e9422517cfb08b3713c524f5\",\"tenant\":\"ae26ba23439e652f16f895c3aaeb5f2e46fc249a0fc7fa1799b7bdd404975d54\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-17\",\"generatedAt\":\"2027-01-18T00:40:10.152Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"e8109ea79feb092004e692fa95b86e2760e1297b4407fe1ff567d80217e02662\",\"root\":\"c2181cbe2e3ade30708ce161da5e44af8b87f082f179198128cf1a501fdd252f\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"b4e7ad15cd5217a22eafcf239d073e1dcebd421da2efaeb82b58144b0ffee3ea\",\"tenant\":\"2c72eb6d9c8f395399e88fbd7e654f188f779f654c16be20727667da0ccb2542\"}\n{\"anchorSha256\":\"e26f3e89b88b37c45d80a49340c02b21d9ecff50039a69621094e9e98571e067\",\"tenant\":\"959a2f426363641e335183d161443d6bbd493509d22c6cafedbc4a6ff7ae92c5\"}\n{\"anchorSha256\":\"58888338af5229ecdf2a983ddae3c24e7a48661739903ba66caf9cc114ce2225\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n{\"anchorSha256\":\"6077edbc0eb2e890418e3aa797298e97c2f2ad73fd44638bb0cfc1c7ad6b9d80\",\"tenant\":\"a2eb39ab9d6c116e64678b1ccebb9ffe9dbff15970b1e7ca51e2715530e8c559\"}\n{\"anchorSha256\":\"226476d3e4278822b2400abdb655a26b9e6b939f860dd25ecd5d55944d5ab0da\",\"tenant\":\"ea82d50aea439cc920ea236d927f8545bf8d03b06603b86b7de0b0d1ae29fb32\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 3,
+        "brokenAt": "2027-01-17",
+        "break": "RootMismatch"
+      }
+    },
+    {
+      "name": "leaves-on-a-day-without-tenants",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}",
+          "leaves": "{\"anchorSha256\":\"cbb1f5f1842c63d1304d9373f03cfea772fa8d2984ed0c3f9f03d4ccc4893fec\",\"tenant\":\"9f3f20c9b6dc764a72bc0ea7712b7941f9d67a2b8aef5dd84755e5c03ef6c257\"}\n"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": "2027-01-14",
+        "break": "RootMismatch"
+      }
+    },
+    {
+      "name": "document-not-canonical",
+      "platforms": [
+        {
+          "platform": "{\n  \"basis\": \"UTC\",\n  \"date\": \"2027-01-14\",\n  \"generatedAt\": \"2027-01-15T00:40:07.101Z\",\n  \"generator\": \"Jornada.Worker/1.0.0\",\n  \"prevPlatformSha256\": \"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\n  \"root\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\n  \"v\": 1\n}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "NotCanonical"
+      }
+    },
+    {
+      "name": "document-with-a-final-line-feed",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}\n"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "NotCanonical"
+      }
+    },
+    {
+      "name": "document-not-json",
+      "platforms": [
+        {
+          "platform": "not a platform document"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "NotCanonical"
+      }
+    },
+    {
+      "name": "document-with-a-float",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1.0}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "NotCanonical"
+      }
+    },
+    {
+      "name": "document-empty",
+      "platforms": [
+        {
+          "platform": ""
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "NotCanonical"
+      }
+    },
+    {
+      "name": "malformed-version-2",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":2}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-v-as-a-string",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":\"1\"}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-basis-local",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"America/Mexico_City\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-date-that-does-not-exist",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-02-30\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-date-with-time",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14T00:00:00.000Z\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-prev-in-uppercase",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628A6795959FFE2D8EEA09EB085813D911CC4E41F5F70CA8471E785EE752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-root-in-base64url",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-generated-at-without-milliseconds",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:00Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-generator-with-a-space",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-generator-too-long",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"JJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-with-a-leaf-count",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"leafCount\":0,\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-with-a-tenant",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"tenant\":\"0193c1c4-1111-7000-8000-000000000001\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-with-the-leaves",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"leaves\":[],\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-without-root",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-that-is-an-array",
+      "platforms": [
+        {
+          "platform": "[{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}]"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "anchor-of-a-tenant-in-place-of-the-document",
+      "platforms": [
+        {
+          "platform": "{\"audit\":{\"entryHash\":\"84e699d8c89dcf0f14228e6a70264d03b2d31ae5f50ee4183a3466828199c174\",\"seq\":0},\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"employers\":[{\"employer\":\"0193c1c5-0000-7000-8000-000000000001\",\"leafCount\":2,\"root\":\"b7c1ca353bcb50f2a6e3c9a8bf81e92318cba61ebe376102c58f9608f054cff0\"},{\"employer\":\"0193c1c5-aaaa-7000-8000-ffffffffffff\",\"leafCount\":5,\"root\":\"d2b1bc3822a6d9606c505f79b0daaf518ea004700e3f9fa74e427c449426879a\"}],\"generatedAt\":\"2027-01-16T00:10:42.137Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevAnchorSha256\":\"3839547e541762c555b0759281627cd56a01c396dbadb2edc8b5ac6627e61421\",\"tenant\":\"0193c1c4-1111-7000-8000-000000000001\",\"tenantRoot\":\"9f65853e7b0d19e94afec67775b13c4b51f9b362cc8f9932fe4b72d1c0596cb9\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 0,
+        "brokenAt": null,
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "malformed-second-day",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-14\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":2}"
+        }
+      ],
+      "expected": {
+        "count": 1,
+        "brokenAt": "2027-01-15",
+        "break": "MalformedPlatform"
+      }
+    },
+    {
+      "name": "last-representable-day",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"9999-12-31\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        }
+      ],
+      "throughDate": "9999-12-31",
+      "expected": {
+        "count": 1,
+        "brokenAt": null,
+        "break": null
+      }
+    },
+    {
+      "name": "document-after-the-last-representable-day",
+      "platforms": [
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"9999-12-31\",\"generatedAt\":\"2027-01-15T00:40:07.101Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"8986628a6795959ffe2d8eea09eb085813d911cc4e41f5f70ca8471e785ee752\",\"root\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"v\":1}"
+        },
+        {
+          "platform": "{\"basis\":\"UTC\",\"date\":\"2027-01-15\",\"generatedAt\":\"2027-01-16T00:40:08.118Z\",\"generator\":\"Jornada.Worker/1.0.0\",\"prevPlatformSha256\":\"004970337c37e118698ac7e7d63b8999c6ea6ee4ecfbe946256f7605bf30481e\",\"root\":\"e3a4daf14c5d3b66cc6631200d08a41a31fd6c327437346e8c5bfeac43a66a3b\",\"v\":1}"
+        }
+      ],
+      "expected": {
+        "count": 1,
+        "brokenAt": "9999-12-31",
+        "break": "DayGap"
+      }
+    }
+  ]
+}

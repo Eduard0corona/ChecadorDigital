@@ -23,6 +23,18 @@ internal sealed class TenantDirectory(PlatformDbContext context) : ITenantDirect
         return [.. ids.Select(TenantId.From)];
     }
 
+    public async Task<IReadOnlyList<TenantId>> ListWithLedgerAsync(CancellationToken cancellationToken)
+    {
+        var ids = await context.Tenants
+            .AsNoTracking()
+            .Where(static tenant => tenant.Status != TenantVocabulary.Purged)
+            .OrderBy(static tenant => tenant.Id)
+            .Select(static tenant => tenant.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return [.. ids.Select(TenantId.From)];
+    }
+
     public async Task<IReadOnlyList<OperatingTenant>> ListOperatingWithZonesAsync(CancellationToken cancellationToken)
     {
         var tenants = await context.Tenants

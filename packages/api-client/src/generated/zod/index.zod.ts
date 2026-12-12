@@ -10,6 +10,7 @@ export * from './api-integrity/api-integrity.zod';
 export * from './api-me/api-me.zod';
 export * from './api-platform/api-platform.zod';
 export * from './api-privacy/api-privacy.zod';
+export * from './api-publicverify/api-publicverify.zod';
 export * from './api-punches/api-punches.zod';
 export * from './api-punchreviews/api-punchreviews.zod';
 export * from './api-reports/api-reports.zod';
