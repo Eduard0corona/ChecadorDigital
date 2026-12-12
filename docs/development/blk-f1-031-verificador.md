@@ -1,6 +1,6 @@
 # BLK-F1-031 — Verificador `jornada-verify` y página pública
 
-> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en `main` (#363, §11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en `main` (#364, §12). 31e (los endpoints públicos `/verify`, con las correcciones de la revisión de #364) está en revisión (§13). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
+> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en `main` (#363, §11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en `main` (#364, §12). 31e (los endpoints públicos `/verify`, con las correcciones de la revisión de #364) está en `main` (#365, §13). 31g-1 (la especificación `jornada-platform-anchor/v1`, con ADR-IMP-013 propuesto) está en revisión (§14). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
 >
 > **Qué es:** la verificación independiente del paquete probatorio (10 BLK-F1-031; 05 §5.7; RF-AUT-004; SEC-009; NRM-012; UX-132). Incluye:
 > - la CLI `jornada-verify` con los 6 pasos de 05 §5.7, salida en es-MX y en JSON, código de salida ≠ 0 con la primera ruptura y modo `--online`;
@@ -298,6 +298,19 @@
   - **07 §1.1:** con el límite de 256 KB de un cuerpo JSON, el manifiesto de un paquete real con más de unos 1,100 archivos de prueba no cabe (`SUPUESTO` 77).
   - **07 §1.7:** `auth-sensitive` sin cuenta cuenta solo por la dirección, y una dirección IPv6 por su /64 (`SUPUESTO` 86).
   - **09 SUPUESTO-UX-14 y el plan de 31f (§2):** "solo envía el SHA-256 del manifiesto" y "ninguna petición lleva contenido del paquete" chocan con el POST de 07, que recibe `manifest.json` (`SUPUESTO` 80).
+- **Desde 31g-1 (§14):**
+  - **05 §5.6:** la forma de la raíz de plataforma, según ADR-IMP-013:
+    - la hoja `{"anchorSha256","tenant"}` y el texto del hash del tenant (`SUPUESTO` 89);
+    - el orden por ese hash y el árbol vacío (`SUPUESTO` 90);
+    - el documento con siete claves y sin `leafCount` (`SUPUESTO` 91 y 92);
+    - la génesis de la plataforma (`SUPUESTO` 93);
+    - el archivo de hojas, que no se publica, y las rutas `anchors/v1/platform/{yyyy}/{MM}/{dd}/platform.json` y `…/leaves.jsonl.gz` (`SUPUESTO` 97).
+  - **07 API-PublicVerify:**
+    - la forma JSON de `GET /anchors/platform/{date}`: los bytes canónicos de `platform.json` (`SUPUESTO` 92);
+    - "solo hashes" frente a `date`, `basis`, `generatedAt` y `generator` (`SUPUESTO` 92);
+    - la ruta nueva `GET /anchors/platform/{fecha}/tenants/{hash}`, ya listada arriba, con la forma de la prueba (`SUPUESTO` 94).
+  - **05 §5.10 y Q-05:** el sello RFC 3161 de Fase 2 sobre `platformSha256` (`SUPUESTO` 98).
+  - **06 ENT-AnchorReceipt:** el recibo de la raíz de plataforma no tiene tenant, y la tabla lleva `TenantId` (`SUPUESTO` 98).
 
 ## 7. Parte 31a-1: el reporte y los pasos 1 y 2
 
@@ -957,3 +970,122 @@ Se suman a los de §4 y §7 a §12. El 15 de §4 queda sustituido por el 76 y el
 - Comparar cada archivo del paquete con el manifiesto sigue siendo de la página; con eso se completa RF-AUT-004 CA2 (el 79).
 - En `verify.` la cookie `__Host-` de `app.` no viaja. Si la página corre en el mismo host que la sesión, el POST necesita `X-CSRF: 1` o `fetch` con `credentials: 'omit'`.
 - Las dos operaciones comparten la cuota de 10 cada 15 minutos por dirección: la página no debe reintentar sola ante un 429, sino mostrar `Retry-After`.
+
+## 14. Parte 31g-1: especificación `jornada-platform-anchor/v1`
+
+La raíz de plataforma de 05 §5.6, como especificación y sin nada que la escriba todavía. Abarca la hoja de cada tenant, el árbol RFC 6962 del día, el documento `platform.json` encadenado, el archivo de hojas, la prueba de un tenant y su enlace con el `anchor.json` de un paquete. Vive en `Jornada.Verifier` y en el verificador Python, con los vectores `platform-anchor-v1/`. Lo fija [ADR-IMP-013](../adr/ADR-IMP-013-raiz-de-plataforma.md) (propuesto). No agrega paquetes NuGet ni de Python, ni migraciones. No trae *job*, endpoint, SQL ni almacenamiento (31g-2), ni la opción `--online` de la CLI (31h).
+
+**Cobertura.** No cierra ningún RF ni SEC. RF-AUT-004 y SEC-009 siguen fuera de `tools/gates/implemented-rf.txt` e `implemented-sec.txt`: la raíz solo sirve cuando 31g-2 la escriba y 31h la consulte. Las pruebas llevan TST-043 (sin almacenamiento) y TST-044, como las de `jornada-anchor/v1`.
+
+### Qué se construyó
+
+- **`PlatformAnchorV1`** (`src/Tools/Jornada.Verifier/PlatformAnchorV1.cs`):
+  - `Genesis()`, `SHA-256(UTF-8("jornada-platform-anchor/v1|genesis"))`;
+  - `TenantHash(tenantId)`, `SHA-256(UTF-8("jornada-platform-anchor/v1|tenant|" + tenantId))` con el UUID en minúsculas;
+  - `CompareTenants`, que compara byte a byte, igual que el orden ordinal del hex;
+  - `OrderLeaves`, que rechaza un tenant repetido o un hash que no mide 32 bytes;
+  - `Root` y `LeavesFile`, y `ParseLeavesFile`, estricto.
+
+  Lo acompañan:
+  - `PlatformLeafV1`, `{"anchorSha256","tenant"}`, con `Of(tenantId, anchorBytes)`;
+  - `PlatformDocumentV1`, con sus siete claves, `Create`, `Canonicalize`, `Sha256` y `Parse`, que rechaza una clave más, también `leafCount`;
+  - `PlatformAnchorFormatException`.
+- **`PlatformProofV1`** (`PlatformProofV1.cs`): la prueba de un tenant, `{"v","date","tenant","anchorSha256","leafIndex","leafCount","auditPath","platformSha256"}`.
+  - `Create` sale del documento y de las hojas del día. Rechaza hojas que no dan la `root` y un tenant sin hoja.
+  - `Verify` revisa la prueba contra un `platform.json`.
+  - `VerifyAnchor` es el enlace del paso 7 de `--online`: recibe los bytes del `anchor.json`, el tenant del manifiesto, la prueba y el documento.
+  - Las 13 rupturas de `PlatformProofBreak` van en el orden del punto 11 del ADR. Ninguna verificación lanza una excepción.
+- **`PlatformAnchorVerifier`** (`PlatformAnchorVerifier.cs`): la cadena desde la génesis, o un rango después de un día confiable, con `throughDate` y la regla de 9999-12-31 de `AnchorVerifier`. Sus rupturas son `NotCanonical`, `MalformedPlatform`, `DayGap`, `PrevPlatformMismatch`, `MalformedLeaves` y `RootMismatch`. `StoredPlatformAnchor.Leaves` es `byte[]?` y no `ReadOnlyMemory<byte>?`: un arreglo nulo se convertiría en una memoria vacía, que es el archivo de hojas de un día sin tenants.
+- **Python** (`jornada_ledger_ref.py`), con su propia implementación:
+  - `platform_genesis`, `platform_tenant`, `platform_leaf_data`, `platform_root` y `platform_leaves_file`;
+  - los lectores estrictos `parse_platform`, `parse_platform_leaves_file` y `parse_platform_proof`;
+  - `verify_platforms`, `verify_platform_proof` y `verify_platform_link`, con los mismos nombres de ruptura y el mismo orden;
+  - `check-vectors` lo despacha por el `spec` de `chain.json`.
+- **Vectores** (`tests/Jornada.Verifier.Tests/vectors/platform-anchor-v1/`), de `PlatformAnchorVectors.cs`, con el veredicto de cada caso escrito a mano (el generador se niega a escribir otro):
+  - `chain.json`: la génesis, el árbol vacío, el hash de los siete tenants y cuatro días: el 14 sin tenants (el primer documento), el 15 con uno, el 16 con cinco (no es potencia de 2) y el 17 con cuatro (tres del 16 no anclaron). El tenant `0193c1c4-1111-…` usa los anclajes reales de `anchor-v1`. Cada día lleva los anclajes, las hojas con su hash, el archivo de hojas y su SHA-256, la raíz, el documento, su `platformSha256` y la prueba de cada tenant;
+  - `broken.json`, 55 cadenas:
+    - las íntegras, con y sin hojas, un rango desde un día confiable y el día sin tenants;
+    - las génesis equivocadas: la de un tenant, ceros, y un rango sin su inicio;
+    - los días que faltan, se repiten o van fuera de orden, y una cadena que termina antes;
+    - la `root` cambiada, con y sin hojas (en el último día, sin hojas, no se ve);
+    - hojas reordenadas, repetidas, quitadas, de otro anclaje, de otro día, de un tenant sin anclaje, no canónicas, con CRLF o con el id en claro;
+    - 22 documentos no canónicos o mal formados, entre ellos uno con `leafCount`, otro con un tenant y el `anchor.json` de un tenant en lugar del documento;
+    - el último día representable;
+  - `proof.json`, 64 pruebas contra su documento:
+    - la de cada tenant de cada día;
+    - la forma (no canónica, claves de más o de menos, el id en claro, la hoja de `jornada-proof/v1`);
+    - el documento cambiado, no canónico o de otro día;
+    - el camino, el índice y el tamaño alterados (`leafCount` 6 y 8 siguen probando la hoja; 4 y 9 no);
+    - una prueba contra el día sin tenants;
+  - 31 enlaces con un `anchor.json`:
+    - la prueba de otro tenant, o la de este tenant presentada para otro;
+    - el anclaje del día anterior, cambiado o de otro tenant;
+    - una plataforma que liga el hash de A al anclaje de B (`AnchorWrongTenant`) o al anclaje de A del día anterior (`AnchorWrongDate`);
+    - el documento de otro día y el del día sin el tenant;
+    - dos fallas juntas, que fijan el orden.
+- **Repositorio:**
+  - un `check-vectors vectors/platform-anchor-v1` más en `ci-backend.yml`, en el README ("Cómo validar localmente") y en `convenciones.md`;
+  - los comentarios de `Jornada.Verifier.csproj` y de `Jornada.Verifier.Tests.csproj`;
+  - la fila de ADR-IMP-013 en `docs/adr/README.md`.
+- **Sin constantes de ruta.** `AnchorV1` no tiene rutas (las del tenant están en `AnchorBlobPaths`, de Infrastructure), así que esta parte tampoco agrega. Las que propone el ADR llegan con 31g-2.
+
+### Pruebas
+
+- **`Jornada.Verifier.Tests`** (122; 16 nuevas):
+  - `PlatformAnchorGoldenVectorTests` (5):
+    - los archivos son exactamente lo que construye el generador, y `JORNADA_WRITE_VECTORS=1` los reescribe;
+    - cada día da sus hojas, su raíz, su documento y sus pruebas, y la cadena pasa con y sin hojas;
+    - cada cadena alterada se rompe en el día y por la razón de los vectores, y los casos cubren cada `PlatformAnchorBreak`;
+    - cada prueba y cada enlace dan su primera ruptura sin lanzar, y los enlaces cubren cada `PlatformProofBreak`.
+  - `PlatformAnchorSpecificationTests` (11), en el estilo de `AnchorSpecificationTests`:
+    - la génesis y el hash del tenant, distintos de la génesis de cualquier tenant;
+    - el orden por bytes;
+    - la hoja sin el id y el archivo de hojas estricto;
+    - el texto exacto del documento de un día sin tenants;
+    - lo que rechazan el constructor y el lector del documento;
+    - las ocho claves de la prueba, el constructor de pruebas y una prueba hecha a mano fuera de forma;
+    - el enlace y el rango del verificador.
+- **Python** (`check-vectors vectors/platform-anchor-v1`), sin el código C#:
+  - recalcula el hash de cada tenant, cada hoja, el archivo de hojas, cada raíz, cada documento, cada `platformSha256` y cada prueba, byte a byte;
+  - verifica cada prueba y cada enlace de `chain.json` y la cadena completa con y sin hojas;
+  - da el veredicto de las 55 cadenas, las 64 pruebas y los 31 enlaces.
+
+  Una copia de los vectores con cinco valores cambiados da siete fallas.
+- **Sin cambios:** los otros seis `check-vectors`, `Jornada.Verifier.Cli.Tests`, `Jornada.ArchitectureTests` y `Jornada.Repo.Tests`.
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4 y §7 a §13. El 20 y el 21 de §4 siguen vigentes, y esta parte los construye como dicen. La pregunta del 20 (¿esperar a que todos los tenants tengan su anclaje?) es de 31g-2.
+
+88. **Una sola especificación.** `SUPUESTO:` la hoja, el documento, el archivo de hojas y la prueba son `jornada-platform-anchor/v1`. El anclaje del tenant y su prueba, en cambio, son dos especificaciones (`jornada-anchor/v1` y `jornada-proof/v1`). `PREGUNTA ABIERTA:` ¿se aprueba, o la prueba lleva su propio nombre?
+89. **El hash del tenant, sin sal.** `SUPUESTO:` `SHA-256(UTF-8("jornada-platform-anchor/v1|tenant|" + tenantId))`, con el id como lo escribe `anchor.json`. Quien tiene un `anchor.json` lo calcula, y así comprueba que la prueba es de su tenant. Quien conoce el id de un tenant puede preguntar si ancló un día, pero un UUIDv7 no se puede enumerar. `PREGUNTA ABIERTA:` ¿se aprueba sin sal? Con un secreto, `WrongTenant` no se podría comprobar.
+90. **El orden y el árbol vacío.** `SUPUESTO:` las hojas se ordenan por los bytes del hash del tenant, y un día sin tenants tiene la raíz `SHA-256("")`. Un tenant con anclaje ese día tiene una sola hoja. `PREGUNTA ABIERTA:` ¿se aprueba?
+91. **El documento no lleva el número de hojas.** `SUPUESTO:` la pregunta 21 de §4 busca no revelar cuántos clientes hay, y la cadena no lo necesita. Pero:
+    - la prueba sí lo lleva (`leafCount`), porque RFC 9162 lo necesita, así que cada tenant que la recibe lo conoce, y el largo del camino lo acota;
+    - nadie lo compara: la prueba del índice 2 de un árbol de 5 también verifica con 6, 7 u 8 (los vectores fijan 6 y 8 como válidos, y 4 y 9 como `PathMismatch`), porque el camino llega a la misma raíz;
+    - la inclusión sigue siendo sólida: los prefijos de RFC 6962 impiden que un nodo pase por hoja.
+
+    `PREGUNTA ABIERTA:` ¿se publica `leafCount` en el documento (simple, comprometido, pero revela el número cada día), se deja fuera (esta parte), o se rellena el árbol hasta un tamaño fijo para que ni la prueba lo revele? Rellenar después sería `v:2`.
+92. **Las claves del documento.** `SUPUESTO:` `v`, `date`, `basis` (`"UTC"`), `prevPlatformSha256`, `root`, `generatedAt` (con milisegundos) y `generator` (vc(48)), como `anchor.json`. Se escribe aunque no haya tenants, y `GET /anchors/platform/{date}` serviría sus bytes canónicos. 07 dice "solo hashes", y estos campos no son hashes, aunque ninguno es personal. `PREGUNTA ABIERTA:` ¿se aprueba, o el documento lleva solo `date`, `prevPlatformSha256` y `root`?
+93. **Una génesis para la plataforma.** `SUPUESTO:` `SHA-256(UTF-8("jornada-platform-anchor/v1|genesis"))`, sin el ambiente. Desarrollo, `staging` y producción empiezan con la misma génesis, y el primer día de la cadena es el primero que corra el *job* de 31g-2. `PREGUNTA ABIERTA:` ¿se agrega el ambiente al texto? ¿Se publica el primer día de producción, para que nadie presente una cadena que empiece después?
+94. **La forma de la prueba.** `SUPUESTO:` el vocabulario de `jornada-proof/v1` (`leafIndex`, `leafCount`, `auditPath`), no el `treeSize` y `path` de RFC 9162. Lleva `platformSha256` y no la raíz, igual que `jornada-proof/v1` lleva `anchorSha256`, y el hash del tenant y no su id. `PREGUNTA ABIERTA:` ¿se aprueba para 07, con la ruta `GET /anchors/platform/{fecha}/tenants/{hash}` de 31g-2?
+95. **El enlace y el orden de sus rupturas.** `SUPUESTO:` el enlace revisa, en orden:
+    1. la prueba;
+    2. que sea la del tenant del manifiesto;
+    3. el anclaje: su hash, su forma, su propio tenant y su propio día;
+    4. el documento: su hash, su forma, su día y el camino.
+
+    Revisar el tenant y el día del anclaje detecta una plataforma que liga el hash de A al anclaje de B, o al de A del día anterior. El enlace no recorre la cadena del tenant ni la de la plataforma. `PREGUNTA ABIERTA:` ¿se aprueban el orden y los 13 nombres de `PlatformProofBreak`?
+96. **Lo que no se ve sin las hojas.** `SUPUESTO:` el archivo de hojas no se publica (el 21 de §4). Sin él:
+    - una `root` cambiada en el último documento de un rango solo la detectan el enlace del día siguiente o una prueba (un caso válido de los vectores lo fija);
+    - nadie fuera de la plataforma comprueba que un tenant tenga una sola hoja. Una plataforma deshonesta podría poner dos hojas con el mismo hash de tenant y dar a cada una su prueba válida.
+
+    `PREGUNTA ABIERTA:` ¿se publica algo más para comprobar que cada tenant tiene una sola hoja? Por ejemplo, las hojas vecinas en la prueba, o el archivo de hojas a un auditor.
+97. **Las rutas.** `SUPUESTO:` la librería no tiene constantes de ruta, como `AnchorV1`. Se proponen `anchors/v1/platform/{yyyy}/{MM}/{dd}/platform.json` y `…/leaves.jsonl.gz` en el contenedor WORM de los anclajes (el plan de 31g-2), y `platform` no choca con el UUID de un tenant. `PREGUNTA ABIERTA:` ¿se aprueba, o la raíz va en un prefijo propio?
+98. **El sello de Fase 2.** `SUPUESTO:` el sello RFC 3161 de 05 §5.10 se haría sobre `platformSha256`, que ata la raíz, el día y la cadena, y no sobre `root`. Esta parte no sella nada (05 Q-05 sigue abierta). 06 ENT-AnchorReceipt lleva `TenantId`, y un recibo de la plataforma no tiene tenant. `PREGUNTA ABIERTA:` ¿qué se sella, y dónde se guarda el recibo de la plataforma?
+
+### Para 31g-2 y 31h
+
+- 31g-2 escribe el documento con `PlatformDocumentV1.Create` y las hojas con `PlatformLeafV1.Of`, desde los bytes de cada `anchor.json` de WORM, y las pruebas con `PlatformProofV1.Create`. Las rutas son las del 97. La pregunta del 20 de §4 decide qué hace el *job* si un tenant aún no tiene su anclaje a las 00:40.
+- Mientras 07 no tenga la ruta de la prueba ni la forma del documento (el 92 y el 94), 31g-2 sigue a 07: solo `GET /anchors/platform/{date}`, con la ruta de la prueba como propuesta.
+- 31h llama a `PlatformProofV1.VerifyAnchor` por cada día de `anclajes/` y reporta su ruptura en el paso 7, que el reporte `jornada-verify-report/v1` todavía no tiene (ADR-IMP-012).

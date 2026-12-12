@@ -36,8 +36,14 @@ written with zipfile and, the intact one, from a folder; the rules of the ZIP an
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/verify-v1
     python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py verify paquete.zip --jwks jwks.json --json
 
+And the daily root of the platform, jornada-platform-anchor/v1 (05 §5.6, BLK-F1-031 part 31g-1, ADR-IMP-013): one leaf per tenant with an anchor that
+day, {"anchorSha256","tenant"} with the tenant as a hash of its id, an RFC 6962 tree sorted by that hash, the chain of platform.json documents from
+their genesis (without the number of leaves), the proof of a tenant against its document and the link of an anchor.json of a tenant to that root:
+
+    python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py check-vectors tests/Jornada.Verifier.Tests/vectors/platform-anchor-v1
+
 The names of the errors and of the breaks are those of the vectors and of the C# enums CanonicalJsonError, ChainBreak, AnchorBreak, ProofBreak,
-ManifestError, FileBreak, SignatureBreak, JwksError and VerifyFindingCode.
+ManifestError, FileBreak, SignatureBreak, JwksError, VerifyFindingCode, PlatformAnchorBreak and PlatformProofBreak.
 """
 
 import base64
@@ -86,6 +92,11 @@ GENERATOR = re.compile(r"[!-~]{1,48}")
 
 PROOF_SPEC = "jornada-proof/v1"
 PROOF_KEYS = sorted(["v", "tenant", "date", "employer", "leaf", "leafIndex", "leafCount", "auditPath", "employerIndex", "tenantLeafCount", "tenantPath", "anchorSha256"])
+
+PLATFORM_SPEC = "jornada-platform-anchor/v1"
+PLATFORM_KEYS = sorted(["v", "date", "basis", "prevPlatformSha256", "root", "generatedAt", "generator"])
+PLATFORM_LEAF_KEYS = sorted(["tenant", "anchorSha256"])
+PLATFORM_PROOF_KEYS = sorted(["v", "date", "tenant", "anchorSha256", "leafIndex", "leafCount", "auditPath", "platformSha256"])
 
 MANIFEST_SPEC = "jornada-manifest/v1"
 MANIFEST_KEYS = sorted([
@@ -702,6 +713,209 @@ def verify_proof(proof_bytes, anchor_bytes):
     if not verify_inclusion(element_hash, proof["employerIndex"], proof["tenantLeafCount"], [bytes.fromhex(node) for node in proof["tenantPath"]], bytes.fromhex(anchor["tenantRoot"])):
         return "TenantPathMismatch"
     return None
+
+
+class PlatformFormatError(ValueError):
+    """Bytes that are not a document, a leaf, a leaves file or a proof of jornada-platform-anchor/v1."""
+
+
+def platform_genesis():
+    """The prevPlatformSha256 of the first platform.json: there is one chain per platform, so the text names no tenant (ADR-IMP-013)."""
+    return hashlib.sha256(f"{PLATFORM_SPEC}|genesis".encode("utf-8")).digest()
+
+
+def platform_tenant(tenant):
+    """The tenant of a leaf and of a proof: the SHA-256 of the spec, "|tenant|" and the id as the lowercase UUID of anchor.json; never the id."""
+    return hashlib.sha256(f"{PLATFORM_SPEC}|tenant|{tenant}".encode("utf-8")).digest()
+
+
+def platform_leaf_data(tenant_hash, anchor_sha256):
+    """The data of a leaf of the platform tree: the canonical form of {"anchorSha256","tenant"}, both hashes in lowercase hex."""
+    return _dumps({"anchorSha256": anchor_sha256.hex(), "tenant": tenant_hash.hex()})
+
+
+def _platform_ordered(leaves):
+    """Leaves (tenant hash, anchorSha256) in the order of the tree: by the tenant hash, byte by byte, one per tenant."""
+    ordered = sorted(leaves, key=lambda leaf: leaf[0])
+    if any(len(tenant) != 32 or len(anchor) != 32 for tenant, anchor in ordered) or len({leaf[0] for leaf in ordered}) != len(ordered):
+        raise ValueError("the platform has one leaf per tenant and day, with hashes of 32 bytes")
+    return ordered
+
+
+def platform_leaf_hashes(leaves):
+    return [merkle_leaf(platform_leaf_data(*leaf)) for leaf in _platform_ordered(leaves)]
+
+
+def platform_root(leaves):
+    """The root of a day from its leaves in any order; SHA-256("") on a day without tenants."""
+    return merkle_root(platform_leaf_hashes(leaves))
+
+
+def platform_leaves_file(leaves):
+    """The uncompressed leaves file of a day: the canonical form of each leaf in the order of the tree, each one ended by a line feed."""
+    return b"".join(platform_leaf_data(*leaf) + b"\n" for leaf in _platform_ordered(leaves))
+
+
+def parse_platform_leaf(canonical):
+    try:
+        leaf = json.loads(canonical.decode("utf-8"))
+    except ValueError as error:
+        raise PlatformFormatError("not JSON") from error
+    if not (_keys(leaf, PLATFORM_LEAF_KEYS) and _hash_text(leaf["tenant"]) and _hash_text(leaf["anchorSha256"])):
+        raise PlatformFormatError("not a leaf")
+    return leaf
+
+
+def parse_platform_leaves_file(data):
+    leaves = []
+    rest = data
+    while rest:
+        end = rest.find(b"\n")
+        if end < 0:
+            raise PlatformFormatError("a line without a line feed")
+        line, rest = rest[:end], rest[end + 1:]
+        if not _canonical(line):
+            raise PlatformFormatError("a line that is not canonical")
+        leaf = parse_platform_leaf(line)
+        # The lowercase hex text sorts as the bytes it stands for.
+        if leaves and leaves[-1]["tenant"] >= leaf["tenant"]:
+            raise PlatformFormatError("leaves out of order or repeated")
+        leaves.append(leaf)
+    return leaves
+
+
+def parse_platform(canonical):
+    """The document platform.json of jornada-platform-anchor/v1, or PlatformFormatError. It carries no leafCount, nor any tenant."""
+    try:
+        platform = json.loads(canonical.decode("utf-8"))
+    except ValueError as error:
+        raise PlatformFormatError("not JSON") from error
+    if not _keys(platform, PLATFORM_KEYS):
+        raise PlatformFormatError("keys")
+    date = _date(platform["date"])
+    ok = (
+        type(platform["v"]) is int and platform["v"] == 1
+        and date is not None
+        and platform["basis"] == "UTC"
+        and _hash_text(platform["prevPlatformSha256"])
+        and _hash_text(platform["root"])
+        and _instant(platform["generatedAt"])
+        and _matches(platform["generator"], GENERATOR)
+    )
+    if not ok:
+        raise PlatformFormatError("document")
+    platform["_date"] = date
+    return platform
+
+
+def _platform_break(data, leaves, expected, previous):
+    if not _canonical(data):
+        return "NotCanonical", None
+    try:
+        platform = parse_platform(data)
+    except PlatformFormatError:
+        return "MalformedPlatform", None
+    if expected is not None and platform["_date"] != expected:
+        return "DayGap", platform
+    if bytes.fromhex(platform["prevPlatformSha256"]) != previous:
+        return "PrevPlatformMismatch", platform
+    if leaves is None:
+        return None, platform
+    try:
+        parsed = parse_platform_leaves_file(leaves)
+    except PlatformFormatError:
+        return "MalformedLeaves", platform
+    hashes = [merkle_leaf(platform_leaf_data(bytes.fromhex(leaf["tenant"]), bytes.fromhex(leaf["anchorSha256"]))) for leaf in parsed]
+    return (None if merkle_root(hashes).hex() == platform["root"] else "RootMismatch"), platform
+
+
+def verify_platforms(platforms, from_date=None, previous=None, through=None):
+    """(count, brokenAt, break) of a chain of platform.json: each one is (bytes of the document, uncompressed bytes of its leaves file or None)."""
+    previous = platform_genesis() if previous is None else previous
+    expected = from_date
+    count = 0
+    last_day = False
+    for data, leaves in platforms:
+        if last_day:
+            return count, datetime.date.max, "DayGap"
+        reason, platform = _platform_break(data, leaves, expected, previous)
+        if reason is not None:
+            broken_at = expected if expected is not None else (platform["_date"] if platform is not None else None)
+            return count, broken_at, reason
+        previous = hashlib.sha256(data).digest()
+        last_day = platform["_date"] == datetime.date.max
+        expected = None if last_day else platform["_date"] + datetime.timedelta(days=1)
+        count += 1
+    if through is not None and not last_day and (expected is None or expected <= through):
+        return count, expected if expected is not None else through, "DayGap"
+    return count, None, None
+
+
+def parse_platform_proof(canonical):
+    """The proof of a tenant in the platform.json of its day, or None if it is not one. The tenant is its hash, never its id."""
+    proof = json.loads(canonical.decode("utf-8"))
+    if not _keys(proof, PLATFORM_PROOF_KEYS):
+        return None
+    ok = (
+        type(proof["v"]) is int and proof["v"] == 1
+        and _date(proof["date"]) is not None
+        and _hash_text(proof["tenant"])
+        and _hash_text(proof["anchorSha256"])
+        and _int(proof["leafIndex"], 0, MAX_INT32) and _int(proof["leafCount"], 1, MAX_INT32) and _hashes(proof["auditPath"])
+        and _hash_text(proof["platformSha256"])
+    )
+    return proof if ok else None
+
+
+def _platform_proof_break(proof, platform_bytes):
+    if hashlib.sha256(platform_bytes).hexdigest() != proof["platformSha256"]:
+        return "PlatformSha256Mismatch"
+    if not _canonical(platform_bytes):
+        return "PlatformNotCanonical"
+    try:
+        platform = parse_platform(platform_bytes)
+    except PlatformFormatError:
+        return "MalformedPlatform"
+    if platform["date"] != proof["date"]:
+        return "WrongDate"
+    # The document carries no leafCount: a path that reaches the root proves the leaf, whatever size the proof gives (ADR-IMP-013).
+    leaf_hash = merkle_leaf(platform_leaf_data(bytes.fromhex(proof["tenant"]), bytes.fromhex(proof["anchorSha256"])))
+    path = [bytes.fromhex(node) for node in proof["auditPath"]]
+    return None if verify_inclusion(leaf_hash, proof["leafIndex"], proof["leafCount"], path, bytes.fromhex(platform["root"])) else "PathMismatch"
+
+
+def verify_platform_proof(proof_bytes, platform_bytes):
+    """The first break of a platform proof against the bytes of the platform.json it names, or None if it proves its leaf."""
+    if not _canonical(proof_bytes):
+        return "NotCanonical"
+    proof = parse_platform_proof(proof_bytes)
+    if proof is None:
+        return "MalformedProof"
+    return _platform_proof_break(proof, platform_bytes)
+
+
+def verify_platform_link(anchor_bytes, tenant, proof_bytes, platform_bytes):
+    """Whether the anchor.json of tenant is a leaf of the platform.json of its day: the first break, or None. The order is that of PlatformProofBreak."""
+    if not _canonical(proof_bytes):
+        return "NotCanonical"
+    proof = parse_platform_proof(proof_bytes)
+    if proof is None:
+        return "MalformedProof"
+    if platform_tenant(tenant).hex() != proof["tenant"]:
+        return "WrongTenant"
+    if hashlib.sha256(anchor_bytes).hexdigest() != proof["anchorSha256"]:
+        return "AnchorSha256Mismatch"
+    if not _canonical(anchor_bytes):
+        return "AnchorNotCanonical"
+    try:
+        anchor = parse_anchor(anchor_bytes)
+    except AnchorFormatError:
+        return "MalformedAnchor"
+    if anchor["tenant"] != tenant:
+        return "AnchorWrongTenant"
+    if anchor["date"] != proof["date"]:
+        return "AnchorWrongDate"
+    return _platform_proof_break(proof, platform_bytes)
 
 
 def _ids(value):
@@ -1934,6 +2148,8 @@ def check_vectors(directory):
         return _check_audit_vectors(directory)
     if spec == ANCHOR_SPEC:
         return _check_anchor_vectors(directory)
+    if spec == PLATFORM_SPEC:
+        return _check_platform_anchor_vectors(directory)
     return [f"unknown spec {spec}"]
 
 
@@ -2111,6 +2327,112 @@ def _check_anchor_vectors(directory):
             failures.append(f"broken {case['name']}: {got} != {expected}")
     return failures
 
+
+
+def _platform_input(item):
+    leaves = item.get("leaves")
+    return item["platform"].encode("utf-8"), None if leaves is None else leaves.encode("utf-8")
+
+
+def _platform_proof_of(platform_text, leaves, tenant_hash):
+    """The proof of the tenant whose hash is tenant_hash, recomputed here from the document and the leaves of its day (the dict of _dumps)."""
+    platform = json.loads(platform_text)
+    ordered = _platform_ordered(leaves)
+    hashes = platform_leaf_hashes(ordered)
+    if merkle_root(hashes).hex() != platform["root"]:
+        raise ValueError("the leaves are not those of the document")
+    index = next(index for index, leaf in enumerate(ordered) if leaf[0] == tenant_hash)
+    return {
+        "v": 1, "date": platform["date"], "tenant": tenant_hash.hex(), "anchorSha256": ordered[index][1].hex(),
+        "leafIndex": index, "leafCount": len(ordered), "auditPath": [node.hex() for node in audit_path(index, hashes)],
+        "platformSha256": hashlib.sha256(platform_text.encode("utf-8")).hexdigest(),
+    }
+
+
+def _check_platform_anchor_vectors(directory):
+    failures = []
+    chain = json.loads((directory / "chain.json").read_text(encoding="utf-8"))
+    if platform_genesis().hex() != chain["genesis"]:
+        failures.append("platform: genesis")
+    if hashlib.sha256(b"").hexdigest() != chain["emptyRoot"] or platform_root([]).hex() != chain["emptyRoot"]:
+        failures.append("platform: empty root")
+    for item in chain["tenants"]:
+        if platform_tenant(item["tenant"]).hex() != item["hash"]:
+            failures.append(f"platform: hash of {item['tenant']}")
+    previous = platform_genesis()
+    for day in chain["days"]:
+        leaves = []
+        anchors = {}
+        for item in day["anchors"]:
+            anchor_bytes = item["anchor"].encode("utf-8")
+            anchor = parse_anchor(anchor_bytes)
+            if not _canonical(anchor_bytes) or anchor["tenant"] != item["tenant"] or anchor["date"] != day["date"]:
+                failures.append(f"platform {day['date']}: anchor of {item['tenant']}")
+            leaves.append((platform_tenant(item["tenant"]), hashlib.sha256(anchor_bytes).digest()))
+            anchors[item["tenant"]] = anchor_bytes
+        ordered = _platform_ordered(leaves)
+        expected_leaves = [
+            {"tenant": tenant.hex(), "anchorSha256": anchor.hex(), "leaf": platform_leaf_data(tenant, anchor).decode("utf-8"),
+             "leafHash": merkle_leaf(platform_leaf_data(tenant, anchor)).hex()}
+            for tenant, anchor in ordered
+        ]
+        if expected_leaves != day["leaves"]:
+            failures.append(f"platform {day['date']}: leaves")
+        file = platform_leaves_file(leaves)
+        if file.decode("utf-8") != day["leavesFile"] or hashlib.sha256(file).hexdigest() != day["leavesSha256"]:
+            failures.append(f"platform {day['date']}: leaves file")
+        if [leaf["tenant"] for leaf in parse_platform_leaves_file(file)] != [tenant.hex() for tenant, _ in ordered]:
+            failures.append(f"platform {day['date']}: leaves file read back")
+        root = platform_root(leaves)
+        if root.hex() != day["root"]:
+            failures.append(f"platform {day['date']}: root")
+        document = {
+            "v": 1, "date": day["date"], "basis": "UTC", "prevPlatformSha256": previous.hex(), "root": root.hex(),
+            "generatedAt": day["generatedAt"], "generator": day["generator"],
+        }
+        if _dumps(document).decode("utf-8") != day["platform"]:
+            failures.append(f"platform {day['date']}: document")
+        previous = hashlib.sha256(_dumps(document)).digest()
+        if previous.hex() != day["platformSha256"]:
+            failures.append(f"platform {day['date']}: platformSha256")
+        if sorted(item["tenant"] for item in day["proofs"]) != sorted(anchors):
+            failures.append(f"platform {day['date']}: one proof per tenant with an anchor")
+        for item in day["proofs"]:
+            proof = _platform_proof_of(day["platform"], leaves, platform_tenant(item["tenant"]))
+            if _dumps(proof).decode("utf-8") != item["proof"]:
+                failures.append(f"platform {day['date']}: proof of {item['tenant']}")
+            proof_bytes, platform_bytes = item["proof"].encode("utf-8"), day["platform"].encode("utf-8")
+            if verify_platform_proof(proof_bytes, platform_bytes) is not None:
+                failures.append(f"platform {day['date']}: proof of {item['tenant']} does not verify")
+            if verify_platform_link(anchors[item["tenant"]], item["tenant"], proof_bytes, platform_bytes) is not None:
+                failures.append(f"platform {day['date']}: link of {item['tenant']} does not verify")
+    through = datetime.date.fromisoformat(chain["days"][-1]["date"])
+    days = len(chain["days"])
+    without = verify_platforms([(day["platform"].encode("utf-8"), None) for day in chain["days"]], through=through)
+    with_leaves = verify_platforms([(day["platform"].encode("utf-8"), day["leavesFile"].encode("utf-8")) for day in chain["days"]], through=through)
+    if without != (days, None, None) or with_leaves != (days, None, None):
+        failures.append(f"platform chain: {without}, {with_leaves}")
+
+    broken = json.loads((directory / "broken.json").read_text(encoding="utf-8"))
+    for case in broken["cases"]:
+        from_date = None if case.get("fromDate") is None else datetime.date.fromisoformat(case["fromDate"])
+        start = None if case.get("previousPlatformSha256") is None else bytes.fromhex(case["previousPlatformSha256"])
+        through = None if case.get("throughDate") is None else datetime.date.fromisoformat(case["throughDate"])
+        count, broken_at, reason = verify_platforms([_platform_input(item) for item in case["platforms"]], from_date, start, through)
+        got = {"count": count, "brokenAt": None if broken_at is None else broken_at.isoformat(), "break": reason}
+        if got != case["expected"]:
+            failures.append(f"platform broken {case['name']}: {got} != {case['expected']}")
+
+    proofs = json.loads((directory / "proof.json").read_text(encoding="utf-8"))
+    for case in proofs["cases"]:
+        got = verify_platform_proof(case["proof"].encode("utf-8"), case["platform"].encode("utf-8"))
+        if got != case["expected"]["break"]:
+            failures.append(f"platform proof {case['name']}: {got} != {case['expected']['break']}")
+    for case in proofs["links"]:
+        got = verify_platform_link(case["anchor"].encode("utf-8"), case["tenant"], case["proof"].encode("utf-8"), case["platform"].encode("utf-8"))
+        if got != case["expected"]["break"]:
+            failures.append(f"platform link {case['name']}: {got} != {case['expected']['break']}")
+    return failures
 
 
 def _proof_of(anchor_text, employer, leaves, employee):
@@ -2796,7 +3118,7 @@ def main(arguments):
     if len(arguments) != 2 or arguments[0] != "check-vectors":
         print(
             "usage: jornada_ledger_ref.py check-vectors <vectors/v1 | vectors/audit-v1 | vectors/anchor-v1 | vectors/package-v1 | vectors/signature-v1"
-            " | vectors/verify-v1>\n       jornada_ledger_ref.py verify <package.zip | folder> [--jwks <file>] [--json]",
+            " | vectors/verify-v1 | vectors/platform-anchor-v1>\n       jornada_ledger_ref.py verify <package.zip | folder> [--jwks <file>] [--json]",
             file=sys.stderr,
         )
         return 2

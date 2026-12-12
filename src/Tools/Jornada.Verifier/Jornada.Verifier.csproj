@@ -12,11 +12,13 @@
     recorre los seis pasos de 05 §5.7 sobre las entradas de un paquete y escribe el reporte jornada-verify-report/v1 (VerifyReportV1), con
     códigos y sin texto para personas, que es de la CLI; hoy evalúa los pasos 1 a 5 (partes 31a-1 y 31a-2). PackageSource.FromZip lee un
     ZIP sin extraerlo, con un lector propio que aplica las mismas reglas que el verificador Python, y PackageSource.FromDirectory, una
-    carpeta (parte 31b-1).
+    carpeta (parte 31b-1). Y la raíz de plataforma (jornada-platform-anchor/v1; BLK-F1-031 parte 31g-1, ADR-IMP-013, propuesto):
+    PlatformAnchorV1, PlatformProofV1 y PlatformAnchorVerifier dan la hoja de cada tenant, el árbol del día, la cadena de platform.json,
+    la prueba de un tenant y su enlace con el anchor.json del paquete; sin job, sin endpoint y sin almacenamiento todavía.
     Sin dependencias de la plataforma: solo la biblioteca base de .NET. La reutilizan el módulo Integrity (al escribir la cadena), la CLI
     jornada-verify (BLK-F1-031) y sus pruebas, que comparan esta implementación con el verificador Python de referencia sobre los vectores
-    dorados de tests/Jornada.Verifier.Tests/vectors/v1, vectors/audit-v1, vectors/anchor-v1, vectors/package-v1, vectors/signature-v1 y
-    vectors/verify-v1 (TST-043, TST-044, TST-045). Las especificaciones de las
+    dorados de tests/Jornada.Verifier.Tests/vectors/v1, vectors/audit-v1, vectors/anchor-v1, vectors/package-v1, vectors/signature-v1,
+    vectors/verify-v1 y vectors/platform-anchor-v1 (TST-043, TST-044, TST-045). Las especificaciones de las
     cadenas quedan congeladas con BLK-F1-003 (RT-04), y la del anclaje con su primer documento en producción: un cambio incompatible es
     v:2, con vectores nuevos y ADR.
   -->
