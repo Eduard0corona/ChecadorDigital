@@ -8,7 +8,8 @@ namespace Jornada.Modules.Compliance.Persistence;
 /// The context of the <c>compl</c> schema (06 §3.4), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: the data keys of the
 /// envelope encryption (06 ENT-TenantDataKey, BLK-F1-002 part 2c), on a connection of its own, and the audit log (06 ENT-AuditEntry,
 /// ENT-AuditEntryNetwork, BLK-F1-003 part 3c-2b), over the shared connection of the scope in the transaction of the audited command; and the agreement
-/// of the record, the privacy notice, the consents and the data processing agreement (BLK-F1-020 part 20b).
+/// of the record, the privacy notice, the consents and the data processing agreement (BLK-F1-020 part 20b); and the legal holds with their categories, the
+/// retention runs and the purge log (BLK-F1-033 part 33b-1), which nothing reads or writes yet (parts 33c and 33d).
 /// </summary>
 internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -58,6 +59,14 @@ internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> 
     internal DbSet<ConsentEvent> ConsentEvents => Set<ConsentEvent>();
 
     internal DbSet<DpaAcceptance> DpaAcceptances => Set<DpaAcceptance>();
+
+    internal DbSet<LegalHoldRecord> LegalHolds => Set<LegalHoldRecord>();
+
+    internal DbSet<LegalHoldCategory> LegalHoldCategories => Set<LegalHoldCategory>();
+
+    internal DbSet<RetentionRun> RetentionRuns => Set<RetentionRun>();
+
+    internal DbSet<PurgeLogEntry> PurgeLogEntries => Set<PurgeLogEntry>();
 
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -169,6 +178,10 @@ internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> 
         ConfigurePrivacyNoticeVersion(modelBuilder);
         ConfigureConsentEvent(modelBuilder);
         ConfigureDpaAcceptance(modelBuilder);
+        ConfigureLegalHold(modelBuilder);
+        ConfigureLegalHoldCategory(modelBuilder);
+        ConfigureRetentionRun(modelBuilder);
+        ConfigurePurgeLogEntry(modelBuilder);
     }
 
     // 06 ENT-TimeRecordingAgreement (BLK-F1-020 part 20b): one agreement per employer, with its draft. Mutable. Its key with the tenant is what its versions
@@ -436,6 +449,150 @@ internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> 
             entity.Property(static acceptance => acceptance.SignatoryName).HasMaxLength(SignatoryNameMaxLength);
             entity.Property(static acceptance => acceptance.SignatoryRole).HasMaxLength(SignatoryRoleMaxLength);
             entity.Property(static acceptance => acceptance.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // 06 ENT-LegalHold (BLK-F1-033 part 33b-1): "mutable solo en estado", so content-immutable (db/security): only its status, its release and the Updated…
+    // columns of [C] change. Clustered by tenant and placement (the list of the holds of a tenant, part 33d); 06's index serves IsHeldAsync (part 33c: the
+    // active holds of the tenant). Its key with the tenant is what its categories refer to: a foreign key is checked without row-level security (MINOR of
+    // #120). The check constraints come from the domain of part 33a-1 (LegalHolds.Check, DecideRelease) through RetentionVocabulary.
+    // SUPUESTO: a check cannot see the old row, so going back from Released to Active (clearing the release) is refused by the domain (DecideRelease,
+    // AlreadyReleased) and the writer of part 33d, not by the schema. SUPUESTO: two checks 06 does not spell out, a hold always names its subject
+    // (never the empty id) and a hold of the tenant names its own tenant.
+    private static void ConfigureLegalHold(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<LegalHoldRecord>(entity =>
+        {
+            entity.ToTable("LegalHold", static table =>
+            {
+                table.HasCheckConstraint("CK_LegalHold_ScopeType", RetentionVocabulary.ScopeTypeCheck);
+                table.HasCheckConstraint("CK_LegalHold_ScopeId", RetentionVocabulary.ScopeIdCheck);
+                table.HasCheckConstraint("CK_LegalHold_TenantScope", RetentionVocabulary.TenantScopeCheck);
+                table.HasCheckConstraint("CK_LegalHold_Period", RetentionVocabulary.PeriodCheck);
+                table.HasCheckConstraint("CK_LegalHold_CaseReference", RetentionVocabulary.CaseReferenceCheck);
+                table.HasCheckConstraint("CK_LegalHold_Reason", RetentionVocabulary.ReasonCheck);
+                table.HasCheckConstraint("CK_LegalHold_Status", RetentionVocabulary.HoldStatusCheck);
+                table.HasCheckConstraint("CK_LegalHold_Release", RetentionVocabulary.ReleaseCheck);
+
+                // The protection of a content-immutable table (db/security, 06 §5.1): EF must not use OUTPUT without INTO when it releases a hold.
+                table.HasTrigger("TR_LegalHold_ContentImmutable");
+            });
+
+            entity.HasKey(static hold => hold.Id).IsClustered(false);
+            entity.HasIndex(static hold => new { hold.TenantId, hold.PlacedAtUtc, hold.Id })
+                .HasDatabaseName("CIX_LegalHold")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static hold => new { hold.TenantId, hold.Status, hold.ScopeType, hold.ScopeId })
+                .HasDatabaseName("IX_LegalHold_TenantId_Status_ScopeType_ScopeId");
+            entity.HasAlternateKey(static hold => new { hold.TenantId, hold.Id }).HasName("UQ_LegalHold_TenantId_Id");
+
+            entity.Property(static hold => hold.Id).ValueGeneratedNever();
+            entity.Property(static hold => hold.ScopeType).HasMaxLength(RetentionVocabulary.ScopeTypeLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static hold => hold.CaseReference).HasMaxLength(RetentionVocabulary.CaseReferenceLength);
+            entity.Property(static hold => hold.Reason).HasMaxLength(RetentionVocabulary.ReasonLength);
+            entity.Property(static hold => hold.Status).HasMaxLength(RetentionVocabulary.StatusLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static hold => hold.ReleaseReason).HasMaxLength(RetentionVocabulary.ReasonLength);
+            entity.Property(static hold => hold.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static hold => hold.RowVersion).IsRowVersion();
+        });
+
+    // SUPUESTO: the categories of a legal hold (D56; 06 has no column for them, note of BLK-F1-033 §6) are a child table: one row per category, the
+    // categories of a hold together. Append-only (db/security): they are written with their hold and never change. "At least one" spans rows, so no check
+    // constraint can hold it: the domain refuses a draft without categories (LegalHolds.Check) and part 33d writes the hold and its categories in one
+    // transaction.
+    private static void ConfigureLegalHoldCategory(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<LegalHoldCategory>(entity =>
+        {
+            entity.ToTable("LegalHoldCategory", static table =>
+            {
+                table.HasCheckConstraint("CK_LegalHoldCategory_DataCategory", RetentionVocabulary.DataCategoryCheck);
+
+                // The protection of an append-only table (db/security, 06 §5.1).
+                table.HasTrigger("TR_LegalHoldCategory_AppendOnly");
+            });
+
+            entity.HasKey(static category => new { category.TenantId, category.LegalHoldId, category.DataCategory }).HasName("PK_LegalHoldCategory").IsClustered();
+            entity.HasOne<LegalHoldRecord>()
+                .WithMany()
+                .HasForeignKey(static category => new { category.TenantId, category.LegalHoldId })
+                .HasPrincipalKey(static hold => new { hold.TenantId, hold.Id })
+                .HasConstraintName("FK_LegalHoldCategory_LegalHold")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static category => category.DataCategory)
+                .HasMaxLength(RetentionVocabulary.DataCategoryLength)
+                .IsUnicode(false)
+                .UseCollation(BinaryCollation);
+        });
+
+    // 06 ENT-RetentionRun: one per tenant and day (06's UQ, clustered). Content-immutable (db/security): its status, its end and its summary change as it
+    // moves. Its key with the tenant is what its purge log refers to.
+    private static void ConfigureRetentionRun(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<RetentionRun>(entity =>
+        {
+            entity.ToTable("RetentionRun", static table =>
+            {
+                table.HasCheckConstraint("CK_RetentionRun_Status", RetentionVocabulary.RunStatusCheck);
+                table.HasCheckConstraint("CK_RetentionRun_Completed", RetentionVocabulary.RunCompletedCheck);
+                table.HasCheckConstraint("CK_RetentionRun_SummaryJson", RetentionVocabulary.SummaryJsonCheck);
+
+                // The protection of a content-immutable table (db/security, 06 §5.1).
+                table.HasTrigger("TR_RetentionRun_ContentImmutable");
+            });
+
+            entity.HasKey(static run => run.Id).IsClustered(false);
+            entity.HasIndex(static run => new { run.TenantId, run.RunDate })
+                .HasDatabaseName("CIX_RetentionRun")
+                .IsUnique()
+                .IsClustered();
+            entity.HasAlternateKey(static run => new { run.TenantId, run.Id }).HasName("UQ_RetentionRun_TenantId_Id");
+
+            entity.Property(static run => run.Id).ValueGeneratedNever();
+            entity.Property(static run => run.Status).HasMaxLength(RetentionVocabulary.StatusLength).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // SUPUESTO (note of BLK-F1-033 §4, SUPUESTO 6): besides the columns of 06, ArcoRequestId, a nullable RetentionRunId (exactly one of the two) and
+    // ItemsSha256 NOT NULL, all from the start, so no later part adds a NOT NULL column to an append-only table.
+    // 06 ENT-PurgeLogEntry: append-only of limited life (db/security: retentionDelete, R-AUD), a bigint identity as 06 gives it. Clustered by tenant and id,
+    // so the entries of a tenant are read in the order they were written (the purges applied again after a restore, PRV-026); the entries of a run and of an
+    // ARCO request each have their index. The entry of a run hangs from the run of its tenant; the one of an ARCO request gets its foreign key with part 33b-2.
+    private static void ConfigurePurgeLogEntry(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<PurgeLogEntry>(entity =>
+        {
+            entity.ToTable("PurgeLogEntry", static table =>
+            {
+                table.HasCheckConstraint("CK_PurgeLogEntry_Origin", RetentionVocabulary.OriginCheck);
+                table.HasCheckConstraint("CK_PurgeLogEntry_DataCategory", RetentionVocabulary.DataCategoryCheck);
+                table.HasCheckConstraint("CK_PurgeLogEntry_Store", RetentionVocabulary.StoreCheck);
+                table.HasCheckConstraint("CK_PurgeLogEntry_Action", RetentionVocabulary.ActionCheck);
+                table.HasCheckConstraint("CK_PurgeLogEntry_ItemCount", RetentionVocabulary.ItemCountCheck);
+
+                // The protection of an append-only table (db/security, 06 §5.1).
+                table.HasTrigger("TR_PurgeLogEntry_AppendOnly");
+            });
+
+            entity.HasKey(static entry => entry.Id).HasName("PK_PurgeLogEntry").IsClustered(false);
+            entity.Property(static entry => entry.Id).UseIdentityColumn();
+            entity.HasIndex(static entry => new { entry.TenantId, entry.Id })
+                .HasDatabaseName("CIX_PurgeLogEntry")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static entry => new { entry.TenantId, entry.RetentionRunId })
+                .HasDatabaseName("IX_PurgeLogEntry_TenantId_RetentionRunId")
+                .HasFilter("[RetentionRunId] IS NOT NULL");
+            entity.HasIndex(static entry => new { entry.TenantId, entry.ArcoRequestId })
+                .HasDatabaseName("IX_PurgeLogEntry_TenantId_ArcoRequestId")
+                .HasFilter("[ArcoRequestId] IS NOT NULL");
+            entity.HasOne<RetentionRun>()
+                .WithMany()
+                .HasForeignKey(static entry => new { entry.TenantId, entry.RetentionRunId })
+                .HasPrincipalKey(static run => new { run.TenantId, run.Id })
+                .HasConstraintName("FK_PurgeLogEntry_RetentionRun")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static entry => entry.DataCategory).HasMaxLength(RetentionVocabulary.DataCategoryLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static entry => entry.Store).HasMaxLength(RetentionVocabulary.StoreLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static entry => entry.Action).HasMaxLength(RetentionVocabulary.ActionLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static entry => entry.ItemsSha256).HasMaxLength(HashLength).IsFixedLength();
         });
 
     // The length of a SHA-256 hash or an HMAC, the type of every hash column (06: b32).

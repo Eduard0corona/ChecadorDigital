@@ -32,6 +32,20 @@
     "compl.EmployeeAgreementStatus": {
       "class": "Projection"
     },
+    "compl.LegalHold": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "ReleasedByUserId",
+        "ReleasedAtUtc",
+        "ReleaseReason",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
+    "compl.LegalHoldCategory": {
+      "class": "AppendOnly"
+    },
     "compl.PrivacyNotice": {
       "class": "Mutable"
     },
@@ -39,6 +53,18 @@
       "class": "ContentImmutable",
       "mutableColumns": [
         "Status"
+      ]
+    },
+    "compl.PurgeLogEntry": {
+      "class": "AppendOnly",
+      "retentionDelete": true
+    },
+    "compl.RetentionRun": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "CompletedAtUtc",
+        "SummaryJson"
       ]
     },
     "compl.TenantDataKey": {

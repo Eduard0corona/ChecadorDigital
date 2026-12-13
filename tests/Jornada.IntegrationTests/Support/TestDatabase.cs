@@ -56,6 +56,13 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("compl.PrivacyNoticeVersion", TableClass.ContentImmutable, MutableColumns: ["Status"]),
         new TableRule("compl.ConsentEvent", TableClass.AppendOnly),
         new TableRule("compl.DpaAcceptance", TableClass.AppendOnly),
+        new TableRule(
+            "compl.LegalHold",
+            TableClass.ContentImmutable,
+            MutableColumns: ["Status", "ReleasedByUserId", "ReleasedAtUtc", "ReleaseReason", "UpdatedAtUtc", "UpdatedByUserId"]),
+        new TableRule("compl.LegalHoldCategory", TableClass.AppendOnly),
+        new TableRule("compl.RetentionRun", TableClass.ContentImmutable, MutableColumns: ["Status", "CompletedAtUtc", "SummaryJson"]),
+        new TableRule("compl.PurgeLogEntry", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule("org.Employer", TableClass.Mutable),
         new TableRule("org.EmployerRegistration", TableClass.Mutable),
         new TableRule("org.RoleAssignment", TableClass.Mutable),
@@ -852,6 +859,41 @@ public sealed class TestDatabase : IAsyncDisposable
     }
 
     /// <summary>
+    /// Writes with plain SQL, as the owner of the database through row-level security, one row of a tenant in each table of the retention (BLK-F1-033 part
+    /// 33b-1): an active legal hold on a worker for the record of the workday and the coordinates of 2027, with its two categories; the completed run of
+    /// July 15, 2027; and its purge log: the coordinates of three punches deleted by the run, the ones of a punch the hold kept, and the coordinates of a
+    /// punch deleted for an ARCO request.
+    /// </summary>
+    public static async Task<RetentionRows> AddRetentionRowsAsync(string connectionString, TenantId tenant)
+    {
+        var rows = new RetentionRows(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            INSERT INTO compl.LegalHold (Id, TenantId, ScopeType, ScopeId, PeriodFrom, PeriodTo, CaseReference, Reason, Status, PlacedByUserId, PlacedAtUtc)
+            VALUES (@hold, @tenant, 'Employee', @employee, '2027-01-01', '2027-12-31', N'JL-123/2027', N'Demanda laboral en curso', 'Active', @user,
+                '2027-07-01T16:00:00');
+            INSERT INTO compl.LegalHoldCategory (TenantId, LegalHoldId, DataCategory) VALUES (@tenant, @hold, 'TimeRecord'), (@tenant, @hold, 'Location');
+            INSERT INTO compl.RetentionRun (Id, TenantId, RunDate, StartedAtUtc, CompletedAtUtc, Status, SummaryJson)
+            VALUES (@run, @tenant, '2027-07-15', '2027-07-15T09:00:00', '2027-07-15T09:00:42', 'Completed', N'{"Location":{"Deleted":3,"HeldSkipped":1}}');
+            INSERT INTO compl.PurgeLogEntry (TenantId, RetentionRunId, ArcoRequestId, DataCategory, Store, Action, SubjectRef, ItemCount, ItemsSha256, RecordedAtUtc)
+            VALUES (@tenant, @run, NULL, 'Location', 'Sql', 'Deleted', NULL, 3, HASHBYTES('SHA2_256', N'tres marcajes'), '2027-07-15T09:00:40'),
+                (@tenant, @run, NULL, 'Location', 'Sql', 'HeldSkipped', @employee, 1, HASHBYTES('SHA2_256', N'un marcaje'), '2027-07-15T09:00:41'),
+                (@tenant, NULL, @arco, 'Location', 'Sql', 'Deleted', @employee, 1, HASHBYTES('SHA2_256', N'otro marcaje'), '2027-07-20T18:00:00');
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@hold", rows.Hold);
+        command.Parameters.AddWithValue("@employee", rows.Employee);
+        command.Parameters.AddWithValue("@user", rows.User);
+        command.Parameters.AddWithValue("@run", rows.Run);
+        command.Parameters.AddWithValue("@arco", Guid.CreateVersion7());
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return rows;
+    }
+
+    /// <summary>
     /// Adds the row of a tenant to <c>plat.Tenant</c> (06 ENT-Tenant) with plain SQL, as the owner of the database: active, in Mexico Central, with a
     /// random short code of the alphabet of Crockford and the name of its KEK. The tenants of the tests have no row unless a test adds it.
     /// </summary>
@@ -889,3 +931,6 @@ public sealed class TestDatabase : IAsyncDisposable
 
 /// <summary>The ids of the rows <see cref="TestDatabase.AddAgreementRowsAsync"/> writes.</summary>
 public sealed record AgreementRows(Guid Employer, Guid Employee, Guid User, Guid Agreement, Guid Version, Guid Notice, Guid NoticeVersion);
+
+/// <summary>The ids of the rows <see cref="TestDatabase.AddRetentionRowsAsync"/> writes: the hold, the worker it freezes, who placed it and the run.</summary>
+public sealed record RetentionRows(Guid Hold, Guid Employee, Guid User, Guid Run);
