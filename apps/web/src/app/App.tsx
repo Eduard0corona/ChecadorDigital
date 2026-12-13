@@ -49,6 +49,7 @@ import { VerificationRuleFormPage } from '../pages/policies/VerificationRuleForm
 import { VerificationRulesPage } from '../pages/policies/VerificationRulesPage';
 import { NewRegulatoryVersionPage } from '../pages/regulatory/NewRegulatoryVersionPage';
 import { RegulatoryCatalogPage } from '../pages/regulatory/RegulatoryCatalogPage';
+import { PunchReviewsPage } from '../pages/reviews/PunchReviewsPage';
 import { AssignmentsPage } from '../pages/schedules/AssignmentsPage';
 import { EndAssignmentPage } from '../pages/schedules/EndAssignmentPage';
 import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
@@ -117,6 +118,8 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   '/mi': <MyDayPage />,
   '/mi/documentos': <MyDocumentsPage />,
   '/personas': <PeoplePage />,
+  // UX-071 "Revisión de marcajes" (BLK-F1-026 part 26a): the section "Asistencia" opens on the review inbox, its list with its filters.
+  '/asistencia': <PunchReviewsPage />,
   // UX-075 (BLK-F1-029 part 29j-1): the section "Autoridad" opens on the export for the authority.
   '/autoridad': <AuthorityExportPage />,
   // UX-076 (BLK-F1-029 part 29k): the audit log, its tab "Acciones"; the tab "Exportaciones" is the route below.
