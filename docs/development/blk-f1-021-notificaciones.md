@@ -1,6 +1,6 @@
 # BLK-F1-021 — Notificaciones núcleo (Notifications)
 
-> **Estado (12-dic-2026):** en curso. Parte 21a (núcleo puro, §1) en este PR.
+> **Estado (13-dic-2026):** en curso. Parte 21a (núcleo puro, §1) fusionada en el PR #373; parte 21b (esquema `notif`, §2) en este PR.
 >
 > El bloque (10 BLK-F1-021) hace que el trabajador y RH se enteren de lo que requiere acción, sin datos personales fuera de México (D22, D26): `Notification` in-app con un centro mínimo, `NotificationDelivery`, `DeviceToken`, push directo a FCM HTTP v1 y APNs (.p8) desde el Worker, correo por ACS, plantillas es-MX con **variables clasificadas** y su prueba de contrato (push y correo sin `Personal` ni `Sensitive`), los eventos de F1 (corrección propuesta y resuelta, resultado de revisión, faltante, convenio pendiente) y la caída a in-app y correo ante un token inválido. Implementa RF-NOT-001, RF-NOT-002, RF-NOT-003 (subconjunto), PRV-029, D22, D26, ADR-013 y RNF-021 (instrumentación), con ENT-Notification, ENT-NotificationDelivery, ENT-DeviceToken y API-Notifications. Terminado cuando: TST-075, RF-NOT-001 (caída de canal) y métricas de entrega publicadas.
 >
@@ -33,7 +33,7 @@
 > - **`PA-021-7` (no bloquea):** el texto push de N-07: 02 RF-COR-002 CA1 y 05 §10.1 dicen "Tienes una corrección por revisar"; 09 §7.2 dice "Tienes un cambio en tu registro por revisar". Se usa el de 02 y 05, de mayor precedencia.
 > - **`PA-021-8` (no bloquea 21a; decide 21e):** N-08 escribe la fecha límite como fecha local del trabajador, y `CorrectionReminderDueV1` trae un instante (`ResponseDueAt`). ¿La zona sale de `Organization.Contracts.Recipients` o el evento trae la fecha local?
 > - **`PA-021-9` (no bloquea):** 07 menciona `GET /me/notifications/{id}` ("la app abre el detalle con…") pero no está en la tabla de API-Notifications. Se asume que existe y se agrega en 21c.
-> - **`PA-021-10` (no bloquea 21a; decide 21b):** ¿el texto in-app se guarda o se arma al leer desde `TitleKey` y `PayloadJson` (06)? Se asume que se arma al leer, con plantillas versionadas para que una notificación de 90 días siga leyéndose igual; los valores de `PayloadJson` se clasifican como en 21a.
+> - **`PA-021-10` (no bloquea; decidida en 21b como `SUPUESTO`, §2):** ¿el texto in-app se guarda o se arma al leer desde `TitleKey` y `PayloadJson` (06)? Se arma al leer: `TitleKey` es `{EventCode}.v{versión de la plantilla in-app}` (`CorrectionProposed.v1`) y `PayloadJson` un objeto con los valores de las variables de esa versión, clasificados como en 21a; una notificación de 90 días se lee con la plantilla con la que se escribió. El dueño puede pedir guardar el texto en su lugar.
 > - **`PA-021-11` (no bloquea):** ¿el enlace del correo abre la notificación (`nid` opaco) o la pantalla del asunto? 21a lo trata como público: debe llevar solo el identificador opaco de la notificación, nunca el de un marcaje, corrección o persona. Un UUIDv7 revela su instante de creación; se asume aceptable porque no dice nada de la jornada.
 > - **`PA-021-12` (no bloquea):** 11 §3.3 pone las plantillas en `src/Modules/Notifications/Templates/`; 21a las pone dentro del proyecto (`src/Modules/Notifications/Jornada.Modules.Notifications/Templates/`) para que compilen con el módulo.
 
@@ -136,3 +136,88 @@ Solo propuestas; ninguna se hace en este PR (los cambios a `docs/normative/v0.4/
 ### Rollback
 
 Revertir el PR. Es código puro sin esquema, endpoints, consumidores ni paquetes nuevos; nada lo usa todavía.
+
+## 2. Esquema `notif` (parte 21b)
+
+Las dos tablas de 06 §3.9 con su migración, su RLS y los permisos de su clase. Nada escribe en ellas todavía: 21c lee y marca leídas, 21e inserta las notificaciones con su plan de entregas de 21a, y 21f y 21h mueven las entregas. Sin endpoints, consumidores, *jobs* ni paquetes nuevos.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| `notif.Notification` | `Persistence/Notification.cs`, `Persistence/NotificationsDbContext.cs` | Las columnas de 06 ENT-Notification con el bloque `[C]` (06 §1.4: `CreatedAtUtc`, `CreatedByUserId`, `UpdatedAtUtc`, `UpdatedByUserId`, `RowVersion`). `PK_Notification (Id)` no agrupada; el índice de 06 `(TenantId, RecipientUserId, CreatedAtUtc DESC) INCLUDE (ReadAtUtc)` es el agrupado `CIX_Notification` con `Id DESC` al final (único, orden estable de la lista de 07 y del contador de no leídas de RF-NOT-002 CA1, que leen el mismo rango); `UQ_Notification_TenantId_Id` es lo que referencia una entrega. Los códigos van en `varchar` con intercalación binaria (`Latin1_General_100_BIN2`): un CHECK distingue mayúsculas. |
+| `notif.NotificationDelivery` | `Persistence/NotificationDelivery.cs` | Las columnas de 06 ENT-NotificationDelivery. `PK_NotificationDelivery (TenantId, NotificationId, Channel)` agrupada: una entrega por canal. `FK_NotificationDelivery_Notification (TenantId, NotificationId)` → `(TenantId, Id)`, sin cascada: una llave foránea se revisa sin RLS, así que incluye el tenant (MINOR de #120). |
+| Vocabulario de los CHECK | `Persistence/NotificationsVocabulary.cs` | Cada CHECK sale del catálogo y los tipos de 21a, no de texto copiado: los siete `EventCode`, el `TitleKey` de cada uno, `IsCritical` igual al de su evento (ninguno de F1 es crítico), el `SubjectType` de cada evento, `Channel` `Push` o `Email`, los cuatro `Status` y los motivos de `Skipped` por canal. Cada CHECK rechaza solo la fila que rompe su regla (`[EventCode] NOT IN (…) OR …`), así que un error 547 nombra la regla rota. Un evento o una versión de plantilla nuevos cambian un CHECK, y `MigrationsModelTests` falla hasta que llega su migración. |
+| Asunto | `Domain/NotificationSubject.cs` | `NotificationSubjects.Of(evento)`: correcciones → `PunchCorrection` (`CorrectionId`), N-12 → `Punch` (`PunchId`), N-14 → `MissingPunch` (el `Id` de `MissingPunchDetectedV1`), N-25 → `TimeRecordingAgreementVersion` (`AgreementVersionId`). |
+| Clave del título | `NotificationEventDefinition.TemplateVersion`, `.TitleKey` | `TitleKey` = `{EventCode}.v{TemplateVersion}` (`CorrectionProposed.v1`); la versión empieza en 1 y el catálogo de hoy es la 1 (`PA-021-10`). |
+| Migración | `Persistence/Migrations/20261213000455_NotificationsAndDeliveries.cs` | Aditiva: crea el esquema, las dos tablas, sus restricciones y el índice; no toca nada existente, así que el código N-1 no la nota (06 §9.1, *expand/contract*). `internal`, como las demás de los módulos. |
+| DbMigrator | `src/Hosts/Jornada.DbMigrator/NotificationsSchemaMigration.cs`, `MigratorHost.cs` | Orden 90: después de `req` y antes de `integ` (06 §9.1). Historial en `notif.__EFMigrationsHistory`. |
+| RLS | `db/security/010_rls.sql` (sin cambios) | `Security.TenantIsolation` se regenera por introspección: cada tabla con `TenantId` recibe el filtro y los tres predicados de bloqueo sin SQL por tabla. `RlsCoverageTests` (TST-048) lo comprueba para las dos. |
+| Clases de tabla | `db/security/table-classes.json` | Las dos `Suppressible` (`SUPUESTO`, abajo): la aplicación lee e inserta y solo actualiza la marca de lectura (`ReadAtUtc`, `UpdatedAtUtc`, `UpdatedByUserId`) y el estado de una entrega (`Status`, `Attempts`, `ProviderMessageId`, `LastErrorCode`, `SentAtUtc`); solo `jornada_retention_role` borra. |
+| EF Core | `NotificationsModule.AddNotificationsModule` | `AddTenantDbContext<NotificationsDbContext>("notif")`: el filtro global `Tenant` y el interceptor que fija el tenant al guardar, como en todo módulo. El módulo ahora referencia `Jornada.Infrastructure` (los *lockfiles* que lo usan agregan esa referencia y paquetes que ya estaban en el repositorio). |
+
+### DDL
+
+- `notif.Notification`: `Id`, `TenantId`, `RecipientUserId`, `SubjectId` `uniqueidentifier`; `EventCode varchar(64)`, `TitleKey varchar(96)`, `DeepLink varchar(200)`, `SubjectType varchar(32)` (BIN2); `IsCritical bit`; `PayloadJson nvarchar(max)`; `DeliverAfterUtc`, `ExpiresAtUtc`, `CreatedAtUtc datetime2(3)`; `ReadAtUtc`, `UpdatedAtUtc datetime2(3) NULL`; `CreatedByUserId`, `UpdatedByUserId uniqueidentifier NULL`; `RowVersion rowversion`. CHECK: `CK_Notification_EventCode`, `_TitleKey`, `_IsCritical`, `_Subject`, `_PayloadJson` (`ISJSON(…, OBJECT)`), `_DeepLink`, `_DeliverAfterUtc` (≥ creación), `_ReadAtUtc` (nula o ≥ creación), `_ExpiresAtUtc` (= creación + 90 días).
+- `notif.NotificationDelivery`: `TenantId`, `NotificationId uniqueidentifier`; `Channel varchar(8)`, `Status varchar(16)`, `ProviderMessageId varchar(128) NULL`, `LastErrorCode varchar(64) NULL` (BIN2); `Attempts smallint`; `SentAtUtc datetime2(3) NULL`. CHECK: `CK_NotificationDelivery_Channel`, `_Status`, `_Attempts` (≥ 0), `_Sent` (`SentAtUtc` exactamente cuando `Sent`), `_Attempted` (`Sent` y `Failed` con al menos un intento), `_Skipped` (`Skipped` exactamente con un motivo de su canal en `LastErrorCode`), `_LastErrorCode` (letras y dígitos), `_ProviderMessageId` (ASCII visible sin espacios, solo tras un intento).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El texto in-app se arma al leer** (`PA-021-10`): no se guarda título ni cuerpo, sino `TitleKey` con la versión de la plantilla y `PayloadJson`, un objeto JSON con los valores de las variables de esa versión, por nombre. Una plantilla que cambia de texto o de variables sube de versión y conserva la anterior mientras haya notificaciones que la usen (90 días). Los valores siguen la clasificación de 21a: `PayloadJson` es **DP** (06), vive en México, solo lo lee in-app el destinatario y nunca va a push, correo, logs ni telemetría. La forma exacta de cada valor (escrito, como "mié 12/11", o crudo) la fija 21e con su prueba, porque es quien lo escribe; el CHECK de 21b solo exige un objeto.
+- `SUPUESTO:` **Las dos tablas son `Suppressible`** (06 §5.1 no lista `notif`). No son `Mutable` porque una notificación y sus entregas son el registro de lo que se avisó y por qué canal (RF-NOT-001): la aplicación no lo reescribe ni lo borra. Como en `time.EmployeePunchState` y en el estado de carga de `time.PunchEvidence`, la aplicación actualiza solo sus columnas de estado; el borrado a 90 días es de `jornada_retention_role` (06 §8: "Notificaciones … 90 días, `DELETE`").
+- **Nada se borra en 21b** (D28). El borrado a 90 días debe consultar `IsHeld()` antes de suprimir, y el mecanismo de retención legal de BLK-F1-033 (D56) todavía no existe: el PR #371 (33a-1) trajo solo la regla pura `LegalHolds.IsHeld`; los holds guardados (`compl.LegalHold`, 33b-1), la consulta `ILegalHoldQueries.IsHeldAsync` y la tubería única por la que pasa toda supresión (33c) aún no están. Por eso 21b no agrega ni programa ningún *job* de borrado: las filas se conservan de más hasta que existan. El permiso del rol de retención ya está, y la prueba de permisos lo ejercita. Las dos tablas son los almacenes de la categoría `Notifications` que el inventario de BLK-F1-033 deja pendiente en este bloque; su `IPersonalDataHandler` llega cuando 33c fije el contrato, antes de que 21e escriba datos reales (D56).
+- `SUPUESTO:` **`ExpiresAtUtc` = `CreatedAtUtc` + 90 días exactos**, con un CHECK de igualdad: R-OPS es retención operativa (06 §1.5), una constante como los 7 días de una exportación, no un parámetro legal. Si BLK-F1-033 la vuelve configurable por tenant, una migración aditiva relaja el CHECK.
+- `SUPUESTO:` **`Channel` solo `Push` o `Email`**: in-app es la propia `Notification` y 06 lista también `Sms`, pero en el MVP el SMS es solo de activación y OTP (RF-NOT-001, D58). Agregarlo es relajar el CHECK.
+- `SUPUESTO:` **Una entrega `Skipped` lleva su motivo en `LastErrorCode`** (como dijo 21a) y el CHECK acepta solo los motivos de su canal (`Push`: `ChannelDisabled`, `NoPushToken`; `Email`: `ChannelDisabled`, `NoEmailAddress`); un estado distinto de `Skipped` no lleva un motivo de omisión. Una prueba de contrato comprueba que los pares que producen `Plan` y `AfterPush` son exactamente los del CHECK.
+- `SUPUESTO:` **Una push `Skipped` puede tener intentos**: la que se quedó sin tokens antes de un reintento (MINOR 4901328531, abajo). `Sent` y `Failed` tienen al menos uno.
+- `SUPUESTO:` **`LastErrorCode` es un código de letras y dígitos, nunca el texto del proveedor**, que podría traer una dirección o un token; `ProviderMessageId` es ASCII visible sin espacios y solo existe tras un intento.
+- `SUPUESTO:` **`DeepLink` es una ruta dentro de la aplicación**: empieza con `/`, no con `//`, sin `\` y en ASCII visible sin espacios. Nunca una URL absoluta: un enlace de notificación no puede llevar a otro sitio, y la web y la app lo resuelven contra su propio origen. El enlace del correo (`enlace`, 21a) es otra cosa: lo arma 21f con el origen público y el `nid` opaco (`PA-021-11`).
+- `SUPUESTO:` **`SubjectType` y `SubjectId` no son nulos**, como en 06 (sin `?`): todo evento de F1 trae el identificador de aquello de lo que avisa, y el CHECK fija el tipo de asunto de cada evento.
+- `SUPUESTO:` **`DeliverAfterUtc` ≥ `CreatedAtUtc`**: la desconexión (RN-150) es de BLK-F2-007; hasta entonces 21e escribe el instante de creación.
+- **Sin `DeviceToken`**: es de 21h.
+- **Sin atributos de datos personales en las entidades**: la convención del repositorio los usa solo en parámetros de log; las entidades documentan en su comentario qué columna es DP (`PayloadJson`). 21b no agrega logs.
+
+### Hallazgos de la revisión de 21a (PR #373), atendidos en 21b
+
+- **MINOR 4901328531 — `ChannelFallback.AfterPush` sin resultados.** Antes rechazaba una lista vacía. Ahora un intento sin resultados (todos los tokens a los que iba se invalidaron antes de enviarlo, por otra push o por el propio destinatario) queda `Skipped` con `NoPushToken` (`PushAttemptDecision.PushSkip`) y cae a correo como en `Plan`: ninguno si la notificación ya tiene uno, y `Skipped` con su motivo si el correo está apagado (D58) o no hay dirección. Sigue rechazando un token repetido. Pruebas: `A_push_left_without_tokens_before_it_is_sent_is_skipped_for_lack_of_a_token_and_falls_to_email` (intentos 1, 2 y 3, comparado con `Plan` sin tokens), `A_push_left_without_tokens_gets_no_second_email_and_without_an_address_its_email_is_skipped_for_that`, `D58_a_push_left_without_tokens_with_email_off_leaves_the_notification_in_app_only` y `An_attempt_reaches_each_token_once_within_its_attempts`.
+- **MINOR 4901329142 — `NotificationEventDefinitionTests`, líneas 88 y 89.** Los cinco casos que deben fallar por la regla de plantillas usaban una plantilla in-app que no inserta todas las variables, así que el constructor los rechazaba por "una variable declarada que ninguna plantilla inserta" aunque faltara la regla. Ahora todos usan `InAppWithEverything` y comprueban el mensaje de su regla. Mutantes: con la regla del correo desactivada (`if (false && reachesEmail != email is not null)`) falla la prueba (línea 92); con la de push desactivada, también (línea 86). Restaurado el archivo, es idéntico al de antes de mutar.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| 06 ENT-Notification, ENT-NotificationDelivery, §3.9 | `NotificationsDbContext`, `NotificationsVocabulary`, migración `NotificationsAndDeliveries` | `NotificationSchemaTests.A_notification_keeps_an_event_of_the_catalog_…`, `A_delivery_is_one_per_channel_of_a_notification_…`; `NotificationsVocabularyTests` (5) |
+| SEC-002, TST-048, TST-049 (RLS por `SESSION_CONTEXT`, sin tenant no se ve nada) | RLS por introspección, filtro de EF | `RlsCoverageTests.SEC_002_the_migrator_covers_every_tenant_table_…`, `NotificationSchemaTests.SEC_002_the_notifications_and_deliveries_of_a_tenant_are_invisible_…` (TST-049), `EF_Core_writes_a_notification_with_its_deliveries_for_the_tenant_of_the_scope_…` |
+| SEC-005, 06 §5.1 (clases de tabla), 06 §8 (borrado a 90 días por el rol de retención) | `table-classes.json` | `NotificationSchemaTests.SEC_005_of_a_notification_only_its_read_mark_and_the_status_of_its_deliveries_change_…` |
+| RF-NOT-001 CA2 en su parte pura (el registro de entregas dice por qué solo llegó in-app) | `ChannelFallback`, `NotificationsVocabulary.SkipReasons` | `NotificationsVocabularyTests.The_reasons_a_delivery_of_each_channel_is_skipped_for_are_exactly_those_the_fall_of_channel_gives_it`, las de la MINOR 4901328531 |
+| 06 §9.1 (orden del migrador) | `NotificationsSchemaMigration` | `OidcClientRegistrationTests` (orden de las migraciones), `MigrationsModelTests` |
+
+Igual que en 21a, ningún CA de RF-NOT queda cubierto de punta a punta: sin entradas nuevas en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`.
+
+### Pruebas
+
+- `Jornada.Modules.Notifications.Tests`: 131 casos, todos verdes (`ChannelFallbackTests` 18, `NotificationEventDefinitionTests` 20, `NotificationsVocabularyTests` 5 nueva, `NotificationCatalogTests` 32, `TemplateTextTests` 26, `TemplateValuesTests` 30).
+- `Jornada.ArchitectureTests` 225 y `Jornada.Api.Tests` 305 (el contenedor de la API y del Worker con el contexto nuevo), verdes.
+- `Jornada.IntegrationTests`: `NotificationSchemaTests` (5, nueva) y los cambios a `RlsCoverageTests`, `OidcClientRegistrationTests`, `MigrationsModelTests` y `TestDatabase` compilan con `-warnaserror`, pero **no se corrieron localmente (Docker no disponible); los corre el job Backend de CI**. Sin base de datos se comprobó que el modelo coincide con la migración (`dotnet ef migrations has-pending-model-changes`: "No changes have been made to the model since the last migration") y se revisó el script SQL que genera.
+
+### Comandos y evidencia
+
+- `dotnet restore Jornada.slnx --locked-mode`: sin errores.
+- `dotnet build Jornada.slnx -c Release --no-restore -warnaserror`: 0 advertencias, 0 errores.
+- `dotnet test` de `Jornada.Modules.Notifications.Tests`, `Jornada.ArchitectureTests` y `Jornada.Api.Tests`: 131, 225 y 305 correctas.
+- `python3 tools/check_expand_contract.py --base origin/main --head HEAD`: "Migraciones nuevas revisadas: 1; hallazgos: 0; avisos de contract: 0."
+- `python3 .github/scripts/check-pins.py`: código de salida 0.
+- `python3 tools/check_rf_tests.py`: "OK: TST-090 cumplido para 24 RF declarado(s)."
+- `python3 tools/check_sec_tests.py`: "OK: TST-093 cumplido para 24 requisito(s) declarado(s)."
+- `python3 tools/check_banned_packages.py` (también con `--require-assets`): "OK: sin paquetes prohibidos (276 archivo(s) de dependencias revisado(s))."
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-021] Esquema notif: notificaciones y entregas (21b)"`: "OK: convención de commits y título del PR cumplidas."
+
+### Cambios a docs propuestos
+
+Solo propuestas; ninguna se hace en este PR.
+
+- **06 §5.1:** agregar `notif.Notification` (actualiza `ReadAtUtc`) y `notif.NotificationDelivery` (actualiza su estado) a `Suppressible`.
+- **06 ENT-Notification:** `TitleKey` = `{EventCode}.v{versión}` y `PayloadJson` = los valores de las variables de esa versión, el texto se arma al leer (`PA-021-10`); `DeepLink` es una ruta de la aplicación; el vocabulario de `SubjectType`; el índice agrupado con `Id DESC`.
+- **06 ENT-NotificationDelivery:** `Channel` sin `Sms` en el MVP; el motivo de `Skipped` en `LastErrorCode` (ya propuesto en 21a, `PA-021-2`); `LastErrorCode` es un código, nunca el texto del proveedor.
+
+### Rollback
+
+Revertir el PR y, si ya se aplicó en un entorno, dejar el esquema: la migración es aditiva y nada fuera del módulo lo lee. Las tablas vacías no estorban al código N-1; una migración posterior puede quitarlas (*contract*) si el bloque se abandona.

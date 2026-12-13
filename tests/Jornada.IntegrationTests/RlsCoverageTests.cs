@@ -16,16 +16,17 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
     [Trait("TST", "TST-048")]
     public async Task SEC_002_the_migrator_covers_every_tenant_table_with_one_filter_and_three_block_predicates()
     {
-        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true, withDataKeys: true);
+        await using var database = await TestDatabase.CreateAsync(sql, withLedger: true, withDataKeys: true, withNotifications: true);
         await using var connection = await database.OpenAsync();
 
         (await PredicatesOfAsync(connection, "sample.SampleRecord")).ShouldBe(["BLOCK AFTER INSERT", "BLOCK AFTER UPDATE", "BLOCK BEFORE UPDATE", "FILTER"], ignoreOrder: true);
 
-        // The chains of integ, the heads of the audit logs and the audit log of compl (BLK-F1-003), and the daily anchors with their roots (BLK-F1-015), are
-        // covered by introspection like any module: no SQL lists them.
+        // The chains of integ, the heads of the audit logs and the audit log of compl (BLK-F1-003), the daily anchors with their roots (BLK-F1-015), and the
+        // notifications with their deliveries (BLK-F1-021 part 21b), are covered by introspection like any module: no SQL lists them.
         foreach (var table in new[]
         {
             "integ.ChainHead", "integ.LedgerEntry", "integ.AuditChainHead", "integ.DailyAnchor", "integ.DailyMerkleRoot", "compl.AuditEntry", "compl.AuditEntryNetwork",
+            "notif.Notification", "notif.NotificationDelivery",
         })
         {
             (await PredicatesOfAsync(connection, table)).ShouldBe(["BLOCK AFTER INSERT", "BLOCK AFTER UPDATE", "BLOCK BEFORE UPDATE", "FILTER"], ignoreOrder: true, table);

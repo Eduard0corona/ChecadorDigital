@@ -892,6 +892,7 @@
           "Jornada.Modules.Attendance": "[1.0.0, )",
           "Jornada.Modules.Compliance": "[1.0.0, )",
           "Jornada.Modules.Integrity": "[1.0.0, )",
+          "Jornada.Modules.Notifications": "[1.0.0, )",
           "Jornada.Modules.Organization": "[1.0.0, )",
           "Jornada.Modules.Platform": "[1.0.0, )",
           "Jornada.Modules.Reporting": "[1.0.0, )",
@@ -1211,6 +1212,7 @@
         "type": "Project",
         "dependencies": {
           "Jornada.Application": "[1.0.0, )",
+          "Jornada.Infrastructure": "[1.0.0, )",
           "Jornada.Modules.Notifications.Contracts": "[1.0.0, )",
           "Jornada.SharedKernel": "[1.0.0, )"
         }

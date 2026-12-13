@@ -91,13 +91,16 @@ internal enum PushTokenResult
 internal sealed record PushTokenOutcome(Guid TokenId, PushTokenResult Result);
 
 /// <summary>What follows an attempt of a push.</summary>
-/// <param name="PushStatus">The new status of the push delivery: <see cref="DeliveryStatus.Sent"/>, <see cref="DeliveryStatus.Pending"/> (retried) or
-/// <see cref="DeliveryStatus.Failed"/>.</param>
+/// <param name="PushStatus">The new status of the push delivery: <see cref="DeliveryStatus.Sent"/>, <see cref="DeliveryStatus.Pending"/> (retried),
+/// <see cref="DeliveryStatus.Failed"/> or, when it had no token left to be sent to, <see cref="DeliveryStatus.Skipped"/>.</param>
+/// <param name="PushSkip">Why the push was not attempted (stored in 06 <c>LastErrorCode</c>); present exactly when <paramref name="PushStatus"/> is
+/// <see cref="DeliveryStatus.Skipped"/>.</param>
 /// <param name="TokensToInvalidate">The tokens to mark invalid (RF-NOT-001 CA2).</param>
 /// <param name="TokensToRetry">The tokens the retry sends to.</param>
 /// <param name="EmailFallback">The e-mail delivery to add because the push did not arrive; null if none is added.</param>
 internal sealed record PushAttemptDecision(
     DeliveryStatus PushStatus,
+    SkipReason? PushSkip,
     IReadOnlyList<Guid> TokensToInvalidate,
     IReadOnlyList<Guid> TokensToRetry,
     PlannedDelivery? EmailFallback);
@@ -157,13 +160,19 @@ internal static class ChannelFallback
     }
 
     /// <summary>What follows an attempt of the push delivery of a notification.</summary>
-    /// <param name="outcomes">What the provider answered for each token the attempt was sent to.</param>
+    /// <remarks>
+    /// An attempt without outcomes is one that could not be made: every token it was meant for (the active tokens of the recipient, or those a retry was
+    /// left with) was invalidated before it was sent, by another push or by the recipient. Like a push <see cref="Plan"/> skips for lack of a token, it is
+    /// <see cref="DeliveryStatus.Skipped"/> with <see cref="SkipReason.NoPushToken"/> and falls to e-mail, with the same e-mail as <see cref="Plan"/>: none
+    /// if the notification already has one, and skipped with its reason if e-mail is off (D58) or the recipient has no address.
+    /// </remarks>
+    /// <param name="outcomes">What the provider answered for each token the attempt was sent to; empty if no token was left to send it to.</param>
     /// <param name="attempt">The number of this attempt, from 1.</param>
     /// <param name="maxAttempts">The attempts a push gets before it fails (an operational setting, not a legal parameter).</param>
     /// <param name="existingEmail">The e-mail delivery the notification already has (a default channel or an earlier fallback); null if none.</param>
     /// <param name="hasEmailAddress">Whether the recipient has an e-mail address.</param>
     /// <param name="switches">The channels turned on.</param>
-    /// <exception cref="ArgumentException">There are no outcomes, a token repeats, or the attempt numbers are out of range.</exception>
+    /// <exception cref="ArgumentException">A token repeats, the existing delivery is not an e-mail, or the attempt numbers are out of range.</exception>
     public static PushAttemptDecision AfterPush(
         IReadOnlyList<PushTokenOutcome> outcomes,
         int attempt,
@@ -177,9 +186,9 @@ internal static class ChannelFallback
         ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(attempt, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(attempt, maxAttempts);
-        if (outcomes.Count == 0 || outcomes.Select(static outcome => outcome.TokenId).Distinct().Count() != outcomes.Count)
+        if (outcomes.Select(static outcome => outcome.TokenId).Distinct().Count() != outcomes.Count)
         {
-            throw new ArgumentException("An attempt reaches at least one token, each once.", nameof(outcomes));
+            throw new ArgumentException("An attempt reaches each token once.", nameof(outcomes));
         }
 
         if (existingEmail is not null && existingEmail.Channel != NotificationChannel.Email)
@@ -187,21 +196,29 @@ internal static class ChannelFallback
             throw new ArgumentException("The existing delivery is not the e-mail.", nameof(existingEmail));
         }
 
+        if (outcomes.Count == 0)
+        {
+            return new(DeliveryStatus.Skipped, SkipReason.NoPushToken, [], [], EmailFallback(existingEmail, hasEmailAddress, switches));
+        }
+
         var invalid = Tokens(outcomes, PushTokenResult.InvalidToken);
         if (outcomes.Any(static outcome => outcome.Result == PushTokenResult.Accepted))
         {
-            return new(DeliveryStatus.Sent, invalid, [], EmailFallback: null);
+            return new(DeliveryStatus.Sent, PushSkip: null, invalid, [], EmailFallback: null);
         }
 
         var retryable = Tokens(outcomes, PushTokenResult.Retryable);
         if (retryable.Count > 0 && attempt < maxAttempts)
         {
-            return new(DeliveryStatus.Pending, invalid, retryable, EmailFallback: null);
+            return new(DeliveryStatus.Pending, PushSkip: null, invalid, retryable, EmailFallback: null);
         }
 
-        var fallback = existingEmail is null ? Email(isFallback: true, hasEmailAddress, switches) : null;
-        return new(DeliveryStatus.Failed, invalid, [], fallback);
+        return new(DeliveryStatus.Failed, PushSkip: null, invalid, [], EmailFallback(existingEmail, hasEmailAddress, switches));
     }
+
+    /// <summary>The e-mail a push that did not arrive falls to: none if the notification already has one (it never gets two).</summary>
+    private static PlannedDelivery? EmailFallback(PlannedDelivery? existingEmail, bool hasEmailAddress, ChannelSwitches switches) =>
+        existingEmail is null ? Email(isFallback: true, hasEmailAddress, switches) : null;
 
     private static PlannedDelivery Email(bool isFallback, bool hasEmailAddress, ChannelSwitches switches) =>
         new(NotificationChannel.Email, isFallback, !switches.EmailEnabled ? SkipReason.ChannelDisabled : !hasEmailAddress ? SkipReason.NoEmailAddress : null);
