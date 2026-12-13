@@ -731,6 +731,24 @@ internal static class OperationFixtures
             Headers = static ids => SameKey("MyConsents_Revoke", ids),
         },
 
+        // API-Notifications, the in-app center (BLK-F1-021 part 21c): every role of a tenant has its own (S). The list and "mark all" take no id; a
+        // notification is one of the person whose membership is linked to the worker the caller is, and anyone else's answers 404 (the matrix of roles reads
+        // one of another person). Marking one read is idempotent, so the second credential gets 200 again.
+        ["MyNotifications_List"] = new(),
+        ["MyNotifications_MarkAllRead"] = new(),
+        ["MyNotifications_Get"] = new()
+        {
+            Seed = static (database, tenant) => NotificationAsync(database, tenant, Guid.CreateVersion7()),
+            SeedOwned = static async (database, tenant, employee) => await NotificationAsync(database, tenant, await MemberOfAsync(database, tenant, employee)),
+            CallerIsAWorker = true,
+        },
+        ["MyNotifications_MarkRead"] = new()
+        {
+            Seed = static (database, tenant) => NotificationAsync(database, tenant, Guid.CreateVersion7()),
+            SeedOwned = static async (database, tenant, employee) => await NotificationAsync(database, tenant, await MemberOfAsync(database, tenant, employee)),
+            CallerIsAWorker = true,
+        },
+
         // API-Admin-Policies (BLK-F1-004 part 4b): the schedule templates. A version starts after the last one, so each call takes a later day.
         ["WorkSchedules_List"] = new(),
         ["WorkSchedules_Create"] = new()
@@ -2094,6 +2112,25 @@ internal static class OperationFixtures
     /// <summary>An export in the queue requested by the person whose membership in the tenant is linked to <paramref name="employee"/>.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> OwnExportAsync(TestDatabase database, TenantId tenant, Guid employee) =>
         await ExportAsync(database, tenant, await MemberOfAsync(database, tenant, employee));
+
+    /// <summary>A notification of <paramref name="recipient"/> in the tenant, delivered a minute ago (the API reads by the clock of the server).</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> NotificationAsync(TestDatabase database, TenantId tenant, Guid recipient)
+    {
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @at datetime2(3) = DATEADD(MINUTE, -1, SYSUTCDATETIME());
+            INSERT INTO notif.Notification (Id, TenantId, RecipientUserId, EventCode, IsCritical, TitleKey, PayloadJson, DeepLink, SubjectType, SubjectId,
+                DeliverAfterUtc, ExpiresAtUtc, CreatedAtUtc)
+            VALUES (@id, @tenant, @recipient, 'PunchReviewed', 0, 'PunchReviewed.v1', N'{}', '/marcajes', 'Punch', NEWID(), @at, DATEADD(DAY, 90, @at), @at);
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@recipient", recipient);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["notificationId"] = id.ToString() };
+    }
 
     /// <summary>The person whose membership in <paramref name="tenant"/> is linked to <paramref name="employee"/>.</summary>
     private static async Task<Guid> MemberOfAsync(TestDatabase database, TenantId tenant, Guid employee)

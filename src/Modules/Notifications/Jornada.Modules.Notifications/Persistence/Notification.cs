@@ -43,7 +43,8 @@ internal sealed class Notification : ITenantOwned
     /// <summary>
     /// The values of the variables of its in-app template, as a JSON object (06 <b>DP</b>: they carry the details of a person's record, such as the date of a
     /// workday). Each value keeps the classification of its variable in the catalog (<see cref="Domain.Templating.VariableClassification"/>); none of them
-    /// leaves Mexico, since push and e-mail read only public variables (PRV-029, D22, D26).
+    /// leaves Mexico, since push and e-mail read only public variables (PRV-029, D22, D26). Each value is the raw one, by the name of its variable
+    /// (<see cref="Domain.Templating.NotificationPayload"/>, BLK-F1-021 part 21c).
     /// </summary>
     public string PayloadJson { get; set; } = string.Empty;
 
@@ -56,7 +57,10 @@ internal sealed class Notification : ITenantOwned
     /// <summary>The id of its subject, as its integration event carries it.</summary>
     public Guid SubjectId { get; set; }
 
-    /// <summary>When its push and e-mail may be sent (the disconnection window, RN-150, BLK-F2-007); until then, its creation.</summary>
+    /// <summary>
+    /// When it is delivered (the disconnection window, RN-150, BLK-F2-007; until then, its creation): its push and e-mail are sent, and it appears in the
+    /// in-app center of its recipient (<c>SUPUESTO</c> of BLK-F1-021 part 21c, <c>Center/MyNotifications.cs</c>).
+    /// </summary>
     public DateTime DeliverAfterUtc { get; set; }
 
     /// <summary>When its recipient read it; null while unread (RF-NOT-002 CA1).</summary>
