@@ -34,8 +34,11 @@ internal sealed class TelemetryCapture
     /// <summary>Metrics as the OpenTelemetry exporters receive them (after views).</summary>
     public List<MetricSnapshot> Metrics { get; } = [];
 
-    /// <summary>Spans as the OpenTelemetry exporters receive them (after processors).</summary>
-    public List<Activity> Activities { get; } = [];
+    /// <summary>
+    /// Spans as the OpenTelemetry exporters receive them (after processors). Concurrent: a span of the host can end, and be exported, while a test
+    /// reads this (see <see cref="CapturingActivityExporter"/>).
+    /// </summary>
+    public ConcurrentQueue<Activity> Activities { get; } = new();
 
     /// <summary>Entries of both log sinks.</summary>
     public IEnumerable<CapturedLog> AllLogs => Provider.Entries.Concat(ExportedLogs);
@@ -137,7 +140,7 @@ internal static class TestApp
         builder.Services.AddOpenTelemetry()
             .WithLogging(logging => logging.AddProcessor(new BatchLogRecordExportProcessor(new CapturingLogExporter(capture.ExportedLogs, capture.ExportFailures))))
             .WithMetrics(metrics => metrics.AddInMemoryExporter(capture.Metrics))
-            .WithTracing(tracing => tracing.AddInMemoryExporter(capture.Activities));
+            .WithTracing(tracing => tracing.AddProcessor(new SimpleActivityExportProcessor(new CapturingActivityExporter(capture.Activities))));
     }
 
     /// <summary>Base address Kestrel actually bound to, once the app has started.</summary>
