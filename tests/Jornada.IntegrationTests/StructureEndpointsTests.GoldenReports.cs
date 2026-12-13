@@ -135,10 +135,10 @@ public sealed partial class StructureEndpointsTests
         lines.Length.ShouldBe(2_635 + 2, "the header, a line for each worker and date and the end of the last line");
         lines.Count(static line => line.Contains(",Sin registro,SR,", StringComparison.Ordinal)).ShouldBe(78);
         cells.Text.ShouldNotContain("Falta");
-        lines[1..^1].Select(static line => string.Join('|', line.Split(',')[^8..]))
+        lines[1..^1].Select(static line => string.Join('|', line.Split(',')))
             .ShouldBe(
-                matrix.Body["rows"]!.AsArray().SelectMany(static row => row!["matrix"]!["cells"]!.AsArray()).Select(MatrixCsvCells),
-                "the CSV of REP-004 is the screen, date by date and in its order: status, abbreviation and flags");
+                matrix.Body["rows"]!.AsArray().SelectMany(static row => row!["matrix"]!["cells"]!.AsArray().Select(cell => MatrixCsvLine(row, cell))),
+                "the CSV of REP-004 is the screen, worker by worker and date by date in its order: whose cell it is, then its status, abbreviation and flags");
 
         // The scope is applied in the server: HR of another employer, the executive viewer (D55: an empty scope until BLK-F3-003), the administrator of
         // another tenant and a filter outside the scope see none of these rows, in any report or CSV (the three are in the audience of REP-019).
@@ -346,13 +346,18 @@ public sealed partial class StructureEndpointsTests
     };
 
     /// <summary>The last eight cells a line of the CSV of REP-004 must carry for a cell of the screen (date, status, abbreviation and the five flags), joined by |.</summary>
-    private static string MatrixCsvCells(JsonNode? cell)
+    /// <summary>
+    /// The line of the CSV of REP-004 that a cell of the screen must be, all ten columns: the worker of its row (id and name, which say whose cell it is), then
+    /// its date, status, abbreviation and flags. None of the synthetic names, labels or dates holds a comma, so the line splits on it.
+    /// </summary>
+    private static string MatrixCsvLine(JsonNode row, JsonNode? cell)
     {
         var (label, abbreviation) = cell!["status"]?.GetValue<string>() is { } status ? MatrixTexts[status] : (string.Empty, string.Empty);
         return string.Join(
             '|',
-            cell["date"]!.GetValue<string>(), label, abbreviation, YesNo(cell["worked"]), YesNo(cell["provisional"]), YesNo(cell["corrected"]),
-            YesNo(cell["disputed"]), cell["noAgreement"] is { } none ? YesNo(none) : string.Empty);
+            row["groupId"]?.GetValue<string>() ?? string.Empty, row["groupName"]?.GetValue<string>() ?? string.Empty, cell["date"]!.GetValue<string>(),
+            label, abbreviation, YesNo(cell["worked"]), YesNo(cell["provisional"]), YesNo(cell["corrected"]), YesNo(cell["disputed"]),
+            cell["noAgreement"] is { } none ? YesNo(none) : string.Empty);
 
         static string YesNo(JsonNode? flag) => flag!.GetValue<bool>() ? "Sí" : "No";
     }
