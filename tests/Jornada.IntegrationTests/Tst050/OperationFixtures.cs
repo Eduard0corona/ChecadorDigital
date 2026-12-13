@@ -84,6 +84,10 @@ internal static class OperationFixtures
     /// <summary>The key of the download links of the host of the suite (<c>Tst050Tests</c>), so a fixture signs the token of the file it creates.</summary>
     public static readonly string DownloadLinkKey = Convert.ToBase64String(Enumerable.Range(7, DownloadLinkTokens.MinKeyLength).Select(static b => (byte)b).ToArray());
 
+    /// <summary>The summary of the worker by week over four weeks of a past November (<c>GET /me/summary</c> and its alias).</summary>
+    private static readonly IReadOnlyDictionary<string, string> MySummaryQuery =
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["granularity"] = "week", ["from"] = "2026-11-02", ["to"] = "2026-11-29" };
+
     public static IReadOnlyDictionary<string, OperationFixture> All { get; } = new Dictionary<string, OperationFixture>(StringComparer.Ordinal)
     {
         // API-BFF and API-Session (BLK-F0-006).
@@ -318,6 +322,11 @@ internal static class OperationFixtures
             Seed = static (database, tenant) => ReportFiltersAsync(database, tenant),
             Query = static _ => new Dictionary<string, string>(StringComparer.Ordinal) { ["from"] = "2026-11-01", ["to"] = "2026-11-30" },
         },
+
+        // API-Me, the summary of the worker (BLK-F1-027 part 27b-2), and its alias of API-Reports: no ids, the worker is the caller; four weeks of a past
+        // November. A person without an employee record in the tenant gets the weeks without days, and Report.View decides who reads it.
+        ["Me_GetSummary"] = new() { Query = static _ => MySummaryQuery },
+        ["Reports_GetMySummary"] = new() { Query = static _ => MySummaryQuery },
 
         // API-Exports, the authority export (BLK-F1-029 part 29e-1): its employer, a work site where it operates and one of its workers, ids of the body;
         // a November already past, so the period ends before today. Each call takes a fresh key: each request is a new export in the queue.

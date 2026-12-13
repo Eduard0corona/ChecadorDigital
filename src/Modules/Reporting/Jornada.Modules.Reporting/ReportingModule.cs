@@ -132,13 +132,13 @@ public static class ReportingModule
     }
 
     /// <summary>
-    /// Maps the module endpoints: the exports of API-Exports (BLK-F1-029 part 29e), the boards of today (BLK-F1-032 parts 32c-1 and 32c-2) and the reports
-    /// on screen of API-Reports (part 32d-1). Returns the same builder to allow chaining.
+    /// Maps the module endpoints: the exports of API-Exports (BLK-F1-029 part 29e), the boards of today (BLK-F1-032 parts 32c-1 and 32c-2), the reports
+    /// on screen of API-Reports (part 32d-1) and the summary of the worker (BLK-F1-027 part 27b-2). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapReportingEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints.MapExportEndpoints().MapDashboardEndpoints().MapReportEndpoints();
+        return endpoints.MapExportEndpoints().MapDashboardEndpoints().MapReportEndpoints().MapMySummaryEndpoints();
     }
 }
