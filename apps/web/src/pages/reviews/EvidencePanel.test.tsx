@@ -189,6 +189,8 @@ interface Api {
   detail?: (punchId: string) => Reply | undefined;
   /** POST /punches/{punchId}/validate; by default the decision. */
   validate?: (punchId: string, attempt: number) => Reply | undefined;
+  /** POST /punches/{punchId}/validate: a promise holds its answer until it settles; by default it is answered at once. */
+  validateHeld?: () => Promise<void> | undefined;
   /** GET /punches?folio=. */
   folio?: (folio: string) => Reply;
   /** GET /punches/{punchId}/annotations. */
@@ -293,11 +295,15 @@ function renderReviews(session: ReturnType<typeof tenantSession>, api: Api = {})
       if (match?.[2] === '/validate' && method === 'POST') {
         const attempt = sent.filter((request) => request.path === path).length;
         const answer = api.validate?.(punchId, attempt) ?? decision(punchId);
-        if (answer.status === 200) {
-          validated.add(punchId);
-        }
+        const send = () => {
+          if (answer.status === 200) {
+            validated.add(punchId);
+          }
 
-        return reply(answer);
+          return reply(answer);
+        };
+        const held = api.validateHeld?.();
+        return held === undefined ? send() : held.then(send);
       }
 
       if (match?.[2] === undefined && method === 'GET') {
@@ -322,6 +328,20 @@ function renderReviews(session: ReturnType<typeof tenantSession>, api: Api = {})
   const router = createMemoryRouter(routes, { initialEntries: ['/asistencia'] });
   render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
   return { sent };
+}
+
+/** An answer held until `release` lets it go, so a test does not depend on how fast the fake API answers. */
+function heldAnswer() {
+  let resolve: (() => void) | undefined;
+  const gate = new Promise<void>((settle) => {
+    resolve = settle;
+  });
+  return {
+    gate,
+    release: () => {
+      resolve?.();
+    },
+  };
 }
 
 const requestsTo = (sent: Sent[], path: string, method = 'GET') =>
@@ -591,7 +611,7 @@ describe('"Validar" (07 POST /punches/{punchId}/validate; RN-170: a change of st
     await user.click(validateButton());
 
     expect(await within(panel()).findByRole('alert')).toHaveTextContent(
-      'No puedes validar tus propios marcajes. Pide a otra persona que lo revise.',
+      'No puedes validar el marcaje J-7Q4K1-M9XA1: nadie valida sus propios marcajes. Pide a otra persona que lo revise.',
     );
     expect(within(panel()).getByText('Estado').nextElementSibling).toHaveTextContent('En revisión');
     expect(validateButton()).toBeEnabled();
@@ -627,7 +647,7 @@ describe('"Validar" (07 POST /punches/{punchId}/validate; RN-170: a change of st
 
     await user.click(validateButton());
     expect(await within(panel()).findByRole('alert')).toHaveTextContent(
-      'Sin conexión: el marcaje no se validó. Intenta de nuevo.',
+      'Sin conexión: el marcaje J-7Q4K1-M9XA1 no se validó. Intenta de nuevo.',
     );
     await user.click(validateButton());
 
@@ -649,8 +669,90 @@ describe('"Validar" (07 POST /punches/{punchId}/validate; RN-170: a change of st
     await user.click(validateButton());
 
     const alert = await within(panel()).findByRole('alert');
-    expect(alert).toHaveTextContent('No pudimos validar el marcaje. Intenta de nuevo.');
+    expect(alert).toHaveTextContent(
+      'No pudimos validar el marcaje J-7Q4K1-M9XA1. Intenta de nuevo.',
+    );
     expect(alert).toHaveTextContent('Código: 4BF9-2F35');
+  });
+
+  it('says a failed validation with its folio even when J opened the next punch before the answer (09 §2.5)', async () => {
+    const user = userEvent.setup();
+    const { gate, release } = heldAnswer();
+    renderReviews(hr, {
+      validate: () => problem(500, 'InternalError'),
+      validateHeld: () => gate,
+    });
+    await openAna(user);
+
+    await user.keyboard('v');
+    await user.keyboard('j');
+    expect(within(panel()).getByRole('heading', { level: 3 })).toHaveTextContent('Bruno Díaz');
+    release();
+
+    const alert = await within(panel()).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'No pudimos validar el marcaje J-7Q4K1-M9XA1. Intenta de nuevo.',
+    );
+    expect(alert).toHaveTextContent('Código: 4BF9-2F35');
+    expect(
+      within(screen.getByRole('rowheader', { name: /^Ana López/ })).queryByText('Válido'),
+    ).toBeNull();
+  });
+
+  it('says in its row that a punch was no longer under review (409) when J opened the next one before the answer', async () => {
+    const user = userEvent.setup();
+    const { gate, release } = heldAnswer();
+    const { sent } = renderReviews(hr, {
+      validate: () => problem(409, 'InvalidStateTransition'),
+      validateHeld: () => gate,
+      detail: (punchId) =>
+        requestsTo(sent, `/api/v1/punches/${punchId}/validate`, 'POST').length > 0
+          ? {
+              status: 200,
+              body: { ...DETAILS[punchId], status: 'Valid', statusReasonCategory: null },
+            }
+          : undefined,
+    });
+    await openAna(user);
+
+    await user.keyboard('v');
+    await user.keyboard('j');
+    expect(within(panel()).getByRole('heading', { level: 3 })).toHaveTextContent('Bruno Díaz');
+    release();
+
+    expect(await within(panel()).findByRole('alert')).toHaveTextContent(
+      'El marcaje J-7Q4K1-M9XA1 ya no estaba en revisión. Te mostramos su estado actual.',
+    );
+    // Its panel is closed, so its detail has no observer: it is read all the same, and its row says what the API holds.
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('rowheader', { name: /^Ana López/ })).getByText('Válido'),
+      ).toBeInTheDocument();
+    });
+    expect(requestsTo(sent, `/api/v1/punches/${ana.punch.punchId}`)).toHaveLength(2);
+  });
+
+  it('keeps the comment written for the next punch when the validation of the previous one succeeds', async () => {
+    const user = userEvent.setup();
+    const { gate, release } = heldAnswer();
+    renderReviews(hr, { validateHeld: () => gate });
+    await openAna(user);
+
+    await user.keyboard('v');
+    await user.click(within(panel()).getByRole('button', { name: 'Siguiente' }));
+    expect(within(panel()).getByRole('heading', { level: 3 })).toHaveTextContent('Bruno Díaz');
+    await user.type(
+      within(panel()).getByLabelText('Comentario de la validación'),
+      'Salida estimada: confirmar con su jefe',
+    );
+    release();
+
+    await waitFor(() => {
+      expect(announced()).toHaveTextContent(/^Validaste el marcaje J-7Q4K1-M9XA1 de Ana López/);
+    });
+    expect(within(panel()).getByLabelText('Comentario de la validación')).toHaveValue(
+      'Salida estimada: confirmar con su jefe',
+    );
   });
 
   it('offers no "Validar" to an auditor, who reads the inbox only, and V does nothing', async () => {

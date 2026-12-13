@@ -140,11 +140,15 @@ export function EvidencePanel({
     }
 
     const trimmed = text.trim();
+    const validated = item.punch.punchId;
     validation.mutation.mutate(
       { item, comment: trimmed === '' ? null : trimmed },
       {
+        // Only the comment of the punch validated: J or K may have opened another one meanwhile, whose comment is being written.
         onSuccess: () => {
-          setComment({ punchId: '', text: '' });
+          setComment((written) =>
+            written.punchId === validated ? { punchId: '', text: '' } : written,
+          );
         },
       },
     );
@@ -195,8 +199,9 @@ export function EvidencePanel({
     };
   }, [shortcuts]);
 
-  const outcome =
-    item !== null && validation.outcome?.punchId === item.punch.punchId ? validation.outcome : null;
+  // The result of the last validation, whichever punch is open: J or K may have opened another one before it arrived, and a failure must not go unsaid
+  // (09 §2.5). Its text names the folio of the punch it is about.
+  const outcome = validation.outcome;
 
   return (
     <section
@@ -407,26 +412,32 @@ function failureText(t: Translate, failure: ValidationFailure, folio: string): s
     case 'running':
       return t(($) => $.page.punchReviews.evidence.result.running, { folio });
     case 'ownPunch':
-      return t(($) => $.page.punchReviews.evidence.result.ownPunch);
+      return t(($) => $.page.punchReviews.evidence.result.ownPunch, { folio });
     case 'forbidden':
-      return t(($) => $.page.punchReviews.evidence.result.forbidden);
+      return t(($) => $.page.punchReviews.evidence.result.forbidden, { folio });
     case 'gone':
       return t(($) => $.page.punchReviews.evidence.result.gone, { folio });
     case 'offline':
-      return t(($) => $.page.punchReviews.evidence.result.offline);
+      return t(($) => $.page.punchReviews.evidence.result.offline, { folio });
     case 'failed':
-      return t(($) => $.page.punchReviews.evidence.result.failed);
+      return t(($) => $.page.punchReviews.evidence.result.failed, { folio });
   }
 }
 
-/** The detail and the history of a punch, read again after a decision on it: its row and its panel say the state the API now holds. */
+/**
+ * The detail and the history of a punch, read again after a decision on it, also when its panel is no longer open (J or K moved on before the answer):
+ * its row and its panel say the state the API now holds. Gives the state read, or undefined when the punch was never read here (no `Punch.View`).
+ */
 async function readAgain(queryClient: QueryClient, item: PunchReviewItem) {
+  const key = getPunchesGetQueryKey(item.punch.punchId);
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: getPunchesGetQueryKey(item.punch.punchId) }),
+    queryClient.invalidateQueries({ queryKey: key, refetchType: 'all' }),
     queryClient.invalidateQueries({
       queryKey: historyKey(item.employee.employeeId, historyRange(item.punch)),
+      refetchType: 'all',
     }),
   ]);
+  return queryClient.getQueryData<PunchDetail>(key)?.status;
 }
 
 /**
@@ -480,9 +491,13 @@ export function useValidation(onStatus: (punchId: string, status: string) => voi
         supportCode: failure === 'failed' ? error.supportCode : null,
       });
       if (failure === 'notUnderReview' || failure === 'gone') {
-        // Done or gone: the next attempt is another operation, and the punch is read again to show where it is.
+        // Done or gone: the next attempt is another operation, and the punch is read again to show where it is. Its row learns its state here, not
+        // only from its panel, which J or K may have closed meanwhile.
         keyFor.reset();
-        await readAgain(queryClient, item);
+        const status = await readAgain(queryClient, item);
+        if (status !== undefined && status !== item.punch.status) {
+          onStatus(item.punch.punchId, status);
+        }
       }
     },
   });

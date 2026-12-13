@@ -804,11 +804,12 @@ export const esMX = {
             'El marcaje {{folio}} ya no estaba en revisión. Te mostramos su estado actual.',
           running:
             'La validación del marcaje {{folio}} sigue en proceso. Intenta de nuevo en unos segundos.',
-          ownPunch: 'No puedes validar tus propios marcajes. Pide a otra persona que lo revise.',
-          forbidden: 'No tienes permiso para validar este marcaje.',
+          ownPunch:
+            'No puedes validar el marcaje {{folio}}: nadie valida sus propios marcajes. Pide a otra persona que lo revise.',
+          forbidden: 'No tienes permiso para validar el marcaje {{folio}}.',
           gone: 'El marcaje {{folio}} ya no está en tu bandeja: ya no existe o ya no está a tu alcance.',
-          offline: 'Sin conexión: el marcaje no se validó. Intenta de nuevo.',
-          failed: 'No pudimos validar el marcaje. Intenta de nuevo.',
+          offline: 'Sin conexión: el marcaje {{folio}} no se validó. Intenta de nuevo.',
+          failed: 'No pudimos validar el marcaje {{folio}}. Intenta de nuevo.',
         },
         shortcuts: {
           toggle: 'Usar atajos de teclado',
