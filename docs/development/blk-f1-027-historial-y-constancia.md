@@ -1,6 +1,6 @@
 # BLK-F1-027 — Historial, comprobante y constancia PDF (Reporting, TimeTracking, Attendance y web)
 
-> **Estado (13-dic-2026):** en curso. Parte 27a (reglas del periodo de la constancia, §3) fusionada con [#377](https://github.com/Eduard0corona/ChecadorDigital/pull/377). Parte 27b-2 (resumen propio por semana o mes, §4, con el MINOR de la revisión de #377) en este PR. Las demás partes no han empezado.
+> **Estado (13-dic-2026):** en curso. Parte 27a (reglas del periodo de la constancia, §3) fusionada con [#377](https://github.com/Eduard0corona/ChecadorDigital/pull/377). Parte 27b-2 (resumen propio por semana o mes, §4, con el MINOR de la revisión de #377) fusionada con [#384](https://github.com/Eduard0corona/ChecadorDigital/pull/384). Parte 27c (comprobante vigente, §5) en este PR. Las demás partes no han empezado.
 >
 > **Qué es** (10 BLK-F1-027): que el trabajador tenga acceso y prueba de su registro (NRM-008, PRV-017). UX-020 (historial por semana y mes; la caché offline de 31 días es de la app), UX-042 (mis documentos), UX-043 (privacidad y mis datos), RF-MAR-012 completo (estado actualizado y búsqueda por folio para RH), y la constancia PDF de ≤ 12 meses con código de verificación, también generable por RH para extrabajadores. Implementa RF-MAR-012, 013 y 014; NRM-008; PRV-017; UX-020, 042 y 043; `ENT-ExportJob` (`EmployeeCertificate`) y `ENT-PublicVerificationRecord`; API-Me, API-Punches y API-Exports. Terminado cuando: RF-MAR-012 CA1/CA2, 013 CA1/CA2 y 014 CA1/CA2; descarga de 12 meses en < 10 s (PRV-017 CA).
 >
@@ -53,8 +53,8 @@ Cada parte se fusiona sola. Las de backend con endpoint llevan la matriz de perm
 |---|---|---|
 | **27a** (§3, [#377](https://github.com/Eduard0corona/ChecadorDigital/pull/377)) | Reglas puras del periodo de la constancia: fechas en orden, termina hoy a más tardar, ≤ 12 meses por el calendario (RF-MAR-014 CA2 en la regla), con el mensaje de UX-042. Sin esquema ni endpoints. | — |
 | **27b-1** | `GET /me/workdays?from=&to=` (lista; RF-MAR-013, RN-031): por día, inicio y fin en la zona de referencia, total, estado y banderas (`Incompleta`, `En revisión`, `Corregida`, `En disputa`), con el alcance propio de `Report.View`; un contrato de lectura de Attendance para Reporting o un endpoint de Attendance. Rango de ≤ 31 días por página (como REP-001 en pantalla). | Decisión del dueño sobre quién construye la lista (`PREGUNTA ABIERTA` 1) |
-| **27b-2** (§4, este PR) | `GET /me/summary?granularity=week\|month&from=&to=` y el alias `GET /me/reports/summary`: trabajado contra programado, días en revisión, corregidos, en disputa e incompletos, desde `rep.DailyEmployeeFact`. Retardos, extra y ausencias van con la leyenda de D54 (DD-2) y D63 ("Sin registro", nunca "Falta") hasta BLK-F2-005, BLK-F2-011 y BLK-F2-010. | — |
-| **27c** | Comprobante vigente (RF-MAR-012 CA2, la parte del comprobante): la prueba de integración de que `GET /punches/{id}/receipt` y `GET /me/punches` reflejan el paso a `Valid` o `Invalidated`. La notificación al trabajador se agrega cuando exista su canal. | La notificación: BLK-F1-021 |
+| **27b-2** (§4, [#384](https://github.com/Eduard0corona/ChecadorDigital/pull/384)) | `GET /me/summary?granularity=week\|month&from=&to=` y el alias `GET /me/reports/summary`: trabajado contra programado, días en revisión, corregidos, en disputa e incompletos, desde `rep.DailyEmployeeFact`. Retardos, extra y ausencias van con la leyenda de D54 (DD-2) y D63 ("Sin registro", nunca "Falta") hasta BLK-F2-005, BLK-F2-011 y BLK-F2-010. | — |
+| **27c** (§5, este PR) | Comprobante vigente (RF-MAR-012 CA2, la parte del comprobante): la prueba de integración de que `GET /punches/{id}/receipt` y `GET /me/punches` reflejan el paso a `Valid` o `Invalidated`. La notificación al trabajador se agrega cuando exista su canal. | La notificación: BLK-F1-021 |
 | **27d** | Núcleo puro de la constancia: el contenido de REP-002 (REP-001 del periodo, folio, código de verificación, cabeza de la cadena al corte con `seq` y `LedgerV1.Fingerprint`, fecha de generación), por razón social, armado desde los contratos de 29f con dobles, y su CSV ("CSV opcional con los mismos datos", REP-002, PRV-017). Sin PDF ni I/O. | Respuestas a las `PREGUNTA ABIERTA` 4 y 5 (una constancia por razón social; plantilla de la autoridad o diseño fijo) |
 | **27e-1** | `POST /me/certificates` (EMP, `Idempotency-Key`, `Export.Authority` con alcance propio): el trabajador sale de la sesión, nunca de la ruta ni del cuerpo; el periodo de 27a y su recorte a las relaciones laborales; `rep.ExportJob` `EmployeeCertificate` en la cola `exports`; la estrategia de constancia en `GenerateExportJob` junto a la de autoridad (y la de reportes pendiente de BLK-F1-032, D54 DD-6: migraciones `rep` coordinadas); el CSV en Blob `exports/{tenantId}/{exportId}/…`; `ExportRequested` en la bitácora; las lecturas y descargas de 29e-2 y 29i sin cambios. | Respuestas a las `PREGUNTA ABIERTA` 2, 6 y 10 |
 | **27e-2** | `POST /employees/{employeeId}/certificates` (RH): la misma constancia para un trabajador de su alcance, también dado de baja (RF-MAR-014, RF-ADM-015); 404 fuera del alcance; la oferta en el diálogo de baja de UX-078 ("¿Generar su constancia de jornada?") queda para la web de RH. | Respuestas a las `PREGUNTA ABIERTA` 8 y 9 |
@@ -63,7 +63,7 @@ Cada parte se fusiona sola. Las de backend con endpoint llevan la matriz de perm
 | **27g-2** | Web UX-042: "Constancia de mi registro de jornada" (rango con el mismo último día que `LastDayFor`, "Generar", "Te avisaremos cuando esté lista", estado y descarga con los enlaces de 29i) y "Descargar mis registros (CSV)". | 27e-1; el aviso web, BLK-F1-021 (mientras tanto, el estado en la página y en el centro de descargas) |
 | **27g-3** | UX-043 en `/mi/privacidad` y `GET /me/data`: qué se registra según los métodos de la persona y los plazos que de verdad se aplican. Los derechos ARCO son de BLK-F1-033 (D56) y se enlazan cuando existan; los permisos del celular son de la app. | `PREGUNTA ABIERTA` 12; BLK-F1-033 para la sección ARCO |
 | **27h** | App: UX-020, UX-042 y UX-043 en `[M]` y la caché offline de 31 días con "Actualizado al …" (RF-MAR-013 CA2). | **BLK-F1-014** (D60) y los bloques de la app (BLK-F1-011 a BLK-F1-014) |
-| **27i** | Cierre: registro de RF y PRV solo con todos sus CA de punta a punta (§6), PRV-017 (< 10 s para 12 meses) medido, y la revisión de la trazabilidad. | Lo anterior que aplique |
+| **27i** | Cierre: registro de RF y PRV solo con todos sus CA de punta a punta (§7), PRV-017 (< 10 s para 12 meses) medido, y la revisión de la trazabilidad. | Lo anterior que aplique |
 
 ## 3. Parte 27a: reglas del periodo de la constancia
 
@@ -148,9 +148,9 @@ El primer paso natural: la regla que comparten la constancia del trabajador, la 
 
 ### `PREGUNTA ABIERTA`
 
-1. ¿Se aprueba el cuerpo de la respuesta (`MySummaryView`) y los límites del rango (31 días por semana, 12 meses por mes)? Propuesta a 07 en §8 (11).
-2. 07 da `/me/summary` a "EMP", pero `Report.View` publica en `x-roles` a todos los roles que lo tienen (cada uno con solo lo suyo). ¿Basta así, o el resumen debe tener un permiso propio de solo el trabajador (como `Me.View`, `Own()`) para que `x-roles` diga solo EMP? Propuesta en §8 (12).
-3. ¿"Días en revisión" por día (lo construido) o el `%EnRevisión` de marcajes de MET-041 que cita 04 §5? Propuesta en §8 (13).
+1. ¿Se aprueba el cuerpo de la respuesta (`MySummaryView`) y los límites del rango (31 días por semana, 12 meses por mes)? Propuesta a 07 en §9 (11).
+2. 07 da `/me/summary` a "EMP", pero `Report.View` publica en `x-roles` a todos los roles que lo tienen (cada uno con solo lo suyo). ¿Basta así, o el resumen debe tener un permiso propio de solo el trabajador (como `Me.View`, `Own()`) para que `x-roles` diga solo EMP? Propuesta en §9 (12).
+3. ¿"Días en revisión" por día (lo construido) o el `%EnRevisión` de marcajes de MET-041 que cita 04 §5? Propuesta en §9 (13).
 
 ### Trazabilidad de la parte
 
@@ -175,7 +175,7 @@ De la revisión de #377 (27a): MINOR 4901480169 — `EmployeeCertificateRequests
 
 ### Cambios a docs propuestos de la parte
 
-Los puntos 11 a 13 de §8.
+Los puntos 11 a 13 de §9.
 
 ### Verificación local
 
@@ -196,7 +196,51 @@ Con el SDK de `global.json` en Linux, sin Docker (las pruebas de integración so
 | `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-027] Resumen propio por semana o mes desde el hecho diario (27b-2)"` | OK |
 | `pnpm install --frozen-lockfile`, `pnpm --filter @jornada/api-client generate`, `typecheck`, `lint` y `test` (61/61), `pnpm --filter @jornada/web typecheck`, `pnpm run format:check` | OK (Node 22 local; CI usa Node 24 de `.nvmrc`) |
 
-## 5. Privacidad y aislamiento (para todas las partes)
+## 5. Parte 27c: comprobante vigente
+
+La parte del comprobante de RF-MAR-012 CA2 ("Dado un marcaje que pasa de `UnderReview` a `Valid` o `Invalidated`, entonces el comprobante refleja el nuevo estado y el trabajador recibe una notificación"): una prueba de integración de punta a punta de que `GET /punches/{punchId}/receipt` y `GET /me/punches` dicen el estado vigente después de cada una de las dos transiciones de RN-180 que salen de `UnderReview`. No cambia código de producción, esquema, contrato, permisos ni paquetes: el comprobante y la lista ya leen el estado de `time.PunchView` (BLK-F1-006 6f-2 y 6f-3), que la revisión (BLK-F1-018 18c-1) y la aceptación de una corrección (BLK-F1-019 19e-1) actualizan. La parte de la notificación al trabajador es de BLK-F1-021 (21e, N-12 desde `PunchStatusChangedV1`), así que RF-MAR-012 CA2 no se acredita aquí.
+
+### Qué se construyó
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| `UnderReview` → `Valid` | `tests/Jornada.IntegrationTests/PunchReceiptStatusTests.cs`, `RF_MAR_012_the_receipt_and_the_punches_of_the_worker_say_valid_once_HR_validates_a_punch_under_review` | Una entrada de las 9:00 que Attendance encuentra en un día de incapacidad: la señal alta la manda "en revisión" (18b). El trabajador lee su comprobante en `UnderReview` y la lista con su categoría de revisión (RN-143). RH del centro la valida (`POST /punches/{punchId}/validate`). El comprobante es el mismo con `status` = `Valid` (folio, tipo, hora, centro, municipio, método y huella iguales: el marcaje no se toca, D18) y la lista dice `Valid` sin categoría. |
+| `UnderReview` → `Invalidated` | `PunchReceiptStatusTests.RF_MAR_012_the_receipt_and_the_punches_of_the_worker_say_invalidated_once_the_worker_accepts_the_invalidation_of_a_punch_under_review` | El mismo marcaje en revisión. RH propone `InvalidatePunch` y, mientras el trabajador no responde, el comprobante sigue en `UnderReview` (una propuesta no cambia el estado). El trabajador la acepta (RN-161): `PunchStatusChangedV1` de `UnderReview` a `Invalidated` por `InvalidatedByCorrection`, y el comprobante es el mismo con `status` = `Invalidated`; la lista dice `Invalidated` sin categoría. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Las dos transiciones son las de CA2 tal como las escribe 02** (desde `UnderReview`). `Valid` → `Invalidated` (una invalidación aceptada sobre un marcaje vigente) ya la prueba `CorrectionAcceptanceTests.RN_180_an_accepted_invalidation_leaves_the_punch_invalidated_…` en `time.PunchView`, que es lo que leen el comprobante y la lista; `AutoRevalidated` (la otra salida a `Valid` de RN-180) no tiene todavía quien la emita.
+- `SUPUESTO:` **El comprobante de un marcaje invalidado se sigue entregando**, con su estado. Es la prueba de que la persona registró su jornada (RF-MAR-012, "Historia"), y la invalidación no lo borra (D18, RN-170): solo deja de contar.
+- **Nombres sin `CA`:** las pruebas se llaman `RF_MAR_012_…`, no `RF_MAR_012_CA2_…`, porque CA2 también pide la notificación; `tools/gates/implemented-rf.txt` no cambia (§7, 15).
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-MAR-012 CA2 (la parte del comprobante: `UnderReview` → `Valid` y `UnderReview` → `Invalidated`) | `GetPunchHandler` (`GetPunchReceiptQuery`), `ListMyPunchesHandler`, sin cambios | `PunchReceiptStatusTests.RF_MAR_012_the_receipt_and_the_punches_of_the_worker_say_valid_once_…`, `…_say_invalidated_once_the_worker_accepts_…` |
+| RN-180 (transiciones), RN-143 (categoría solo en revisión), D18 (el marcaje no se toca) | `PunchStatusMachine`, `ReviewPunch`, `CorrectionApplier`, sin cambios | las mismas |
+| API-Punches (`GET /punches/{punchId}/receipt`), API-Me (`GET /me/punches`) | sin cambios | las mismas |
+
+### Cambios a docs propuestos de la parte
+
+Ninguno.
+
+### Verificación local
+
+Con el SDK de `global.json` en Linux, sin Docker (las pruebas de integración solo compilan; corren en CI):
+
+| Comando | Resultado |
+|---|---|
+| `dotnet restore Jornada.slnx --locked-mode` | OK |
+| `dotnet build Jornada.slnx -c Release --no-restore -warnaserror` | 0 advertencias, 0 errores; `openapi/v1.json` sin cambios |
+| `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build` | 225/225 |
+| `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build` | 42/42 |
+| `dotnet format whitespace Jornada.slnx --verify-no-changes --include tests/Jornada.IntegrationTests/PunchReceiptStatusTests.cs` | sin cambios |
+| `python3 tools/check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py`, `.github/scripts/check-pins.py` | OK (TST-090 con 24 RF, TST-093 con 24 requisitos, sin paquetes prohibidos, versiones fijadas) |
+| `python3 tools/check_expand_contract.py --base origin/main --head HEAD` | OK, 0 migraciones nuevas |
+| `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-027] El comprobante y la lista del trabajador reflejan el estado vigente del marcaje (27c)"` | OK |
+
+## 6. Privacidad y aislamiento (para todas las partes)
 
 Lo conservador, como `SUPUESTO:` de bloque, revisable por el dueño:
 
@@ -207,9 +251,9 @@ Lo conservador, como `SUPUESTO:` de bloque, revisable por el dueño:
 5. **El código de verificación no revela nada personal:** `/verify` responde tipo, fecha de generación, razón social (o "Patrón registrado" si es persona física) y número de registros; nunca el nombre, el número ni el periodo del trabajador, ni el tenant.
 6. **Datos en reposo en México** (D12): el archivo en la cuenta `exports` de Mexico Central; el PDF se genera en el Worker, sin servicios externos.
 
-## 6. `SUPUESTO:` y `PREGUNTA ABIERTA` del bloque
+## 7. `SUPUESTO:` y `PREGUNTA ABIERTA` del bloque
 
-Los de la parte 27a están en §3 y los de la 27b-2 en §4.
+Los de la parte 27a están en §3, los de la 27b-2 en §4 y los de la 27c en §5.
 
 1. **`GET /me/workdays?from=&to=`.** 10 da API-Me (`/me/workdays`) a BLK-F1-022; 07 traza la lista a RF-MAR-013 (este bloque) y el día (`/me/workdays/{workdayDate}`) a RF-COR-007 y UX-021 (BLK-F1-022). `SUPUESTO:` este bloque construye la lista y BLK-F1-022 el día; el que llegue primero deja la lectura de Attendance que el otro reutiliza. `PREGUNTA ABIERTA:` ¿se aprueba el reparto?
 2. **Constancia antes del PDF.** D62 condiciona el PDF a la licencia. `SUPUESTO:` 27e-1 genera la constancia como CSV ("mis registros", PRV-017) **sin** código de verificación ni registro público, que llegan con el PDF en 27f; así ningún código confirma en `/verify` un archivo editable. `PREGUNTA ABIERTA:` ¿se entrega así, o la solicitud espera entera a D62?
@@ -225,9 +269,9 @@ Los de la parte 27a están en §3 y los de la 27b-2 en §4.
 12. **Textos de retención en UX-043.** UX-043 dice "la ubicación exacta se borra a los 90 días", pero hoy no corre ninguna depuración (BLK-F2-001, y D56/BLK-F1-033 piden `IsHeld()` antes de habilitarla). `SUPUESTO:` la página dice solo lo que es cierto hoy (qué se registra y para qué) y muestra los plazos cuando la depuración corra. `PREGUNTA ABIERTA:` ¿se aprueba?
 13. **PDF del convenio.** BLK-F1-020 dejó el PDF de lo aceptado "para una parte posterior o BLK-F1-027", y UX-042 lo pide. `SUPUESTO:` va con 27f, con la misma dependencia (D62). `PREGUNTA ABIERTA:` ¿se incluye en este bloque?
 14. **Lecturas del trabajador sobre su marcaje.** 07 da `GET /punches/{punchId}` y `GET /punches/{punchId}/location` al trabajador sobre lo propio (PRV-017); hoy el detalle es solo de revisores y la ubicación no tiene endpoint. `SUPUESTO:` no entran en este bloque: el detalle del día es UX-021 (BLK-F1-022) y la ubicación con reautenticación y bitácora llega con BLK-F1-026 (PRV-032), que agrega la lectura propia. `PREGUNTA ABIERTA:` ¿se aprueba?
-15. **RF-MAR-012 CA2.** `SUPUESTO:` 27c prueba el comprobante vigente; RF-MAR-012 no se registra en `implemented-rf.txt` hasta que exista la notificación (BLK-F1-021). `PREGUNTA ABIERTA:` ninguna, salvo que el dueño prefiera adelantar el aviso web sin BLK-F1-021.
+15. **RF-MAR-012 CA2.** `SUPUESTO:` 27c (§5) prueba el comprobante vigente; RF-MAR-012 no se registra en `implemented-rf.txt` hasta que exista la notificación (BLK-F1-021). `PREGUNTA ABIERTA:` ninguna, salvo que el dueño prefiera adelantar el aviso web sin BLK-F1-021.
 
-## 7. En espera, y por qué
+## 8. En espera, y por qué
 
 - **PDF de la constancia y su código (27f):** D62. El dueño decide la licencia (QuestPDF Community solo si Jornada cumple sus requisitos exactos vigentes; si no, la adquiere); no se asume elegibilidad. Hasta entonces RF-MAR-014 CA1 no se acredita.
 - **Notificación del cambio de estado (RF-MAR-012 CA2) y aviso de "constancia lista" (UX-042):** BLK-F1-021 (en web, sin push, D60).
@@ -236,7 +280,7 @@ Los de la parte 27a están en §3 y los de la 27b-2 en §4.
 - **Sección ARCO de UX-043:** BLK-F1-033 (D56).
 - **Constancias de vacaciones de UX-042:** su bloque de vacaciones (O3); no son de este bloque.
 
-## 8. Cambios a docs propuestos (para un PR de documentación del dueño)
+## 9. Cambios a docs propuestos (para un PR de documentación del dueño)
 
 Solo propuestas; ningún cambio a `docs/normative/**` va en un PR de código.
 
@@ -254,12 +298,12 @@ Solo propuestas; ningún cambio a `docs/normative/**` va en un PR de código.
 12. **07 §2.3 y API-Me:** los roles de `/me/summary`: 07 dice "EMP" y `Report.View` publica en `x-roles` todos los roles que lo tienen (la `PREGUNTA ABIERTA` 2 de §4).
 13. **04 §5 (fila "Trabajador") y 09 UX-020:** "faltas" se lee "Sin registro" mientras no existan las ausencias (D63), y los días en revisión se cuentan por día, no como el `%EnRevisión` de marcajes de MET-041 (la `PREGUNTA ABIERTA` 3 de §4).
 
-## 9. Trazabilidad del bloque (plan)
+## 10. Trazabilidad del bloque (plan)
 
 | Origen | Parte |
 |---|---|
 | RF-MAR-012 CA1 (folio, hora, método, estado, huella; RH busca por folio) | Ya cubierto por BLK-F1-006 (6f-2, 6f-3); se acredita en 27i junto con CA2 |
-| RF-MAR-012 CA2 (estado actualizado y notificación) | 27c; la notificación con BLK-F1-021 |
+| RF-MAR-012 CA2 (estado actualizado y notificación) | 27c (§5: el comprobante y `/me/punches`); la notificación con BLK-F1-021 (21e, N-12) |
 | RF-MAR-013 CA1 (semana con un día corregido: indicador, ambos valores, quién y cuándo) | 27b-1, 27b-2 (§4: el resumen con los días corregidos), 27g-1 |
 | RF-MAR-013 CA2 (31 días sin conexión) | 27h (BLK-F1-014) |
 | RF-MAR-014 CA1 (PDF con todas las jornadas y código válido) | 27d, 27e-1, 27f (D62) |
@@ -271,5 +315,5 @@ Solo propuestas; ningún cambio a `docs/normative/**` va en un PR de código.
 | `ENT-ExportJob` (`EmployeeCertificate`) | 27e-1, 27e-2 |
 | `ENT-PublicVerificationRecord` (`EmployeeCertificate`) | 27f |
 | API-Me (`/me/workdays`, `/me/summary`, `/me/documents`, `/me/certificates`, `/me/data`), API-Reports (`/me/reports/summary`) | 27b-1, 27b-2, 27e-1, 27g-2, 27g-3 |
-| API-Punches (comprobante vigente) | 27c |
+| API-Punches (comprobante vigente) | 27c (§5) |
 | API-Exports (`/employees/{employeeId}/certificates`, el tipo `EmployeeCertificate` en las lecturas y descargas existentes) | 27e-1, 27e-2 |
