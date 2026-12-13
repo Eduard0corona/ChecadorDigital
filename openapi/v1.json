@@ -12299,6 +12299,465 @@
         ]
       }
     },
+    "/api/v1/me/notifications": {
+      "get": {
+        "tags": [
+          "API-Notifications"
+        ],
+        "summary": "Tus notificaciones in-app, de la más reciente a la más antigua",
+        "description": "Las notificaciones de las que eres destinatario, ya entregadas y de los últimos 90 días, en páginas con cursor (limit de 1 a 200, 50 sin él; nextCursor da la siguiente). Cada una con su texto completo, el evento (eventCode), la pantalla que abre (deepLink), cuándo se creó y cuándo la leíste (null si no). unread=true lista las no leídas, unread=false las leídas y sin él todas; un cursor de otro filtro da 400. includeTotal=true agrega total, cuántas dan los filtros en todas las páginas: con unread=true es el contador de no leídas. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "MyNotifications_List",
+        "parameters": [
+          {
+            "name": "unread",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyNotificationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-NOT-002"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Notification.ManageOwn",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
+    "/api/v1/me/notifications/read-all": {
+      "post": {
+        "tags": [
+          "API-Notifications"
+        ],
+        "summary": "Marcar todas tus notificaciones como leídas",
+        "description": "Marca leídas, con la hora del servidor, todas tus notificaciones entregadas que no habías leído; las que ya leíste conservan su hora. Repetirla no cambia nada. Sin cuerpo; responde 204.",
+        "operationId": "MyNotifications_MarkAllRead",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-NOT-002"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Notification.ManageOwn",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE"
+        ]
+      }
+    },
+    "/api/v1/me/notifications/{notificationId}": {
+      "get": {
+        "tags": [
+          "API-Notifications"
+        ],
+        "summary": "Una notificación tuya, con su texto completo",
+        "description": "La notificación que abre una push o un correo (su id es el nid opaco), con su texto completo, la pantalla que abre y si la leíste. Leerla no la marca leída: para eso, POST /me/notifications/{notificationId}/read. Una notificación de otra persona, de otra empresa, aún no entregada, vencida o que no existe da 404. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "MyNotifications_Get",
+        "parameters": [
+          {
+            "name": "notificationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyNotificationView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-NOT-002"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Notification.ManageOwn",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
+    "/api/v1/me/notifications/{notificationId}/read": {
+      "post": {
+        "tags": [
+          "API-Notifications"
+        ],
+        "summary": "Marcar una notificación como leída",
+        "description": "Marca leída la notificación con la hora del servidor y responde la notificación. Si ya estaba leída, conserva la hora en que la leíste primero: repetirla no cambia nada. Una notificación de otra persona, de otra empresa, aún no entregada, vencida o que no existe da 404. Sin cuerpo. Cache-Control: no-store.",
+        "operationId": "MyNotifications_MarkRead",
+        "parameters": [
+          {
+            "name": "notificationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyNotificationView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-NOT-002"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Notification.ManageOwn",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE"
+        ]
+      }
+    },
     "/api/v1/me/privacy-notice": {
       "get": {
         "tags": [
@@ -28448,6 +28907,76 @@
           }
         }
       },
+      "MyNotificationPage": {
+        "required": [
+          "items",
+          "nextCursor",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyNotificationView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "MyNotificationView": {
+        "required": [
+          "id",
+          "eventCode",
+          "title",
+          "body",
+          "deepLink",
+          "createdAt",
+          "readAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "eventCode": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "deepLink": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "readAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "MyPrivacyNoticeView": {
         "required": [
           "employerId",
@@ -34552,6 +35081,9 @@
     },
     {
       "name": "API-Me"
+    },
+    {
+      "name": "API-Notifications"
     },
     {
       "name": "API-Platform"

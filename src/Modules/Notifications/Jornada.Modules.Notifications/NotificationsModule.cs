@@ -1,4 +1,5 @@
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Notifications.Center;
 using Jornada.Modules.Notifications.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,7 +20,7 @@ public static class NotificationsModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>notif</c> schema (BLK-F1-021 part 21b) and the command and query handlers and validators
-    /// of this assembly (none yet).
+    /// of this assembly (the in-app center, part 21c).
     /// </summary>
     public static IServiceCollection AddNotificationsModule(this IServiceCollection services)
     {
@@ -42,13 +43,13 @@ public static class NotificationsModule
     }
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): today the in-app center of the person (07 API-Notifications, BLK-F1-021 part
+    /// 21c). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapNotificationsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapMyNotificationEndpoints();
     }
 }
