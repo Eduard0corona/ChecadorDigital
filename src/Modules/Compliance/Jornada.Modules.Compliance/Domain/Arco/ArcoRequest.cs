@@ -170,13 +170,13 @@ internal enum ArcoRejectionReason
 /// <summary>What the determination of an answered request amounts to (06 <c>OutcomeCode</c>), derived from its resolution.</summary>
 internal enum ArcoOutcome
 {
-    /// <summary>Every category decided is admissible.</summary>
+    /// <summary>Every category the right applies to is admissible (the ones where it does not apply are neither granted nor denied).</summary>
     Granted,
 
-    /// <summary>Some categories are admissible and some are not.</summary>
+    /// <summary>Some categories the right applies to are admissible and some are not.</summary>
     PartiallyGranted,
 
-    /// <summary>No category decided is admissible: a founded negative answer (TST-098 (d), (f)).</summary>
+    /// <summary>No category decided is admissible, or the right applies to none: a founded negative answer (TST-098 (d), (f); PRV-020).</summary>
     Denied,
 }
 

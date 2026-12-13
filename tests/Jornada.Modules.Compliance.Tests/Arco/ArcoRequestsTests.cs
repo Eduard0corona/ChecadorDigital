@@ -247,6 +247,20 @@ public sealed class ArcoRequestsTests
     }
 
     [Fact]
+    public void SUPUESTO_HR_registers_a_withdrawal_received_by_mail_or_on_paper_and_the_event_says_the_responsible_acted()
+    {
+        var request = InState(ArcoRequestStatus.InProgress);
+        var at = request.LastActAt.Plus(Duration.FromHours(1));
+
+        var withdrawn = ArcoRequests.Withdraw(request, Hr, at);
+
+        withdrawn.IsDone.ShouldBeTrue();
+        withdrawn.Request.Status.ShouldBe(ArcoRequestStatus.Withdrawn);
+        withdrawn.Event.ShouldNotBeNull().ActedAs.ShouldBe(ArcoParts.EmployerResponsible, "the person did not act: HR registered what it received");
+        withdrawn.Event.By.ShouldBe(Hr.User);
+    }
+
+    [Fact]
     public void D56_the_extension_is_recorded_with_its_reason_once_while_the_term_runs_and_adds_a_term_as_long_as_the_first()
     {
         var request = InState(ArcoRequestStatus.InProgress);

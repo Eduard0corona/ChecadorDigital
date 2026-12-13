@@ -514,6 +514,156 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.LegalHoldCategory", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LegalHoldId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DataCategory")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("TenantId", "LegalHoldId", "DataCategory")
+                        .HasName("PK_LegalHoldCategory");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId", "LegalHoldId", "DataCategory"));
+
+                    b.ToTable("LegalHoldCategory", "compl", t =>
+                        {
+                            t.HasTrigger("TR_LegalHoldCategory_AppendOnly");
+
+                            t.HasCheckConstraint("CK_LegalHoldCategory_DataCategory", "[DataCategory] IN ('TimeRecord', 'Requests', 'Location', 'Selfie', 'Network', 'RiskSignals', 'HealthDocuments', 'Audit', 'Account', 'Notifications')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.LegalHoldRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CaseReference")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("PeriodFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("PeriodTo")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("PlacedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("PlacedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("ReleaseReason")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<DateTime?>("ReleasedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("ReleasedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("ScopeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ScopeType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_LegalHold_TenantId_Id");
+
+                    b.HasIndex("TenantId", "PlacedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_LegalHold");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "PlacedAtUtc", "Id"));
+
+                    b.HasIndex("TenantId", "Status", "ScopeType", "ScopeId")
+                        .HasDatabaseName("IX_LegalHold_TenantId_Status_ScopeType_ScopeId");
+
+                    b.ToTable("LegalHold", "compl", t =>
+                        {
+                            t.HasTrigger("TR_LegalHold_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_LegalHold_CaseReference", "LEN([CaseReference]) > 0");
+
+                            t.HasCheckConstraint("CK_LegalHold_Period", "[PeriodFrom] IS NULL OR [PeriodTo] IS NULL OR [PeriodTo] >= [PeriodFrom]");
+
+                            t.HasCheckConstraint("CK_LegalHold_Reason", "LEN([Reason]) > 0");
+
+                            t.HasCheckConstraint("CK_LegalHold_Release", "[Status] NOT IN ('Active', 'Released') OR ([Status] = 'Active' AND [ReleasedByUserId] IS NULL AND [ReleasedAtUtc] IS NULL AND [ReleaseReason] IS NULL) OR ([Status] = 'Released' AND [ReleasedByUserId] IS NOT NULL AND [ReleasedAtUtc] IS NOT NULL AND [ReleasedAtUtc] >= [PlacedAtUtc] AND [ReleaseReason] IS NOT NULL AND LEN([ReleaseReason]) > 0)");
+
+                            t.HasCheckConstraint("CK_LegalHold_ScopeId", "[ScopeId] <> '00000000-0000-0000-0000-000000000000'");
+
+                            t.HasCheckConstraint("CK_LegalHold_ScopeType", "[ScopeType] IN ('Employee', 'WorkSite', 'Employer', 'Tenant')");
+
+                            t.HasCheckConstraint("CK_LegalHold_Status", "[Status] IN ('Active', 'Released')");
+
+                            t.HasCheckConstraint("CK_LegalHold_TenantScope", "[ScopeType] <> 'Tenant' OR [ScopeId] = [TenantId]");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.PrivacyNotice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -672,6 +822,154 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
                             t.HasCheckConstraint("CK_PrivacyNoticeVersion_Status", "[Status] IN ('Published', 'Superseded', 'Retired')");
 
                             t.HasCheckConstraint("CK_PrivacyNoticeVersion_VersionNumber", "[VersionNumber] >= 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.PurgeLogEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ArcoRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DataCategory")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<int>("ItemCount")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("ItemsSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("RetentionRunId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Store")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("SubjectRef")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id")
+                        .HasName("PK_PurgeLogEntry");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "ArcoRequestId")
+                        .HasDatabaseName("IX_PurgeLogEntry_TenantId_ArcoRequestId")
+                        .HasFilter("[ArcoRequestId] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_PurgeLogEntry");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "Id"));
+
+                    b.HasIndex("TenantId", "RetentionRunId")
+                        .HasDatabaseName("IX_PurgeLogEntry_TenantId_RetentionRunId")
+                        .HasFilter("[RetentionRunId] IS NOT NULL");
+
+                    b.ToTable("PurgeLogEntry", "compl", t =>
+                        {
+                            t.HasTrigger("TR_PurgeLogEntry_AppendOnly");
+
+                            t.HasCheckConstraint("CK_PurgeLogEntry_Action", "[Action] IN ('Truncated', 'Deleted', 'Dissociated', 'Blocked', 'HeldSkipped')");
+
+                            t.HasCheckConstraint("CK_PurgeLogEntry_DataCategory", "[DataCategory] IN ('TimeRecord', 'Requests', 'Location', 'Selfie', 'Network', 'RiskSignals', 'HealthDocuments', 'Audit', 'Account', 'Notifications')");
+
+                            t.HasCheckConstraint("CK_PurgeLogEntry_ItemCount", "[ItemCount] >= 0");
+
+                            t.HasCheckConstraint("CK_PurgeLogEntry_Origin", "([RetentionRunId] IS NOT NULL AND [ArcoRequestId] IS NULL) OR ([RetentionRunId] IS NULL AND [ArcoRequestId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_PurgeLogEntry_Store", "[Store] IN ('Sql', 'Blob')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.RetentionRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateOnly>("RunDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("SummaryJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_RetentionRun_TenantId_Id");
+
+                    b.HasIndex("TenantId", "RunDate")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_RetentionRun");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "RunDate"));
+
+                    b.ToTable("RetentionRun", "compl", t =>
+                        {
+                            t.HasTrigger("TR_RetentionRun_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_RetentionRun_Completed", "[Status] NOT IN ('Running', 'Completed', 'Failed') OR ([Status] IN ('Running') AND [CompletedAtUtc] IS NULL) OR ([Status] NOT IN ('Running') AND [CompletedAtUtc] IS NOT NULL AND [CompletedAtUtc] >= [StartedAtUtc])");
+
+                            t.HasCheckConstraint("CK_RetentionRun_Status", "[Status] IN ('Running', 'Completed', 'Failed')");
+
+                            t.HasCheckConstraint("CK_RetentionRun_SummaryJson", "ISJSON([SummaryJson], OBJECT) = 1");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
@@ -928,6 +1226,17 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
                         .HasConstraintName("FK_EmployeeAgreementStatus_PendingVersion");
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.LegalHoldCategory", b =>
+                {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.LegalHoldRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "LegalHoldId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_LegalHoldCategory_LegalHold");
+                });
+
             modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.PrivacyNoticeVersion", b =>
                 {
                     b.HasOne("Jornada.Modules.Compliance.Persistence.PrivacyNotice", null)
@@ -937,6 +1246,16 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_PrivacyNoticeVersion_PrivacyNotice");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.PurgeLogEntry", b =>
+                {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.RetentionRun", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "RetentionRunId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_PurgeLogEntry_RetentionRun");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.TimeRecordingAgreementVersion", b =>
