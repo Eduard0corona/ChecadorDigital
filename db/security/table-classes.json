@@ -82,6 +82,24 @@
     "integ.LedgerEntry": {
       "class": "AppendOnly"
     },
+    "notif.Notification": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "ReadAtUtc",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
+    "notif.NotificationDelivery": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "Status",
+        "Attempts",
+        "ProviderMessageId",
+        "LastErrorCode",
+        "SentAtUtc"
+      ]
+    },
     "org.AllowedIpRange": {
       "class": "Mutable"
     },

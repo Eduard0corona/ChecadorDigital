@@ -115,6 +115,11 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("rep.ExportFile", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule("req.ApprovalStep", TableClass.Mutable),
         new TableRule("req.RequestNote", TableClass.Suppressible),
+        new TableRule("notif.Notification", TableClass.Suppressible, AppUpdateColumns: ["ReadAtUtc", "UpdatedAtUtc", "UpdatedByUserId"]),
+        new TableRule(
+            "notif.NotificationDelivery",
+            TableClass.Suppressible,
+            AppUpdateColumns: ["Status", "Attempts", "ProviderMessageId", "LastErrorCode", "SentAtUtc"]),
         new TableRule(
             "time.EmployeePunchState",
             TableClass.Suppressible,
@@ -139,7 +144,7 @@ public sealed class TestDatabase : IAsyncDisposable
         SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null,
         bool withJobs = false, bool withApi = false, bool withIdentity = false, bool withRoles = false, bool withPunches = false, bool readCommittedSnapshot = false,
         bool withDataKeys = false, bool withLedger = false, bool withSchedules = false, bool withAttendance = false, bool withReporting = false, bool withRequests = false,
-        bool withPlatform = false)
+        bool withPlatform = false, bool withNotifications = false)
     {
         var connectionString = await sql.CreateDatabaseAsync(readCommittedSnapshot);
         if (connectionStringSuffix is not null)
@@ -198,6 +203,11 @@ public sealed class TestDatabase : IAsyncDisposable
             if (withRequests)
             {
                 migrations.Add(new RequestsSchemaMigration());
+            }
+
+            if (withNotifications)
+            {
+                migrations.Add(new NotificationsSchemaMigration());
             }
 
             if (withLedger)

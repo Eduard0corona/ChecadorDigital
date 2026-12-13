@@ -81,13 +81,20 @@ public sealed class NotificationEventDefinitionTests
     [Fact]
     public void There_is_a_push_template_exactly_when_push_is_a_default_channel_and_an_email_template_when_email_or_push_is()
     {
-        Should.Throw<ArgumentException>(() => Build(AllChannels, InApp, push: null, Email));
-        Should.Throw<ArgumentException>(() => Build([NotificationChannel.InApp, NotificationChannel.Email], InApp, Push, Email));
+        // The in-app template inserts every variable, so each definition below breaks only the rule of its templates: without it, it would build (the rule
+        // "a declared variable no template inserts" cannot be what refuses it).
+        Should.Throw<ArgumentException>(() => Build(AllChannels, InAppWithEverything, push: null, Email))
+            .Message.ShouldContain("a push template exists exactly when push is a default channel");
+        Should.Throw<ArgumentException>(() => Build([NotificationChannel.InApp, NotificationChannel.Email], InAppWithEverything, Push, Email))
+            .Message.ShouldContain("a push template exists exactly when push is a default channel");
 
         // Push needs the e-mail of its fallback (RF-NOT-001 CA2); e-mail as a default channel needs its template; in-app alone needs neither.
-        Should.Throw<ArgumentException>(() => Build([NotificationChannel.InApp, NotificationChannel.Push], InApp, Push, email: null));
-        Should.Throw<ArgumentException>(() => Build([NotificationChannel.InApp, NotificationChannel.Email], InApp, push: null, email: null));
-        Should.Throw<ArgumentException>(() => Build([NotificationChannel.InApp], InAppWithEverything, push: null, Email));
+        Should.Throw<ArgumentException>(() => Build([NotificationChannel.InApp, NotificationChannel.Push], InAppWithEverything, Push, email: null))
+            .Message.ShouldContain("an e-mail template exists exactly when e-mail or push (its fallback) is a default channel");
+        Should.Throw<ArgumentException>(() => Build([NotificationChannel.InApp, NotificationChannel.Email], InAppWithEverything, push: null, email: null))
+            .Message.ShouldContain("an e-mail template exists exactly when e-mail or push (its fallback) is a default channel");
+        Should.Throw<ArgumentException>(() => Build([NotificationChannel.InApp], InAppWithEverything, push: null, Email))
+            .Message.ShouldContain("an e-mail template exists exactly when e-mail or push (its fallback) is a default channel");
 
         var pushOnly = Build([NotificationChannel.InApp, NotificationChannel.Push], InApp, Push, Email);
         pushOnly.TemplateChannels.Order().ShouldBe([NotificationChannel.InApp, NotificationChannel.Push, NotificationChannel.Email]);
@@ -153,7 +160,16 @@ public sealed class NotificationEventDefinitionTests
         Should.Throw<InvalidOperationException>(() => definition.Render(NotificationChannel.Push, definition.NewValues()));
     }
 
+    [Fact]
+    public void PA_021_10_its_title_key_is_its_code_with_the_version_of_its_in_app_template_from_1()
+    {
+        // 06 TitleKey (part 21b): a notification of 90 days is read with the version of the template it was written with.
+        Build([NotificationChannel.InApp, NotificationChannel.Push], InApp, Push, Email).TitleKey.ShouldBe("CorrectionProposed.v1", "the first version by default");
+        Build([NotificationChannel.InApp, NotificationChannel.Push], InApp, Push, Email, templateVersion: 2).TitleKey.ShouldBe("CorrectionProposed.v2");
+        Should.Throw<ArgumentOutOfRangeException>(() => Build([NotificationChannel.InApp, NotificationChannel.Push], InApp, Push, Email, templateVersion: 0));
+    }
+
     private static NotificationEventDefinition Build(
-        IReadOnlyList<NotificationChannel> channels, ChannelTemplate inApp, ChannelTemplate? push, ChannelTemplate? email) =>
-        new(NotificationEventCode.CorrectionProposed, "N-07", isMandatory: true, isCritical: false, channels, Variables, inApp, push, email);
+        IReadOnlyList<NotificationChannel> channels, ChannelTemplate inApp, ChannelTemplate? push, ChannelTemplate? email, int templateVersion = 1) =>
+        new(NotificationEventCode.CorrectionProposed, "N-07", isMandatory: true, isCritical: false, channels, Variables, inApp, push, email, templateVersion);
 }

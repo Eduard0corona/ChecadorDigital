@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Jornada.Modules.Notifications.Domain.Templating;
@@ -52,6 +53,12 @@ internal enum NotificationEventCode
 /// <c>SUPUESTO:</c> the in-app title is the same for every notification of an event, because 06 stores it as a key (<c>TitleKey</c>) and the variables in
 /// <c>PayloadJson</c>; the push title is "Jornada" (09 §7.1 rule 1).
 /// </para>
+/// <para>
+/// <c>SUPUESTO</c> (<c>PA-021-10</c>, BLK-F1-021 part 21b): the in-app text is not stored; it is built when read, from the template that
+/// <see cref="TitleKey"/> names and the values of <c>PayloadJson</c>. The key carries the version of the in-app template, so a notification is read with the
+/// template it was written with for as long as it lives (90 days, 06 §8): a change of an in-app text that changes its variables or what it says is a new
+/// version, and the earlier one stays in the catalog while a notification may name it.
+/// </para>
 /// </remarks>
 internal sealed partial class NotificationEventDefinition
 {
@@ -68,6 +75,7 @@ internal sealed partial class NotificationEventDefinition
     /// <param name="inApp">The in-app template.</param>
     /// <param name="push">The push template, when push is a default channel.</param>
     /// <param name="email">The e-mail template, when e-mail or push is a default channel.</param>
+    /// <param name="templateVersion">The version of its in-app template, from 1 (<see cref="TitleKey"/>).</param>
     /// <exception cref="ArgumentException">The definition breaks a rule of the remarks.</exception>
     public NotificationEventDefinition(
         NotificationEventCode code,
@@ -78,12 +86,14 @@ internal sealed partial class NotificationEventDefinition
         IReadOnlyList<TemplateVariable> variables,
         ChannelTemplate inApp,
         ChannelTemplate? push,
-        ChannelTemplate? email)
+        ChannelTemplate? email,
+        int templateVersion = 1)
     {
         ArgumentNullException.ThrowIfNull(catalogId);
         ArgumentNullException.ThrowIfNull(defaultChannels);
         ArgumentNullException.ThrowIfNull(variables);
         ArgumentNullException.ThrowIfNull(inApp);
+        ArgumentOutOfRangeException.ThrowIfLessThan(templateVersion, 1);
 
         if (!Enum.IsDefined(code))
         {
@@ -166,6 +176,7 @@ internal sealed partial class NotificationEventDefinition
         IsCritical = isCritical;
         DefaultChannels = [.. defaultChannels];
         Variables = [.. variables];
+        TemplateVersion = templateVersion;
     }
 
     /// <summary>Its code.</summary>
@@ -176,6 +187,15 @@ internal sealed partial class NotificationEventDefinition
 
     /// <summary>Its id in 09 §7.2.</summary>
     public string CatalogId { get; }
+
+    /// <summary>The version of its in-app template, from 1.</summary>
+    public int TemplateVersion { get; }
+
+    /// <summary>
+    /// The key of its in-app template as a notification stores it (06 <c>TitleKey</c>): the code and the version, <c>CorrectionProposed.v1</c>. A notification
+    /// is read with the title and the body of the template its key names (<c>PA-021-10</c>).
+    /// </summary>
+    public string TitleKey => string.Create(CultureInfo.InvariantCulture, $"{EventCode}.v{TemplateVersion}");
 
     /// <summary>Whether the recipient cannot turn it off (RF-NOT-003 CA2; the preferences arrive with BLK-F2-007).</summary>
     public bool IsMandatory { get; }

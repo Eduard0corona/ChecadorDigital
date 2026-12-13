@@ -88,6 +88,7 @@ public sealed class ChannelFallbackTests
             [new(Phone, PushTokenResult.InvalidToken)], attempt: 1, maxAttempts: 3, plan.For(NotificationChannel.Email), hasEmailAddress: true, BothOn);
 
         decision.PushStatus.ShouldBe(DeliveryStatus.Failed);
+        decision.PushSkip.ShouldBeNull();
         decision.TokensToInvalidate.ShouldBe([Phone]);
         decision.TokensToRetry.ShouldBeEmpty();
         decision.EmailFallback.ShouldBe(new(NotificationChannel.Email, IsFallback: true, null));
@@ -143,10 +144,54 @@ public sealed class ChannelFallbackTests
             .EmailFallback.ShouldBeNull();
     }
 
-    [Fact]
-    public void An_attempt_reaches_at_least_one_token_each_once_within_its_attempts()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void A_push_left_without_tokens_before_it_is_sent_is_skipped_for_lack_of_a_token_and_falls_to_email(int attempt)
     {
-        Should.Throw<ArgumentException>(() => ChannelFallback.AfterPush([], 1, 3, null, true, BothOn));
+        // Pending, on its first attempt or on a retry, and every token it was meant for was invalidated before it was sent (by another push, or by the
+        // recipient): nothing is attempted, so it is skipped with the reason Plan gives a push without a token, and falls to e-mail as Plan makes it fall.
+        var decision = ChannelFallback.AfterPush([], attempt, maxAttempts: 3, existingEmail: null, hasEmailAddress: true, BothOn);
+
+        ShouldBe(decision, DeliveryStatus.Skipped, invalidate: [], retry: [], new(NotificationChannel.Email, IsFallback: true, null), SkipReason.NoPushToken);
+        ChannelFallback.Plan(PushInApp, Reachable with { ActivePushTokens = 0 }, BothOn).Deliveries
+            .ShouldBe([new(NotificationChannel.Push, false, decision.PushSkip), decision.EmailFallback!], "the same as a push planned without a token");
+    }
+
+    [Fact]
+    public void A_push_left_without_tokens_gets_no_second_email_and_without_an_address_its_email_is_skipped_for_that()
+    {
+        var plan = ChannelFallback.Plan(PushInAppEmail, Reachable, BothOn);
+
+        ShouldBe(
+            ChannelFallback.AfterPush([], attempt: 2, maxAttempts: 3, plan.For(NotificationChannel.Email), hasEmailAddress: true, BothOn),
+            DeliveryStatus.Skipped,
+            invalidate: [],
+            retry: [],
+            emailFallback: null,
+            SkipReason.NoPushToken);
+        ShouldBe(
+            ChannelFallback.AfterPush([], attempt: 1, maxAttempts: 3, existingEmail: null, hasEmailAddress: false, BothOn),
+            DeliveryStatus.Skipped,
+            invalidate: [],
+            retry: [],
+            new(NotificationChannel.Email, IsFallback: true, SkipReason.NoEmailAddress),
+            SkipReason.NoPushToken);
+    }
+
+    [Fact]
+    public void D58_a_push_left_without_tokens_with_email_off_leaves_the_notification_in_app_only()
+    {
+        var decision = ChannelFallback.AfterPush([], attempt: 1, maxAttempts: 3, existingEmail: null, hasEmailAddress: true, BothOn with { EmailEnabled = false });
+
+        ShouldBe(decision, DeliveryStatus.Skipped, invalidate: [], retry: [], new(NotificationChannel.Email, IsFallback: true, SkipReason.ChannelDisabled), SkipReason.NoPushToken);
+        decision.EmailFallback!.IsAttempted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void An_attempt_reaches_each_token_once_within_its_attempts()
+    {
         Should.Throw<ArgumentException>(() => ChannelFallback.AfterPush([new(Phone, PushTokenResult.Accepted), new(Phone, PushTokenResult.Retryable)], 1, 3, null, true, BothOn));
         Should.Throw<ArgumentOutOfRangeException>(() => ChannelFallback.AfterPush([new(Phone, PushTokenResult.Accepted)], 0, 3, null, true, BothOn));
         Should.Throw<ArgumentOutOfRangeException>(() => ChannelFallback.AfterPush([new(Phone, PushTokenResult.Accepted)], 4, 3, null, true, BothOn));
@@ -158,9 +203,10 @@ public sealed class ChannelFallbackTests
 
     /// <summary>Checks a decision field by field: a record compares its lists by reference.</summary>
     private static void ShouldBe(
-        PushAttemptDecision decision, DeliveryStatus status, Guid[] invalidate, Guid[] retry, PlannedDelivery? emailFallback)
+        PushAttemptDecision decision, DeliveryStatus status, Guid[] invalidate, Guid[] retry, PlannedDelivery? emailFallback, SkipReason? skip = null)
     {
         decision.PushStatus.ShouldBe(status);
+        decision.PushSkip.ShouldBe(skip);
         decision.TokensToInvalidate.ShouldBe(invalidate);
         decision.TokensToRetry.ShouldBe(retry);
         decision.EmailFallback.ShouldBe(emailFallback);
