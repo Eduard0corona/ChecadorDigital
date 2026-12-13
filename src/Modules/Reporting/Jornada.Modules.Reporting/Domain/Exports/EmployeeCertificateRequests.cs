@@ -39,9 +39,19 @@ internal static class EmployeeCertificateRequests
     /// <summary>The message of a period longer than <see cref="MaxMonths"/> months (UX-042, the validation of "Constancia de mi registro de jornada").</summary>
     public const string PeriodTooLongMessage = "Elige un periodo de máximo 12 meses. Puedes generar varios.";
 
-    /// <summary>The last day of a period that starts on <paramref name="from"/>: the day before the same day <see cref="MaxMonths"/> months later.</summary>
+    /// <summary>
+    /// The last day of a period that starts on <paramref name="from"/>: the day before the same day <see cref="MaxMonths"/> months later, or
+    /// <see cref="LocalDate.MaxIsoValue"/> when that day falls after the end of the calendar (a first day in 9999), where no end the calendar holds is
+    /// too long. It never throws for a date of the ISO calendar (MINOR 4901480169 of the review of #377).
+    /// </summary>
     /// <param name="from">The first day of the period.</param>
-    public static LocalDate LastDayFor(LocalDate from) => from.PlusMonths(MaxMonths).PlusDays(-1);
+    public static LocalDate LastDayFor(LocalDate from)
+    {
+        // The months from the month of the first day to the last month of the calendar: fewer than MaxMonths, and PlusMonths would leave it.
+        var last = LocalDate.MaxIsoValue;
+        var monthsLeft = ((last.Year - from.Year) * 12) + last.Month - from.Month;
+        return monthsLeft < MaxMonths ? last : from.PlusMonths(MaxMonths).PlusDays(-1);
+    }
 
     /// <summary>
     /// The period, or why it does not pass, each problem with its field and its message in Spanish for UX-042; <paramref name="today"/> is the date of

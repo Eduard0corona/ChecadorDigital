@@ -1,6 +1,6 @@
 # BLK-F1-027 — Historial, comprobante y constancia PDF (Reporting, TimeTracking, Attendance y web)
 
-> **Estado (13-dic-2026):** en curso. Parte 27a (reglas del periodo de la constancia, §3) en este PR. Las demás partes no han empezado.
+> **Estado (13-dic-2026):** en curso. Parte 27a (reglas del periodo de la constancia, §3) fusionada con [#377](https://github.com/Eduard0corona/ChecadorDigital/pull/377). Parte 27b-2 (resumen propio por semana o mes, §4, con el MINOR de la revisión de #377) en este PR. Las demás partes no han empezado.
 >
 > **Qué es** (10 BLK-F1-027): que el trabajador tenga acceso y prueba de su registro (NRM-008, PRV-017). UX-020 (historial por semana y mes; la caché offline de 31 días es de la app), UX-042 (mis documentos), UX-043 (privacidad y mis datos), RF-MAR-012 completo (estado actualizado y búsqueda por folio para RH), y la constancia PDF de ≤ 12 meses con código de verificación, también generable por RH para extrabajadores. Implementa RF-MAR-012, 013 y 014; NRM-008; PRV-017; UX-020, 042 y 043; `ENT-ExportJob` (`EmployeeCertificate`) y `ENT-PublicVerificationRecord`; API-Me, API-Punches y API-Exports. Terminado cuando: RF-MAR-012 CA1/CA2, 013 CA1/CA2 y 014 CA1/CA2; descarga de 12 meses en < 10 s (PRV-017 CA).
 >
@@ -36,10 +36,10 @@
 | Requisito | Falta |
 |---|---|
 | RF-MAR-012 CA2 | La prueba de que el comprobante refleja el paso de `UnderReview` a `Valid` o `Invalidated`, y la notificación al trabajador (BLK-F1-021). |
-| RF-MAR-013 CA1 | `GET /me/workdays?from=&to=` (lista), `GET /me/summary` y la vista UX-020 con el indicador "Corregido", ambos valores, quién y cuándo. |
+| RF-MAR-013 CA1 | `GET /me/workdays?from=&to=` (lista) y la vista UX-020 con el indicador "Corregido", ambos valores, quién y cuándo. `GET /me/summary` llega con 27b-2 (§4, este PR). |
 | RF-MAR-013 CA2 | La caché offline de 31 días con "Actualizado al dd/mm hh:mm": solo la app (la web no tiene modo offline, 09 §3.4 y S-09). Espera BLK-F1-014 (D60). |
 | RF-MAR-014 CA1 | El PDF con todas las jornadas y un código de verificación válido en `/verify`. Espera D62 (QuestPDF). |
-| RF-MAR-014 CA2 | La regla del periodo (27a, este PR) y su respuesta en `POST /me/certificates` (27e-1). |
+| RF-MAR-014 CA2 | Su respuesta en `POST /me/certificates` (27e-1); la regla del periodo ya está (27a, #377). |
 | NRM-008, PRV-017 | La vista y el archivo con "los mismos datos que vería la autoridad"; la descarga de 12 meses en < 10 s. |
 | UX-042, UX-043 | Las secciones "Constancia de mi registro de jornada" y "Descargar mis registros (CSV)"; la página "Privacidad y mis datos" con `GET /me/data`. |
 | API-Me | `GET /me/workdays?from=&to=`, `GET /me/summary` (y el alias `GET /me/reports/summary` de API-Reports), `GET /me/documents`, `POST /me/certificates`, `GET /me/data`. `GET /me/workdays/{workdayDate}` es de BLK-F1-022 (UX-021). |
@@ -51,9 +51,9 @@ Cada parte se fusiona sola. Las de backend con endpoint llevan la matriz de perm
 
 | Parte | Qué | Bloqueada por |
 |---|---|---|
-| **27a** (§3, este PR) | Reglas puras del periodo de la constancia: fechas en orden, termina hoy a más tardar, ≤ 12 meses por el calendario (RF-MAR-014 CA2 en la regla), con el mensaje de UX-042. Sin esquema ni endpoints. | — |
+| **27a** (§3, [#377](https://github.com/Eduard0corona/ChecadorDigital/pull/377)) | Reglas puras del periodo de la constancia: fechas en orden, termina hoy a más tardar, ≤ 12 meses por el calendario (RF-MAR-014 CA2 en la regla), con el mensaje de UX-042. Sin esquema ni endpoints. | — |
 | **27b-1** | `GET /me/workdays?from=&to=` (lista; RF-MAR-013, RN-031): por día, inicio y fin en la zona de referencia, total, estado y banderas (`Incompleta`, `En revisión`, `Corregida`, `En disputa`), con el alcance propio de `Report.View`; un contrato de lectura de Attendance para Reporting o un endpoint de Attendance. Rango de ≤ 31 días por página (como REP-001 en pantalla). | Decisión del dueño sobre quién construye la lista (`PREGUNTA ABIERTA` 1) |
-| **27b-2** | `GET /me/summary?granularity=week\|month&from=&to=` y el alias `GET /me/reports/summary`: trabajado contra programado, días en revisión, corregidos, en disputa e incompletos, desde `rep.DailyEmployeeFact`. Retardos, extra y ausencias van con la leyenda de D54 (DD-2) y D63 ("Sin registro", nunca "Falta") hasta BLK-F2-005, BLK-F2-011 y BLK-F2-010. | — |
+| **27b-2** (§4, este PR) | `GET /me/summary?granularity=week\|month&from=&to=` y el alias `GET /me/reports/summary`: trabajado contra programado, días en revisión, corregidos, en disputa e incompletos, desde `rep.DailyEmployeeFact`. Retardos, extra y ausencias van con la leyenda de D54 (DD-2) y D63 ("Sin registro", nunca "Falta") hasta BLK-F2-005, BLK-F2-011 y BLK-F2-010. | — |
 | **27c** | Comprobante vigente (RF-MAR-012 CA2, la parte del comprobante): la prueba de integración de que `GET /punches/{id}/receipt` y `GET /me/punches` reflejan el paso a `Valid` o `Invalidated`. La notificación al trabajador se agrega cuando exista su canal. | La notificación: BLK-F1-021 |
 | **27d** | Núcleo puro de la constancia: el contenido de REP-002 (REP-001 del periodo, folio, código de verificación, cabeza de la cadena al corte con `seq` y `LedgerV1.Fingerprint`, fecha de generación), por razón social, armado desde los contratos de 29f con dobles, y su CSV ("CSV opcional con los mismos datos", REP-002, PRV-017). Sin PDF ni I/O. | Respuestas a las `PREGUNTA ABIERTA` 4 y 5 (una constancia por razón social; plantilla de la autoridad o diseño fijo) |
 | **27e-1** | `POST /me/certificates` (EMP, `Idempotency-Key`, `Export.Authority` con alcance propio): el trabajador sale de la sesión, nunca de la ruta ni del cuerpo; el periodo de 27a y su recorte a las relaciones laborales; `rep.ExportJob` `EmployeeCertificate` en la cola `exports`; la estrategia de constancia en `GenerateExportJob` junto a la de autoridad (y la de reportes pendiente de BLK-F1-032, D54 DD-6: migraciones `rep` coordinadas); el CSV en Blob `exports/{tenantId}/{exportId}/…`; `ExportRequested` en la bitácora; las lecturas y descargas de 29e-2 y 29i sin cambios. | Respuestas a las `PREGUNTA ABIERTA` 2, 6 y 10 |
@@ -63,7 +63,7 @@ Cada parte se fusiona sola. Las de backend con endpoint llevan la matriz de perm
 | **27g-2** | Web UX-042: "Constancia de mi registro de jornada" (rango con el mismo último día que `LastDayFor`, "Generar", "Te avisaremos cuando esté lista", estado y descarga con los enlaces de 29i) y "Descargar mis registros (CSV)". | 27e-1; el aviso web, BLK-F1-021 (mientras tanto, el estado en la página y en el centro de descargas) |
 | **27g-3** | UX-043 en `/mi/privacidad` y `GET /me/data`: qué se registra según los métodos de la persona y los plazos que de verdad se aplican. Los derechos ARCO son de BLK-F1-033 (D56) y se enlazan cuando existan; los permisos del celular son de la app. | `PREGUNTA ABIERTA` 12; BLK-F1-033 para la sección ARCO |
 | **27h** | App: UX-020, UX-042 y UX-043 en `[M]` y la caché offline de 31 días con "Actualizado al …" (RF-MAR-013 CA2). | **BLK-F1-014** (D60) y los bloques de la app (BLK-F1-011 a BLK-F1-014) |
-| **27i** | Cierre: registro de RF y PRV solo con todos sus CA de punta a punta (§5), PRV-017 (< 10 s para 12 meses) medido, y la revisión de la trazabilidad. | Lo anterior que aplique |
+| **27i** | Cierre: registro de RF y PRV solo con todos sus CA de punta a punta (§6), PRV-017 (< 10 s para 12 meses) medido, y la revisión de la trazabilidad. | Lo anterior que aplique |
 
 ## 3. Parte 27a: reglas del periodo de la constancia
 
@@ -98,7 +98,105 @@ El primer paso natural: la regla que comparten la constancia del trabajador, la 
 | RF-MAR-014 CA1 (el rango del 1-ene al 31-mar pasa; el PDF llega en 27f) | `EmployeeCertificateRequests.Check` | `EmployeeCertificateRequestsTests.A_quarter_of_the_past_passes_as_it_was_asked` |
 | RF-MAR-014, 05 §12 (fechas de negocio como `LocalDate`, sin `DateTime.Now`) | `EmployeeCertificatePeriod`, `EmployeeCertificateRequests` | `One_day_and_a_period_that_ends_today_pass`, `A_period_that_ends_after_today_is_refused_on_its_end`, `Reversed_dates_answer_alone`, `A_period_both_in_the_future_and_too_long_says_both_on_its_end` |
 
-## 4. Privacidad y aislamiento (para todas las partes)
+## 4. Parte 27b-2: resumen propio por semana o mes
+
+`GET /me/summary?granularity=week|month&from=&to=` (API-Me) y su alias `GET /me/reports/summary` (API-Reports) dan, con un solo manejador y la misma respuesta, el resumen del periodo de UX-020 (y de la fila "Trabajador" de 04 §5): trabajado contra programado y los días sin registro, en revisión, corregidos, en disputa e incompletos, por semana o por mes, desde `rep.DailyEmployeeFact`. No agrega esquema, migraciones, permisos ni paquetes; `openapi/v1.json` y `packages/api-client` van regenerados.
+
+### Qué se construyó
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Rutas | `Reports/MySummaryEndpoints.cs` (`Me_GetSummary`, `Reports_GetMySummary`), registradas en `ReportingModule.MapReportingEndpoints` | `Report.View` (su grant `S` es lo propio del trabajador), `x-rf` RF-MAR-013, `x-sec` SEC-002, SEC-028 y SEC-029, cuota `read` de la persona, `Cache-Control: no-store`, `200 MySummaryView` y `400` ProblemDetails. El trabajador sale de la sesión (`sub`), nunca de la ruta ni de un parámetro. |
+| Consulta y validación | `Reports/GetMySummary.cs` (`GetMySummaryQuery`, `GetMySummaryValidator`) y `Reports/MySummary.cs` (`Check`) | `granularity` obligatoria y `week` o `month` (nada más, ni vacía); `from` y `to` obligatorias en `aaaa-mm-dd`, del 1-ene-2000 al 31-dic-2099 (`ReportCatalog.MinDate`/`MaxDate`) y en orden; por semana ≤ 31 días, por mes ≤ 12 meses tocados. Cada error es `400 ValidationFailed` en su campo, con un mensaje en español que no repite lo enviado. El largo solo se revisa con la granularidad y el orden bien. |
+| Manejador | `GetMySummaryHandler` | El expediente de la persona en el tenant (`ITenantMembers.GetEmployeeAsync`, solo con la membresía activa) y que el alcance de `Report.View` lo alcance (`EmployeeScope.IncludesAsync`). Lee las filas de ese `EmployeeId` en el rango (búsqueda por la llave del hecho; RLS acota el tenant) y su última actualización (`dataAsOf`). La semana empieza en el `week_start_day` vigente en `from` y el cierre de la evaluación (`CERR`) toma las políticas mayores del rango, como `GET /reports`. |
+| Núcleo puro | `MySummary.Periods`, `MySummary.Figures`, `MySummary.Build` | Cada semana o mes del rango en orden, el primero y el último recortados al rango, tengan días o no; cada día cuenta en el periodo de su `WorkdayDate`. Las cifras salen de las métricas de 32a (`WorkedTimeMetrics`, `AttendanceMetrics`, `MetricSets`); la fórmula vive allá. Falla si las filas son de más de un trabajador. |
+| Respuesta | `Reports/MySummaryViews.cs` | `MySummaryView`: `metricVersion` (`met/v1`), `asOf`, `dataAsOf`, `from`, `to`, `granularity`, `weekStart` (solo por semana), `notices`, `totals` y `periods` (`start`, `end`, `figures`). `MySummaryFiguresView`: `days` y, como `ReportMetricView` (valor, numerador, `provisional` = `n_prov`, `disputed` = `n_disp`), `scheduledDays` (MET-002), `workedDays`, `scheduledHours` (MET-017 `HP`; minutos en `numerator`), `workedHours` (MET-018 `HT`), `provisionalHours`, `disputedHours`, `daysWithoutRecord`, `underReviewDays`, `correctedDays`, `disputedDays` e `incompleteDays`; `differenceMinutes` (`HT − HP`); y `lates`, `notifiedLates`, `overtimeHours` y `authorizedAbsenceDays`, siempre `null`. Sin id, nombre ni lugar del trabajador. |
+| Lecturas compartidas | `Reports/ReportCalendar.cs` | `WeekStartAsync` (RN-006) y `ClosingAsync` (S5) salen de `GetReportHandler` sin cambiar lo que hacen, para que el resumen y los reportes lean lo mismo. |
+| Matriz y TST-050 | `PermissionMatrix.cs` (solo el comentario de `Report.View`; `Version` sigue en 8) y `Tst050/OperationFixtures.cs` (`Me_GetSummary`, `Reports_GetMySummary`, por semana del 2 al 29 de noviembre de 2026) | Denegación por defecto: DEV, KSK y PLA no tienen `Report.View` (403). Sin ids en la ruta, así que no entran en la lista exacta de SEC-003. |
+
+### Contrato
+
+| | |
+|---|---|
+| Rutas | `GET /api/v1/me/summary` (tag API-Me) y `GET /api/v1/me/reports/summary` (tag API-Reports): mismo manejador y mismo cuerpo |
+| Permiso | `Report.View`; el alcance debe alcanzar el expediente propio. `x-roles` (de la matriz): EMP, MGR, HR, ADM, PAY, AUD, EXE, SUP; cada uno ve solo lo suyo, y quien no tiene expediente (o cuyo alcance no lo alcanza: dirección con agregados, soporte) recibe los periodos sin días |
+| Parámetros | `granularity=week\|month`, `from`, `to` (`aaaa-mm-dd`), todos obligatorios |
+| Validación | `400 ValidationFailed` por campo: granularidad, formato, 2000–2099, orden, ≤ 31 días por semana, ≤ 12 meses tocados por mes |
+| Respuesta | `200` `MySummaryView`, `Cache-Control: no-store` |
+| Errores | `400`, `401` (sin sesión), `403` (sin `Report.View`), `429 RateLimited` (cuota `read`: 600 por minuto por persona) |
+
+### Pruebas
+
+- `tests/Jornada.Modules.Reporting.Tests/Reports/MySummaryTests.cs` (18 pruebas, 41 casos): la granularidad (solo `week` o `month`); las fechas (faltantes, formato, fuera de 2000–2099, al revés); los mensajes sin lo enviado; los límites de 31 días y 12 meses; el largo solo con la granularidad y el orden bien; las semanas desde el lunes y desde el domingo con la primera y la última recortadas; los meses recortados y a través del año; un solo día y el último día del calendario de un reporte; cada día en la semana de su fecha y los totales; un día fuera del rango; los días en revisión, corregidos, en disputa e incompletos con sus horas, `n_prov` y `n_disp`; un día no sujeto al registro; una fila anterior al conteo de marcajes (no disponible, nunca 0); un día cuya evaluación no ha cerrado; retardos, extra y ausencias en `null` con la leyenda; un rango sin días; y las precondiciones del núcleo.
+- `tests/Jornada.IntegrationTests/StructureEndpointsTests.MySummary.cs` (3 pruebas): el trabajador ve solo sus días por semana y por mes, nunca los de otro, y el alias responde el mismo cuerpo; las filas de otro tenant con el mismo `EmployeeId` nunca aparecen (SEC-002); los `400`, el `403` de DEV y los periodos sin días de una persona sin expediente, en las dos rutas. Aquí solo compilan (sin Docker); corren en CI.
+- TST-050: los dos `operationId` con su fixture.
+- Los nombres son descriptivos (`RF_MAR_013_…` sin `CA`): RF-MAR-013 CA1 pide el indicador "Corregido" con ambos valores, quién y cuándo, que llega con 27b-1 y 27g-1, así que no se usa el prefijo `RF_MAR_013_CA1_` ni se toca `tools/gates/implemented-rf.txt`.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El cuerpo de la respuesta es de esta parte.** 07 nombra la ruta ("Resumen trabajado vs. programado, retardos, extra, ausencias") sin esquema; el DTO explícito de arriba no lleva datos del trabajador, porque quien llama es el trabajador.
+- `SUPUESTO:` **`Report.View` con alcance propio**, como pidió el plan. Una persona sin expediente en el tenant, con la membresía no activa o cuyo `Report.View` no alcanza su expediente recibe los periodos sin días (`200`), como `GET /me/corrections` da una lista vacía; no un `403` ni un `404`, que dirían algo de la persona. DEV, KSK y PLA no tienen el permiso: `403`.
+- `SUPUESTO:` **La semana empieza en el `week_start_day` del catálogo vigente en `from`** (RN-006; lunes en el seed `LFT-2026-05`, es decir la semana ISO), como `GET /reports`. Es un parámetro legal: no se fija como constante (invariante 7).
+- `SUPUESTO:` **Cada día cuenta por su `WorkdayDate`**, la fecha de negocio que el hecho ya resolvió en la zona de referencia del trabajador (RN-002, RN-004), nunca por una fecha UTC; los periodos son densos y se recortan al rango.
+- `SUPUESTO:` **Límites del rango:** ≤ 31 días por semana (la pantalla de REP-001 y la caché de 31 días de RF-MAR-013 CA2) y ≤ 12 meses tocados por mes (el archivo de REP-001 y la constancia de RF-MAR-014); como mucho 366 filas de un trabajador. Las fechas, de 2000 a 2099, como los reportes, para que ninguna semana salga del calendario de NodaTime.
+- `SUPUESTO:` **Las cifras son métricas `met/v1`** (`ReportMetricView`, con `n_prov` y `n_disp`, 04 §1.3–1.4), no números sueltos: el cliente decide cómo mostrar "38 h 10 min de 46 h". Los días de calidad cuentan sobre `R` (los días sujetos al registro, como MET-020, 043 y 044).
+- `SUPUESTO:` **Un día en revisión** es el badge "En revisión" de UX-020 y el estado `UnderReview` de la matriz: una jornada que descansa en un marcaje en revisión (`IsProvisional`) o un marcaje en revisión en la fecha (`PunchUnderReviewCount > 0`). Con una fila anterior al conteo de marcajes que no es provisional, la cifra es `null`.
+- `SUPUESTO:` **Días sin registro** son los días esperados con su evaluación cerrada (`CERR`) y sin marcaje vigente (un marcaje en revisión cuenta, RN-030): "Sin registro", nunca "Falta" (D63). MET-006 (faltas) espera las ausencias de BLK-F2-010.
+- `SUPUESTO:` **Retardos (MET-012/013), extra registrada (MET-028) y ausencias autorizadas son `null`, nunca 0,** hasta BLK-F2-005, BLK-F2-011 y BLK-F2-010, como `late` y `lateNotified` de 32c; `notices` lleva la leyenda de D54 con los códigos de 32d (`AuthorizedAbsencesNotRecorded`, `AuthorizedOvertimeNotRecorded`) que la web ya traduce. `differenceMinutes` no son horas extra (D54).
+- `SUPUESTO:` **Cuota `read` de la persona** (600 por minuto), no `reports` del tenant (120 por minuto): el resumen lee a un trabajador, y todos los trabajadores abriendo su historial no deben agotar los reportes de RH.
+- **Fuera de esta parte:** el saldo de vacaciones y los días por vencer (MET-034/036) y el resumen semanal pendiente (MET-046) de la fila "Trabajador" de 04 §5 son de sus bloques (vacaciones y BLK-F1-028); la lista de días es 27b-1 y la pantalla, 27g-1.
+
+### `PREGUNTA ABIERTA`
+
+1. ¿Se aprueba el cuerpo de la respuesta (`MySummaryView`) y los límites del rango (31 días por semana, 12 meses por mes)? Propuesta a 07 en §8 (11).
+2. 07 da `/me/summary` a "EMP", pero `Report.View` publica en `x-roles` a todos los roles que lo tienen (cada uno con solo lo suyo). ¿Basta así, o el resumen debe tener un permiso propio de solo el trabajador (como `Me.View`, `Own()`) para que `x-roles` diga solo EMP? Propuesta en §8 (12).
+3. ¿"Días en revisión" por día (lo construido) o el `%EnRevisión` de marcajes de MET-041 que cita 04 §5? Propuesta en §8 (13).
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-MAR-013 (vista semanal y mensual: trabajado contra programado), UX-020 (resumen del periodo), 04 §5 (fila "Trabajador": MET-017/018) | `MySummaryEndpoints`, `GetMySummaryHandler`, `MySummary.Build`, `MySummary.Figures` | `MySummaryTests.Each_day_counts_in_the_week_of_its_date_…`, `A_month_counts_the_days_of_its_dates`; `StructureEndpointsTests.RF_MAR_013_the_worker_gets_their_own_days_…` |
+| RF-MAR-013 CA1 (la parte del resumen: los días corregidos, en revisión, en disputa e incompletos; RN-030, RN-031) | `MySummary.Figures` | `MySummaryTests.The_days_under_review_corrected_disputed_and_incomplete_…`, `A_day_older_than_the_count_of_punches_…` |
+| D54 (DD-2 y RF-REP-006 CA1 provisional), D63 ("Sin registro", nunca "Falta") | `MySummary.Notices`, `MySummaryFiguresView` (`lates`, `notifiedLates`, `overtimeHours`, `authorizedAbsenceDays` en `null`) | `MySummaryTests.Lates_overtime_and_authorized_absences_…`, `A_day_whose_evaluation_has_not_closed_…` |
+| RN-006 (`week_start_day`), RN-002 y RN-004 (fecha de negocio en la zona de referencia), invariante 8 | `ReportCalendar.WeekStartAsync`, `MySummary.Periods` | `MySummaryTests.A_range_by_week_has_every_week_…`, `A_range_by_month_has_every_month_…`, `One_day_is_one_period_…` |
+| SEC-002 (aislamiento de tenant) | `GetMySummaryHandler` (lectura por `EmployeeId` bajo RLS) | `StructureEndpointsTests.SEC_002_the_summary_never_reads_the_days_of_another_tenant_…` |
+| SEC-028, SEC-029 (la matriz decide y el backend aplica el alcance; denegación por defecto) | `RequiredPermissionMetadata(Report.View)`, `EmployeeScope.IncludesAsync` | `StructureEndpointsTests.The_summary_is_a_400_…_a_403_without_Report_View_…`; TST-050 (`Me_GetSummary`, `Reports_GetMySummary`) |
+| 07 §4 (`400 ValidationFailed`) | `MySummary.Check`, `GetMySummaryValidator` | `MySummaryTests.The_granularity_is_week_or_month_…`, `The_dates_are_both_iso_dates_…`, `A_range_by_week_is_31_days_at_most_…`, `A_message_says_what_is_wrong_…` |
+
+### MINOR de la revisión de [#377](https://github.com/Eduard0corona/ChecadorDigital/pull/377)
+
+De la revisión de #377 (27a): MINOR 4901480169 — `EmployeeCertificateRequests.LastDayFor` (y con él `Check`) lanzaba `OverflowException` para un primer día de 9999, cuyo mismo día 12 meses después sale del calendario ISO de NodaTime.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| `LastDayFor` y `Check` nunca lanzan para una fecha válida del calendario ISO, y la regla del 29 de febrero sigue igual | `Reporting/Domain/Exports/EmployeeCertificateRequests.cs` (`LastDayFor`) | Cuenta los meses que quedan del mes del primer día al último mes del calendario: si son menos de 12, el último día permitido es `LocalDate.MaxIsoValue` (ningún fin que el calendario tenga es demasiado largo); si no, el día anterior al mismo día 12 meses después, como antes. `Check` no cambia. |
+| La prueba que fallaba antes del arreglo | `EmployeeCertificateRequestsTests.A_period_near_the_end_of_the_calendar_is_answered_and_never_throws` | `Check(9999-06-01, 9999-12-31, hoy)` responde "El periodo termina hoy a más tardar." en vez de lanzar (antes: `System.OverflowException: Date computation would overflow calendar bounds` desde `LocalDate.PlusMonths` en `LastDayFor`, llamado por `Check`); y `LastDayFor` en 9999-06-01, 9999-01-01, 9998-12-31, 9998-02-28 y `MaxIsoValue`, `Check` con hoy en `MaxIsoValue`, y el primer día del calendario. Las 16 pruebas de la clase pasan. |
+
+### Cambios a docs propuestos de la parte
+
+Los puntos 11 a 13 de §8.
+
+### Verificación local
+
+Con el SDK de `global.json` en Linux, sin Docker (las pruebas de integración solo compilan; corren en CI):
+
+| Comando | Resultado |
+|---|---|
+| `dotnet restore Jornada.slnx --locked-mode` | OK |
+| `dotnet build Jornada.slnx -c Release --no-restore -warnaserror` | 0 advertencias, 0 errores; regenera `openapi/v1.json` |
+| `dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release --no-build` | 524/524 |
+| `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build` | 225/225 |
+| `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build` | 42/42 |
+| `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build` (incluye `OpenApiDocumentTests`) | 305/305 |
+| `dotnet test --project tests/Jornada.SharedKernel.Tests -c Release --no-build` | 418/418 |
+| `dotnet format whitespace Jornada.slnx --verify-no-changes --include <archivos .cs cambiados>` | sin cambios |
+| `python3 tools/check_rf_tests.py`, `check_sec_tests.py`, `check_banned_packages.py`, `.github/scripts/check-pins.py` | OK (TST-090 con 24 RF, TST-093 con 24 requisitos, sin paquetes prohibidos, versiones fijadas) |
+| `python3 tools/check_expand_contract.py --base origin/main --head HEAD` | OK, 0 migraciones nuevas |
+| `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-027] Resumen propio por semana o mes desde el hecho diario (27b-2)"` | OK |
+| `pnpm install --frozen-lockfile`, `pnpm --filter @jornada/api-client generate`, `typecheck`, `lint` y `test` (61/61), `pnpm --filter @jornada/web typecheck`, `pnpm run format:check` | OK (Node 22 local; CI usa Node 24 de `.nvmrc`) |
+
+## 5. Privacidad y aislamiento (para todas las partes)
 
 Lo conservador, como `SUPUESTO:` de bloque, revisable por el dueño:
 
@@ -109,9 +207,9 @@ Lo conservador, como `SUPUESTO:` de bloque, revisable por el dueño:
 5. **El código de verificación no revela nada personal:** `/verify` responde tipo, fecha de generación, razón social (o "Patrón registrado" si es persona física) y número de registros; nunca el nombre, el número ni el periodo del trabajador, ni el tenant.
 6. **Datos en reposo en México** (D12): el archivo en la cuenta `exports` de Mexico Central; el PDF se genera en el Worker, sin servicios externos.
 
-## 5. `SUPUESTO:` y `PREGUNTA ABIERTA` del bloque
+## 6. `SUPUESTO:` y `PREGUNTA ABIERTA` del bloque
 
-Los de la parte 27a están en §3.
+Los de la parte 27a están en §3 y los de la 27b-2 en §4.
 
 1. **`GET /me/workdays?from=&to=`.** 10 da API-Me (`/me/workdays`) a BLK-F1-022; 07 traza la lista a RF-MAR-013 (este bloque) y el día (`/me/workdays/{workdayDate}`) a RF-COR-007 y UX-021 (BLK-F1-022). `SUPUESTO:` este bloque construye la lista y BLK-F1-022 el día; el que llegue primero deja la lectura de Attendance que el otro reutiliza. `PREGUNTA ABIERTA:` ¿se aprueba el reparto?
 2. **Constancia antes del PDF.** D62 condiciona el PDF a la licencia. `SUPUESTO:` 27e-1 genera la constancia como CSV ("mis registros", PRV-017) **sin** código de verificación ni registro público, que llegan con el PDF en 27f; así ningún código confirma en `/verify` un archivo editable. `PREGUNTA ABIERTA:` ¿se entrega así, o la solicitud espera entera a D62?
@@ -129,7 +227,7 @@ Los de la parte 27a están en §3.
 14. **Lecturas del trabajador sobre su marcaje.** 07 da `GET /punches/{punchId}` y `GET /punches/{punchId}/location` al trabajador sobre lo propio (PRV-017); hoy el detalle es solo de revisores y la ubicación no tiene endpoint. `SUPUESTO:` no entran en este bloque: el detalle del día es UX-021 (BLK-F1-022) y la ubicación con reautenticación y bitácora llega con BLK-F1-026 (PRV-032), que agrega la lectura propia. `PREGUNTA ABIERTA:` ¿se aprueba?
 15. **RF-MAR-012 CA2.** `SUPUESTO:` 27c prueba el comprobante vigente; RF-MAR-012 no se registra en `implemented-rf.txt` hasta que exista la notificación (BLK-F1-021). `PREGUNTA ABIERTA:` ninguna, salvo que el dueño prefiera adelantar el aviso web sin BLK-F1-021.
 
-## 6. En espera, y por qué
+## 7. En espera, y por qué
 
 - **PDF de la constancia y su código (27f):** D62. El dueño decide la licencia (QuestPDF Community solo si Jornada cumple sus requisitos exactos vigentes; si no, la adquiere); no se asume elegibilidad. Hasta entonces RF-MAR-014 CA1 no se acredita.
 - **Notificación del cambio de estado (RF-MAR-012 CA2) y aviso de "constancia lista" (UX-042):** BLK-F1-021 (en web, sin push, D60).
@@ -138,7 +236,7 @@ Los de la parte 27a están en §3.
 - **Sección ARCO de UX-043:** BLK-F1-033 (D56).
 - **Constancias de vacaciones de UX-042:** su bloque de vacaciones (O3); no son de este bloque.
 
-## 7. Cambios a docs propuestos (para un PR de documentación del dueño)
+## 8. Cambios a docs propuestos (para un PR de documentación del dueño)
 
 Solo propuestas; ningún cambio a `docs/normative/**` va en un PR de código.
 
@@ -152,14 +250,17 @@ Solo propuestas; ningún cambio a `docs/normative/**` va en un PR de código.
 8. **09 UX-043:** que los textos de plazos de borrado dependan de que la depuración esté activa (la 12).
 9. **10 BLK-F1-027 "Depende de":** alinearlo con D60 (lo propone #334, pendiente del dueño).
 10. **07 `GET /punches/{punchId}`:** "EMP (propio)" frente a `Punch.View` sin el trabajador (Q13 de BLK-F1-006; la 14).
+11. **07 API-Me `GET /me/summary` y API-Reports `GET /me/reports/summary`:** el esquema de la respuesta (`MySummaryView` de 27b-2), los límites del rango (≤ 31 días por semana, ≤ 12 meses por mes, fechas de 2000 a 2099) y el `400 ValidationFailed` (la `PREGUNTA ABIERTA` 1 de §4).
+12. **07 §2.3 y API-Me:** los roles de `/me/summary`: 07 dice "EMP" y `Report.View` publica en `x-roles` todos los roles que lo tienen (la `PREGUNTA ABIERTA` 2 de §4).
+13. **04 §5 (fila "Trabajador") y 09 UX-020:** "faltas" se lee "Sin registro" mientras no existan las ausencias (D63), y los días en revisión se cuentan por día, no como el `%EnRevisión` de marcajes de MET-041 (la `PREGUNTA ABIERTA` 3 de §4).
 
-## 8. Trazabilidad del bloque (plan)
+## 9. Trazabilidad del bloque (plan)
 
 | Origen | Parte |
 |---|---|
 | RF-MAR-012 CA1 (folio, hora, método, estado, huella; RH busca por folio) | Ya cubierto por BLK-F1-006 (6f-2, 6f-3); se acredita en 27i junto con CA2 |
 | RF-MAR-012 CA2 (estado actualizado y notificación) | 27c; la notificación con BLK-F1-021 |
-| RF-MAR-013 CA1 (semana con un día corregido: indicador, ambos valores, quién y cuándo) | 27b-1, 27b-2, 27g-1 |
+| RF-MAR-013 CA1 (semana con un día corregido: indicador, ambos valores, quién y cuándo) | 27b-1, 27b-2 (§4: el resumen con los días corregidos), 27g-1 |
 | RF-MAR-013 CA2 (31 días sin conexión) | 27h (BLK-F1-014) |
 | RF-MAR-014 CA1 (PDF con todas las jornadas y código válido) | 27d, 27e-1, 27f (D62) |
 | RF-MAR-014 CA2 (más de 12 meses: dividirlo) | 27a (regla), 27e-1 (de punta a punta), 27g-2 (formulario) |

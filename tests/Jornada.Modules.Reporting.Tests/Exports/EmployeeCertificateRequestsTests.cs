@@ -112,4 +112,29 @@ public sealed class EmployeeCertificateRequestsTests
         EmployeeCertificateRequests.MaxMonths.ShouldBe(12);
         EmployeeCertificateRequests.LastDayFor(new LocalDate(2027, 1, 1)).ShouldBe(new LocalDate(2027, 12, 31));
     }
+
+    [Fact]
+    public void A_period_near_the_end_of_the_calendar_is_answered_and_never_throws()
+    {
+        // MINOR 4901480169 of #377: 12 months after a day of 9999 leave the calendar of NodaTime, and the rule threw instead of answering. The last day of
+        // a period that would end after 9999-12-31 is that day: no end the calendar holds is too long, and the end after today still answers.
+        var max = LocalDate.MaxIsoValue;
+
+        EmployeeCertificateRequests.Check(new LocalDate(9999, 6, 1), max, Today, out var future).ShouldBeNull();
+        future.ShouldBe([To("El periodo termina hoy a más tardar.")]);
+        EmployeeCertificateRequests.LastDayFor(new LocalDate(9999, 6, 1)).ShouldBe(max);
+        EmployeeCertificateRequests.LastDayFor(new LocalDate(9999, 1, 1)).ShouldBe(max, "the rule itself gives 31 December");
+        EmployeeCertificateRequests.LastDayFor(new LocalDate(9998, 12, 31)).ShouldBe(new LocalDate(9999, 12, 30), "the rule, a year before the end");
+        EmployeeCertificateRequests.LastDayFor(new LocalDate(9998, 2, 28)).ShouldBe(new LocalDate(9999, 2, 27));
+        EmployeeCertificateRequests.LastDayFor(max).ShouldBe(max);
+
+        EmployeeCertificateRequests.Check(max, max, Today, out var last).ShouldBeNull();
+        last.ShouldBe([To("El periodo termina hoy a más tardar.")]);
+        EmployeeCertificateRequests.Check(new LocalDate(9999, 6, 1), max, max, out var passes).ShouldBe(new EmployeeCertificatePeriod(new LocalDate(9999, 6, 1), max));
+        passes.ShouldBeEmpty();
+        EmployeeCertificateRequests.Check(new LocalDate(9998, 6, 1), max, max, out var tooLong).ShouldBeNull();
+        tooLong.ShouldBe([To(EmployeeCertificateRequests.PeriodTooLongMessage)], "the rule still holds where the calendar can count it");
+        EmployeeCertificateRequests.Check(LocalDate.MinIsoValue, LocalDate.MinIsoValue.PlusMonths(12).PlusDays(-1), Today, out var first).ShouldNotBeNull();
+        first.ShouldBeEmpty();
+    }
 }
