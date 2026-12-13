@@ -89,6 +89,19 @@ public sealed class ShiftRotationCycleTests
     }
 
     [Fact]
+    public void The_weekly_windows_of_a_cycle_add_the_scheduled_time_of_seven_positions_in_a_row_across_its_end()
+    {
+        // 8 h, 8 h and rest: the seven days from positions 1, 2 and 3 hold 40, 40 and 32 h; over 39 h, one run, named by its first longest window.
+        var rotation = new ShiftRotationCycle(Monday, Cycle("WWR"));
+        Duration[] scheduled = [Duration.FromHours(8), Duration.FromHours(8), Duration.Zero];
+
+        rotation.WindowsOverWeeklyMax(scheduled, Duration.FromHours(39)).ShouldBe([(0, Duration.FromHours(40))]);
+        rotation.WindowsOverWeeklyMax(scheduled, Duration.FromHours(40)).ShouldBeEmpty("40 h are the maximum, not over it");
+        rotation.WindowsOverWeeklyMax(scheduled, Duration.FromHours(31)).ShouldBe([(0, Duration.FromHours(40))], "every window over it: one run from position 1");
+        Should.Throw<ArgumentException>(() => rotation.WindowsOverWeeklyMax([Duration.FromHours(8)], Duration.FromHours(46)));
+    }
+
+    [Fact]
     [Trait("TST", "TST-019")]
     public void RN_041_a_sunday_worked_in_a_rotation_is_a_workday_and_the_rest_of_its_week_is_its_first_free_day()
     {
