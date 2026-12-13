@@ -345,7 +345,6 @@ public sealed partial class StructureEndpointsTests
         ["Remote"] = ("Remoto", "Rm"), ["NoSchedule"] = ("Sin horario", "SH"), ["Exempt"] = ("Exento", "Ex"), ["NotInForce"] = ("No vigente", "—"),
     };
 
-    /// <summary>The last eight cells a line of the CSV of REP-004 must carry for a cell of the screen (date, status, abbreviation and the five flags), joined by |.</summary>
     /// <summary>
     /// The line of the CSV of REP-004 that a cell of the screen must be, all ten columns: the worker of its row (id and name, which say whose cell it is), then
     /// its date, status, abbreviation and flags. None of the synthetic names, labels or dates holds a comma, so the line splits on it.
