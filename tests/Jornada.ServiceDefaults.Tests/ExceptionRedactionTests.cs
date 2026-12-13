@@ -58,7 +58,7 @@ public sealed partial class ExceptionRedactionTests
             // Both sinks: what an ILoggerProvider receives (the console provider is one) and what the exporters read.
             AssertClean("ILoggerProvider", [.. capture.Provider.Entries]);
             AssertClean("OpenTelemetry exporter", [.. capture.ExportedLogs]);
-            AssertNoSecretInSpans(capture);
+            AssertNoSecretInSpans(capture, path);
         }
     }
 
@@ -75,7 +75,7 @@ public sealed partial class ExceptionRedactionTests
             capture.Flush(app.Services);
 
             AssertClean("OpenTelemetry exporter", [.. capture.ExportedLogs]);
-            AssertNoSecretInSpans(capture);
+            AssertNoSecretInSpans(capture, path);
         }
     }
 
@@ -276,8 +276,18 @@ public sealed partial class ExceptionRedactionTests
     }
 
     /// <summary>Spans of a failed request must not carry the exception message either (status description, events, tags).</summary>
-    private static void AssertNoSecretInSpans(TelemetryCapture capture)
+    private static void AssertNoSecretInSpans(TelemetryCapture capture, string path)
     {
+        if (IsRequestToBoom(path))
+        {
+            // Control: the span of the failed request is in the capture (RunPathAsync waited for it), so the loop below reads it and a
+            // leak in its status description, events or tags cannot pass because the span ended after the read. The probe of the
+            // health-check path is not traced (TelemetrySchemaTests.Probe_endpoints_are_not_traced): there is no request span to wait for.
+            capture.Activities.ShouldContain(
+                activity => activity.Kind == ActivityKind.Server && activity.Source.Name == "Microsoft.AspNetCore" && activity.Status == ActivityStatusCode.Error,
+                $"control: the server span of the failed /boom request must have been captured with status Error ({path})");
+        }
+
         foreach (var activity in capture.Activities)
         {
             var text = SpanDump.Of(activity);
@@ -371,8 +381,24 @@ public sealed partial class ExceptionRedactionTests
             await Task.Delay(10, TestContext.Current.CancellationToken);
         }
 
+        // The server span of the request also ends (and is exported) AFTER the client received the 500: wait (bounded) until it is in
+        // the capture, so that the span assertions read it instead of a capture that does not hold it yet. A timeout is not hidden:
+        // the control of AssertNoSecretInSpans then fails.
+        if (IsRequestToBoom(path))
+        {
+            var spanDeadline = Stopwatch.StartNew();
+            while (!capture.Activities.Any(activity => activity.Kind == ActivityKind.Server) && spanDeadline.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                capture.Flush(app.Services);
+                await Task.Delay(25, TestContext.Current.CancellationToken);
+            }
+        }
+
         return app;
     }
+
+    /// <summary>The paths that fail inside a traced HTTP request (the /health probe is not traced).</summary>
+    private static bool IsRequestToBoom(string path) => path is "framework" or "framework-with-handler";
 
     /// <summary>Throws an exception whose message and inner exception message embed personal data, with real stack frames.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
