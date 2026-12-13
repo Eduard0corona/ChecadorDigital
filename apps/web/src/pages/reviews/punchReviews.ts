@@ -89,7 +89,7 @@ export const REASON_CATEGORIES = [
 export type ReasonCategory = (typeof REASON_CATEGORIES)[number];
 
 /** The methods a rule can ask for that the web names (`page.policies.methods`); any other one is "Otro método". */
-const NAMED_METHODS = [
+export const NAMED_METHODS = [
   'RotatingQr',
   'Geofence',
   'FreeLocation',
@@ -97,7 +97,7 @@ const NAMED_METHODS = [
   'SelfieEvidence',
 ] as const;
 
-type NamedMethod = (typeof NAMED_METHODS)[number];
+export type NamedMethod = (typeof NAMED_METHODS)[number];
 
 /** The types of punch of 07 `PunchType`, by the key of their name (`punch.type`). */
 const PUNCH_TYPES = {
@@ -107,7 +107,8 @@ const PUNCH_TYPES = {
   BreakEnd: 'breakEnd',
 } as const;
 
-const isOneOf = <T extends string>(values: readonly T[], value: string | null): value is T =>
+/** Whether a value of the API is one of the names this web knows. */
+export const isOneOf = <T extends string>(values: readonly T[], value: string | null): value is T =>
   value !== null && (values as readonly string[]).includes(value);
 
 /**
@@ -211,7 +212,8 @@ export function useWorkSiteOptions(enabled: boolean) {
     enabled,
   });
   return {
-    loading: enabled && (query.isPending || query.hasNextPage),
+    // A page that failed stops the reading (`usePages`): the select is no longer busy, and the error says that the rest of the filters still work.
+    loading: enabled && !query.isError && (query.isPending || query.hasNextPage),
     failed: query.isError,
     options: items
       .map((site) => ({ value: site.id, label: site.name }))

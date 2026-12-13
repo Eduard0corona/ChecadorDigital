@@ -135,6 +135,8 @@ interface Reply {
 interface Api {
   /** GET /punch-reviews, by its query; by default every item in one page. */
   reviews?: (search: URLSearchParams) => Reply;
+  /** GET /work-sites, by its query; by default `WORK_SITES` in one page. */
+  workSites?: (search: URLSearchParams) => Reply;
 }
 
 const page = (items: unknown[], nextCursor: string | null = null): Reply => ({
@@ -183,7 +185,7 @@ function renderReviews(
     }
 
     if (parsed.pathname === '/api/v1/work-sites' && method === 'GET') {
-      return reply(page(WORK_SITES));
+      return reply(api.workSites?.(parsed.searchParams) ?? page(WORK_SITES));
     }
 
     return reply(problem(404, 'NotFound'));
@@ -458,6 +460,37 @@ describe('the filters (RF-VER-014: "Lista filtrable por centro, motivo, fecha y 
     expect(screen.queryByRole('combobox', { name: 'Centro' })).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Riesgo' })).toBeInTheDocument();
     expect(sent.filter((request) => request.path === '/api/v1/work-sites')).toEqual([]);
+  });
+
+  it('stops waiting for the work sites when a page after the first fails, says so, and keeps the ones read', async () => {
+    // The second page of GET /work-sites fails (here, a cursor no longer valid: 07 §1.5, a 400 that is not asked for again).
+    const { sent } = renderReviews(hr, {
+      workSites: (search) =>
+        search.get('cursor') === 'w2'
+          ? problem(400, 'ValidationFailed')
+          : page([WORK_SITES[0]], 'w2'),
+    });
+    await reviewsTable();
+
+    const site = screen.getByRole('combobox', { name: 'Centro' });
+    await waitFor(() => {
+      expect(site).toHaveAccessibleDescription(
+        'No pudimos cargar los centros. Puedes filtrar por lo demás.',
+      );
+    });
+    expect(site).toHaveAttribute('aria-busy', 'false');
+    expect(
+      within(site)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Todos los centros', 'Planta Norte']);
+    expect(screen.queryByText('Cargando los centros…')).not.toBeInTheDocument();
+    expect(
+      sent
+        .filter((request) => request.path === '/api/v1/work-sites')
+        .map((request) => request.search.get('cursor')),
+    ).toEqual([null, 'w2']);
+    expect(screen.getByRole('button', { name: 'Aplicar filtros' })).toBeEnabled();
   });
 });
 

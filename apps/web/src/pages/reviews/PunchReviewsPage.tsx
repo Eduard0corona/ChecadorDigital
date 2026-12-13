@@ -1,20 +1,13 @@
 import { serverNow, type ApiProblem, type PunchReviewItem } from '@jornada/api-client';
-import { Button, EmptyState, ErrorState, FormField, controlClasses } from '@jornada/ui-web';
+import { Button, EmptyState, ErrorState, FormField, cn, controlClasses } from '@jornada/ui-web';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  Lock,
-  Minus,
-  OctagonAlert,
-  SearchCheck,
-  SearchX,
-  TriangleAlert,
-  CircleAlert,
-  type LucideIcon,
-} from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { Lock, SearchCheck, SearchX } from 'lucide-react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHoldsOverOthers } from '../../app/session';
 import { LoadingRows } from '../schedules/SchedulesPage';
+import { EvidencePanel, useValidation } from './EvidencePanel';
+import { FolioSearch } from './FolioSearch';
 import {
   EMPTY_FILTERS,
   FILTER_SEVERITIES,
@@ -37,6 +30,7 @@ import {
   type FilterRule,
   type ReviewFilters,
 } from './punchReviews';
+import { PunchStatusBadge, RiskLabel } from './ReviewLabels';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
@@ -50,26 +44,51 @@ const filterIds = {
 } satisfies Record<keyof ReviewFilters, string>;
 
 /**
- * UX-071 "Revisión de marcajes" (09 §3.5; RF-VER-014; BLK-F1-026 part 26a), its list: the punches under review the person reaches (07
+ * UX-071 "Revisión de marcajes" (09 §3.5; RF-VER-014; BLK-F1-026 parts 26a and 26b): on the left, the punches under review the person reaches (07
  * `GET /punch-reviews`, PunchReview.View, within their scope: 05 §4.6), the highest risk first and, in each level, the oldest first, with the filters of
- * RF-VER-014 (centro, motivo, fecha y riesgo) and "Cargar más" over the cursor of the API. Read only: validating, proposing an invalidation and the
- * evidence of a punch arrive with the next parts of the block. No coordinates and no selfie reach this page (D31): the API does not answer them here.
+ * RF-VER-014 (centro, motivo, fecha y riesgo), the search by folio and "Cargar más" over the cursor of the API; on the right, the `EvidencePanel` of the
+ * punch open, with "Validar", "Siguiente" and "Anterior". The list is not read again by itself while the person reviews (a row that moved under them
+ * would lose their place): a punch validated or found in another state keeps its row, which says its new state, until the filters are applied again.
+ * No coordinates and no selfie reach this page (D31): the API does not answer them here.
  */
 export function PunchReviewsPage() {
   const { t } = useTranslation();
   const headingId = useId();
+  const listHeadingId = useId();
   const [applied, setApplied] = useState<ReviewFilters>(EMPTY_FILTERS);
   const [draft, setDraft] = useState<ReviewFilters>(EMPTY_FILTERS);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const [statuses, setStatuses] = useState<Readonly<Record<string, string>>>({});
   const queryClient = useQueryClient();
+  const readsPunches = useHoldsOverOthers('Punch.View');
   const params = useMemo(() => reviewParams(applied), [applied]);
   const list = usePunchReviews(params);
+  const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   const apply = (filters: ReviewFilters) => {
     // Applying reads the inbox again from its first page, also when the filters do not change (the same key would not ask again): the punches that
-    // entered or left the review meanwhile appear or go.
+    // entered or left the review meanwhile appear or go, with the state the API holds.
     void queryClient.resetQueries({ queryKey: reviewsKey(reviewParams(filters)), exact: true });
     setDraft(filters);
     setApplied(filters);
+    setSelectedId(null);
+    setStatuses({});
   };
+  const open = (punchId: string) => {
+    setSelectedId(punchId);
+    setFocusRequest((request) => request + 1);
+  };
+  const statusOf = useCallback(
+    (item: PunchReviewItem) => statuses[item.punch.punchId] ?? item.punch.status,
+    [statuses],
+  );
+  const onStatus = useCallback((punchId: string, status: string) => {
+    setStatuses((known) => (known[punchId] === status ? known : { ...known, [punchId]: status }));
+  }, []);
+  // The choice of "Usar atajos de teclado" and a validation on its way belong to the page: the panel unmounts while the inbox is empty (applying or
+  // clearing the filters reads it again from nothing), and must not turn the shortcuts back on, nor lose the answer of "Validar", when it returns.
+  const [shortcuts, setShortcuts] = useState(true);
+  const validation = useValidation(onStatus);
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
@@ -78,8 +97,35 @@ export function PunchReviewsPage() {
       </h1>
       <p className="max-w-prose text-muted-foreground">{t(($) => $.page.punchReviews.intro)}</p>
       <FiltersForm draft={draft} onApply={apply} onChange={setDraft} />
-      <h2 className="text-heading font-semibold">{t(($) => $.page.punchReviews.list.heading)}</h2>
-      <Results filtered={isFiltered(applied)} list={list} />
+      {readsPunches && <FolioSearch items={items} onOpen={open} />}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] xl:items-start">
+        <section aria-labelledby={listHeadingId} className="flex min-w-0 flex-col gap-4">
+          <h2 className="text-heading font-semibold" id={listHeadingId}>
+            {t(($) => $.page.punchReviews.list.heading)}
+          </h2>
+          <Results
+            filtered={isFiltered(applied)}
+            items={items}
+            list={list}
+            onOpen={open}
+            selectedId={selectedId}
+            statusOf={statusOf}
+          />
+        </section>
+        {items.length > 0 && (
+          <EvidencePanel
+            focusRequest={focusRequest}
+            items={items}
+            onSelect={setSelectedId}
+            onShortcutsChange={setShortcuts}
+            onStatus={onStatus}
+            selectedId={selectedId}
+            shortcuts={shortcuts}
+            statusOf={statusOf}
+            validation={validation}
+          />
+        )}
+      </div>
     </section>
   );
 }
@@ -279,13 +325,20 @@ function FiltersForm({
 /** The results of the filters: loading, the answers of the API that are not a page, the empty states, and the table with "Cargar más". */
 function Results({
   list,
+  items,
   filtered,
+  selectedId,
+  onOpen,
+  statusOf,
 }: {
   list: ReturnType<typeof usePunchReviews>;
+  items: readonly PunchReviewItem[];
   filtered: boolean;
+  selectedId: string | null;
+  onOpen: (punchId: string) => void;
+  statusOf: (item: PunchReviewItem) => string;
 }) {
   const { t } = useTranslation();
-  const items = list.data?.pages.flatMap((page) => page.items) ?? [];
   if (list.isPending) {
     return <LoadingRows />;
   }
@@ -316,7 +369,13 @@ function Results({
         {t(($) => $.page.punchReviews.list.loaded, { count: items.length })}{' '}
         {list.hasNextPage && t(($) => $.page.punchReviews.list.moreAvailable)}
       </p>
-      <ReviewsTable items={items} now={serverNow()} />
+      <ReviewsTable
+        items={items}
+        now={serverNow()}
+        onOpen={onOpen}
+        selectedId={selectedId}
+        statusOf={statusOf}
+      />
       <p className="text-note text-muted-foreground">{t(($) => $.page.punchReviews.list.zone)}</p>
       {list.hasNextPage && (
         <div>
@@ -377,32 +436,24 @@ function ListFailure({ error, onRetry }: { error: ApiProblem; onRetry: () => voi
   return <ErrorState onRetry={onRetry} supportCode={error.supportCode} />;
 }
 
-/** The icon of each risk; the word always goes with it (09 §2.4, principle 8: never an icon or a color alone). */
-const riskIcons: Record<string, LucideIcon> = {
-  High: OctagonAlert,
-  Medium: TriangleAlert,
-  Low: CircleAlert,
-};
-
-/** The risk of a punch as icon + word (09 UX-071, "riesgo (icono + palabra)"): its highest severity. */
-function RiskLabel({ severity }: { severity: string | null }) {
-  const { t } = useTranslation();
-  const Icon = (severity === null ? undefined : riskIcons[severity]) ?? Minus;
-  return (
-    <span className="inline-flex items-center gap-1" data-severity={severity ?? 'none'}>
-      <Icon aria-hidden="true" className="size-4 shrink-0" />
-      <span className={severity === 'High' ? 'font-semibold' : undefined}>
-        {severityText(t, severity)}
-      </span>
-    </span>
-  );
-}
-
 /**
  * The punches in a plain table with headers (09 §8.2): the worker and the folio head each row, then the day and the time in the zone of reference of
- * the worker (an estimate says so, RN-007), the type, the methods of the rule, why it is under review in plain words, the risk and the age.
+ * the worker (an estimate says so, RN-007), the type, the methods of the rule, why it is under review in plain words, the risk and the age. The name of
+ * the worker opens the punch in the panel (`aria-current` on the one open), and a punch found in another state says it under its folio.
  */
-function ReviewsTable({ items, now }: { items: readonly PunchReviewItem[]; now: number }) {
+function ReviewsTable({
+  items,
+  now,
+  selectedId,
+  onOpen,
+  statusOf,
+}: {
+  items: readonly PunchReviewItem[];
+  now: number;
+  selectedId: string | null;
+  onOpen: (punchId: string) => void;
+  statusOf: (item: PunchReviewItem) => string;
+}) {
   const { t } = useTranslation();
   return (
     <div className="overflow-auto rounded-card border border-border">
@@ -434,32 +485,53 @@ function ReviewsTable({ items, now }: { items: readonly PunchReviewItem[]; now: 
           </tr>
         </thead>
         <tbody>
-          {items.map((item) => (
-            <tr className="border-t border-border align-top" key={item.punch.punchId}>
-              <th className="px-3 py-2 text-left font-normal" scope="row">
-                <span className="flex flex-col gap-1">
-                  <span className="font-medium">{item.employee.displayName}</span>
-                  <span className="font-mono text-note text-muted-foreground">
-                    {t(($) => $.page.punchReviews.list.folio, { folio: item.punch.folio })}
+          {items.map((item) => {
+            const selected = item.punch.punchId === selectedId;
+            const status = statusOf(item);
+            return (
+              <tr
+                className={cn('border-t border-border align-top', selected && 'bg-accent')}
+                key={item.punch.punchId}
+              >
+                <th className="px-3 py-2 text-left font-normal" scope="row">
+                  <span className="flex flex-col items-start gap-1">
+                    <button
+                      aria-current={selected ? 'true' : undefined}
+                      aria-label={t(($) => $.page.punchReviews.evidence.open, {
+                        name: item.employee.displayName,
+                        when: whenText(t, item.punch),
+                      })}
+                      className="min-h-9 text-left font-medium text-primary underline underline-offset-4"
+                      onClick={() => {
+                        onOpen(item.punch.punchId);
+                      }}
+                      type="button"
+                    >
+                      {item.employee.displayName}
+                    </button>
+                    <span className="font-mono text-note text-muted-foreground">
+                      {t(($) => $.page.punchReviews.list.folio, { folio: item.punch.folio })}
+                    </span>
+                    {status !== 'UnderReview' && <PunchStatusBadge status={status} />}
                   </span>
-                </span>
-              </th>
-              <td className="px-3 py-2 tabular-nums">{whenText(t, item.punch)}</td>
-              <td className="px-3 py-2">{typeText(t, item.punch.type)}</td>
-              <td className="px-3 py-2">{methodText(t, item.punch)}</td>
-              <td className="px-3 py-2">
-                <ul className="flex flex-col gap-1">
-                  {reasonTexts(t, item).map((reason, index) => (
-                    <li key={index}>{reason}</li>
-                  ))}
-                </ul>
-              </td>
-              <td className="px-3 py-2">
-                <RiskLabel severity={item.maxSeverity} />
-              </td>
-              <td className="px-3 py-2 tabular-nums">{ageText(t, item.punch.occurredAt, now)}</td>
-            </tr>
-          ))}
+                </th>
+                <td className="px-3 py-2 tabular-nums">{whenText(t, item.punch)}</td>
+                <td className="px-3 py-2">{typeText(t, item.punch.type)}</td>
+                <td className="px-3 py-2">{methodText(t, item.punch)}</td>
+                <td className="px-3 py-2">
+                  <ul className="flex flex-col gap-1">
+                    {reasonTexts(t, item).map((reason, index) => (
+                      <li key={index}>{reason}</li>
+                    ))}
+                  </ul>
+                </td>
+                <td className="px-3 py-2">
+                  <RiskLabel severity={item.maxSeverity} />
+                </td>
+                <td className="px-3 py-2 tabular-nums">{ageText(t, item.punch.occurredAt, now)}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
