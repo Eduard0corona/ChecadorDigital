@@ -201,7 +201,7 @@ namespace Jornada.Modules.Notifications.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_NotificationDelivery_Sent", "([Status] = 'Sent' AND [SentAtUtc] IS NOT NULL) OR ([Status] <> 'Sent' AND [SentAtUtc] IS NULL)");
 
-                            t.HasCheckConstraint("CK_NotificationDelivery_Skipped", "[Channel] NOT IN ('Push', 'Email') OR ([Status] = 'Skipped' AND (([Channel] = 'Push' AND [LastErrorCode] IN ('ChannelDisabled', 'NoPushToken')) OR ([Channel] = 'Email' AND [LastErrorCode] IN ('ChannelDisabled', 'NoEmailAddress')))) OR ([Status] <> 'Skipped' AND ([LastErrorCode] IS NULL OR [LastErrorCode] NOT IN ('ChannelDisabled', 'NoPushToken', 'NoEmailAddress')))");
+                            t.HasCheckConstraint("CK_NotificationDelivery_Skipped", "[Channel] NOT IN ('Push', 'Email') OR ([Status] = 'Skipped' AND [LastErrorCode] IS NOT NULL AND (([Channel] = 'Push' AND [LastErrorCode] IN ('ChannelDisabled', 'NoPushToken')) OR ([Channel] = 'Email' AND [LastErrorCode] IN ('ChannelDisabled', 'NoEmailAddress')))) OR ([Status] <> 'Skipped' AND ([LastErrorCode] IS NULL OR [LastErrorCode] NOT IN ('ChannelDisabled', 'NoPushToken', 'NoEmailAddress')))");
 
                             t.HasCheckConstraint("CK_NotificationDelivery_Status", "[Status] IN ('Pending', 'Sent', 'Failed', 'Skipped')");
                         });

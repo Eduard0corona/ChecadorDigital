@@ -125,11 +125,12 @@ internal static class NotificationsVocabulary
 
     /// <summary>
     /// <c>CK_NotificationDelivery_Skipped</c>: a skipped delivery says why with a reason of its channel (21a <c>SUPUESTO</c>: the reason goes in
-    /// <c>LastErrorCode</c>), and a reason to skip is never the error of a delivery that was not skipped.
+    /// <c>LastErrorCode</c>), and a reason to skip is never the error of a delivery that was not skipped. <c>IS NOT NULL</c> is explicit: a CHECK rejects only
+    /// FALSE, and <c>NULL IN (…)</c> is UNKNOWN, so without it a skipped delivery without a reason would pass.
     /// </summary>
     public static string SkippedCheck { get; } =
         $"[Channel] NOT IN ({Quoted(DeliveryChannels)}) OR "
-        + $"([Status] = '{DeliveryStatus.Skipped}' AND ("
+        + $"([Status] = '{DeliveryStatus.Skipped}' AND [LastErrorCode] IS NOT NULL AND ("
         + string.Join(" OR ", SkipReasons.Select(static pair => $"([Channel] = '{pair.Key}' AND [LastErrorCode] IN ({Quoted(pair.Value.Select(static reason => reason.ToString()))}))"))
         + $")) OR ([Status] <> '{DeliveryStatus.Skipped}' AND ([LastErrorCode] IS NULL OR [LastErrorCode] NOT IN ({Quoted(Enum.GetNames<SkipReason>())})))";
 
