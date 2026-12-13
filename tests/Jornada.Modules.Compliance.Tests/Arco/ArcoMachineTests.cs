@@ -82,6 +82,31 @@ public sealed class ArcoMachineTests
         }
     }
 
+    /// <summary>Every state of 06, by name, for the acts more than one part plays.</summary>
+    public static TheoryData<string> EveryState() => [.. Enum.GetNames<ArcoRequestStatus>()];
+
+    [Theory]
+    [MemberData(nameof(EveryState))]
+    public void SUPUESTO_a_withdrawal_received_by_mail_or_on_paper_is_registered_by_the_responsible_where_the_person_may_withdraw(string fromName)
+    {
+        // The exhaustive theory plays Withdraw as the person; HR registering a withdrawal it received is another row in each state (note §8).
+        var from = Enum.Parse<ArcoRequestStatus>(fromName);
+        var expected = Expected[from][(int)ArcoAct.Withdraw];
+
+        var (refusal, transition) = ArcoMachine.Decide(from, ArcoController.Employer, ArcoAct.Withdraw, ArcoParts.EmployerResponsible);
+
+        if (expected is Invalid or Resolved)
+        {
+            refusal.ToString().ShouldBe(expected);
+            transition.ShouldBeNull();
+        }
+        else
+        {
+            refusal.ShouldBe(ArcoRefusal.None);
+            transition.ShouldNotBeNull().To.ToString().ShouldBe(expected);
+        }
+    }
+
     [Fact]
     public void A_request_is_born_identity_verified_from_the_portal_and_received_otherwise()
     {

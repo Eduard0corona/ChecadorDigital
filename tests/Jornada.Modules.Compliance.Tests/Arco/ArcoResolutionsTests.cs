@@ -44,8 +44,37 @@ public sealed class ArcoResolutionsTests
             .ShouldBe([ArcoResolutionProblem.GroundsMissing], "a not admissible answer is founded");
         ArcoResolutions.Check(ArcoRight.Access, [Decision(DataCategory.RiskSignals, ArcoAdmissibility.NotAdmissible, ArcoMeasure.None, ArcoGround.NoMatrixRow)])
             .ShouldBe([ArcoResolutionProblem.GroundNotALegalBasis]);
-        ArcoResolutions.Check(ArcoRight.Rectification, [Decision(DataCategory.Selfie, ArcoAdmissibility.NotApplicable, ArcoMeasure.None)])
-            .ShouldBeEmpty("not applicable needs no ground");
+        ArcoResolutions.Check(ArcoRight.Rectification, [
+                Decision(DataCategory.TimeRecord, ArcoAdmissibility.Admissible, ArcoMeasure.ProposeCorrection),
+                Decision(DataCategory.Selfie, ArcoAdmissibility.NotApplicable, ArcoMeasure.None)])
+            .ShouldBeEmpty("next to a granted category, one where the right does not apply needs no ground");
+    }
+
+    [Fact]
+    public void PRV_020_an_answer_where_the_right_applies_to_no_category_is_a_negative_one_and_is_founded()
+    {
+        // A not applicable decision without a ground: alone, it would be a negative answer without a reason.
+        ArcoResolutions.Check(ArcoRight.Rectification, [Decision(DataCategory.Notifications, ArcoAdmissibility.NotApplicable, ArcoMeasure.None)])
+            .ShouldBe([ArcoResolutionProblem.GroundsMissing], "a negative answer is founded");
+        ArcoResolutions.Check(ArcoRight.Rectification, [
+                Decision(DataCategory.Location, ArcoAdmissibility.NotApplicable, ArcoMeasure.None, ArcoGround.CapturedTechnicalDatum),
+                Decision(DataCategory.Notifications, ArcoAdmissibility.NotApplicable, ArcoMeasure.None)])
+            .ShouldBe([ArcoResolutionProblem.GroundsMissing], "every category of a negative answer says why");
+        ArcoResolutions.Check(ArcoRight.Cancellation, [
+                Decision(DataCategory.TimeRecord, ArcoAdmissibility.NotAdmissible, ArcoMeasure.Block, ArcoGround.TimeRecordRequiredByLaw),
+                Decision(DataCategory.Audit, ArcoAdmissibility.NotApplicable, ArcoMeasure.None)])
+            .ShouldBe([ArcoResolutionProblem.GroundsMissing], "also next to a founded not admissible one");
+
+        var founded = Resolution([Decision(DataCategory.Location, ArcoAdmissibility.NotApplicable, ArcoMeasure.None, ArcoGround.CapturedTechnicalDatum)]);
+        ArcoResolutions.Check(ArcoRight.Rectification, founded.Decisions).ShouldBeEmpty();
+        founded.Outcome.ShouldBe(ArcoOutcome.Denied, "nothing applies, so nothing is granted");
+
+        // SUPUESTO (note §9): the row of 08 §4.10 is the ground of its "No aplica" when its cell names no other one.
+        var proposal = ArcoMatrix.Propose(ArcoController.Employer, ArcoRight.Rectification, DataCategory.Notifications, ArcoFacts.Unknown);
+        proposal.Grounds.ShouldBe([ArcoGround.RightNotApplicableToCategory]);
+        var citesTheRow = Resolution([Decision(DataCategory.Notifications, proposal.Admissibility, proposal.Measure, [.. proposal.Grounds])]);
+        ArcoResolutions.Check(ArcoRight.Rectification, citesTheRow.Decisions).ShouldBeEmpty();
+        citesTheRow.Outcome.ShouldBe(ArcoOutcome.Denied);
     }
 
     [Fact]
@@ -65,6 +94,27 @@ public sealed class ArcoResolutionsTests
         Resolution(CancellationDecisions).Outcome.ShouldBe(ArcoOutcome.PartiallyGranted);
         Resolution([Decision(DataCategory.TimeRecord, ArcoAdmissibility.NotAdmissible, ArcoMeasure.None, ArcoGround.TimeRecordRequiredByLaw)]).Outcome
             .ShouldBe(ArcoOutcome.Denied, "TST-098 (f): a founded answer");
+    }
+
+    [Fact]
+    public void The_outcome_counts_only_the_categories_the_right_applies_to()
+    {
+        // A rectification that follows the matrix to the letter: the time record by a correction, the location not applicable (a technical datum).
+        var followed = Resolution([
+            Decision(DataCategory.TimeRecord, ArcoAdmissibility.Admissible, ArcoMeasure.ProposeCorrection),
+            Decision(DataCategory.Location, ArcoAdmissibility.NotApplicable, ArcoMeasure.None, ArcoGround.CapturedTechnicalDatum)]);
+        ArcoResolutions.Check(ArcoRight.Rectification, followed.Decisions).ShouldBeEmpty();
+        followed.Outcome.ShouldBe(ArcoOutcome.Granted, "all that could be rectified was: no partial negative is told to the person");
+
+        Resolution([
+                Decision(DataCategory.TimeRecord, ArcoAdmissibility.NotAdmissible, ArcoMeasure.None, ArcoGround.TimeRecordRequiredByLaw),
+                Decision(DataCategory.Selfie, ArcoAdmissibility.Admissible, ArcoMeasure.Suppress),
+                Decision(DataCategory.Audit, ArcoAdmissibility.NotApplicable, ArcoMeasure.None, ArcoGround.SecurityAndIntegrity)])
+            .Outcome.ShouldBe(ArcoOutcome.PartiallyGranted);
+        Resolution([
+                Decision(DataCategory.TimeRecord, ArcoAdmissibility.NotAdmissible, ArcoMeasure.None, ArcoGround.TimeRecordRequiredByLaw),
+                Decision(DataCategory.Audit, ArcoAdmissibility.NotApplicable, ArcoMeasure.None, ArcoGround.SecurityAndIntegrity)])
+            .Outcome.ShouldBe(ArcoOutcome.Denied);
     }
 
     [Fact]

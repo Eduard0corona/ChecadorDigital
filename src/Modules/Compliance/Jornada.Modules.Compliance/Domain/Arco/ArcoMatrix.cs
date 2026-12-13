@@ -77,6 +77,12 @@ internal enum ArcoGround
     /// <summary>The policy of the work site does not allow a method without that datum (08 §4.10: "si la política del centro lo permite").</summary>
     CenterPolicy,
 
+    /// <summary>
+    /// 08 §4.10 states that the right does not apply to the category ("No aplica"), and its cell names no other ground: the answer cites the row, so
+    /// that a negative answer goes founded (PRV-020). SUPUESTO (note §9): the rectification of the notifications.
+    /// </summary>
+    RightNotApplicableToCategory,
+
     /// <summary>Why there is no proposal: 08 §4.10 has no row for the category. Never the ground of a decision.</summary>
     NoMatrixRow,
 
@@ -229,7 +235,7 @@ internal static class ArcoMatrix
     private static FrozenDictionary<(DataCategory, ArcoRight), ArcoMatrixCell> BuildCells()
     {
         var deliver = Cell(ArcoAdmissibility.Admissible, ArcoMeasure.Deliver);
-        var notApplicable = Cell(ArcoAdmissibility.NotApplicable, ArcoMeasure.None);
+        var notApplicable = Cell(ArcoAdmissibility.NotApplicable, ArcoMeasure.None, ArcoGround.RightNotApplicableToCategory);
         var technical = Cell(ArcoAdmissibility.NotApplicable, ArcoMeasure.None, ArcoGround.CapturedTechnicalDatum);
         var suppressUnlessDisputed = new ArcoMatrixCell(
             Proposal(ArcoAdmissibility.Admissible, ArcoMeasure.Suppress),

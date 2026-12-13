@@ -35,11 +35,23 @@ internal sealed record ArcoResolution(
     UserId DecidedBy,
     Instant DecidedAt)
 {
-    /// <summary>What it amounts to: every category admissible, some, or none.</summary>
-    public ArcoOutcome Outcome =>
-        Decisions.All(static decision => decision.Admissibility == ArcoAdmissibility.Admissible) ? ArcoOutcome.Granted
-        : Decisions.Any(static decision => decision.Admissibility == ArcoAdmissibility.Admissible) ? ArcoOutcome.PartiallyGranted
-        : ArcoOutcome.Denied;
+    /// <summary>
+    /// What it amounts to, over the categories the right applies to: every one admissible, some, or none. A category where the right does not apply
+    /// (<see cref="ArcoAdmissibility.NotApplicable"/>, such as the technical data of a rectification) is neither granted nor denied, so an answer that
+    /// grants all that could be granted is <see cref="ArcoOutcome.Granted"/>. With no category that applies the answer is a negative one, and
+    /// <see cref="ArcoResolutions.Check"/> asks it to be founded (PRV-020).
+    /// </summary>
+    public ArcoOutcome Outcome
+    {
+        get
+        {
+            var applicable = Decisions.Where(static decision => decision.Admissibility != ArcoAdmissibility.NotApplicable).ToList();
+            return applicable.Count == 0 ? ArcoOutcome.Denied
+                : applicable.TrueForAll(static decision => decision.Admissibility == ArcoAdmissibility.Admissible) ? ArcoOutcome.Granted
+                : applicable.Exists(static decision => decision.Admissibility == ArcoAdmissibility.Admissible) ? ArcoOutcome.PartiallyGranted
+                : ArcoOutcome.Denied;
+        }
+    }
 }
 
 /// <summary>What is wrong with the decisions of an answer (400 <c>ValidationFailed</c>); they may have several.</summary>
@@ -63,7 +75,10 @@ internal enum ArcoResolutionProblem
     /// <summary>The execution offers no such measure for the category (08 §4.10, column "Ejecución manual"; <see cref="ArcoMatrix.MeasuresOf"/>).</summary>
     MeasureNotAvailable,
 
-    /// <summary>A decision that is not admissible has no grounds: the answer must be founded (PRV-020).</summary>
+    /// <summary>
+    /// A negative answer is not founded (PRV-020): a decision that is not admissible has no grounds, or, when no decision is admissible, one where the
+    /// right does not apply has none either (the whole answer is then a negative one).
+    /// </summary>
     GroundsMissing,
 
     /// <summary>A ground is unknown, or only explains why there is no proposal (<see cref="ArcoMatrix.IsLegalBasis"/>).</summary>
@@ -142,6 +157,15 @@ internal static class ArcoResolutions
             {
                 problems.Add(ArcoResolutionProblem.GroundNotALegalBasis);
             }
+        }
+
+        // An answer that grants nothing is a negative one (ArcoResolution.Outcome), and every category it answers says why (PRV-020), also where the
+        // right does not apply: the matrix proposes some of those without grounds because, next to a granted category, they need none.
+        if (decisions.Count > 0
+            && decisions.All(static decision => decision.Admissibility != ArcoAdmissibility.Admissible)
+            && decisions.Any(static decision => decision.Admissibility == ArcoAdmissibility.NotApplicable && decision.Grounds.Count == 0))
+        {
+            problems.Add(ArcoResolutionProblem.GroundsMissing);
         }
 
         return [.. problems];
