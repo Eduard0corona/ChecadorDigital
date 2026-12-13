@@ -111,6 +111,26 @@ const carla = item('Carla Méndez', summary(3, { occurredAt: '2026-12-10T17:30:0
 
 const ITEMS = [ana, bruno, carla];
 
+/** The exit of Ana the same day, from a kiosk: her mini history is the same 14 days as the one of her entry. */
+const anaOut: PunchReviewItem = {
+  ...item(
+    'Ana López',
+    summary(4, {
+      type: 'ClockOut',
+      occurredAt: '2026-12-10T17:40:00Z',
+      local: {
+        referenceTime: '2026-12-10T11:40:00',
+        referenceTimeZone: 'America/Mexico_City',
+        captureTime: '2026-12-10T11:40:00',
+        captureTimeZone: 'America/Mexico_City',
+      },
+    }),
+    'Medium',
+    [{ code: 'LowLocationAccuracy', category: 'LocationNotVerified', severity: 'Medium' }],
+  ),
+  employee: ana.employee,
+};
+
 /** The detail of 07 `GET /punches/{punchId}` of an item of the inbox, with how it arrived. */
 const detailOf = (of: PunchReviewItem, overrides: Partial<PunchDetail> = {}): PunchDetail => ({
   ...of.punch,
@@ -135,6 +155,7 @@ const DETAILS: Record<string, PunchDetail> = {
     deviceWallClock: '2026-12-07T17:30:00.000-06:00',
   }),
   [carla.punch.punchId]: detailOf(carla, { channel: 'Web' }),
+  [anaOut.punch.punchId]: detailOf(anaOut, { channel: 'Kiosk' }),
 };
 
 /** The note of Ana on her punch (D30), and one whose text the retention removed. */
@@ -182,11 +203,19 @@ interface Reply {
   status: number;
   body?: unknown;
   headers?: Record<string, string>;
+  /** POST /validate: the API validated it although the answer is the one above (status 0: lost on the way back). */
+  applied?: boolean;
 }
 
 interface Api {
   /** GET /punches/{punchId}; by default its detail, `Valid` once validated. */
   detail?: (punchId: string) => Reply | undefined;
+  /** GET /punches/{punchId}: a promise holds its answer until it settles; by default it is answered at once. */
+  detailHeld?: (punchId: string) => Promise<void> | undefined;
+  /** GET /punches?employeeId= (the mini history); by default the history of Ana, and nothing for the others. */
+  history?: () => Reply | undefined;
+  /** GET /punches?employeeId=: a promise holds its answer until it settles; by default it is answered at once. */
+  historyHeld?: () => Promise<void> | undefined;
   /** POST /punches/{punchId}/validate; by default the decision. */
   validate?: (punchId: string, attempt: number) => Reply | undefined;
   /** POST /punches/{punchId}/validate: a promise holds its answer until it settles; by default it is answered at once. */
@@ -197,6 +226,8 @@ interface Api {
   notes?: (punchId: string) => Reply | undefined;
   /** GET /punch-reviews: a promise holds its answer until it settles; by default it is answered at once. */
   inbox?: () => Promise<void> | undefined;
+  /** The punches of the inbox; by default Ana, Bruno and Carla. */
+  items?: PunchReviewItem[];
 }
 
 const page = (items: unknown[], nextCursor: string | null = null): Reply => ({
@@ -258,8 +289,9 @@ function renderReviews(session: ReturnType<typeof tenantSession>, api: Api = {})
     }
 
     if (path === '/api/v1/punch-reviews' && method === 'GET') {
+      const items = api.items ?? ITEMS;
       const held = api.inbox?.();
-      return held === undefined ? reply(page(ITEMS)) : held.then(() => reply(page(ITEMS)));
+      return held === undefined ? reply(page(items)) : held.then(() => reply(page(items)));
     }
 
     if (path === '/api/v1/work-sites' && method === 'GET') {
@@ -272,15 +304,23 @@ function renderReviews(session: ReturnType<typeof tenantSession>, api: Api = {})
         return reply(api.folio?.(folio) ?? page([]));
       }
 
-      return reply(
-        parsed.searchParams.get('employeeId') === ana.employee.employeeId
-          ? page(
-              ANA_HISTORY.map((punch) =>
-                validated.has(punch.punchId) ? { ...punch, status: 'Valid' } : punch,
-              ),
-            )
-          : page([]),
-      );
+      const history = api.history?.();
+      if (history !== undefined) {
+        return reply(history);
+      }
+
+      const send = () =>
+        reply(
+          parsed.searchParams.get('employeeId') === ana.employee.employeeId
+            ? page(
+                ANA_HISTORY.map((punch) =>
+                  validated.has(punch.punchId) ? { ...punch, status: 'Valid' } : punch,
+                ),
+              )
+            : page([]),
+        );
+      const held = api.historyHeld?.();
+      return held === undefined ? send() : held.then(send);
     }
 
     const match = /^\/api\/v1\/punches\/([^/]+)(\/annotations|\/validate)?$/.exec(path);
@@ -296,7 +336,7 @@ function renderReviews(session: ReturnType<typeof tenantSession>, api: Api = {})
         const attempt = sent.filter((request) => request.path === path).length;
         const answer = api.validate?.(punchId, attempt) ?? decision(punchId);
         const send = () => {
-          if (answer.status === 200) {
+          if (answer.status === 200 || answer.applied === true) {
             validated.add(punchId);
           }
 
@@ -309,17 +349,20 @@ function renderReviews(session: ReturnType<typeof tenantSession>, api: Api = {})
       if (match?.[2] === undefined && method === 'GET') {
         const own = api.detail?.(punchId);
         const detail = DETAILS[punchId];
-        return reply(
-          own ??
-            (detail === undefined
-              ? problem(404, 'NotFound')
-              : {
-                  status: 200,
-                  body: validated.has(punchId)
-                    ? { ...detail, status: 'Valid', statusReasonCategory: null }
-                    : detail,
-                }),
-        );
+        const send = () =>
+          reply(
+            own ??
+              (detail === undefined
+                ? problem(404, 'NotFound')
+                : {
+                    status: 200,
+                    body: validated.has(punchId)
+                      ? { ...detail, status: 'Valid', statusReasonCategory: null }
+                      : detail,
+                  }),
+          );
+        const held = api.detailHeld?.(punchId);
+        return held === undefined ? send() : held.then(send);
       }
     }
 
@@ -647,7 +690,7 @@ describe('"Validar" (07 POST /punches/{punchId}/validate; RN-170: a change of st
 
     await user.click(validateButton());
     expect(await within(panel()).findByRole('alert')).toHaveTextContent(
-      'Sin conexión: el marcaje J-7Q4K1-M9XA1 no se validó. Intenta de nuevo.',
+      'Sin conexión: no sabemos si el marcaje J-7Q4K1-M9XA1 se validó. Intenta de nuevo; no se validará dos veces.',
     );
     await user.click(validateButton());
 
@@ -660,6 +703,65 @@ describe('"Validar" (07 POST /punches/{punchId}/validate; RN-170: a change of st
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBe(keys[1]);
   });
+
+  it('reads the punch again when the answer was lost, and its row says «Válido» when the API did validate it (MINOR 4901712352)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderReviews(hr, {
+      validate: () => ({ status: 0, applied: true }),
+    });
+    await openAna(user);
+
+    await user.click(validateButton());
+
+    // Not "no se validó": nobody knows yet (07 §1.4). The punch is read again, and the API says it was validated.
+    expect(await within(panel()).findByRole('alert')).toHaveTextContent(
+      'Sin conexión: no sabemos si el marcaje J-7Q4K1-M9XA1 se validó. Intenta de nuevo; no se validará dos veces.',
+    );
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('rowheader', { name: /^Ana López/ })).getByText('Válido'),
+      ).toBeInTheDocument();
+    });
+    expect(within(panel()).getByText('Estado').nextElementSibling).toHaveTextContent('Válido');
+    expect(requestsTo(sent, `/api/v1/punches/${ana.punch.punchId}`)).toHaveLength(2);
+    expect(validateButton()).toBeDisabled();
+    expect(requestsTo(sent, `/api/v1/punches/${ana.punch.punchId}/validate`, 'POST')).toHaveLength(
+      1,
+    );
+  });
+
+  it('keeps "Validar" with the same key when the punch cannot be read again after a lost answer (the network is still down)', async () => {
+    const user = userEvent.setup();
+    const validatePath = `/api/v1/punches/${ana.punch.punchId}/validate`;
+    const lost = () => requestsTo(sent, validatePath, 'POST').length === 1;
+    const { sent } = renderReviews(hr, {
+      validate: (_punchId, attempt) => (attempt === 1 ? { status: 0 } : undefined),
+      detail: () => (lost() ? { status: 0 } : undefined),
+      history: () => (lost() ? { status: 0 } : undefined),
+    });
+    await openAna(user);
+    await within(panel()).findByText('Del 27/11/2026 al 10/12/2026: 3 válidos · 1 en revisión.');
+
+    await user.click(validateButton());
+    // The reads again also find no connection (with their retries): the panel keeps what it read, and "Validar" stays.
+    expect(
+      await within(panel()).findByText(
+        'No pudimos cargar sus últimos 14 días.',
+        {},
+        { timeout: 6000 },
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel()).getByText('Estado').nextElementSibling).toHaveTextContent('En revisión');
+    expect(validateButton()).toBeEnabled();
+
+    await user.click(validateButton());
+    await waitFor(() => {
+      expect(announced()).toHaveTextContent(/^Validaste el marcaje J-7Q4K1-M9XA1/);
+    });
+    const keys = requestsTo(sent, validatePath, 'POST').map((request) => request.key);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  }, 15_000);
 
   it('shows the support code of any other failure', async () => {
     const user = userEvent.setup();
@@ -730,6 +832,50 @@ describe('"Validar" (07 POST /punches/{punchId}/validate; RN-170: a change of st
       ).toBeInTheDocument();
     });
     expect(requestsTo(sent, `/api/v1/punches/${ana.punch.punchId}`)).toHaveLength(2);
+  });
+
+  it('validates the next punch with V while the previous one is still being read again (MINOR 4901712106)', async () => {
+    const user = userEvent.setup();
+    const { gate, release } = heldAnswer();
+    const anaValidated = () =>
+      requestsTo(sent, `/api/v1/punches/${ana.punch.punchId}/validate`, 'POST').length > 0;
+    const historyReads = () =>
+      requestsTo(sent, '/api/v1/punches').filter(
+        (request) => request.search.get('employeeId') === ana.employee.employeeId,
+      );
+    const { sent } = renderReviews(hr, {
+      items: [ana, anaOut, bruno],
+      // The 14 days of Ana read again after the validation of her entry are held. Her exit shows the same 14 days, so J does not cancel that read:
+      // the validation is over when its answer arrives, not when the reads end.
+      historyHeld: () => (anaValidated() ? gate : undefined),
+    });
+    await openAna(user);
+
+    await user.keyboard('v');
+    await waitFor(() => {
+      expect(announced()).toHaveTextContent(/^Validaste el marcaje J-7Q4K1-M9XA1 de Ana López/);
+    });
+    expect(historyReads()).toHaveLength(2);
+
+    await user.keyboard('j');
+    await within(panel()).findByText('Kiosco');
+    expect(validateButton()).toBeEnabled();
+    await user.keyboard('v');
+
+    await waitFor(() => {
+      expect(
+        requestsTo(sent, `/api/v1/punches/${anaOut.punch.punchId}/validate`, 'POST'),
+      ).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(announced()).toHaveTextContent(/^Validaste el marcaje J-7Q4K4-M9XA4 de Ana López/);
+    });
+    release();
+    await waitFor(() => {
+      for (const row of screen.getAllByRole('rowheader', { name: /^Ana López/ })) {
+        expect(within(row).getByText('Válido')).toBeInTheDocument();
+      }
+    });
   });
 
   it('keeps the comment written for the next punch when the validation of the previous one succeeds', async () => {

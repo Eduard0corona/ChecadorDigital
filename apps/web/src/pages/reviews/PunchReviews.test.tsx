@@ -207,15 +207,17 @@ const reviewsTable = () =>
     name: 'Marcajes en revisión, del riesgo más alto al más bajo y, en cada nivel, del más antiguo al más reciente',
   });
 
-/** The cells of the row of a worker, as their text. */
+/** The cells of the row of a worker after its header, as their text (the box of the batch before it is part 26f's, `BatchValidation.test.tsx`). */
 const rowOf = (name: string) => {
-  const row = screen.getByRole('rowheader', { name: new RegExp(`^${name}`) }).closest('tr');
+  const header = screen.getByRole('rowheader', { name: new RegExp(`^${name}`) });
+  const row = header.closest('tr');
   if (row === null) {
     throw new Error(`No row for ${name}`);
   }
 
   return within(row)
     .getAllByRole('cell')
+    .filter((cell) => header.compareDocumentPosition(cell) & Node.DOCUMENT_POSITION_FOLLOWING)
     .map((cell) => cell.textContent);
 };
 
@@ -267,11 +269,24 @@ describe('the list (09 UX-071: trabajador, fecha y hora, tipo, método, motivo e
     renderReviews(hr);
     const table = await reviewsTable();
 
+    // UX-071: "columnas: casilla, trabajador, …": the box of the batch first, for whoever validates (26f), named for a screen reader and with
+    // "Seleccionar todos" in its header.
+    const headers = within(table).getAllByRole('columnheader');
+    expect(headers.map((header) => header.textContent)).toEqual([
+      'Lote',
+      'Trabajador',
+      'Fecha y hora',
+      'Tipo',
+      'Método',
+      'Motivo',
+      'Riesgo',
+      'Antigüedad',
+    ]);
     expect(
-      within(table)
-        .getAllByRole('columnheader')
-        .map((header) => header.textContent),
-    ).toEqual(['Trabajador', 'Fecha y hora', 'Tipo', 'Método', 'Motivo', 'Riesgo', 'Antigüedad']);
+      within(headers[0] ?? table).getByRole('checkbox', {
+        name: 'Seleccionar todos menos los de riesgo Alto, hasta 50',
+      }),
+    ).toBeInTheDocument();
     // The order of the API (highest risk first, then the oldest), never sorted again by the browser.
     expect(
       within(table)
