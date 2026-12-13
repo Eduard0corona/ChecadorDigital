@@ -6,7 +6,7 @@ import { useCallback, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHoldsOverOthers } from '../../app/session';
 import { LoadingRows } from '../schedules/SchedulesPage';
-import { EvidencePanel } from './EvidencePanel';
+import { EvidencePanel, useValidation } from './EvidencePanel';
 import { FolioSearch } from './FolioSearch';
 import {
   EMPTY_FILTERS,
@@ -85,6 +85,10 @@ export function PunchReviewsPage() {
   const onStatus = useCallback((punchId: string, status: string) => {
     setStatuses((known) => (known[punchId] === status ? known : { ...known, [punchId]: status }));
   }, []);
+  // The choice of "Usar atajos de teclado" and a validation on its way belong to the page: the panel unmounts while the inbox is empty (applying or
+  // clearing the filters reads it again from nothing), and must not turn the shortcuts back on, nor lose the answer of "Validar", when it returns.
+  const [shortcuts, setShortcuts] = useState(true);
+  const validation = useValidation(onStatus);
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
@@ -113,9 +117,12 @@ export function PunchReviewsPage() {
             focusRequest={focusRequest}
             items={items}
             onSelect={setSelectedId}
+            onShortcutsChange={setShortcuts}
             onStatus={onStatus}
             selectedId={selectedId}
+            shortcuts={shortcuts}
             statusOf={statusOf}
+            validation={validation}
           />
         )}
       </div>

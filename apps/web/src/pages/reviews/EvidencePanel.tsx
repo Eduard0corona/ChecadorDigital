@@ -67,6 +67,15 @@ export interface EvidencePanelProps {
   statusOf: (item: PunchReviewItem) => string;
   /** A state of a punch learnt here (its validation, or a read that finds it no longer under review). */
   onStatus: (punchId: string, status: string) => void;
+  /**
+   * Whether V, J and K act ("Usar atajos de teclado", WCAG 2.1.4). It lives in the page, not here: the panel unmounts while the inbox is empty (after
+   * "Aplicar filtros", "Limpiar filtros" or a filter with no result), and a choice kept here would come back on by itself when it mounts again.
+   */
+  shortcuts: boolean;
+  /** Turns the shortcuts on or off. */
+  onShortcutsChange: (enabled: boolean) => void;
+  /** "Validar" and its result, from `useValidation` in the page: a validation on its way survives the panel unmounting. */
+  validation: Validation;
 }
 
 /**
@@ -85,12 +94,14 @@ export function EvidencePanel({
   onSelect,
   statusOf,
   onStatus,
+  shortcuts,
+  onShortcutsChange,
+  validation,
 }: EvidencePanelProps) {
   const { t } = useTranslation();
   const headingId = useId();
   const commentId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const [shortcuts, setShortcuts] = useState(true);
   const [moved, setMoved] = useState('');
   const [comment, setComment] = useState({ punchId: '', text: '' });
   const readsDetail = useHoldsOverOthers('Punch.View');
@@ -98,7 +109,6 @@ export function EvidencePanel({
   const position = items.findIndex((candidate) => candidate.punch.punchId === selectedId);
   const item = position === -1 ? null : (items[position] ?? null);
   const detail = usePunchDetail(item?.punch.punchId ?? null, readsDetail);
-  const validation = useValidation(onStatus);
   const text = item !== null && comment.punchId === item.punch.punchId ? comment.text : '';
 
   // A read that finds the punch in another state than the list gave (validated meanwhile by someone else, or by this person) says so in its row. It is
@@ -196,7 +206,7 @@ export function EvidencePanel({
       <h2 className="text-heading font-semibold" id={headingId}>
         {t(($) => $.page.punchReviews.evidence.heading)}
       </h2>
-      <ShortcutsSwitch enabled={shortcuts} onChange={setShortcuts} />
+      <ShortcutsSwitch enabled={shortcuts} onChange={onShortcutsChange} />
       <p
         aria-label={t(($) => $.page.punchReviews.evidence.movedLabel)}
         className="sr-only"
@@ -424,9 +434,9 @@ async function readAgain(queryClient: QueryClient, item: PunchReviewItem) {
  * same punch and comment sent again after a lost answer keep their key). SUPUESTO: no confirmation for one punch (UX-071 asks for it only for the
  * batch), and nothing to undo it here: the result is said at once with the folio (09 §2.5), and only "reabrir la revisión" of RH (07
  * `POST /punches/{punchId}/reopen-review`, RN-180) takes a punch back under review. A 409 (no longer under review) or a 404 (gone) reads the punch
- * again, so its row and its panel say where it is now.
+ * again, so its row and its panel say where it is now. Used by the page, which stays mounted while the panel comes and goes with the inbox.
  */
-function useValidation(onStatus: (punchId: string, status: string) => void) {
+export function useValidation(onStatus: (punchId: string, status: string) => void) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const keyFor = useIdempotencyKey();
@@ -478,6 +488,9 @@ function useValidation(onStatus: (punchId: string, status: string) => void) {
   });
   return { mutation, outcome };
 }
+
+/** "Validar" and the result of the last validation (see `useValidation`). */
+export type Validation = ReturnType<typeof useValidation>;
 
 /** A part of the panel that could not be read: why, the support code of an unexpected failure, and a retry when it may help. */
 function PartFailure({ error, onRetry }: { error: ApiProblem; onRetry: () => void }) {

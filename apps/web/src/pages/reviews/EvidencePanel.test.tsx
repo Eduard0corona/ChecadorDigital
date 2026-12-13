@@ -193,6 +193,8 @@ interface Api {
   folio?: (folio: string) => Reply;
   /** GET /punches/{punchId}/annotations. */
   notes?: (punchId: string) => Reply | undefined;
+  /** GET /punch-reviews: a promise holds its answer until it settles; by default it is answered at once. */
+  inbox?: () => Promise<void> | undefined;
 }
 
 const page = (items: unknown[], nextCursor: string | null = null): Reply => ({
@@ -254,7 +256,8 @@ function renderReviews(session: ReturnType<typeof tenantSession>, api: Api = {})
     }
 
     if (path === '/api/v1/punch-reviews' && method === 'GET') {
-      return reply(page(ITEMS));
+      const held = api.inbox?.();
+      return held === undefined ? reply(page(ITEMS)) : held.then(() => reply(page(ITEMS)));
     }
 
     if (path === '/api/v1/work-sites' && method === 'GET') {
@@ -730,6 +733,40 @@ describe('"Siguiente" (J) and "Anterior" (K), announced and that can be turned o
     expect(validateButton()).not.toHaveAttribute('aria-keyshortcuts');
     await user.keyboard('v');
     expect(sent.filter((request) => request.method === 'POST')).toEqual([]);
+  });
+
+  it('keeps the shortcuts off after the inbox is read again (the panel unmounts while it is empty; WCAG 2.1.4)', async () => {
+    const user = userEvent.setup();
+    // The inbox read again is held until the panel is seen gone, so the test does not depend on how fast the answer comes.
+    let gate: Promise<void> | undefined;
+    const { sent } = renderReviews(hr, { inbox: () => gate });
+    await reviewsTable();
+    await user.click(within(panel()).getByRole('checkbox', { name: 'Usar atajos de teclado' }));
+
+    // "Aplicar filtros" and "Limpiar filtros" read the inbox from nothing: the list empties and the panel goes, then comes back with the answer.
+    for (const action of ['Aplicar filtros', 'Limpiar filtros']) {
+      let release: () => void = () => undefined;
+      gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await user.click(screen.getByRole('button', { name: action }));
+      await waitFor(() => {
+        expect(screen.queryByRole('region', { name: 'Detalle del marcaje' })).toBeNull();
+      });
+      gate = undefined;
+      release();
+      await reviewsTable();
+      expect(
+        within(panel()).getByRole('checkbox', { name: 'Usar atajos de teclado' }),
+      ).not.toBeChecked();
+    }
+
+    await user.click(openButton('Ana López', '10/12/2026, 08:57'));
+    await within(panel()).findByText('App del celular');
+    expect(validateButton()).toBeEnabled();
+    expect(validateButton()).not.toHaveAttribute('aria-keyshortcuts');
+    await user.keyboard('v');
+    expect(requestsTo(sent, `/api/v1/punches/${ana.punch.punchId}/validate`, 'POST')).toEqual([]);
   });
 
   it('never acts while the person writes in a field of the page', async () => {
