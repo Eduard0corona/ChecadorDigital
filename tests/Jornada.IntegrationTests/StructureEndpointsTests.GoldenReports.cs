@@ -135,20 +135,65 @@ public sealed partial class StructureEndpointsTests
         lines.Length.ShouldBe(2_635 + 2, "the header, a line for each worker and date and the end of the last line");
         lines.Count(static line => line.Contains(",Sin registro,SR,", StringComparison.Ordinal)).ShouldBe(78);
         cells.Text.ShouldNotContain("Falta");
+        lines[1..^1].Select(static line => string.Join('|', line.Split(',')[^8..]))
+            .ShouldBe(
+                matrix.Body["rows"]!.AsArray().SelectMany(static row => row!["matrix"]!["cells"]!.AsArray()).Select(MatrixCsvCells),
+                "the CSV of REP-004 is the screen, date by date and in its order: status, abbreviation and flags");
 
         // The scope is applied in the server: HR of another employer, the executive viewer (D55: an empty scope until BLK-F3-003), the administrator of
-        // another tenant and a filter outside the scope see none of these rows.
+        // another tenant and a filter outside the scope see none of these rows, in any report or CSV (the three are in the audience of REP-019).
         using var hrOfBeta = await PersonAsync(identity, api, Roles.HrGeneralist, "Employer", beta);
         using var executive = await PersonAsync(identity, api, Roles.ExecutiveViewer, "Employer", FactRows.Employer);
         using var otherAdmin = await PersonInAsync(identity, api, Roles.TenantAdmin, TestDatabase.TenantB.Value);
-        foreach (var (client, who) in new[] { (hrOfBeta, "HR of another employer"), (executive, "the executive viewer"), (otherAdmin, "another tenant") })
+        foreach (var (client, who, filter, exports) in new[]
+                 {
+                     (hrOfBeta, "HR of another employer", string.Empty, true), (executive, "the executive viewer", string.Empty, false),
+                     (otherAdmin, "another tenant", string.Empty, true), (hr, "a filter outside the scope", $"&employerId={beta}", true),
+                 })
         {
-            var none = await ReportAsync(client, "attendance", GoldenRange);
-            none.Status.ShouldBe(HttpStatusCode.OK, who);
-            (Figure(none.Body, "workers"), Figure(none.Body, "workerDays")).ShouldBe((0, 0), who);
+            await SeesNothingAsync(client, $"{who}: ", filter, exports);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="client"/> reads none of the golden rows: REP-005, REP-010 and REP-019 come with zero workers, no rows and no highlight (no name of
+    /// León), and their CSV is the header and a line <c>Total</c> equal to the empty screen; REP-004 has no row and its CSV is only the header. A role
+    /// without <c>Report.Export</c> (the executive viewer) gets a 403 for every CSV instead.
+    /// </summary>
+    private static async Task SeesNothingAsync(HttpClient client, string who, string filter, bool exports)
+    {
+        foreach (var report in (string[])["attendance", "worked-vs-scheduled", "record-quality"])
+        {
+            var none = await ReportAsync(client, report, GoldenRange + "&groupBy=workSite" + filter);
+            none.Status.ShouldBe(HttpStatusCode.OK, who + report + " " + none.Body.ToJsonString());
+            (Figure(none.Body, "workers"), Figure(none.Body, "workerDays")).ShouldBe((0, 0), who + report);
+            none.Body["rows"]!.AsArray().ShouldBeEmpty(who + report);
+            (none.Body["highlights"]?.AsArray() ?? []).ShouldBeEmpty(who + report);
+            var csv = await ExportAsync(client, report, GoldenRange + "&groupBy=workSite&separator=semicolon" + filter);
+            if (exports)
+            {
+                AddsUpAsTheScreen(csv, none.Body);
+            }
+            else
+            {
+                csv.Status.ShouldBe(HttpStatusCode.Forbidden, who + report + " CSV");
+            }
         }
 
-        Figure((await ReportAsync(hr, "attendance", GoldenRange + $"&employerId={beta}")).Body, "workerDays").ShouldBe(0, "a filter never widens");
+        var matrix = await ReportAsync(client, "REP-004", GoldenRange + "&limit=100" + filter);
+        matrix.Status.ShouldBe(HttpStatusCode.OK, who + "REP-004 " + matrix.Body.ToJsonString());
+        matrix.Body["rowCount"]!.GetValue<int>().ShouldBe(0, who + "REP-004");
+        matrix.Body["rows"]!.AsArray().ShouldBeEmpty(who + "REP-004");
+        var cells = await ExportAsync(client, "REP-004", GoldenRange + filter);
+        if (!exports)
+        {
+            cells.Status.ShouldBe(HttpStatusCode.Forbidden, who + "REP-004 CSV");
+            return;
+        }
+
+        cells.Status.ShouldBe(HttpStatusCode.OK, who + cells.Text);
+        var lines = cells.Text.Split("\r\n");
+        (lines.Length, lines[^1]).ShouldBe((2, string.Empty), who + "REP-004 CSV: only the header");
     }
 
     /// <summary>
@@ -291,6 +336,26 @@ public sealed partial class StructureEndpointsTests
 
     private static object CsvCell(string cell) =>
         decimal.TryParse(cell, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number) ? number : cell;
+
+    /// <summary>The label and abbreviation of each status of the matrix as 04 REP-004 writes them (an oracle apart from <c>ReportCsv</c>).</summary>
+    private static readonly Dictionary<string, (string Label, string Abbreviation)> MatrixTexts = new(StringComparer.Ordinal)
+    {
+        ["Attended"] = ("Asistió", "A"), ["Incomplete"] = ("Incompleta", "I"), ["UnderReview"] = ("En revisión", "?"),
+        ["WithoutRecord"] = ("Sin registro", "SR"), ["Pending"] = ("Pendiente", "…"), ["Rest"] = ("Descanso", "D"), ["Holiday"] = ("Festivo", "Fe"),
+        ["Remote"] = ("Remoto", "Rm"), ["NoSchedule"] = ("Sin horario", "SH"), ["Exempt"] = ("Exento", "Ex"), ["NotInForce"] = ("No vigente", "—"),
+    };
+
+    /// <summary>The last eight cells a line of the CSV of REP-004 must carry for a cell of the screen (date, status, abbreviation and the five flags), joined by |.</summary>
+    private static string MatrixCsvCells(JsonNode? cell)
+    {
+        var (label, abbreviation) = cell!["status"]?.GetValue<string>() is { } status ? MatrixTexts[status] : (string.Empty, string.Empty);
+        return string.Join(
+            '|',
+            cell["date"]!.GetValue<string>(), label, abbreviation, YesNo(cell["worked"]), YesNo(cell["provisional"]), YesNo(cell["corrected"]),
+            YesNo(cell["disputed"]), cell["noAgreement"] is { } none ? YesNo(none) : string.Empty);
+
+        static string YesNo(JsonNode? flag) => flag!.GetValue<bool>() ? "Sí" : "No";
+    }
 
     private static string?[] Notices(JsonObject report) => [.. report["notices"]!.AsArray().Select(static notice => notice!.GetValue<string>())];
 
