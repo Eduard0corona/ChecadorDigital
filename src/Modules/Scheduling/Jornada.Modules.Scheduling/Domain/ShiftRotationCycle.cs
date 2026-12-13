@@ -145,15 +145,50 @@ internal sealed record ShiftRotationCycle
         var rest = Enumerable.Range(0, Length)
             .Select(start => Enumerable.Range(start, DaysPerWeek).Count(position => Positions[position % Length].IsRest))
             .ToArray();
-        var shortOfRest = rest.Select(days => days < restDaysPerWeek).ToArray();
-        if (shortOfRest.All(static isShort => isShort))
+        return [.. Runs(rest.Select(days => days < restDaysPerWeek).ToArray()).Select(run => (run[0], rest[run[0]]))];
+    }
+
+    /// <summary>
+    /// The windows of seven days in a row of the cycle, from each position and across its end, whose scheduled time is longer than
+    /// <paramref name="weeklyMax"/> (RN-047, art. 59): one per run of such windows, the one of the run with the most hours (the first of them on a tie),
+    /// with its hours. Empty when no seven days in a row are longer.
+    /// </summary>
+    /// <param name="scheduled"><c>S_d</c> of each position, from position 0; zero on a rest position.</param>
+    /// <param name="weeklyMax">The longest ordinary week (<c>weekly_max_ordinary_hours</c>).</param>
+    public IReadOnlyList<(int Start, Duration Scheduled)> WindowsOverWeeklyMax(IReadOnlyList<Duration> scheduled, Duration weeklyMax)
+    {
+        ArgumentNullException.ThrowIfNull(scheduled);
+        if (scheduled.Count != Length)
         {
-            return [(0, rest[0])];
+            throw new ArgumentException($"The cycle has {Length} positions, and each one has its scheduled time.", nameof(scheduled));
         }
 
-        return [.. Enumerable.Range(0, Length)
-            .Where(start => shortOfRest[start] && !shortOfRest[(start + Length - 1) % Length])
-            .Select(start => (start, rest[start]))];
+        var weeks = Enumerable.Range(0, Length)
+            .Select(start => Enumerable.Range(start, DaysPerWeek).Aggregate(Duration.Zero, (sum, position) => sum + scheduled[position % Length]))
+            .ToArray();
+        return [.. Runs(weeks.Select(week => week > weeklyMax).ToArray()).Select(run => run.MaxBy(start => weeks[start])).Select(start => (start, weeks[start]))];
+    }
+
+    /// <summary>
+    /// The runs of windows that hold <paramref name="flags"/>, each from its first window, in the order of the cycle and across its end: a run starts
+    /// where the window before it does not hold. When every window holds, a single run from position 0.
+    /// </summary>
+    private static IEnumerable<int[]> Runs(bool[] flags)
+    {
+        var length = flags.Length;
+        if (flags.All(static flag => flag))
+        {
+            yield return [.. Enumerable.Range(0, length)];
+            yield break;
+        }
+
+        for (var start = 0; start < length; start++)
+        {
+            if (flags[start] && !flags[(start + length - 1) % length])
+            {
+                yield return [.. Enumerable.Range(start, length).Select(position => position % length).TakeWhile(position => flags[position])];
+            }
+        }
     }
 
     private void CheckOffset(int offset)

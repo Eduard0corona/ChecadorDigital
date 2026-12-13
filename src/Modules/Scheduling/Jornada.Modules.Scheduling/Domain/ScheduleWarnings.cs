@@ -38,20 +38,27 @@ internal sealed record ScheduleLimits(
     };
 }
 
-/// <summary>A warning of RN-047 on a version of a template: what exceeds the law and from when.</summary>
-/// <param name="Code">What it warns of (<see cref="ScheduleWarnings"/>).</param>
-/// <param name="LegalBasis">The article: <c>LFT 61</c>, <c>LFT 59</c>, <c>LFT 63</c> or <c>LFT 69</c>.</param>
-/// <param name="Day">The day of the week it is about (<c>Mon</c> to <c>Sun</c>); null for the whole week.</param>
+/// <summary>
+/// A finding of RN-047 on a version of a template, a rotation or the days of a minor: what exceeds the law and from when. Whether it warns or blocks is
+/// decided by <see cref="ScheduleActions.Decide"/>.
+/// </summary>
+/// <param name="Code">What it is about (<see cref="ScheduleWarnings"/>, <see cref="MinorScheduleRules"/>).</param>
+/// <param name="LegalBasis">The article: <c>LFT 61</c>, <c>LFT 59</c>, <c>LFT 63</c>, <c>LFT 69</c>, <c>LFT 177</c> or <c>LFT 178</c>.</param>
+/// <param name="Day">The day of the week it is about (<c>Mon</c> to <c>Sun</c>); null for the whole week or for a position of a rotation.</param>
 /// <param name="From">The first day the limit it exceeds is in force.</param>
 /// <param name="Message">What it says to the person who saves it, in Spanish.</param>
-internal sealed record ScheduleWarning(string Code, string LegalBasis, string? Day, LocalDate From, string Message);
+/// <param name="Date">
+/// The date it is about, for the days of a worker (the rules of minors, <see cref="MinorScheduleRules"/>; the first day of the week for a week); null for a
+/// template or a rotation, which have no dates.
+/// </param>
+internal sealed record ScheduleWarning(string Code, string LegalBasis, string? Day, LocalDate From, string Message, LocalDate? Date = null);
 
 /// <summary>
 /// The validation of a version when it is saved (RN-047, RF-TUR-002, RF-TUR-005 and RF-TUR-006): the daily maximum of art. 61 by the type of each day, the
 /// weekly maximum of art. 59, the rest of a continuous workday of art. 63 and the rest day of art. 69, with each set of legal values in force over the
-/// days evaluated. SUPUESTO: in BLK-F1-004 every rule warns (<c>P.Attendance.schedule_excess_action</c> = <c>warn</c>, its default, until the policies of
-/// BLK-F1-005); the rules of minors (art. 177 and 178) need the worker and block in BLK-F2-003 (parts 3b and 3i of its note); a rotation is checked by
-/// <see cref="OfRotation"/>.
+/// days evaluated; a rotation is checked by <see cref="OfRotation"/>. Whether a finding warns or blocks is not decided here but by
+/// <see cref="ScheduleActions.Decide"/> (<c>P.Attendance.schedule_excess_action</c>, BLK-F2-003 part 3b); the rules of minors (art. 177 and 178) need
+/// the worker and are <see cref="MinorScheduleRules"/>.
 /// </summary>
 internal static class ScheduleWarnings
 {
@@ -92,19 +99,12 @@ internal static class ScheduleWarnings
             {
                 var resolved = day.Resolve(OnOrAfter(limits.From, weekday), DateTimeZone.Utc);
                 weekly += resolved.Scheduled;
-                var type = resolved.Classify(limits.Night, limits.MixedNightThreshold).Type;
-                var max = limits.DailyMax(type);
-                if (resolved.Scheduled > max)
+                if (DailyExcess(resolved, limits) is { } excess)
                 {
-                    Add(warnings, new ScheduleWarning(
-                        DailyMaxExceeded,
-                        "LFT 61",
-                        Code(weekday),
-                        limits.From,
-                        $"El {Name(weekday)} programa {Hours(resolved.Scheduled)} h y el máximo diario de una jornada {TypeName(type)} es de {Hours(max)} h (art. 61)."));
+                    Add(warnings, new ScheduleWarning(DailyMaxExceeded, "LFT 61", Code(weekday), limits.From, $"El {Name(weekday)} programa {excess} (art. 61)."));
                 }
 
-                if (day.Continuous && !day.Breaks.Any(scheduled => scheduled.Type is BreakType.Meal or BreakType.Rest && day.MinutesWithin(scheduled) >= limits.MinContinuousBreakMinutes))
+                if (LacksContinuousBreak(day, limits))
                 {
                     Add(warnings, new ScheduleWarning(
                         ContinuousShiftWithoutBreak,
@@ -140,27 +140,81 @@ internal static class ScheduleWarnings
     }
 
     /// <summary>
-    /// What a rotation exceeds of art. 69 under each set of <paramref name="periods"/> (RN-047: "&gt; 6 días programados consecutivos o semana sin
-    /// <c>RestDay</c>"; RF-TUR-008 CA1), the first one first; a warning repeated by a later set is kept once, with the first day it applies.
+    /// What a rotation exceeds of RN-047 under each set of <paramref name="periods"/>, the first one first; a warning repeated by a later set is kept once,
+    /// with the first day it applies. Each position is the shift of its version (<paramref name="versions"/>), read in wall-clock time as the days of a
+    /// template (<see cref="Of"/>), and the positions are named as RN-042 counts them (position 1 is index 0). By set, in this order:
     /// <list type="bullet">
-    /// <item>Every seven days in a row of the cycle, from any position and across its end, hold at least <c>weekly_rest_days_per_6_worked</c> rest
-    /// positions (<see cref="ShiftRotationCycle.WindowsShortOfRest"/>). With the one rest day of the law, that is exactly "no more than six days
-    /// programmed in a row"; it also means that no calendar week of any crew lacks its rest day.</item>
-    /// <item><c>SUPUESTO:</c> the windows start at every position, whatever the anchor, the crews and the first day of the week: the cycle is evaluated
-    /// once for every crew it may ever have (a crew is added later, and <c>week_start_day</c> is a versioned parameter that can change). With a cycle
-    /// of a multiple of seven days, a crew sees only some of those windows, so the rotation may warn of a week that no crew of today works.</item>
-    /// <item>One warning per run of windows that fall short, naming its first position as RN-042 counts them (position 1 is index 0).</item>
+    /// <item>Art. 61 (RF-TUR-002 CA2, RF-TUR-005): each shift longer than the daily maximum of its type (RN-045 of that shift). One warning for all the
+    /// positions with the same hours and the same type.</item>
+    /// <item>Art. 63 (RF-TUR-006 CA2): each continuous shift without a meal or a rest of at least <c>min_break_continuous_shift_minutes</c> inside it,
+    /// as for a template. One warning for all those positions.</item>
+    /// <item>Art. 59 (RF-TUR-002 CA1, CP-16): every seven days in a row of the cycle, from any position and across its end, longer than
+    /// <c>weekly_max_ordinary_hours</c> (<see cref="ShiftRotationCycle.WindowsOverWeeklyMax"/>). One warning per run of such windows, naming the
+    /// window of the run with the most hours. <c>SUPUESTO:</c> the week of a rotation is every seven days in a row, as for art. 69 below, not only
+    /// the calendar weeks a crew of today works.</item>
+    /// <item>Art. 69 (RF-TUR-008 CA1; part 3a): every seven days in a row of the cycle hold at least <c>weekly_rest_days_per_6_worked</c> rest positions
+    /// (<see cref="ShiftRotationCycle.WindowsShortOfRest"/>). With the one rest day of the law, that is exactly "no more than six days programmed in a
+    /// row"; it also means that no calendar week of any crew lacks its rest day. One warning per run of windows that fall short, naming its first
+    /// position.</item>
     /// </list>
-    /// The daily maximum of art. 61, the rest of art. 63 and the weekly maximum of art. 59 of a rotation need the shifts of its positions, read from their
-    /// versions: part 3b.
+    /// <c>SUPUESTO:</c> the windows start at every position, whatever the anchor, the crews and the first day of the week: the cycle is evaluated once
+    /// for every crew it may ever have (a crew is added later, and <c>week_start_day</c> is a versioned parameter that can change). With a cycle of a
+    /// multiple of seven days, a crew sees only some of those windows, so the rotation may warn of a week that no crew of today works.
     /// </summary>
-    public static IReadOnlyList<ScheduleWarning> OfRotation(ShiftRotationCycle rotation, IReadOnlyList<ScheduleLimits> periods)
+    /// <param name="rotation">The cycle.</param>
+    /// <param name="versions">
+    /// The definition of each version its shifts name. That each one exists in the tenant and works the day of its shift is checked before, against the
+    /// database (part 3e): a shift without its day here is a mistake of the caller.
+    /// </param>
+    /// <param name="periods">The legal values in force over the days evaluated.</param>
+    /// <exception cref="ArgumentException">A shift names a version that is not in <paramref name="versions"/> or a day that version does not work.</exception>
+    public static IReadOnlyList<ScheduleWarning> OfRotation(
+        ShiftRotationCycle rotation, IReadOnlyDictionary<Guid, ScheduleDefinition> versions, IReadOnlyList<ScheduleLimits> periods)
     {
         ArgumentNullException.ThrowIfNull(rotation);
+        ArgumentNullException.ThrowIfNull(versions);
         ArgumentNullException.ThrowIfNull(periods);
+        var shifts = rotation.Positions.Select(position => position.Shift is { } shift ? DayOf(versions, shift) : null).ToArray();
         List<ScheduleWarning> warnings = [];
         foreach (var limits in periods)
         {
+            var resolved = shifts.Select(day => day?.Resolve(limits.From, DateTimeZone.Utc)).ToArray();
+
+            var excesses = Enumerable.Range(0, rotation.Length)
+                .Select(position => (Position: position, Excess: resolved[position] is { } day ? DailyExcess(day, limits) : null))
+                .Where(static item => item.Excess is not null)
+                .GroupBy(static item => item.Excess!, StringComparer.Ordinal);
+            foreach (var excess in excesses)
+            {
+                var (subject, single) = CyclePositions([.. excess.Select(static item => item.Position)]);
+                Add(warnings, new ScheduleWarning(
+                    DailyMaxExceeded, "LFT 61", null, limits.From, $"{subject} {(single ? "programa" : "programan")} {excess.Key} (art. 61)."));
+            }
+
+            int[] continuous = [.. Enumerable.Range(0, rotation.Length).Where(position => shifts[position] is { } day && LacksContinuousBreak(day, limits))];
+            if (continuous.Length > 0)
+            {
+                var (subject, single) = CyclePositions(continuous);
+                Add(warnings, new ScheduleWarning(
+                    ContinuousShiftWithoutBreak,
+                    "LFT 63",
+                    null,
+                    limits.From,
+                    $"{subject} {(single ? "es una jornada continua" : "son jornadas continuas")} sin un descanso de al menos "
+                    + $"{limits.MinContinuousBreakMinutes.ToString(CultureInfo.InvariantCulture)} minutos (art. 63)."));
+            }
+
+            foreach (var (start, scheduled) in rotation.WindowsOverWeeklyMax([.. resolved.Select(static day => day?.Scheduled ?? Duration.Zero)], limits.WeeklyMax))
+            {
+                Add(warnings, new ScheduleWarning(
+                    WeeklyMaxExceeded,
+                    "LFT 59",
+                    null,
+                    limits.From,
+                    $"Los 7 días seguidos desde el día {(start + 1).ToString(CultureInfo.InvariantCulture)} del ciclo programan {Hours(scheduled)} h y exceden "
+                    + $"el máximo semanal de {Hours(limits.WeeklyMax)} h vigente en {limits.From.Year.ToString(CultureInfo.InvariantCulture)}."));
+            }
+
             foreach (var (start, restDays) in rotation.WindowsShortOfRest(limits.WeeklyRestDays))
             {
                 Add(warnings, new ScheduleWarning(
@@ -176,6 +230,70 @@ internal static class ScheduleWarnings
         return warnings;
     }
 
+    /// <summary>
+    /// What a day longer than the daily maximum of its type says after "programa" (art. 61; <c>10 h y el máximo diario de una jornada diurna es de 8
+    /// h</c>), or null when it is not longer.
+    /// </summary>
+    internal static string? DailyExcess(ScheduledDay day, ScheduleLimits limits)
+    {
+        var type = day.Classify(limits.Night, limits.MixedNightThreshold).Type;
+        var max = limits.DailyMax(type);
+        return day.Scheduled > max ? $"{Hours(day.Scheduled)} h y el máximo diario de una jornada {TypeName(type)} es de {Hours(max)} h" : null;
+    }
+
+    /// <summary>
+    /// Whether a continuous day lacks the rest of art. 63: a <c>Meal</c> or a <c>Rest</c> that gives at least <c>min_break_continuous_shift_minutes</c>
+    /// inside it (<see cref="DayDefinition.MinutesWithin"/>), whether it counts or not.
+    /// </summary>
+    private static bool LacksContinuousBreak(DayDefinition day, ScheduleLimits limits) =>
+        day.Continuous && !day.Breaks.Any(scheduled => scheduled.Type is BreakType.Meal or BreakType.Rest && day.MinutesWithin(scheduled) >= limits.MinContinuousBreakMinutes);
+
+    /// <summary>The day of the week of a version that a shift of a rotation works.</summary>
+    private static DayDefinition DayOf(IReadOnlyDictionary<Guid, ScheduleDefinition> versions, RotationShift shift) =>
+        versions.TryGetValue(shift.WorkScheduleVersionId, out var definition) && definition.Days.TryGetValue(shift.Day, out var day)
+            ? day
+            : throw new ArgumentException($"The version {shift.WorkScheduleVersionId} of a shift is not given or does not work {shift.Day}.", nameof(versions));
+
+    /// <summary>
+    /// Positions of a cycle in Spanish as the subject of a sentence, counted from 1 (<c>El día 3 del ciclo</c>, <c>Los días 1 y 2 del ciclo</c>,
+    /// <c>Los días 1 a 5 y 8 del ciclo</c>), and whether it is a single one. Three or more positions in a row are a range.
+    /// </summary>
+    /// <param name="positions">Indexes of positions, in order, at least one.</param>
+    private static (string Subject, bool Single) CyclePositions(int[] positions)
+    {
+        if (positions.Length == 1)
+        {
+            return ($"El día {(positions[0] + 1).ToString(CultureInfo.InvariantCulture)} del ciclo", true);
+        }
+
+        List<string> items = [];
+        for (var first = 0; first < positions.Length;)
+        {
+            var last = first;
+            while (last + 1 < positions.Length && positions[last + 1] == positions[last] + 1)
+            {
+                last++;
+            }
+
+            if (last - first >= 2)
+            {
+                items.Add($"{(positions[first] + 1).ToString(CultureInfo.InvariantCulture)} a {(positions[last] + 1).ToString(CultureInfo.InvariantCulture)}");
+            }
+            else
+            {
+                items.AddRange(positions.Skip(first).Take(last - first + 1).Select(static position => (position + 1).ToString(CultureInfo.InvariantCulture)));
+            }
+
+            first = last + 1;
+        }
+
+        return ($"Los días {Spanish(items)} del ciclo", false);
+    }
+
+    /// <summary>Items joined as in Spanish: <c>a</c>, <c>a y b</c>, <c>a, b y c</c>.</summary>
+    private static string Spanish(List<string> items) =>
+        items.Count == 1 ? items[0] : string.Join(", ", items.Take(items.Count - 1)) + " y " + items[^1];
+
     /// <summary>Adds a warning unless an earlier set already gave the same one.</summary>
     private static void Add(List<ScheduleWarning> warnings, ScheduleWarning warning)
     {
@@ -186,15 +304,18 @@ internal static class ScheduleWarnings
     }
 
     /// <summary>Hours with at most two decimals and a point (<c>7.5</c>, <c>48</c>).</summary>
-    private static string Hours(Duration duration) => decimal.Round((decimal)duration.TotalMinutes / 60m, 2).ToString("0.##", CultureInfo.InvariantCulture);
+    internal static string Hours(Duration duration) => decimal.Round((decimal)duration.TotalMinutes / 60m, 2).ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>A number of days in Spanish (<c>0 días</c>, <c>1 día</c>, <c>2 días</c>).</summary>
     private static string Days(int days) => days.ToString(CultureInfo.InvariantCulture) + (days == 1 ? " día" : " días");
 
-    private static string Code(IsoDayOfWeek weekday) => DayCodes[(int)weekday - 1];
+    /// <summary>The code of a day of the week (<c>Mon</c> to <c>Sun</c>).</summary>
+    internal static string Code(IsoDayOfWeek weekday) => DayCodes[(int)weekday - 1];
 
-    private static string Name(IsoDayOfWeek weekday) => DayNames[(int)weekday - 1];
+    /// <summary>The name of a day of the week in Spanish (<c>lunes</c> to <c>domingo</c>).</summary>
+    internal static string Name(IsoDayOfWeek weekday) => DayNames[(int)weekday - 1];
 
+    /// <summary>The type of a workday in Spanish (<c>diurna</c>, <c>nocturna</c>, <c>mixta</c>).</summary>
     private static string TypeName(WorkdayType type) => type switch
     {
         WorkdayType.Day => "diurna",
