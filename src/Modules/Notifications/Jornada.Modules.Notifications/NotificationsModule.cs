@@ -1,8 +1,13 @@
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Notifications.Center;
+using Jornada.Modules.Notifications.Events;
 using Jornada.Modules.Notifications.Persistence;
+using Jornada.Modules.Notifications.Retention;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jornada.Modules.Notifications;
 
@@ -19,15 +24,39 @@ public static class NotificationsModule
     internal const string Schema = "notif";
 
     /// <summary>
-    /// Registers the module in the container: the context of the <c>notif</c> schema (BLK-F1-021 part 21b) and the command and query handlers and validators
-    /// of this assembly (the in-app center, part 21c).
+    /// Registers the module in the container: the context of the <c>notif</c> schema (BLK-F1-021 part 21b), the command and query handlers and validators
+    /// of this assembly (the in-app center, part 21c) and the handlers of the category <c>Notifications</c> for the pipeline of retention and ARCO of
+    /// Compliance (D56; part 21e-1), one per table.
     /// </summary>
     public static IServiceCollection AddNotificationsModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddTenantDbContext<NotificationsDbContext>(Schema);
+
+        // Registered, never called yet: the pipeline of BLK-F1-033 (part 33c-2) is their only entry, and no job deletes the notifications past their 90
+        // days until it exists (D28; 06 §8).
+        services.AddScoped<IPersonalDataHandler, NotificationDeliveriesHandler>();
+        services.AddScoped<IPersonalDataHandler, NotificationRecordsHandler>();
         return services.AddJornadaApplication(typeof(NotificationsModule).Assembly);
+    }
+
+    /// <summary>
+    /// Registers what only the worker runs of the module (after <see cref="AddNotificationsModule"/> and <c>AddOutboxDispatcher</c>): the consumers of the
+    /// events of F1 that notify a worker (BLK-F1-021 part 21e-1), each in the tenant of its event and once per event: <c>CorrectionProposedV1</c> (N-07),
+    /// <c>CorrectionReminderDueV1</c> (N-08) and <c>CorrectionResolvedV1</c> (N-10). Their recipients come from Organization (<c>Recipients</c>).
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddNotificationsWorker(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.TryAddScoped<INotificationWriter, NotificationWriter>();
+        services.AddIntegrationEventConsumer<CorrectionProposedV1, CorrectionProposedConsumer>();
+        services.AddIntegrationEventConsumer<CorrectionReminderDueV1, CorrectionReminderConsumer>();
+        services.AddIntegrationEventConsumer<CorrectionResolvedV1, CorrectionResolvedConsumer>();
+        return services;
     }
 
     /// <summary>
