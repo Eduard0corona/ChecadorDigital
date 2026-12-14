@@ -9,8 +9,8 @@ namespace Jornada.Modules.Notifications.Events;
 
 /// <summary>
 /// A notification as a consumer of an integration event decides it, before it is stored (05 §10.2 steps 2 to 4; BLK-F1-021 part 21e-1): its id, its event, its
-/// recipient, what it is about, the values of its in-app template, the screen it opens and its plan of deliveries. Pure: the consumer reads the recipient and
-/// the clock, and <see cref="INotificationWriter"/> stores it.
+/// recipient, what it is about, the values of its in-app template and the screen it opens. Pure: the consumer reads the recipient and the clock, and
+/// <see cref="INotificationWriter"/> stores it with the deliveries that <see cref="PlanFor"/> gives for the channels of the environment.
 /// </summary>
 /// <param name="Id">The id of the notification, the same for every delivery of the event it comes from (<see cref="NotificationIds"/>).</param>
 /// <param name="Definition">Its event in the catalog.</param>
@@ -18,19 +18,25 @@ namespace Jornada.Modules.Notifications.Events;
 /// <param name="SubjectId">The id of its subject, as its integration event carries it.</param>
 /// <param name="PayloadJson">The values of its in-app template (<see cref="NotificationPayloadBuilder"/>).</param>
 /// <param name="DeepLink">The screen it opens: a path of the web (09 §3.2).</param>
-/// <param name="Plan">Its deliveries by push and e-mail.</param>
 internal sealed record NotificationDraft(
-    Guid Id, NotificationEventDefinition Definition, UserId Recipient, Guid SubjectId, string PayloadJson, string DeepLink, DeliveryPlan Plan)
+    Guid Id, NotificationEventDefinition Definition, UserId Recipient, Guid SubjectId, string PayloadJson, string DeepLink)
 {
     /// <summary>
-    /// What every recipient can be reached by while push and its tokens (part 21h) and e-mail (part 21f, D58) do not exist: nothing. With both channels off
-    /// (<see cref="ChannelSwitches.Off"/>) the plan skips them for <see cref="SkipReason.ChannelDisabled"/> before it reads the reach.
+    /// What every recipient is taken to be reachable by when the notification is created: no push token (push and its tokens arrive with part 21h, D60) and
+    /// an address, which the job of e-mail reads only when it sends (part 21f). With a channel off the plan skips it for
+    /// <see cref="SkipReason.ChannelDisabled"/> before it reads the reach.
     /// </summary>
     /// <remarks>
-    /// <c>SUPUESTO</c> (part 21e-1): the tokens and the address are not read until their channel exists. With push and e-mail off (D58, D60) everything
-    /// arrives in-app, and the deliveries of the default channels are recorded as skipped with their reason (RF-NOT-001).
+    /// <c>SUPUESTO</c> (parts 21e-1 and 21f): the tokens and the address are not read when the notification is created. With push and e-mail off (D58, D60,
+    /// the default of every environment) everything arrives in-app, and the deliveries of the default channels are recorded as skipped with their reason
+    /// (RF-NOT-001). With e-mail on, its delivery is pending, and the job of e-mail skips it with <see cref="SkipReason.NoEmailAddress"/> if the recipient has
+    /// no confirmed address when it is due: the address is never stored in <c>notif</c>.
     /// </remarks>
-    public static RecipientReach UnreadReach { get; } = new(ActivePushTokens: 0, HasEmailAddress: false);
+    public static RecipientReach ReachAtCreation { get; } = new(ActivePushTokens: 0, HasEmailAddress: true);
+
+    /// <summary>Its deliveries by push and e-mail with the channels of the environment turned on as <paramref name="switches"/> says.</summary>
+    /// <param name="switches">The channels on (<see cref="Email.EmailDeliveryOptions.Switches"/>; <see cref="ChannelSwitches.Off"/> by default).</param>
+    public DeliveryPlan PlanFor(ChannelSwitches switches) => ChannelFallback.Plan(Definition.DefaultChannels, ReachAtCreation, switches);
 
     /// <summary>The draft of a notification of <paramref name="definition"/> for <paramref name="recipient"/> about <paramref name="subjectId"/>.</summary>
     /// <param name="tenant">The tenant of the event.</param>
@@ -60,8 +66,7 @@ internal sealed record NotificationDraft(
             recipient,
             subjectId,
             payloadJson,
-            deepLink,
-            ChannelFallback.Plan(definition.DefaultChannels, UnreadReach, ChannelSwitches.Off));
+            deepLink);
     }
 }
 
