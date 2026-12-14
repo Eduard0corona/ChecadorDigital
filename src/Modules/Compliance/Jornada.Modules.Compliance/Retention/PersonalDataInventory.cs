@@ -1,0 +1,316 @@
+using System.Text.RegularExpressions;
+using Jornada.Modules.Compliance.Contracts.Retention;
+
+namespace Jornada.Modules.Compliance.Retention;
+
+/// <summary>Where a pair category–store of the inventory stands (BLK-F1-033 §2, item 5; D56: partial delivery with the pending named).</summary>
+internal enum PersonalDataStoreStatus
+{
+    /// <summary>The store exists and a registered <see cref="IPersonalDataHandler"/> covers the pair.</summary>
+    Handled,
+
+    /// <summary>The store exists and holds personal data of the category, and its handler is still to be written by the block or part named.</summary>
+    HandlerPending,
+
+    /// <summary>The store does not exist yet: the block named creates it, and with it its handler (D56).</summary>
+    StorePending,
+}
+
+/// <summary>
+/// One pair category–store of the inventory (BLK-F1-033 §2): the category of personal data, the store that holds it and where the pair stands.
+/// </summary>
+/// <remarks>
+/// <c>SUPUESTO</c> (part 33c-2b): a pending pair names who closes it, a block of 10 (<c>BLK-F1-023</c>) or a part of this block (<c>33i-1</c>), never free
+/// text; a handled pair names none.
+/// </remarks>
+internal sealed partial record PersonalDataInventoryEntry
+{
+    private PersonalDataInventoryEntry(DataCategory category, PersonalDataStore store, PersonalDataStoreStatus status, string? pendingIn)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        if (!Enum.IsDefined(category))
+        {
+            throw new ArgumentOutOfRangeException(nameof(category), category, "A category of 06 ENT-RetentionPolicy.");
+        }
+
+        if (status is PersonalDataStoreStatus.Handled != pendingIn is null || (pendingIn is not null && !PendingName().IsMatch(pendingIn)))
+        {
+            throw new ArgumentException("A pending pair names its block (BLK-Fx-nnn) or its part (33x or 33x-n); a handled pair names none.", nameof(pendingIn));
+        }
+
+        Category = category;
+        Store = store;
+        Status = status;
+        PendingIn = pendingIn;
+    }
+
+    /// <summary>The category of the data.</summary>
+    public DataCategory Category { get; }
+
+    /// <summary>The store that holds it.</summary>
+    public PersonalDataStore Store { get; }
+
+    /// <summary>Where the pair stands.</summary>
+    public PersonalDataStoreStatus Status { get; }
+
+    /// <summary>The block or part that closes a pending pair; null when handled.</summary>
+    public string? PendingIn { get; }
+
+    /// <summary>A pair that a registered handler covers.</summary>
+    public static PersonalDataInventoryEntry Handled(DataCategory category, PersonalDataStore store) => new(category, store, PersonalDataStoreStatus.Handled, null);
+
+    /// <summary>A store that exists, holds data of the category and waits for its handler in <paramref name="pendingIn"/>.</summary>
+    public static PersonalDataInventoryEntry HandlerPending(DataCategory category, PersonalDataStore store, string pendingIn) =>
+        new(category, store, PersonalDataStoreStatus.HandlerPending, pendingIn);
+
+    /// <summary>A store that the block <paramref name="block"/> creates, with its handler.</summary>
+    public static PersonalDataInventoryEntry StorePending(DataCategory category, PersonalDataStore store, string block) =>
+        new(category, store, PersonalDataStoreStatus.StorePending, block);
+
+    /// <summary>The pair and where it stands, as <c>Location Sql:time.PunchLocation HandlerPending 33g-1</c>.</summary>
+    public override string ToString() => $"{Category} {Store} {Status}{(PendingIn is null ? string.Empty : " " + PendingIn)}";
+
+    [GeneratedRegex("^(BLK-F[0-4]-[0-9]{3}|33[a-z](-[0-9])?)$", RegexOptions.CultureInvariant)]
+    private static partial Regex PendingName();
+}
+
+/// <summary>Why a table that names a person holds no personal data of a titular for the inventory (BLK-F1-033 §2).</summary>
+internal enum NoTitularDataReason
+{
+    /// <summary>Configuration of the tenant, its employers or its work sites; a person appears at most as whoever wrote it (an attribution column, which is <see cref="DataCategory.Audit"/> through the audit log).</summary>
+    Configuration,
+
+    /// <summary>Data of the employer or its representative, not of a worker: the purposes of Jornada as controller (§2, <c>PREGUNTA ABIERTA</c> of §5).</summary>
+    Employer,
+
+    /// <summary>The integrity of the chains, roots and anchors, or the keys of the tenant: digests and ids that name no one.</summary>
+    Integrity,
+
+    /// <summary>The bookkeeping of retention (runs and the categories of a hold): counts and categories, never a person.</summary>
+    Bookkeeping,
+
+    /// <summary>A catalog shared by every tenant (municipalities, regulatory parameters, roles).</summary>
+    Catalog,
+}
+
+/// <summary>A table reviewed as holding no personal data of a titular, with the reason (BLK-F1-033 §2).</summary>
+/// <param name="Store">The table.</param>
+/// <param name="Reason">Why.</param>
+internal sealed record NoTitularDataStore(PersonalDataStore Store, NoTitularDataReason Reason);
+
+/// <summary>
+/// The inventory of categories by store of BLK-F1-033 §2 (D56), as data of Compliance: every pair category–store with personal data, handled or pending
+/// with its block; the operational stores of 06 §8, which keep their own cleanup and no handler claims; and the tables reviewed as holding no personal
+/// data of a titular. The gate of D56 (<c>Jornada.Api.Tests</c>, <c>PersonalDataInventoryGateTests</c>) compares it with the handlers the hosts register,
+/// with <c>db/security/table-classes.json</c> and with the snapshots of the models.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <c>SUPUESTO</c> (part 33c-2b), from the <c>SUPUESTO</c>s of §2: the assignments of Scheduling to a person and the pseudonymous relations of
+/// <c>org</c> are <see cref="DataCategory.TimeRecord"/>; the attribution columns (<c>CreatedByUserId</c> and the like) are
+/// <see cref="DataCategory.Audit"/> through the audit log, so a table that names a person only that way is <see cref="NoTitularDataReason.Configuration"/>;
+/// <c>compl.DpaAcceptance</c> is <see cref="DataCategory.Account"/>. New here: <c>sched.ShiftOverride</c> and <c>org.PolicyValue</c> (a value can be set
+/// for one employee) are <see cref="DataCategory.TimeRecord"/>; the ARCO request with its events, its resolution and its runs is
+/// <see cref="DataCategory.Requests"/> (06 ENT-ArcoRequest: "R-LAB del titular", and the notes are deleted on dissociation as in the requests); the legal
+/// hold and the purge log are <see cref="DataCategory.Audit"/> (<c>PREGUNTA ABIERTA</c> 26).
+/// </para>
+/// <para>
+/// <c>SUPUESTO:</c> a store pending lists the tables of 06 that §2 names as pending (each block of 10 creates them). The other future tables of 06 that
+/// name a person are not listed: the gate makes the block that creates each one classify it here before it merges.
+/// </para>
+/// </remarks>
+internal static class PersonalDataInventory
+{
+    /// <summary>The part that writes the handlers of the stores that exist, where no other block or part does (access of every handler, §2 item 2).</summary>
+    private const string AccessPart = "33i-1";
+
+    /// <summary>Every pair category–store with personal data, in the order of <see cref="DataCategory"/>.</summary>
+    public static IReadOnlyList<PersonalDataInventoryEntry> Entries { get; } = BuildEntries();
+
+    /// <summary>
+    /// The operational stores of 06 §8 (<c>OutboxMessage</c>/<c>InboxMessage</c> 7 days, <c>IdempotencyRecord</c> 24 h, the files of the exports 7 days)
+    /// and the queue of the recalculation: they keep their own cleanup, never enter an ARCO resolution by category and no handler claims them.
+    /// </summary>
+    public static IReadOnlyList<PersonalDataStore> Operational { get; } =
+    [
+        PersonalDataStore.Table("api.IdempotencyRecord"),
+        PersonalDataStore.Table("att.RecalcQueue"),
+        PersonalDataStore.Table("outbox.InboxMessage"),
+        PersonalDataStore.Table("outbox.OutboxMessage"),
+        PersonalDataStore.Table("rep.ExportFile"),
+        PersonalDataStore.Table("rep.ExportJob"),
+        PersonalDataStore.Container("exports"),
+    ];
+
+    /// <summary>The tables reviewed as holding no personal data of a titular, each with its reason.</summary>
+    public static IReadOnlyList<NoTitularDataStore> WithoutTitularData { get; } = BuildWithoutTitularData();
+
+    /// <summary>The pairs of <paramref name="category"/>.</summary>
+    /// <param name="category">The category.</param>
+    public static IEnumerable<PersonalDataInventoryEntry> Of(DataCategory category) => Entries.Where(entry => entry.Category == category);
+
+    /// <summary>
+    /// The stores of <paramref name="category"/> that exist and hold its data without a handler: what an operation of the pipeline on that category would
+    /// not touch. Not used by the pipeline yet (<c>PREGUNTA ABIERTA</c> 25 of the note of BLK-F1-033 stays open).
+    /// </summary>
+    /// <param name="category">The category.</param>
+    public static IEnumerable<PersonalDataInventoryEntry> WithoutHandler(DataCategory category) =>
+        Of(category).Where(entry => entry.Status == PersonalDataStoreStatus.HandlerPending);
+
+    private static List<PersonalDataInventoryEntry> BuildEntries()
+    {
+        var entries = new List<PersonalDataInventoryEntry>();
+
+        void Pending(DataCategory category, string pendingIn, params string[] tables) =>
+            entries.AddRange(tables.Select(table => PersonalDataInventoryEntry.HandlerPending(category, PersonalDataStore.Table(table), pendingIn)));
+
+        void Future(DataCategory category, string block, params string[] tables) =>
+            entries.AddRange(tables.Select(table => PersonalDataInventoryEntry.StorePending(category, PersonalDataStore.Table(table), block)));
+
+        // TimeRecord: the record of the workday and what makes it (§2), the relations of org and the assignments of Scheduling (SUPUESTO of §2).
+        Pending(
+            DataCategory.TimeRecord,
+            AccessPart,
+            "time.Punch",
+            "time.PunchAttempt",
+            "time.PunchAnnotation",
+            "time.PunchStatusChange",
+            "time.PunchCorrection",
+            "time.PunchCorrectionEvent",
+            "time.PunchNote",
+            "time.EmployeePunchState",
+            "time.PunchView",
+            "integ.LedgerEntry",
+            "integ.ChainHead",
+            "att.WorkdayRecord",
+            "att.MissingPunch",
+            "compl.AgreementAcceptance",
+            "compl.ConsentEvent",
+            "compl.EmployeeAgreementStatus",
+            "org.Employee",
+            "org.Employment",
+            "org.EmployeeAssignment",
+            "org.ManagerAssignment",
+            "org.ManagerClosure",
+            "org.TeamMembership",
+            "org.Team",
+            "org.WorkSite",
+            "org.RoleAssignment",
+            "org.PolicyGroupMembership",
+            "org.PolicyValue",
+            "rep.DailyEmployeeFact",
+            "sched.ScheduleAssignment",
+            "sched.HybridPattern",
+            "sched.WorkModeAssignment",
+            "sched.ShiftOverride");
+        Future(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
+
+        // Requests: the approvals and notes that exist, the ARCO requests (SUPUESTO above), and the requests and incidents of phase 2 (06 §8: req.*,
+        // att.Incident, att.*Notice, Justification).
+        Pending(
+            DataCategory.Requests,
+            AccessPart,
+            "req.ApprovalStep",
+            "req.RequestNote",
+            "compl.ArcoRequest",
+            "compl.ArcoRequestEvent",
+            "compl.ArcoResolution",
+            "compl.ArcoCommandRun");
+        Future(DataCategory.Requests, "BLK-F2-004", "req.Request", "req.RequestEvent", "req.ApprovalDelegation", "req.ApprovalEscalation");
+        Future(DataCategory.Requests, "BLK-F2-005", "att.Incident", "att.LateArrivalNotice", "att.EarlyDepartureNotice", "att.Justification");
+        Future(DataCategory.Requests, "BLK-F2-008", "req.VacationEntitlementPeriod", "req.VacationLedgerEntry", "req.VacationBalance", "req.VacationStatement");
+        Future(DataCategory.Requests, "BLK-F2-010", "req.Absence", "att.AbsenceNotice", "att.UnjustifiedAbsence");
+
+        // Location and Network of TimeTracking: their handlers come with the privileged suppression (33g-1).
+        Pending(DataCategory.Location, "33g-1", "time.PunchLocation");
+
+        Future(DataCategory.Selfie, "BLK-F1-023", "time.PunchEvidence");
+        entries.Add(PersonalDataInventoryEntry.StorePending(DataCategory.Selfie, PersonalDataStore.Container("selfies"), "BLK-F1-023"));
+
+        Pending(DataCategory.Network, "33g-1", "time.PunchNetwork", "time.RejectedSubmission");
+        Pending(DataCategory.Network, AccessPart, "compl.AuditEntryNetwork");
+
+        Pending(DataCategory.RiskSignals, AccessPart, "time.RiskSignal");
+
+        Future(DataCategory.HealthDocuments, "BLK-F2-010", "req.MedicalLeave", "compl.Attachment");
+        entries.Add(PersonalDataInventoryEntry.StorePending(DataCategory.HealthDocuments, PersonalDataStore.Container("attachments"), "BLK-F2-010"));
+
+        Pending(DataCategory.Audit, AccessPart, "compl.AuditEntry", "compl.LegalHold", "compl.PurgeLogEntry");
+
+        // Account: the whole identity schema with a person (§2), the invitation, the contact of the employee and the DPA (SUPUESTO of §2).
+        Pending(
+            DataCategory.Account,
+            AccessPart,
+            "identity.User",
+            "identity.TenantMembership",
+            "identity.ActivationCode",
+            "identity.UserClaim",
+            "identity.UserLogin",
+            "identity.UserPasskey",
+            "identity.UserToken",
+            "identity.OpenIddictAuthorizations",
+            "identity.OpenIddictTokens",
+            "org.Invitation",
+            "org.Employee",
+            "compl.DpaAcceptance");
+        Future(DataCategory.Account, "BLK-F1-021", "notif.DeviceToken");
+        Future(DataCategory.Account, "BLK-F2-002", "org.KioskCredential");
+
+        // Notifications: the tables of BLK-F1-021 exist; its handler comes with it, before real data (D56).
+        Pending(DataCategory.Notifications, "BLK-F1-021", "notif.Notification", "notif.NotificationDelivery");
+
+        return entries;
+    }
+
+    private static List<NoTitularDataStore> BuildWithoutTitularData()
+    {
+        var reviewed = new List<NoTitularDataStore>();
+
+        void Add(NoTitularDataReason reason, params string[] tables) =>
+            reviewed.AddRange(tables.Select(table => new NoTitularDataStore(PersonalDataStore.Table(table), reason)));
+
+        Add(
+            NoTitularDataReason.Configuration,
+            "compl.PrivacyNotice",
+            "compl.PrivacyNoticeVersion",
+            "compl.TimeRecordingAgreement",
+            "compl.TimeRecordingAgreementVersion",
+            "identity.OpenIddictApplications",
+            "identity.OpenIddictScopes",
+            "org.AllowedIpRange",
+            "org.Department",
+            "org.DepartmentClosure",
+            "org.EmployerRegistration",
+            "org.Geofence",
+            "org.GeofenceVersion",
+            "org.Kiosk",
+            "org.KioskPairingCode",
+            "org.KioskStatus",
+            "org.PolicyGroup",
+            "org.VerificationRule",
+            "org.WorkSiteEmployer",
+            "plat.AuthorityExportTemplate",
+            "plat.Tenant",
+            "sched.HolidayCalendar",
+            "sched.HolidayCalendarEntry",
+            "sched.ShiftRotation",
+            "sched.ShiftRotationCrew",
+            "sched.WorkSchedule",
+            "sched.WorkScheduleVersion",
+            "sched.WorkWeekDistribution");
+        Add(NoTitularDataReason.Employer, "org.Employer", "plat.PublicVerificationRecord");
+        Add(NoTitularDataReason.Integrity, "compl.TenantDataKey", "integ.AuditChainHead", "integ.DailyAnchor", "integ.DailyMerkleRoot");
+        Add(NoTitularDataReason.Bookkeeping, "compl.LegalHoldCategory", "compl.RetentionRun");
+        Add(
+            NoTitularDataReason.Catalog,
+            "plat.AnonymizerNetwork",
+            "plat.Municipality",
+            "plat.RegulatoryParameter",
+            "plat.RegulatoryParameterSet",
+            "plat.Role",
+            "plat.RolePermission",
+            "plat.StatutoryHoliday");
+
+        return reviewed;
+    }
+}

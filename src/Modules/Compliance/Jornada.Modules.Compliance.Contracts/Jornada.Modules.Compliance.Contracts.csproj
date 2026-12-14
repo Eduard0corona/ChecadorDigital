@@ -8,7 +8,8 @@
     Desde BLK-F1-033 (parte 33a-1), la parte de retención (espacio Retention, consumible por todos los módulos, 05 §3.4): las categorías de datos
     personales de 06 (DataCategory), con las que cada módulo declara lo que guarda (D56). Desde la parte 33c-1, el contrato por categoría
     (IRetentionHandler, IPersonalDataHandler, sus contextos y su resultado) y la consulta de la retención legal (ILegalHoldQueries, IsHeld() de D28);
-    solo ids, enumeraciones, instantes de NodaTime y digests.
+    solo ids, enumeraciones, instantes de NodaTime y digests. Desde la parte 33c-2b, los eventos del legal hold (LegalHoldPlacedV1,
+    LegalHoldReleasedV1), que 05 §3.4 cuenta en la parte de retención y 07 §5.2 pone en IntegrationEvents.
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.Compliance.Contracts</RootNamespace>

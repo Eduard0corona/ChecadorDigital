@@ -33,9 +33,18 @@ public interface IRetentionHandler
 /// <see cref="PersonalDataResult.NotApplicable"/> with its ground of 08 §4.10 instead of being omitted.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The pipeline of Compliance is the only entry to these operations (§2, item 3): the suppression by term and the suppression by resolution run the same
 /// code of the module (§2, item 4 (b)). How the access delivers the data itself (the export engine of Reporting, 33i-1) is not part of this contract
 /// yet: <see cref="AccessAsync"/> reports what would be delivered, and 33i-1 adds the channel.
+/// </para>
+/// <para>
+/// Every operation, <see cref="IRetentionHandler.ExpireAsync"/> included, reads and writes <b>only through the connection and the transaction of the unit
+/// of work of its scope</b> (<c>UnitOfWorkConnection</c> of <c>Jornada.Infrastructure</c>, which the context of the module enlists): never a connection of
+/// its own, a context made by a factory or another scope. The pipeline commits the suppression, its purge log and its audit entry together, and rolls all
+/// of them back when a handler breaks the contract (D28); a write on another connection would survive that rollback, a deletion without its log. The
+/// gate of BLK-F1-033 part 33c-2b (<c>Jornada.ArchitectureTests</c>, rule R10) refuses a handler that opens a connection or builds a context itself.
+/// </para>
 /// </remarks>
 public interface IPersonalDataHandler : IRetentionHandler
 {
