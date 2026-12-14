@@ -144,6 +144,10 @@ internal static class PersonalDataInventory
     /// Integrity); the ones that say <c>Delete</c> (the missing punches, the expired exports, the reconciliation of the daily facts) leave nothing.
     /// <c>PREGUNTA ABIERTA</c> 30 of the note of BLK-F1-033: a filter of state that gives a failed job an expiry (the 7 days of the outbox, 06 §8) or
     /// <c>Delete</c> where a failure needs no human review; until it is answered, the retries of the jobs do not change.
+    /// <para>
+    /// <c>SUPUESTO</c> (BLK-F1-032 part 32i-1): <c>rep.ExportEmployee</c>, the ids of the workers in the file of an export of a report (which its download
+    /// checks against the scope of today, D54), lives as long as that file: the cleanup of the exports deletes its rows when the files expire (7 days).
+    /// </para>
     /// </remarks>
     public static IReadOnlyList<PersonalDataStore> Operational { get; } =
     [
@@ -162,6 +166,7 @@ internal static class PersonalDataInventory
         PersonalDataStore.Table("hangfire.State"),
         PersonalDataStore.Table("outbox.InboxMessage"),
         PersonalDataStore.Table("outbox.OutboxMessage"),
+        PersonalDataStore.Table("rep.ExportEmployee"),
         PersonalDataStore.Table("rep.ExportFile"),
         PersonalDataStore.Table("rep.ExportJob"),
         PersonalDataStore.Container("exports"),

@@ -86,6 +86,23 @@ internal static class ExportGenerationErrors
     /// hold two files with one path. Generating it again fails again, until the platform publishes a version of the template with another name.
     /// </summary>
     public const string TemplateFileReserved = "ExportTemplateFileReserved";
+
+    /// <summary>
+    /// The requester of the export of a report is no longer an active member of the tenant, or no valid role of theirs holds <c>Report.Export</c> for
+    /// that report (D54, revalidated when it is generated; BLK-F1-032 part 32i-1).
+    /// </summary>
+    public const string AccessRevoked = "ExportAccessRevoked";
+
+    /// <summary>The scope of the requester of the export of a report reaches nobody when it is generated (D54; BLK-F1-032 part 32i-1).</summary>
+    public const string ScopeEmpty = "ExportScopeEmpty";
+
+    /// <summary>
+    /// The report of the export is refused when it is generated as its request asks for it: a filter the tenant no longer has (BLK-F1-032 part 32i-1).
+    /// </summary>
+    public const string ReportRefused = "ExportReportRefused";
+
+    /// <summary>The file of the report would pass the lines a spreadsheet opens (<see cref="ReportExportRequest.MaxLines"/>; BLK-F1-032 part 32i-1).</summary>
+    public const string ReportTooLarge = "ExportReportTooLarge";
 }
 
 /// <summary>An export that cannot be generated, with the code the job records (06 ENT-ExportJob <c>ErrorCode</c>); generating it again fails again.</summary>

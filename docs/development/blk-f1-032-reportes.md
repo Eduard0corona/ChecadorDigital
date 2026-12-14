@@ -1,6 +1,6 @@
 # BLK-F1-032 — Reportes básicos y tableros del día (Reporting)
 
-> **Estado (13-dic-2026):** cerrado parcialmente por D54 (resolución del dueño del 10-dic-2026, ratificada con [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333)); parte 32h (el cierre, §15) fusionada en [#372](https://github.com/Eduard0corona/ChecadorDigital/pull/372), sus tres MINOR en [#374](https://github.com/Eduard0corona/ChecadorDigital/pull/374), el MINOR 4901429229 de #374 en [#380](https://github.com/Eduard0corona/ChecadorDigital/pull/380) y el MINOR 4901677040 de #380 (un `<summary>` repetido sobre `MatrixCsvLine`) en este PR. Quedan pendientes, y adónde van: RF-REP-001 CA1 (retardo avisado, BLK-F2-005), RF-REP-006 CA1 (horas extra autorizadas, BLK-F2-011) y RF-REP-012 CA1 (la exportación asíncrona `POST /exports/reports`, parte pendiente de este bloque después de BLK-F1-021), sin acreditar ni registrar; RNF-011, pendiente (TST-103 con k6, BLK-F3-003); XLSX y PDF (D62, 29h); `ExecutiveViewer` y la parte 32f (BLK-F3-003, D55); API-Timesheets (BLK-F1-028, DD-4). Historia: parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) fusionada en [#318](https://github.com/Eduard0corona/ChecadorDigital/pull/318); parte 32b-3 (columnas nuevas del hecho diario, §4) fusionada en [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319); parte 32c-1 (tablero del día, §5) fusionada en [#320](https://github.com/Eduard0corona/ChecadorDigital/pull/320); parte 32c-2 (Mi equipo hoy, §6) fusionada en [#321](https://github.com/Eduard0corona/ChecadorDigital/pull/321); parte 32d-1 (reportes en pantalla, §7) fusionada en [#322](https://github.com/Eduard0corona/ChecadorDigital/pull/322); parte 32d-2 (calidad del registro y centros bajo umbral, §8) fusionada en [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324); parte 32d-1b (matriz de asistencia REP-004, §9, con los 2 MINOR de #324) fusionada en [#325](https://github.com/Eduard0corona/ChecadorDigital/pull/325); parte 32e-1 (exportación CSV de los reportes en pantalla, §10, con el MINOR de #325) fusionada en [#326](https://github.com/Eduard0corona/ChecadorDigital/pull/326); parte 32e-2 (CSV de "Mi equipo hoy", §11) fusionada en [#327](https://github.com/Eduard0corona/ChecadorDigital/pull/327); parte 32g-1 (inicio de RH con `KpiTile` y UX-070 básico, §12) fusionada en [#328](https://github.com/Eduard0corona/ChecadorDigital/pull/328); parte 32g-2 (Mi equipo hoy en la web, §13) fusionada en [#329](https://github.com/Eduard0corona/ChecadorDigital/pull/329); parte 32g-3 (reportes en la web, §14) fusionada en [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330); el MINOR 4877922726 de [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330) (el resultado de una exportación se limpia al cambiar la elección, §14) fusionado en [#331](https://github.com/Eduard0corona/ChecadorDigital/pull/331).
+> **Estado (14-dic-2026):** cerrado parcialmente por D54 (resolución del dueño del 10-dic-2026, ratificada con [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333)); parte 32h (el cierre, §15) fusionada en [#372](https://github.com/Eduard0corona/ChecadorDigital/pull/372), sus tres MINOR en [#374](https://github.com/Eduard0corona/ChecadorDigital/pull/374), el MINOR 4901429229 de #374 en [#380](https://github.com/Eduard0corona/ChecadorDigital/pull/380) y el MINOR 4901677040 de #380 (un `<summary>` repetido sobre `MatrixCsvLine`) en [#389](https://github.com/Eduard0corona/ChecadorDigital/pull/389). La exportación asíncrona, la parte pendiente del bloque (D54), va en dos: la parte 32i-1 (§16) en este PR, con `POST /exports/reports`, su generación en la cola `exports` y su descarga con el alcance revalidado, y la parte 32i-2, pendiente. Quedan pendientes, y adónde van: RF-REP-001 CA1 (retardo avisado, BLK-F2-005), RF-REP-006 CA1 (horas extra autorizadas, BLK-F2-011) y RF-REP-012 CA1 (32i-2: el aviso web N-29 y el botón), sin acreditar ni registrar; RNF-011, pendiente (TST-103 con k6, BLK-F3-003); XLSX y PDF (D62, 29h); `ExecutiveViewer` y la parte 32f (BLK-F3-003, D55); API-Timesheets (BLK-F1-028, DD-4). Historia: parte 32a (núcleo puro de métricas, §1) fusionada en [#316](https://github.com/Eduard0corona/ChecadorDigital/pull/316); parte 32b-1 (día de asistencia con jefe, horario y convenio, §2) fusionada en [#317](https://github.com/Eduard0corona/ChecadorDigital/pull/317); parte 32b-2 (conteos de marcajes y presencia viva, §3) fusionada en [#318](https://github.com/Eduard0corona/ChecadorDigital/pull/318); parte 32b-3 (columnas nuevas del hecho diario, §4) fusionada en [#319](https://github.com/Eduard0corona/ChecadorDigital/pull/319); parte 32c-1 (tablero del día, §5) fusionada en [#320](https://github.com/Eduard0corona/ChecadorDigital/pull/320); parte 32c-2 (Mi equipo hoy, §6) fusionada en [#321](https://github.com/Eduard0corona/ChecadorDigital/pull/321); parte 32d-1 (reportes en pantalla, §7) fusionada en [#322](https://github.com/Eduard0corona/ChecadorDigital/pull/322); parte 32d-2 (calidad del registro y centros bajo umbral, §8) fusionada en [#324](https://github.com/Eduard0corona/ChecadorDigital/pull/324); parte 32d-1b (matriz de asistencia REP-004, §9, con los 2 MINOR de #324) fusionada en [#325](https://github.com/Eduard0corona/ChecadorDigital/pull/325); parte 32e-1 (exportación CSV de los reportes en pantalla, §10, con el MINOR de #325) fusionada en [#326](https://github.com/Eduard0corona/ChecadorDigital/pull/326); parte 32e-2 (CSV de "Mi equipo hoy", §11) fusionada en [#327](https://github.com/Eduard0corona/ChecadorDigital/pull/327); parte 32g-1 (inicio de RH con `KpiTile` y UX-070 básico, §12) fusionada en [#328](https://github.com/Eduard0corona/ChecadorDigital/pull/328); parte 32g-2 (Mi equipo hoy en la web, §13) fusionada en [#329](https://github.com/Eduard0corona/ChecadorDigital/pull/329); parte 32g-3 (reportes en la web, §14) fusionada en [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330); el MINOR 4877922726 de [#330](https://github.com/Eduard0corona/ChecadorDigital/pull/330) (el resultado de una exportación se limpia al cambiar la elección, §14) fusionado en [#331](https://github.com/Eduard0corona/ChecadorDigital/pull/331).
 >
 > **Corrección posterior al cierre (14-dic-2026):** `GET /team/today?date=` de ayer y su CSV `GET /team/today/export?date=` mostraban las filas de ayer con el alcance de hoy solo; ahora cruzan el alcance de hoy con la estructura de la fecha de cada fila (D54 DD-1, reglas en D63), con el mismo `ReportReach` de los reportes (§6, "Alcance de un día pasado"). No acredita ni registra ningún RF nuevo.
 >
@@ -21,7 +21,7 @@
 > 13. **32g-3 — web: UX-111 básicos en `/reportes`** (§14): Asistencia con su matriz, horas trabajadas vs. programadas y calidad del registro, con los filtros en la dirección, filtros guardados en el navegador y "Exportar CSV".
 > 14. **32h — cierre parcial** (§15, D54): TST-091 de punta a punta, registro de los RF, trazabilidad, evidencia de RNF-011 y cambios a docs consolidados.
 >
-> Parte pendiente del bloque (D54): `POST /exports/reports` asíncrono (`202` con `Location` → cola `exports` → Blob privado → centro de descargas → aviso web), sobre `ExportJob`, `ExportFile`, `GenerateExportJob` y `ExportRequestedV1` de BLK-F1-029 con una estrategia de reportes, después de BLK-F1-021; ahí se acredita RF-REP-012 CA1 (§15).
+> Parte pendiente del bloque (D54): `POST /exports/reports` asíncrono (`202` con `Location` → cola `exports` → Blob privado → centro de descargas → aviso web), sobre `ExportJob`, `ExportFile`, `GenerateExportJob` y `ExportRequestedV1` de BLK-F1-029 con una estrategia de reportes, en dos partes. **32i-1** (§16) está hecha: el `POST`, la generación con el alcance de ese momento y la descarga revisada contra los trabajadores del archivo (D54, D63). **32i-2** queda pendiente: el consumidor N-29 de `ExportCompletedV1` (el aviso web de BLK-F1-021), el botón en el reporte y en UX-113, y el crédito de RF-REP-012 CA1 (§15).
 >
 > **Decisiones del dueño (D54, D55 y D63, resolución del 10-dic-2026 ratificada con [#333](https://github.com/Eduard0corona/ChecadorDigital/pull/333)).** Eran las `PREGUNTA ABIERTA` DD-1…DD-6 de este plan; quedan así:
 >
@@ -1044,7 +1044,7 @@ Sí demuestra que una lectura no crece con el número de trabajadores (sin N+1, 
 | RF-REP-001 CA1 (retardo avisado; `notice`, `late` y `lateNotified` en la lista) | BLK-F2-005 |
 | RF-REP-006 CA1 (horas extra autorizadas) | BLK-F2-011 (adelantado con P0, H-002) |
 | Las ausencias autorizadas (`UNJ`, `PND`, `AUT`, `EXP ≠ PROG`), el fin de la leyenda de DD-2, G3 y G5 | BLK-F2-010 |
-| RF-REP-012 CA1: `POST /exports/reports` asíncrono, con `ExportJob`, `ExportFile`, `GenerateExportJob` y `ExportRequestedV1` con una estrategia de reportes, el alcance revalidado al generar y al descargar, y el caso de 50,000 filas, los errores, la cancelación, los reintentos, los duplicados, los accesos revocados y el aislamiento de tenants | Parte pendiente de este bloque (D54), después de BLK-F1-021 (el aviso web) |
+| RF-REP-012 CA1: el aviso web N-29 de `ExportCompletedV1`, el botón de exportar en segundo plano en el reporte y en UX-113, y el crédito del CA. `POST /exports/reports`, su generación y su descarga con el alcance revalidado, con el caso de 50,000 filas, ya están en 32i-1 (§16) | 32i-2, parte pendiente de este bloque (D54) |
 | XLSX y PDF de los reportes | 29h, condicionado a D62 |
 | `ExecutiveViewer` (la parte 32f), UX-110 y TST-081 de punta a punta; `mode=asClosed`, snapshots y `rep.PeriodUnitFact`; TST-103 con k6 | BLK-F3-003 (D55) |
 | API-Timesheets (`GET /timesheets`) y el porcentaje de resúmenes confirmados de REP-019 | BLK-F1-028 (D54 DD-4) |
@@ -1079,7 +1079,7 @@ Lo que 10 BLK-F1-032 pide para terminar y dónde quedó:
 | RF-REP-010 CA1 (el centro con 12 % sin convenio) | 32a, 32d-2, 32g-1, 32g-3 | `RecordQualityReportTests.RF_REP_010_CA1_…`, `StructureEndpointsTests.RF_REP_010_CA1_…`, `Reports.test.tsx` |
 | RF-REP-011 CA1 (RH de A ve solo a A) | 32c-1, 32c-2, 32d-1, 32d-2 | `ReportTests.RF_REP_011_CA1_…`, `StructureEndpointsTests.RF_REP_011_CA1_…` (2), `StructureEndpointsTests.TST_091_…` |
 | RF-REP-011 CA2 (el filtro guardado) | 32g-3 | `Reports.test.tsx`: `RF_REP_011_CA2_saves_Planta_turno_noche_…`, `savedFilters.test.ts` |
-| RF-REP-012 CA1 (50,000 filas en segundo plano con aviso) | Pendiente de este bloque | Sin acreditar (D54): hoy, 422 `ReportTooLarge` sobre 10,000 líneas (`The_options_without_a_source_…`, `Reports.test.tsx`) |
+| RF-REP-012 CA1 (50,000 filas en segundo plano con aviso) | 32i-1 (en curso); el aviso, 32i-2 | Sin acreditar (D54). La API, las 50,048 líneas y la descarga revalidada están en `StructureEndpointsTests.A_report_exported_in_the_background_…` (§16); el aviso web y el crédito, en 32i-2. El CSV síncrono sigue en 422 `ReportTooLarge` sobre 10,000 líneas (`The_options_without_a_source_…`, `Reports.test.tsx`) |
 | RF-REP-012 CA2 (los acentos en Excel es-MX) | 32e-1, 32e-2, 32g-2, 32g-3 | `ReportExportTests.RF_REP_012_CA2_…`, `TeamTodayExportTests.RF_REP_012_CA2_…`, `StructureEndpointsTests.RF_REP_012_…` (2) |
 | Tablero del día p95 ≤ 2 s con 2,000 trabajadores (RNF-011) | 32b-2, 32c-1, 32c-2 | Evidencia parcial (D54): `TodayBoardPerformanceTests.RNF_011_…` |
 | Fórmulas de 04 probadas con datos dorados (TST-091, TST-099) | 32a, 32d-1, 32d-2, 32e-1, 32h | `LeonMarch2027Tests`, `RecordQualityReportTests`, `ReportExportTests.TST_091_…`, `StructureEndpointsTests.TST_091_…`, `MetricSetsTests.TST_099_…`, `WorkdayEndToEndTests.TST_099_…` (2) |
@@ -1089,11 +1089,11 @@ Y lo que el bloque implementa (10, "Implementa"):
 | Requisito | Partes | Estado |
 |---|---|---|
 | RF-REP-003, RF-REP-010, RF-REP-011 | 32a–32e, 32g, 32h | CA probados; registrados en TST-090 |
-| RF-REP-001, RF-REP-006, RF-REP-012 | 32a–32e, 32g | Cierre parcial (D54): CA2 probados, CA1 pendientes (BLK-F2-005, BLK-F2-011 y la exportación asíncrona) |
+| RF-REP-001, RF-REP-006, RF-REP-012 | 32a–32e, 32g, 32i-1 | Cierre parcial (D54): CA2 probados, CA1 pendientes (BLK-F2-005, BLK-F2-011 y 32i-2) |
 | D23 (sin Hyperscale ni réplica de lectura; sin N+1) | 32b-2, 32c-1, 32c-2, 32d-1 | Agregación al vuelo sobre `rep.DailyEmployeeFact` (S1); `OPENJSON` y conteo de comandos en `TodayBoardPerformanceTests` |
 | UX-050 (web), UX-070 básico, UX-111 básicos | 32g-1, 32g-2, 32g-3 | `TeamToday.test.tsx`, `HrDashboard.test.tsx`, `Reports.test.tsx`, `web-admin.spec.ts` (paso 16) |
 | `ENT-DailyEmployeeFact`, `ENT-WorkdayRecord` | 32b-1, 32b-2, 32b-3 | `ReportingSchemaTests`, `ReportingDailyFactTests`, `DailyFactReconciliationTests` |
-| API-Reports, API-Team, API-Exports (síncrona) | 32c-1, 32c-2, 32d-1, 32d-2, 32d-1b, 32e-1, 32e-2 | `StructureEndpointsTests.*Report*`, `*TeamToday*`, `*TodayBoard*`; `POST /exports/reports`, pendiente |
+| API-Reports, API-Team, API-Exports | 32c-1, 32c-2, 32d-1, 32d-2, 32d-1b, 32e-1, 32e-2, 32i-1 | `StructureEndpointsTests.*Report*`, `*TeamToday*`, `*TodayBoard*`; `POST /exports/reports` en 32i-1 (§16) |
 | API-Timesheets | — | Pasa a BLK-F1-028 (D54 DD-4) |
 
 Queda fuera del cierre lo de la tabla "Fuera del bloque, y adónde va".
@@ -1119,3 +1119,152 @@ Nuevos, que [#334](https://github.com/Eduard0corona/ChecadorDigital/pull/334) no
 - 04 §4: las audiencias de REP-004, REP-005 y REP-010 frente a `Report.View`, según lo que decida el dueño (pregunta 2).
 - 06 `ENT-PunchView`: el índice `IX_PunchView_Effective` `(TenantId, EmployeeId, EffectiveOccurredAtUtc)` de la presencia y los marcajes vigentes; 06 no lista índices de la proyección (§3).
 - 11 §3.3: el conjunto dorado de métricas (`tests/Jornada.Modules.Reporting.Tests/Metrics/FactRows.cs`, en C#, no YAML; §1), y en TST-091 "MET-001…059" en lugar de "MET-001…057", porque MET-058 y MET-059 también tienen valor dorado.
+
+## 16. Exportación asíncrona de reportes: API y generación (parte 32i-1)
+
+`POST /api/v1/exports/reports` (API-Exports, `Exports_RequestReports`): el mismo reporte que `GET /reports/{reportCode}/export` (§10), pedido en segundo plano y sin el límite de 10,000 líneas. Responde `202` con `Location` a `GET /exports/{exportId}` y el cuerpo `ExportAccepted` del `POST /exports/authority`. La cola `exports` lo genera con el alcance que su solicitante tiene en ese momento, y el archivo se descarga por los endpoints de siempre solo mientras el alcance de quien lo baja alcance a todos los trabajadores que contiene (D54, D63). Agrega una tabla (`rep.ExportEmployee`, migración _expand_). No toca la web: el aviso N-29 de `ExportCompletedV1`, el botón y el crédito de RF-REP-012 CA1 son de 32i-2.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoint | `Exports/ExportEndpoints.cs` (`RequestReportAsync`) | `Report.Export` (07: MGR, HR, ADM, PAY, AUD), `RequireRecentAuthentication()`, `RequireIdempotencyKey()` y la cuota `exports`. El alcance es el de la exportación síncrona: `ReportEndpoints.ScopeForAsync` con la audiencia de REP-019, y 404 si el reporte no es para quien lo pide. `202` con `Location` y `ExportAccepted`; la cola llena es el 429 `RateLimited` de `ExportQueue`, como en autoridad |
+| Cuerpo | `Exports/RequestReportExport.cs` (`ReportExportDraft`) | `reportCode` (código `REP-###` o alias) y los parámetros de `GET /reports/{reportCode}/export` sin `limit` ni `cursor`: `from`, `to`, `granularity`, `groupBy`, `mode`, `view`, `employerId`, `workSiteId`, `departmentId`, `teamId`, `managerId`, `managerReach`, `employeeId`, `workMode`, `format` y `separator` |
+| Comando | `RequestReportExportCommand`, `RequestReportExportValidator`, `RequestReportExportHandler` | El validador es el del reporte más el formato, el separador y `reportCode` obligatorio (400). El handler responde 422 `ReportOptionNotAvailable` para `xlsx` y `pdf` y pide a `GetReportHandler.RefusalAsync` las mismas respuestas que la pantalla: 404 para un reporte que no existe o un filtro que el tenant no tiene, 422 para `asClosed`, `year` y `payPeriod`. Después revisa la cuota y escribe en una transacción tres cosas: la fila `ExportJob` (`Kind = Report`, `ReportCode` canónico, `REP-004` para la matriz), `ExportRequestedV1` en el outbox y la entrada `ExportRequested` en la bitácora |
+| La lectura del reporte | `Reports/GetReport.cs` | `RefusalAsync` (lo que el reporte rechaza, sin leerlo) y `AnswerAsync(query, maxRows)`, que devuelve la vista y los trabajadores de sus filas (y los grupos nombrados con `groupBy=employee` o `manager`). La pantalla, el CSV síncrono y la generación usan el mismo camino (`PrepareAsync`) |
+| Generación | `Exports/GenerateExportJob.cs`, `Exports/ReportExportGenerator.cs` | `ProduceAsync` elige la estrategia por `Kind`: autoridad como antes, reportes en un alcance de DI propio y lo demás `ExportKindNotSupported`. La de reportes lee los filtros, resuelve otra vez el alcance, pide el reporte con todas sus filas y escribe el CSV con `ReportCsv` y `CsvExportWriter`. El archivo lleva BOM, el separador pedido y el apóstrofo ante una fórmula, y va en _streaming_ a `IExportBlobStore` mientras se calcula su SHA-256 (`ExportFileStream`) |
+| Completar | `CompleteReportExportCommand` y su handler | En una transacción: el `ExportFile` (append-only), las filas de `rep.ExportEmployee`, `Completed`, las líneas, el corte (`basis = ReportAsOf`, `takenAt`, `dataAsOf`), los 7 días del archivo y `ExportCompletedV1` en el outbox. Solo la generación que tomó la exportación la completa: otra recibe el 409 de siempre y borra su archivo, así que un reintento deja un archivo y una completación |
+| El alcance en el job | `Jornada.Application/Authorization/PermissionReach.cs`, `IPersonAccess`; `Organization/Authorization/PersonAccessReader.cs`; `EmployeeAccounts.FindMembershipAsync` | Lo que `PermissionAuthorization` de la API hacía con un `ClaimsPrincipal` pasa a un núcleo común que toma las asignaciones. La API lo usa con las de la sesión, y el job con las que `IPersonAccess` lee sin caché del solicitante en el tenant de la exportación: su membresía, su expediente de trabajador y sus roles vigentes |
+| Fallas | `ExportGenerationErrors` | Cuatro códigos nuevos, sin datos personales: `ExportAccessRevoked` (el solicitante ya no es miembro activo o ya no tiene `Report.Export` para ese reporte), `ExportScopeEmpty` (su alcance ya no alcanza a nadie), `ExportReportRefused` (el reporte rechaza ahora lo que admitió al pedirse) y `ExportReportTooLarge` (más de 1,048,575 líneas). Los reintentos, `ExportFiltersUnreadable` y `ExportGenerationFailed` siguen como en 29 |
+| Descarga | `Exports/ReportExportAccess.cs`, `IssueDownloadLink.cs`, `DownloadExportFile.cs` | Además de quien ve la exportación (`ExportJobs.CanSee`: el solicitante y el administrador), el enlace y la descarga de un reporte resuelven el alcance de `Report.Export` de la sesión y piden que alcance a cada trabajador de `rep.ExportEmployee`. Si no, el 404 de una exportación que no se ve. El alcance de todo el tenant pasa sin leer las filas, y las otras clases de exportación no cambian |
+| Esquema | `Persistence/ExportJob.cs` (`ExportEmployee`), `ReportingDbContext`, migración `ReportingExportEmployee`, `db/security/table-classes.json` | `rep.ExportEmployee (TenantId, ExportJobId, EmployeeId)`: PK agrupada en ese orden y FK a `ExportJob` con el tenant. Es `ITenantOwned` (filtro de EF) y tiene RLS por introspección. Su clase es `Mutable` porque la expiración borra sus filas; el `ExportFile` se queda como bitácora |
+| Expiración | `Exports/ExportExpiry.cs` | Al expirar un archivo se borran sus filas de `rep.ExportEmployee` (`ExecuteDelete`) |
+| Inventario | `Compliance/Retention/PersonalDataInventory.cs` | `rep.ExportEmployee` entre los almacenes operativos, con su retención de 7 días en un `SUPUESTO` |
+| Cliente | `openapi/v1.json`, `packages/api-client` | La operación `Exports_RequestReports` (`x-permission: Report.Export`, `x-roles` de 07) y el esquema `ReportExportDraft`, con el cliente regenerado para el _hook_ de 32i-2 |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El archivo se genera con el alcance de ahora, no con el de la solicitud.** Si el alcance se angosta, el archivo trae menos filas: es lo que la pantalla muestra en ese momento, y D63 quiere que el jefe de antes deje de ver al trasladado. Fallar ante cada traslado haría frágil la exportación, y generar con el alcance de la solicitud metería trabajadores que el solicitante ya no alcanza. Si el alcance se ensancha, el archivo también crece (pregunta 5).
+- `SUPUESTO:` **Sin membresía activa, sin `Report.Export` para ese reporte o con un alcance vacío, la generación falla sin archivo.** El job lee la membresía, y un miembro suspendido falla con `ExportAccessRevoked`, aunque en la API sus roles sigan contando mientras su sesión vive. Un alcance vacío al pedir se acepta, como el CSV síncrono que exporta el reporte vacío, y falla al generar con `ExportScopeEmpty`.
+- `SUPUESTO:` **El segundo factor de SEC-024 (pregunta 4).** Un job no tiene sesión. La solicitud guarda en `FiltersJson` si su sesión pasó un segundo factor (`secondFactor`, `amr = mfa`). El job cuenta los roles que lo exigen solo si la solicitud lo pasó, así que nunca cuenta más que la solicitud. La descarga usa el segundo factor de su propia sesión, y la bitácora no lo guarda.
+- `SUPUESTO:` **La descarga se niega con 404** (pregunta 6). Es la convención de las exportaciones (`ExportReads.NotFound`): quien ya no puede tener un archivo no distingue si existe, y no se dice de quién son los datos. Se revisa en cada enlace y en cada descarga, también con un enlace emitido antes del traslado.
+- `SUPUESTO:` **Los trabajadores del archivo se guardan como ids en `rep.ExportEmployee`, no como un predicado del alcance.** "El equipo de M" es el mismo predicado aunque cambien sus miembros, y compararlo no niega el caso de D63. Las filas son solo ids, sin nombres; viven lo que vive el archivo (la expiración las borra a los 7 días) y no pasan por `IsHeld()`, porque son un control de acceso y los hechos de los que salen siguen en `rep.DailyEmployeeFact`.
+- `SUPUESTO:` **Un archivo sin trabajadores** (un filtro que no deja filas) se descarga con el permiso: solo trae el encabezado y `Total`.
+- `SUPUESTO:` **El tope es de 1,048,575 líneas de datos** (pregunta 7), lo que cabe en una hoja de cálculo con su encabezado: RF-REP-012 CA2 abre el archivo en Excel. Más falla con `ExportReportTooLarge`. 50,048 líneas pasan (las pruebas).
+- `SUPUESTO:` **El nombre del archivo va en minúsculas, `rep-005_2026-08-01_2026-10-31.csv`** (pregunta 8): `CK_ExportFile_FileName` (29d) solo admite minúsculas. El CSV síncrono sigue en `REP-005_…`, porque no se guarda.
+- `SUPUESTO:` **La solicitud pide autenticación reciente** (07 §2.2, "exportaciones"), como la síncrona y la de autoridad.
+- `SUPUESTO:` **La bitácora usa el vocabulario de las exportaciones:** `ExportRequested` sobre `ExportJob`, como autoridad. El alcance lleva el reporte, el rango, la forma, el formato, el separador y los ids de los filtros, como `ReportExported` (§10), sin nada personal ni el segundo factor. Los cambios llevan el estado y el código del reporte.
+- `SUPUESTO:` **`RowCount` no cuenta el encabezado ni la línea `Total`**, como las líneas de la exportación síncrona. La matriz no tiene `Total`.
+- `SUPUESTO:` **El `ReportCode` de la exportación es el código canónico de 04**, `REP-004` para la matriz: `CK_ExportJob` pide `REP-###` cuando `Kind = Report`. `FiltersJson` guarda lo que se pidió, alias incluido.
+- `SUPUESTO:` **El corte de un reporte es `{"basis":"ReportAsOf","takenAt":…,"dataAsOf":…}`**: cuándo leyó el reporte y hasta cuándo estaban actualizados sus hechos. `GET /exports/{id}` lo muestra como el de autoridad.
+- La cancelación (solo en cola, 409 `InvalidStateTransition` después) y la expiración (7 días, `ExpiredExportsJob`) son las de 29, sin cambios. Una exportación cancelada no se genera.
+
+### Preguntas abiertas de la parte
+
+4. **El segundo factor en el job (SEC-024).** ¿Basta con guardar en la solicitud si su sesión lo pasó y nunca contar más en el job, o los roles que lo exigen nunca deben contar en el job? Con la segunda opción, un jefe o RH con MFA no podría exportar en segundo plano. `SUPUESTO:` la primera.
+5. **Un alcance que se ensanchó entre la solicitud y la generación.** ¿El archivo crece con él, que es lo que la pantalla muestra en ese momento, o se acota a la intersección con el alcance de la solicitud? Acotarlo pediría guardar ese alcance. `SUPUESTO:` crece.
+6. **El estado de la negativa de descarga.** ¿Basta el 404 de las exportaciones, o se quiere un 403 que diga que el archivo ya no es para quien lo pide? Ese 403 diría que existe. `SUPUESTO:` 404.
+7. **El tope del archivo.** ¿1,048,575 líneas (una hoja de Excel), otro número, o ninguno? `SUPUESTO:` 1,048,575.
+8. **El nombre del archivo en mayúsculas.** ¿Se relaja `CK_ExportFile_FileName` para que el archivo asíncrono se llame `REP-005_…` como el síncrono, o se queda en minúsculas? Relajarlo es una migración _expand_ de un `CHECK`. `SUPUESTO:` minúsculas.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-REP-012 CA1 (50,000 filas en segundo plano con aviso): **en curso, sin acreditar** (D54). Falta el aviso web, que es de 32i-2 | `RequestReportExportHandler`, `ReportExportGenerator`, `CompleteReportExportHandler` | `StructureEndpointsTests.A_report_exported_in_the_background_writes_50000_lines_…` (50,048 líneas, BOM, encabezado, `;`, SHA-256, `ExportCompletedV1`), sin el id del CA en el nombre |
+| 07 `POST /exports/reports` (roles, K, `202` con `Location`), RF-REP-012 (las respuestas de la exportación síncrona) | `ExportEndpoints.RequestReportAsync`, `RequestReportExportValidator`, `GetReportHandler.RefusalAsync` | `StructureEndpointsTests.A_report_exported_in_the_background_answers_as_the_export_on_screen_…`, `RequestReportExportTests` |
+| D54 y D63 (el alcance al generar) | `ReportExportGenerator.ScopeAsync`, `PermissionReach`, `IPersonAccess` | `StructureEndpointsTests.A_report_exported_in_the_background_is_generated_with_the_scope_…` |
+| D54 y D63 (el alcance al descargar: el traslado y el permiso quitado) | `ReportExportAccess`, `IssueDownloadLinkHandler`, `DownloadExportFileHandler` | `StructureEndpointsTests.The_file_of_a_report_exported_in_the_background_is_downloaded_only_while_…` |
+| D39 (7 días del archivo), cancelación y reintentos de 29 | `ExportExpiry`, `CancelExport`, `GenerateExportJob` | Las dos pruebas anteriores; `ExportGenerationTests` (autoridad, sin cambios) |
+| SEC-002 (`rep.ExportEmployee` por tenant), SEC-003 (TST-050) | Migración `ReportingExportEmployee`, RLS, `ITenantOwned` | `ExportSchemaTests.SEC_002_the_workers_of_the_file_of_an_exported_report_…`, `Tst050Tests.SEC_003_…` (`Exports_RequestReports`), la prueba de aislamiento de `A_report_exported_in_the_background_answers_…` |
+| SEC-029 (TST-050), SEC-054 (reautenticación) | `RequiredPermissionMetadata(Report.Export)`, `RequireRecentAuthentication` | `Tst050Tests` (matriz de `x-roles`), `ExecutiveViewer` 403 |
+| 08 (protección de fórmulas en el CSV) | `CsvExportWriter` (29a, 32e-1) | El centro `=1+1` sale como `'=1+1` en `A_report_exported_in_the_background_answers_…` |
+| D56 (inventario de datos personales) | `PersonalDataInventory.Operational` | `PersonalDataInventoryTests`, `PersonalDataInventoryGateTests` |
+
+No se registra nada en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`.
+
+### Pruebas
+
+- **Unitarias**, en `tests/Jornada.Modules.Reporting.Tests/Exports/RequestReportExportTests.cs` (6 casos y una teoría de 6, 12 en total):
+  - la solicitud se lee de sus filtros como se escribió, con el segundo factor;
+  - unos filtros que no se leen así dan `null`;
+  - la bitácora lleva el reporte, los filtros, el formato y el separador, nunca el segundo factor;
+  - el nombre del archivo;
+  - la forma del cuerpo (código obligatorio, formato, separador, los 92 días del reporte);
+  - el corte, que `ExportReads.Cutoff` lee;
+  - el tope.
+
+  En Compliance, la lista de almacenes operativos incluye `rep.ExportEmployee`.
+- **De integración** (SQL Server y Azurite en Testcontainers), `StructureEndpointsTests.ReportExportsInBackground.cs`, con el reloj real y la generación y la expiración corridas por la prueba en la API, como Hangfire las corre en el worker:
+  1. **50,000 líneas.** Siembra con SQL 544 trabajadores en 92 días (50,048 hechos) y pide REP-005 por trabajador y día con `;`. Comprueba:
+     - la fila en cola con sus filtros y `secondFactor`;
+     - `Completed` con 50,048 líneas y 7 días;
+     - `rep-005_2026-08-01_2026-10-31.csv` con 544 trabajadores en `rep.ExportEmployee`;
+     - la descarga: BOM, `text/csv`, el SHA-256 en los bytes y en `Repr-Digest`, 50,048 + 3 líneas, el encabezado en es-MX y 92 líneas por trabajador;
+     - la línea `Total`;
+     - la entrada `ExportRequested` sin el segundo factor;
+     - un solo `ExportCompletedV1`.
+  2. **Las respuestas, la cola y el aislamiento.**
+     - `xlsx`, `pdf` y `asClosed` dan 422 `ReportOptionNotAvailable`.
+     - `REP-999`, `record-quality` para nómina y un `employerId` ajeno dan 404.
+     - `separator=pipe`, 120 días y sin `reportCode` dan 400. `ExecutiveViewer` recibe 403, y nada queda en cola.
+     - Un filtro fuera del alcance de RH de un centro da 200 en la síncrona y 202 en la asíncrona.
+     - La misma `Idempotency-Key` repetida da la misma exportación. Con otro cuerpo da 422 `IdempotencyKeyReused`.
+     - Cancelar en cola da 200. Después, cancelarla otra vez da 409 `InvalidStateTransition`, y no se genera.
+     - Un primer intento cuya completación falla deja la exportación en `Running` y sin blobs. El reintento deja un archivo y un `ExportCompletedV1`.
+     - El centro `=1+1` sale como `'=1+1`. Una exportación completa no se cancela (409).
+     - El administrador del tenant B recibe 404 al verla, cancelarla, pedir su enlace y descargarla.
+  3. **El alcance al generar.**
+     - RH sin su rol da `ExportAccessRevoked`, y RH suspendido también.
+     - RH de un centro sin nadie da `ExportScopeEmpty`.
+     - La jefa cuyo trabajador se trasladó después de pedir genera solo con el que le queda, y el CSV no trae al trasladado. Ninguno de los que fallan deja archivo.
+  4. **El alcance al descargar.**
+     - La jefa genera un archivo con Wendy, y Wendy se traslada. La jefa recibe 404 al pedir el enlace y con la URL que ya tenía; el administrador lo baja.
+     - RH pierde su rol después de generar y recibe 404 en el enlace y en la descarga.
+     - A los 7 días y un minuto, `ExpiredExportsJob` expira los archivos y borra sus trabajadores, y el enlace da 409 `ExportFileExpired`.
+- `ExportSchemaTests.SEC_002_the_workers_of_the_file_of_an_exported_report_…`:
+  - la PK y la FK;
+  - el filtro y el bloqueo de RLS desde otro tenant;
+  - el `DELETE` de la aplicación.
+- TST-050: el _fixture_ de `Exports_RequestReports` en `OperationFixtures` y la operación en la lista de SEC-003.
+
+### Comandos y evidencia
+
+```text
+dotnet build Jornada.slnx -c Release -warnaserror                      0 Warning(s), 0 Error(s)
+dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release   544 correctas
+dotnet test --project tests/Jornada.ArchitectureTests -c Release         233 correctas
+dotnet test --project tests/Jornada.Api.Tests -c Release                 310 correctas (instantánea de OpenAPI)
+dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release  438 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-method "*report_exported_in_the_background*" …  4 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class "*ExportSchemaTests" …                     5 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class "*ExportGenerationTests"                   18 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class "*Tst050Tests"                             3 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class "*MigrationsModelTests" (y Reporting/Rls)  31 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-method … (17 de exportaciones y reportes)         17 correctas
+pnpm --filter @jornada/api-client generate && pnpm --filter @jornada/web typecheck                                       sin errores
+python3 tools/check_rf_tests.py · check_sec_tests.py · check_expand_contract.py · check_banned_packages.py              pasan
+```
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- 07 API-Exports, `POST /exports/reports`: el esquema del cuerpo, que ni 07 ni su fragmento OpenAPI tienen. Es `ReportExportDraft`:
+  - `reportCode` (obligatorio, `REP-###` o alias);
+  - `from` y `to` (`yyyy-MM-dd`, hasta 92 días);
+  - `granularity`, `groupBy`, `mode`, `view`;
+  - `employerId`, `workSiteId`, `departmentId`, `teamId`, `managerId`, `managerReach`, `employeeId`, `workMode`;
+  - `format` (`csv`; `xlsx` y `pdf` dan 422 hasta 29h);
+  - `separator` (`comma` por defecto, `semicolon`, `tab`).
+
+  La respuesta es `202 ExportAccepted` con `Location`. Los errores son los de `GET /reports/{reportCode}/export` más 401 `ReauthenticationRequired`, 422 `IdempotencyKeyReused` y 429 `RateLimited`. La reautenticación va en la fila y en §2.2.
+- 06 ENT-ExportJob y ENT-ExportFile: la entidad nueva `ENT-ExportEmployee` (`rep.ExportEmployee`) con su vida (la del archivo) y su clase. Los códigos de `ErrorCode` de un reporte: `ExportAccessRevoked`, `ExportScopeEmpty`, `ExportReportRefused` y `ExportReportTooLarge`. El corte `ReportAsOf` en `CutoffJson`.
+- 06 ENT-ExportFile frente a 04 y §10: el nombre `REP-###_desde_hasta.csv` en minúsculas (pregunta 8).
+- 08 §5 (inventario de datos personales, D56): `rep.ExportEmployee` como almacén operativo de 7 días.
+- 05 §11.4: la descarga de un reporte revalida el alcance contra los trabajadores del archivo (D54, D63).
+- 10 BLK-F1-032: la parte pendiente en dos, 32i-1 (esta) y 32i-2 (el aviso N-29, el botón en el reporte y en UX-113, y el crédito de RF-REP-012 CA1).
+
+### Rollback
+
+Revertir el _squash_ del PR. La migración `ReportingExportEmployee` es _expand_ (una tabla nueva) y se queda: el código anterior no la lee, y una corrección hacia adelante la borra si hiciera falta. Al revertir:
+
+- las exportaciones de reportes que estén en cola o en curso fallan con `ExportKindNotSupported` en el worker, como antes de esta parte;
+- las ya completas se siguen descargando hasta su expiración, sin la revisión del alcance;
+- `POST /exports/reports` vuelve a no existir (404) y el cliente generado pierde su _hook_, que la web aún no usa.

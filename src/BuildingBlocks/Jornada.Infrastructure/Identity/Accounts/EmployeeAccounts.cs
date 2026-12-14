@@ -1,4 +1,5 @@
 using Jornada.Application;
+using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -40,6 +41,16 @@ public interface IEmployeeAccounts
     /// <exception cref="ArgumentOutOfRangeException">More than <see cref="EmployeeAccountBatch.MaxSize"/> distinct workers.</exception>
     /// <exception cref="InvalidOperationException">There is no tenant in the scope.</exception>
     ValueTask<IReadOnlyDictionary<EmployeeId, UserId>> FindActiveUsersAsync(IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The state of the membership of <paramref name="user"/> in the tenant of the scope (<see cref="TenantMemberStatus.None"/> when they never belonged
+    /// to it) and the worker it is linked to while it is <see cref="MembershipStatus.Active"/>, as <c>ITenantMembers</c> answers them in the API: what a
+    /// job that acts for a person without a session reads of them (the asynchronous export of a report, BLK-F1-032 part 32i-1), in any host.
+    /// </summary>
+    /// <param name="user">The person.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <exception cref="InvalidOperationException">There is no tenant in the scope.</exception>
+    ValueTask<(TenantMemberStatus Status, EmployeeId? Employee)> FindMembershipAsync(UserId user, CancellationToken cancellationToken);
 }
 
 /// <summary>The bound of <see cref="IEmployeeAccounts.FindActiveUsersAsync"/>.</summary>
@@ -129,6 +140,27 @@ internal sealed class EmployeeAccounts(EmployeeAccountDbContext context, ITenant
         }
 
         return users;
+    }
+
+    public async ValueTask<(TenantMemberStatus Status, EmployeeId? Employee)> FindMembershipAsync(UserId user, CancellationToken cancellationToken)
+    {
+        var tenant = Tenant();
+        var id = user.Value;
+        var rows = await context.Memberships.AsNoTracking()
+            .Where(membership => membership.TenantId == tenant && membership.UserId == id)
+            .Select(static membership => new { membership.Status, membership.EmployeeId })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return rows switch
+        {
+            [] => (TenantMemberStatus.None, null),
+            [{ Status: MembershipStatus.Active } row] => (TenantMemberStatus.Active, row.EmployeeId is { } employee ? EmployeeId.From(employee) : null),
+            [{ Status: MembershipStatus.Invited }] => (TenantMemberStatus.Invited, null),
+            [{ Status: MembershipStatus.Suspended }] => (TenantMemberStatus.Suspended, null),
+            [{ Status: MembershipStatus.Revoked }] => (TenantMemberStatus.Revoked, null),
+            [_] => throw new InvalidOperationException("A membership is invited, active, suspended or revoked (CK_TenantMembership_Status)."),
+            _ => throw new InvalidOperationException("A person has one membership per tenant (its key)."),
+        };
     }
 
     private async ValueTask<UserId?> FindAsync(EmployeeId employee, bool activeOnly, CancellationToken cancellationToken)

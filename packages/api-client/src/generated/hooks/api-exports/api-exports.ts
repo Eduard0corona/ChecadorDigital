@@ -32,7 +32,8 @@ import type {
   ExportView,
   ExportsDownloadFileParams,
   ExportsListParams,
-  ProblemDetails
+  ProblemDetails,
+  ReportExportDraft
 } from '../../model';
 
 import { apiFetch } from '../../../mutator/fetch';
@@ -272,6 +273,81 @@ export const useExportsRequestAuthority = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getExportsRequestAuthorityMutationOptions(options), queryClient);
+    }
+    export const getExportsRequestReportsUrl = () => {
+
+
+
+
+  return `/api/v1/exports/reports`
+}
+
+/**
+ * Pone la exportación en cola y responde 202 con su id; GET /exports/{id} la sigue y, completa, su archivo se descarga como cualquier otra exportación (7 días). reportCode es el código (REP-005) o el alias (attendance); los demás campos son los parámetros de GET /reports/{reportCode}/export sin limit ni cursor, con las mismas respuestas: 404 para un reporte que no existe o no es para ti y para un filtro que el tenant no tiene, 422 ReportOptionNotAvailable para format xlsx o pdf, mode asClosed y granularity year o payPeriod, y 400 para lo demás. separator es comma (por defecto), semicolon o tab. El archivo se genera con tu alcance de ese momento, no el de la solicitud: si ya no tienes el permiso o tu alcance no alcanza a nadie, la exportación falla sin archivo; su descarga vuelve a revisar que tu alcance alcance a todos los trabajadores del archivo (404 si no). Pide una autenticación reciente e Idempotency-Key. Cuota exports del tenant: 20 solicitudes por hora y a lo más 3 exportaciones en curso; más allá, 429 RateLimited con Retry-After.
+ * @summary Pedir en segundo plano el archivo CSV de un reporte, sin el límite de 10,000 líneas de la exportación síncrona
+ */
+export const exportsRequestReports = async (reportExportDraft: ReportExportDraft, options?: Parameters<typeof apiFetch>[1]): Promise<ExportAccepted> => {
+
+  return apiFetch<ExportAccepted>(getExportsRequestReportsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(reportExportDraft)
+  }
+);}
+
+
+
+
+
+export const getExportsRequestReportsMutationKey = () => ['exportsRequestReports'] as const;
+
+export const getExportsRequestReportsMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportsRequestReports>>, TError,ExportsRequestReportsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof exportsRequestReports>>, TError,ExportsRequestReportsMutationVariables, TContext> => {
+
+const mutationKey = getExportsRequestReportsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof exportsRequestReports>>, ExportsRequestReportsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  exportsRequestReports(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ExportsRequestReportsMutationResult = NonNullable<Awaited<ReturnType<typeof exportsRequestReports>>>
+    export type ExportsRequestReportsMutationBody = BodyType<ReportExportDraft>
+    export type ExportsRequestReportsMutationError = ErrorType<ProblemDetails>
+    export type ExportsRequestReportsMutationVariables = {data: BodyType<ReportExportDraft>}
+
+    /**
+ * Pone la exportación en cola y responde 202 con su id; GET /exports/{id} la sigue y, completa, su archivo se descarga como cualquier otra exportación (7 días). reportCode es el código (REP-005) o el alias (attendance); los demás campos son los parámetros de GET /reports/{reportCode}/export sin limit ni cursor, con las mismas respuestas: 404 para un reporte que no existe o no es para ti y para un filtro que el tenant no tiene, 422 ReportOptionNotAvailable para format xlsx o pdf, mode asClosed y granularity year o payPeriod, y 400 para lo demás. separator es comma (por defecto), semicolon o tab. El archivo se genera con tu alcance de ese momento, no el de la solicitud: si ya no tienes el permiso o tu alcance no alcanza a nadie, la exportación falla sin archivo; su descarga vuelve a revisar que tu alcance alcance a todos los trabajadores del archivo (404 si no). Pide una autenticación reciente e Idempotency-Key. Cuota exports del tenant: 20 solicitudes por hora y a lo más 3 exportaciones en curso; más allá, 429 RateLimited con Retry-After.
+ * @summary Pedir en segundo plano el archivo CSV de un reporte, sin el límite de 10,000 líneas de la exportación síncrona
+ */
+export const useExportsRequestReports = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportsRequestReports>>, TError,ExportsRequestReportsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof exportsRequestReports>>,
+        TError,
+        ExportsRequestReportsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getExportsRequestReportsMutationOptions(options), queryClient);
     }
     export const getExportsGetUrl = (exportId: string,) => {
 

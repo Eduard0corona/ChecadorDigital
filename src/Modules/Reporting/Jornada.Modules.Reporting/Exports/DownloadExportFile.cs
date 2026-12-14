@@ -20,7 +20,9 @@ namespace Jornada.Modules.Reporting.Exports;
 /// <param name="ExportId">The export.</param>
 /// <param name="FileId">The file within the export: its name (<see cref="ExportFileView.FileId"/>).</param>
 /// <param name="Token">The token of the link (<c>?token=</c>); null when the query string has none.</param>
-internal sealed record DownloadExportFileCommand(UserId Viewer, Guid ExportId, string FileId, string? Token) : ICommand<ExportFileDownload>
+/// <param name="ReportScope">The scope of <c>Report.Export</c> of the session, for the file of a report (<see cref="ReportExportAccess"/>).</param>
+internal sealed record DownloadExportFileCommand(UserId Viewer, Guid ExportId, string FileId, string? Token, ReportExportScope ReportScope)
+    : ICommand<ExportFileDownload>
 {
     // The token is a credential: printing the command (a log, an exception) never shows it.
     public override string ToString() => nameof(DownloadExportFileCommand);
@@ -43,11 +45,12 @@ internal sealed record ExportFileDownload(Stream Content, string FileName, strin
 /// <remarks>
 /// <para>
 /// The order of the answers, that of the issue of the link (<see cref="IssueDownloadLinkHandler"/>): an export the caller does not see is the 404 of one
-/// that does not exist; then its state (409 <c>ExportFileExpired</c> once its files expired, since a new link would not help either, and 409
-/// <c>InvalidStateTransition</c> while it has none); then the file (404); then the token (404 if it was not issued for this person and this file, 410
-/// <see cref="DownloadLinkExpired"/> if it expired: another link opens the file); last, the blob, opened after the entry of the log is written, so a blob
-/// that is missing (404) rolls the entry back: only a download that starts is in the log. Whoever reaches the state or the file sees the export, and
-/// <c>GET /exports/{exportId}</c> tells them both.
+/// that does not exist, and so is the file of a report whose workers the scope of the session no longer reaches all (<see cref="ReportExportAccess"/>,
+/// D54, D63: checked on every download, not only when its link was issued); then its state (409 <c>ExportFileExpired</c> once its files expired,
+/// since a new link would not help either, and 409 <c>InvalidStateTransition</c> while it has none); then the file (404); then the token (404 if it
+/// was not issued for this person and this file, 410 <see cref="DownloadLinkExpired"/> if it expired: another link opens the file); last, the blob,
+/// opened after the entry of the log is written, so a blob that is missing (404) rolls the entry back: only a download that starts is in the log.
+/// Whoever reaches the state or the file sees the export, and <c>GET /exports/{exportId}</c> tells them both.
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c> (part 29i-2): a token that was not issued for this person and this file (forged, garbled, of another file or of another person) is the
@@ -62,6 +65,7 @@ internal sealed record ExportFileDownload(Stream Content, string FileName, strin
 internal sealed class DownloadExportFileHandler(
     ReportingDbContext context,
     IAssignedRoles roles,
+    IEmployeeScopeFilter scopeFilter,
     ITenantContext tenantContext,
     IAuditTrail audit,
     IExportBlobStore store,
@@ -80,7 +84,9 @@ internal sealed class DownloadExportFileHandler(
     {
         ArgumentNullException.ThrowIfNull(command);
         var job = await context.ExportJobs.AsNoTracking().SingleOrDefaultAsync(job => job.Id == command.ExportId, cancellationToken).ConfigureAwait(false);
-        if (job is null || !ExportJobs.CanSee(await ExportReads.ViewerAsync(job, command.Viewer, roles, cancellationToken).ConfigureAwait(false)))
+        if (job is null
+            || !ExportJobs.CanSee(await ExportReads.ViewerAsync(job, command.Viewer, roles, cancellationToken).ConfigureAwait(false))
+            || !await ReportExportAccess.AllowsAsync(job, command.ReportScope, context, scopeFilter, cancellationToken).ConfigureAwait(false))
         {
             return ExportReads.NotFound();
         }

@@ -68,18 +68,21 @@ internal sealed class ExportReportValidator : IValidator<ExportReportCommand>
     public IReadOnlyList<Error> Validate(ExportReportCommand instance)
     {
         ArgumentNullException.ThrowIfNull(instance);
-        List<Error> errors = [.. Report.Validate(instance.Report)];
-        if (!ReportExports.TryParseFormat(instance.Format, out _))
+        return [.. Report.Validate(instance.Report), .. FileErrors(instance.Format, instance.Separator)];
+    }
+
+    /// <summary>The errors of the format and the separator of a file of a report (the synchronous export and the asynchronous one).</summary>
+    internal static IEnumerable<Error> FileErrors(string? format, string? separator)
+    {
+        if (!ReportExports.TryParseFormat(format, out _))
         {
-            errors.Add(Error.InvalidField("format", ErrorCodes.ValidationFailed, "El formato es csv."));
+            yield return Error.InvalidField("format", ErrorCodes.ValidationFailed, "El formato es csv.");
         }
 
-        if (!ReportExports.TryParseSeparator(instance.Separator, out _))
+        if (!ReportExports.TryParseSeparator(separator, out _))
         {
-            errors.Add(Error.InvalidField("separator", ErrorCodes.ValidationFailed, "El separador es comma, semicolon o tab."));
+            yield return Error.InvalidField("separator", ErrorCodes.ValidationFailed, "El separador es comma, semicolon o tab.");
         }
-
-        return errors;
     }
 }
 

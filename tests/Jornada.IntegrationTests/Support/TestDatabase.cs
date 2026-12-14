@@ -138,6 +138,7 @@ public sealed class TestDatabase : IAsyncDisposable
                 "ErrorCode", "UpdatedAtUtc", "UpdatedByUserId",
             ]),
         new TableRule("rep.ExportFile", TableClass.AppendOnly, RetentionDelete: true),
+        new TableRule("rep.ExportEmployee", TableClass.Mutable),
         new TableRule("req.ApprovalStep", TableClass.Mutable),
         new TableRule("req.RequestNote", TableClass.Suppressible),
         new TableRule("notif.Notification", TableClass.Suppressible, AppUpdateColumns: ["ReadAtUtc", "UpdatedAtUtc", "UpdatedByUserId"]),
