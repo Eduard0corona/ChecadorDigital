@@ -19807,7 +19807,7 @@
           "API-Admin-Policies"
         ],
         "summary": "Asignaciones de horario de la organización, por fecha de inicio",
-        "description": "Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.",
+        "description": "Filtros opcionales: el nivel y su destino, la plantilla, la rotación y el día que cubren (activeOn). Un destino, una plantilla o una rotación que no existen responden 404.",
         "operationId": "ScheduleAssignments_List",
         "parameters": [
           {
@@ -19827,6 +19827,14 @@
           },
           {
             "name": "workScheduleId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shiftRotationId",
             "in": "query",
             "schema": {
               "type": "string",
@@ -19938,8 +19946,8 @@
         "tags": [
           "API-Admin-Policies"
         ],
-        "summary": "Asignar una plantilla de horario a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha",
-        "description": "La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). La plantilla debe regir desde validFrom. Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).",
+        "summary": "Asignar una plantilla de horario o una rotación a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha",
+        "description": "La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). Lleva workScheduleId o shiftRotationId con su crewCode, no los dos. La plantilla debe regir desde validFrom. Una rotación activa se evalúa contra RN-047 desde validFrom: con advertencias, se asigna solo con acceptWarnings (400 ScheduleWarningsNotAccepted). Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).",
         "operationId": "ScheduleAssignments_Create",
         "parameters": [
           {
@@ -20308,6 +20316,501 @@
         ],
         "x-rf": [
           "RF-TUR-010"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "Policy.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/shift-rotations": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Rotaciones de la organización, por nombre, con sus cuadrillas",
+        "description": "Filtro opcional: el estado (Active o Inactive).",
+        "operationId": "ShiftRotations_List",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftRotationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-TUR-003"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "Policy.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      },
+      "post": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Registrar una rotación de turnos con su ciclo y sus cuadrillas",
+        "description": "positions lleva un día por posición del ciclo, desde la posición 0 en anchorDate: \"Rest\" o el turno de un día de una versión de plantilla fija o semanal variable ({\"workScheduleVersionId\",\"day\"}); de 2 a 366 días. Cada cuadrilla sigue el ciclo con su desfase (RN-042: pos(d) = ((d − ancla) + desfase) mod N). Una versión que no existe responde 404, y una que no trabaja ese día, 400. Devuelve las advertencias de RN-047 de los próximos 60 días (art. 61, 63, 59 y 69): con alguna, se guarda solo con acceptWarnings (400 ScheduleWarningsNotAccepted).",
+        "operationId": "ShiftRotations_Create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShiftRotationDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftRotationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict: otra solicitud con la misma Idempotency-Key sigue en curso (con Retry-After), o ya se aplicó y su respuesta no se conservó (sin Retry-After: consulta el recurso).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-TUR-003",
+          "RF-TUR-008"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "Policy.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/shift-rotations/{shiftRotationId}": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Una rotación con sus cuadrillas",
+        "operationId": "ShiftRotations_Get",
+        "parameters": [
+          {
+            "name": "shiftRotationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftRotationView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-TUR-003"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "Policy.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      },
+      "put": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Cambiar el nombre o el estado de una rotación y agregarle cuadrillas (su ciclo no cambia)",
+        "description": "crews lleva todas las cuadrillas: las que ya tiene, con su mismo desfase, y las nuevas. Quitar una o cambiar su desfase responde 409 ShiftRotationCrewImmutable: un ciclo distinto es una rotación nueva. Una rotación inactiva no se asigna de nuevo; sus asignaciones siguen.",
+        "operationId": "ShiftRotations_Update",
+        "parameters": [
+          {
+            "name": "shiftRotationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShiftRotationEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftRotationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "PreconditionRequired: falta la cabecera If-Match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-TUR-003",
+          "RF-TUR-008"
         ],
         "x-sec": [
           "SEC-029"
@@ -33589,6 +34092,25 @@
               "null",
               "string"
             ]
+          },
+          "shiftRotationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "crewCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acceptWarnings": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "additionalProperties": false
@@ -33635,6 +34157,8 @@
           "targetType",
           "targetId",
           "workScheduleId",
+          "shiftRotationId",
+          "crewCode",
           "validFrom",
           "validTo"
         ],
@@ -33655,8 +34179,24 @@
             "format": "uuid"
           },
           "workScheduleId": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
+          },
+          "shiftRotationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "crewCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "validFrom": {
             "type": "string"
@@ -33789,6 +34329,211 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ShiftRotationCrewDraft": {
+        "required": [
+          "crewCode",
+          "offsetDays"
+        ],
+        "type": "object",
+        "properties": {
+          "crewCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offsetDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShiftRotationCrewView": {
+        "required": [
+          "crewCode",
+          "offsetDays"
+        ],
+        "type": "object",
+        "properties": {
+          "crewCode": {
+            "type": "string"
+          },
+          "offsetDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ShiftRotationDraft": {
+        "required": [
+          "name",
+          "anchorDate",
+          "positions",
+          "crews"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "anchorDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positions": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "crews": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ShiftRotationCrewDraft"
+            }
+          },
+          "acceptWarnings": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShiftRotationEdit": {
+        "required": [
+          "name",
+          "status",
+          "crews"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crews": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ShiftRotationCrewDraft"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShiftRotationPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftRotationView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ShiftRotationView": {
+        "required": [
+          "id",
+          "name",
+          "cycleLengthDays",
+          "anchorDate",
+          "positions",
+          "status",
+          "crews",
+          "warnings",
+          "etag"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "cycleLengthDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "anchorDate": {
+            "type": "string"
+          },
+          "positions": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "status": {
+            "type": "string"
+          },
+          "crews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftRotationCrewView"
+            }
+          },
+          "warnings": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScheduleWarningView"
+            }
+          },
+          "etag": {
+            "type": "string"
           }
         }
       },
@@ -35278,6 +36023,7 @@
       },
       "WorkScheduleVersionView": {
         "required": [
+          "id",
           "versionNumber",
           "validFrom",
           "validTo",
@@ -35290,6 +36036,10 @@
         ],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "versionNumber": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [

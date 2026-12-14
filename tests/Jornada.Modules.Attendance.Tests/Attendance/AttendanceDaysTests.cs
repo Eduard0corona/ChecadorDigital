@@ -8,7 +8,7 @@ namespace Jornada.Modules.Attendance.Tests.Attendance;
 
 /// <summary>
 /// The values of the attendance of a date that come from its schedule, its policies and its zone (04 §2.2, MET-005; BLK-F1-032 part 32b-1): the kind of
-/// schedule from the kind of the template, the local minute of the expected start, the end of the date and the tolerance of "sin registrar".
+/// schedule from the kind of the template (or <c>Rotating</c> with a rotation, BLK-F2-003 part 3e), the local minute of the expected start, the end of the date and the tolerance of "sin registrar".
 /// </summary>
 public sealed class AttendanceDaysTests
 {
@@ -30,6 +30,23 @@ public sealed class AttendanceDaysTests
     {
         AttendanceDays.ScheduleKind(new ScheduleOfDay(DayKind.Workday, false, false, null, [], null, null)).ShouldBe(AttendanceDays.None);
         AttendanceDays.ScheduleKind(Schedule("Unscheduled", unscheduled: true)).ShouldBe(AttendanceDays.None);
+    }
+
+    [Fact]
+    public void An_assignment_of_a_rotation_is_Rotating_on_a_shift_and_on_a_rest_position()
+    {
+        var id = Guid.Parse("0199c000-0000-7000-8000-0000000000b2");
+        var shift = new ScheduleAssignmentOfDay(id, ScheduleAssignmentTarget.Team, id, false, id, id, 1, false, "Fixed")
+        {
+            ShiftRotationId = id, CrewCode = "B", RotationPosition = 14,
+        };
+        var rest = new ScheduleAssignmentOfDay(id, ScheduleAssignmentTarget.Team, id, false, null, null, null, false, null)
+        {
+            ShiftRotationId = id, CrewCode = "B", RotationPosition = 19,
+        };
+
+        AttendanceDays.ScheduleKind(new ScheduleOfDay(DayKind.Workday, false, false, shift, [], null, null)).ShouldBe(AttendanceDays.Rotating);
+        AttendanceDays.ScheduleKind(new ScheduleOfDay(DayKind.RestDay, false, false, rest, [], null, null)).ShouldBe(AttendanceDays.Rotating);
     }
 
     [Fact]

@@ -79,6 +79,11 @@ import type {
   ScheduleAssignmentPage,
   ScheduleAssignmentView,
   ScheduleAssignmentsListParams,
+  ShiftRotationDraft,
+  ShiftRotationEdit,
+  ShiftRotationPage,
+  ShiftRotationView,
+  ShiftRotationsListParams,
   UserPage,
   UserView,
   UsersListParams,
@@ -3693,7 +3698,7 @@ export const useRoleAssignmentsRevoke = <TError = ErrorType<ProblemDetails>,
 }
 
 /**
- * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * Filtros opcionales: el nivel y su destino, la plantilla, la rotación y el día que cubren (activeOn). Un destino, una plantilla o una rotación que no existen responden 404.
  * @summary Asignaciones de horario de la organización, por fecha de inicio
  */
 export const scheduleAssignmentsList = async (params?: ScheduleAssignmentsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<ScheduleAssignmentPage> => {
@@ -3741,7 +3746,7 @@ export type ScheduleAssignmentsListQueryError = ErrorType<ProblemDetails>
 
 
 /**
- * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * Filtros opcionales: el nivel y su destino, la plantilla, la rotación y el día que cubren (activeOn). Un destino, una plantilla o una rotación que no existen responden 404.
  * @summary Asignaciones de horario de la organización, por fecha de inicio
  */
 export function useScheduleAssignmentsList<TData = Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
@@ -3755,7 +3760,7 @@ export function useScheduleAssignmentsList<TData = Awaited<ReturnType<typeof sch
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * Filtros opcionales: el nivel y su destino, la plantilla, la rotación y el día que cubren (activeOn). Un destino, una plantilla o una rotación que no existen responden 404.
  * @summary Asignaciones de horario de la organización, por fecha de inicio
  */
 export function useScheduleAssignmentsList<TData = Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
@@ -3769,7 +3774,7 @@ export function useScheduleAssignmentsList<TData = Awaited<ReturnType<typeof sch
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * Filtros opcionales: el nivel y su destino, la plantilla, la rotación y el día que cubren (activeOn). Un destino, una plantilla o una rotación que no existen responden 404.
  * @summary Asignaciones de horario de la organización, por fecha de inicio
  */
 export function useScheduleAssignmentsList<TData = Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
@@ -3777,7 +3782,7 @@ export function useScheduleAssignmentsList<TData = Awaited<ReturnType<typeof sch
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * Filtros opcionales: el nivel y su destino, la plantilla, la rotación y el día que cubren (activeOn). Un destino, una plantilla o una rotación que no existen responden 404.
  * @summary Asignaciones de horario de la organización, por fecha de inicio
  */
 export function useScheduleAssignmentsList<TData = Awaited<ReturnType<typeof scheduleAssignmentsList>>, TError = ErrorType<ProblemDetails>>(
@@ -3806,8 +3811,8 @@ export const getScheduleAssignmentsCreateUrl = () => {
 }
 
 /**
- * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). La plantilla debe regir desde validFrom. Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).
- * @summary Asignar una plantilla de horario a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha
+ * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). Lleva workScheduleId o shiftRotationId con su crewCode, no los dos. La plantilla debe regir desde validFrom. Una rotación activa se evalúa contra RN-047 desde validFrom: con advertencias, se asigna solo con acceptWarnings (400 ScheduleWarningsNotAccepted). Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).
+ * @summary Asignar una plantilla de horario o una rotación a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha
  */
 export const scheduleAssignmentsCreate = async (scheduleAssignmentDraft: ScheduleAssignmentDraft, options?: Parameters<typeof apiFetch>[1]): Promise<ScheduleAssignmentView> => {
 
@@ -3859,8 +3864,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ScheduleAssignmentsCreateMutationVariables = {data: BodyType<ScheduleAssignmentDraft>}
 
     /**
- * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). La plantilla debe regir desde validFrom. Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).
- * @summary Asignar una plantilla de horario a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha
+ * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). Lleva workScheduleId o shiftRotationId con su crewCode, no los dos. La plantilla debe regir desde validFrom. Una rotación activa se evalúa contra RN-047 desde validFrom: con advertencias, se asigna solo con acceptWarnings (400 ScheduleWarningsNotAccepted). Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).
+ * @summary Asignar una plantilla de horario o una rotación a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha
  */
 export const useScheduleAssignmentsCreate = <TError = ErrorType<ProblemDetails>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof scheduleAssignmentsCreate>>, TError,ScheduleAssignmentsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
@@ -4047,6 +4052,377 @@ export const useScheduleAssignmentsEnd = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getScheduleAssignmentsEndMutationOptions(options), queryClient);
+    }
+    export const getShiftRotationsListUrl = (params?: ShiftRotationsListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/shift-rotations?${stringifiedParams}` : `/api/v1/shift-rotations`
+}
+
+/**
+ * Filtro opcional: el estado (Active o Inactive).
+ * @summary Rotaciones de la organización, por nombre, con sus cuadrillas
+ */
+export const shiftRotationsList = async (params?: ShiftRotationsListParams, options?: Parameters<typeof apiFetch>[1]): Promise<ShiftRotationPage> => {
+
+  return apiFetch<ShiftRotationPage>(getShiftRotationsListUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getShiftRotationsListQueryKey = (params?: ShiftRotationsListParams,) => {
+    return [
+    `/api/v1/shift-rotations`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getShiftRotationsListQueryOptions = <TData = Awaited<ReturnType<typeof shiftRotationsList>>, TError = ErrorType<ProblemDetails>>(params?: ShiftRotationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getShiftRotationsListQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof shiftRotationsList>>> = ({ signal }) => shiftRotationsList(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ShiftRotationsListQueryResult = NonNullable<Awaited<ReturnType<typeof shiftRotationsList>>>
+export type ShiftRotationsListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Filtro opcional: el estado (Active o Inactive).
+ * @summary Rotaciones de la organización, por nombre, con sus cuadrillas
+ */
+export function useShiftRotationsList<TData = Awaited<ReturnType<typeof shiftRotationsList>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  ShiftRotationsListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof shiftRotationsList>>,
+          TError,
+          Awaited<ReturnType<typeof shiftRotationsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Filtro opcional: el estado (Active o Inactive).
+ * @summary Rotaciones de la organización, por nombre, con sus cuadrillas
+ */
+export function useShiftRotationsList<TData = Awaited<ReturnType<typeof shiftRotationsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ShiftRotationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof shiftRotationsList>>,
+          TError,
+          Awaited<ReturnType<typeof shiftRotationsList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Filtro opcional: el estado (Active o Inactive).
+ * @summary Rotaciones de la organización, por nombre, con sus cuadrillas
+ */
+export function useShiftRotationsList<TData = Awaited<ReturnType<typeof shiftRotationsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ShiftRotationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Filtro opcional: el estado (Active o Inactive).
+ * @summary Rotaciones de la organización, por nombre, con sus cuadrillas
+ */
+export function useShiftRotationsList<TData = Awaited<ReturnType<typeof shiftRotationsList>>, TError = ErrorType<ProblemDetails>>(
+ params?: ShiftRotationsListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getShiftRotationsListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getShiftRotationsCreateUrl = () => {
+
+
+
+
+  return `/api/v1/shift-rotations`
+}
+
+/**
+ * positions lleva un día por posición del ciclo, desde la posición 0 en anchorDate: "Rest" o el turno de un día de una versión de plantilla fija o semanal variable ({"workScheduleVersionId","day"}); de 2 a 366 días. Cada cuadrilla sigue el ciclo con su desfase (RN-042: pos(d) = ((d − ancla) + desfase) mod N). Una versión que no existe responde 404, y una que no trabaja ese día, 400. Devuelve las advertencias de RN-047 de los próximos 60 días (art. 61, 63, 59 y 69): con alguna, se guarda solo con acceptWarnings (400 ScheduleWarningsNotAccepted).
+ * @summary Registrar una rotación de turnos con su ciclo y sus cuadrillas
+ */
+export const shiftRotationsCreate = async (shiftRotationDraft: ShiftRotationDraft, options?: Parameters<typeof apiFetch>[1]): Promise<ShiftRotationView> => {
+
+  return apiFetch<ShiftRotationView>(getShiftRotationsCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(shiftRotationDraft)
+  }
+);}
+
+
+
+
+
+export const getShiftRotationsCreateMutationKey = () => ['shiftRotationsCreate'] as const;
+
+export const getShiftRotationsCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shiftRotationsCreate>>, TError,ShiftRotationsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof shiftRotationsCreate>>, TError,ShiftRotationsCreateMutationVariables, TContext> => {
+
+const mutationKey = getShiftRotationsCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof shiftRotationsCreate>>, ShiftRotationsCreateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  shiftRotationsCreate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ShiftRotationsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof shiftRotationsCreate>>>
+    export type ShiftRotationsCreateMutationBody = BodyType<ShiftRotationDraft>
+    export type ShiftRotationsCreateMutationError = ErrorType<ProblemDetails>
+    export type ShiftRotationsCreateMutationVariables = {data: BodyType<ShiftRotationDraft>}
+
+    /**
+ * positions lleva un día por posición del ciclo, desde la posición 0 en anchorDate: "Rest" o el turno de un día de una versión de plantilla fija o semanal variable ({"workScheduleVersionId","day"}); de 2 a 366 días. Cada cuadrilla sigue el ciclo con su desfase (RN-042: pos(d) = ((d − ancla) + desfase) mod N). Una versión que no existe responde 404, y una que no trabaja ese día, 400. Devuelve las advertencias de RN-047 de los próximos 60 días (art. 61, 63, 59 y 69): con alguna, se guarda solo con acceptWarnings (400 ScheduleWarningsNotAccepted).
+ * @summary Registrar una rotación de turnos con su ciclo y sus cuadrillas
+ */
+export const useShiftRotationsCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shiftRotationsCreate>>, TError,ShiftRotationsCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof shiftRotationsCreate>>,
+        TError,
+        ShiftRotationsCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getShiftRotationsCreateMutationOptions(options), queryClient);
+    }
+    export const getShiftRotationsGetUrl = (shiftRotationId: string,) => {
+
+
+
+
+  return `/api/v1/shift-rotations/${shiftRotationId}`
+}
+
+/**
+ * @summary Una rotación con sus cuadrillas
+ */
+export const shiftRotationsGet = async (shiftRotationId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ShiftRotationView> => {
+
+  return apiFetch<ShiftRotationView>(getShiftRotationsGetUrl(shiftRotationId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getShiftRotationsGetQueryKey = (shiftRotationId: string,) => {
+    return [
+    `/api/v1/shift-rotations/${shiftRotationId}`
+    ] as const;
+    }
+
+
+export const getShiftRotationsGetQueryOptions = <TData = Awaited<ReturnType<typeof shiftRotationsGet>>, TError = ErrorType<ProblemDetails>>(shiftRotationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getShiftRotationsGetQueryKey(shiftRotationId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof shiftRotationsGet>>> = ({ signal }) => shiftRotationsGet(shiftRotationId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: shiftRotationId !== null && shiftRotationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ShiftRotationsGetQueryResult = NonNullable<Awaited<ReturnType<typeof shiftRotationsGet>>>
+export type ShiftRotationsGetQueryError = ErrorType<ProblemDetails>
+
+
+/** @summary Una rotación con sus cuadrillas */
+export function useShiftRotationsGet<TData = Awaited<ReturnType<typeof shiftRotationsGet>>, TError = ErrorType<ProblemDetails>>(
+ shiftRotationId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof shiftRotationsGet>>,
+          TError,
+          Awaited<ReturnType<typeof shiftRotationsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una rotación con sus cuadrillas */
+export function useShiftRotationsGet<TData = Awaited<ReturnType<typeof shiftRotationsGet>>, TError = ErrorType<ProblemDetails>>(
+ shiftRotationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof shiftRotationsGet>>,
+          TError,
+          Awaited<ReturnType<typeof shiftRotationsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una rotación con sus cuadrillas */
+export function useShiftRotationsGet<TData = Awaited<ReturnType<typeof shiftRotationsGet>>, TError = ErrorType<ProblemDetails>>(
+ shiftRotationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Una rotación con sus cuadrillas */
+export function useShiftRotationsGet<TData = Awaited<ReturnType<typeof shiftRotationsGet>>, TError = ErrorType<ProblemDetails>>(
+ shiftRotationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftRotationsGet>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getShiftRotationsGetQueryOptions(shiftRotationId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getShiftRotationsUpdateUrl = (shiftRotationId: string,) => {
+
+
+
+
+  return `/api/v1/shift-rotations/${shiftRotationId}`
+}
+
+/**
+ * crews lleva todas las cuadrillas: las que ya tiene, con su mismo desfase, y las nuevas. Quitar una o cambiar su desfase responde 409 ShiftRotationCrewImmutable: un ciclo distinto es una rotación nueva. Una rotación inactiva no se asigna de nuevo; sus asignaciones siguen.
+ * @summary Cambiar el nombre o el estado de una rotación y agregarle cuadrillas (su ciclo no cambia)
+ */
+export const shiftRotationsUpdate = async (shiftRotationId: string,
+    shiftRotationEdit: ShiftRotationEdit, options?: Parameters<typeof apiFetch>[1]): Promise<ShiftRotationView> => {
+
+  return apiFetch<ShiftRotationView>(getShiftRotationsUpdateUrl(shiftRotationId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(shiftRotationEdit)
+  }
+);}
+
+
+
+
+
+export const getShiftRotationsUpdateMutationKey = () => ['shiftRotationsUpdate'] as const;
+
+export const getShiftRotationsUpdateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shiftRotationsUpdate>>, TError,ShiftRotationsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof shiftRotationsUpdate>>, TError,ShiftRotationsUpdateMutationVariables, TContext> => {
+
+const mutationKey = getShiftRotationsUpdateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof shiftRotationsUpdate>>, ShiftRotationsUpdateMutationVariables> = (props) => {
+          const {shiftRotationId,data} = props ?? {};
+
+          return  shiftRotationsUpdate(shiftRotationId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ShiftRotationsUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof shiftRotationsUpdate>>>
+    export type ShiftRotationsUpdateMutationBody = BodyType<ShiftRotationEdit>
+    export type ShiftRotationsUpdateMutationError = ErrorType<ProblemDetails>
+    export type ShiftRotationsUpdateMutationVariables = {shiftRotationId: string;data: BodyType<ShiftRotationEdit>}
+
+    /**
+ * crews lleva todas las cuadrillas: las que ya tiene, con su mismo desfase, y las nuevas. Quitar una o cambiar su desfase responde 409 ShiftRotationCrewImmutable: un ciclo distinto es una rotación nueva. Una rotación inactiva no se asigna de nuevo; sus asignaciones siguen.
+ * @summary Cambiar el nombre o el estado de una rotación y agregarle cuadrillas (su ciclo no cambia)
+ */
+export const useShiftRotationsUpdate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shiftRotationsUpdate>>, TError,ShiftRotationsUpdateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof shiftRotationsUpdate>>,
+        TError,
+        ShiftRotationsUpdateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getShiftRotationsUpdateMutationOptions(options), queryClient);
     }
     export const getUsersListUrl = (params?: UsersListParams,) => {
   const normalizedParams = new URLSearchParams();

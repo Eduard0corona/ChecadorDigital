@@ -1,8 +1,12 @@
 using System.Globalization;
 using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Auditing;
+using Jornada.Modules.Scheduling.Domain;
 using Jornada.Modules.Scheduling.Persistence;
+using Jornada.Modules.Scheduling.Schedules;
+using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using NodaTime;
 
 namespace Jornada.Modules.Scheduling.Auditing;
 
@@ -15,7 +19,7 @@ namespace Jornada.Modules.Scheduling.Auditing;
 /// </summary>
 /// <remarks>
 /// BLK-F2-003 part 3d decides the columns of the rotations, their crews, the overrides and the distributions; their actions come with the commands that
-/// write them (parts 3e, 3f and 3h).
+/// write them (part 3e the rotations; parts 3f and 3h the others).
 /// </remarks>
 internal static class SchedulingAudit
 {
@@ -79,6 +83,12 @@ internal static class SchedulingAudit
 
         /// <summary>The pattern or the period of a hybrid calendar.</summary>
         public const string HybridPatternUpdated = nameof(HybridPatternUpdated);
+
+        /// <summary>A rotation with its crews and the validation of RN-047 it was saved with (RF-TUR-003; BLK-F2-003 part 3e).</summary>
+        public const string ShiftRotationCreated = nameof(ShiftRotationCreated);
+
+        /// <summary>The name or the status of a rotation, and the crews added to it.</summary>
+        public const string ShiftRotationUpdated = nameof(ShiftRotationUpdated);
     }
 
     /// <summary>The columns every audited row of <c>sched</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -206,6 +216,30 @@ internal static class SchedulingAudit
     {
         ArgumentNullException.ThrowIfNull(entry);
         return HolidayCalendarEntry.Row(entry, "entry." + entry.Entity.HolidayDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>What the command did to a crew, as the field <c>crew.{code}</c> of the entry of its rotation (a code is letters, digits and <c>_</c>).</summary>
+    public static List<AuditChange> Crew(EntityEntry<ShiftRotationCrew> entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return ShiftRotationCrew.Row(entry, "crew." + entry.Entity.CrewCode);
+    }
+
+    /// <summary>
+    /// The validation of RN-047 a rotation, or an assignment of one, was saved with, as fields of its entry: <c>validationResult</c> (the days evaluated and
+    /// each warning, as a version keeps them in <c>ValidationResultJson</c>) and, with warnings, <c>acceptedWarningsByUserId</c>, the person who accepted
+    /// them. <c>SUPUESTO</c> of BLK-F2-003 part 3e: 06 gives neither a column for them, so the audit log is their record (D14: an acceptance is never tacit).
+    /// </summary>
+    public static List<AuditChange> Validation(LocalDate from, LocalDate to, IReadOnlyList<ScheduleWarning> warnings, UserId author)
+    {
+        ArgumentNullException.ThrowIfNull(warnings);
+        List<AuditChange> changes = [AuditChange.Plain("validationResult", null, ScheduleRules.ValidationJson(from, to, warnings))];
+        if (warnings.Count > 0)
+        {
+            changes.Add(AuditChange.Plain("acceptedWarningsByUserId", null, AuditValues.Node(author)));
+        }
+
+        return changes;
     }
 
     /// <summary>What the command did to a version, as the field <c>version.{n}</c> of the entry of its template.</summary>

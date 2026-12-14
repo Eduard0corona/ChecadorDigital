@@ -29,6 +29,7 @@ const reader = tenantSession(['Policy.View']);
 const office = { segments: [{ start: '09:00', end: '18:00' }] };
 
 const version = (overrides: Partial<WorkScheduleVersionView> = {}): WorkScheduleVersionView => ({
+  id: '0193c2a4-1111-7000-8000-000000000001',
   versionNumber: 1,
   validFrom: '2027-01-04',
   validTo: null,

@@ -12,9 +12,10 @@ using Microsoft.AspNetCore.Routing;
 namespace Jornada.Modules.Scheduling.Assignments;
 
 /// <summary>
-/// API-Admin-Policies, the assignments of schedule of BLK-F1-004 (07 <c>/schedule-assignments</c>, RF-TUR-010): reading is <c>Policy.View</c> for the
-/// whole tenant; assigning a template or ending an assignment is <c>Policy.Manage</c> with a scope over the whole tenant (SUPUESTO,
-/// <see cref="AssignmentRules.OutOfScope"/>). An assignment is never edited: a change of schedule ends the current one and assigns another.
+/// API-Admin-Policies, the assignments of schedule of BLK-F1-004 (07 <c>/schedule-assignments</c>, RF-TUR-010), with the rotations of BLK-F2-003 part 3e:
+/// reading is <c>Policy.View</c> for the whole tenant; assigning a template or a rotation, or ending an assignment, is <c>Policy.Manage</c> with a scope
+/// over the whole tenant (SUPUESTO, <see cref="AssignmentRules.OutOfScope"/>). An assignment is never edited: a change of schedule ends the current one and
+/// assigns another.
 /// </summary>
 internal static class ScheduleAssignmentEndpoints
 {
@@ -29,17 +30,22 @@ internal static class ScheduleAssignmentEndpoints
 
         group.MapGet("/schedule-assignments", ListAsync).WithName("ScheduleAssignments_List")
             .WithSummary("Asignaciones de horario de la organización, por fecha de inicio")
-            .WithDescription("Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.")
+            .WithDescription(
+                "Filtros opcionales: el nivel y su destino, la plantilla, la rotación y el día que cubren (activeOn). Un destino, una plantilla o una rotación "
+                + "que no existen responden 404.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyView), AssignmentRead)
             .Produces<ScheduleAssignmentPage>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
         group.MapPost("/schedule-assignments", CreateAsync).WithName("ScheduleAssignments_Create")
-            .WithSummary("Asignar una plantilla de horario a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha")
+            .WithSummary(
+                "Asignar una plantilla de horario o una rotación a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha")
             .WithDescription(
                 "La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: "
-                + "la actual se termina primero (409 ScheduleAssignmentOverlap). La plantilla debe regir desde validFrom. Entre las asignaciones de varios "
-                + "grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).")
+                + "la actual se termina primero (409 ScheduleAssignmentOverlap). Lleva workScheduleId o shiftRotationId con su crewCode, no los dos. La "
+                + "plantilla debe regir desde validFrom. Una rotación activa se evalúa contra RN-047 desde validFrom: con advertencias, se asigna solo con "
+                + "acceptWarnings (400 ScheduleWarningsNotAccepted). Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de "
+                + "mayor prioridad (RN-040).")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyManage), AssignmentWrite)
             .RequireIdempotencyKey()
             .Produces<ScheduleAssignmentView>(StatusCodes.Status201Created)
@@ -66,8 +72,17 @@ internal static class ScheduleAssignmentEndpoints
     }
 
     private static async Task<IResult> ListAsync(
-        string? targetType, Guid? targetId, Guid? workScheduleId, string? activeOn, int? limit, string? cursor, IDispatcher dispatcher, CancellationToken cancellationToken) =>
-        (await dispatcher.Query(new ListScheduleAssignmentsQuery(targetType, targetId, workScheduleId, activeOn, limit, cursor), cancellationToken).ConfigureAwait(false))
+        string? targetType,
+        Guid? targetId,
+        Guid? workScheduleId,
+        Guid? shiftRotationId,
+        string? activeOn,
+        int? limit,
+        string? cursor,
+        IDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        (await dispatcher.Query(new ListScheduleAssignmentsQuery(targetType, targetId, workScheduleId, activeOn, limit, cursor, shiftRotationId), cancellationToken)
+            .ConfigureAwait(false))
             .ToHttpResult();
 
     private static async Task<IResult> CreateAsync(

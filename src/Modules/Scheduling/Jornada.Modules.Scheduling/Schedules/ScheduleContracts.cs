@@ -40,6 +40,9 @@ internal sealed record WorkScheduleVersionDraft(string? ValidFrom, JsonElement? 
 internal sealed record WorkScheduleView(Guid Id, string Code, string Name, string Kind, string Status, IReadOnlyList<WorkScheduleVersionView> Versions);
 
 /// <summary>A version of a template.</summary>
+/// <param name="Id">
+/// The version (06 ENT-WorkScheduleVersion): what a shift of a rotation names (<c>positions[i].workScheduleVersionId</c>, BLK-F2-003 part 3e).
+/// </param>
 /// <param name="VersionNumber">1 for the first one.</param>
 /// <param name="ValidFrom">Its first day.</param>
 /// <param name="ValidTo">The first day of the next version; absent while it is the last one.</param>
@@ -53,6 +56,7 @@ internal sealed record WorkScheduleView(Guid Id, string Code, string Name, strin
 /// <param name="Warnings">The warnings of RN-047 it was saved with, accepted by <paramref name="WarningsAcceptedBy"/>; empty when it has none.</param>
 /// <param name="WarningsAcceptedBy">The person who saved it with its warnings; absent when it has none.</param>
 internal sealed record WorkScheduleVersionView(
+    Guid Id,
     int VersionNumber,
     string ValidFrom,
     string? ValidTo,
