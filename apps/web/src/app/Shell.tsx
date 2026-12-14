@@ -4,6 +4,8 @@ import { LogOut, Moon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation } from 'react-router';
+import { NotificationBell } from '../pages/notifications/NotificationBell';
+import { NOTIFICATION_PERMISSION } from '../pages/notifications/notifications';
 import { browser, signInUrl } from './browser';
 import { hasEntryBelow, menuFor } from './menu';
 import { SessionContext } from './session';
@@ -11,7 +13,8 @@ import { applyTheme, readTheme, type Theme } from './theme';
 
 /**
  * The frame of every page of the web: the session of the BFF (without one, the sign-in starts and comes back here), the menu by permission
- * (09 §3.5), the theme and the sign-out. The pages read the session with `useSession`.
+ * (09 §3.5), the bell of the notifications (UX-040, for whoever holds `Notification.ManageOwn`), the theme and the sign-out. The pages read the session
+ * with `useSession`.
  */
 export function Shell() {
   const { t } = useTranslation();
@@ -85,8 +88,11 @@ export function Shell() {
         <div className="flex flex-1 flex-col">
           <header
             aria-label={t(($) => $.app.userMenu)}
-            className="flex items-center justify-end gap-2 border-b border-border px-4 py-2 print:hidden"
+            className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-4 py-2 print:hidden"
           >
+            {/* 09 §3.1 and §3.2: the bell is in the header of every page. Only for whoever the in-app center is (every role of a tenant over themselves, never
+            the platform); the API answers each person with their own notifications anyway. */}
+            {session.data.permissions.includes(NOTIFICATION_PERMISSION) && <NotificationBell />}
             <ThemeSwitch />
             <SignOut />
           </header>

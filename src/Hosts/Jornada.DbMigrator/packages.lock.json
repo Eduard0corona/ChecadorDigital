@@ -587,6 +587,18 @@
           "Jornada.SharedKernel": "[1.0.0, )"
         }
       },
+      "jornada.modules.notifications": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.Application": "[1.0.0, )",
+          "Jornada.Infrastructure": "[1.0.0, )",
+          "Jornada.Modules.Notifications.Contracts": "[1.0.0, )",
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
+      "jornada.modules.notifications.contracts": {
+        "type": "Project"
+      },
       "jornada.modules.organization": {
         "type": "Project",
         "dependencies": {

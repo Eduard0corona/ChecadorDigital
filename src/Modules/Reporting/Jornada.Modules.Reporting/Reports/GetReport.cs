@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
@@ -265,7 +264,9 @@ internal sealed class GetReportHandler(
         }
 
         var now = clock.GetCurrentInstant();
-        var weekStart = granularity == ReportGranularity.Week ? await WeekStartAsync(from, cancellationToken).ConfigureAwait(false) : (IsoDayOfWeek?)null;
+        var weekStart = granularity == ReportGranularity.Week
+            ? await ReportCalendar.WeekStartAsync(legal, from, cancellationToken).ConfigureAwait(false)
+            : (IsoDayOfWeek?)null;
         var periods = new ReportPeriods(from, to, granularity, weekStart ?? IsoDayOfWeek.Monday);
         var within = await query.Scope.EmployeesAsync(scopeFilter, cancellationToken).ConfigureAwait(false);
         var (rows, dataAsOf, memberships) = await ReadAsync(query.Scope, within, filter!, dates, groupBy, cancellationToken).ConfigureAwait(false);
@@ -275,7 +276,9 @@ internal sealed class GetReportHandler(
             return Error.BusinessRule(ReportErrors.TooLarge, "El reporte pasa de 10,000 filas; acota el periodo, los filtros o la agrupación.");
         }
 
-        var closing = kind is ReportKind.Attendance or ReportKind.RecordQuality ? await ClosingAsync(dates, cancellationToken).ConfigureAwait(false) : null;
+        var closing = kind is ReportKind.Attendance or ReportKind.RecordQuality
+            ? await ReportCalendar.ClosingAsync(structure, dates, cancellationToken).ConfigureAwait(false)
+            : null;
         var filters = query.Filters;
         var (page, next) = query.EveryRow
             ? (lines, null)
@@ -496,22 +499,6 @@ internal sealed class GetReportHandler(
                 await structure.ListTeamMembershipsAsync(groupBy == ReportGroupBy.Team ? null : teams, dates, cancellationToken).ConfigureAwait(false))
             : TeamMemberships.None;
         return new ReportReach(scope, within is null ? null : within.ToHashSet(), managers, departments, memberships);
-    }
-
-    private async Task<IsoDayOfWeek> WeekStartAsync(LocalDate from, CancellationToken cancellationToken)
-    {
-        var value = await legal.GetAsync(LegalParameterKeys.WeekStartDay, from, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("The catalogue has no week_start_day in force on the first date of the report.");
-        var name = value.Value.ValueKind == JsonValueKind.String ? value.Value.GetString() : null;
-        return Enum.TryParse<IsoDayOfWeek>(name, ignoreCase: false, out var day) && day != IsoDayOfWeek.None && Enum.IsDefined(day)
-            ? day
-            : throw new InvalidOperationException("The legal parameter week_start_day is not the name of a day of the week: the catalogue is wrong.");
-    }
-
-    private async Task<EvaluationClosing> ClosingAsync(DateInterval dates, CancellationToken cancellationToken)
-    {
-        var policies = await structure.GetLargestEvaluationClosingAsync(dates, cancellationToken).ConfigureAwait(false);
-        return new EvaluationClosing(policies.OpenWorkdayMax, policies.AbsenceDetectionDelay);
     }
 
     /// <summary>

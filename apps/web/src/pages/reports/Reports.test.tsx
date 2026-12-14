@@ -799,6 +799,12 @@ describe('UX-111 "Reportes" in the web (BLK-F1-032 part 32g-3)', () => {
       name: 'Programados, presentes y sin registro de cada fecha',
     });
     expect(rowsOf(totals)[8]).toEqual(['09/12/2026', '2', '1', '1']);
+    // D54 (DD-2): the matrix carries the legend too, until BLK-F2-010 records the authorized absences.
+    expect(
+      within(screen.getByRole('list', { name: 'Avisos del reporte' })).getByText(
+        'Las ausencias autorizadas aún no se registran: un día programado sin marcaje aparece como «Sin registro».',
+      ),
+    ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/\bFalta\b/);
   });
 
@@ -1239,7 +1245,7 @@ describe('RF-REP-011: each role reads its scope (the API decides; the page only 
 });
 
 describe('the saved filters (S14; RF-REP-011 CA2)', () => {
-  it('RF_REP_011_CA2 saves "Planta — turno noche" in this browser and reuses it, then deletes it', async () => {
+  it('RF_REP_011_CA2_saves_Planta_turno_noche_in_this_browser_and_reuses_it_then_deletes_it', async () => {
     const user = userEvent.setup();
     const first = renderReports(
       hr,

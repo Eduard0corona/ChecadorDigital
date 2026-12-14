@@ -17,6 +17,7 @@ import { Button, PunchButton, TimeWithZone, punchIcons, type PunchAction } from 
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { mayHaveArrived } from '../app/idempotency';
 import {
   locationAskedBy,
   readLocation,
@@ -107,13 +108,6 @@ const isOtherChannel = (channel: string): channel is keyof typeof channelLabels 
 
 /** The other channels of the day as one phrase of es-MX: "desde la app o en el kiosco". */
 const either = new Intl.ListFormat('es-MX', { type: 'disjunction' });
-
-/**
- * Whether the server may have recorded the punch although the answer says otherwise: no usable answer (the network), or a 5xx (a gateway or a balancer
- * that cut the answer after the API saved it, 502/503/504). Then the same body goes again, never a new key. Only a 4xx is an answer of the API that
- * recorded nothing.
- */
-const mayHaveArrived = (error: ApiProblem) => error.isNetworkError || error.status >= 500;
 
 /**
  * RN-023: in the client, a punch of the same type within `P.Attendance.duplicate_window_seconds` after another accepted one is not created. The window

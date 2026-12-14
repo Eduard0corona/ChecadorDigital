@@ -1,0 +1,458 @@
+using Jornada.Infrastructure.Persistence;
+using Jornada.Infrastructure.Tenancy;
+using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Notifications;
+using Jornada.Modules.Notifications.Domain;
+using Jornada.Modules.Notifications.Domain.Delivery;
+using Jornada.Modules.Notifications.Persistence;
+using Jornada.Modules.Notifications.Templates;
+using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+
+namespace Jornada.IntegrationTests;
+
+/// <summary>
+/// The notifications of the schema <c>notif</c> as the migrator leaves them (06 ENT-Notification, ENT-NotificationDelivery; BLK-F1-021 part 21b): a
+/// notification keeps an event of the catalog of part 21a with the key of its in-app text, its criticality and the subject it points to, a deep link inside
+/// the app and its 90 days; a delivery is one per channel (push or e-mail), and its status says whether it was sent, failed or skipped and why. Both are
+/// isolated by tenant (06 §4.1); the application reads, inserts and moves only the read mark and the status of a delivery, and only the retention role
+/// deletes (class <c>Suppressible</c>).
+/// </summary>
+public sealed class NotificationSchemaTests(SqlServerFixture sql)
+{
+    private static readonly Guid Recipient = Guid.Parse("0199c000-0000-7000-8000-0000000000e1");
+    private static readonly Guid Subject = Guid.Parse("0199c000-0000-7000-8000-0000000000e2");
+    private static readonly DateTime CreatedAt = new(2027, 7, 15, 18, 0, 0, DateTimeKind.Utc);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_notification_keeps_an_event_of_the_catalog_with_its_key_criticality_and_subject_a_link_inside_the_app_and_its_90_days()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withNotifications: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+
+        foreach (var definition in NotificationCatalog.All)
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, NotificationOf(
+                Guid.CreateVersion7(),
+                ("EventCode", $"'{definition.EventCode}'"),
+                ("TitleKey", $"'{definition.TitleKey}'"),
+                ("IsCritical", definition.IsCritical ? "1" : "0"),
+                ("SubjectType", $"'{NotificationSubjects.Of(definition.Code)}'")))).ShouldBe(1, definition.EventCode);
+        }
+
+        (await AppendOnlyTests.ExecuteAsync(connection, NotificationOf(Guid.CreateVersion7(), ("DeliverAfterUtc", "'2027-07-16T14:00:00'"))))
+            .ShouldBe(1, "held for the disconnection of its recipient (06: RN-150)");
+        (await AppendOnlyTests.ExecuteAsync(connection, NotificationOf(Guid.CreateVersion7(), ("ReadAtUtc", "'2027-07-15T18:00:00'"))))
+            .ShouldBe(1, "read in the instant it was created");
+
+        foreach (var (statement, constraint, reason) in (IEnumerable<(string, string, string)>)[
+            (NotificationOf(Guid.CreateVersion7(), ("EventCode", "'correctionProposed'")), "CK_Notification_EventCode", "case-sensitive"),
+            (NotificationOf(Guid.CreateVersion7(), ("EventCode", "'CorrectionApproved'")), "CK_Notification_EventCode", "an event outside the catalog"),
+            (NotificationOf(Guid.CreateVersion7(), ("TitleKey", "'CorrectionProposed.v2'")), "CK_Notification_TitleKey", "a version the catalog does not have"),
+            (NotificationOf(Guid.CreateVersion7(), ("TitleKey", "'PunchReviewed.v1'")), "CK_Notification_TitleKey", "the key of another event"),
+            (NotificationOf(Guid.CreateVersion7(), ("TitleKey", "''")), "CK_Notification_TitleKey", ""),
+            (NotificationOf(Guid.CreateVersion7(), ("IsCritical", "1")), "CK_Notification_IsCritical", "the criticality is that of its event (D58)"),
+            (NotificationOf(Guid.CreateVersion7(), ("SubjectType", "'Punch'")), "CK_Notification_Subject", "the subject of another event"),
+            (NotificationOf(Guid.CreateVersion7(), ("SubjectType", "'punchCorrection'")), "CK_Notification_Subject", "case-sensitive"),
+            (NotificationOf(Guid.CreateVersion7(), ("PayloadJson", "N'[]'")), "CK_Notification_PayloadJson", "an object"),
+            (NotificationOf(Guid.CreateVersion7(), ("PayloadJson", "N'no'")), "CK_Notification_PayloadJson", ""),
+            (NotificationOf(Guid.CreateVersion7(), ("DeepLink", "'https://example.com/correcciones'")), "CK_Notification_DeepLink", "an absolute URL"),
+            (NotificationOf(Guid.CreateVersion7(), ("DeepLink", "'//example.com/correcciones'")), "CK_Notification_DeepLink", "a URL relative to the scheme"),
+            (NotificationOf(Guid.CreateVersion7(), ("DeepLink", @"'/\example.com'")), "CK_Notification_DeepLink", "a backslash, which a browser reads as a slash"),
+            (NotificationOf(Guid.CreateVersion7(), ("DeepLink", "'correcciones'")), "CK_Notification_DeepLink", "a path relative to the current one"),
+            (NotificationOf(Guid.CreateVersion7(), ("DeepLink", "'/correcciones/ 1'")), "CK_Notification_DeepLink", "a blank"),
+            (NotificationOf(Guid.CreateVersion7(), ("DeepLink", "'/correcciones' + CHAR(10)")), "CK_Notification_DeepLink", "a control character"),
+            (NotificationOf(Guid.CreateVersion7(), ("DeepLink", "''")), "CK_Notification_DeepLink", ""),
+            (NotificationOf(Guid.CreateVersion7(), ("DeliverAfterUtc", "'2027-07-15T17:59:59'")), "CK_Notification_DeliverAfterUtc", "before it was created"),
+            (NotificationOf(Guid.CreateVersion7(), ("ReadAtUtc", "'2027-07-15T17:59:59'")), "CK_Notification_ReadAtUtc", "read before it was created"),
+            (NotificationOf(Guid.CreateVersion7(), ("ExpiresAtUtc", "'2027-10-12T18:00:00'")), "CK_Notification_ExpiresAtUtc", "89 days"),
+            (NotificationOf(Guid.CreateVersion7(), ("ExpiresAtUtc", "'2027-10-13T18:00:00.001'")), "CK_Notification_ExpiresAtUtc", "90 days and 1 ms"),
+        ])
+        {
+            // SQL Server names the CHECK constraint that rejected the row (error 547): the row must break the one it is there for, not just any.
+            var exception = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement));
+            exception.Number.ShouldBe(547, $"{constraint}: {reason}");
+            exception.Message.ShouldContain($"\"{constraint}\"", Case.Sensitive, $"{reason}; SQL Server said: {exception.Message}");
+        }
+
+        var id = Guid.CreateVersion7();
+        (await AppendOnlyTests.ExecuteAsync(connection, NotificationOf(id))).ShouldBe(1);
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, NotificationOf(
+            id, ("CreatedAtUtc", "'2027-07-15T18:30:00'"), ("DeliverAfterUtc", "'2027-07-15T18:30:00'"), ("ExpiresAtUtc", "'2027-10-13T18:30:00'"))))).Number
+            .ShouldBe(2627, "one row per notification");
+
+        // 06: IX (TenantId, RecipientUserId, CreatedAtUtc DESC) INCLUDE (ReadAtUtc), here the clustered index (which carries every column) with the id
+        // for a stable order newest first (07 GET /me/notifications); the key with the tenant is what a delivery refers to.
+        (await KeyColumnsAsync(connection, "notif.Notification", "CIX_Notification")).ShouldBe("CLUSTERED,1:TenantId,RecipientUserId,CreatedAtUtc DESC,Id DESC");
+        (await KeyColumnsAsync(connection, "notif.Notification", "PK_Notification")).ShouldBe("NONCLUSTERED,1:Id");
+        (await KeyColumnsAsync(connection, "notif.Notification", "UQ_Notification_TenantId_Id")).ShouldBe("NONCLUSTERED,1:TenantId,Id");
+        (await KeyColumnsAsync(connection, "notif.NotificationDelivery", "PK_NotificationDelivery")).ShouldBe("CLUSTERED,1:TenantId,NotificationId,Channel");
+    }
+
+    [Fact]
+    public async Task A_delivery_is_one_per_channel_of_a_notification_and_its_status_says_whether_it_was_sent_failed_or_skipped_and_why()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withNotifications: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+
+        async Task<Guid> NotifiedAsync()
+        {
+            var id = Guid.CreateVersion7();
+            (await AppendOnlyTests.ExecuteAsync(connection, NotificationOf(id))).ShouldBe(1, "control");
+            return id;
+        }
+
+        foreach (var (channel, overrides, reason) in (IEnumerable<(string, (string, string)[], string)>)[
+            ("Push", [], "waiting for its first attempt"),
+            ("Email", [], "waiting for its first attempt"),
+            ("Push", [("Attempts", "1"), ("LastErrorCode", "'Unavailable'")], "waiting for its retry, with the error of its last attempt"),
+            ("Push", Sent, "sent"),
+            ("Email", Sent, "sent"),
+            ("Push", [("Status", "'Failed'"), ("Attempts", "3"), ("LastErrorCode", "'Unavailable'")], "failed after its 3 attempts (part 21a)"),
+            ("Push", [("Status", "'Skipped'"), ("Attempts", "2"), ("LastErrorCode", "'NoPushToken'")], "left without tokens before its second attempt (part 21b)"),
+        ])
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, DeliveryOf(await NotifiedAsync(), channel, overrides))).ShouldBe(1, $"{channel}: {reason}");
+        }
+
+        foreach (var (channel, reasons) in NotificationsVocabulary.SkipReasons)
+        {
+            foreach (var skip in reasons)
+            {
+                (await AppendOnlyTests.ExecuteAsync(connection, DeliveryOf(await NotifiedAsync(), channel.ToString(), ("Status", "'Skipped'"), ("LastErrorCode", $"'{skip}'"))))
+                    .ShouldBe(1, $"{channel} skipped: {skip}");
+            }
+        }
+
+        var notification = await NotifiedAsync();
+        (await AppendOnlyTests.ExecuteAsync(connection, DeliveryOf(notification, "Push"))).ShouldBe(1, "control: the push of a notification");
+        (await AppendOnlyTests.ExecuteAsync(connection, DeliveryOf(notification, "Email"))).ShouldBe(1, "and its e-mail");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, DeliveryOf(notification, "Push", Sent)))).Number
+            .ShouldBe(2627, "PK_NotificationDelivery: one delivery per channel of a notification");
+
+        foreach (var (statement, constraint, reason) in (IEnumerable<(string, string, string)>)[
+            (DeliveryOf(await NotifiedAsync(), "InApp"), "CK_NotificationDelivery_Channel", "the in-app notification is the row itself, not a delivery"),
+            (DeliveryOf(await NotifiedAsync(), "Sms"), "CK_NotificationDelivery_Channel", "no SMS in the MVP (part 21a)"),
+            (DeliveryOf(await NotifiedAsync(), "push"), "CK_NotificationDelivery_Channel", "case-sensitive"),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("Status", "'Done'")), "CK_NotificationDelivery_Status", ""),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("Status", "'sent'"), ("Attempts", "1")), "CK_NotificationDelivery_Status", "case-sensitive"),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("Attempts", "-1")), "CK_NotificationDelivery_Attempts", ""),
+            (DeliveryOf(await NotifiedAsync(), "Push", [.. Sent, ("SentAtUtc", "NULL")]), "CK_NotificationDelivery_Sent", "sent without its instant"),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("SentAtUtc", "'2027-07-15T18:00:01'")), "CK_NotificationDelivery_Sent", "an instant of sending while it waits"),
+            (DeliveryOf(await NotifiedAsync(), "Push", [.. Sent, ("Attempts", "0"), ("ProviderMessageId", "NULL")]), "CK_NotificationDelivery_Attempted",
+                "sent without an attempt"),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("Status", "'Failed'"), ("LastErrorCode", "'Unavailable'")), "CK_NotificationDelivery_Attempted",
+                "failed without an attempt"),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("Status", "'Skipped'")), "CK_NotificationDelivery_Skipped", "skipped without saying why"),
+            (DeliveryOf(await NotifiedAsync(), "Email", ("Status", "'Skipped'"), ("LastErrorCode", "'NoPushToken'")), "CK_NotificationDelivery_Skipped",
+                "the reason of the other channel"),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("Status", "'Skipped'"), ("LastErrorCode", "'NoEmailAddress'")), "CK_NotificationDelivery_Skipped",
+                "the reason of the other channel"),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("Status", "'Skipped'"), ("LastErrorCode", "'Unavailable'")), "CK_NotificationDelivery_Skipped",
+                "an error is not a reason to skip"),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("Status", "'Failed'"), ("Attempts", "1"), ("LastErrorCode", "'ChannelDisabled'")),
+                "CK_NotificationDelivery_Skipped", "a reason to skip on a delivery that was attempted"),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("Attempts", "1"), ("LastErrorCode", "'Not registered'")), "CK_NotificationDelivery_LastErrorCode",
+                "a code, never the text of the provider, which could carry personal data"),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("Attempts", "1"), ("LastErrorCode", "''")), "CK_NotificationDelivery_LastErrorCode", ""),
+            (DeliveryOf(await NotifiedAsync(), "Push", ("ProviderMessageId", "'abc-123'")), "CK_NotificationDelivery_ProviderMessageId",
+                "an id of the provider without an attempt"),
+            (DeliveryOf(await NotifiedAsync(), "Push", [.. Sent, ("ProviderMessageId", "''")]), "CK_NotificationDelivery_ProviderMessageId", ""),
+            (DeliveryOf(await NotifiedAsync(), "Push", [.. Sent, ("ProviderMessageId", "'abc 123'")]), "CK_NotificationDelivery_ProviderMessageId", "a blank"),
+        ])
+        {
+            var exception = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement));
+            exception.Number.ShouldBe(547, $"{constraint}: {reason}");
+            exception.Message.ShouldContain($"\"{constraint}\"", Case.Sensitive, $"{reason}; SQL Server said: {exception.Message}");
+        }
+
+        var orphan = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, DeliveryOf(Guid.CreateVersion7(), "Push")));
+        orphan.Number.ShouldBe(547, "a delivery of no notification");
+        orphan.Message.ShouldContain("\"FK_NotificationDelivery_Notification\"", Case.Sensitive);
+    }
+
+    [Fact]
+    [Trait("TST", "TST-049")]
+    public async Task SEC_002_the_notifications_and_deliveries_of_a_tenant_are_invisible_and_closed_to_another_and_without_a_tenant_nothing_is_seen()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withNotifications: true);
+        var notification = Guid.CreateVersion7();
+        var alone = Guid.CreateVersion7();
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, NotificationOf(notification))).ShouldBe(1, "control");
+            (await AppendOnlyTests.ExecuteAsync(connection, DeliveryOf(notification, "Push"))).ShouldBe(1, "control");
+            (await AppendOnlyTests.ExecuteAsync(connection, NotificationOf(alone))).ShouldBe(1, "control: a notification without deliveries");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                connection, NotificationOf(Guid.CreateVersion7(), ("TenantId", Literal(TestDatabase.TenantB)))))).Number
+                .ShouldBe(33504, "A does not write a notification of B");
+
+            // Without deliveries, so that no foreign key can refuse the move before the block predicate does.
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                connection, $"UPDATE notif.Notification SET TenantId = {Literal(TestDatabase.TenantB)} WHERE Id = '{alone}';"))).Number
+                .ShouldBe(33504, "A does not move its notification to B");
+        }
+
+        await using (var other = await database.OpenAsync(TestDatabase.TenantB))
+        {
+            (await ScalarAsync(other, "SELECT COUNT(*) FROM notif.Notification;")).ShouldBe(0, "the filter predicate of TenantIsolation");
+            (await ScalarAsync(other, "SELECT COUNT(*) FROM notif.NotificationDelivery;")).ShouldBe(0, "the filter predicate of TenantIsolation");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(other, NotificationOf(Guid.CreateVersion7())))).Number
+                .ShouldBe(33504, "the block predicate: a notification of tenant A written from tenant B");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(other, DeliveryOf(notification, "Email")))).Number
+                .ShouldBe(33504, "the block predicate: a delivery of tenant A written from tenant B");
+
+            // A foreign key is checked without row-level security: a delivery of tenant B cannot hang from the notification of tenant A, because the key
+            // includes the tenant.
+            var crossed = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                other, DeliveryOf(notification, "Email", ("TenantId", Literal(TestDatabase.TenantB)))));
+            crossed.Number.ShouldBe(547, "a delivery of tenant B on the notification of tenant A");
+            crossed.Message.ShouldContain("\"FK_NotificationDelivery_Notification\"", Case.Sensitive);
+
+            (await AppendOnlyTests.ExecuteAsync(other, "UPDATE notif.Notification SET ReadAtUtc = '2027-07-16T09:00:00';")).ShouldBe(0, "an update from tenant B");
+            (await AppendOnlyTests.ExecuteAsync(other, "UPDATE notif.NotificationDelivery SET Status = 'Skipped', LastErrorCode = 'ChannelDisabled';"))
+                .ShouldBe(0, "an update from tenant B");
+            (await AppendOnlyTests.ExecuteAsync(other, "DELETE FROM notif.NotificationDelivery;")).ShouldBe(0, "a delete from tenant B");
+        }
+
+        await using (var none = await database.OpenAsync())
+        {
+            (await ScalarAsync(none, "SELECT COUNT(*) FROM notif.Notification;")).ShouldBe(0, "without SESSION_CONTEXT nothing is seen");
+            (await ScalarAsync(none, "SELECT COUNT(*) FROM notif.NotificationDelivery;")).ShouldBe(0, "without SESSION_CONTEXT nothing is seen");
+        }
+
+        await using var owner = await database.OpenAsync(TestDatabase.TenantA);
+        (await ScalarAsync(owner, $"""
+            SELECT COUNT(*) FROM notif.Notification n JOIN notif.NotificationDelivery d ON d.TenantId = n.TenantId AND d.NotificationId = n.Id
+            WHERE n.Id = '{notification}' AND n.ReadAtUtc IS NULL AND d.Status = 'Pending';
+            """)).ShouldBe(1, "control, the notification of A and its delivery are still there unchanged");
+    }
+
+    [Fact]
+    public async Task SEC_005_of_a_notification_only_its_read_mark_and_the_status_of_its_deliveries_change_and_only_the_retention_role_deletes()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withNotifications: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        var notifications = new List<Guid>();
+        foreach (var (user, role) in new[] { ("test_api", "jornada_app_role"), ("test_worker", "jornada_worker_role") })
+        {
+            var notification = Guid.CreateVersion7();
+            notifications.Add(notification);
+            await DatabasePermissionsTests.CreateUserInRoleAsync(connection, user, role);
+            await using (DatabasePermissionsTests.ImpersonateAsync(connection, user))
+            {
+                (await AppendOnlyTests.ExecuteAsync(connection, NotificationOf(notification))).ShouldBe(1, $"control: {role} notifies");
+                (await AppendOnlyTests.ExecuteAsync(connection, DeliveryOf(notification, "Push"))).ShouldBe(1, $"control: {role} plans its push");
+                (await AppendOnlyTests.ExecuteAsync(connection, DeliveryOf(notification, "Email"))).ShouldBe(1, $"control: {role} plans its e-mail");
+
+                // The life of a delivery (part 21a): an attempt that fails and waits for its retry, then sent; the e-mail skipped because it was switched off;
+                // and the read mark of the recipient (07 POST /me/notifications/{id}/read).
+                (await AppendOnlyTests.ExecuteAsync(connection, $"""
+                    UPDATE notif.NotificationDelivery SET Attempts = 1, LastErrorCode = 'Unavailable'
+                    WHERE NotificationId = '{notification}' AND Channel = 'Push';
+                    """)).ShouldBe(1, $"control: {role} records a failed attempt");
+                (await AppendOnlyTests.ExecuteAsync(connection, $"""
+                    UPDATE notif.NotificationDelivery SET Status = 'Sent', Attempts = 2, ProviderMessageId = 'abc-123', LastErrorCode = NULL,
+                        SentAtUtc = '2027-07-15T18:00:30'
+                    WHERE NotificationId = '{notification}' AND Channel = 'Push';
+                    """)).ShouldBe(1, $"control: {role} sends it");
+                (await AppendOnlyTests.ExecuteAsync(connection, $"""
+                    UPDATE notif.NotificationDelivery SET Status = 'Skipped', LastErrorCode = 'ChannelDisabled'
+                    WHERE NotificationId = '{notification}' AND Channel = 'Email';
+                    """)).ShouldBe(1, $"control: {role} skips the e-mail");
+                (await AppendOnlyTests.ExecuteAsync(connection, $"""
+                    UPDATE notif.Notification SET ReadAtUtc = '2027-07-16T09:00:00', UpdatedAtUtc = '2027-07-16T09:00:00', UpdatedByUserId = '{Recipient}'
+                    WHERE Id = '{notification}';
+                    """)).ShouldBe(1, $"control: {role} marks it read");
+
+                foreach (var column in new[]
+                {
+                    "Id", "TenantId", "RecipientUserId", "EventCode", "IsCritical", "TitleKey", "PayloadJson", "DeepLink", "SubjectType", "SubjectId",
+                    "DeliverAfterUtc", "ExpiresAtUtc", "CreatedAtUtc", "CreatedByUserId",
+                })
+                {
+                    (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE notif.Notification SET {column} = {column};"))).Number
+                        .ShouldBe(230, $"{role}: what a notification says is not a column the application may update: {column}");
+                }
+
+                foreach (var column in new[] { "TenantId", "NotificationId", "Channel" })
+                {
+                    (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"UPDATE notif.NotificationDelivery SET {column} = {column};")))
+                        .Number.ShouldBe(230, $"{role}: the key of a delivery is not a column the application may update: {column}");
+                }
+
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.NotificationDelivery;"))).Number
+                    .ShouldBe(229, $"{role}: only the retention role deletes a delivery");
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.Notification;"))).Number
+                    .ShouldBe(229, $"{role}: only the retention role deletes a notification");
+            }
+        }
+
+        (await ScalarAsync(connection, """
+            SELECT COUNT(*) FROM notif.NotificationDelivery
+            WHERE (Channel = 'Push' AND Status = 'Sent' AND Attempts = 2) OR (Channel = 'Email' AND Status = 'Skipped' AND LastErrorCode = 'ChannelDisabled');
+            """)).ShouldBe(4, "control: what both roles wrote");
+
+        // The grant that the deletion of the notifications past their 90 days will use; part 21b schedules no deletion: it waits for IsHeld() of BLK-F1-033
+        // (D28). The deliveries go first (FK_NotificationDelivery_Notification).
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            var first = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, $"DELETE FROM notif.Notification WHERE Id = '{notifications[0]}';"));
+            first.Number.ShouldBe(547, "a notification with its deliveries");
+            first.Message.ShouldContain("\"FK_NotificationDelivery_Notification\"", Case.Sensitive);
+
+            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.NotificationDelivery;")).ShouldBe(4, "the retention role deletes the deliveries");
+            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.Notification;")).ShouldBe(2, "and then their notifications");
+        }
+    }
+
+    [Fact]
+    public async Task EF_Core_writes_a_notification_with_its_deliveries_for_the_tenant_of_the_scope_and_another_tenant_does_not_read_them()
+    {
+        await using var database = await TestDatabase.CreateAsync(
+            sql, withNotifications: true, configure: static services => services.AddTenantDbContext<NotificationsDbContext>(NotificationsModule.Schema));
+        var definition = NotificationCatalog.CorrectionProposed;
+        var notification = new Notification
+        {
+            Id = Guid.CreateVersion7(),
+            RecipientUserId = UserId.From(Recipient),
+            EventCode = definition.EventCode,
+            IsCritical = definition.IsCritical,
+            TitleKey = definition.TitleKey,
+            PayloadJson = """{"fecha_jornada":"2027-07-14"}""",
+            DeepLink = $"/correcciones/{Subject}",
+            SubjectType = NotificationSubjects.Of(definition.Code).ToString(),
+            SubjectId = Subject,
+            DeliverAfterUtc = CreatedAt,
+            ExpiresAtUtc = CreatedAt.AddDays(NotificationsVocabulary.LifetimeDays),
+            CreatedAtUtc = CreatedAt,
+        };
+
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = database.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+            context.Notifications.Add(notification);
+            context.Deliveries.AddRange(
+                new NotificationDelivery { NotificationId = notification.Id, Channel = nameof(NotificationChannel.Push), Status = nameof(DeliveryStatus.Pending) },
+                new NotificationDelivery
+                {
+                    NotificationId = notification.Id,
+                    Channel = nameof(NotificationChannel.Email),
+                    Status = nameof(DeliveryStatus.Skipped),
+                    LastErrorCode = nameof(SkipReason.NoEmailAddress),
+                });
+            await context.SaveChangesAsync(Token);
+        }
+
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = database.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+            var stored = await context.Notifications.AsNoTracking().SingleAsync(Token);
+            (stored.TenantId, stored.RecipientUserId, stored.TitleKey, stored.SubjectType, stored.ExpiresAtUtc)
+                .ShouldBe((TestDatabase.TenantA, UserId.From(Recipient), "CorrectionProposed.v1", "PunchCorrection", new DateTime(2027, 10, 13, 18, 0, 0)));
+            (await context.Deliveries.AsNoTracking().OrderBy(static delivery => delivery.Channel).Select(static delivery => delivery.Channel + ":" + delivery.Status)
+                .ToListAsync(Token)).ShouldBe(["Email:Skipped", "Push:Pending"], "the tenant of the scope, stamped on both rows");
+        }
+
+        using (TenantScope.Begin(TestDatabase.TenantB))
+        {
+            await using var scope = database.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+            (await context.Notifications.CountAsync(Token)).ShouldBe(0, "the global filter and row-level security");
+            (await context.Deliveries.IgnoreQueryFilters([TenantDbContext.TenantFilterName]).CountAsync(Token))
+                .ShouldBe(0, "without the global filter, row-level security alone");
+        }
+    }
+
+    /// <summary>The columns of a delivery sent on its first attempt, 30 s after its notification.</summary>
+    private static readonly (string Column, string Value)[] Sent =
+        [("Status", "'Sent'"), ("Attempts", "1"), ("ProviderMessageId", "'abc-123'"), ("SentAtUtc", "'2027-07-15T18:00:30'")];
+
+    // A correction proposed to a worker of tenant A (@tenant, which AppendOnlyTests.ExecuteAsync binds), created on July 15, 2027 at 18:00 UTC, with its 90
+    // days. Each override replaces the value of a column.
+    private static string NotificationOf(Guid id, params (string Column, string Value)[] overrides)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Id"] = $"'{id}'",
+            ["TenantId"] = "@tenant",
+            ["RecipientUserId"] = $"'{Recipient}'",
+            ["EventCode"] = "'CorrectionProposed'",
+            ["IsCritical"] = "0",
+            ["TitleKey"] = "'CorrectionProposed.v1'",
+            ["PayloadJson"] = "N'{\"fecha_jornada\":\"2027-07-14\"}'",
+            ["DeepLink"] = $"'/correcciones/{Subject}'",
+            ["SubjectType"] = "'PunchCorrection'",
+            ["SubjectId"] = $"'{Subject}'",
+            ["DeliverAfterUtc"] = "'2027-07-15T18:00:00'",
+            ["ReadAtUtc"] = "NULL",
+            ["ExpiresAtUtc"] = "'2027-10-13T18:00:00'",
+            ["CreatedAtUtc"] = "'2027-07-15T18:00:00'",
+            ["CreatedByUserId"] = "NULL",
+        };
+        foreach (var (column, value) in overrides)
+        {
+            values[column] = value;
+        }
+
+        return $"INSERT INTO notif.Notification ({string.Join(", ", values.Keys.Select(static column => $"[{column}]"))}) VALUES ({string.Join(", ", values.Values)});";
+    }
+
+    // A delivery of the notification on the channel, waiting for its first attempt.
+    private static string DeliveryOf(Guid notification, string channel, params (string Column, string Value)[] overrides)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["TenantId"] = "@tenant",
+            ["NotificationId"] = $"'{notification}'",
+            ["Channel"] = $"'{channel}'",
+            ["Status"] = "'Pending'",
+            ["Attempts"] = "0",
+            ["ProviderMessageId"] = "NULL",
+            ["LastErrorCode"] = "NULL",
+            ["SentAtUtc"] = "NULL",
+        };
+        foreach (var (column, value) in overrides)
+        {
+            values[column] = value;
+        }
+
+        return $"INSERT INTO notif.NotificationDelivery ({string.Join(", ", values.Keys.Select(static column => $"[{column}]"))}) VALUES ({string.Join(", ", values.Values)});";
+    }
+
+    private static string Literal(TenantId tenant) => $"'{tenant.Value}'";
+
+    // The type of the index, whether it is unique (1) or not (0) and its key columns in order, with DESC on the descending ones.
+    private static async Task<string> KeyColumnsAsync(SqlConnection connection, string table, string index)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT i.type_desc COLLATE DATABASE_DEFAULT + ',' + CAST(i.is_unique AS varchar(1)) + ':'
+                + STRING_AGG(c.name COLLATE DATABASE_DEFAULT + CASE WHEN ic.is_descending_key = 1 THEN ' DESC' ELSE '' END, ',')
+                    WITHIN GROUP (ORDER BY ic.key_ordinal)
+            FROM sys.indexes i
+            JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0
+            JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+            WHERE i.object_id = OBJECT_ID(@table) AND i.name = @index
+            GROUP BY i.type_desc, i.is_unique;
+            """;
+        command.Parameters.AddWithValue("@table", table);
+        command.Parameters.AddWithValue("@index", index);
+        return (string)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    private static async Task<int> ScalarAsync(SqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return (int)(await command.ExecuteScalarAsync(Token))!;
+    }
+}

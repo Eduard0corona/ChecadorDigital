@@ -15,6 +15,7 @@ import {
   startOfWeek,
 } from '../lib/localDate';
 import { zodResolver } from '../lib/zodResolver';
+import { ConfirmDialog } from './ConfirmDialog';
 import { ConfirmWithReasonDialog } from './ConfirmWithReasonDialog';
 import { DataTable } from './DataTable';
 import { FormErrorSummary, FormField } from './Form';
@@ -24,6 +25,12 @@ import { ScopeFilterBar } from './ScopeFilterBar';
 const i18n = createI18n();
 const renderWithI18n = (node: ReactNode) =>
   render(<I18nextProvider i18n={i18n}>{node}</I18nextProvider>);
+
+/** What Chromium does on a second Escape in a row: it closes the dialog without "cancel". */
+const closeByTheBrowser = (dialog: HTMLElement) => {
+  dialog.removeAttribute('open');
+  fireEvent(dialog, new Event('close'));
+};
 
 describe('ConfirmWithReasonDialog (09 §2.4)', () => {
   function Harness({ onConfirm }: { onConfirm: (reason: string) => void | Promise<void> }) {
@@ -50,12 +57,6 @@ describe('ConfirmWithReasonDialog (09 §2.4)', () => {
       </>
     );
   }
-
-  /** What Chromium does on a second Escape in a row: it closes the dialog without "cancel". */
-  const closeByTheBrowser = (dialog: HTMLElement) => {
-    dialog.removeAttribute('open');
-    fireEvent(dialog, new Event('close'));
-  };
 
   it('confirms only with a reason long enough, counting the characters, and closes', async () => {
     const user = userEvent.setup();
@@ -167,6 +168,114 @@ describe('ConfirmWithReasonDialog (09 §2.4)', () => {
       finish();
       await Promise.resolve();
     });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('gives the focus back to the control that opened it when it closes (09 §8.2)', async () => {
+    const user = userEvent.setup();
+    renderWithI18n(<Harness onConfirm={vi.fn()} />);
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    const opener = screen.getByRole('button', { name: 'Abrir' });
+    await user.click(opener);
+
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+});
+
+describe('ConfirmDialog (09 §2.5; UX-071 "con confirmación que muestra el conteo y los motivos incluidos")', () => {
+  function Harness({
+    onConfirm,
+    onClosed,
+  }: {
+    onConfirm: () => void | Promise<void>;
+    onClosed?: () => void;
+  }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button
+          onClick={() => {
+            setOpen(true);
+          }}
+          type="button"
+        >
+          Validar seleccionados (2)
+        </button>
+        <ConfirmDialog
+          confirmLabel="Validar 2 marcajes"
+          description="Cada uno pasará a «Válido»."
+          onClosed={onClosed}
+          onConfirm={onConfirm}
+          onOpenChange={setOpen}
+          open={open}
+          title="¿Validar 2 marcajes en revisión?"
+        >
+          <p>Motivos incluidos: fuera de la zona (2)</p>
+        </ConfirmDialog>
+      </>
+    );
+  }
+
+  it('shows what it includes, confirms without asking for a reason, closes and gives the focus back to its opener', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.fn();
+    const closed = vi.fn();
+    renderWithI18n(<Harness onClosed={closed} onConfirm={confirm} />);
+    const opener = screen.getByRole('button', { name: 'Validar seleccionados (2)' });
+    await user.click(opener);
+
+    const dialog = screen.getByRole('dialog', { name: '¿Validar 2 marcajes en revisión?' });
+    expect(dialog).toHaveAccessibleDescription('Cada uno pasará a «Válido».');
+    expect(within(dialog).getByText('Motivos incluidos: fuera de la zona (2)')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Validar 2 marcajes' }));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it('cannot be closed while the action is under way, and stays open when it fails', async () => {
+    const user = userEvent.setup();
+    let settle: (ok: boolean) => void = () => undefined;
+    const confirm = vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          settle = (ok) => {
+            if (ok) {
+              resolve();
+            } else {
+              reject(new Error('500'));
+            }
+          };
+        }),
+    );
+    renderWithI18n(<Harness onConfirm={confirm} />);
+    await user.click(screen.getByRole('button', { name: 'Validar seleccionados (2)' }));
+    const dialog = screen.getByRole('dialog');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Validar 2 marcajes' }));
+    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Validar 2 marcajes' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    closeByTheBrowser(dialog);
+    expect(dialog).toHaveAttribute('open');
+
+    await act(async () => {
+      settle(false);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Validar 2 marcajes' })).toBeEnabled();
+
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

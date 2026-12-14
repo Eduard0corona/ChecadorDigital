@@ -79,6 +79,32 @@ public sealed class OpenApiDocumentTests(ApiFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task The_in_app_center_is_of_every_role_over_itself_its_reads_take_the_quota_read_and_no_cache_keeps_what_it_shows()
+    {
+        // 07 API-Notifications ("Todos", 07 §2.3 S) and §1.7 (read: the reads of the person) and §1.10 (no-store for personal data); BLK-F1-021 part 21c.
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(VersionedPath, TestContext.Current.CancellationToken))!;
+        (string Path, string Method, string Id, string? Policy, bool NoStore)[] center =
+        [
+            ("/api/v1/me/notifications", "get", "MyNotifications_List", "read", true),
+            ("/api/v1/me/notifications/{notificationId}", "get", "MyNotifications_Get", "read", true),
+            ("/api/v1/me/notifications/{notificationId}/read", "post", "MyNotifications_MarkRead", null, true),
+            ("/api/v1/me/notifications/read-all", "post", "MyNotifications_MarkAllRead", null, false),
+        ];
+
+        foreach (var (path, method, id, policy, noStore) in center)
+        {
+            var operation = document["paths"]![path]![method]!;
+            ((string?)operation["operationId"]).ShouldBe(id);
+            ((string?)operation["x-permission"]).ShouldBe("Notification.ManageOwn", id);
+            operation["x-roles"]!.AsArray().Select(static role => (string?)role).ShouldBe(["EMP", "MGR", "HR", "ADM", "PAY", "AUD", "DEV", "EXE"], id);
+            operation["x-rf"]!.AsArray().Select(static rf => (string?)rf).ShouldBe(["RF-NOT-002"], id);
+            ((string?)operation["x-rate-limit-policy"]).ShouldBe(policy, id);
+            var success = operation["responses"]![method == "get" || noStore ? "200" : "204"]!;
+            ((string?)success["headers"]?["Cache-Control"]?["schema"]?["const"]).ShouldBe(noStore ? "no-store" : null, id);
+        }
+    }
+
+    [Fact]
     public async Task The_online_punch_declares_its_rate_limit_policy_and_every_policy_its_429()
     {
         // 07 fragment, POST /api/v1/punches: "x-rate-limit-policy: punch-online" and "'429': RateLimited", whose Retry-After is an integer of at least 1
