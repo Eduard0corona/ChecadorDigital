@@ -931,6 +931,10 @@ Así, la aceptación de hace un año de una trabajadora queda en `ledger/` con s
 
 Los veredictos no cambian. Las guías de `docs/verificacion/` que citan los bytes de `tramos.zip` se actualizaron con los comandos corridos de nuevo sobre el vector nuevo: `como-verificar.md` (el SHA-256 del ZIP, `ee5e7748…3d66d82`, el del manifiesto, `8926b267…40b7295`, la línea `datos/convenios.csv: OK` y el paso 5), `jornada-manifest-v1.md` (4608 bytes) y `jornada-verify-report-v1.md` (`manifestSha256`). La nota de BLK-F1-031 (`blk-f1-031-verificador.md`, 31b-2) conserva los tamaños de entonces.
 
+La siembra de E2E de 31f (#433, `tests/Jornada.E2E.Seed/Program.cs`) registra el código `7KD2-M9QX-4HTV` de `tramos.zip` en `plat.PublicVerificationRecord` con el `ManifestSha256` de su manifiesto, como lo haría el job de exportación. Al ganar `datos/convenios.csv`, el manifiesto cambia de `6ac017cc…afed0b625` a `8926b267…40b7295`, y la siembra lleva ahora el nuevo. Su `RecordCount` sigue en 6: son las filas de `datos/marcajes.csv`, como lo decidió 31f.
+
+Este PR también corrige, en la nota de BLK-F1-031 §17, el MINOR 4919380664 de la segunda revisión de #433: las cifras de pruebas de 31f después de su corrección (200 nuevas, `VerifyPage.test.tsx` con 19, y 1,626 pruebas con Node 24 en CI).
+
 ### Pruebas
 
 - **`Jornada.Modules.Reporting.Tests`:**
@@ -990,6 +994,14 @@ python3 tools/check_conventional_commits.py --base origin/main --head HEAD \
                                                                         OK (1 commit)
 dotnet format whitespace Jornada.slnx --verify-no-changes \
   --include <los 21 .cs tocados>                                        sin cambios
+```
+
+Después de fusionar `main` en `dde358f` (con 31f, #433) en la rama, con la siembra actualizada:
+
+```text
+dotnet build Jornada.slnx -c Release -warnaserror                       0 advertencias, 0 errores
+pnpm --filter @jornada/web exec vitest run src/pages/verify             199 de 200 con Node 22; falla el caso de los bytes después del
+                                                                        Deflate, como en 31f (con Node 24, el de CI, pasa)
 ```
 
 No hay proyecto de pruebas unitarias de Integrity: su código se prueba en `Jornada.IntegrationTests` contra SQL Server real (`AgreementEvidenceTests`, `IntegrityEvidenceTests`).

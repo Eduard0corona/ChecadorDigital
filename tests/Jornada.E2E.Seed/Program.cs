@@ -193,7 +193,7 @@ await ExecuteInTenantAsync(connectionString, tenant, """
         INSERT INTO plat.PublicVerificationRecord (Code, TenantId, ExportJobId, Kind, ManifestSha256, EmployerLegalName, RecordCount, GeneratedAtUtc,
             ExpiresAtUtc, RevokedAtUtc)
         VALUES ('7KD2-M9QX-4HTV', @tenant, '0199e000-0000-7000-8000-0000000e0d01', 'AuthorityExport',
-            0x6AC017CCD885F4C5B985AD6F097B35C0E869CE3A2A101BC7B756F48AFED0B625, N'Comercial del Norte, S.A. de C.V.', 6, '2027-03-09T18:00:06.123',
+            0x8926B2672D9A140FA6DE761F54D55C1E85EE3735CE5284583F0A223B540B7295, N'Comercial del Norte, S.A. de C.V.', 6, '2027-03-09T18:00:06.123',
             NULL, NULL);
     """).ConfigureAwait(false);
 Console.WriteLine("E2E accounts ready.");
