@@ -40,7 +40,9 @@ test('campana y bandeja de notificaciones del trabajador: contador, abrir la mar
   await expect(page.getByRole('heading', { level: 1, name: 'Mi jornada' })).toBeVisible();
   const header = page.getByRole('banner', { name: 'Tu cuenta' });
   const bell = (name: string) => header.getByRole('link', { name, exact: true });
-  await expect(bell('3 notificaciones sin leer')).toHaveText('Notificaciones3');
+  // What the bell shows on screen: its word and its badge are hidden from screen readers, which hear only the name (WCAG 2.5.3).
+  const seen = (name: string) => bell(name).locator('span[aria-hidden="true"]');
+  await expect(seen('3 notificaciones sin leer')).toHaveText(['Notificaciones', '3']);
   await expectAccessible(page);
 
   // 3. The inbox (UX-040, /mi/notificaciones): the newest first, each unread one in bold and with "Sin leer" in words, its full text and when it arrived.
@@ -75,7 +77,7 @@ test('campana y bandeja de notificaciones del trabajador: contador, abrir la mar
   await agreement.click();
   await expect(page).toHaveURL(/\/mi\/documentos$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Mis documentos' })).toBeVisible();
-  await expect(bell('2 notificaciones sin leer')).toHaveText('Notificaciones2');
+  await expect(seen('2 notificaciones sin leer')).toHaveText(['Notificaciones', '2']);
 
   // 5. Back at the inbox, the agreement is read (no longer in bold nor "Sin leer"); the reviewed punch opens with the keyboard and takes the person to
   // "Mi jornada"; the bell says 1, in the singular.
@@ -86,7 +88,7 @@ test('campana y bandeja de notificaciones del trabajador: contador, abrir la mar
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/mi$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Mi jornada' })).toBeVisible();
-  await expect(bell('1 notificación sin leer')).toHaveText('Notificaciones1');
+  await expect(seen('1 notificación sin leer')).toHaveText(['Notificaciones', '1']);
 
   // 6. "Marcar todo como leído" marks the last one: the result is announced and takes the focus, the bell names only the inbox, no badge.
   await bell('1 notificación sin leer').click();
@@ -96,7 +98,7 @@ test('campana y bandeja de notificaciones del trabajador: contador, abrir la mar
     hasText: 'Listo: marcamos todas tus notificaciones como leídas.',
   });
   await expect(done).toBeFocused();
-  await expect(bell('Notificaciones')).toHaveText('Notificaciones');
+  await expect(seen('Notificaciones')).toHaveText(['Notificaciones']);
   await expect(inbox.getByText('Sin leer', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Marcar todo como leído' })).toHaveCount(0);
   await expectAccessible(page);
