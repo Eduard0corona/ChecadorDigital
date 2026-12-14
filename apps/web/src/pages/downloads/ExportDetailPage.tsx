@@ -19,7 +19,7 @@ import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { CancelExport, readExportsAgain } from './CancelExport';
 import { CopyButton } from './CopyButton';
-import { exportName, requesterName } from './DownloadsPage';
+import { cancelledText, exportName, requesterName } from './DownloadsPage';
 import {
   DOWNLOADS_PATH,
   REFRESH_MS,
@@ -28,6 +28,8 @@ import {
   dayAndTime,
   fileSize,
   inProgress,
+  isReport,
+  isReportFailureCode,
   linkExpired,
   shownStatus,
   statusBadge,
@@ -37,7 +39,8 @@ import {
  * The page of an export in the downloads center (UX-113; 07 `GET /exports/{exportId}`): what it is and how it is going, what it covers, its folio and,
  * once complete, its files with their size and SHA-256, each downloaded with a link of 24 hours at most (D39). Its id is the only thing in the address.
  * While it waits or is generated, the page reads it again every REFRESH_MS while it is in view. An export the person does not see is the 404 of one that
- * does not exist (§7).
+ * does not exist (§7). A report asked for in the background (BLK-F1-032 part 32i-2) has no folio, signed manifest nor verification code: its page shows
+ * its id and says so, and its link is refused with 404 once the scope of the person no longer reaches every worker in the file (D54, D63).
  */
 export function ExportDetailPage() {
   const { t } = useTranslation();
@@ -98,6 +101,7 @@ function ExportDetail({ view, headingId }: { view: ExportView; headingId: string
   const { userId } = useSession();
   const { summary, authority } = view;
   const reason = summary.reasonCode;
+  const report = isReport(summary);
   const status = shownStatus(summary);
   const badge = statusBadge(status);
   const [cancelling, setCancelling] = useState(false);
@@ -140,18 +144,25 @@ function ExportDetail({ view, headingId }: { view: ExportView; headingId: string
           role="status"
           tabIndex={-1}
         >
-          {t(($) => $.page.downloads.cancel.done, {
-            ...dayAndTime(summary.requestedAt),
-            folio: summary.exportId,
-          })}
+          {cancelledText(t, summary)}
         </p>
       )}
       <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[14rem_1fr]">
-        <Item term={t(($) => $.page.downloads.detail.folio)}>
+        <Item
+          term={
+            report
+              ? t(($) => $.page.downloads.detail.identifier)
+              : t(($) => $.page.downloads.detail.folio)
+          }
+        >
           <span className="flex flex-wrap items-center gap-2">
             <span className="font-mono break-all">{summary.exportId}</span>
             <CopyButton
-              label={t(($) => $.page.downloads.detail.copyFolio)}
+              label={
+                report
+                  ? t(($) => $.page.downloads.detail.copyIdentifier)
+                  : t(($) => $.page.downloads.detail.copyFolio)
+              }
               value={summary.exportId}
             />
           </span>
@@ -231,14 +242,15 @@ function ExportDetail({ view, headingId }: { view: ExportView; headingId: string
         )}
       </dl>
       <p className="text-note text-muted-foreground">{t(($) => $.page.downloads.zone)}</p>
+      {report && <p className="max-w-prose">{t(($) => $.page.downloads.detail.reportNote)}</p>}
       {inProgress(summary.status) && (
-        <p className="max-w-prose">{t(($) => $.page.downloads.detail.waiting)}</p>
-      )}
-      {summary.status === 'Failed' && (
-        <p className="max-w-prose" role="alert">
-          {t(($) => $.page.downloads.detail.failed, { code: summary.errorCode ?? '—' })}
+        <p className="max-w-prose">
+          {report
+            ? t(($) => $.page.downloads.detail.waitingReport)
+            : t(($) => $.page.downloads.detail.waiting)}
         </p>
       )}
+      {summary.status === 'Failed' && <FailedNotice code={summary.errorCode} />}
       {summary.status === 'Cancelled' && !cancelled && (
         <p className="max-w-prose">{t(($) => $.page.downloads.detail.cancelled)}</p>
       )}
@@ -280,6 +292,30 @@ function ExportDetail({ view, headingId }: { view: ExportView; headingId: string
   );
 }
 
+/**
+ * Why an export failed: in words for the codes of a report (part 32i-1: the access, the scope, the report or its size at the time of generation), with
+ * the code for support; the code alone for anything else.
+ */
+function FailedNotice({ code }: { code: string | null }) {
+  const { t } = useTranslation();
+  if (!isReportFailureCode(code)) {
+    return (
+      <p className="max-w-prose" role="alert">
+        {t(($) => $.page.downloads.detail.failed, { code: code ?? '—' })}
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex max-w-prose flex-col gap-1" role="alert">
+      <p>{t(($) => $.page.downloads.detail.failedReasons[code])}</p>
+      <p className="text-note tabular-nums text-muted-foreground">
+        {t(($) => $.page.downloads.detail.failedCode, { code })}
+      </p>
+    </div>
+  );
+}
+
 function Item({ term, children }: { term: string; children: ReactNode }) {
   return (
     <>
@@ -292,7 +328,9 @@ function Item({ term, children }: { term: string; children: ReactNode }) {
 /** What became of the last attempt to download a file, which its row shows. */
 type FileState =
   | { kind: 'link'; link: ExportDownloadLink }
-  | { kind: 'linkExpired' | 'fileExpired' | 'notReady' | 'notFound' | 'offline' }
+  | {
+      kind: 'linkExpired' | 'fileExpired' | 'notReady' | 'notFound' | 'notFoundReport' | 'offline';
+    }
   | { kind: 'other'; problem: ApiProblem };
 
 /**
@@ -346,7 +384,8 @@ function ExportFiles({ view }: { view: ExportView }) {
       }
 
       if (error.status === 404) {
-        setState(file.fileId, { kind: 'notFound' });
+        // A report also answers 404 once the scope of the person no longer reaches every worker in its file (D54, D63, part 32i-1), and says so.
+        setState(file.fileId, { kind: isReport(view.summary) ? 'notFoundReport' : 'notFound' });
         await readExportsAgain(queryClient, exportId);
         return;
       }
@@ -537,6 +576,12 @@ function FileMessage({ name, state }: { name: string; state: FileState | undefin
       return (
         <p className="max-w-prose text-note" role="alert">
           {t(($) => $.page.downloads.files.notFound)}
+        </p>
+      );
+    case 'notFoundReport':
+      return (
+        <p className="max-w-prose text-note" role="alert">
+          {t(($) => $.page.downloads.files.notFoundReport)}
         </p>
       );
     case 'offline':

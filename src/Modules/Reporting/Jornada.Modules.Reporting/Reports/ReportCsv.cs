@@ -104,6 +104,16 @@ internal static class ReportCsv
         return report.View == "matrix" ? report.Rows.Sum(static row => (long)(row.Matrix?.Cells.Count ?? 0)) : report.Rows.Count;
     }
 
+    /// <summary>
+    /// How many lines the file of <paramref name="report"/> has after its header, before writing it: <see cref="Lines"/>, and the line <c>Total</c> that a
+    /// summary always writes (the matrix has none). What a sheet of a spreadsheet has to hold (<c>ReportExportRequest.MaxLines</c>).
+    /// </summary>
+    public static long FileLines(ReportView report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return report.View == "matrix" ? Lines(report) : Lines(report) + 1;
+    }
+
     /// <summary>The status of a cell in es-MX with its abbreviation of the legend of 04 REP-004 (RNF-014: never only a color).</summary>
     public static (string Label, string Abbreviation) Text(string status) => status switch
     {

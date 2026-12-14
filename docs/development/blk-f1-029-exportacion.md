@@ -923,4 +923,6 @@ La revisión de BLK-F1-032 (parte 32i-1, #426) encontró que `CompleteExportGene
 
 Prueba: `ExportGenerationTests.A_worker_whose_clock_is_behind_the_request_completes_the_export_at_the_request_and_keeps_its_files_7_days_from_it` (el reloj un minuto antes de la solicitud). Sin la corrección falla: la exportación queda `Failed`, con inicio y sin completación. Con ella pasa, y la clase completa (19 pruebas) pasa también.
 
+La revisión de #427 (MINOR) notó que la caducidad esperada coincidía con la que siembra la prueba (`RequestedAt` + 7 días), así que la aserción no probaba que la completación la escribiera. Desde BLK-F1-032 parte 32i-2, la prueba siembra otra caducidad (`RequestAsync(…, expires: RequestedAt.AddDays(1))`), y los 7 días desde la solicitud solo están si la completación los escribe.
+
 **Rollback:** revertir el commit. No hay migración ni contrato.
