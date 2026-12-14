@@ -1857,6 +1857,11 @@ export const esMX = {
             title: 'El destino o la plantilla ya no existen',
             body: 'Vuelve a elegirlos.',
           },
+          // No answer or a 5xx (07 §1.4; BLK-F2-003 part 3m-7): the API may have saved it.
+          unknown: {
+            title: 'No sabemos si se guardó la asignación',
+            body: 'Se perdió la respuesta del servidor. Vuelve a asignarla: con los mismos datos no se guarda dos veces.',
+          },
           // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After its first save is still running; without it, it was done and its answer
           // lost.
           running: {
@@ -1884,6 +1889,11 @@ export const esMX = {
           forbidden: {
             title: 'No puedes terminar asignaciones',
             body: 'Solo quien tiene alcance sobre toda la organización termina asignaciones. Puedes consultarlas.',
+          },
+          // No answer or a 5xx (07 §1.4; BLK-F2-003 part 3m-7): the API may have ended it. The page reads the assignment again, so its end shows above.
+          unknown: {
+            title: 'No sabemos si se terminó la asignación',
+            body: 'Se perdió la respuesta del servidor. Vuelve a terminarla: con el mismo último día no se termina dos veces.',
           },
           // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After the first end is still running; without it, it was done and its answer lost.
           running: {
@@ -2039,6 +2049,11 @@ export const esMX = {
           forbidden: {
             title: 'No puedes crear ni cambiar rotaciones',
             body: 'Solo quien tiene alcance sobre toda la organización crea o cambia rotaciones. Puedes consultarlas.',
+          },
+          // No answer or a 5xx to a new rotation (07 §1.4; BLK-F2-003 part 3m-7): the API may have saved it.
+          unknown: {
+            title: 'No sabemos si se guardó la rotación',
+            body: 'Se perdió la respuesta del servidor. Vuelve a guardarla: con los mismos datos no se guarda dos veces.',
           },
           // 409 Conflict of the same Idempotency-Key of a new rotation (07 §1.4): with Retry-After its first save is still running; without it, it was
           // done and its answer lost.

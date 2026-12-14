@@ -22,7 +22,12 @@ import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { z } from 'zod';
-import { sameKeyConflict, useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import {
+  mayHaveArrived,
+  sameKeyConflict,
+  useIdempotencyKey,
+  withIdempotencyKey,
+} from '../../app/idempotency';
 import type { AssignmentsState } from './AssignmentsPage';
 import { AppliedNotice } from './NewSchedulePage';
 import { WarningsPanel } from './RotationFormPage';
@@ -269,10 +274,19 @@ export function NewAssignmentPage() {
       await navigate('/configuracion/horarios/asignaciones', { state });
     },
     onError: (error) => {
-      setWarned(null);
-      if (sameKeyConflict(error) === 'applied') {
-        // The API says the assignment was saved and its answer lost (07 §1.4): the list is read again, where the page sends the person (part 3m-6).
+      const sameKey = sameKeyConflict(error);
+      const lost = mayHaveArrived(error);
+      if (lost || sameKey === 'applied') {
+        // The API may have saved the assignment before its answer was lost, or says it did (07 §1.4): the list is read again, where the person finds it
+        // (parts 3m-6 and 3m-7).
         void queryClient.invalidateQueries({ queryKey: getScheduleAssignmentsListQueryKey() });
+      }
+
+      // After "asignar con estas advertencias" whose answer may not have arrived, or whose first save is still running, the warnings stay: the person may
+      // still be retrying what they accepted, and that retry is the same body with the same key, never a second assignment that the API refuses (409
+      // `ScheduleAssignmentOverlap`; 07 §1.4; as a new template, part 3m-7).
+      if (!((lost || sameKey === 'running') && sent.current?.draft.acceptWarnings === true)) {
+        setWarned(null);
       }
 
       const problems = error.status === 400 ? (error.problem.errors ?? {}) : {};
@@ -343,6 +357,18 @@ export function NewAssignmentPage() {
         onSubmit={(event) =>
           void form.handleSubmit((values) => {
             sentTarget.current = targetName(values);
+            // An answer that may not have arrived, or a first save of the same key still running, with the form unchanged since: the same body goes again
+            // (its warnings accepted or not), so its key is the same and the API repeats its first answer (07 §1.4; as a new template, part 3m-7).
+            const last = sent.current;
+            const retry =
+              failure !== null &&
+              (mayHaveArrived(failure) || sameKeyConflict(failure) === 'running') &&
+              last?.values === JSON.stringify(form.getValues());
+            if (retry) {
+              send(last.draft, last.rotation);
+              return;
+            }
+
             const target = {
               targetType: values.targetType,
               targetId: values.targetType === 'Tenant' ? null : values.targetId,
@@ -716,8 +742,9 @@ export function NewAssignmentPage() {
 
 /**
  * What the API refused, in words where the page knows the reason (07: 403 of a smaller scope, 404, 409, and the 422 of a schedule that programs for a
- * minor what art. 177 and 178 forbid, BLK-F2-003 part 3i; the 409 `Conflict` of the key, still running or already saved, 07 §1.4, part 3m-6); otherwise
- * the standard error. An assignment already saved is not an error: the page says where it is.
+ * minor what art. 177 and 178 forbid, BLK-F2-003 part 3i; no answer or a 5xx, which may have saved it, so the same body goes again with the same key,
+ * 07 §1.4, part 3m-7; the 409 `Conflict` of the key, still running or already saved, part 3m-6); otherwise the standard error. An assignment already
+ * saved is not an error: the page says where it is.
  */
 function Failure({ failure }: { failure: ApiProblem }) {
   const { t } = useTranslation();
@@ -743,7 +770,9 @@ function Failure({ failure }: { failure: ApiProblem }) {
             ? 'busy'
             : failure.code === 'ScheduleViolatesLaw'
               ? 'minors'
-              : sameKey;
+              : mayHaveArrived(failure)
+                ? 'unknown'
+                : sameKey;
   return known === null ? (
     <ErrorState supportCode={failure.supportCode} />
   ) : (
