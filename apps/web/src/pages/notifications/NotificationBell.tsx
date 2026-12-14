@@ -30,20 +30,27 @@ export function NotificationBell() {
   const label = unreadLabel(t, count);
   return (
     <>
+      {/* The name of the link is its text for screen readers ("3 notificaciones sin leer", UX-040 A11y), and what is seen ("Notificaciones" and the
+      badge) is hidden from them, never an aria-label over visible text: a name that does not hold the visible text in its order fails WCAG 2.5.3
+      (axe `label-content-name-mismatch` on "Notificaciones3"), and hiding the badge alone does not change what axe reads as visible. The name still
+      holds the visible word "notificaciones", so a person who says it to a voice control reaches the link. */}
       <NavLink
-        aria-label={label}
         className={({ isActive }) =>
           cn(buttonVariants({ variant: 'ghost' }), isActive && 'bg-accent font-semibold')
         }
         to={NOTIFICATIONS_PATH}
       >
         <Bell aria-hidden="true" />
-        {t(($) => $.app.notifications.label)}
+        <span aria-hidden="true">{t(($) => $.app.notifications.label)}</span>
         {count !== null && count > 0 && (
-          <span className="min-w-6 rounded-full bg-primary px-1.5 text-center text-note font-semibold tabular-nums text-primary-foreground">
+          <span
+            aria-hidden="true"
+            className="min-w-6 rounded-full bg-primary px-1.5 text-center text-note font-semibold tabular-nums text-primary-foreground"
+          >
             {badgeText(count)}
           </span>
         )}
+        <span className="sr-only">{label}</span>
       </NavLink>
       <span className="sr-only" role="status">
         {announcement}

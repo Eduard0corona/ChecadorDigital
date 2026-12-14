@@ -214,6 +214,10 @@ const markRequests = (sent: Sent[]) =>
 /** The bell of the header, by its accessible name. */
 const bell = (name: string | RegExp) => screen.findByRole('link', { name }, { timeout: 2_000 });
 
+/** What a person sees on the bell: the text hidden from screen readers ("Notificaciones" and the badge), without its name for them. */
+const seen = (link: HTMLElement) =>
+  [...link.querySelectorAll('[aria-hidden="true"]')].map((node) => node.textContent).join('');
+
 const inbox = () =>
   screen.findByRole('list', { name: 'Tus notificaciones, de la más reciente a la más antigua' });
 
@@ -232,7 +236,9 @@ describe('the bell of the header (09 §3.1 and §3.2, UX-040 A11y)', () => {
 
     const link = await bell('3 notificaciones sin leer');
     expect(link).toHaveAttribute('href', INBOX);
-    expect(link).toHaveTextContent('Notificaciones3');
+    expect(seen(link)).toBe('Notificaciones3');
+    // WCAG 2.5.3 (axe `label-content-name-mismatch`): no aria-label over the visible text; the name is the text for screen readers.
+    expect(link).not.toHaveAttribute('aria-label');
     expect(
       within(screen.getByRole('banner', { name: 'Tu cuenta' })).getByRole('link', {
         name: '3 notificaciones sin leer',
@@ -245,14 +251,14 @@ describe('the bell of the header (09 §3.1 and §3.2, UX-040 A11y)', () => {
 
   it('says one in the singular', async () => {
     renderApp(worker, [notification(1)]);
-    expect(await bell('1 notificación sin leer')).toHaveTextContent('Notificaciones1');
+    expect(seen(await bell('1 notificación sin leer'))).toBe('Notificaciones1');
   });
 
   it('shows no badge and names only the inbox when nothing is unread', async () => {
     renderApp(worker, [notification(1, { readAt: minutesAgo(0) })]);
     await inbox();
     const link = await bell('Notificaciones');
-    expect(link).toHaveTextContent(/^Notificaciones$/);
+    expect(seen(link)).toBe('Notificaciones');
   });
 
   it('caps the badge at 99+ while its name keeps the exact number, read from a total sent as text', async () => {
@@ -262,7 +268,7 @@ describe('the bell of the header (09 §3.1 and §3.2, UX-040 A11y)', () => {
           ? { status: 200, body: { items: [], nextCursor: null, total: '150' } }
           : undefined,
     });
-    expect(await bell('150 notificaciones sin leer')).toHaveTextContent('Notificaciones99+');
+    expect(seen(await bell('150 notificaciones sin leer'))).toBe('Notificaciones99+');
   });
 
   it('marks itself as the current page in the inbox', async () => {
@@ -315,7 +321,7 @@ describe('the inbox of UX-040 (RF-NOT-002)', () => {
     const store = threeUnread();
     const { sent, router } = renderApp(worker, store);
 
-    expect(await bell('3 notificaciones sin leer')).toHaveTextContent('Notificaciones3');
+    expect(seen(await bell('3 notificaciones sin leer'))).toBe('Notificaciones3');
     await inbox();
 
     for (const [index, remaining] of [
