@@ -24,9 +24,12 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { z } from 'zod';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import type { AssignmentsState } from './AssignmentsPage';
+import { WarningsPanel } from './RotationFormPage';
+import type { RotationAssignedState } from './RotationsPage';
 import {
   ASSIGNABLE_LEVELS,
   levelLabel,
+  useEveryShiftRotation,
   useEveryWorkSchedule,
   useStructureChoices,
   type AssignableLevel,
@@ -44,18 +47,26 @@ const ids = {
   targetType: 'asignacion-nivel',
   targetId: 'asignacion-destino',
   search: 'asignacion-buscar',
+  kind: 'asignacion-tipo',
   workScheduleId: 'asignacion-plantilla',
+  shiftRotationId: 'asignacion-rotacion',
+  crewCode: 'asignacion-cuadrilla',
   validFrom: 'asignacion-desde',
   lastDay: 'asignacion-ultimo-dia',
 } as const;
 
 type Field = keyof typeof ids;
 
+/** What an assignment names (06 ENT-ScheduleAssignment): a template, or a crew of a rotation (BLK-F2-003 part 3e). */
+const KINDS = ['template', 'rotation'] as const;
+
 /** Where the errors of the API go (07 §1.3): `validTo`, the first day the assignment no longer covers, is the field of its last day. */
 const fieldOf: Partial<Record<string, Exclude<Field, 'search'>>> = {
   targetType: 'targetType',
   targetId: 'targetId',
   workScheduleId: 'workScheduleId',
+  shiftRotationId: 'shiftRotationId',
+  crewCode: 'crewCode',
   validFrom: 'validFrom',
   validTo: 'lastDay',
 };
@@ -65,6 +76,10 @@ const fieldOf: Partial<Record<string, Exclude<Field, 'search'>>> = {
  * (BLK-F1-005) or a worker from a day (RF-TUR-010), with or without a last day. The person picks the level and its target by name: the employers,
  * work sites, teams and groups from their active lists, a worker by searching their name or number (only the summaries of the list: name and number). The API checks that the level has no other
  * assignment on those days (409 `ScheduleAssignmentOverlap`) and that the template is in force from the first day.
+ *
+ * UX-095, rotations (RF-TUR-003; BLK-F2-003 part 3m-1): instead of a template, a crew of an active rotation (`SUPUESTO` 53 and 55 of the block), whose
+ * offset says on which day of the cycle its people are. The API checks the LFT from the first day (RN-047, `SUPUESTO` 49); with warnings the person
+ * reads them and may assign it with them (D14). `?rotacion=` and `?cuadrilla=` (the link "Asignar" of a rotation) choose them once they are read.
  */
 export function NewAssignmentPage() {
   const { t } = useTranslation();
@@ -75,17 +90,21 @@ export function NewAssignmentPage() {
   const [failure, setFailure] = useState<ApiProblem | null>(null);
   const [search, setSearch] = useState('');
   const [chosenWorker, setChosenWorker] = useState<Choice | null>(null);
+  const [warned, setWarned] = useState<{ messages: string[]; values: string } | null>(null);
   const sentTarget = useRef('');
+  const sent = useRef<{ draft: ScheduleAssignmentDraft; values: string; rotation: string } | null>(
+    null,
+  );
   const schema = useMemo(
     () =>
       z
         .object({
           targetType: z.enum(ASSIGNABLE_LEVELS),
           targetId: z.string(),
-          workScheduleId: z.string().min(
-            1,
-            t(($) => $.page.schedules.assignments.form.scheduleError),
-          ),
+          kind: z.enum(KINDS),
+          workScheduleId: z.string(),
+          shiftRotationId: z.string(),
+          crewCode: z.string(),
           validFrom: z.string().regex(
             DATE,
             t(($) => $.page.schedules.assignments.form.validFromError),
@@ -93,6 +112,28 @@ export function NewAssignmentPage() {
           lastDay: z.string(),
         })
         .superRefine((values, context) => {
+          if (values.kind === 'template' && values.workScheduleId === '') {
+            context.addIssue({
+              code: 'custom',
+              path: ['workScheduleId'],
+              message: t(($) => $.page.schedules.assignments.form.scheduleError),
+            });
+          }
+
+          if (values.kind === 'rotation' && values.shiftRotationId === '') {
+            context.addIssue({
+              code: 'custom',
+              path: ['shiftRotationId'],
+              message: t(($) => $.page.schedules.rotations.assignment.rotationError),
+            });
+          } else if (values.kind === 'rotation' && values.crewCode === '') {
+            context.addIssue({
+              code: 'custom',
+              path: ['crewCode'],
+              message: t(($) => $.page.schedules.rotations.assignment.crewError),
+            });
+          }
+
           if (values.targetType !== 'Tenant' && values.targetId === '') {
             context.addIssue({
               code: 'custom',
@@ -121,13 +162,24 @@ export function NewAssignmentPage() {
     defaultValues: {
       targetType: 'Tenant',
       targetId: '',
+      kind: params.get('rotacion') === null ? 'template' : 'rotation',
       workScheduleId: '',
+      shiftRotationId: '',
+      crewCode: '',
       validFrom: '',
       lastDay: '',
     },
   });
   const level = useWatch({ control: form.control, name: 'targetType' });
   const targetId = useWatch({ control: form.control, name: 'targetId' });
+  const kind = useWatch({ control: form.control, name: 'kind' });
+  const shiftRotationId = useWatch({ control: form.control, name: 'shiftRotationId' });
+  const crewCode = useWatch({ control: form.control, name: 'crewCode' });
+
+  // A warning is about what was sent: it is shown only while the form still holds what was sent, so "assign with these warnings" never assigns
+  // something the person has not read.
+  const current = JSON.stringify(useWatch({ control: form.control }));
+  const warnings = warned !== null && warned.values === current ? warned.messages : null;
 
   const schedules = useEveryWorkSchedule();
   const active = schedules.items.filter((schedule) => schedule.status === 'Active');
@@ -139,6 +191,25 @@ export function NewAssignmentPage() {
       form.setValue('workScheduleId', preset);
     }
   }, [form, preset, presetFound]);
+  const rotations = useEveryShiftRotation({ status: 'Active', enabled: kind === 'rotation' });
+  const rotation = rotations.items.find((item) => item.id === shiftRotationId);
+  /** The crew to choose with a rotation: the one asked for when it is one of its crews, or its only crew. */
+  const crewOf = (id: string, asked: string | null) => {
+    const crews = rotations.items.find((item) => item.id === id)?.crews ?? [];
+    const named = crews.find((crew) => crew.crewCode === asked);
+    return named?.crewCode ?? (crews.length === 1 ? (crews[0]?.crewCode ?? '') : '');
+  };
+  // The rotation of `?rotacion=` and the crew of `?cuadrilla=` are chosen once their options exist; one that is not active is not.
+  const presetRotation = params.get('rotacion');
+  const presetRotationFound =
+    presetRotation !== null && rotations.items.some((item) => item.id === presetRotation);
+  const presetCrew = presetRotationFound ? crewOf(presetRotation, params.get('cuadrilla')) : '';
+  useEffect(() => {
+    if (presetRotationFound && form.getValues('shiftRotationId') === '') {
+      form.setValue('shiftRotationId', presetRotation);
+      form.setValue('crewCode', presetCrew);
+    }
+  }, [form, presetRotation, presetRotationFound, presetCrew]);
   const structure = useStructureChoices(level);
   const query = useDeferredValue(search.trim());
   const workers = useEmployeesList(
@@ -178,6 +249,18 @@ export function NewAssignmentPage() {
     mutationFn: (draft) => scheduleAssignmentsCreate(draft, withIdempotencyKey(keyFor(draft))),
     onSuccess: async (assignment) => {
       await queryClient.invalidateQueries({ queryKey: getScheduleAssignmentsListQueryKey() });
+      if (assignment.shiftRotationId !== null) {
+        const state: RotationAssignedState = {
+          assignedRotation: {
+            name: sent.current?.rotation ?? '',
+            crew: assignment.crewCode ?? '',
+            target: sentTarget.current,
+          },
+        };
+        await navigate('/configuracion/horarios/asignaciones', { state });
+        return;
+      }
+
       const schedule = schedules.items.find((item) => item.id === assignment.workScheduleId);
       const state: AssignmentsState = {
         assigned: { code: schedule?.code ?? '', target: sentTarget.current },
@@ -185,15 +268,23 @@ export function NewAssignmentPage() {
       await navigate('/configuracion/horarios/asignaciones', { state });
     },
     onError: (error) => {
-      const placed =
-        error.status === 400
-          ? Object.entries(error.problem.errors ?? {}).flatMap(([key, messages]) => {
-              const field = fieldOf[key];
-              return field === undefined ? [] : [{ field, message: messages.join(' ') }];
-            })
-          : [];
+      setWarned(null);
+      const problems = error.status === 400 ? (error.problem.errors ?? {}) : {};
+      // The warnings of RN-047 of a rotation (400 `ScheduleWarningsNotAccepted`), to be read and accepted.
+      const accept = problems.acceptWarnings;
+      if (accept !== undefined && sent.current !== null) {
+        setWarned({ messages: accept, values: sent.current.values });
+      }
+
+      const placed = Object.entries(problems).flatMap(([key, messages]) => {
+        const field = fieldOf[key];
+        return field === undefined ? [] : [{ field, message: messages.join(' ') }];
+      });
       if (placed.length === 0) {
-        setFailure(error);
+        if (accept === undefined) {
+          setFailure(error);
+        }
+
         return;
       }
 
@@ -206,13 +297,27 @@ export function NewAssignmentPage() {
   const errors = form.formState.errors;
   const summary =
     form.formState.submitCount > 0
-      ? (['targetType', 'targetId', 'workScheduleId', 'validFrom', 'lastDay'] as const).flatMap(
-          (field) => {
-            const message = errors[field]?.message;
-            return message ? [{ id: ids[field], message }] : [];
-          },
-        )
+      ? (
+          [
+            'targetType',
+            'targetId',
+            'workScheduleId',
+            'shiftRotationId',
+            'crewCode',
+            'validFrom',
+            'lastDay',
+          ] as const
+        ).flatMap((field) => {
+          const message = errors[field]?.message;
+          return message ? [{ id: ids[field], message }] : [];
+        })
       : [];
+
+  const send = (draft: ScheduleAssignmentDraft, rotationName: string) => {
+    setFailure(null);
+    sent.current = { draft, values: JSON.stringify(form.getValues()), rotation: rotationName };
+    create.mutate(draft);
+  };
   const targetError = errors.targetId?.message;
 
   return (
@@ -229,15 +334,30 @@ export function NewAssignmentPage() {
         noValidate
         onSubmit={(event) =>
           void form.handleSubmit((values) => {
-            setFailure(null);
             sentTarget.current = targetName(values);
-            create.mutate({
+            const target = {
               targetType: values.targetType,
               targetId: values.targetType === 'Tenant' ? null : values.targetId,
-              workScheduleId: values.workScheduleId,
+            };
+            const days = {
               validFrom: values.validFrom,
               validTo: values.lastDay === '' ? null : addDays(values.lastDay, 1),
-            });
+            };
+            if (values.kind === 'rotation') {
+              send(
+                {
+                  ...target,
+                  workScheduleId: null,
+                  shiftRotationId: values.shiftRotationId,
+                  crewCode: values.crewCode,
+                  ...days,
+                },
+                rotation?.name ?? '',
+              );
+              return;
+            }
+
+            send({ ...target, workScheduleId: values.workScheduleId, ...days }, '');
           })(event)
         }
       >
@@ -379,32 +499,111 @@ export function NewAssignmentPage() {
           </div>
         )}
 
+        <fieldset className="flex flex-col gap-2" id={ids.kind}>
+          <legend className="mb-2 text-label font-medium">
+            {t(($) => $.page.schedules.rotations.assignment.what)}
+          </legend>
+          <div className="flex flex-wrap gap-4">
+            {KINDS.map((option) => (
+              <label className="flex min-h-touch items-center gap-2" key={option}>
+                <input className="size-5" type="radio" value={option} {...form.register('kind')} />
+                {t(($) => $.page.schedules.rotations.assignment[option])}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField
-            className="sm:col-span-2"
-            error={errors.workScheduleId?.message}
-            id={ids.workScheduleId}
-            label={t(($) => $.page.schedules.assignments.form.schedule)}
-            required
-          >
-            {(control) => (
-              <select
-                aria-busy={schedules.query.isFetching}
-                className={controlClasses}
-                {...control}
-                {...form.register('workScheduleId')}
-              >
-                <option value="">
-                  {t(($) => $.page.schedules.assignments.form.targetPlaceholder)}
-                </option>
-                {active.map((schedule) => (
-                  <option key={schedule.id} value={schedule.id}>
-                    {`${schedule.code} · ${schedule.name}`}
+          {kind === 'template' ? (
+            <FormField
+              className="sm:col-span-2"
+              error={errors.workScheduleId?.message}
+              id={ids.workScheduleId}
+              label={t(($) => $.page.schedules.assignments.form.schedule)}
+              required
+            >
+              {(control) => (
+                <select
+                  aria-busy={schedules.query.isFetching}
+                  className={controlClasses}
+                  {...control}
+                  {...form.register('workScheduleId')}
+                >
+                  <option value="">
+                    {t(($) => $.page.schedules.assignments.form.targetPlaceholder)}
                   </option>
-                ))}
-              </select>
-            )}
-          </FormField>
+                  {active.map((schedule) => (
+                    <option key={schedule.id} value={schedule.id}>
+                      {`${schedule.code} · ${schedule.name}`}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+          ) : (
+            <>
+              <FormField
+                error={errors.shiftRotationId?.message}
+                id={ids.shiftRotationId}
+                label={t(($) => $.page.schedules.rotations.assignment.rotationField)}
+                required
+              >
+                {(control) => {
+                  const registered = form.register('shiftRotationId');
+                  return (
+                    <select
+                      aria-busy={rotations.query.isFetching}
+                      className={controlClasses}
+                      {...control}
+                      {...registered}
+                      onChange={(event) => {
+                        form.setValue('crewCode', crewOf(event.target.value, null));
+                        form.clearErrors('crewCode');
+                        void registered.onChange(event);
+                      }}
+                    >
+                      <option value="">
+                        {t(($) => $.page.schedules.assignments.form.targetPlaceholder)}
+                      </option>
+                      {rotations.items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  );
+                }}
+              </FormField>
+              <FormField
+                description={t(($) => $.page.schedules.rotations.assignment.crewHelp)}
+                error={errors.crewCode?.message}
+                id={ids.crewCode}
+                label={t(($) => $.page.schedules.rotations.assignment.crew)}
+                required
+              >
+                {(control) => (
+                  <select
+                    className={controlClasses}
+                    {...control}
+                    {...form.register('crewCode')}
+                    value={crewCode}
+                  >
+                    <option value="">
+                      {t(($) => $.page.schedules.assignments.form.targetPlaceholder)}
+                    </option>
+                    {(rotation?.crews ?? []).map((crew) => (
+                      <option key={crew.crewCode} value={crew.crewCode}>
+                        {t(($) => $.page.schedules.rotations.assignment.crewOption, {
+                          code: crew.crewCode,
+                          offset: String(crew.offsetDays),
+                        })}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </FormField>
+            </>
+          )}
           <FormField
             error={errors.validFrom?.message}
             id={ids.validFrom}
@@ -436,10 +635,31 @@ export function NewAssignmentPage() {
             )}
           </FormField>
         </div>
-        {schedules.query.isError && (
+        {kind === 'template' && schedules.query.isError && (
           <ErrorState
             onRetry={() => void schedules.query.refetch()}
             supportCode={schedules.query.error.supportCode}
+          />
+        )}
+        {kind === 'rotation' && rotations.query.isError && (
+          <ErrorState
+            onRetry={() => void rotations.query.refetch()}
+            supportCode={rotations.query.error.supportCode}
+          />
+        )}
+
+        {warnings !== null && (
+          <WarningsPanel
+            accept={t(($) => $.page.schedules.rotations.assignment.warnings.accept)}
+            body={t(($) => $.page.schedules.rotations.assignment.warnings.body)}
+            messages={warnings}
+            onAccept={() => {
+              if (sent.current !== null) {
+                send({ ...sent.current.draft, acceptWarnings: true }, sent.current.rotation);
+              }
+            }}
+            pending={create.isPending}
+            title={t(($) => $.page.schedules.rotations.assignment.warnings.title)}
           />
         )}
 
@@ -453,7 +673,17 @@ export function NewAssignmentPage() {
             </Link>
           </Button>
         </div>
-        {failure && <Failure failure={failure} />}
+        {failure &&
+          (kind === 'rotation' && failure.status === 404 ? (
+            // 07: the rotation, its crew or the target no longer exist (or the rotation is not active any more).
+            <ErrorState
+              body={t(($) => $.page.schedules.rotations.assignment.notFound.body)}
+              supportCode={failure.supportCode}
+              title={t(($) => $.page.schedules.rotations.assignment.notFound.title)}
+            />
+          ) : (
+            <Failure failure={failure} />
+          ))}
       </form>
     </section>
   );

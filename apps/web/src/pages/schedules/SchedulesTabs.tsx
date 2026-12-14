@@ -9,7 +9,7 @@ const tabClasses = ({ isActive }: { isActive: boolean }) =>
     isActive ? 'border-primary font-semibold text-primary' : 'border-transparent',
   );
 
-/** The two sections of Horarios (UX-095): the templates and their assignments. */
+/** The three sections of Horarios (UX-095): the templates, the rotations and their assignments. */
 export function SchedulesTabs() {
   const { t } = useTranslation();
   return (
@@ -19,6 +19,9 @@ export function SchedulesTabs() {
     >
       <NavLink className={tabClasses} end to="/configuracion/horarios">
         {t(($) => $.page.schedules.tabs.templates)}
+      </NavLink>
+      <NavLink className={tabClasses} to="/configuracion/horarios/rotaciones">
+        {t(($) => $.page.schedules.tabs.rotations)}
       </NavLink>
       <NavLink className={tabClasses} to="/configuracion/horarios/asignaciones">
         {t(($) => $.page.schedules.tabs.assignments)}
