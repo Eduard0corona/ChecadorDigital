@@ -586,7 +586,7 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Alcance:** `RetentionJob` diario por tenant con `IRetentionHandler` por almacén (tablas suprimibles, Blob de selfies/adjuntos/exportaciones, cachés, dispositivo en el siguiente *sync*); coordenadas precisas **borradas** a 90 días con **destrucción de la sal**, conservando resultado, centro, distancia a 100 m y municipio (D34, PRV-015); selfies a 90 días configurable 30–180 salvo revisión abierta, disputa o legal hold (D27); IP a 1 año; estado `Blocked` (PRV-024); disociación al vencer la retención (5 años tras la baja por defecto, D17; mínimo legal no reducible, RF-ADM-018 CA1); **legal hold** por trabajador o periodo con referencia de expediente (D28, PRV-025, RF-AUT-008); reporte del job; UX-099 (retención y legal hold).
 - **Implementa:** RF-ADM-018, RF-AUT-008; NRM-055; PRV-015, 023, 024, 025; D17, D27, D28, D34; 05 §5.8; `ENT-RetentionPolicy`, `ENT-LegalHold`, `ENT-RetentionRun`, `ENT-PurgeLogEntry`; API-Privacy-Admin (legal hold), API-Admin-Policies (retención).
 - **Depende de:** BLK-F1-034, BLK-F1-033 (legal hold mínimo e `IsHeld()` ya existen; aquí se agregan la UI completa UX-099 y la integración con `RetentionJob`).
-- **Terminado cuando:** TST-071, TST-072 (disociación por retención), TST-073 (regresión con `RetentionJob` real), TST-083; RF-ADM-018 CA1/CA2; RF-AUT-008 CA1; `jornada-verify` sigue verificando después de suprimir.
+- **Terminado cuando:** TST-071, TST-072 (disociación por retención), TST-073 (regresión con `RetentionJob` real), TST-083; TST-119 si agrega o cambia un procedimiento de `retention` (p. ej. `usp_DissociateEmployee`; 06 §8); RF-ADM-018 CA1/CA2; RF-AUT-008 CA1; `jornada-verify` sigue verificando después de suprimir.
 
 #### BLK-F2-002 · Kiosco: estación de marcaje compartida · `L` · mixto
 - **Objetivo:** que personal sin smartphone marque en una tablet (persona P4).
@@ -703,7 +703,7 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 - **Alcance:** bandeja ARCO con verificación de identidad y temporizadores de 20 y 15 días (PRV-018); excepciones del art. 25 y bloqueo (PRV-020); reenvío de solicitudes recibidas por el encargado (PRV-021); supresión verificable con búsqueda en todos los almacenes y constancia (PRV-026); solicitud desde la app (UX-043, también ruta de "eliminar mi cuenta" exigida por las tiendas); `TenantOffboardingJob` con exportación completa disponible 30 días y supresión a más tardar a los 90 días de la terminación (salvo instrucción escrita del cliente), `usp_PurgeTenant` y **crypto-shredding** de la KEK (PRV-027, RF-PLT-005); runbook de vulneraciones (PRV-033).
 - **Implementa:** PRV-018…021, 026, 027, 033; RF-PLT-005; NRM-056; UX-043, UX-099 (ARCO); `ENT-ArcoRequest`, `ENT-RetentionRun`, `ENT-PurgeLogEntry`, `ENT-Tenant`; API-Privacy-Admin, API-Platform.
 - **Depende de:** BLK-F2-001.
-- **Terminado cuando:** TST-072 (búsqueda en todos los almacenes), TST-074; RF-PLT-005 CA1/CA2.
+- **Terminado cuando:** TST-072 (búsqueda en todos los almacenes), TST-074; TST-119 si agrega o cambia un procedimiento de `retention` (p. ej. `usp_PurgeTenant`; 06 §8); RF-PLT-005 CA1/CA2.
 
 #### BLK-F3-007 · Consola de plataforma, acceso asistido y planes · `L` · mixto
 - **Alcance:** UX-120 completo (tenants, uso, salud agregada, suspender, reactivar, extender prueba, avisos y banner); `SupportAccessGrant` aprobado por el `TenantAdmin` (≤ 72 h, solo lectura por defecto, acciones marcadas en la bitácora del tenant); planes y funciones con *feature flags* por plan (RF-PLT-002); dashboard de Hangfire en `/ops/jobs` con elevación.
@@ -1159,6 +1159,7 @@ aplicable, márcala `SUPUESTO:` y súbela como `PREGUNTA ABIERTA` en el PR.
 - [ ] Lo derivado (jornada, métricas) no entra a la cadena y es reconstruible.
 - [ ] Ningún cambio a la forma canónica sin `v:2`, vectores dorados nuevos y ADR.
 - [ ] Datos suprimibles fuera de la cadena, con compromiso con sal.
+- [ ] Procedimiento de `retention` nuevo o cambiado: firmado con las condiciones de 06 §8 y con TST-119 (pruebas negativas del rol de retención) en verde.
 
 **Migraciones**
 - [ ] Solo aditivas (expand/contract); compatibles con el código N-1 (corren antes del *swap*).
