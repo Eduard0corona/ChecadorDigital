@@ -24,3 +24,22 @@ if (!('showModal' in HTMLDialogElement.prototype)) {
     },
   });
 }
+
+// jsdom's Blob (and so its File) has slice() but neither arrayBuffer() nor stream(), which a browser has and the page UX-132 reads a package with
+// (BLK-F1-031 part 31f): read it with the FileReader of jsdom, as a browser would give it.
+if (!('arrayBuffer' in Blob.prototype)) {
+  Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+    value(this: Blob) {
+      return new Promise<ArrayBuffer>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          resolve(reader.result as ArrayBuffer);
+        };
+        reader.onerror = () => {
+          reject(reader.error ?? new Error('The Blob could not be read.'));
+        };
+        reader.readAsArrayBuffer(this);
+      });
+    },
+  });
+}

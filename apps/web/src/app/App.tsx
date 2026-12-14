@@ -88,6 +88,8 @@ import { TeamsPage } from '../pages/structure/TeamsPage';
 import { WorkSiteFormPage } from '../pages/sites/WorkSiteFormPage';
 import { WorkSitesPage } from '../pages/sites/WorkSitesPage';
 import { TeamTodayPage } from '../pages/team/TeamTodayPage';
+import { VERIFY_PATH } from '../pages/verify/verification';
+import { VerifyPage } from '../pages/verify/VerifyPage';
 import { LoadingRows } from '../pages/schedules/SchedulesPage';
 import { TEAM_TODAY_PATH, menu } from './menu';
 import { Shell } from './Shell';
@@ -837,6 +839,8 @@ export const routes: RouteObject[] = [
       { path: '*', element: <NotFoundPage /> },
     ],
   },
+  // UX-132 "Verificación pública" (RF-AUT-004; BLK-F1-031 part 31f): outside the Shell, so it neither asks for nor reads a session.
+  { path: VERIFY_PATH.slice(1), element: <VerifyPage /> },
 ];
 
 /**
