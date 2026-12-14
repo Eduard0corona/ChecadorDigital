@@ -29,6 +29,10 @@ public sealed class SchedulingAuditTests
         Check(context, SchedulingAudit.ScheduleAssignment);
         Check(context, SchedulingAudit.WorkModeAssignment);
         Check(context, SchedulingAudit.HybridPattern);
+        Check(context, SchedulingAudit.ShiftRotation);
+        Check(context, SchedulingAudit.ShiftRotationCrew);
+        Check(context, SchedulingAudit.ShiftOverride);
+        Check(context, SchedulingAudit.WorkWeekDistribution);
 
         static void Check<TEntity>(SchedulingDbContext context, AuditedFields<TEntity> fields)
             where TEntity : class
@@ -181,6 +185,28 @@ public sealed class SchedulingAuditTests
 
         changes.Select(static change => change.Field).ShouldBe(["ownerType", "ownerId", "weekPattern", "validFrom"]);
         changes[2].ShouldBeOfType<PlainChange>().After!["Fri"]!.GetValue<string>().ShouldBe("Remote");
+    }
+
+    [Fact]
+    public void An_override_records_its_day_as_json_and_its_reason_only_as_a_personal_field()
+    {
+        using var context = Context();
+        var change = new ShiftOverride
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = ScheduleId,
+            WorkdayDate = new DateOnly(2027, 3, 15),
+            DefinitionJson = "\"Rest\"",
+            Reason = "Cita médica de su hija",
+        };
+        context.ShiftOverrides.Add(change);
+
+        var changes = SchedulingAudit.ShiftOverride.Changes(context.Entry(change));
+
+        changes.Select(static field => field.Field).ShouldBe(["employeeId", "workdayDate", "definition", "isHolidayWorkDesignation", "reason"]);
+        changes[2].ShouldBeOfType<PlainChange>().After!.GetValue<string>().ShouldBe("Rest", "the rest of a day is a JSON string, as in a rotation");
+        changes[4].ShouldBeOfType<PersonalChange>("free text about the day of one worker: only whether it changed and its digest");
+        changes.OfType<PlainChange>().ShouldAllBe(static field => !field.After!.ToJsonString().Contains("Cita"));
     }
 
     private static WorkScheduleVersion Version(int number) => new()
