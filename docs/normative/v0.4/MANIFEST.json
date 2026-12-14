@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 24890,
-      "sha256": "77c547cbb67ed1f9b80796008bff149c35fe8bb2d9090f3702297f1ac765bdff"
+      "bytes": 25519,
+      "sha256": "1d169f494f36d641125a126b49929b28b7c98d3297886ec2daf0e5e7dfbd3312"
     },
     {
       "path": "README.md",
@@ -43,13 +43,13 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 157173,
-      "sha256": "3c8cd50a3de0e647bd0c762c87682e5f87d51b023399caa3b1d3b3012eb01f5b"
+      "bytes": 157289,
+      "sha256": "1fe6bf560f1ff3743c4601516ecf189f09425501ece6bb9f0947d8d9caaa7499"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 216558,
-      "sha256": "1f7b6a6e64deac0f8f7df8a44aff88413fdf32db3a529a3c1d5bbea16c42fbb6"
+      "bytes": 217080,
+      "sha256": "b4b1a13b7ec1815a9cb21826ab6280bac92f46830a74652c927ffecaa326e92c"
     },
     {
       "path": "decision-log.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 19138,
-      "sha256": "18bcd8e0c57bf46f44aaf293982e9bcc69e3bcfd53999bbb0448b92318809aae"
+      "bytes": 19231,
+      "sha256": "dbc6b80012baa85d953040384dcbc6acd3a61f2449cd7d6d743746bd226bf5f0"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 169571,
-      "sha256": "af7c0510fd74a37d19db525c3369d9c1d89574fc9cb0566dba2dbbe111eff1e4"
+      "bytes": 169716,
+      "sha256": "8e324d50fb2443bf4ad72be36edde03e3aa3edd09c1e8fa1477420e40eea043b"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -203,13 +203,13 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 180317,
-      "sha256": "1eb2f2ade67ac356220200b49aa47efdae5ad64dd7a9fcdc35a7158818146f09"
+      "bytes": 180532,
+      "sha256": "5a7c696e6b6d13b511d1aa7e9256d716f52320e624e1c5acd93b524ab7143e1b"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29686,
-      "sha256": "4af467a148712127562af5fe3c6684159884769f8ade726984ff8a861ad4a722"
+      "sha256": "c2760a23f0a9a9638389a2952a6423ac2ec296d59c1f5aa77029965088660c53"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
