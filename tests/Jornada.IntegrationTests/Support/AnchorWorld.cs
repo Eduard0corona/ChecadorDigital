@@ -75,7 +75,15 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
     /// Appends a <c>PunchRecorded</c> with its source and its body to the chain of <paramref name="employee"/> under <paramref name="employer"/>, at the
     /// instant of the clock: the entries of the golden packages, whose bytes depend only on what the test gives (BLK-F1-031 part 31b-2).
     /// </summary>
-    public static async Task<LedgerReceipt> AppendAsync(AnchorWorld world, TenantId tenant, EmployeeId employee, Guid employer, Guid source, JsonObject body)
+    public static Task<LedgerReceipt> AppendAsync(AnchorWorld world, TenantId tenant, EmployeeId employee, Guid employer, Guid source, JsonObject body) =>
+        AppendAsync(world, tenant, employee, employer, LedgerEntryTypes.PunchRecorded, source, body);
+
+    /// <summary>
+    /// Appends a fact of <paramref name="type"/> with its source and its body to the chain of <paramref name="employee"/> under <paramref name="employer"/>,
+    /// at the instant of the clock: an act on the agreement with the body Compliance chains (BLK-F1-030 part 30f).
+    /// </summary>
+    public static async Task<LedgerReceipt> AppendAsync(
+        AnchorWorld world, TenantId tenant, EmployeeId employee, Guid employer, string type, Guid source, JsonObject body)
     {
         ArgumentNullException.ThrowIfNull(world);
         using var tenantScope = TenantScope.Begin(tenant);
@@ -86,7 +94,7 @@ internal sealed record AnchorWorld(TestDatabase Database, BlobContainerClient Co
             async cancellationToken =>
             {
                 receipt = await ledger.AppendAsync(
-                    new LedgerFact(employee, employer, LedgerEntryTypes.PunchRecorded, source, body),
+                    new LedgerFact(employee, employer, type, source, body),
                     cancellationToken);
                 return 1;
             },

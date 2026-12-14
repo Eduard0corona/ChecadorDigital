@@ -82,8 +82,8 @@ internal static class ExportGenerationErrors
     public const string EvidenceIntegrity = "ExportEvidenceIntegrity";
 
     /// <summary>
-    /// A file of the template has the name of a file the package writes itself (<c>datos/correcciones.csv</c>, BLK-F1-030 part 30e): the package would
-    /// hold two files with one path. Generating it again fails again, until the platform publishes a version of the template with another name.
+    /// A file of the template has the name of a file the package writes itself (<c>datos/correcciones.csv</c>, BLK-F1-030 part 30e;
+    /// <c>datos/convenios.csv</c>, part 30f): the package would hold two files with one path. Generating it again fails again, until the platform publishes a version of the template with another name.
     /// </summary>
     public const string TemplateFileReserved = "ExportTemplateFileReserved";
 

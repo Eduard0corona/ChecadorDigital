@@ -92,7 +92,7 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
         var chains = world.Chains;
 
         // The entries in their order: the notes, the template, the files of the template, the proofs by day, the chain, the corrections (none: only its
-        // header), the anchors, the manifest, its signature. Beto has no entry in D1..D5 and Carla no chain: neither has a file of the ledger.
+        // header), the acts on the agreement (none: a row without agreement per worker), the anchors, the manifest, its signature. Beto has no entry in D1..D5 and Carla no chain: neither has a file of the ledger.
         package.Paths.ShouldBe(
         [
             "LEEME.txt", $"plantilla/{TemplateId:D}.json", "datos/jornadas.csv", "datos/marcajes.csv", "datos/trabajadores.csv",
@@ -100,6 +100,7 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
             $"pruebas/2027-03-05/{Ana.Value:D}.json",
             $"ledger/{Ana.Value:D}.jsonl",
             "datos/correcciones.csv",
+            "datos/convenios.csv",
             "anclajes/2027-03-01.json", "anclajes/2027-03-02.json", "anclajes/2027-03-03.json", "anclajes/2027-03-04.json", "anclajes/2027-03-05.json",
             "anclajes/2027-03-06.json",
             "manifest.json", "manifest.jws",
@@ -137,13 +138,15 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
         [
             ("LEEME.txt", null), ("anclajes/2027-03-01.json", null), ("anclajes/2027-03-02.json", null), ("anclajes/2027-03-03.json", null),
             ("anclajes/2027-03-04.json", null), ("anclajes/2027-03-05.json", null), ("anclajes/2027-03-06.json", null),
-            ("datos/correcciones.csv", 0L), ("datos/jornadas.csv", 2L), ("datos/marcajes.csv", 4L), ("datos/trabajadores.csv", 3L),
+            ("datos/convenios.csv", 3L), ("datos/correcciones.csv", 0L), ("datos/jornadas.csv", 2L), ("datos/marcajes.csv", 4L), ("datos/trabajadores.csv", 3L),
             ($"ledger/{Ana.Value:D}.jsonl", 6L),
             ($"plantilla/{TemplateId:D}.json", null),
             ($"pruebas/2027-03-01/{Ana.Value:D}.json", null), ($"pruebas/2027-03-02/{Ana.Value:D}.json", null),
             ($"pruebas/2027-03-04/{Ana.Value:D}.json", null), ($"pruebas/2027-03-05/{Ana.Value:D}.json", null),
         ]);
         Csv.Read(package.Content["datos/trabajadores.csv"]).Select(static row => row["employee.number"]).ShouldBe(["001", "002", "003"]);
+        Csv.Read(package.Content["datos/convenios.csv"]).Select(static row => (row["seccion"], row["numero_trabajador"], row["seq"])).ShouldBe(
+            [("sin_convenio", "001", ""), ("sin_convenio", "002", ""), ("sin_convenio", "003", "")], "no chain of this world has an act on the agreement");
         Csv.Read(package.Content["datos/marcajes.csv"]).Count.ShouldBe(4);
         package.Content["datos/correcciones.csv"].ShouldBe([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(string.Join(',', CorrectionsExportFile.Headers) + "\r\n")]);
         package.Content["LEEME.txt"].ShouldBe(EvidencePackageContent.Readme(job.Id, Code, new DateInterval(L(2), L(4)), "Inspection", "Orden 12/2027"));
@@ -151,7 +154,7 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
 
         // What the export keeps of it: the cut, the rows, the manifest and its key, and the ZIP as its single file.
         (written.TakenAt, written.RowCount, written.ManifestKid, written.VerificationCode, written.SizeBytes, written.Entries)
-            .ShouldBe((Now, 9, Kid, Code, (long)zip.Length, 19));
+            .ShouldBe((Now, 12, Kid, Code, (long)zip.Length, 20));
         Convert.ToHexString(written.ManifestSha256).ShouldBe(Convert.ToHexString(SHA256.HashData(package.Content[PackageV1.ManifestPath])));
         Convert.ToHexString(written.Sha256).ShouldBe(Convert.ToHexString(SHA256.HashData(zip)));
         written.Cut.Keys.ShouldBe([Ana, Beto], ignoreOrder: true);
@@ -541,6 +544,7 @@ public sealed partial class EvidencePackageTests(SqlServerFixture sql, TzdbBlobS
         new AuthorityExportGenerator(sources.Organization, sources.Attendance, sources.TimeTracking, services.GetRequiredService<IIntegrityLedger>()),
         sources.Corrections,
         services.GetRequiredService<IIntegrityLedger>(),
+        services.GetRequiredService<IAgreementEvidence>(),
         services.GetRequiredService<IIntegrityEvidence>(),
         services.GetRequiredService<ISnapshotReader>(),
         signer,

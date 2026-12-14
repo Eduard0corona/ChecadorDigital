@@ -1399,7 +1399,7 @@ El resultado se anuncia en una región `aria-live`, con el enlace "Cómo verific
 
 ### Pruebas
 
-- **Vitest (`apps/web`), 198 pruebas nuevas en 4 archivos:**
+- **Vitest (`apps/web`), 200 pruebas nuevas en 4 archivos (198 en `1b0694a` y 2 de la corrección de la revisión de #433):**
   - `zip.test.ts` (47): los 41 casos de las reglas de la CLI, con los mismos nombres que en C# y Python. 40 dan el mismo resultado; el de los bytes después del Deflate da una entrada ilegible (el 125). Además:
     - la bomba de 64 MiB, que lee 11 bytes y a lo más 64 KiB del archivo;
     - el final que solo se revisa al pedir más que el tamaño;
@@ -1415,7 +1415,7 @@ El resultado se anuncia en una región `aria-live`, con el enlace "Cómo verific
     - la normalización, también con textos que parecen rutas;
     - el base64 de 200,000 bytes y el límite del cuerpo;
     - una sola petición por respuesta (200, 413, 429, sin conexión, 500), y el POST con `X-CSRF: 1` y el cuerpo exacto.
-  - `VerifyPage.test.tsx` (17), con una API falsa que guarda cada petición. Después de cada prueba revisa dos cosas:
+  - `VerifyPage.test.tsx` (19, con los 2 de la corrección de la revisión de #433), con una API falsa que guarda cada petición. Después de cada prueba revisa dos cosas:
     - que solo hubo un GET sin cuerpo a `/verify/{código o folio}`, o un POST a `/verify/manifests` con exactamente `manifestJson` y `manifestJws`;
     - que nada se escribió en la consola.
 
@@ -1432,7 +1432,7 @@ El resultado se anuncia en una región `aria-live`, con el enlace "Cómo verific
     - un manifiesto demasiado grande, que no se envía;
     - un archivo que no es ZIP y un ZIP sin manifiesto;
     - el modo de solo manifiesto, los errores de la elección y la zona para soltar archivos.
-- **La suite de la web, con Node 24 (el de `.nvmrc` y CI):** 74 archivos y 1,565 pruebas, todas pasan. Con Node 22, que el repositorio no admite (`engines`), el caso de los bytes después del Deflate falla a propósito: su `DecompressionStream` los ignora, como la CLI. Ahí se notó la diferencia del 125. En la primera corrida completa con Node 22 falló una prueba que no se repitió en las dos siguientes; su salida no se guardó, así que no se sabe cuál fue.
+- **La suite de la web, con Node 24 (el de `.nvmrc` y CI):** en `2eda71a`, el código que se fusionó en #433, la rama tiene 74 archivos y 1,589 pruebas. El job Frontend de CI corre la rama fusionada con `main` (`32ddf33`), y ahí pasan 76 archivos y 1,626 pruebas. Antes de fusionar `main` (`deb2374`) en la rama, eran 1,565. Con Node 22, que el repositorio no admite (`engines`), el caso de los bytes después del Deflate falla a propósito: su `DecompressionStream` los ignora, como la CLI. Ahí se notó la diferencia del 125. En la primera corrida completa con Node 22 falló una prueba que no se repitió en las dos siguientes; su salida no se guardó, así que no se sabe cuál fue.
 - **i18n:** 12 pruebas pasan, sin errores de tipos ni de lint.
 - **Playwright + axe (`tests/e2e`), 3 pruebas nuevas, corridas en local como corre el job `e2e`.** Usan SQL Server 2022 en Docker, el migrador, la siembra, Identity y la Api en HTTPS, la web compilada con `VITE_REFERENCE_PAGE=true`, Chromium 1243 y Node 24:
   - la página vacía, en claro y oscuro, a 360 y 1280 px: pasa axe, no pide nada a la API y no tiene rechazos de la CSP. Deja cuatro capturas `verificacion-{tema}-{ancho}.png`;
@@ -1465,7 +1465,7 @@ Mutaciones, una a la vez y revertidas:
 - `choose` sin incrementar `run`: falla la del paquete.
 - El campo sin incrementar `run`: falla la del código.
 
-Con `main` en `deb2374`, la suite de la web tiene 74 archivos y 1,589 pruebas. Con Node 22 pasan 1,588 y falla, como se espera, el caso de los bytes después del Deflate. Typecheck, lint y Prettier quedan sin errores.
+Con `main` en `deb2374`, la suite de la web tiene 74 archivos y 1,589 pruebas. Con Node 24, en CI, pasan todas (sobre la fusión con `main` en `32ddf33`, 76 archivos y 1,626). Con Node 22 pasan 1,588 y falla, como se espera, el caso de los bytes después del Deflate. Typecheck, lint y Prettier quedan sin errores.
 
 ### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
 
@@ -1534,7 +1534,7 @@ El 19 de §4 queda así: la página no verifica la firma, la envía con el manif
 ### Comandos y resultados
 
 - `pnpm --filter @jornada/web typecheck` y `lint`: sin errores.
-- `pnpm --filter @jornada/web test` con Node 24: 74 archivos y 1,565 pruebas pasan.
+- `pnpm --filter @jornada/web test` con Node 24, en el job Frontend de CI sobre `2eda71a` fusionado con `main` (`32ddf33`): 76 archivos y 1,626 pruebas pasan. La rama sola tiene 74 archivos y 1,589 (MINOR de la segunda revisión de #433, corregido en el PR de 30f de BLK-F1-030).
 - `pnpm --filter @jornada/i18n test`, `typecheck` y `lint`: 12 pruebas pasan, sin errores.
 - `pnpm --filter @jornada/e2e typecheck` y `lint`: sin errores. `playwright test`: 7 pruebas pasan, en local.
 - `pnpm --filter @jornada/api-client generate`: sin diferencias.
