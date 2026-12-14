@@ -176,6 +176,43 @@ public sealed class EmailDeliveryJobTests(SqlServerFixture sql)
     }
 
     [Fact]
+    [Trait("TST", "TST-115")]
+    public async Task A_run_cancelled_once_the_provider_accepted_the_email_records_it_as_sent_with_its_id_and_latency_and_stops_before_the_next()
+    {
+        // Review of #423: Hangfire stops the worker (it cancels the token of the run) right after ACS answered 202. What the provider said is known, so it is
+        // recorded, not left claimed for the next run to fail as unknown without its ProviderMessageId (D42) and its latency (RNF-021).
+        await using var database = await DatabaseAsync();
+        var lupita = await AddUserAsync(database, TestDatabase.TenantA, "lupita.test@example.com");
+        using var stopping = new CancellationTokenSource();
+        var sender = new RecordingSender(email =>
+        {
+            stopping.Cancel();
+            return new EmailReceipt(EmailOutcome.Accepted, $"acs-{email.OperationId:N}");
+        });
+        await using var worker = Worker(database, sender);
+        using var latency = new MetricCollector<double>(JornadaTelemetry.Meter, NotificationDeliveryMetrics.LatencyName);
+        var accepted = await WriteAsync(worker, TestDatabase.TenantA, NotificationCatalog.PunchReviewed, lupita, "{}");
+        Clock(worker).Now = Start + Duration.FromSeconds(1);
+        var next = await WriteAsync(worker, TestDatabase.TenantA, NotificationCatalog.AgreementPending, lupita, "{}");
+        Clock(worker).Now = Start + Duration.FromSeconds(4);
+
+        // The run still stops, as a cancellation in flight does: after it recorded the answer, before the next e-mail.
+        await Should.ThrowAsync<OperationCanceledException>(() => RunAsync(worker, TestDatabase.TenantA, stopping.Token));
+
+        var sentAt = (Start + Duration.FromSeconds(4)).ToDateTimeUtc();
+        var sent = new DeliveryRow(accepted, "Sent", 1, $"acs-{EmailOperationIds.Of(accepted):N}", null, sentAt);
+        (await DeliveriesAsync(database, TestDatabase.TenantA)).ShouldBe([sent, new DeliveryRow(next, "Pending", 0, null, null, null)], ignoreOrder: true);
+        sender.Sent.Select(static email => email.OperationId).ShouldBe([EmailOperationIds.Of(accepted)]);
+        latency.GetMeasurementSnapshot().Select(static point => (point.Value, (string)point.Tags["channel"]!, (string)point.Tags["notification.event"]!))
+            .ShouldBe([(4_000d, "email", "PunchReviewed")]);
+
+        // The next run abandons nothing and never sends the accepted one again: it stays Sent, and the one left is sent now.
+        (await RunAsync(worker, TestDatabase.TenantA)).ShouldBe(new EmailRun(true, Sent: 1, 0, 0, 0, Abandoned: 0));
+        sender.Sent.Select(static email => email.OperationId).ShouldBe([EmailOperationIds.Of(accepted), EmailOperationIds.Of(next)]);
+        (await DeliveriesAsync(database, TestDatabase.TenantA)).Single(row => row.NotificationId == accepted).ShouldBe(sent);
+    }
+
+    [Fact]
     public async Task A_recipient_without_a_confirmed_address_of_an_account_in_the_tenant_has_the_email_skipped_and_nothing_is_sent()
     {
         await using var database = await DatabaseAsync();
@@ -333,11 +370,11 @@ public sealed class EmailDeliveryJobTests(SqlServerFixture sql)
 
     private static FieldEncryptionTests.MutableClock Clock(ServiceProvider worker) => worker.GetRequiredService<FieldEncryptionTests.MutableClock>();
 
-    private static async Task<EmailRun> RunAsync(ServiceProvider worker, TenantId tenant)
+    private static async Task<EmailRun> RunAsync(ServiceProvider worker, TenantId tenant, CancellationToken? cancellationToken = null)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = worker.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<EmailDeliveryJob>().RunAsync(tenant, Token);
+        return await scope.ServiceProvider.GetRequiredService<EmailDeliveryJob>().RunAsync(tenant, cancellationToken ?? Token);
     }
 
     /// <summary>A notification of <paramref name="definition"/> for <paramref name="user"/>, written by the worker now, with its e-mail as the worker plans it.</summary>
