@@ -29,7 +29,10 @@ namespace Jornada.Modules.Compliance.Domain.Arco;
 /// </remarks>
 internal static class ArcoRequests
 {
-    /// <summary>The length of 06 <c>ArcoRequestEvent.Comment</c> nvc(1000), where the reason of an extension goes.</summary>
+    /// <summary>
+    /// The length of 06 <c>ArcoRequestEvent.Comment</c> nvc(1000), where the reason of an extension goes. The schema (part 33b-2) keeps that reason in
+    /// <c>compl.ArcoRequest.ExtensionReason</c> of the same length, where it can be dissociated, not in the append-only event.
+    /// </summary>
     public const int CommentMaxLength = 1000;
 
     /// <summary>What is wrong with <paramref name="draft"/> registered by <paramref name="registeredBy"/> at <paramref name="registeredAt"/>, in the order of <see cref="ArcoIntakeProblem"/>; empty when it may be received.</summary>
@@ -271,8 +274,13 @@ internal static class ArcoRequests
         _ => [],
     };
 
-    /// <summary>The part that registers a request of <paramref name="intake"/> for <paramref name="controller"/>.</summary>
-    private static ArcoParts RegistrarOf(ArcoIntake intake, ArcoController controller) => intake switch
+    /// <summary>
+    /// The part that registers a request of <paramref name="intake"/> for <paramref name="controller"/>: the person from the portal, the employer's
+    /// responsible for HR, and Jornada (as processor of an employer, or as responsible of its own purposes) for what it received.
+    /// </summary>
+    /// <param name="intake">Who receives.</param>
+    /// <param name="controller">Whose data the request is about.</param>
+    public static ArcoParts RegistrarOf(ArcoIntake intake, ArcoController controller) => intake switch
     {
         ArcoIntake.SubjectPortal => ArcoParts.Subject,
         ArcoIntake.HumanResources => ArcoParts.EmployerResponsible,

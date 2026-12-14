@@ -51,8 +51,8 @@ internal sealed class PurgeLogEntry : ITenantOwned
     public Guid? RetentionRunId { get; set; }
 
     /// <summary>
-    /// The ARCO request whose authorized resolution it executes (<c>compl.ArcoRequest</c>, part 33b-2, which adds its foreign key); null for an entry of a
-    /// run (note of BLK-F1-033 §4, <c>SUPUESTO</c> 6).
+    /// The ARCO request whose authorized resolution it executes (<see cref="ArcoRequestRecord.Id"/>, of the same tenant: its foreign key came with part
+    /// 33b-2); null for an entry of a run (note of BLK-F1-033 §4, <c>SUPUESTO</c> 6).
     /// </summary>
     public Guid? ArcoRequestId { get; set; }
 

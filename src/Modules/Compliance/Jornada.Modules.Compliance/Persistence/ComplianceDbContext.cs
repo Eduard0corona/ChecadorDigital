@@ -8,8 +8,9 @@ namespace Jornada.Modules.Compliance.Persistence;
 /// The context of the <c>compl</c> schema (06 §3.4), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: the data keys of the
 /// envelope encryption (06 ENT-TenantDataKey, BLK-F1-002 part 2c), on a connection of its own, and the audit log (06 ENT-AuditEntry,
 /// ENT-AuditEntryNetwork, BLK-F1-003 part 3c-2b), over the shared connection of the scope in the transaction of the audited command; and the agreement
-/// of the record, the privacy notice, the consents and the data processing agreement (BLK-F1-020 part 20b); and the legal holds with their categories, the
-/// retention runs and the purge log (BLK-F1-033 part 33b-1), which nothing reads or writes yet (parts 33c and 33d).
+/// of the record, the privacy notice, the consents and the data processing agreement (BLK-F1-020 part 20b); the legal holds with their categories, the
+/// retention runs and the purge log (BLK-F1-033 part 33b-1), which nothing reads or writes yet (parts 33c and 33d); and the ARCO requests with their events,
+/// their authorized resolutions and the runs of the administrative tool (BLK-F1-033 part 33b-2), which nothing reads or writes yet (parts 33e and 33h).
 /// </summary>
 internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -67,6 +68,14 @@ internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> 
     internal DbSet<RetentionRun> RetentionRuns => Set<RetentionRun>();
 
     internal DbSet<PurgeLogEntry> PurgeLogEntries => Set<PurgeLogEntry>();
+
+    internal DbSet<ArcoRequestRecord> ArcoRequests => Set<ArcoRequestRecord>();
+
+    internal DbSet<ArcoRequestEventRecord> ArcoRequestEvents => Set<ArcoRequestEventRecord>();
+
+    internal DbSet<ArcoResolutionRecord> ArcoResolutions => Set<ArcoResolutionRecord>();
+
+    internal DbSet<ArcoCommandRun> ArcoCommandRuns => Set<ArcoCommandRun>();
 
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -182,6 +191,10 @@ internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> 
         ConfigureLegalHoldCategory(modelBuilder);
         ConfigureRetentionRun(modelBuilder);
         ConfigurePurgeLogEntry(modelBuilder);
+        ConfigureArcoRequest(modelBuilder);
+        ConfigureArcoRequestEvent(modelBuilder);
+        ConfigureArcoResolution(modelBuilder);
+        ConfigureArcoCommandRun(modelBuilder);
     }
 
     // 06 ENT-TimeRecordingAgreement (BLK-F1-020 part 20b): one agreement per employer, with its draft. Mutable. Its key with the tenant is what its versions
@@ -554,7 +567,8 @@ internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> 
     // ItemsSha256 NOT NULL, all from the start, so no later part adds a NOT NULL column to an append-only table.
     // 06 ENT-PurgeLogEntry: append-only of limited life (db/security: retentionDelete, R-AUD), a bigint identity as 06 gives it. Clustered by tenant and id,
     // so the entries of a tenant are read in the order they were written (the purges applied again after a restore, PRV-026); the entries of a run and of an
-    // ARCO request each have their index. The entry of a run hangs from the run of its tenant; the one of an ARCO request gets its foreign key with part 33b-2.
+    // ARCO request each have their index. The entry of a run hangs from the run of its tenant, and the one of an ARCO request from the request of its tenant
+    // (part 33b-2).
     private static void ConfigurePurgeLogEntry(ModelBuilder modelBuilder) =>
         modelBuilder.Entity<PurgeLogEntry>(entity =>
         {
@@ -588,11 +602,203 @@ internal sealed class ComplianceDbContext(DbContextOptions<ComplianceDbContext> 
                 .HasPrincipalKey(static run => new { run.TenantId, run.Id })
                 .HasConstraintName("FK_PurgeLogEntry_RetentionRun")
                 .OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<ArcoRequestRecord>()
+                .WithMany()
+                .HasForeignKey(static entry => new { entry.TenantId, entry.ArcoRequestId })
+                .HasPrincipalKey(static request => new { request.TenantId, request.Id })
+                .HasConstraintName("FK_PurgeLogEntry_ArcoRequest")
+                .OnDelete(DeleteBehavior.NoAction);
 
             entity.Property(static entry => entry.DataCategory).HasMaxLength(RetentionVocabulary.DataCategoryLength).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static entry => entry.Store).HasMaxLength(RetentionVocabulary.StoreLength).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static entry => entry.Action).HasMaxLength(RetentionVocabulary.ActionLength).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static entry => entry.ItemsSha256).HasMaxLength(HashLength).IsFixedLength();
+        });
+
+    // 06 ENT-ArcoRequest (BLK-F1-033 part 33b-2). SUPUESTO: content-immutable (db/security) rather than 06's "mutable": what arrived, who received it, its
+    // folio, its receipt and its day to forward never change; its status, the instants of its acts, its terms in force, its answer, its closing, the reason of
+    // its extension and its note (both SUP, cleared when they are dissociated), its export and the Updated… columns of [C] do. Clustered by tenant and folio
+    // number (the inbox of a tenant, part 33f); 06's UQ on the folio; the index of the deadlines (ArcoDeadlineJob, part 33g: the open requests of a tenant by
+    // their term) and the one of the requests of a worker (the portal, part 33e-2). Its key with the tenant is what its events, its resolution and the purge
+    // log refer to: a foreign key is checked without row-level security (MINOR of #120). The check constraints come from the domain of part 33a-2 through
+    // ArcoVocabulary. SUPUESTO: without 06's LegalExceptionCode: the exception of the law to a cancellation is decided per category, so it lives in the grounds
+    // of the resolution (ArcoGround.LegalObligation), not in one code of the request. SUPUESTO: a check cannot see the old row, so a step back (from a
+    // closed status to an open one) is refused by the domain (ArcoMachine) and the writer of part 33e, not by the schema.
+    private static void ConfigureArcoRequest(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<ArcoRequestRecord>(entity =>
+        {
+            entity.ToTable("ArcoRequest", static table =>
+            {
+                table.HasCheckConstraint("CK_ArcoRequest_FolioNumber", ArcoVocabulary.FolioNumberCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Folio", ArcoVocabulary.FolioCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Kind", ArcoVocabulary.KindCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Controller", ArcoVocabulary.ControllerCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Intake", ArcoVocabulary.IntakeCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Channel", ArcoVocabulary.ChannelCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_ChannelOfIntake", ArcoVocabulary.ChannelOfIntakeCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Portal", ArcoVocabulary.PortalCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Status", ArcoVocabulary.StatusCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_ReceivedDate", ArcoVocabulary.ReceivedDateCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Deadlines", ArcoVocabulary.DeadlinesCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Forward", ArcoVocabulary.ForwardCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Order", ArcoVocabulary.OrderCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Extension", ArcoVocabulary.ExtensionCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_ExtensionReason", ArcoVocabulary.ExtensionReasonCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Answer", ArcoVocabulary.AnswerCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_OutcomeCode", ArcoVocabulary.OutcomeCodeCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Rejection", ArcoVocabulary.RejectionCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_RejectionReasonCode", ArcoVocabulary.RejectionReasonCodeCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_Closed", ArcoVocabulary.ClosedCheck);
+                table.HasCheckConstraint("CK_ArcoRequest_RequestNoteText", ArcoVocabulary.RequestNoteTextCheck);
+
+                // The protection of a content-immutable table (db/security, 06 §5.1): EF must not use OUTPUT without INTO when it records an act.
+                table.HasTrigger("TR_ArcoRequest_ContentImmutable");
+            });
+
+            entity.HasKey(static request => request.Id).IsClustered(false);
+            entity.HasIndex(static request => new { request.TenantId, request.FolioNumber })
+                .HasDatabaseName("CIX_ArcoRequest")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static request => new { request.TenantId, request.Folio }).HasDatabaseName("UQ_ArcoRequest_TenantId_Folio").IsUnique();
+            entity.HasIndex(static request => new { request.TenantId, request.Status, request.ResponseDueDate })
+                .HasDatabaseName("IX_ArcoRequest_TenantId_Status_ResponseDueDate");
+            entity.HasIndex(static request => new { request.TenantId, request.SubjectEmployeeId })
+                .HasDatabaseName("IX_ArcoRequest_TenantId_SubjectEmployeeId")
+                .HasFilter("[SubjectEmployeeId] IS NOT NULL");
+            entity.HasAlternateKey(static request => new { request.TenantId, request.Id }).HasName("UQ_ArcoRequest_TenantId_Id");
+
+            entity.Property(static request => request.Id).ValueGeneratedNever();
+            entity.Property(static request => request.FolioNumber).ValueGeneratedNever();
+            entity.Property(static request => request.Folio).HasMaxLength(ArcoVocabulary.FolioLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static request => request.Kind).HasMaxLength(ArcoVocabulary.KindLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static request => request.Controller).HasMaxLength(ArcoVocabulary.ControllerLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static request => request.Intake).HasMaxLength(ArcoVocabulary.IntakeLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static request => request.Channel).HasMaxLength(ArcoVocabulary.ChannelLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static request => request.Status).HasMaxLength(ArcoVocabulary.StatusLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static request => request.ExtensionReason).HasMaxLength(ArcoVocabulary.ExtensionReasonLength);
+            entity.Property(static request => request.OutcomeCode).HasMaxLength(ArcoVocabulary.CodeLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static request => request.RejectionReasonCode).HasMaxLength(ArcoVocabulary.CodeLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static request => request.RequestNoteText).HasMaxLength(ArcoVocabulary.RequestNoteTextLength);
+            entity.Property(static request => request.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static request => request.RowVersion).IsRowVersion();
+        });
+
+    // 06 compl.ArcoRequestEvent: append-only (06 §5.1), with the block [E]. Clustered by tenant, request and instant, so the life of a request is read in
+    // order. Each act at most once in a request (the UQ): the machine has no cycle, and its one loop, the forward, happens once (ArcoRefusal.AlreadyForwarded).
+    // SUPUESTO: without 06's Comment (SUP), whose one use, the reason of the extension, lives in the request (ArcoRequest.ExtensionReason).
+    private static void ConfigureArcoRequestEvent(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<ArcoRequestEventRecord>(entity =>
+        {
+            entity.ToTable("ArcoRequestEvent", static table =>
+            {
+                table.HasCheckConstraint("CK_ArcoRequestEvent_Act", ArcoVocabulary.ActCheck);
+                table.HasCheckConstraint("CK_ArcoRequestEvent_FromStatus", ArcoVocabulary.FromStatusCheck);
+                table.HasCheckConstraint("CK_ArcoRequestEvent_ToStatus", ArcoVocabulary.ToStatusCheck);
+                table.HasCheckConstraint("CK_ArcoRequestEvent_ActedAs", ArcoVocabulary.ActedAsCheck);
+                table.HasCheckConstraint("CK_ArcoRequestEvent_Transition", ArcoVocabulary.TransitionCheck);
+                table.HasCheckConstraint("CK_ArcoRequestEvent_ActorKind", ArcoVocabulary.ActorKindCheck);
+                table.HasCheckConstraint("CK_ArcoRequestEvent_Actor", ArcoVocabulary.ActorCheck);
+
+                // The protection of an append-only table (db/security, 06 §5.1).
+                table.HasTrigger("TR_ArcoRequestEvent_AppendOnly");
+            });
+
+            entity.HasKey(static change => change.Id).IsClustered(false);
+            entity.HasIndex(static change => new { change.TenantId, change.ArcoRequestId, change.RecordedAtUtc, change.Id })
+                .HasDatabaseName("CIX_ArcoRequestEvent")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static change => new { change.TenantId, change.ArcoRequestId, change.Act })
+                .HasDatabaseName("UQ_ArcoRequestEvent_TenantId_ArcoRequestId_Act")
+                .IsUnique();
+            entity.HasOne<ArcoRequestRecord>()
+                .WithMany()
+                .HasForeignKey(static change => new { change.TenantId, change.ArcoRequestId })
+                .HasPrincipalKey(static request => new { request.TenantId, request.Id })
+                .HasConstraintName("FK_ArcoRequestEvent_ArcoRequest")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static change => change.Id).ValueGeneratedNever();
+            entity.Property(static change => change.Act).HasMaxLength(ArcoVocabulary.ActLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static change => change.FromStatus).HasMaxLength(ArcoVocabulary.StatusLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static change => change.ToStatus).HasMaxLength(ArcoVocabulary.StatusLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static change => change.ActedAs).HasMaxLength(ArcoVocabulary.PartLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static change => change.ActorKind).HasMaxLength(ArcoVocabulary.ActorKindLength).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // SUPUESTO (06 has no entity for it; note of BLK-F1-033 §6): the authorized resolution of a request (D56), append-only (06 §5.1), one per request: its key
+    // is the request, so a second answer is refused by the key too (07: "primera resolución gana"). Its canonical content and its SHA-256 (part 33a-2): the
+    // runs of the tool refer to it by request and hash, so they execute exactly what was authorized. The schema does not recompute the hash (its JSON in SQL is
+    // not JCS): the writer of part 33e computes it and the verifier of part 33h checks it.
+    private static void ConfigureArcoResolution(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<ArcoResolutionRecord>(entity =>
+        {
+            entity.ToTable("ArcoResolution", static table =>
+            {
+                table.HasCheckConstraint("CK_ArcoResolution_CanonicalVersion", ArcoVocabulary.CanonicalVersionCheck);
+                table.HasCheckConstraint("CK_ArcoResolution_OutcomeCode", ArcoVocabulary.ResolutionOutcomeCheck);
+                table.HasCheckConstraint("CK_ArcoResolution_CanonicalJson", ArcoVocabulary.CanonicalJsonCheck);
+
+                // The protection of an append-only table (db/security, 06 §5.1).
+                table.HasTrigger("TR_ArcoResolution_AppendOnly");
+            });
+
+            entity.HasKey(static resolution => new { resolution.TenantId, resolution.ArcoRequestId }).HasName("PK_ArcoResolution").IsClustered();
+            entity.HasAlternateKey(static resolution => new { resolution.TenantId, resolution.ArcoRequestId, resolution.ResolutionSha256 })
+                .HasName("UQ_ArcoResolution_TenantId_ArcoRequestId_ResolutionSha256");
+            entity.HasOne<ArcoRequestRecord>()
+                .WithMany()
+                .HasForeignKey(static resolution => new { resolution.TenantId, resolution.ArcoRequestId })
+                .HasPrincipalKey(static request => new { request.TenantId, request.Id })
+                .HasConstraintName("FK_ArcoResolution_ArcoRequest")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static resolution => resolution.OutcomeCode).HasMaxLength(ArcoVocabulary.CodeLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static resolution => resolution.ResolutionSha256).HasMaxLength(HashLength).IsFixedLength();
+        });
+
+    // SUPUESTO (06 has no entity for it; note of BLK-F1-033 §6): the runs of `jornada-admin arco …` (08 §4.10, part 33h), append-only (06 §5.1), written once
+    // when a run ends. Clustered by tenant, request and start. Each one names the resolution it executes by its hash (the foreign key), one measure and one
+    // category; an execution (not a simulation) of a measure on a category happens once per request (the filtered UQ), so the tool is idempotent.
+    private static void ConfigureArcoCommandRun(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<ArcoCommandRun>(entity =>
+        {
+            entity.ToTable("ArcoCommandRun", static table =>
+            {
+                table.HasCheckConstraint("CK_ArcoCommandRun_Measure", ArcoVocabulary.MeasureCheck);
+                table.HasCheckConstraint("CK_ArcoCommandRun_DataCategory", RetentionVocabulary.DataCategoryCheck);
+                table.HasCheckConstraint("CK_ArcoCommandRun_MeasureOfCategory", ArcoVocabulary.MeasureOfCategoryCheck);
+                table.HasCheckConstraint("CK_ArcoCommandRun_Completed", ArcoVocabulary.RunCompletedCheck);
+                table.HasCheckConstraint("CK_ArcoCommandRun_Counts", ArcoVocabulary.CountsCheck);
+
+                // The protection of an append-only table (db/security, 06 §5.1).
+                table.HasTrigger("TR_ArcoCommandRun_AppendOnly");
+            });
+
+            entity.HasKey(static run => run.Id).IsClustered(false);
+            entity.HasIndex(static run => new { run.TenantId, run.ArcoRequestId, run.StartedAtUtc, run.Id })
+                .HasDatabaseName("CIX_ArcoCommandRun")
+                .IsUnique()
+                .IsClustered();
+            entity.HasIndex(static run => new { run.TenantId, run.ArcoRequestId, run.Measure, run.DataCategory })
+                .HasDatabaseName("UQ_ArcoCommandRun_Execution")
+                .IsUnique()
+                .HasFilter("[IsDryRun] = 0");
+            entity.HasIndex(static run => new { run.TenantId, run.ArcoRequestId, run.ResolutionSha256 })
+                .HasDatabaseName("IX_ArcoCommandRun_TenantId_ArcoRequestId_ResolutionSha256");
+            entity.HasOne<ArcoResolutionRecord>()
+                .WithMany()
+                .HasForeignKey(static run => new { run.TenantId, run.ArcoRequestId, run.ResolutionSha256 })
+                .HasPrincipalKey(static resolution => new { resolution.TenantId, resolution.ArcoRequestId, resolution.ResolutionSha256 })
+                .HasConstraintName("FK_ArcoCommandRun_ArcoResolution")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static run => run.Id).ValueGeneratedNever();
+            entity.Property(static run => run.ResolutionSha256).HasMaxLength(HashLength).IsFixedLength();
+            entity.Property(static run => run.Measure).HasMaxLength(ArcoVocabulary.MeasureLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static run => run.DataCategory).HasMaxLength(RetentionVocabulary.DataCategoryLength).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static run => run.OutputSha256).HasMaxLength(HashLength).IsFixedLength();
         });
 
     // The length of a SHA-256 hash or an HMAC, the type of every hash column (06: b32).

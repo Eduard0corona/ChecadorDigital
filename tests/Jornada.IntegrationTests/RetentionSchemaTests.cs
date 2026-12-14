@@ -254,6 +254,8 @@ public sealed class RetentionSchemaTests(SqlServerFixture sql)
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         var run = Guid.CreateVersion7();
         (await AppendOnlyTests.ExecuteAsync(connection, RunOf(run))).ShouldBe(1, "control");
+        var arco = Guid.CreateVersion7();
+        (await AppendOnlyTests.ExecuteAsync(connection, ArcoSchemaTests.RequestOf(arco, 1))).ShouldBe(1, "control: an ARCO request of the tenant (part 33b-2)");
 
         foreach (var action in RetentionVocabulary.Actions)
         {
@@ -274,7 +276,7 @@ public sealed class RetentionSchemaTests(SqlServerFixture sql)
         {
             ([("ItemCount", "0")], "a category with nothing to do"),
             ([("Action", "'HeldSkipped'"), ("SubjectRef", $"'{Employee}'"), ("ItemCount", "1")], "what a hold kept of a person, by its pseudonymous id (D28)"),
-            ([("RetentionRunId", "NULL"), ("ArcoRequestId", $"'{Guid.CreateVersion7()}'"), ("SubjectRef", $"'{Employee}'")], "a deletion of an ARCO request"),
+            ([("RetentionRunId", "NULL"), ("ArcoRequestId", $"'{arco}'"), ("SubjectRef", $"'{Employee}'")], "a deletion of an ARCO request"),
         })
         {
             (await AppendOnlyTests.ExecuteAsync(connection, EntryOf(run, overrides))).ShouldBe(1, reason);
@@ -282,7 +284,7 @@ public sealed class RetentionSchemaTests(SqlServerFixture sql)
 
         foreach (var (overrides, constraint, reason) in new (Pair[] Overrides, string Constraint, string Reason)[]
         {
-            ([("ArcoRequestId", $"'{Guid.CreateVersion7()}'")], "CK_PurgeLogEntry_Origin", "for a run and an ARCO request at once"),
+            ([("ArcoRequestId", $"'{arco}'")], "CK_PurgeLogEntry_Origin", "for a run and an ARCO request at once"),
             ([("RetentionRunId", "NULL")], "CK_PurgeLogEntry_Origin", "for neither a run nor an ARCO request"),
             ([("DataCategory", "'Everything'")], "CK_PurgeLogEntry_DataCategory", ""),
             ([("DataCategory", "'location'")], "CK_PurgeLogEntry_DataCategory", "case-sensitive"),
@@ -302,6 +304,10 @@ public sealed class RetentionSchemaTests(SqlServerFixture sql)
         var orphan = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, EntryOf(Guid.CreateVersion7())));
         orphan.Number.ShouldBe(547, "an entry of no run");
         orphan.Message.ShouldContain("\"FK_PurgeLogEntry_RetentionRun\"", Case.Sensitive);
+        var noRequest = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+            connection, EntryOf(run, ("RetentionRunId", "NULL"), ("ArcoRequestId", $"'{Guid.CreateVersion7()}'"))));
+        noRequest.Number.ShouldBe(547, "an entry of no ARCO request (part 33b-2)");
+        noRequest.Message.ShouldContain("\"FK_PurgeLogEntry_ArcoRequest\"", Case.Sensitive);
 
         (await KeyColumnsAsync(connection, "compl.PurgeLogEntry", "CIX_PurgeLogEntry")).ShouldBe("CLUSTERED,1:TenantId,Id");
         (await KeyColumnsAsync(connection, "compl.PurgeLogEntry", "PK_PurgeLogEntry")).ShouldBe("NONCLUSTERED,1:Id");
@@ -621,8 +627,8 @@ public sealed class RetentionSchemaTests(SqlServerFixture sql)
         ],
         overrides);
 
-    // An INSERT of one row into a table of compl: its defaults, with the overrides replacing or adding columns.
-    private static string Insert(string table, Pair[] defaults, Pair[] overrides)
+    // An INSERT of one row into a table of compl: its defaults, with the overrides replacing or adding columns (also for ArcoSchemaTests).
+    internal static string Insert(string table, Pair[] defaults, Pair[] overrides)
     {
         var values = defaults.ToDictionary(static pair => pair.Column, static pair => pair.Value, StringComparer.Ordinal);
         foreach (var (column, value) in overrides)
@@ -633,10 +639,10 @@ public sealed class RetentionSchemaTests(SqlServerFixture sql)
         return $"INSERT INTO compl.{table} ({string.Join(", ", values.Keys.Select(static column => $"[{column}]"))}) VALUES ({string.Join(", ", values.Values)});";
     }
 
-    private static string Literal(TenantId tenant) => $"'{tenant.Value}'";
+    internal static string Literal(TenantId tenant) => $"'{tenant.Value}'";
 
     // Each column as "name type(length)", with BIN2 for the binary collation of the vocabularies, IDENTITY and NULL where they apply, in the order of the table.
-    private static async Task<List<string>> ColumnsAsync(SqlConnection connection, string table)
+    internal static async Task<List<string>> ColumnsAsync(SqlConnection connection, string table)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = """
@@ -668,7 +674,7 @@ public sealed class RetentionSchemaTests(SqlServerFixture sql)
         return columns;
     }
 
-    private static async Task<List<string>> NamesAsync(SqlConnection connection, string query, string table)
+    internal static async Task<List<string>> NamesAsync(SqlConnection connection, string query, string table)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = query;
@@ -684,7 +690,7 @@ public sealed class RetentionSchemaTests(SqlServerFixture sql)
     }
 
     // The type of the index, whether it is unique (1) or not (0) and its key columns in order, with DESC on the descending ones.
-    private static async Task<string> KeyColumnsAsync(SqlConnection connection, string table, string index)
+    internal static async Task<string> KeyColumnsAsync(SqlConnection connection, string table, string index)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = """
@@ -702,7 +708,7 @@ public sealed class RetentionSchemaTests(SqlServerFixture sql)
         return (string)(await command.ExecuteScalarAsync(Token))!;
     }
 
-    private static async Task<int> CountAsync(SqlConnection connection, string query)
+    internal static async Task<int> CountAsync(SqlConnection connection, string query)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = query;
