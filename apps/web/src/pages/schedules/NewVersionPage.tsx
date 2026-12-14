@@ -23,7 +23,12 @@ import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
-import { mayHaveArrived, useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import {
+  mayHaveArrived,
+  sameKeyConflict,
+  useIdempotencyKey,
+  withIdempotencyKey,
+} from '../../app/idempotency';
 import { kindOf, type ScheduleValues } from './definition';
 import {
   Messages,
@@ -246,18 +251,6 @@ interface Sent {
 
 /** What stopped a save: the template changed (another version came first, 409) or another answer of the API. */
 type Failure = { kind: 'changed' } | { kind: 'problem'; problem: ApiProblem };
-
-/**
- * The 409 `Conflict` of `IdempotencyKeyMiddleware` to the same key (07 §1.4): with `Retry-After` the first save of that key is still running, so the
- * same body goes again with the same key in a moment; without it that save was already done and its answer lost, so the template is read again (a retry
- * would get the same 409 forever). As `reports.ts`, `batch.ts` and `CancelExport.tsx` (review of #429).
- */
-const sameKeyConflict = (problem: ApiProblem): 'running' | 'applied' | null =>
-  problem.status === 409 && problem.code === 'Conflict'
-    ? problem.retryAfter !== null
-      ? 'running'
-      : 'applied'
-    : null;
 
 /**
  * The form of the new version (07: POST /work-schedules/{workScheduleId}/versions, with `Idempotency-Key`): the first day, after that of the last

@@ -21,7 +21,12 @@ import { useForm, useWatch, type FieldErrors, type FieldPath } from 'react-hook-
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
-import { mayHaveArrived, useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import {
+  mayHaveArrived,
+  sameKeyConflict,
+  useIdempotencyKey,
+  withIdempotencyKey,
+} from '../../app/idempotency';
 import {
   BREAK_TYPES,
   DAYS,
@@ -646,9 +651,17 @@ export function NewSchedulePage() {
       await navigate('/configuracion/horarios', { state });
     },
     onError: (error) => {
-      // After "guardar con estas advertencias" whose answer may not have arrived, the warnings stay: the person may still be retrying what they accepted, and
-      // that retry is the same body with the same key (07 §1.4; review of #428).
-      if (!(mayHaveArrived(error) && sent.current?.draft.acceptWarnings === true)) {
+      const sameKey = sameKeyConflict(error);
+      if (sameKey === 'applied') {
+        // The API says the template was saved and its answer lost (07 §1.4): the list is read again, where the page sends the person, since it does
+        // not know the template to open (part 3m-6).
+        void queryClient.invalidateQueries({ queryKey: getWorkSchedulesListQueryKey() });
+      }
+
+      // After "guardar con estas advertencias" whose answer may not have arrived, or whose first save is still running, the warnings stay: the person may
+      // still be retrying what they accepted, and that retry is the same body with the same key (07 §1.4; review of #428; part 3m-6).
+      const retrying = mayHaveArrived(error) || sameKey === 'running';
+      if (!(retrying && sent.current?.draft.acceptWarnings === true)) {
         setWarned(null);
       }
 
@@ -726,12 +739,13 @@ export function NewSchedulePage() {
         noValidate
         onSubmit={(event) =>
           void form.handleSubmit((valid) => {
-            // An answer that may not have arrived, with the form unchanged since: the same body goes again (its warnings accepted or not), so its key is
-            // the same and the API repeats its first answer instead of creating the template twice (07 §1.4; review of #428).
+            // An answer that may not have arrived, or a first save of the same key still running, with the form unchanged since: the same body goes again
+            // (its warnings accepted or not), so its key is the same and the API repeats its first answer instead of creating the template twice (07 §1.4;
+            // review of #428; part 3m-6).
             const last = sent.current;
             const retry =
               failure !== null &&
-              mayHaveArrived(failure) &&
+              (mayHaveArrived(failure) || sameKeyConflict(failure) === 'running') &&
               last?.values === JSON.stringify(form.getValues());
             send(retry ? last.draft : draftOf(valid));
           })(event)
@@ -891,8 +905,8 @@ export function NewSchedulePage() {
 
 /**
  * What the API refused, in words where the page knows the reason (07: only a scope over the whole tenant creates a template, and the session does not
- * say the scope of a permission, 07 §3; no answer or a 5xx, which may have saved it, so the same body goes again with the same key, 07 §1.4); otherwise
- * the standard error.
+ * say the scope of a permission, 07 §3; no answer or a 5xx, which may have saved it, so the same body goes again with the same key, 07 §1.4; the 409
+ * `Conflict` of that key, still running or already saved, part 3m-6); otherwise the standard error.
  */
 function Failure({ failure }: { failure: ApiProblem }) {
   const { t } = useTranslation();
@@ -906,14 +920,56 @@ function Failure({ failure }: { failure: ApiProblem }) {
     );
   }
 
-  return mayHaveArrived(failure) ? (
-    <ErrorState
-      body={t(($) => $.page.schedules.form.unknown.body)}
-      supportCode={failure.supportCode}
-      title={t(($) => $.page.schedules.form.unknown.title)}
-    />
-  ) : (
+  const sameKey = sameKeyConflict(failure);
+  if (sameKey === 'applied') {
+    return (
+      <AppliedNotice
+        link={t(($) => $.page.schedules.form.applied.link)}
+        text={t(($) => $.page.schedules.form.applied.body)}
+        to="/configuracion/horarios"
+      />
+    );
+  }
+
+  const known = mayHaveArrived(failure) ? 'unknown' : sameKey;
+  return known === null ? (
     <ErrorState supportCode={failure.supportCode} />
+  ) : (
+    <ErrorState
+      body={t(($) => $.page.schedules.form[known].body)}
+      supportCode={failure.supportCode}
+      title={t(($) => $.page.schedules.form[known].title)}
+    />
+  );
+}
+
+/**
+ * A save that the API says was already done and whose answer was lost (07 §1.4: the 409 `Conflict` of its key without `Retry-After`; part 3m-6): the
+ * page does not know what was saved, so it opens nothing and says where to find it, with a link there. It is not an error: it is said in `role="status"`,
+ * and the focus stays where it is.
+ */
+export function AppliedNotice({
+  text,
+  link,
+  to,
+  state,
+}: {
+  text: string;
+  link: string;
+  to: string;
+  /** The state of the navigation of the link (the worker of a list of changes of shift). */
+  state?: unknown;
+}) {
+  return (
+    <div
+      className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-border p-4"
+      role="status"
+    >
+      <p>{text}</p>
+      <Link className="text-primary underline underline-offset-4" state={state} to={to}>
+        {link}
+      </Link>
+    </div>
   );
 }
 

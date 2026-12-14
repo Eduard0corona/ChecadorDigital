@@ -1698,6 +1698,15 @@ export const esMX = {
           title: 'No sabemos si se guardó la plantilla',
           body: 'Se perdió la respuesta del servidor. Vuelve a guardarla: con los mismos datos no se guarda dos veces.',
         },
+        // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After its first save is still running; without it, it was done and its answer lost.
+        running: {
+          title: 'La plantilla todavía se está guardando',
+          body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+        },
+        applied: {
+          body: 'La plantilla ya se había guardado, pero se perdió su respuesta. Búscala por su clave en la lista de horarios.',
+          link: 'Ir a los horarios',
+        },
         submit: 'Guardar horario',
         cancel: 'Cancelar',
       },
@@ -1848,6 +1857,16 @@ export const esMX = {
             title: 'El destino o la plantilla ya no existen',
             body: 'Vuelve a elegirlos.',
           },
+          // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After its first save is still running; without it, it was done and its answer
+          // lost.
+          running: {
+            title: 'La asignación todavía se está guardando',
+            body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a asignarla: con los mismos datos no se guarda dos veces.',
+          },
+          applied: {
+            body: 'La asignación ya se había guardado, pero se perdió su respuesta. Está en la lista de asignaciones.',
+            link: 'Ir a las asignaciones',
+          },
         },
         end: {
           title: 'Terminar asignación',
@@ -1865,6 +1884,15 @@ export const esMX = {
           forbidden: {
             title: 'No puedes terminar asignaciones',
             body: 'Solo quien tiene alcance sobre toda la organización termina asignaciones. Puedes consultarlas.',
+          },
+          // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After the first end is still running; without it, it was done and its answer lost.
+          running: {
+            title: 'La asignación todavía se está terminando',
+            body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a terminarla: con el mismo último día no se termina dos veces.',
+          },
+          applied: {
+            body: 'La asignación ya se había terminado, pero se perdió su respuesta. Volvimos a leerla: arriba está el día en que termina.',
+            link: 'Ir a las asignaciones',
           },
         },
       },
@@ -2012,6 +2040,16 @@ export const esMX = {
             title: 'No puedes crear ni cambiar rotaciones',
             body: 'Solo quien tiene alcance sobre toda la organización crea o cambia rotaciones. Puedes consultarlas.',
           },
+          // 409 Conflict of the same Idempotency-Key of a new rotation (07 §1.4): with Retry-After its first save is still running; without it, it was
+          // done and its answer lost.
+          running: {
+            title: 'La rotación todavía se está guardando',
+            body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+          },
+          applied: {
+            body: 'La rotación ya se había guardado, pero se perdió su respuesta. Búscala por su nombre en la lista de rotaciones.',
+            link: 'Ir a las rotaciones',
+          },
           submit: 'Guardar rotación',
           cancel: 'Cancelar',
         },
@@ -2133,6 +2171,16 @@ export const esMX = {
           unknown: {
             title: 'No sabemos si se guardó el cambio',
             body: 'Se perdió la respuesta del servidor. Vuelve a guardarlo: con los mismos datos no se guarda dos veces.',
+          },
+          // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After its first save is still running; without it, it was done and its answer
+          // lost.
+          running: {
+            title: 'El cambio todavía se está guardando',
+            body: 'Lo enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a guardarlo: con los mismos datos no se guarda dos veces.',
+          },
+          applied: {
+            body: 'El cambio de turno ya se había guardado, pero se perdió su respuesta. Está en la lista de cambios del trabajador.',
+            link: 'Ver sus cambios de turno',
           },
           submit: 'Guardar cambio de turno',
           cancel: 'Cancelar',

@@ -22,8 +22,9 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
-import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import { sameKeyConflict, useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { lastDayOf, type AssignmentsState } from './AssignmentsPage';
+import { AppliedNotice } from './NewSchedulePage';
 import { LoadingRows } from './SchedulesPage';
 import { useEveryWorkSchedule, useTargetNames } from './targets';
 
@@ -142,6 +143,15 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
       await navigate('/configuracion/horarios/asignaciones', { state });
     },
     onError: (error) => {
+      if (sameKeyConflict(error) === 'applied') {
+        // The API says the end was done and its answer lost (07 §1.4): the assignment is read again, so the page shows its new end, and so is the list
+        // (part 3m-6). Ending it again with the same day would only get the same answer.
+        void queryClient.invalidateQueries({
+          queryKey: getScheduleAssignmentsGetQueryKey(assignment.id),
+        });
+        void queryClient.invalidateQueries({ queryKey: getScheduleAssignmentsListQueryKey() });
+      }
+
       if (error.code === 'EffectiveDateConflict') {
         form.setError(
           'lastDay',
@@ -226,6 +236,20 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
               body={t(($) => $.page.schedules.assignments.end.forbidden.body)}
               supportCode={failure.supportCode}
               title={t(($) => $.page.schedules.assignments.end.forbidden.title)}
+            />
+          ) : sameKeyConflict(failure) === 'applied' ? (
+            // Already ended, its answer lost (07 §1.4; part 3m-6): not an error. The assignment read again shows its new end above.
+            <AppliedNotice
+              link={t(($) => $.page.schedules.assignments.end.applied.link)}
+              text={t(($) => $.page.schedules.assignments.end.applied.body)}
+              to="/configuracion/horarios/asignaciones"
+            />
+          ) : sameKeyConflict(failure) === 'running' ? (
+            // The first end of the same day is still running: ending it again in a moment sends the same body with the same key (part 3m-6).
+            <ErrorState
+              body={t(($) => $.page.schedules.assignments.end.running.body)}
+              supportCode={failure.supportCode}
+              title={t(($) => $.page.schedules.assignments.end.running.title)}
             />
           ) : failure.code === 'ScheduleAssignmentsBusy' ? (
             <ErrorState

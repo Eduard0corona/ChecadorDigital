@@ -23,8 +23,8 @@ import { useFieldArray, useForm, useWatch, type UseFormRegisterReturn } from 're
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
-import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
-import { Messages } from './NewSchedulePage';
+import { sameKeyConflict, useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import { AppliedNotice, Messages } from './NewSchedulePage';
 import {
   CREW_CODE,
   isDate,
@@ -149,10 +149,15 @@ const crewSchema = z.object({
   offsetDays: z.string().trim(),
 });
 
-/** What the API answered to a save that the form shows in its place. */
+/**
+ * What the API answered to a save that the form shows in its place. `running` and `applied` are the 409 `Conflict` of the key of a new rotation (07
+ * §1.4, part 3m-6): its first save still running, or already done with its answer lost; a change has no key.
+ */
 type Failure =
   | { kind: 'changed' }
   | { kind: 'notFound' }
+  | { kind: 'running'; problem: ApiProblem }
+  | { kind: 'applied' }
   | { kind: 'shiftGone'; problem: ApiProblem }
   | { kind: 'other'; problem: ApiProblem };
 
@@ -350,6 +355,21 @@ function NewRotation() {
     },
     onError: (error) => {
       setWarned(null);
+      const sameKey = sameKeyConflict(error);
+      if (sameKey === 'applied') {
+        // The API says the rotation was saved and its answer lost (07 §1.4): the list is read again, where the page sends the person, since it does not
+        // know the rotation to open. Another save would only get the same answer (part 3m-6).
+        void queryClient.invalidateQueries({ queryKey: getShiftRotationsListQueryKey() });
+        setFailure({ kind: 'applied' });
+        return;
+      }
+
+      if (sameKey === 'running') {
+        // Its first save is still running: the form stays as it is, so saving again in a moment sends the same body with the same key (part 3m-6).
+        setFailure({ kind: 'running', problem: error });
+        return;
+      }
+
       if (error.status === 404) {
         // 07: a version of a template that a position names does not exist in the tenant.
         setFailure({ kind: 'shiftGone', problem: error });
@@ -1182,6 +1202,26 @@ export function WarningsPanel({
 /** What the API refused, in words where the page knows the reason; otherwise the standard error. */
 function FailureMessage({ failure }: { failure: Exclude<Failure, { kind: 'changed' }> }) {
   const { t } = useTranslation();
+  if (failure.kind === 'applied') {
+    return (
+      <AppliedNotice
+        link={t(($) => $.page.schedules.rotations.form.applied.link)}
+        text={t(($) => $.page.schedules.rotations.form.applied.body)}
+        to={ROTATIONS}
+      />
+    );
+  }
+
+  if (failure.kind === 'running') {
+    return (
+      <ErrorState
+        body={t(($) => $.page.schedules.rotations.form.running.body)}
+        supportCode={failure.problem.supportCode}
+        title={t(($) => $.page.schedules.rotations.form.running.title)}
+      />
+    );
+  }
+
   if (failure.kind === 'notFound') {
     return (
       <p className="rounded-card border border-border p-4" role="alert">

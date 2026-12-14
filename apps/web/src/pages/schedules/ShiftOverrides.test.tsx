@@ -1,7 +1,8 @@
-import type {
-  ShiftOverrideDraft,
-  ShiftOverrideView,
-  WorkScheduleSummary,
+import {
+  getShiftOverridesListQueryKey,
+  type ShiftOverrideDraft,
+  type ShiftOverrideView,
+  type WorkScheduleSummary,
 } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -129,6 +130,7 @@ interface Sent {
 interface Reply {
   status: number;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 /** An answer that never arrives (no connection), as `fetch` fails then. */
@@ -146,7 +148,12 @@ interface Api {
   overridePageSize?: number;
   /** An answer in place of the list of the changes of a worker. */
   failList?: (employeeId: string) => Reply | undefined;
-  create?: (employeeId: string, draft: ShiftOverrideDraft) => Reply | typeof LOST | undefined;
+  /** The answer to a new change; `store` keeps it as the API would (saved, its answer lost). Without an answer, a 201 with the change stored. */
+  create?: (
+    employeeId: string,
+    draft: ShiftOverrideDraft,
+    store: () => void,
+  ) => Reply | typeof LOST | undefined;
 }
 
 const problem = (status: number, code: string, errors?: Record<string, string[]>): Reply => ({
@@ -185,13 +192,15 @@ function renderOverrides(
       return Promise.resolve(
         new Response(json, {
           status: answer.status,
-          headers:
-            json === null
+          headers: {
+            ...(json === null
               ? {}
               : {
                   'content-type':
                     answer.status < 400 ? 'application/json' : 'application/problem+json',
-                },
+                }),
+            ...answer.headers,
+          },
         }),
       );
     };
@@ -252,16 +261,16 @@ function renderOverrides(
 
     if (employeeId !== undefined && method === 'POST') {
       const draft = body as ShiftOverrideDraft;
-      const answer = api.create?.(employeeId, draft) ?? {
-        status: 201,
-        body: change(`new-${String(sent.length)}`, draft.workdayDate ?? '', {
-          employeeId,
-          definition: draft.definition ?? 'Rest',
-          isHolidayWorkDesignation: draft.isHolidayWorkDesignation ?? false,
-          reason: draft.reason ?? null,
-          warnings: [],
-        }),
-      };
+      const saved = change(`new-${String(sent.length)}`, draft.workdayDate ?? '', {
+        employeeId,
+        definition: draft.definition ?? 'Rest',
+        isHolidayWorkDesignation: draft.isHolidayWorkDesignation ?? false,
+        reason: draft.reason ?? null,
+        warnings: [],
+      });
+      const answer = api.create?.(employeeId, draft, () => {
+        (stored[employeeId] ??= []).push(saved);
+      }) ?? { status: 201, body: saved };
       if (answer === LOST) {
         return Promise.reject(new TypeError('Failed to fetch'));
       }
@@ -276,9 +285,18 @@ function renderOverrides(
     return reply(problem(404, 'NotFound'));
   });
   const router = createMemoryRouter(routes, { initialEntries: [entry] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router };
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
+  return { sent, router, queryClient };
 }
+
+/** The 409 `Conflict` of `IdempotencyKeyMiddleware` to the same key (07 §1.4): still running, with `Retry-After`; or done and its answer lost. */
+const sameKeyRunning: Reply = {
+  status: 409,
+  body: { status: 409, code: 'Conflict' },
+  headers: { 'Retry-After': '1' },
+};
+const sameKeyApplied: Reply = { status: 409, body: { status: 409, code: 'Conflict' } };
 
 /** Lets the pending effects and answers run: a request that should not be made would show up meanwhile. */
 const settle = () =>
@@ -897,6 +915,85 @@ describe('a new change of shift (RN-040, RN-041)', () => {
     expect(again?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
     expect(other?.body).toEqual(lost?.body);
     expect(other?.headers.get('Idempotency-Key')).not.toBe(lost?.headers.get('Idempotency-Key'));
+  });
+
+  it('says the change is still being saved when its key is still running, and saving again sends the same body with the same key (07 §1.4)', async () => {
+    const user = userEvent.setup();
+    const answers: (Reply | typeof LOST)[] = [LOST, sameKeyRunning];
+    const { sent } = renderOverrides(NEW, hr, {
+      schedules: [office],
+      create: () => answers.shift(),
+    });
+
+    await choose(user, 'Ana', ANA);
+    await fillChange(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar cambio de turno' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No sabemos si se guardó el cambio');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambio de turno' }));
+
+    expect(await screen.findByText('El cambio todavía se está guardando')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Espera unos segundos y vuelve a guardarlo: con los mismos datos no se guarda dos veces.',
+    );
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar cambio de turno' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      `Guardaste el cambio de turno de ${ANA} del 06/01/2027.`,
+    );
+    const [lost, running, again] = requests(sent, 'POST', ANA_PATH);
+    for (const request of [running, again]) {
+      expect(request?.body).toEqual(lost?.body);
+      expect(request?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+    }
+  });
+
+  it('says the change was already saved when its key was applied, reads the list of the worker again and links to it, never the standard error', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const { sent, router, queryClient } = renderOverrides(LIST, hr, {
+      schedules: [office],
+      create: (_employeeId, _draft, store) => {
+        calls += 1;
+        if (calls === 1) {
+          return LOST;
+        }
+
+        // The API saved it, and its answer was not kept: the same key gets the 409 without `Retry-After`.
+        store();
+        return sameKeyApplied;
+      },
+    });
+
+    await choose(user, 'Ana', ANA);
+    expect(await screen.findByText('Sin cambios de turno')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Nuevo cambio de turno' }));
+    await fillChange(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar cambio de turno' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No sabemos si se guardó el cambio');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambio de turno' }));
+
+    const notice = await screen.findByRole('status');
+    expect(notice).toHaveTextContent(
+      'El cambio de turno ya se había guardado, pero se perdió su respuesta. Está en la lista de cambios del trabajador.',
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    // The page opens nothing it does not know: it stays, and the list of the worker it links to will be read again.
+    expect(router.state.location.pathname).toBe(NEW);
+    const lists = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: getShiftOverridesListQueryKey(ana.id) });
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.every((query) => query.state.isInvalidated)).toBe(true);
+    const [lost, applied] = requests(sent, 'POST', ANA_PATH);
+    expect(applied?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+    expect(requests(sent, 'POST', ANA_PATH)).toHaveLength(2);
+
+    await user.click(within(notice).getByRole('link', { name: 'Ver sus cambios de turno' }));
+
+    expect(await screen.findByText('OFICINA · Lunes, 09:00 a 18:00')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: ANA })).toBeChecked();
   });
 });
 
