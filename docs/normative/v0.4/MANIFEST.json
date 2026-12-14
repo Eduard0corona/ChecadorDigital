@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 16713,
-      "sha256": "199c74cffff4eeb9e47ec0c636e694d709e57aaceec7cb0fc7c09c887f5a62eb"
+      "bytes": 16836,
+      "sha256": "389f7e2c8137000a4d7e12f105edc2a9a4500a99a5f98a864b51c34695017143"
     },
     {
       "path": "README.md",
@@ -209,7 +209,7 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29752,
-      "sha256": "3e4bc9ef07ac01c6b4e0e477fe64dd19226c328d1251c7e0326bd23161180db3"
+      "sha256": "9a025f9660268adb7484b48370bd0455f426378ac8e1858b861f4ff55f2cd2c5"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
