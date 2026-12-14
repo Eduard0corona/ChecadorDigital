@@ -40,6 +40,7 @@ const schedule = (id: string, code: string, status = 'Active'): WorkScheduleSumm
   kind: 'Fixed',
   status,
   lastVersion: {
+    id: `${id}-v1`,
     versionNumber: 1,
     validFrom: '2027-01-04',
     validTo: null,
@@ -60,6 +61,8 @@ const assignment = (
   targetType: 'Tenant',
   targetId: null,
   workScheduleId: 's-office',
+  shiftRotationId: null,
+  crewCode: null,
   validFrom: '2027-01-04',
   validTo: null,
   ...overrides,
@@ -428,6 +431,19 @@ describe('the list of assignments (RF-TUR-010)', () => {
       ),
     ).toEqual([null, '1']);
     expect(screen.queryByRole('button', { name: 'Ver más asignaciones' })).not.toBeInTheDocument();
+  });
+
+  it('names the crew of an assignment of a rotation, which has no template (BLK-F2-003)', async () => {
+    renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office],
+      assignments: [
+        assignment('a-1', { workScheduleId: null, shiftRotationId: 'r-plant', crewCode: 'B' }),
+      ],
+    });
+
+    const row = await screen.findByRole('row', { name: /04\/01\/2027/ });
+    expect(within(row).getByText('Rotación, cuadrilla B')).toBeInTheDocument();
+    expect(within(row).queryByText('Plantilla no disponible')).not.toBeInTheDocument();
   });
 
   it('says when there is nothing assigned yet', async () => {

@@ -17,6 +17,8 @@ public sealed class AssignmentRulesTests
 
     private static readonly Guid Schedule = Guid.Parse("0193c1c6-1a2b-7c3d-9e4f-5a6b7c8d9e32");
 
+    private static readonly Guid Rotation = Guid.Parse("0193c1c6-1a2b-7c3d-9e4f-5a6b7c8d9e33");
+
     [Theory]
     [InlineData("Employee")]
     [InlineData("PolicyGroup")]
@@ -51,10 +53,35 @@ public sealed class AssignmentRulesTests
     }
 
     [Fact]
-    public void The_template_is_required()
+    public void A_template_or_a_rotation_is_required()
     {
         Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft("Employee", Target, null, "2027-01-04"))).ShouldBe(["workScheduleId"]);
         Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft("Employee", Target, Guid.Empty, "2027-01-04"))).ShouldBe(["workScheduleId"]);
+    }
+
+    [Fact]
+    public void A_rotation_is_assigned_with_the_code_of_one_of_its_crews_instead_of_a_template()
+    {
+        AssignmentRules.Errors(new ScheduleAssignmentDraft("Team", Target, null, "2027-01-04", ShiftRotationId: Rotation, CrewCode: "B")).ShouldBeEmpty();
+        AssignmentRules.Errors(new ScheduleAssignmentDraft("Employee", Target, null, "2027-01-04", "2027-02-01", Rotation, "B_2", AcceptWarnings: true)).ShouldBeEmpty();
+
+        Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft("Team", Target, Schedule, "2027-01-04", ShiftRotationId: Rotation, CrewCode: "B")))
+            .ShouldBe(["shiftRotationId"], "06 CK_ScheduleAssignment_Schedule: a template or a rotation, never both");
+        Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft("Team", Target, null, "2027-01-04", ShiftRotationId: Guid.Empty, CrewCode: "B"))).ShouldBe(["shiftRotationId"]);
+        Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft("Team", Target, null, "2027-01-04", ShiftRotationId: Rotation))).ShouldBe(["crewCode"]);
+        Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft("Team", Target, null, "2027-01-04", ShiftRotationId: Rotation, CrewCode: "b"))).ShouldBe(["crewCode"]);
+        Fields(AssignmentRules.Errors(new ScheduleAssignmentDraft("Team", Target, Schedule, "2027-01-04", CrewCode: "B"))).ShouldBe(["crewCode"], "a crew goes only with a rotation");
+    }
+
+    [Fact]
+    public void The_list_filters_by_a_rotation_too_and_its_cursor_keeps_it()
+    {
+        var query = new ListScheduleAssignmentsQuery(null, null, null, null, 10, null, Rotation);
+        AssignmentRules.Errors(query).ShouldBeEmpty();
+
+        var cursor = new NameCursor("2027-02-01", Schedule).Encode(ListScheduleAssignmentsHandler.Filters(query));
+        AssignmentRules.Errors(query with { Cursor = cursor }).ShouldBeEmpty();
+        Fields(AssignmentRules.Errors(query with { ShiftRotationId = null, Cursor = cursor })).ShouldBe(["cursor"]);
     }
 
     [Theory]
@@ -152,7 +179,13 @@ public sealed class AssignmentRulesTests
 
         AssignmentRules.Changed(assignment, assignment.ValidTo!.Value)
             .ShouldBe(new ScheduleAssignmentChangedV1(assignment.Id, new LocalDate(2027, 3, 1), ScheduleAssignmentTarget.WorkSite, Target));
-        AssignmentRules.View(assignment).ShouldBe(new ScheduleAssignmentView(assignment.Id, "WorkSite", Target, Schedule, "2027-01-04", "2027-03-01"));
+        AssignmentRules.View(assignment).ShouldBe(new ScheduleAssignmentView(assignment.Id, "WorkSite", Target, Schedule, null, null, "2027-01-04", "2027-03-01"));
+
+        var rotation = new ScheduleAssignment
+        {
+            Id = Guid.CreateVersion7(), TargetType = "Team", TargetId = Target, ShiftRotationId = Rotation, CrewCode = "B", ValidFrom = new DateOnly(2027, 1, 4),
+        };
+        AssignmentRules.View(rotation).ShouldBe(new ScheduleAssignmentView(rotation.Id, "Team", Target, null, Rotation, "B", "2027-01-04", null));
     }
 
     [Fact]

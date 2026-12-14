@@ -60,6 +60,11 @@ internal sealed class SchedulingQueries(IOrganizationQueries organization, Effec
                     schedule.VersionNumber,
                     schedule.Unscheduled,
                     schedule.TemplateKind)
+                {
+                    ShiftRotationId = schedule.ShiftRotationId,
+                    CrewCode = schedule.CrewCode,
+                    RotationPosition = schedule.RotationPosition,
+                }
                 : null,
             [.. day.Holidays.Select(static holiday => new HolidayOfDay(holiday.Source, holiday.Kind, holiday.Key, holiday.HolidayCalendarId))],
             Hours(day),

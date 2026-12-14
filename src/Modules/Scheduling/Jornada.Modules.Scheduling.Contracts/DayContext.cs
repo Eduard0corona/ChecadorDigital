@@ -72,8 +72,8 @@ public sealed record WorkModeOfDay(DayMode Mode, DayModeSource Source, Guid? Wor
 /// <param name="Assignment">The assignment and version that govern the day; null when none does (RN-040 step 3).</param>
 /// <param name="Holidays">The mandatory rest days that apply, national first and then by calendar.</param>
 /// <param name="Scheduled">
-/// The scheduled hours: only on a <see cref="DayKind.Workday"/> of a fixed, weekly or flexible schedule (<see cref="ScheduledHours.Flexible"/>); null
-/// otherwise.
+/// The scheduled hours: only on a <see cref="DayKind.Workday"/> of a fixed, weekly or flexible schedule (<see cref="ScheduledHours.Flexible"/>) or a
+/// shift of a rotation; null otherwise.
 /// </param>
 /// <param name="Classification">The classification of the scheduled hours (RN-045) with the values in force on the day; null without them.</param>
 public sealed record ScheduleOfDay(
@@ -92,7 +92,10 @@ public sealed record ScheduleOfDay(
     public bool Unscheduled => Assignment is null || Assignment.Unscheduled;
 }
 
-/// <summary>The assignment of schedule that governs a day (RN-040 step 2) and the version of its template in force on it.</summary>
+/// <summary>
+/// The assignment of schedule that governs a day (RN-040 step 2) and the version of its template in force on it or, for an assignment of a rotation
+/// (BLK-F2-003 part 3e), the version the position of the day names (RN-042).
+/// </summary>
 /// <param name="AssignmentId">The assignment (06 ENT-ScheduleAssignment).</param>
 /// <param name="Level">Its level.</param>
 /// <param name="TargetId">Its target; null for the whole tenant.</param>
@@ -100,24 +103,38 @@ public sealed record ScheduleOfDay(
 /// Whether it won by the tie-break among the assignments of several teams, or of several groups of policies with the same priority (RN-220): a
 /// configuration to review.
 /// </param>
-/// <param name="WorkScheduleId">The template (06 ENT-WorkSchedule).</param>
-/// <param name="VersionId">The version of the template in force on the day (<c>ScheduleVersionId</c> of the workday).</param>
-/// <param name="VersionNumber">Its number.</param>
-/// <param name="Unscheduled">Whether the template is <c>Unscheduled</c> (RN-044).</param>
+/// <param name="WorkScheduleId">The template (06 ENT-WorkSchedule); null on a rest position of a rotation.</param>
+/// <param name="VersionId">
+/// The version of the template in force on the day (<c>ScheduleVersionId</c> of the workday) or, with a rotation, the version of the shift of the day; null on
+/// a rest position of a rotation.
+/// </param>
+/// <param name="VersionNumber">Its number; null on a rest position of a rotation.</param>
+/// <param name="Unscheduled">Whether the template is <c>Unscheduled</c> (RN-044); never with a rotation.</param>
 /// <param name="TemplateKind">
-/// The kind of the template (06 ENT-WorkSchedule <c>Kind</c>): <c>Fixed</c>, <c>WeeklyVariable</c>, <c>Flexible</c> or <c>Unscheduled</c>. What the
-/// <c>ScheduleKind</c> of the daily fact reads (04 §2.2; BLK-F1-032 part 32b-1).
+/// The kind of the template (06 ENT-WorkSchedule <c>Kind</c>): <c>Fixed</c>, <c>WeeklyVariable</c>, <c>Flexible</c> or <c>Unscheduled</c>; with a rotation,
+/// the kind of the template of the shift of the day, and null on a rest position. The <c>ScheduleKind</c> of the daily fact (04 §2.2; BLK-F1-032 part
+/// 32b-1) reads it, or <c>Rotating</c> with <see cref="ShiftRotationId"/>.
 /// </param>
 public sealed record ScheduleAssignmentOfDay(
     Guid AssignmentId,
     ScheduleAssignmentTarget Level,
     Guid? TargetId,
     bool Ambiguous,
-    Guid WorkScheduleId,
-    Guid VersionId,
-    int VersionNumber,
+    Guid? WorkScheduleId,
+    Guid? VersionId,
+    int? VersionNumber,
     bool Unscheduled,
-    string TemplateKind);
+    string? TemplateKind)
+{
+    /// <summary>The rotation of the assignment (06 ENT-ShiftRotation); null for an assignment of a template.</summary>
+    public Guid? ShiftRotationId { get; init; }
+
+    /// <summary>The crew of the rotation the worker follows (06 <c>ShiftRotationCrew.CrewCode</c>); null for an assignment of a template.</summary>
+    public string? CrewCode { get; init; }
+
+    /// <summary>The position of the cycle on the day, RN-042 <c>pos(d)</c> from 0; null for an assignment of a template.</summary>
+    public int? RotationPosition { get; init; }
+}
 
 /// <summary>A mandatory rest day that applies to the worker on a day (RN-048), with where it comes from.</summary>
 /// <param name="Source"><c>National</c> (art. 74, from the catalogue) or <c>Calendar</c>.</param>

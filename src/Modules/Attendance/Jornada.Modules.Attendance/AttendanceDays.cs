@@ -14,7 +14,7 @@ internal static class AttendanceDays
     /// <summary>A schedule with its hours known in advance (04 §2.2 <c>ScheduleKind</c>).</summary>
     public const string Fixed = nameof(Fixed);
 
-    /// <summary>A schedule of rotating shifts (04 §2.2); no template of 06 is one yet.</summary>
+    /// <summary>A schedule of rotating shifts (04 §2.2): an assignment of a rotation (06 ENT-ShiftRotation; BLK-F2-003 part 3e).</summary>
     public const string Rotating = nameof(Rotating);
 
     /// <summary>A schedule of flexible hours (04 §2.2; templates <c>Flexible</c>, BLK-F2-003).</summary>
@@ -24,12 +24,14 @@ internal static class AttendanceDays
     public const string None = nameof(None);
 
     /// <summary>
-    /// The <c>ScheduleKind</c> of the date (04 §2.2) from the kind of its template (06 ENT-WorkSchedule <c>Kind</c>).
+    /// The <c>ScheduleKind</c> of the date (04 §2.2) from the kind of its template (06 ENT-WorkSchedule <c>Kind</c>), or <c>Rotating</c> when an assignment
+    /// of a rotation governs it, on a shift as on a rest position (BLK-F2-003 part 3e).
     /// </summary>
     /// <remarks>
     /// <c>SUPUESTO:</c> 06 has the kinds <c>Fixed</c>, <c>WeeklyVariable</c>, <c>Flexible</c> and <c>Unscheduled</c>, and 04 <c>Fixed</c>, <c>Rotating</c>,
     /// <c>Flexible</c> and <c>None</c>. A <c>WeeklyVariable</c> template repeats the same hours every week, known in advance, so it is <c>Fixed</c>: what 04
-    /// tells apart is whether the expected start is known (MET-011 evaluates <c>Fixed</c> and <c>Rotating</c> alike). No template of 06 is <c>Rotating</c>.
+    /// tells apart is whether the expected start is known (MET-011 evaluates <c>Fixed</c> and <c>Rotating</c> alike). No template of 06 is <c>Rotating</c>:
+    /// a rotation is (06 ENT-ShiftRotation), whatever the kind of the template of its shift of the date.
     /// </remarks>
     /// <param name="schedule">The schedule of the date.</param>
     /// <exception cref="InvalidOperationException">The template has a kind 06 does not have (the check of <c>sched.WorkSchedule</c> refuses it).</exception>
@@ -41,7 +43,12 @@ internal static class AttendanceDays
             return None;
         }
 
-        var kind = schedule.Assignment!.TemplateKind;
+        if (schedule.Assignment!.ShiftRotationId is not null)
+        {
+            return Rotating;
+        }
+
+        var kind = schedule.Assignment.TemplateKind;
         return kind switch
         {
             "Fixed" or "WeeklyVariable" => Fixed,

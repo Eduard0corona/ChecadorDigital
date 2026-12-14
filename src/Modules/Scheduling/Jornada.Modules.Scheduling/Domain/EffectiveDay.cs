@@ -4,7 +4,10 @@ using NodaTime;
 
 namespace Jornada.Modules.Scheduling.Domain;
 
-/// <summary>The schedule that governs a day (RN-040 step 2): the assignment chosen and the version of its template in force on the day.</summary>
+/// <summary>
+/// The schedule that governs a day (RN-040 step 2): the assignment chosen and the version of its template in force on the day or, for an assignment of a
+/// rotation (BLK-F2-003 part 3e), the version the position of the day names.
+/// </summary>
 /// <param name="AssignmentId">The assignment.</param>
 /// <param name="Level">Its level.</param>
 /// <param name="TargetId">Its target; null for the whole tenant.</param>
@@ -12,21 +15,34 @@ namespace Jornada.Modules.Scheduling.Domain;
 /// Whether it won among the assignments of several teams, or of several groups of policies with the same priority, by the tie-break
 /// (<see cref="ChosenAssignment.Ambiguous"/>).
 /// </param>
-/// <param name="WorkScheduleId">The template.</param>
-/// <param name="VersionId">The version of the template in force on the day (RN-040: "se usa la versión de la plantilla vigente en d").</param>
-/// <param name="VersionNumber">Its number.</param>
-/// <param name="Unscheduled">Whether the template is <c>Unscheduled</c> (RN-044).</param>
-/// <param name="TemplateKind">The kind of the template (06 ENT-WorkSchedule <c>Kind</c>).</param>
+/// <param name="WorkScheduleId">The template; null on a rest position of a rotation.</param>
+/// <param name="VersionId">
+/// The version of the template in force on the day (RN-040: "se usa la versión de la plantilla vigente en d") or, with a rotation, the version of the shift
+/// of the day; null on a rest position of a rotation.
+/// </param>
+/// <param name="VersionNumber">Its number; null on a rest position of a rotation.</param>
+/// <param name="Unscheduled">Whether the template is <c>Unscheduled</c> (RN-044); never with a rotation.</param>
+/// <param name="TemplateKind">The kind of the template (06 ENT-WorkSchedule <c>Kind</c>); null on a rest position of a rotation.</param>
 internal sealed record DaySchedule(
     Guid AssignmentId,
     ScheduleAssignmentTarget Level,
     Guid? TargetId,
     bool Ambiguous,
-    Guid WorkScheduleId,
-    Guid VersionId,
-    int VersionNumber,
+    Guid? WorkScheduleId,
+    Guid? VersionId,
+    int? VersionNumber,
     bool Unscheduled,
-    string TemplateKind);
+    string? TemplateKind)
+{
+    /// <summary>The rotation of the assignment (06 ENT-ShiftRotation); null for an assignment of a template.</summary>
+    public Guid? ShiftRotationId { get; init; }
+
+    /// <summary>The crew of the rotation the worker follows; null for an assignment of a template.</summary>
+    public string? CrewCode { get; init; }
+
+    /// <summary>RN-042 <c>pos(d)</c>, from 0 (position 15 of the cycle of RF-TUR-003 CA1 is 14); null for an assignment of a template.</summary>
+    public int? RotationPosition { get; init; }
+}
 
 /// <summary>A mandatory rest day that applies to the worker on a day (RN-048), with where it comes from, as <c>GET /holidays</c> shows it.</summary>
 /// <param name="Source"><c>National</c> (art. 74, from the catalogue) or <c>Calendar</c>.</param>
@@ -47,7 +63,7 @@ internal sealed record DayRules(IsoDayOfWeek WeekStart, int RestDaysPerWeek, Nig
 /// </summary>
 /// <param name="Date">The day (<c>WorkdayDate</c>).</param>
 /// <param name="Zone">The reference zone its hours are converted in (RN-002, RN-003).</param>
-/// <param name="Schedule">The assignment and version that govern it; null when no assignment does (RN-040 step 3).</param>
+/// <param name="Schedule">The assignment and version that govern it (or the rotation, its crew and its position); null when no assignment does (RN-040 step 3).</param>
 /// <param name="Kind">Its kind (RN-041).</param>
 /// <param name="IsHoliday">Whether a mandatory rest day applies (RN-041 <c>IsHoliday</c>): also on a <see cref="DayKind.RestDay"/>, which stays a rest day.</param>
 /// <param name="DesignatedToWork">
@@ -57,8 +73,8 @@ internal sealed record DayRules(IsoDayOfWeek WeekStart, int RestDaysPerWeek, Nig
 /// <param name="Holidays">The mandatory rest days that apply, national first and then by calendar.</param>
 /// <param name="Scheduled">
 /// The scheduled day (segments, breaks, <c>S_d</c>, <c>ExpectedStart</c>, <c>ExpectedEnd</c>, <c>ContinuousShift</c>): only on a programmed day, a
-/// <see cref="DayKind.Workday"/> of a fixed or weekly schedule. Null on a free day, a holiday without designation, a day without schedule and a day of a
-/// flexible schedule.
+/// <see cref="DayKind.Workday"/> of a fixed or weekly schedule or a shift of a rotation. Null on a free day, a holiday without designation, a day without
+/// schedule and a day of a flexible schedule.
 /// </param>
 /// <param name="Classification">The classification of the scheduled day (RN-045) with the values in force on its date; null with no scheduled day.</param>
 /// <param name="Flexible">
@@ -87,6 +103,69 @@ internal sealed record EffectiveDay(
 /// <summary>Steps 2 and 3 of RN-040 on a day, once the assignment and the version are chosen, with the kinds of RN-041.</summary>
 internal static class EffectiveDays
 {
+    /// <summary>
+    /// The effective day of a worker who follows a rotation (RN-040 step 2 with an assignment of a rotation, RN-042; BLK-F2-003 part 3e).
+    /// <list type="bullet">
+    /// <item>The kind of the day without holidays is the one of the cycle for the offset of the crew (<see cref="ShiftRotationCycle.KindOf"/>, part 3a):
+    /// a shift is a <see cref="DayKind.Workday"/>; of the rest positions of its calendar week, the designated ones are <see cref="DayKind.RestDay"/>
+    /// (<c>SUPUESTO</c> 5 of the block, <c>PA-F2-003-1</c>). The holidays come on top as for a template: a mandatory rest day makes a
+    /// <see cref="DayKind.Workday"/> or a <see cref="DayKind.NonWorkingDay"/> a <see cref="DayKind.Holiday"/> and leaves a <see cref="DayKind.RestDay"/>
+    /// as it is.</item>
+    /// <item>Only a <see cref="DayKind.Workday"/> is resolved: the day of the version its position names (<see cref="RotationShift"/>), in the zone of the
+    /// date (RN-003), and classified (RN-045). <c>SUPUESTO</c> of part 3e: the position names a version and a day of the week of it, so the shift is that
+    /// day of that version whatever the day of the week of the date and whatever version of its template is in force on it.</item>
+    /// </list>
+    /// </summary>
+    /// <param name="date">The day.</param>
+    /// <param name="zone">The reference zone.</param>
+    /// <param name="schedule">The assignment of the rotation and what the position of the day names.</param>
+    /// <param name="cycle">The cycle of the rotation.</param>
+    /// <param name="offset">The offset of the crew.</param>
+    /// <param name="versions">The definition of each version the shifts of the cycle name.</param>
+    /// <param name="holidays">The mandatory rest days that apply to the worker on the day.</param>
+    /// <param name="rules">The legal values in force on the day.</param>
+    public static EffectiveDay Resolve(
+        LocalDate date,
+        DateTimeZone zone,
+        DaySchedule schedule,
+        ShiftRotationCycle cycle,
+        int offset,
+        IReadOnlyDictionary<Guid, ScheduleDefinition> versions,
+        IReadOnlyList<DayHoliday> holidays,
+        DayRules rules)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        ArgumentNullException.ThrowIfNull(schedule);
+        ArgumentNullException.ThrowIfNull(cycle);
+        ArgumentNullException.ThrowIfNull(versions);
+        ArgumentNullException.ThrowIfNull(holidays);
+        ArgumentNullException.ThrowIfNull(rules);
+        if (schedule.ShiftRotationId is null || schedule.Unscheduled)
+        {
+            throw new ArgumentException("A day of a rotation goes with an assignment of a rotation.", nameof(schedule));
+        }
+
+        var isHoliday = holidays.Count > 0;
+        var kind = cycle.KindOf(date, offset, rules.WeekStart, rules.RestDaysPerWeek) switch
+        {
+            DayKind.Workday or DayKind.NonWorkingDay when isHoliday => DayKind.Holiday,
+            var other => other,
+        };
+        ScheduledDay? scheduled = null;
+        if (kind == DayKind.Workday && cycle.On(date, offset).Shift is { } shift)
+        {
+            if (!versions.TryGetValue(shift.WorkScheduleVersionId, out var definition) || !definition.Days.TryGetValue(shift.Day, out var day))
+            {
+                throw new ArgumentException($"The version {shift.WorkScheduleVersionId} of a shift is not given or does not work {shift.Day}.", nameof(versions));
+            }
+
+            scheduled = day.Resolve(date, zone);
+        }
+
+        return new EffectiveDay(
+            date, zone, schedule, kind, isHoliday, false, holidays, scheduled, scheduled?.Classify(rules.Night, rules.MixedNightThreshold));
+    }
+
     /// <summary>
     /// The effective day.
     /// <list type="bullet">

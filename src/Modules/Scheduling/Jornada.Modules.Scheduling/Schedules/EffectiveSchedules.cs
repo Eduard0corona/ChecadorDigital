@@ -5,6 +5,7 @@ using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
 using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.Scheduling.Domain;
 using Jornada.Modules.Scheduling.Persistence;
+using Jornada.Modules.Scheduling.Rotations;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
@@ -37,7 +38,8 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
     /// <list type="number">
     /// <item>RN-040 step 1 (the override of a day, 06 ENT-ShiftOverride) does not exist yet: no day has one.</item>
     /// <item>Step 2: the assignment of <see cref="AssignmentPrecedence.Choose"/> among those of the worker, their groups of policies, their teams, their
-    /// work site and their employer in force on each day, and of the whole tenant; then the version of its template in force on the day.</item>
+    /// work site and their employer in force on each day, and of the whole tenant; then the version of its template in force on the day or, for an
+    /// assignment of a rotation (BLK-F2-003 part 3e), the shift or the rest of the position of the day for the offset of its crew (RN-042).</item>
     /// <item>Step 3: without one, "sin horario" (RN-044).</item>
     /// </list>
     /// The holidays of a day (RN-048) are the national ones of art. 74 and those of the active calendars of the whole tenant, of the employer of the labour
@@ -90,19 +92,30 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
 
         var candidates = await CandidatesAsync(days.Select(static day => day.Worker).ToList(), first, last, cancellationToken).ConfigureAwait(false);
         var chosen = days.ToDictionary(static day => day.Date, day => AssignmentPrecedence.Choose(candidates, day.Worker, day.Date));
-        var templates = await TemplatesAsync(chosen.Values.OfType<ChosenAssignment>().Select(static choice => choice.Assignment.WorkScheduleId), cancellationToken)
+        var templates = await TemplatesAsync(
+                chosen.Values.OfType<ChosenAssignment>().Select(static choice => choice.Assignment.WorkScheduleId).OfType<Guid>(), cancellationToken)
+            .ConfigureAwait(false);
+        var rotations = await RotationsAsync(
+                chosen.Values.OfType<ChosenAssignment>().Select(static choice => choice.Assignment.ShiftRotationId).OfType<Guid>(), cancellationToken)
             .ConfigureAwait(false);
         var holidays = new HolidayIndex(await CalendarDaysAsync(days.Select(static day => day.Worker).ToList(), first, last, cancellationToken).ConfigureAwait(false));
 
         List<EffectiveDay> result = [];
         foreach (var (date, worker, dayZone) in days)
         {
+            var dayHolidays = await holidays.OnAsync(legal, date, worker, cancellationToken).ConfigureAwait(false);
+            if (chosen[date] is { Assignment.ShiftRotationId: { } rotationId } rotationChoice)
+            {
+                result.Add(await RotationDayAsync(date, dayZone, rotationChoice, rotations[rotationId], dayHolidays, cancellationToken).ConfigureAwait(false));
+                continue;
+            }
+
             DaySchedule? schedule = null;
             ScheduleDefinition? definition = null;
             FlexibleSchedule? flexible = null;
             if (chosen[date] is { } choice)
             {
-                var template = templates[choice.Assignment.WorkScheduleId];
+                var template = templates[choice.Assignment.WorkScheduleId!.Value];
                 var version = template.Versions.SingleOrDefault(version => version.Covers(date))
                     ?? throw new InvalidOperationException(
                         $"The template {template.Id} has no version in force on {date:yyyy-MM-dd}: an assignment never starts before its first version (part 4d-1).");
@@ -120,7 +133,6 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
                 flexible = version.Flexible;
             }
 
-            var dayHolidays = await holidays.OnAsync(legal, date, worker, cancellationToken).ConfigureAwait(false);
             if (flexible is not null)
             {
                 // BLK-F2-003 part 3g: a flexible day also needs the daily maxima and the values that classify it (SUPUESTO 42).
@@ -135,6 +147,39 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The effective day of a worker whose chosen assignment is of a rotation (part 3e): the position of the day for the offset of the crew (RN-042) and
+    /// the kind and the shift of <see cref="EffectiveDays.Resolve(LocalDate, DateTimeZone, DaySchedule, ShiftRotationCycle, int, IReadOnlyDictionary{Guid, ScheduleDefinition}, IReadOnlyList{DayHoliday}, DayRules)"/>.
+    /// </summary>
+    private async Task<EffectiveDay> RotationDayAsync(
+        LocalDate date, DateTimeZone zone, ChosenAssignment choice, Rotation rotation, IReadOnlyList<DayHoliday> holidays, CancellationToken cancellationToken)
+    {
+        var crew = choice.Assignment.CrewCode
+            ?? throw new InvalidOperationException($"The assignment {choice.Assignment.Id} of a rotation has no crew: it is required when assigned (part 3e).");
+        var offset = rotation.Offsets.TryGetValue(crew, out var value)
+            ? value
+            : throw new InvalidOperationException($"The rotation {rotation.Id} has no crew of the assignment {choice.Assignment.Id}: a crew is never removed (part 3e).");
+        var position = rotation.Cycle.PositionOn(date, offset);
+        var version = rotation.Cycle.Positions[position].Shift is { } shift ? rotation.Versions[shift.WorkScheduleVersionId] : null;
+        var schedule = new DaySchedule(
+            choice.Assignment.Id,
+            choice.Assignment.Level,
+            choice.Assignment.TargetId,
+            choice.Ambiguous,
+            version?.WorkScheduleId,
+            version?.Id,
+            version?.VersionNumber,
+            false,
+            version?.Kind)
+        {
+            ShiftRotationId = rotation.Id,
+            CrewCode = crew,
+            RotationPosition = position,
+        };
+        var rules = await RulesAsync(date, cancellationToken).ConfigureAwait(false);
+        return EffectiveDays.Resolve(date, zone, schedule, rotation.Cycle, offset, rotation.Definitions, holidays, rules);
     }
 
     private static void CheckRange(LocalDate first, LocalDate last)
@@ -154,8 +199,8 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
     }
 
     /// <summary>
-    /// The assignments of templates that overlap the range and name the worker, one of their groups of policies, teams, work sites or employers, or the
-    /// tenant.
+    /// The assignments of templates and of rotations that overlap the range and name the worker, one of their groups of policies, teams, work sites or
+    /// employers, or the tenant.
     /// </summary>
     private async Task<List<AssignmentCandidate>> CandidatesAsync(List<WorkerOnDate> workers, LocalDate first, LocalDate last, CancellationToken cancellationToken)
     {
@@ -167,14 +212,14 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
         var from = first.ToDateOnly();
         var to = last.ToDateOnly();
         var rows = await context.ScheduleAssignments.AsNoTracking()
-            .Where(row => row.WorkScheduleId != null && row.ValidFrom <= to && (row.ValidTo == null || row.ValidTo > from)
+            .Where(row => row.ValidFrom <= to && (row.ValidTo == null || row.ValidTo > from)
                 && ((row.TargetType == nameof(ScheduleAssignmentTarget.Employee) && row.TargetId == employee)
                     || (row.TargetType == nameof(ScheduleAssignmentTarget.PolicyGroup) && groups.Contains(row.TargetId))
                     || (row.TargetType == nameof(ScheduleAssignmentTarget.Team) && teams.Contains(row.TargetId))
                     || (row.TargetType == nameof(ScheduleAssignmentTarget.WorkSite) && sites.Contains(row.TargetId))
                     || (row.TargetType == nameof(ScheduleAssignmentTarget.Employer) && employers.Contains(row.TargetId))
                     || row.TargetType == nameof(ScheduleAssignmentTarget.Tenant)))
-            .Select(static row => new { row.Id, row.TargetType, row.TargetId, row.WorkScheduleId, row.ValidFrom, row.ValidTo })
+            .Select(static row => new { row.Id, row.TargetType, row.TargetId, row.WorkScheduleId, row.ShiftRotationId, row.CrewCode, row.ValidFrom, row.ValidTo })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         return
@@ -183,9 +228,11 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
                 row.Id,
                 Enum.Parse<ScheduleAssignmentTarget>(row.TargetType),
                 row.TargetId,
-                row.WorkScheduleId!.Value,
+                row.WorkScheduleId,
                 LocalDate.FromDateOnly(row.ValidFrom),
-                row.ValidTo is { } end ? LocalDate.FromDateOnly(end) : null)),
+                row.ValidTo is { } end ? LocalDate.FromDateOnly(end) : null,
+                row.ShiftRotationId,
+                row.CrewCode)),
         ];
     }
 
@@ -221,6 +268,41 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
                 kind is ScheduleVocabulary.Unscheduled or ScheduleVocabulary.Flexible ? null : Definition(id, row.DefinitionJson),
                 kind == ScheduleVocabulary.Flexible ? Flexible(id, row.DefinitionJson) : null))]);
         });
+    }
+
+    /// <summary>
+    /// The rotations chosen on some day, each with its cycle, the offset of each crew and the definition of each version its shifts name, read in the tenant
+    /// of the request (row-level security and the filter of EF).
+    /// </summary>
+    private async Task<Dictionary<Guid, Rotation>> RotationsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken)
+    {
+        var wanted = ids.Distinct().ToList();
+        if (wanted.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await context.ShiftRotations.AsNoTracking()
+            .Where(row => wanted.Contains(row.Id))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var crews = (await context.ShiftRotationCrews.AsNoTracking()
+                .Where(row => wanted.Contains(row.ShiftRotationId))
+                .Select(static row => new { row.ShiftRotationId, row.CrewCode, row.OffsetDays })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false))
+            .ToLookup(static row => row.ShiftRotationId);
+        var cycles = rows.ToDictionary(static row => row.Id, RotationRules.Cycle);
+        var versions = await RotationRules.VersionsAsync(context, cycles.Values.SelectMany(static cycle => cycle.Positions), cancellationToken).ConfigureAwait(false);
+        var definitions = RotationRules.Definitions(versions);
+        return wanted.ToDictionary(static id => id, id => new Rotation(
+            id,
+            cycles.TryGetValue(id, out var cycle)
+                ? cycle
+                : throw new InvalidOperationException($"The rotation {id} of an assignment is not in the tenant: an assignment names one of its own tenant (part 3e)."),
+            crews[id].ToDictionary(static crew => crew.CrewCode, static crew => (int)crew.OffsetDays, StringComparer.Ordinal),
+            versions,
+            definitions));
     }
 
     private static ScheduleDefinition Definition(Guid template, string json) =>
@@ -289,6 +371,14 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
     {
         public bool Covers(LocalDate date) => ValidFrom <= date && (ValidTo is not { } to || date < to);
     }
+
+    /// <summary>A rotation as the effective schedule reads it: its cycle, the offset of each crew, and the versions its shifts name with their definitions.</summary>
+    private sealed record Rotation(
+        Guid Id,
+        ShiftRotationCycle Cycle,
+        IReadOnlyDictionary<string, int> Offsets,
+        IReadOnlyDictionary<Guid, ShiftVersion> Versions,
+        IReadOnlyDictionary<Guid, ScheduleDefinition> Definitions);
 
     private sealed record CalendarDays(Guid Id, string ScopeType, Guid? ScopeId, string? IncludeStateElectionsFor, Dictionary<LocalDate, string> Entries);
 

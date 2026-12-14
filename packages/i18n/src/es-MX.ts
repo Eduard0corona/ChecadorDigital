@@ -1542,6 +1542,7 @@ export const esMX = {
           more: 'Ver más asignaciones',
           unknownTarget: 'Nombre no disponible',
           unknownSchedule: 'Plantilla no disponible',
+          rotation: 'Rotación, cuadrilla {{crew}}',
         },
         levels: {
           Tenant: 'Toda la organización',
