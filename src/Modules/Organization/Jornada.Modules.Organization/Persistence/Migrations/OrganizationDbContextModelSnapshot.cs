@@ -1185,10 +1185,14 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 
                     b.ToTable("KioskPairingCode", "org", t =>
                         {
+                            t.HasTrigger("TR_KioskPairingCode_SingleUse");
+
                             t.HasCheckConstraint("CK_KioskPairingCode_ExpiresAtUtc", "[ExpiresAtUtc] > [CreatedAtUtc] AND [ExpiresAtUtc] <= DATEADD(MINUTE, 10, [CreatedAtUtc])");
 
                             t.HasCheckConstraint("CK_KioskPairingCode_UsedAtUtc", "[UsedAtUtc] IS NULL OR ([UsedAtUtc] >= [CreatedAtUtc] AND [UsedAtUtc] <= [ExpiresAtUtc])");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.KioskStatus", b =>

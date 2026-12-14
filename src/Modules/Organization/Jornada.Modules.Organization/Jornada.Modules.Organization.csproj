@@ -37,6 +37,8 @@
   <ItemGroup>
     <!-- The unit tests of the module (05 §3.3: tests/Jornada.Modules.<X>.Tests) test its internal rules directly. -->
     <InternalsVisibleTo Include="Jornada.Modules.Organization.Tests" />
+    <!-- The integration tests run the locked lookup of the short code of a kiosk (internal, BLK-F1-024 part 24b) over SQL Server, in a tenant scope. -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
 </Project>
