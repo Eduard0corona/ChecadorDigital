@@ -135,7 +135,15 @@ internal static class PersonalDataInventory
     /// <remarks>
     /// <c>SUPUESTO</c> (MINOR of #407, part 33d): the tables of <c>hangfire</c> are those the install script of Hangfire.SqlServer leaves (the migrator runs
     /// it, <c>HangfireSchemaMigration</c>). They are operational, not reviewed as holding no personal data: the arguments of a job carry ids of the tenant
-    /// and of what it processes, never the data of a titular (ADR-012), and Hangfire expires its jobs and their state by itself.
+    /// and of what it processes, never the data of a titular (ADR-012). Hangfire expires by itself only the jobs that end in a final state (succeeded or
+    /// deleted) and their state. A job that exhausts its retries ends <c>Failed</c>, which is not final and has no expiry, so it stays in
+    /// <c>hangfire.Job</c>, <c>hangfire.State</c> (with the type, message and stack of its exception) and <c>hangfire.JobParameter</c> until someone
+    /// deletes it or sends it again (review of #410, thread 4913051438). That is the case of the global filter of the Worker
+    /// (<c>JobsServiceCollectionExtensions</c>: <c>AutomaticRetry</c> with 10 attempts and the default <c>OnAttemptsExceeded = Fail</c>, and none for
+    /// <c>JobWithoutTenantException</c>) and of the jobs that keep it (<c>RecalculateWorkdaysJob</c>, <c>GenerateExportJob</c> and the jobs of
+    /// Integrity); the ones that say <c>Delete</c> (the missing punches, the expired exports, the reconciliation of the daily facts) leave nothing.
+    /// <c>PREGUNTA ABIERTA</c> 30 of the note of BLK-F1-033: a filter of state that gives a failed job an expiry (the 7 days of the outbox, 06 §8) or
+    /// <c>Delete</c> where a failure needs no human review; until it is answered, the retries of the jobs do not change.
     /// </remarks>
     public static IReadOnlyList<PersonalDataStore> Operational { get; } =
     [
