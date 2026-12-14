@@ -14,7 +14,10 @@ public sealed class PersonalDataInventoryTests
     {
         Enum.GetValues<DataCategory>().ShouldAllBe(category => PersonalDataInventory.Of(category).Any(), "each of the ten categories names its stores, existing or pending");
         PersonalDataInventory.Entries.GroupBy(entry => (entry.Category, entry.Store)).ShouldAllBe(group => group.Count() == 1);
-        PersonalDataInventory.Entries.ShouldNotContain(entry => entry.Status == PersonalDataStoreStatus.Handled, "no module implements a handler yet (33g-1 onwards)");
+        PersonalDataInventory.Entries.Where(entry => entry.Status == PersonalDataStoreStatus.Handled).Select(entry => entry.ToString()).ShouldBe(
+            ["Notifications Sql:notif.Notification Handled", "Notifications Sql:notif.NotificationDelivery Handled"],
+            ignoreOrder: true,
+            "only Notifications registers its handlers yet (BLK-F1-021 part 21e-1); the rest from 33g-1 onwards");
 
         // Only the identification and the contact of a person live in one table under two categories (§2).
         PersonalDataInventory.Entries.GroupBy(entry => entry.Store).Where(group => group.Count() > 1).Select(group => group.Key.Name)

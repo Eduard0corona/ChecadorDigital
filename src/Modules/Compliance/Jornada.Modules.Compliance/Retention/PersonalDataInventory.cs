@@ -273,8 +273,9 @@ internal static class PersonalDataInventory
         Future(DataCategory.Account, "BLK-F1-021", "notif.DeviceToken");
         Future(DataCategory.Account, "BLK-F2-002", "org.KioskCredential");
 
-        // Notifications: the tables of BLK-F1-021 exist; its handler comes with it, before real data (D56).
-        Pending(DataCategory.Notifications, "BLK-F1-021", "notif.Notification", "notif.NotificationDelivery");
+        // Notifications: the tables of BLK-F1-021 and their handlers (part 21e-1), registered by the module before real data (D56).
+        entries.Add(PersonalDataInventoryEntry.Handled(DataCategory.Notifications, PersonalDataStore.Table("notif.Notification")));
+        entries.Add(PersonalDataInventoryEntry.Handled(DataCategory.Notifications, PersonalDataStore.Table("notif.NotificationDelivery")));
 
         return entries;
     }
