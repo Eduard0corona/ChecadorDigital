@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 21529,
-      "sha256": "e52ddfb10f3e41535009df799f41832c2821beff4498c4f678172487ff0f0819"
+      "bytes": 22334,
+      "sha256": "f53047309b481754243779036e76c0c65102f885c9f88ebfd169b2ec766cafb1"
     },
     {
       "path": "README.md",
@@ -43,13 +43,13 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 156845,
-      "sha256": "d8ca62aef912a2f110fb807c9f71689aa6220da83e7ea61413b3eae7623ee533"
+      "bytes": 157082,
+      "sha256": "4d737d7f00d57e98fb3841a745e6756b19b7cb09eb2002e320c52abb82cd06bd"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 209953,
-      "sha256": "3c21d1c0381afcc900cbae3ad5fb3712bd9791c378a6f5995fc1220e65aab496"
+      "bytes": 211686,
+      "sha256": "835aa83bf6d8680107f8e3160d8d9cc66d8505efd2961fa5d4f3cad90cae0e50"
     },
     {
       "path": "decision-log.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 168718,
-      "sha256": "ee73483a6eb96bb6486cfa0ccb2ed5d3014f4e8cadbeaae436893b465f736954"
+      "bytes": 168995,
+      "sha256": "6dab74ac0f37584bfd0459ad994c4e557bca990f45223c33a7aaa7c09273b4c3"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -203,13 +203,13 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 179472,
-      "sha256": "2474249be67d10000babfd7d2a2b03eaceddfd5b1ab7913f092f2e60298653db"
+      "bytes": 179741,
+      "sha256": "4fafca9b3fa1c7c7f45a5ec320d93fac0515dde85aa713b8028204a328444da1"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29686,
-      "sha256": "36eabbcca48d74fb03595919df4c0f51e209fda20093c5804e881ed6b77f1d63"
+      "sha256": "cc76fbbe0c317a3f6814da357c2c857e6bafa1ff2993ac2513cf496514246049"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
