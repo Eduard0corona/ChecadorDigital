@@ -59,10 +59,12 @@ import { AssignmentsPage } from '../pages/schedules/AssignmentsPage';
 import { EndAssignmentPage } from '../pages/schedules/EndAssignmentPage';
 import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
 import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
+import { NewShiftOverridePage } from '../pages/schedules/NewShiftOverridePage';
 import { RotationFormPage } from '../pages/schedules/RotationFormPage';
 import { RotationPage } from '../pages/schedules/RotationPage';
 import { RotationsPage } from '../pages/schedules/RotationsPage';
 import { SchedulesPage } from '../pages/schedules/SchedulesPage';
+import { ShiftOverridesPage } from '../pages/schedules/ShiftOverridesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { InvitationSheetsPage } from '../pages/people/InvitationSheetsPage';
 import { InvitationsPage } from '../pages/people/InvitationsPage';
@@ -713,6 +715,22 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.Manage">
             <EndAssignmentPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/cambios',
+        element: (
+          <RequirePermission permission="ShiftOverride.View">
+            <ShiftOverridesPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/cambios/nuevo',
+        element: (
+          <RequirePermission permission="ShiftOverride.Manage">
+            <NewShiftOverridePage />
           </RequirePermission>
         ),
       },

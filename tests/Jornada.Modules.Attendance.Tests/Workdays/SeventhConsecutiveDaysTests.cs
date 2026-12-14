@@ -68,13 +68,21 @@ public sealed class SeventhConsecutiveDaysTests
         SeventhConsecutiveDays.Of(Run(Monday, length), RestDaysPerWeek).Select(static day => day.Date).ShouldBe(sevenths.Select(Monday.PlusDays));
     }
 
-    [Fact]
-    public void RN_050_a_date_with_two_workdays_counts_once_and_has_rest_day_work_if_either_has_it()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RN_050_a_date_with_two_workdays_counts_once_and_has_rest_day_work_if_either_has_it(bool restDayWorkFirst)
     {
-        // The 7th date has a DoubleShift on the weekly rest: one workday without minutes yet (open) and one with them. Input in any order.
+        // The 7th date has a DoubleShift: one workday without minutes yet (open), and two worked ones, one with RestDayWorkMinutes and one without, in
+        // both orders (MINOR 4914102407 of #421: the open one is dropped before the "or", so only two worked ones reach it). Input in any order.
+        WorkedDay withRestDayWork = new(Monday.PlusDays(6), 300, 300);
+        WorkedDay withoutRestDayWork = new(Monday.PlusDays(6), 200, 0);
         List<WorkedDay> worked =
         [
-            new(Monday.PlusDays(6), 0, 0), new(Monday.PlusDays(6), 300, 300), .. Enumerable.Reverse(Run(Monday, 6)), new(Monday.PlusDays(5), 200, 0),
+            new(Monday.PlusDays(6), 0, 0),
+            .. restDayWorkFirst ? new[] { withRestDayWork, withoutRestDayWork } : [withoutRestDayWork, withRestDayWork],
+            .. Enumerable.Reverse(Run(Monday, 6)),
+            new(Monday.PlusDays(5), 200, 0),
         ];
 
         SeventhConsecutiveDays.Of(worked, RestDaysPerWeek).ShouldBe([new SeventhConsecutiveDay(Monday.PlusDays(6), WorkedWithoutWeeklyRest: false)]);

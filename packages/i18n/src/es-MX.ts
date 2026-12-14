@@ -1434,6 +1434,7 @@ export const esMX = {
         templates: 'Plantillas',
         rotations: 'Rotaciones',
         assignments: 'Asignaciones',
+        overrides: 'Cambios de turno',
       },
       list: {
         title: 'Plantillas',
@@ -1791,6 +1792,107 @@ export const esMX = {
             body: 'Revisa las advertencias, que van desde el primer día de la asignación. Si las aceptas, quedan registradas junto con quién las aceptó.',
             accept: 'Asignar con estas advertencias',
           },
+        },
+      },
+      // UX-095, changes of shift by date (BLK-F2-003 part 3m-2): what a worker has scheduled on one day instead of what their assignment says (RN-040,
+      // step 1), and the designation of a holiday to be worked (art. 75).
+      overrides: {
+        intro:
+          'Un cambio de turno reemplaza, solo en un día, lo que la asignación le programa a un trabajador: un turno de una plantilla o descanso. Busca al trabajador para ver sus cambios.',
+        newOverride: 'Nuevo cambio de turno',
+        saved: 'Guardaste el cambio de turno de {{name}} del {{date}}.',
+        list: {
+          title: 'Cambios de turno de {{name}}',
+          caption:
+            'Cambios de turno de {{name}} por fecha, con lo que se programa, el festivo designado y el motivo',
+          date: 'Fecha',
+          shift: 'Turno o descanso',
+          holiday: 'Festivo',
+          reason: 'Motivo',
+          day: '{{day}} {{date}}',
+          designated: 'Designado para laborarlo (art. 75)',
+          noReason: 'Sin motivo',
+          unreadable: 'No se pudo leer',
+          unavailable: '{{day}} (plantilla no disponible)',
+          loadingShift: '{{day}} (cargando la plantilla…)',
+          more: 'Ver más cambios',
+          filters: 'Fechas',
+          from: 'Desde',
+          to: 'Hasta',
+          filtersHelp: 'Opcional. Sin fechas, se muestran todos sus cambios.',
+          dateError: 'Escribe una fecha válida.',
+          rangeError: 'La fecha final no puede ser anterior a la inicial.',
+          notFound: {
+            title: 'Ese trabajador no existe o no está en tu alcance',
+            body: 'Busca a otro trabajador.',
+          },
+          forbidden: {
+            title: 'No puedes ver los cambios de turno',
+            body: 'Tu rol no permite consultar los cambios de turno de los trabajadores.',
+          },
+        },
+        empty: {
+          title: 'Sin cambios de turno',
+          body: 'Registra uno con «Nuevo cambio de turno».',
+        },
+        form: {
+          title: 'Nuevo cambio de turno',
+          intro:
+            'Elige al trabajador, el día y lo que se le programa ese día: un turno o descanso. El cambio aplica solo ese día y gana a su asignación. Al guardar se revisan los límites de la LFT con los parámetros legales de ese día.',
+          worker: 'Trabajador',
+          workerError: 'Busca y elige al trabajador.',
+          date: 'Día',
+          dateError: 'Elige el día del cambio.',
+          shift: 'Turno o descanso',
+          shiftHelp:
+            'Un turno de una plantilla fija o semanal variable activa, o descanso. Puede ser el turno de otro día de la semana: el del lunes también se puede trabajar un miércoles.',
+          shiftPlaceholder: 'Elige un turno o descanso',
+          shiftError: 'Elige un turno o descanso.',
+          noShifts:
+            'No hay plantillas fijas o semanales variables activas con días de trabajo. Crea una en Plantillas para elegir sus turnos; descanso sí se puede programar.',
+          designation: 'Designar el festivo para laborarlo (art. 75)',
+          designationHelp:
+            'Márcalo si ese día es de descanso obligatorio para el trabajador y debe laborarlo. Un turno en un festivo lo necesita.',
+          reason: 'Motivo',
+          reasonHelp:
+            'Opcional, en una línea. Lo ve quien consulta los cambios del trabajador: no escribas datos de salud ni otros datos personales.',
+          reasonError: 'Escribe el motivo en una línea de hasta 200 caracteres, o déjalo vacío.',
+          server: {
+            workdayDate:
+              'Ese día no se puede cambiar: elige uno en que el trabajador tenga relación laboral y adscripción vigentes, y que el catálogo normativo cubra.',
+            shift:
+              'Ese turno ya no se puede usar: su plantilla está inactiva o ya no es fija ni semanal variable. Elige otro turno o descanso.',
+            shiftDay:
+              'La plantilla ya no trabaja ese día de la semana. Elige otro turno o descanso.',
+            holiday:
+              'Ese día es festivo para el trabajador: para programarle un turno, márcalo como designado para laborarlo (art. 75), o programa descanso.',
+            notHoliday: 'Ese día no es festivo para el trabajador: quita la designación.',
+            duplicate:
+              'El trabajador ya tiene un cambio de turno ese día: revísalo en la lista de sus cambios o elige otro día.',
+          },
+          warnings: {
+            title: 'El cambio excede lo que permite la LFT',
+            body: 'Revisa las advertencias. Si las aceptas, quedan registradas en la bitácora junto con quién las aceptó.',
+            accept: 'Guardar con estas advertencias',
+          },
+          minors: {
+            title: 'Este cambio no se puede guardar',
+            body: 'Le programaría a un trabajador menor de edad lo que prohíben los artículos 177 y 178 de la LFT, como trabajar en domingo o en un día de descanso obligatorio, horas extra o una jornada más larga que la de su edad. No es una advertencia que se pueda aceptar: elige otro turno, descanso u otro día.',
+          },
+          notFound: {
+            title: 'No encontramos al trabajador o el turno',
+            body: 'Puede que el trabajador ya no esté en tu alcance o que la plantilla del turno ya no exista. Vuelve a elegirlos.',
+          },
+          forbidden: {
+            title: 'No puedes cambiar turnos',
+            body: 'Tu rol no permite cambiar el turno de los trabajadores.',
+          },
+          unknown: {
+            title: 'No sabemos si se guardó el cambio',
+            body: 'Se perdió la respuesta del servidor. Vuelve a guardarlo: con los mismos datos no se guarda dos veces.',
+          },
+          submit: 'Guardar cambio de turno',
+          cancel: 'Cancelar',
         },
       },
     },

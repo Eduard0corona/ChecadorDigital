@@ -215,20 +215,19 @@ public sealed class PremiumFlagsTests
     [Fact]
     public void RN_049_a_workday_without_an_effective_minute_carries_no_flag()
     {
-        // SUPUESTO 99 of the note: W_d > 0 in whole minutes. Sunday is the weekly rest and a holiday; on Thursday 16, a holiday too.
-        var days = Shape(
-            Shape(Week(Sunday, Holiday), Sunday, static day => day with { Kind = DayKind.RestDay, IsHoliday = true }),
-            Holiday,
-            static day => day with { Kind = DayKind.Holiday, IsHoliday = true });
+        // SUPUESTO 99 of the note: W_d > 0 in whole minutes. Sunday 12 is the weekly rest and a holiday, so a workday on it would carry the three flags.
+        var days = Shape(Week(Sunday, Sunday), Sunday, static day => day with { Kind = DayKind.RestDay, IsHoliday = true });
 
-        // Open: only the entry, before its deadline. Incomplete: the same entry after it. And a workday of 59 seconds.
+        // Open: only the entry, before its deadline. Incomplete: the same entry after it. And a workday of 59 seconds, also on Sunday: min(W_d, L_d) is 0
+        // whatever W_d > 0 is measured in, but SundayWork is not (MINOR 4914101359 of #421; on Thursday 16 the test held with seconds too).
         var open = Calculate(days, Punches.At($"{Sunday}T12:00"), In($"{Sunday}T09:00")).ShouldHaveSingleItem();
         var incomplete = Calculate(days, Later, In($"{Sunday}T09:00")).ShouldHaveSingleItem();
-        var instant = Calculate(days, Later, In($"{Holiday}T09:00:00"), Out($"{Holiday}T09:00:59")).ShouldHaveSingleItem();
+        var instant = Calculate(days, Later, In($"{Sunday}T09:00:00"), Out($"{Sunday}T09:00:59")).ShouldHaveSingleItem();
 
         open.Flags.ShouldBe(WorkdayFlags.Open);
         incomplete.Flags.ShouldBe(WorkdayFlags.Incomplete);
-        instant.Time.Effective.ShouldBe(Duration.FromSeconds(59));
+        (instant.WorkdayDate, instant.DayKind, instant.Time.Effective).ShouldBe((Day(Sunday), DayKind.RestDay, Duration.FromSeconds(59)));
+        instant.IsSundayWork.ShouldBeFalse("59 seconds are 0 whole minutes, so W_d = 0 (03 §0.1)");
         foreach (var workday in new[] { open, incomplete, instant })
         {
             workday.Time.EffectiveMinutes.ShouldBe(0);
