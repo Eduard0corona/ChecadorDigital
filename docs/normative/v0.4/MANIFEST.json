@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 23120,
-      "sha256": "8feee760987e943af4921e0a72f66af3352f1cac3d7daef0cb87a679e770ea0d"
+      "bytes": 23565,
+      "sha256": "8ce009b7aa14457d645242a2307d3632413e0222e05aebd75c6a0248cea429be"
     },
     {
       "path": "README.md",
@@ -48,8 +48,8 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 213993,
-      "sha256": "054574fe8eb5a8019ee23c67eb8378d7e42e78d6998f637407b895b19a2e19d6"
+      "bytes": 214801,
+      "sha256": "c8b03650abc6da782051dbf4899cb0469e4fef3dff97ee2dd4a50bc173e959a0"
     },
     {
       "path": "decision-log.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 18751,
-      "sha256": "733ffd73874ec5a9b4d7d65acf498861f84aeb050c5b9c4873abdd53c00abc53"
+      "bytes": 18925,
+      "sha256": "e22dc07b3aab337c03af69c4e855ca9027c2111cc4e39667a71db05691eaab54"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -209,7 +209,7 @@
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29686,
-      "sha256": "ed7f3c8b42ca6f6cb49298fa5aaa886badaf457e0fa815b22cb5f5d71f822c90"
+      "sha256": "71539bdcba72d4a521de852dcac46a9dd2bbb5f3c880926974f000b87b13c2f9"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
