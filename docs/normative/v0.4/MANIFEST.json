@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-12-12",
+  "date": "2026-12-14",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 158398,
-      "sha256": "7545777dc3b1e2bcdf4b2e521dcde32f244e5f11d8e105d0cb52c4d5f2d59268"
+      "bytes": 158819,
+      "sha256": "cf8fe0aa766dd11b7768e6802b6b8414ff7008ba0582cd5065217d4baf2f1c8a"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 167515,
-      "sha256": "099a9eed178a29cb0da9bf29bd27eb8b977e4fd729abbf028384d55822c9b7a2"
+      "bytes": 167547,
+      "sha256": "9895b2703724f2f226ca2cb72d1a116c9efb08847e6f1bc64a5626bd3c777e87"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -203,8 +203,8 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 164068,
-      "sha256": "e0330f0fbbfd1fa7ac0d6e45a4abd511c962c7bf14b84f01be474f8cfca65d50"
+      "bytes": 164259,
+      "sha256": "6efedcc5261c0c09482a1bebe77e517ff8303f83be6617a13535578e888c21d9"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
