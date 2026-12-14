@@ -16,7 +16,8 @@ using Microsoft.Extensions.Logging;
 // recorded). The account of the administrator (BLK-F1-008 part 8i) has its password, no second factor and the role TenantAdmin over the tenant, without a
 // worker: what the assisted onboarding leaves (RF-PLT-001, BLK-F1-002 part 2f), so the test enrols its app. A third account, without a password nor roles,
 // is the person to whom the administrator assigns one; it never signs in, so the worker stays only a worker. The tenant has accepted the data processing
-// agreement in force (BLK-F1-020 part 20c), so the administrator may create and invite workers. Configuration: ConnectionStrings:Sql,
+// agreement in force (BLK-F1-020 part 20c), so the administrator may create and invite workers. The worker has three unread notifications, for the bell
+// and the inbox of the web (BLK-F1-021 part 21d). Configuration: ConnectionStrings:Sql,
 // E2E:Email, E2E:Password, E2E:AdminEmail, E2E:AdminPassword, E2E:TargetEmail, E2E:Tenant and E2E:EmployeeNumber (environment variables E2E__Email and so
 // on). Nothing it receives is written to the output.
 var builder = Host.CreateApplicationBuilder(args);
@@ -128,6 +129,24 @@ await db.SaveChangesAsync().ConfigureAwait(false);
 await ExecuteInTenantAsync(connectionString, tenant, """
     INSERT INTO org.RoleAssignment (Id, TenantId, UserId, Role, ScopeType, ScopeId, ValidFrom, ValidTo, GrantedByUserId, CreatedAtUtc)
     VALUES (NEWID(), @tenant, @user, 'Employee', 'Self', NULL, '2000-01-01', NULL, @user, SYSUTCDATETIME());
+    """, ("@user", id)).ConfigureAwait(false);
+
+// Three unread notifications of the worker (06 ENT-Notification; BLK-F1-021 part 21d), for the bell and the inbox of web-notifications.spec.ts: written as
+// the producers of part 21e will write them, with the text of their template (21a) and the route of the web each opens. The newest first: a missing
+// punch and a reviewed punch open "Mi jornada" (/mi), the pending agreement opens "Mis documentos" (/mi/documentos). Their subjects are new ids: the
+// inbox reads only the notification. New on every run, for the new account; those of an earlier account stay, as its punches do (06 §8 removes them at
+// 90 days, once that purge exists).
+await ExecuteInTenantAsync(connectionString, tenant, """
+    DECLARE @now datetime2(3) = SYSUTCDATETIME();
+    INSERT INTO notif.Notification (Id, TenantId, RecipientUserId, EventCode, IsCritical, TitleKey, PayloadJson, DeepLink, SubjectType, SubjectId,
+        DeliverAfterUtc, ReadAtUtc, ExpiresAtUtc, CreatedAtUtc, CreatedByUserId)
+    SELECT NEWID(), @tenant, @user, EventCode, 0, EventCode + '.v1', PayloadJson, DeepLink, SubjectType, NEWID(), CreatedAtUtc, NULL,
+        DATEADD(DAY, 90, CreatedAtUtc), CreatedAtUtc, NULL
+    FROM (VALUES
+        ('AgreementPending', N'{}', '/mi/documentos', 'TimeRecordingAgreementVersion', DATEADD(MINUTE, -30, @now)),
+        ('PunchReviewed', N'{}', '/mi', 'Punch', DATEADD(MINUTE, -20, @now)),
+        ('MissingPunchDetected', N'{"tipo_registro":"ClockOut","fecha_jornada":"2026-12-09"}', '/mi', 'MissingPunch', DATEADD(MINUTE, -10, @now))
+    ) AS notification (EventCode, PayloadJson, DeepLink, SubjectType, CreatedAtUtc);
     """, ("@user", id)).ConfigureAwait(false);
 
 // The administrator (BLK-F1-008 part 8i): TenantAdmin over the whole tenant (scope Tenant), valid from 2000-01-01 without end, as the assisted onboarding

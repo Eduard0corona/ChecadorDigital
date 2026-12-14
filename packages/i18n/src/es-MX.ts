@@ -264,6 +264,13 @@ export const esMX = {
       light: 'Claro',
       dark: 'Oscuro',
     },
+    // The bell of the header (09 §3.1, UX-040; BLK-F1-021 part 21d): its text, and its accessible name with the unread ones (UX-040 A11y: "3
+    // notificaciones sin leer"), which a polite region also says when the number grows.
+    notifications: {
+      label: 'Notificaciones',
+      unread: '{{count}} notificación sin leer',
+      unread_other: '{{count}} notificaciones sin leer',
+    },
   },
   // The mobile app of the workers (BLK-F0-011).
   mobile: {
@@ -3955,6 +3962,53 @@ export const esMX = {
       download: 'Descargar el aviso de privacidad integral (archivo de texto)',
       backToDay: 'Volver a Mi jornada',
       backToDocuments: 'Volver a Mis documentos',
+    },
+    // UX-040, the tab Bandeja (`/mi/notificaciones`, 09 §3.2; RF-NOT-002; BLK-F1-021 part 21d): every person of a tenant over their own notifications.
+    // The empty state is the one of UX-040; the filter by read mark is RF-NOT-002's "Leídas y no leídas". The tab Preferencias is of BLK-F2-007.
+    notifications: {
+      title: 'Notificaciones',
+      intro:
+        'Los avisos de los últimos 90 días, del más reciente al más antiguo. Al abrir uno, lo marcamos como leído y te llevamos a su pantalla.',
+      filter: {
+        label: 'Mostrar',
+        all: 'Todas',
+        unread: 'Sin leer',
+        read: 'Leídas',
+      },
+      list: {
+        label: 'Tus notificaciones, de la más reciente a la más antigua',
+        unread: 'Sin leer',
+        more: 'Cargar más notificaciones',
+      },
+      // When a notification arrived (UX-040: "hora relativa"), by the clock of the server; from a week on, its date.
+      time: {
+        now: 'Hace un momento',
+        minutes: 'Hace {{count}} min',
+        hours: 'Hace {{count}} h',
+        days: 'Hace {{count}} día',
+        days_other: 'Hace {{count}} días',
+        date: 'El {{date}}',
+      },
+      zone: 'Las fechas son de la Ciudad de México.',
+      markAll: {
+        action: 'Marcar todo como leído',
+        done: 'Listo: marcamos todas tus notificaciones como leídas.',
+        failed: 'No pudimos marcar tus notificaciones como leídas. Intenta de nuevo.',
+      },
+      open: {
+        failed: 'No pudimos abrir la notificación. Intenta de nuevo.',
+        gone: 'Esa notificación ya no está disponible. Actualizamos la lista.',
+        noRoute:
+          'No podemos abrir la pantalla de esta notificación desde aquí. La dejamos sin leer para que no se te pase.',
+      },
+      empty: {
+        title: 'No tienes notificaciones.',
+        body: 'Aquí verás los avisos sobre tu registro, tus correcciones y tus documentos.',
+        unreadTitle: 'No tienes notificaciones sin leer.',
+        unreadBody: 'Elige «Todas» en «Mostrar» para ver las que ya leíste.',
+        readTitle: 'No tienes notificaciones leídas.',
+        readBody: 'Cuando abras una notificación, aparecerá aquí.',
+      },
     },
     assistant: {
       title: 'Asistente de configuración',

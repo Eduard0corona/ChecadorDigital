@@ -50,6 +50,8 @@ public sealed class MyNotificationsPageTests
             unread with { Cursor = new NameCursor(CreatedAt.Ticks.ToString(CultureInfo.InvariantCulture), Last).Encode("list=me&status=") },
             unread with { Cursor = new NameCursor("ayer", Last).Encode(ListMyNotificationsHandler.Filters(unread)) },
             unread with { Cursor = new NameCursor("99999999999999999999", Last).Encode(ListMyNotificationsHandler.Filters(unread)) },
+            // Nineteen digits: a long, but past the last tick of DateTime.
+            unread with { Cursor = new NameCursor("4000000000000000000", Last).Encode(ListMyNotificationsHandler.Filters(unread)) },
             unread with { Cursor = "no-es-un-cursor" },
             unread with { Cursor = string.Empty },
         })
