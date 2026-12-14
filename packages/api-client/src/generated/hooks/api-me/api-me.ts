@@ -21,7 +21,9 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  MeGetSummaryParams,
   MyPunchContext,
+  MySummaryView,
   ProblemDetails
 } from '../../model';
 
@@ -150,6 +152,126 @@ export function useMeGetPunchContext<TData = Awaited<ReturnType<typeof meGetPunc
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getMeGetPunchContextQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getMeGetSummaryUrl = (params?: MeGetSummaryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/me/summary?${stringifiedParams}` : `/api/v1/me/summary`
+}
+
+/**
+ * Tus jornadas de rep.DailyEmployeeFact de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099 y en orden), por semana (granularity=week, 31 días a lo más; la semana empieza el día del catálogo, lunes por omisión) o por mes (granularity=month, 12 meses a lo más). periods trae cada semana o mes del rango en orden, el primero y el último recortados al rango, tengan días o no; totals, todo el rango. Cada periodo cuenta los días por su fecha de jornada en la zona de tu centro. Las cifras son métricas met/v1 con numerador y cuántos días provisionales (provisional) y en disputa (disputed) incluyen: días programados y trabajados, horas programadas y trabajadas (value en horas, numerator en minutos) con su parte provisional y en disputa, differenceMinutes (trabajado menos programado: no son horas extra), días sin registro (programados, con su evaluación cerrada y sin marcaje vigente: Sin registro, nunca Falta), en revisión, corregidos, en disputa e incompletos. lates, notifiedLates, overtimeHours y authorizedAbsenceDays son null mientras no exista su fuente: no disponible, nunca 0; notices trae la leyenda (AuthorizedAbsencesNotRecorded, AuthorizedOvertimeNotRecorded). Solo ves lo tuyo: tu expediente en esta empresa; sin expediente vinculado, los periodos vienen sin días. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Tu resumen por semana o por mes: trabajado contra programado, días sin registro, en revisión, corregidos, en disputa e incompletos
+ */
+export const meGetSummary = async (params?: MeGetSummaryParams, options?: Parameters<typeof apiFetch>[1]): Promise<MySummaryView> => {
+
+  return apiFetch<MySummaryView>(getMeGetSummaryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getMeGetSummaryQueryKey = (params?: MeGetSummaryParams,) => {
+    return [
+    `/api/v1/me/summary`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getMeGetSummaryQueryOptions = <TData = Awaited<ReturnType<typeof meGetSummary>>, TError = ErrorType<ProblemDetails>>(params?: MeGetSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetSummary>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getMeGetSummaryQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof meGetSummary>>> = ({ signal }) => meGetSummary(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof meGetSummary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MeGetSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof meGetSummary>>>
+export type MeGetSummaryQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Tus jornadas de rep.DailyEmployeeFact de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099 y en orden), por semana (granularity=week, 31 días a lo más; la semana empieza el día del catálogo, lunes por omisión) o por mes (granularity=month, 12 meses a lo más). periods trae cada semana o mes del rango en orden, el primero y el último recortados al rango, tengan días o no; totals, todo el rango. Cada periodo cuenta los días por su fecha de jornada en la zona de tu centro. Las cifras son métricas met/v1 con numerador y cuántos días provisionales (provisional) y en disputa (disputed) incluyen: días programados y trabajados, horas programadas y trabajadas (value en horas, numerator en minutos) con su parte provisional y en disputa, differenceMinutes (trabajado menos programado: no son horas extra), días sin registro (programados, con su evaluación cerrada y sin marcaje vigente: Sin registro, nunca Falta), en revisión, corregidos, en disputa e incompletos. lates, notifiedLates, overtimeHours y authorizedAbsenceDays son null mientras no exista su fuente: no disponible, nunca 0; notices trae la leyenda (AuthorizedAbsencesNotRecorded, AuthorizedOvertimeNotRecorded). Solo ves lo tuyo: tu expediente en esta empresa; sin expediente vinculado, los periodos vienen sin días. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Tu resumen por semana o por mes: trabajado contra programado, días sin registro, en revisión, corregidos, en disputa e incompletos
+ */
+export function useMeGetSummary<TData = Awaited<ReturnType<typeof meGetSummary>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  MeGetSummaryParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetSummary>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof meGetSummary>>,
+          TError,
+          Awaited<ReturnType<typeof meGetSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Tus jornadas de rep.DailyEmployeeFact de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099 y en orden), por semana (granularity=week, 31 días a lo más; la semana empieza el día del catálogo, lunes por omisión) o por mes (granularity=month, 12 meses a lo más). periods trae cada semana o mes del rango en orden, el primero y el último recortados al rango, tengan días o no; totals, todo el rango. Cada periodo cuenta los días por su fecha de jornada en la zona de tu centro. Las cifras son métricas met/v1 con numerador y cuántos días provisionales (provisional) y en disputa (disputed) incluyen: días programados y trabajados, horas programadas y trabajadas (value en horas, numerator en minutos) con su parte provisional y en disputa, differenceMinutes (trabajado menos programado: no son horas extra), días sin registro (programados, con su evaluación cerrada y sin marcaje vigente: Sin registro, nunca Falta), en revisión, corregidos, en disputa e incompletos. lates, notifiedLates, overtimeHours y authorizedAbsenceDays son null mientras no exista su fuente: no disponible, nunca 0; notices trae la leyenda (AuthorizedAbsencesNotRecorded, AuthorizedOvertimeNotRecorded). Solo ves lo tuyo: tu expediente en esta empresa; sin expediente vinculado, los periodos vienen sin días. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Tu resumen por semana o por mes: trabajado contra programado, días sin registro, en revisión, corregidos, en disputa e incompletos
+ */
+export function useMeGetSummary<TData = Awaited<ReturnType<typeof meGetSummary>>, TError = ErrorType<ProblemDetails>>(
+ params?: MeGetSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetSummary>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof meGetSummary>>,
+          TError,
+          Awaited<ReturnType<typeof meGetSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Tus jornadas de rep.DailyEmployeeFact de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099 y en orden), por semana (granularity=week, 31 días a lo más; la semana empieza el día del catálogo, lunes por omisión) o por mes (granularity=month, 12 meses a lo más). periods trae cada semana o mes del rango en orden, el primero y el último recortados al rango, tengan días o no; totals, todo el rango. Cada periodo cuenta los días por su fecha de jornada en la zona de tu centro. Las cifras son métricas met/v1 con numerador y cuántos días provisionales (provisional) y en disputa (disputed) incluyen: días programados y trabajados, horas programadas y trabajadas (value en horas, numerator en minutos) con su parte provisional y en disputa, differenceMinutes (trabajado menos programado: no son horas extra), días sin registro (programados, con su evaluación cerrada y sin marcaje vigente: Sin registro, nunca Falta), en revisión, corregidos, en disputa e incompletos. lates, notifiedLates, overtimeHours y authorizedAbsenceDays son null mientras no exista su fuente: no disponible, nunca 0; notices trae la leyenda (AuthorizedAbsencesNotRecorded, AuthorizedOvertimeNotRecorded). Solo ves lo tuyo: tu expediente en esta empresa; sin expediente vinculado, los periodos vienen sin días. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Tu resumen por semana o por mes: trabajado contra programado, días sin registro, en revisión, corregidos, en disputa e incompletos
+ */
+export function useMeGetSummary<TData = Awaited<ReturnType<typeof meGetSummary>>, TError = ErrorType<ProblemDetails>>(
+ params?: MeGetSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetSummary>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Tus jornadas de rep.DailyEmployeeFact de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099 y en orden), por semana (granularity=week, 31 días a lo más; la semana empieza el día del catálogo, lunes por omisión) o por mes (granularity=month, 12 meses a lo más). periods trae cada semana o mes del rango en orden, el primero y el último recortados al rango, tengan días o no; totals, todo el rango. Cada periodo cuenta los días por su fecha de jornada en la zona de tu centro. Las cifras son métricas met/v1 con numerador y cuántos días provisionales (provisional) y en disputa (disputed) incluyen: días programados y trabajados, horas programadas y trabajadas (value en horas, numerator en minutos) con su parte provisional y en disputa, differenceMinutes (trabajado menos programado: no son horas extra), días sin registro (programados, con su evaluación cerrada y sin marcaje vigente: Sin registro, nunca Falta), en revisión, corregidos, en disputa e incompletos. lates, notifiedLates, overtimeHours y authorizedAbsenceDays son null mientras no exista su fuente: no disponible, nunca 0; notices trae la leyenda (AuthorizedAbsencesNotRecorded, AuthorizedOvertimeNotRecorded). Solo ves lo tuyo: tu expediente en esta empresa; sin expediente vinculado, los periodos vienen sin días. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Tu resumen por semana o por mes: trabajado contra programado, días sin registro, en revisión, corregidos, en disputa e incompletos
+ */
+export function useMeGetSummary<TData = Awaited<ReturnType<typeof meGetSummary>>, TError = ErrorType<ProblemDetails>>(
+ params?: MeGetSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meGetSummary>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getMeGetSummaryQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

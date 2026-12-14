@@ -3,9 +3,11 @@ using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Identity;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Organization.Domain.Invitations;
+using Jornada.Modules.Organization.Domain.Kiosks;
 using Jornada.Modules.Organization.Domain.Network;
 using Jornada.Modules.Organization.Domain.Policies;
 using Jornada.Modules.Organization.Employees;
+using Jornada.Modules.Organization.Kiosks;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -75,6 +77,12 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
     internal DbSet<GeofenceVersion> GeofenceVersions => Set<GeofenceVersion>();
 
+    internal DbSet<Kiosk> Kiosks => Set<Kiosk>();
+
+    internal DbSet<KioskStatus> KioskStatuses => Set<KioskStatus>();
+
+    internal DbSet<KioskPairingCode> KioskPairingCodes => Set<KioskPairingCode>();
+
     /// <summary>
     /// The options with the <c>geography</c> type of SQL Server (NetTopologySuite, BLK-F1-010 part 10b-1: <c>org.GeofenceVersion.Area</c>). Adding it twice
     /// changes nothing.
@@ -123,6 +131,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         ConfigureNetwork(modelBuilder);
         ConfigureInvitations(modelBuilder);
         ConfigureGeofences(modelBuilder);
+        ConfigureKiosks(modelBuilder);
     }
 
     /// <summary>Employers, their registrations with the IMSS, work sites and the employers of each work site (06 §3.3 and the DDL of §10.1).</summary>
@@ -765,6 +774,143 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
                 .HasDatabaseName("IX_GeofenceVersion_TenantId_GeofenceId_ValidFromUtc");
             entity.HasIndex(static version => new { version.TenantId, version.GeofenceId }).IsUnique().HasFilter("[ValidToUtc] IS NULL")
                 .HasDatabaseName("UQ_GeofenceVersion_TenantId_GeofenceId_Open");
+        });
+    }
+
+    /// <summary>The name of a kiosk (06 ENT-Kiosk: <c>nvarchar(100)</c>).</summary>
+    public const int KioskNameMaxLength = 100;
+
+    /// <summary>The public key of a kiosk as a JWK (06 ENT-Kiosk: <c>nvarchar(1000)</c>).</summary>
+    public const int KioskPublicKeyJwkMaxLength = 1000;
+
+    /// <summary>The reason of the revocation of a kiosk (06 ENT-Kiosk: <c>nvarchar(200)</c>).</summary>
+    public const int KioskRevokedReasonMaxLength = 200;
+
+    /// <summary>A SHA-256 (06: <c>binary(32)</c>): the thumbprint of the key of a kiosk and the hash of a pairing code.</summary>
+    public const int Sha256Length = 32;
+
+    // What the pairing writes on a kiosk, all at once (ADR-006: "generado por el servidor al emparejar"; 05 §7.4): before it, none; after it, all.
+    private static readonly string[] KioskPairingColumns =
+        ["PairedAtUtc", "PublicKeyJwk", "PublicKeyThumbprint", "KeyStorage", "QrSecretCipher", "QrSecretVersion", "QrSecretRotatedAtUtc", "OidcClientId"];
+
+    /// <summary>
+    /// The kiosks of the work sites, their heartbeat and their pairing codes (06 ENT-Kiosk, ENT-KioskStatus, ENT-KioskPairingCode; BLK-F1-024 part 24b).
+    /// The CHECKs keep each kiosk one: its words from <see cref="KioskVocabulary"/>, its short code 4 symbols of Crockford's base32 unique in the tenant, its
+    /// step from 15 to 120 seconds (the bounds of <see cref="RotatingQrKiosk"/>), what the pairing writes present all together or not at all, and its status
+    /// agreeing with its pairing and revocation. A pairing code lives at most 10 minutes from its creation and is redeemed inside them. The heartbeat and the
+    /// codes hang from the kiosk by a key that includes the tenant, so a row of one tenant never names the kiosk of another.
+    /// </summary>
+    private static void ConfigureKiosks(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Kiosk>(entity =>
+        {
+            entity.ToTable("Kiosk", static table =>
+            {
+                table.HasCheckConstraint("CK_Kiosk_Mode", $"[Mode] IN ({Quoted(KioskVocabulary.Modes)})");
+                table.HasCheckConstraint(
+                    "CK_Kiosk_ShortCode",
+                    $"DATALENGTH([ShortCode]) = {RotatingQrKiosk.ShortCodeLength} AND [ShortCode] NOT LIKE '%[^{RotatingQrKiosk.Crockford}]%'");
+                table.HasCheckConstraint("CK_Kiosk_IdentificationMethods", $"[IdentificationMethods] IN ({Quoted(KioskVocabulary.IdentificationMethodSets)})");
+                table.HasCheckConstraint("CK_Kiosk_KeyStorage", $"[KeyStorage] IS NULL OR [KeyStorage] IN ({Quoted(KioskVocabulary.KeyStorages)})");
+                table.HasCheckConstraint("CK_Kiosk_PublicKeyJwk", "[PublicKeyJwk] IS NULL OR ISJSON([PublicKeyJwk], OBJECT) = 1");
+                table.HasCheckConstraint("CK_Kiosk_QrSecretVersion", "[QrSecretVersion] IS NULL OR [QrSecretVersion] >= 1");
+                table.HasCheckConstraint(
+                    "CK_Kiosk_QrStepSeconds", $"[QrStepSeconds] BETWEEN {RotatingQrKiosk.MinStepSeconds} AND {RotatingQrKiosk.MaxStepSeconds}");
+                table.HasCheckConstraint(
+                    "CK_Kiosk_OidcClientId",
+                    $"[OidcClientId] IS NULL OR [OidcClientId] = CONCAT('{KioskVocabulary.OidcClientIdPrefix}', LOWER(CONVERT(char(36), [Id])))");
+                table.HasCheckConstraint("CK_Kiosk_Status", $"[Status] IN ({Quoted(KioskVocabulary.Statuses)})");
+                table.HasCheckConstraint(
+                    "CK_Kiosk_Paired",
+                    $"({string.Join(" AND ", KioskPairingColumns.Select(static column => $"[{column}] IS NULL"))}) "
+                    + $"OR ({string.Join(" AND ", KioskPairingColumns.Select(static column => $"[{column}] IS NOT NULL"))} "
+                    + "AND [QrSecretRotatedAtUtc] >= [PairedAtUtc])");
+
+                // A pending kiosk was neither paired nor revoked; an active one was paired and not revoked; a revoked one says when, paired or not. Each
+                // status is an implication, so a word outside the list is refused by CK_Kiosk_Status alone.
+                table.HasCheckConstraint(
+                    "CK_Kiosk_Lifecycle",
+                    $"([Status] <> '{KioskVocabulary.Pending}' OR ([PairedAtUtc] IS NULL AND [RevokedAtUtc] IS NULL)) "
+                    + $"AND ([Status] <> '{KioskVocabulary.Active}' OR ([PairedAtUtc] IS NOT NULL AND [RevokedAtUtc] IS NULL)) "
+                    + $"AND ([Status] <> '{KioskVocabulary.Revoked}' OR [RevokedAtUtc] IS NOT NULL)");
+                table.HasCheckConstraint("CK_Kiosk_RevokedReason", "[RevokedReason] IS NULL OR [RevokedAtUtc] IS NOT NULL");
+                table.HasCheckConstraint("CK_Kiosk_RevokedAtUtc", "[RevokedAtUtc] IS NULL OR [PairedAtUtc] IS NULL OR [RevokedAtUtc] >= [PairedAtUtc]");
+            });
+            entity.HasKey(static kiosk => kiosk.Id);
+
+            // The key with the tenant that the heartbeat and the pairing codes refer to.
+            entity.HasAlternateKey(static kiosk => new { kiosk.TenantId, kiosk.Id }).HasName("UQ_Kiosk_TenantId_Id");
+            entity.Property(static kiosk => kiosk.Name).HasMaxLength(KioskNameMaxLength);
+
+            // Binary collation: the words and codes are compared exactly, as the code does ('rotatingQr' is not 'RotatingQr', 'k7q3' is not 'K7Q3').
+            entity.Property(static kiosk => kiosk.Mode).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static kiosk => kiosk.ShortCode).HasMaxLength(6).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static kiosk => kiosk.IdentificationMethods).HasMaxLength(64).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static kiosk => kiosk.PublicKeyJwk).HasMaxLength(KioskPublicKeyJwkMaxLength);
+            entity.Property(static kiosk => kiosk.PublicKeyThumbprint).HasMaxLength(Sha256Length).IsFixedLength();
+            entity.Property(static kiosk => kiosk.KeyStorage).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static kiosk => kiosk.QrSecretCipher).HasMaxLength(KioskSecrets.CipherMaxLength);
+            entity.Property(static kiosk => kiosk.QrSecretRotatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static kiosk => kiosk.QrStepSeconds).HasDefaultValue((short)KioskVocabulary.DefaultQrStepSeconds);
+            entity.Property(static kiosk => kiosk.OidcClientId).HasMaxLength(100).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static kiosk => kiosk.Status).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue(KioskVocabulary.Pending);
+            entity.Property(static kiosk => kiosk.PairedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static kiosk => kiosk.RevokedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static kiosk => kiosk.RevokedReason).HasMaxLength(KioskRevokedReasonMaxLength);
+            entity.Property(static kiosk => kiosk.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static kiosk => kiosk.UpdatedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static kiosk => kiosk.RowVersion).IsRowVersion();
+            entity.HasOne<WorkSite>().WithMany().HasForeignKey(static kiosk => kiosk.WorkSiteId).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_Kiosk_WorkSite");
+
+            // 06: UQ (TenantId, ShortCode), the kiosk a QR names; and the kiosks of a work site (UX-093).
+            entity.HasIndex(static kiosk => new { kiosk.TenantId, kiosk.ShortCode }).IsUnique().HasDatabaseName("UQ_Kiosk_TenantId_ShortCode");
+            entity.HasIndex(static kiosk => new { kiosk.TenantId, kiosk.WorkSiteId }).HasDatabaseName("IX_Kiosk_TenantId_WorkSiteId");
+        });
+
+        modelBuilder.Entity<KioskStatus>(entity =>
+        {
+            entity.ToTable("KioskStatus", static table =>
+            {
+                table.HasCheckConstraint("CK_KioskStatus_QueueLength", "[QueueLength] >= 0");
+                table.HasCheckConstraint("CK_KioskStatus_BatteryPct", "[BatteryPct] IS NULL OR [BatteryPct] <= 100");
+            });
+
+            // 06: PK (TenantId, KioskId), one heartbeat per kiosk, updated in place; no RowVersion on purpose (05 §7.4).
+            entity.HasKey(static status => new { status.TenantId, status.KioskId });
+            entity.Property(static status => status.LastHeartbeatAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static status => status.AppVersion).HasMaxLength(32).IsUnicode(false);
+            entity.Property(static status => status.LastSyncAtUtc).HasColumnType("datetime2(3)");
+            entity.HasOne<Kiosk>().WithMany().HasForeignKey(static status => new { status.TenantId, status.KioskId })
+                .HasPrincipalKey(static kiosk => new { kiosk.TenantId, kiosk.Id }).OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_KioskStatus_Kiosk");
+        });
+
+        modelBuilder.Entity<KioskPairingCode>(entity =>
+        {
+            entity.ToTable("KioskPairingCode", static table =>
+            {
+                // The 10 minutes are held against the creation, which the command writes from the same clock as the expiry (a clock of the database a
+                // little behind the one of the application would otherwise shorten them).
+                table.HasCheckConstraint(
+                    "CK_KioskPairingCode_ExpiresAtUtc",
+                    "[ExpiresAtUtc] > [CreatedAtUtc] "
+                    + $"AND [ExpiresAtUtc] <= DATEADD(MINUTE, {KioskVocabulary.PairingCodeLifetimeMinutes}, [CreatedAtUtc])");
+                table.HasCheckConstraint(
+                    "CK_KioskPairingCode_UsedAtUtc", "[UsedAtUtc] IS NULL OR ([UsedAtUtc] >= [CreatedAtUtc] AND [UsedAtUtc] <= [ExpiresAtUtc])");
+            });
+            entity.HasKey(static code => code.Id);
+            entity.Property(static code => code.CodeHash).HasMaxLength(Sha256Length).IsFixedLength();
+            entity.Property(static code => code.ExpiresAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static code => code.UsedAtUtc).HasColumnType("datetime2(3)");
+            entity.Property(static code => code.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.HasOne<Kiosk>().WithMany().HasForeignKey(static code => new { code.TenantId, code.KioskId })
+                .HasPrincipalKey(static kiosk => new { kiosk.TenantId, kiosk.Id }).OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_KioskPairingCode_Kiosk");
+
+            // The redemption finds the code by its hash once the tenant of its short code is in SESSION_CONTEXT (06 ENT-KioskPairingCode); the codes of a
+            // kiosk, which a new one closes.
+            entity.HasIndex(static code => new { code.TenantId, code.CodeHash }).IsUnique().HasDatabaseName("UQ_KioskPairingCode_TenantId_CodeHash");
+            entity.HasIndex(static code => new { code.TenantId, code.KioskId }).HasDatabaseName("IX_KioskPairingCode_TenantId_KioskId");
         });
     }
 

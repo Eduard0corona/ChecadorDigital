@@ -25,7 +25,7 @@ public sealed partial class StructureEndpointsTests
     private static readonly Instant QuarterPastTen = Instant.FromUtc(2026, 12, 4, 4, 15);
 
     [Fact]
-    public async Task RF_REP_001_CA1_adapted_the_shift_of_22_00_with_40_scheduled_at_22_15_has_35_present_and_5_not_registered()
+    public async Task RF_REP_001_D54_interim_the_shift_of_22_00_with_40_scheduled_at_22_15_has_35_present_and_5_not_registered()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         var night = Enumerable.Range(0, 40).Select(static _ => Guid.CreateVersion7()).ToList();
@@ -36,7 +36,7 @@ public sealed partial class StructureEndpointsTests
             await TodayFactsAsync(api, [.. night.Select(static worker => NightShift(worker)), DayShift(day)]);
             await WorkingAsync(api, night.Take(35), QuarterPastTen);
 
-            // DD-3: "2 con retardo avisado" needs the notices of BLK-F2-005; late and lateNotified are null until then.
+            // D54 (DD-3): CA1 is not credited; "2 con retardo avisado" needs the notices of BLK-F2-005, late and lateNotified are null until then.
             var team = await TeamTodayAsync(admin, "?shift=22:00");
             team.Status.ShouldBe(HttpStatusCode.OK);
             (Counter(team.Body, "scheduled"), Counter(team.Body, "present"), Counter(team.Body, "notRegistered")).ShouldBe((40, 35, 5), "CA1");

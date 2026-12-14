@@ -29,6 +29,67 @@ export const esMX = {
     },
     recording: 'Registrando…',
   },
+  // The risk signals as whoever reviews reads them (RF-VER-012: "El motivo se muestra en lenguaje claro a RH"; 09 UX-071, `EvidencePanel`; BLK-F1-026
+  // part 26a): one sentence per name of the catalogue of 06 §3.6.1 (D35), the word of each severity of RN-143 and the category of the status of a
+  // punch when no signal says it (07 `StatusReasonCategory`). SUPUESTO: the words; 09 gives only the examples of the simulated location and the shared
+  // phone, and the second says "en poco tiempo" because the window of `SharedDevice` has no policy yet (03 §12.3). The worker never reads these: they
+  // see the category (RN-143, `page.punch.underReviewReason`).
+  riskSignal: {
+    code: {
+      NearDuplicate: 'El mismo tipo de registro se repitió en pocos segundos',
+      OffTripDestination: 'Registró fuera del destino de un viaje aprobado',
+      OutsideScheduleWork: 'Registró fuera de su horario de trabajo',
+      EvidenceReencoded: 'La foto traía metadatos y se limpiaron al guardarla',
+      ClockSkewExceeded: 'La hora del dispositivo no coincide con la del servidor',
+      PunchDuringAbsence: 'Registró durante una ausencia (vacaciones o incapacidad)',
+      LowLocationAccuracy: 'La ubicación llegó con poca precisión',
+      ApproximateLocationOnly: 'Solo compartió su ubicación aproximada',
+      SelfieQualityLow: 'No se distingue un rostro en la foto',
+      SequenceGap: 'Faltan registros intermedios del celular',
+      ForeignSite: 'Registró en un centro que no es el suyo',
+      KioskBurstPunches: 'Muchos registros seguidos en el mismo kiosco',
+      NewDeviceLogin: 'Inició sesión en un celular nuevo',
+      IpLocationMismatch: 'La red no corresponde a la ubicación reportada',
+      WeakKeyStorage: 'El celular no guarda su llave en un chip seguro',
+      TimeUnverifiable: 'No se pudo confirmar la hora del dispositivo',
+      OfflineDelayExceeded: 'Se envió después del tiempo permitido sin conexión',
+      OutOfSequence: 'No sigue el orden de su día (entrada, comida y salida)',
+      ImpossibleTravel: 'Está demasiado lejos de su registro anterior para el tiempo que pasó',
+      SharedDevice: 'Dos personas registraron desde el mismo celular en poco tiempo',
+      DeviceMismatch: 'Registró desde un celular que no es el suyo',
+      QrTokenExpired: 'El QR del kiosco ya había caducado',
+      AnonymizerIp: 'Registró desde una red que oculta su ubicación (VPN o proxy)',
+      DeviceIntegrityFailed: 'El celular o la app no pasaron la revisión de seguridad',
+      DeviceRevokedAfterCapture: 'El celular se desvinculó después de registrar',
+      KioskRevokedAfterCapture: 'El kiosco se dio de baja después de registrar',
+      NewDevice: 'Registró desde un celular vinculado hace menos de 24 horas',
+      EvidenceNotReceived: 'La foto que pide su regla no llegó',
+      MockLocationDetected: 'Ubicación simulada detectada en el celular',
+      QrTokenReplayed: 'El QR del kiosco ya se había usado',
+      KioskPinMismatch: 'El PIN capturado en el kiosco no coincide',
+      FaceMismatch: 'El rostro no coincide con la foto de su perfil',
+      LivenessFailed: 'No se confirmó que la foto sea de una persona presente',
+      KioskUnmanaged: 'El kiosco no está administrado como dispositivo de la empresa',
+    },
+    // A name the web does not know yet (a signal added to 06 §3.6.1 after this version of the web).
+    unknown: 'Otra señal de riesgo',
+    severity: {
+      High: 'Alto',
+      Medium: 'Medio',
+      Low: 'Bajo',
+      Info: 'Informativo',
+      none: 'Sin señales',
+    },
+    category: {
+      LocationNotVerified: 'No se confirmó la ubicación',
+      TimeNotVerified: 'No se confirmó la hora',
+      DeviceNotVerified: 'No se confirmó el dispositivo',
+      IdentityNotVerified: 'No se confirmó la identidad',
+      OutOfSequence: 'No sigue el orden de su día',
+      ManualReview: 'Se reabrió para revisarlo de nuevo',
+      none: 'Sin motivo registrado',
+    },
+  },
   // UX-012 in the web (`ReceiptCard`, 09 §2.4): the title by the state, the date, the place, the verification, the state, the folio and the
   // fingerprint. "Desde la web, red de la oficina" is the example of 09; the other places follow it. The methods are named with page.policies.methods.
   receipt: {
@@ -202,6 +263,13 @@ export const esMX = {
       label: 'Tema',
       light: 'Claro',
       dark: 'Oscuro',
+    },
+    // The bell of the header (09 §3.1, UX-040; BLK-F1-021 part 21d): its text, and its accessible name with the unread ones (UX-040 A11y: "3
+    // notificaciones sin leer"), which a polite region also says when the number grows.
+    notifications: {
+      label: 'Notificaciones',
+      unread: '{{count}} notificación sin leer',
+      unread_other: '{{count}} notificaciones sin leer',
     },
   },
   // The mobile app of the workers (BLK-F0-011).
@@ -542,6 +610,287 @@ export const esMX = {
         failed: {
           title: 'No pudimos exportar la lista',
           body: 'Intenta de nuevo.',
+        },
+      },
+    },
+    // UX-071 "Revisión de marcajes", its list (09 UX-071; RF-VER-014; BLK-F1-026 part 26a): the punches under review the person reaches, by risk and
+    // then by age (07 GET /punch-reviews), with the filters of RF-VER-014 (work site, reason, dates and risk). The empty state is the one of UX-071.
+    punchReviews: {
+      title: 'Revisión de marcajes',
+      intro:
+        'Los marcajes en revisión de las personas a tu alcance: primero los de riesgo más alto y, en cada nivel, los más antiguos. Mientras se revisan cuentan para la jornada, y ninguna señal descuenta ni sanciona por sí sola.',
+      filters: {
+        legend: 'Filtros de la revisión',
+        severity: 'Riesgo',
+        allSeverities: 'Todos los riesgos',
+        signal: 'Motivo',
+        allSignals: 'Todos los motivos',
+        workSite: 'Centro',
+        allWorkSites: 'Todos los centros',
+        loadingWorkSites: 'Cargando los centros…',
+        workSitesFailed: 'No pudimos cargar los centros. Puedes filtrar por lo demás.',
+        from: 'Desde',
+        to: 'Hasta',
+        datesHelp: 'Por el día del marcaje en la zona horaria de referencia de cada trabajador.',
+        dateOutOfRange: 'Escribe una fecha entre 1970 y 9999.',
+        toBeforeFrom: '«Hasta» no puede ser antes de «Desde».',
+        apply: 'Aplicar filtros',
+        clear: 'Limpiar filtros',
+      },
+      list: {
+        heading: 'Marcajes en revisión',
+        caption:
+          'Marcajes en revisión, del riesgo más alto al más bajo y, en cada nivel, del más antiguo al más reciente',
+        worker: 'Trabajador',
+        when: 'Fecha y hora',
+        type: 'Tipo',
+        method: 'Método',
+        reason: 'Motivo',
+        risk: 'Riesgo',
+        age: 'Antigüedad',
+        folio: 'Folio {{folio}}',
+        dateTime: '{{date}}, {{time}}',
+        noMethod: 'Ninguno',
+        otherMethod: 'Otro método',
+        loaded: 'Se muestra {{count}} marcaje en revisión.',
+        loaded_other: 'Se muestran {{count}} marcajes en revisión.',
+        moreAvailable: 'Hay más: usa «Cargar más» al final de la lista.',
+        more: 'Cargar más',
+        zone: 'Fecha y hora en la zona horaria de referencia de cada trabajador. Una hora «(estimada)» se registró sin conexión y el servidor no la observó.',
+      },
+      // The age of a punch (antigüedad, 09 UX-071): from its official time to now by the clock of the server.
+      age: {
+        now: 'hace un momento',
+        minutes: 'hace {{count}} min',
+        hours: 'hace {{count}} h',
+        days: 'hace {{count}} día',
+        days_other: 'hace {{count}} días',
+      },
+      empty: {
+        title: 'No hay marcajes en revisión. ¡Todo al día!',
+        body: 'Cuando un marcaje de las personas a tu alcance quede en revisión, aparecerá aquí.',
+        filteredTitle: 'Ningún marcaje en revisión con estos filtros',
+        filteredBody: 'Prueba con otros filtros o límpialos.',
+      },
+      failure: {
+        workSiteGoneTitle: 'El centro elegido ya no existe',
+        workSiteGoneBody: 'Elige otro centro o limpia los filtros.',
+        invalidTitle: 'No pudimos aplicar estos filtros',
+        invalidBody: 'Revisa las fechas e intenta de nuevo.',
+        offlineTitle: 'Sin conexión',
+        offlineBody: 'Revisa tu conexión e intenta de nuevo.',
+      },
+      // The search by folio of UX-071 (RF-MAR-012 CA1: "RH puede buscar el marcaje por ese folio"; BLK-F1-026 part 26b) over 07 GET /punches?folio=,
+      // for whoever reads the punches of others (Punch.View). The API answers the punch without its worker, so it opens in the panel only when it is
+      // one of the punches of the inbox loaded.
+      folio: {
+        heading: 'Buscar por folio',
+        label: 'Folio',
+        help: 'Como aparece en el comprobante, por ejemplo J-7K3P9-Q2D4X. Puedes escribirlo sin guiones.',
+        invalid: 'Escribe un folio como J-7K3P9-Q2D4X.',
+        search: 'Buscar',
+        notFound: 'Ningún marcaje a tu alcance tiene ese folio.',
+        found: 'Folio {{folio}}: {{type}} del {{when}}',
+        workSite: 'Centro: {{name}}',
+        open: 'Ver el detalle',
+        openContext: 'del marcaje {{folio}}',
+        notLoaded:
+          'Está en revisión, pero no entre los marcajes cargados. Limpia los filtros o usa «Cargar más» para verlo en la lista.',
+        forbidden: 'No tienes acceso a la búsqueda de marcajes.',
+        rejected: 'La búsqueda no aceptó ese folio. Revísalo e intenta de nuevo.',
+        offline: 'Sin conexión. Revisa tu conexión e intenta de nuevo.',
+        failed: 'No pudimos buscar el folio. Intenta de nuevo.',
+      },
+      // UX-071, its right side: the `EvidencePanel` of 09 §2.4 of the punch open, without its exact location and without its photo (BLK-F1-026 part
+      // 26b; D31): why it is under review, the result of each method, how it arrived, the note of the worker (D30) and their last 14 days, with
+      // "Validar" (V) and "Siguiente"/"Anterior" (J/K), shortcuts that are announced and can be turned off (WCAG 2.1.4).
+      evidence: {
+        heading: 'Detalle del marcaje',
+        pick: 'Elige un marcaje de la lista para ver por qué está en revisión, cómo llegó, la nota del trabajador y sus últimos 14 días.',
+        open: '{{name}}: ver el detalle de su marcaje del {{when}}',
+        subtitle: '{{type}} del {{when}}',
+        position: 'Marcaje {{position}} de {{count}} cargados.',
+        moved: 'Marcaje {{position}} de {{count}}: {{name}}, {{type}} del {{when}}.',
+        movedLabel: 'Marcaje abierto',
+        loading: 'Cargando el detalle…',
+        facts: {
+          folio: 'Folio',
+          status: 'Estado',
+          workSite: 'Centro',
+          municipality: 'Municipio del registro',
+          risk: 'Riesgo',
+          openCorrection: 'Tiene una corrección abierta.',
+        },
+        reasons: {
+          heading: 'Motivo y señales',
+          severity: 'riesgo {{severity}}',
+        },
+        methods: {
+          heading: 'Verificación',
+          none: 'Su regla no pidió ningún método.',
+          item: '{{method}}: {{result}}',
+          result: {
+            Pass: 'se confirmó',
+            Fail: 'no se confirmó',
+            Inside: 'dentro de la zona',
+            Outside: 'fuera de la zona',
+            Indeterminate: 'no se pudo saber',
+            Pending: 'pendiente',
+            unknown: 'resultado desconocido',
+          },
+        },
+        arrival: {
+          heading: 'Cómo llegó',
+          channel: 'Canal',
+          channels: {
+            App: 'App del celular',
+            Kiosk: 'Kiosco',
+            Web: 'Web',
+            Correction: 'Corrección aceptada',
+            SupervisorAssisted: 'Con un supervisor',
+            unknown: 'Otro canal',
+          },
+          connection: 'Conexión',
+          offline: 'Se registró sin conexión y se envió después',
+          online: 'En línea',
+          received: 'Recibido por el servidor',
+        },
+        note: {
+          heading: 'Nota del trabajador',
+          none: 'No dejó nota sobre este marcaje.',
+          written: 'Escrita el {{date}} a las {{time}}.',
+          removed: 'El texto de esta nota ya se borró al vencer su plazo de conservación.',
+          failed: 'No pudimos cargar la nota.',
+        },
+        history: {
+          heading: 'Últimos 14 días',
+          range: 'Del {{from}} al {{to}}:',
+          none: 'sin registros.',
+          valid: '{{count}} válido',
+          valid_other: '{{count}} válidos',
+          underReview: '{{count}} en revisión',
+          underReview_other: '{{count}} en revisión',
+          invalidated: '{{count}} invalidado',
+          invalidated_other: '{{count}} invalidados',
+          show: 'Ver día por día',
+          caption:
+            'Registros de {{name}} del {{from}} al {{to}}, del día más reciente al más antiguo',
+          day: 'Día',
+          punches: 'Registros',
+          dayName: '{{weekday}} {{date}}',
+          punch: '{{type}} {{time}}',
+          current: 'este marcaje',
+          empty: 'Sin registros',
+          loading: 'Cargando sus últimos 14 días…',
+          failed: 'No pudimos cargar sus últimos 14 días.',
+        },
+        unavailable: {
+          noAccess:
+            'Tu rol no permite ver el detalle de los marcajes. La lista muestra su motivo y su riesgo.',
+          forbidden: 'No tienes acceso al detalle de este marcaje.',
+          goneTitle: 'Este marcaje ya no está en tu bandeja',
+          goneBody:
+            'Ya no existe o ya no está a tu alcance. Aplica los filtros de nuevo para ver la bandeja al día.',
+          offline: 'Sin conexión. Revisa tu conexión e intenta de nuevo.',
+        },
+        actions: {
+          comment: 'Comentario de la validación',
+          commentHelp: 'Opcional. Hasta 1,000 caracteres.',
+          validate: 'Validar',
+          validateContext: 'el marcaje de {{name}}',
+          validating: 'Validando…',
+          previous: 'Anterior',
+          next: 'Siguiente',
+          settled: 'Ya no está en revisión: no hay nada que validar.',
+          readOnly: 'Solo lectura: tu rol no valida marcajes.',
+        },
+        result: {
+          label: 'Resultado de la revisión',
+          validated: 'Validaste el marcaje {{folio}} de {{name}}. Ahora está «Válido».',
+          notUnderReview:
+            'El marcaje {{folio}} ya no estaba en revisión. Te mostramos su estado actual.',
+          running:
+            'La validación del marcaje {{folio}} sigue en proceso. Intenta de nuevo en unos segundos.',
+          ownPunch:
+            'No puedes validar el marcaje {{folio}}: nadie valida sus propios marcajes. Pide a otra persona que lo revise.',
+          forbidden: 'No tienes permiso para validar el marcaje {{folio}}.',
+          gone: 'El marcaje {{folio}} ya no está en tu bandeja: ya no existe o ya no está a tu alcance.',
+          // The answer was lost (no connection, or a 5xx): the API may have validated it (07 §1.4). The same key goes again, and the punch is read again
+          // meanwhile.
+          offline:
+            'Sin conexión: no sabemos si el marcaje {{folio}} se validó. Intenta de nuevo; no se validará dos veces.',
+          serverError:
+            'No sabemos si el marcaje {{folio}} se validó: el servidor no respondió. Intenta de nuevo; no se validará dos veces.',
+          failed: 'No pudimos validar el marcaje {{folio}}. Intenta de nuevo.',
+        },
+        shortcuts: {
+          toggle: 'Usar atajos de teclado',
+          on: 'V valida el marcaje abierto, J abre el siguiente y K el anterior. No funcionan mientras escribes en un campo.',
+          off: 'Los atajos están desactivados. Usa los botones «Validar», «Siguiente» y «Anterior».',
+        },
+      },
+      // UX-071, the validation in batch (RN-206; BLK-F1-026 part 26f) over 07 POST /punch-reviews/validate-batch: a box per row, "Validar
+      // seleccionados (N)" and a confirmation with the count and the reasons included. "Seleccionar todos" leaves out the punches of risk Alto, which
+      // are marked one by one (UX-071, Validaciones), and a batch holds at most 50 punches.
+      batch: {
+        column: 'Lote',
+        help: 'Marca los marcajes que ya revisaste para validarlos juntos, hasta 50 por lote. «Seleccionar todos» deja fuera los de riesgo Alto: márcalos uno por uno.',
+        selectAll: 'Seleccionar todos menos los de riesgo Alto, hasta 50',
+        select: 'Incluir en el lote el marcaje de {{name}} del {{when}}',
+        highRisk:
+          'Riesgo Alto: «Seleccionar todos» no lo incluye. Márcalo solo si ya revisaste su evidencia.',
+        limit:
+          'Llegaste al máximo de 50 marcajes por lote. Valida estos y después elige los demás.',
+        validate: 'Validar seleccionados ({{count}})',
+        dialog: {
+          title: '¿Validar {{count}} marcaje en revisión?',
+          title_other: '¿Validar {{count}} marcajes en revisión?',
+          body: 'Cada uno pasará a «Válido» y quedará registrado que tú lo validaste. El marcaje no cambia: ni su hora ni sus datos.',
+          reasons: 'Motivos incluidos',
+          reason: '{{reason}}: {{count}} marcaje',
+          reason_other: '{{reason}}: {{count}} marcajes',
+          highRisk: 'Incluye {{count}} marcaje de riesgo Alto que marcaste tú.',
+          highRisk_other: 'Incluye {{count}} marcajes de riesgo Alto que marcaste uno por uno.',
+          comment: 'Comentario para todos',
+          commentHelp: 'Opcional. Cada marcaje lo guarda en su historial. Hasta 1,000 caracteres.',
+          confirm: 'Validar {{count}} marcaje',
+          confirm_other: 'Validar {{count}} marcajes',
+        },
+        result: {
+          label: 'Resultado de la validación en lote',
+          validated: 'Se validó el marcaje del lote.',
+          validated_other: 'Se validaron los {{count}} marcajes del lote.',
+          partial: 'Se validó {{count}} de {{total}} marcajes.',
+          partial_other: 'Se validaron {{count}} de {{total}} marcajes.',
+          none: 'No se validó el marcaje del lote.',
+          none_other: 'No se validó ninguno de los {{count}} marcajes del lote.',
+          failures: 'No se validó {{count}} marcaje:',
+          failures_other: 'No se validaron {{count}} marcajes:',
+          // One punch of the batch that the API did not validate (07 PunchValidationOutcome.outcome), by its folio (09 §2.5).
+          item: {
+            ownPunch: 'Marcaje {{folio}} de {{name}}: nadie valida sus propios marcajes.',
+            notUnderReview:
+              'Marcaje {{folio}} de {{name}}: ya no estaba en revisión. Te mostramos su estado actual.',
+            busy: 'Marcaje {{folio}} de {{name}}: se estaba registrando otro cambio de su trabajador. Sigue seleccionado para que lo intentes de nuevo.',
+            failed: 'Marcaje {{folio}} de {{name}}: no se validó.',
+          },
+          // The answer of the batch was lost: the API may have validated it (07 §1.4). The same key goes again, and the punches are read again.
+          offline:
+            'Sin conexión: no sabemos si se validó el marcaje del lote. Revisa la lista e intenta de nuevo; no se validará dos veces.',
+          offline_other:
+            'Sin conexión: no sabemos si se validaron los {{count}} marcajes del lote. Revisa la lista e intenta de nuevo con los que sigan seleccionados; ninguno se validará dos veces.',
+          serverError:
+            'No sabemos si se validó el marcaje del lote: el servidor no respondió. Revisa la lista e intenta de nuevo; no se validará dos veces.',
+          serverError_other:
+            'No sabemos si se validaron los {{count}} marcajes del lote: el servidor no respondió. Revisa la lista e intenta de nuevo con los que sigan seleccionados; ninguno se validará dos veces.',
+          running: 'La validación del lote sigue en proceso. Intenta de nuevo en unos segundos.',
+          applied:
+            'El lote ya se había aplicado, pero su respuesta se perdió. Te mostramos el estado de cada marcaje en la lista.',
+          gone: 'No se validó ninguno: uno o más marcajes ya no están en tu bandeja (ya no existen o ya no están a tu alcance). Aplica los filtros de nuevo para ver la bandeja al día.',
+          forbidden: 'No se validó ninguno: no tienes permiso para validar estos marcajes.',
+          invalid:
+            'No se validó ninguno: un lote lleva de 1 a 50 marcajes distintos y un comentario de hasta 1,000 caracteres.',
+          failed: 'No pudimos validar el lote. Intenta de nuevo.',
         },
       },
     },
@@ -3682,6 +4031,53 @@ export const esMX = {
       download: 'Descargar el aviso de privacidad integral (archivo de texto)',
       backToDay: 'Volver a Mi jornada',
       backToDocuments: 'Volver a Mis documentos',
+    },
+    // UX-040, the tab Bandeja (`/mi/notificaciones`, 09 §3.2; RF-NOT-002; BLK-F1-021 part 21d): every person of a tenant over their own notifications.
+    // The empty state is the one of UX-040; the filter by read mark is RF-NOT-002's "Leídas y no leídas". The tab Preferencias is of BLK-F2-007.
+    notifications: {
+      title: 'Notificaciones',
+      intro:
+        'Los avisos de los últimos 90 días, del más reciente al más antiguo. Al abrir uno, lo marcamos como leído y te llevamos a su pantalla.',
+      filter: {
+        label: 'Mostrar',
+        all: 'Todas',
+        unread: 'Sin leer',
+        read: 'Leídas',
+      },
+      list: {
+        label: 'Tus notificaciones, de la más reciente a la más antigua',
+        unread: 'Sin leer',
+        more: 'Cargar más notificaciones',
+      },
+      // When a notification arrived (UX-040: "hora relativa"), by the clock of the server; from a week on, its date.
+      time: {
+        now: 'Hace un momento',
+        minutes: 'Hace {{count}} min',
+        hours: 'Hace {{count}} h',
+        days: 'Hace {{count}} día',
+        days_other: 'Hace {{count}} días',
+        date: 'El {{date}}',
+      },
+      zone: 'Las fechas son de la Ciudad de México.',
+      markAll: {
+        action: 'Marcar todo como leído',
+        done: 'Listo: marcamos todas tus notificaciones como leídas.',
+        failed: 'No pudimos marcar tus notificaciones como leídas. Intenta de nuevo.',
+      },
+      open: {
+        failed: 'No pudimos abrir la notificación. Intenta de nuevo.',
+        gone: 'Esa notificación ya no está disponible. Actualizamos la lista.',
+        noRoute:
+          'No podemos abrir la pantalla de esta notificación desde aquí. La dejamos sin leer para que no se te pase.',
+      },
+      empty: {
+        title: 'No tienes notificaciones.',
+        body: 'Aquí verás los avisos sobre tu registro, tus correcciones y tus documentos.',
+        unreadTitle: 'No tienes notificaciones sin leer.',
+        unreadBody: 'Elige «Todas» en «Mostrar» para ver las que ya leíste.',
+        readTitle: 'No tienes notificaciones leídas.',
+        readBody: 'Cuando abras una notificación, aparecerá aquí.',
+      },
     },
     assistant: {
       title: 'Asistente de configuración',

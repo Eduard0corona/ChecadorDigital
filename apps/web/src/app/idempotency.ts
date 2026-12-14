@@ -1,3 +1,4 @@
+import type { ApiProblem } from '@jornada/api-client';
 import { useRef } from 'react';
 
 /** The key of the operation of a form, and how to forget it once that operation went through. */
@@ -37,3 +38,10 @@ export function useIdempotencyKey(): IdempotencyKeys {
 export function withIdempotencyKey(key: string): RequestInit {
   return { headers: { 'Idempotency-Key': key } };
 }
+
+/**
+ * Whether the server may have done an operation although the answer says otherwise: no usable answer (the network), or a 5xx (a gateway or a balancer
+ * that cut the answer after the API saved it, 502/503/504). Then the same body goes again with the same key, never a new one, and what the operation
+ * changed is read again rather than taken as not done. Only a 4xx is an answer of the API that did nothing (or, a 409, that says what happened).
+ */
+export const mayHaveArrived = (error: ApiProblem) => error.isNetworkError || error.status >= 500;

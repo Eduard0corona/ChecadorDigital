@@ -57,3 +57,402 @@ export const MeGetPunchContextResponse = zod.object({
 })])
 })
 
+/**
+ * Tus jornadas de rep.DailyEmployeeFact de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099 y en orden), por semana (granularity=week, 31 días a lo más; la semana empieza el día del catálogo, lunes por omisión) o por mes (granularity=month, 12 meses a lo más). periods trae cada semana o mes del rango en orden, el primero y el último recortados al rango, tengan días o no; totals, todo el rango. Cada periodo cuenta los días por su fecha de jornada en la zona de tu centro. Las cifras son métricas met/v1 con numerador y cuántos días provisionales (provisional) y en disputa (disputed) incluyen: días programados y trabajados, horas programadas y trabajadas (value en horas, numerator en minutos) con su parte provisional y en disputa, differenceMinutes (trabajado menos programado: no son horas extra), días sin registro (programados, con su evaluación cerrada y sin marcaje vigente: Sin registro, nunca Falta), en revisión, corregidos, en disputa e incompletos. lates, notifiedLates, overtimeHours y authorizedAbsenceDays son null mientras no exista su fuente: no disponible, nunca 0; notices trae la leyenda (AuthorizedAbsencesNotRecorded, AuthorizedOvertimeNotRecorded). Solo ves lo tuyo: tu expediente en esta empresa; sin expediente vinculado, los periodos vienen sin días. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Tu resumen por semana o por mes: trabajado contra programado, días sin registro, en revisión, corregidos, en disputa e incompletos
+ */
+export const MeGetSummaryQueryParams = zod.object({
+  "granularity": zod.string().optional(),
+  "from": zod.string().optional(),
+  "to": zod.string().optional()
+})
+
+export const meGetSummaryResponseTotalsDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsScheduledDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsScheduledDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsScheduledDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsScheduledDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsScheduledDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsWorkedDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsWorkedDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsWorkedDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsWorkedDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsWorkedDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsScheduledHoursTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsScheduledHoursTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsScheduledHoursTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsScheduledHoursTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsScheduledHoursTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsWorkedHoursTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsWorkedHoursTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsWorkedHoursTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsWorkedHoursTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsWorkedHoursTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsProvisionalHoursTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsProvisionalHoursTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsProvisionalHoursTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsProvisionalHoursTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsProvisionalHoursTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDisputedHoursTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsDisputedHoursTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDisputedHoursTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDisputedHoursTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDisputedHoursTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDifferenceMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDaysWithoutRecordTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsDaysWithoutRecordTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDaysWithoutRecordTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDaysWithoutRecordTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDaysWithoutRecordTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsUnderReviewDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsUnderReviewDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsUnderReviewDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsUnderReviewDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsUnderReviewDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsCorrectedDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsCorrectedDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsCorrectedDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsCorrectedDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsCorrectedDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDisputedDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsDisputedDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDisputedDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDisputedDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsDisputedDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsIncompleteDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsIncompleteDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsIncompleteDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsIncompleteDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsIncompleteDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsLatesTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsLatesTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsLatesTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsLatesTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsLatesTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsNotifiedLatesTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsNotifiedLatesTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsNotifiedLatesTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsNotifiedLatesTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsNotifiedLatesTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsOvertimeHoursTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsOvertimeHoursTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsOvertimeHoursTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsOvertimeHoursTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsOvertimeHoursTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsAuthorizedAbsenceDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponseTotalsAuthorizedAbsenceDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsAuthorizedAbsenceDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsAuthorizedAbsenceDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponseTotalsAuthorizedAbsenceDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresScheduledDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresScheduledDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresScheduledDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresScheduledDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresScheduledDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresWorkedDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresWorkedDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresWorkedDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresWorkedDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresWorkedDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresScheduledHoursTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresScheduledHoursTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresScheduledHoursTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresScheduledHoursTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresScheduledHoursTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresWorkedHoursTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresWorkedHoursTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresWorkedHoursTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresWorkedHoursTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresWorkedHoursTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresProvisionalHoursTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresProvisionalHoursTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresProvisionalHoursTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresProvisionalHoursTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresProvisionalHoursTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDisputedHoursTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresDisputedHoursTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDisputedHoursTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDisputedHoursTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDisputedHoursTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDifferenceMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDaysWithoutRecordTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresDaysWithoutRecordTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDaysWithoutRecordTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDaysWithoutRecordTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDaysWithoutRecordTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresUnderReviewDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresUnderReviewDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresUnderReviewDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresUnderReviewDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresUnderReviewDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresCorrectedDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresCorrectedDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresCorrectedDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresCorrectedDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresCorrectedDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDisputedDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresDisputedDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDisputedDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDisputedDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresDisputedDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresIncompleteDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresIncompleteDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresIncompleteDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresIncompleteDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresIncompleteDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresLatesTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresLatesTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresLatesTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresLatesTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresLatesTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresNotifiedLatesTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresNotifiedLatesTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresNotifiedLatesTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresNotifiedLatesTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresNotifiedLatesTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresOvertimeHoursTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresOvertimeHoursTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresOvertimeHoursTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresOvertimeHoursTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresOvertimeHoursTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresAuthorizedAbsenceDaysTwoValueRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$');
+export const meGetSummaryResponsePeriodsItemFiguresAuthorizedAbsenceDaysTwoNumeratorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresAuthorizedAbsenceDaysTwoDenominatorRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresAuthorizedAbsenceDaysTwoProvisionalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const meGetSummaryResponsePeriodsItemFiguresAuthorizedAbsenceDaysTwoDisputedRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const MeGetSummaryResponse = zod.object({
+  "metricVersion": zod.string(),
+  "asOf": zod.string(),
+  "dataAsOf": zod.string().nullable(),
+  "from": zod.string(),
+  "to": zod.string(),
+  "granularity": zod.string(),
+  "weekStart": zod.string().nullable(),
+  "notices": zod.array(zod.string()),
+  "totals": zod.object({
+  "days": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsDaysRegExpTwo)]),
+  "scheduledDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsScheduledDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsScheduledDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsScheduledDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsScheduledDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsScheduledDaysTwoDisputedRegExpTwo)])
+})]),
+  "workedDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsWorkedDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsWorkedDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsWorkedDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsWorkedDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsWorkedDaysTwoDisputedRegExpTwo)])
+})]),
+  "scheduledHours": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsScheduledHoursTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsScheduledHoursTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsScheduledHoursTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsScheduledHoursTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsScheduledHoursTwoDisputedRegExpTwo)])
+})]),
+  "workedHours": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsWorkedHoursTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsWorkedHoursTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsWorkedHoursTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsWorkedHoursTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsWorkedHoursTwoDisputedRegExpTwo)])
+})]),
+  "provisionalHours": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsProvisionalHoursTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsProvisionalHoursTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsProvisionalHoursTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsProvisionalHoursTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsProvisionalHoursTwoDisputedRegExpTwo)])
+})]),
+  "disputedHours": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsDisputedHoursTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsDisputedHoursTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsDisputedHoursTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsDisputedHoursTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsDisputedHoursTwoDisputedRegExpTwo)])
+})]),
+  "differenceMinutes": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsDifferenceMinutesRegExpTwo)]),
+  "daysWithoutRecord": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsDaysWithoutRecordTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsDaysWithoutRecordTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsDaysWithoutRecordTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsDaysWithoutRecordTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsDaysWithoutRecordTwoDisputedRegExpTwo)])
+})]),
+  "underReviewDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsUnderReviewDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsUnderReviewDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsUnderReviewDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsUnderReviewDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsUnderReviewDaysTwoDisputedRegExpTwo)])
+})]),
+  "correctedDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsCorrectedDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsCorrectedDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsCorrectedDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsCorrectedDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsCorrectedDaysTwoDisputedRegExpTwo)])
+})]),
+  "disputedDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsDisputedDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsDisputedDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsDisputedDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsDisputedDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsDisputedDaysTwoDisputedRegExpTwo)])
+})]),
+  "incompleteDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsIncompleteDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsIncompleteDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsIncompleteDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsIncompleteDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsIncompleteDaysTwoDisputedRegExpTwo)])
+})]),
+  "lates": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsLatesTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsLatesTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsLatesTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsLatesTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsLatesTwoDisputedRegExpTwo)])
+})]),
+  "notifiedLates": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsNotifiedLatesTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsNotifiedLatesTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsNotifiedLatesTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsNotifiedLatesTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsNotifiedLatesTwoDisputedRegExpTwo)])
+})]),
+  "overtimeHours": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsOvertimeHoursTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsOvertimeHoursTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsOvertimeHoursTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsOvertimeHoursTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsOvertimeHoursTwoDisputedRegExpTwo)])
+})]),
+  "authorizedAbsenceDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponseTotalsAuthorizedAbsenceDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsAuthorizedAbsenceDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponseTotalsAuthorizedAbsenceDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsAuthorizedAbsenceDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponseTotalsAuthorizedAbsenceDaysTwoDisputedRegExpTwo)])
+})])
+}),
+  "periods": zod.array(zod.object({
+  "start": zod.string(),
+  "end": zod.string(),
+  "figures": zod.object({
+  "days": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresDaysRegExpTwo)]),
+  "scheduledDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresScheduledDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresScheduledDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresScheduledDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresScheduledDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresScheduledDaysTwoDisputedRegExpTwo)])
+})]),
+  "workedDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresWorkedDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresWorkedDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresWorkedDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresWorkedDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresWorkedDaysTwoDisputedRegExpTwo)])
+})]),
+  "scheduledHours": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresScheduledHoursTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresScheduledHoursTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresScheduledHoursTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresScheduledHoursTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresScheduledHoursTwoDisputedRegExpTwo)])
+})]),
+  "workedHours": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresWorkedHoursTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresWorkedHoursTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresWorkedHoursTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresWorkedHoursTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresWorkedHoursTwoDisputedRegExpTwo)])
+})]),
+  "provisionalHours": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresProvisionalHoursTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresProvisionalHoursTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresProvisionalHoursTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresProvisionalHoursTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresProvisionalHoursTwoDisputedRegExpTwo)])
+})]),
+  "disputedHours": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresDisputedHoursTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresDisputedHoursTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresDisputedHoursTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresDisputedHoursTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresDisputedHoursTwoDisputedRegExpTwo)])
+})]),
+  "differenceMinutes": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresDifferenceMinutesRegExpTwo)]),
+  "daysWithoutRecord": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresDaysWithoutRecordTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresDaysWithoutRecordTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresDaysWithoutRecordTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresDaysWithoutRecordTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresDaysWithoutRecordTwoDisputedRegExpTwo)])
+})]),
+  "underReviewDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresUnderReviewDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresUnderReviewDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresUnderReviewDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresUnderReviewDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresUnderReviewDaysTwoDisputedRegExpTwo)])
+})]),
+  "correctedDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresCorrectedDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresCorrectedDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresCorrectedDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresCorrectedDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresCorrectedDaysTwoDisputedRegExpTwo)])
+})]),
+  "disputedDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresDisputedDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresDisputedDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresDisputedDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresDisputedDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresDisputedDaysTwoDisputedRegExpTwo)])
+})]),
+  "incompleteDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresIncompleteDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresIncompleteDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresIncompleteDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresIncompleteDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresIncompleteDaysTwoDisputedRegExpTwo)])
+})]),
+  "lates": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresLatesTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresLatesTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresLatesTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresLatesTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresLatesTwoDisputedRegExpTwo)])
+})]),
+  "notifiedLates": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresNotifiedLatesTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresNotifiedLatesTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresNotifiedLatesTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresNotifiedLatesTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresNotifiedLatesTwoDisputedRegExpTwo)])
+})]),
+  "overtimeHours": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresOvertimeHoursTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresOvertimeHoursTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresOvertimeHoursTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresOvertimeHoursTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresOvertimeHoursTwoDisputedRegExpTwo)])
+})]),
+  "authorizedAbsenceDays": zod.union([zod.null(),zod.object({
+  "value": zod.union([zod.number(),zod.stringFormat('double', meGetSummaryResponsePeriodsItemFiguresAuthorizedAbsenceDaysTwoValueRegExpTwo)]).nullable(),
+  "numerator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresAuthorizedAbsenceDaysTwoNumeratorRegExpTwo)]).nullable(),
+  "denominator": zod.union([zod.int(),zod.stringFormat('int64', meGetSummaryResponsePeriodsItemFiguresAuthorizedAbsenceDaysTwoDenominatorRegExpTwo)]).nullable(),
+  "provisional": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresAuthorizedAbsenceDaysTwoProvisionalRegExpTwo)]),
+  "disputed": zod.union([zod.int(),zod.stringFormat('int32', meGetSummaryResponsePeriodsItemFiguresAuthorizedAbsenceDaysTwoDisputedRegExpTwo)])
+})])
+})
+}))
+})
+

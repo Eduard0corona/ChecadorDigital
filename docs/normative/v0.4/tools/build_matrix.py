@@ -13,7 +13,11 @@ Se apoya en tools/check_refs.py (definiciones y secciones por ID) y agrega:
     o la sección que define B menciona A;
   * nombres de entidad del glosario en los bloques de 10 (`Punch`, `org.TeamMembership`)
     -> ENT-*, y rutas de 07 (`/api/v1/sync/punches`) -> API-*;
-  * grupos API cuyos renglones en 07 trazan un RF que el bloque implementa.
+  * grupos API cuyos renglones en 07 trazan un RF que el bloque implementa, salvo los
+    renglones que declaran su bloque dueño ("dueño: BLK-F1-028"): esos asignan su grupo
+    solo a ese bloque, y sus RF siguen trazados (vínculos de 12) sin asignar el grupo a
+    los demás bloques que los implementan, que consumen el dato o cumplen el RF de forma
+    transversal (07 §3).
 """
 from __future__ import annotations
 
@@ -27,6 +31,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_refs as cr  # noqa: E402
 
 DOCS = cr.DEFAULT_DOCS
+# renglón de 07 que declara el bloque dueño de su ruta ("dueño: BLK-F1-028"; admite varios, separados por coma o "y")
+OWNER_RE = re.compile(r"\bdueño:\s*(BLK-F\d-\d{3}(?:\s*(?:,|y)\s*BLK-F\d-\d{3})*)", re.IGNORECASE)
 NUM_ID = re.compile(r"(?<![\w-])((?:NRM|PRV|SEC|RNF|RN|MET|REP|UX|TST)-|RF-[A-Z]{3}-|BLK-F\d-|CP-)(\d{2,3})(?![\w])")
 TAIL = re.compile(r"^\s*(\([^)]*\)\s*)?(?P<op>\.\.|…|–|—|,|/|\by\b)\s*(?:(?P<p>(?:NRM|PRV|SEC|RNF|RN|MET|REP|UX|TST)-|RF-[A-Z]{3}-|BLK-F\d-|CP-))?(?P<n>\d{2,3})(?![\d\w:])")
 
@@ -91,6 +97,7 @@ def load():
     # rutas de 07 -> API
     route_to_api: dict[str, str] = {}
     api_rf: dict[str, set[str]] = defaultdict(set)
+    api_owner: dict[str, set[str]] = defaultdict(set)  # BLK -> grupos de las rutas de las que se declara dueño
     secondary = set()  # segundo ID de encabezados compartidos ("API-Reports y API-Metrics")
     for id_, defs in definitions.items():
         if id_.startswith("API-"):
@@ -108,6 +115,13 @@ def load():
                 continue
             for path in re.findall(r"`(/[a-z0-9{}/._-]+)", ln):
                 route_to_api.setdefault(path.rstrip("/"), id_)
+            owner = OWNER_RE.search(ln)
+            if owner:
+                # la ruta es de ese bloque: sus RF no asignan el grupo a otros bloques
+                for b in re.findall(r"BLK-F\d-\d{3}", owner.group(1)):
+                    if b in defined:
+                        api_owner[b].add(id_)
+                continue
             api_rf[id_] |= {x for x in expand(ln, defined) if x.startswith("RF-")}
     # puentes BLK -> ENT/API desde el texto de 10
     blk_ent: dict[str, set[str]] = defaultdict(set)
@@ -135,6 +149,7 @@ def load():
                 blk_api[id_].add(api)
         blk_ent[id_] |= {x for x in own if x.startswith("ENT-")}
         blk_api[id_] |= {x for x in own if x.startswith("API-")}
+        blk_api[id_] |= api_owner.get(id_, set())
     back: dict[str, set[str]] = defaultdict(set)
     for a, rs in refs.items():
         for b in rs:

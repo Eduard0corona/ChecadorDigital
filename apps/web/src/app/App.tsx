@@ -27,6 +27,8 @@ import { NewEmployerRegistrationPage } from '../pages/employers/NewEmployerRegis
 import { MyDayPage } from '../pages/my/MyDayPage';
 import { MyDocumentsPage } from '../pages/my/MyDocumentsPage';
 import { MyFullPrivacyNoticePage } from '../pages/my/MyFullPrivacyNoticePage';
+import { NotificationsPage } from '../pages/notifications/NotificationsPage';
+import { NOTIFICATION_PERMISSION } from '../pages/notifications/notifications';
 import {
   NotFoundPage,
   HomePage,
@@ -49,6 +51,7 @@ import { VerificationRuleFormPage } from '../pages/policies/VerificationRuleForm
 import { VerificationRulesPage } from '../pages/policies/VerificationRulesPage';
 import { NewRegulatoryVersionPage } from '../pages/regulatory/NewRegulatoryVersionPage';
 import { RegulatoryCatalogPage } from '../pages/regulatory/RegulatoryCatalogPage';
+import { PunchReviewsPage } from '../pages/reviews/PunchReviewsPage';
 import { AssignmentsPage } from '../pages/schedules/AssignmentsPage';
 import { EndAssignmentPage } from '../pages/schedules/EndAssignmentPage';
 import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
@@ -117,6 +120,8 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   '/mi': <MyDayPage />,
   '/mi/documentos': <MyDocumentsPage />,
   '/personas': <PeoplePage />,
+  // UX-071 "Revisión de marcajes" (BLK-F1-026 part 26a): the section "Asistencia" opens on the review inbox, its list with its filters.
+  '/asistencia': <PunchReviewsPage />,
   // UX-075 (BLK-F1-029 part 29j-1): the section "Autoridad" opens on the export for the authority.
   '/autoridad': <AuthorityExportPage />,
   // UX-076 (BLK-F1-029 part 29k): the audit log, its tab "Acciones"; the tab "Exportaciones" is the route below.
@@ -181,6 +186,16 @@ export const routes: RouteObject[] = [
         element: (
           <RequireOwnPermission permission="Agreement.AcceptOwn">
             <MyFullPrivacyNoticePage />
+          </RequireOwnPermission>
+        ),
+      },
+      // UX-040, the inbox the bell opens (09 §3.2 `/mi/notificaciones`; BLK-F1-021 part 21d): of every person of a tenant over themselves, with the
+      // permission the API reads it with (07 API-Notifications, Notification.ManageOwn); the platform holds none and the API refuses it anyway.
+      {
+        path: 'mi/notificaciones',
+        element: (
+          <RequireOwnPermission permission={NOTIFICATION_PERMISSION}>
+            <NotificationsPage />
           </RequireOwnPermission>
         ),
       },

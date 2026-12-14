@@ -21,6 +21,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Vectores dorados del QR rotativo (05 §7.3, ADR-006; BLK-F1-024 parte 24a): los comparte la app del kiosco cuando exista. -->
+    <None Include="..\fixtures\rotating-qr\jqr1-vectors.json" Link="Fixtures\jqr1-vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

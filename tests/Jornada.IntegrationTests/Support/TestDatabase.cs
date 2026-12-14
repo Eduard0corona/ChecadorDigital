@@ -56,6 +56,24 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("compl.PrivacyNoticeVersion", TableClass.ContentImmutable, MutableColumns: ["Status"]),
         new TableRule("compl.ConsentEvent", TableClass.AppendOnly),
         new TableRule("compl.DpaAcceptance", TableClass.AppendOnly),
+        new TableRule(
+            "compl.LegalHold",
+            TableClass.ContentImmutable,
+            MutableColumns: ["Status", "ReleasedByUserId", "ReleasedAtUtc", "ReleaseReason", "UpdatedAtUtc", "UpdatedByUserId"]),
+        new TableRule("compl.LegalHoldCategory", TableClass.AppendOnly),
+        new TableRule("compl.RetentionRun", TableClass.ContentImmutable, MutableColumns: ["Status", "CompletedAtUtc", "SummaryJson"]),
+        new TableRule("compl.PurgeLogEntry", TableClass.AppendOnly, RetentionDelete: true),
+        new TableRule(
+            "compl.ArcoRequest",
+            TableClass.ContentImmutable,
+            MutableColumns:
+            [
+                "Status", "ForwardedAtUtc", "PreventiveAlertDate", "ResponseDueDate", "ExtendedAtUtc", "ExtensionReason", "AnsweredAtUtc", "OutcomeCode",
+                "EffectDueDate", "RejectionReasonCode", "ClosedAtUtc", "RequestNoteText", "ResponseExportJobId", "UpdatedAtUtc", "UpdatedByUserId",
+            ]),
+        new TableRule("compl.ArcoRequestEvent", TableClass.AppendOnly),
+        new TableRule("compl.ArcoResolution", TableClass.AppendOnly),
+        new TableRule("compl.ArcoCommandRun", TableClass.AppendOnly),
         new TableRule("org.Employer", TableClass.Mutable),
         new TableRule("org.EmployerRegistration", TableClass.Mutable),
         new TableRule("org.RoleAssignment", TableClass.Mutable),
@@ -78,6 +96,9 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("org.Invitation", TableClass.Mutable),
         new TableRule("org.Geofence", TableClass.Mutable),
         new TableRule("org.GeofenceVersion", TableClass.ContentImmutable, MutableColumns: ["ValidToUtc"]),
+        new TableRule("org.Kiosk", TableClass.Mutable),
+        new TableRule("org.KioskStatus", TableClass.Mutable),
+        new TableRule("org.KioskPairingCode", TableClass.Suppressible, AppUpdateColumns: ["UsedAtUtc"]),
         new TableRule("sched.WorkSchedule", TableClass.Mutable),
         new TableRule("sched.WorkScheduleVersion", TableClass.ContentImmutable, MutableColumns: ["ValidTo"]),
         new TableRule("sched.HolidayCalendar", TableClass.Mutable),
@@ -115,6 +136,11 @@ public sealed class TestDatabase : IAsyncDisposable
         new TableRule("rep.ExportFile", TableClass.AppendOnly, RetentionDelete: true),
         new TableRule("req.ApprovalStep", TableClass.Mutable),
         new TableRule("req.RequestNote", TableClass.Suppressible),
+        new TableRule("notif.Notification", TableClass.Suppressible, AppUpdateColumns: ["ReadAtUtc", "UpdatedAtUtc", "UpdatedByUserId"]),
+        new TableRule(
+            "notif.NotificationDelivery",
+            TableClass.Suppressible,
+            AppUpdateColumns: ["Status", "Attempts", "ProviderMessageId", "LastErrorCode", "SentAtUtc"]),
         new TableRule(
             "time.EmployeePunchState",
             TableClass.Suppressible,
@@ -139,7 +165,7 @@ public sealed class TestDatabase : IAsyncDisposable
         SqlServerFixture sql, string? connectionStringSuffix = null, bool withRowLevelSecurity = true, bool withOutbox = false, Action<IServiceCollection>? configure = null,
         bool withJobs = false, bool withApi = false, bool withIdentity = false, bool withRoles = false, bool withPunches = false, bool readCommittedSnapshot = false,
         bool withDataKeys = false, bool withLedger = false, bool withSchedules = false, bool withAttendance = false, bool withReporting = false, bool withRequests = false,
-        bool withPlatform = false)
+        bool withPlatform = false, bool withNotifications = false)
     {
         var connectionString = await sql.CreateDatabaseAsync(readCommittedSnapshot);
         if (connectionStringSuffix is not null)
@@ -198,6 +224,11 @@ public sealed class TestDatabase : IAsyncDisposable
             if (withRequests)
             {
                 migrations.Add(new RequestsSchemaMigration());
+            }
+
+            if (withNotifications)
+            {
+                migrations.Add(new NotificationsSchemaMigration());
             }
 
             if (withLedger)
@@ -852,6 +883,99 @@ public sealed class TestDatabase : IAsyncDisposable
     }
 
     /// <summary>
+    /// Writes with plain SQL, as the owner of the database through row-level security, one row of a tenant in each table of the retention (BLK-F1-033 part
+    /// 33b-1): an active legal hold on a worker for the record of the workday and the coordinates of 2027, with its two categories; the completed run of
+    /// July 15, 2027; and its purge log: the coordinates of three punches deleted by the run, the ones of a punch the hold kept, and the coordinates of a
+    /// punch deleted for an ARCO request of the worker, answered on July 15 (part 33b-2), with the next folio of the tenant.
+    /// </summary>
+    public static async Task<RetentionRows> AddRetentionRowsAsync(string connectionString, TenantId tenant)
+    {
+        var rows = new RetentionRows(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            INSERT INTO compl.LegalHold (Id, TenantId, ScopeType, ScopeId, PeriodFrom, PeriodTo, CaseReference, Reason, Status, PlacedByUserId, PlacedAtUtc)
+            VALUES (@hold, @tenant, 'Employee', @employee, '2027-01-01', '2027-12-31', N'JL-123/2027', N'Demanda laboral en curso', 'Active', @user,
+                '2027-07-01T16:00:00');
+            INSERT INTO compl.LegalHoldCategory (TenantId, LegalHoldId, DataCategory) VALUES (@tenant, @hold, 'TimeRecord'), (@tenant, @hold, 'Location');
+            INSERT INTO compl.RetentionRun (Id, TenantId, RunDate, StartedAtUtc, CompletedAtUtc, Status, SummaryJson)
+            VALUES (@run, @tenant, '2027-07-15', '2027-07-15T09:00:00', '2027-07-15T09:00:42', 'Completed', N'{"Location":{"Deleted":3,"HeldSkipped":1}}');
+            DECLARE @folio bigint = (SELECT ISNULL(MAX(FolioNumber), 0) + 1 FROM compl.ArcoRequest WITH (UPDLOCK, HOLDLOCK));
+            DECLARE @number varchar(14) = CAST(@folio AS varchar(14));
+            INSERT INTO compl.ArcoRequest (Id, TenantId, FolioNumber, Folio, Kind, Controller, Intake, Channel, SubjectEmployeeId, RequesterIsSubject,
+                ReceivedAtUtc, ReceivedDate, Status, PreventiveAlertDate, ResponseDueDate, AnsweredAtUtc, OutcomeCode, EffectDueDate, CreatedByUserId)
+            VALUES (@arco, @tenant, @folio, 'A-' + CASE WHEN @folio < 10000 THEN RIGHT('000' + @number, 4) ELSE @number END, 'Cancellation', 'Employer',
+                'HumanResources', 'Email', @employee, 1, '2027-07-01T15:00:00', '2027-07-01', 'Answered', '2027-07-22', '2027-07-29', '2027-07-15T17:00:00',
+                'Granted', '2027-08-05', @user);
+            INSERT INTO compl.PurgeLogEntry (TenantId, RetentionRunId, ArcoRequestId, DataCategory, Store, Action, SubjectRef, ItemCount, ItemsSha256, RecordedAtUtc)
+            VALUES (@tenant, @run, NULL, 'Location', 'Sql', 'Deleted', NULL, 3, HASHBYTES('SHA2_256', N'tres marcajes'), '2027-07-15T09:00:40'),
+                (@tenant, @run, NULL, 'Location', 'Sql', 'HeldSkipped', @employee, 1, HASHBYTES('SHA2_256', N'un marcaje'), '2027-07-15T09:00:41'),
+                (@tenant, NULL, @arco, 'Location', 'Sql', 'Deleted', @employee, 1, HASHBYTES('SHA2_256', N'otro marcaje'), '2027-07-20T18:00:00');
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@hold", rows.Hold);
+        command.Parameters.AddWithValue("@employee", rows.Employee);
+        command.Parameters.AddWithValue("@user", rows.User);
+        command.Parameters.AddWithValue("@run", rows.Run);
+        command.Parameters.AddWithValue("@arco", rows.ArcoRequest);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return rows;
+    }
+
+    /// <summary>
+    /// Writes with plain SQL, as the owner of the database through row-level security, one row of a tenant in each table of the ARCO requests (BLK-F1-033
+    /// part 33b-2): a cancellation of a worker registered by human resources from a mail of March 1, 2027, with the next folio of the tenant, verified,
+    /// analysed, extended once and answered on April 12; its five events; its authorized resolution (suppress the coordinates), with its canonical content
+    /// and its SHA-256; and two runs of the tool over it: a simulation and the execution.
+    /// </summary>
+    public static async Task<ArcoRows> AddArcoRowsAsync(string connectionString, TenantId tenant)
+    {
+        var rows = new ArcoRows(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC sys.sp_set_session_context @key = N'TenantId', @value = @tenant, @read_only = 1;
+            DECLARE @folio bigint = (SELECT ISNULL(MAX(FolioNumber), 0) + 1 FROM compl.ArcoRequest WITH (UPDLOCK, HOLDLOCK));
+            DECLARE @number varchar(14) = CAST(@folio AS varchar(14));
+            DECLARE @text varchar(16) = 'A-' + CASE WHEN @folio < 10000 THEN RIGHT('000' + @number, 4) ELSE @number END;
+            INSERT INTO compl.ArcoRequest (Id, TenantId, FolioNumber, Folio, Kind, Controller, Intake, Channel, SubjectEmployeeId, RequesterIsSubject,
+                ReceivedAtUtc, ReceivedDate, Status, PreventiveAlertDate, ResponseDueDate, ExtendedAtUtc, ExtensionReason, AnsweredAtUtc, OutcomeCode,
+                EffectDueDate, RequestNoteText, CreatedByUserId)
+            VALUES (@request, @tenant, @folio, @text, 'Cancellation', 'Employer', 'HumanResources', 'Email', @employee, 1, '2027-03-01T16:00:00',
+                '2027-03-01', 'Answered', '2027-04-20', '2027-04-27', '2027-03-22T17:00:00', N'Revisión de los expedientes de tres sedes',
+                '2027-04-12T18:00:00', 'Granted', '2027-05-03', N'Pido que se cancelen mis coordenadas', @user);
+            INSERT INTO compl.ArcoRequestEvent (Id, TenantId, ArcoRequestId, Act, FromStatus, ToStatus, ActedAs, RecordedAtUtc, ActorUserId, ActorKind)
+            VALUES (NEWID(), @tenant, @request, 'Receive', NULL, 'Received', 'EmployerResponsible', '2027-03-01T16:05:00', @user, 'User'),
+                (NEWID(), @tenant, @request, 'VerifyIdentity', 'Received', 'IdentityVerified', 'EmployerResponsible', '2027-03-02T15:00:00', @user, 'User'),
+                (NEWID(), @tenant, @request, 'BeginAnalysis', 'IdentityVerified', 'InProgress', 'EmployerResponsible', '2027-03-03T15:00:00', @user, 'User'),
+                (NEWID(), @tenant, @request, 'Extend', 'InProgress', 'Extended', 'EmployerResponsible', '2027-03-22T17:00:00', @user, 'User'),
+                (NEWID(), @tenant, @request, 'Respond', 'Extended', 'Answered', 'EmployerResponsible', '2027-04-12T18:00:00', @user, 'User');
+            DECLARE @json nvarchar(max) = CONCAT(N'{"controller":"Employer","decidedAt":"2027-04-12T18:00:00.000Z","decidedBy":"', LOWER(CAST(@user AS char(36))),
+                N'","decisions":[{"admissibility":"Admissible","category":"Location","grounds":[],"measure":"Suppress"}],"folio":"', @text, N'","requestId":"',
+                LOWER(CAST(@request AS char(36))), N'","right":"Cancellation","v":1}');
+            DECLARE @sha binary(32) = HASHBYTES('SHA2_256', CAST(@json AS varchar(max)));
+            INSERT INTO compl.ArcoResolution (TenantId, ArcoRequestId, CanonicalVersion, DecidedByUserId, DecidedAtUtc, OutcomeCode, CanonicalJson, ResolutionSha256)
+            VALUES (@tenant, @request, 1, @user, '2027-04-12T18:00:00', 'Granted', @json, @sha);
+            INSERT INTO compl.ArcoCommandRun (Id, TenantId, ArcoRequestId, ResolutionSha256, Measure, DataCategory, IsDryRun, OperatorUserId, StartedAtUtc,
+                CompletedAtUtc, ItemCount, HeldCount, OutputSha256)
+            VALUES (NEWID(), @tenant, @request, @sha, 'Suppress', 'Location', 1, @user, '2027-04-13T15:00:00', '2027-04-13T15:00:05', 12, 0,
+                    HASHBYTES('SHA2_256', N'doce coordenadas')),
+                (@run, @tenant, @request, @sha, 'Suppress', 'Location', 0, @user, '2027-04-13T15:10:00', '2027-04-13T15:10:07', 12, 0,
+                    HASHBYTES('SHA2_256', N'doce coordenadas'));
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@request", rows.Request);
+        command.Parameters.AddWithValue("@employee", rows.Employee);
+        command.Parameters.AddWithValue("@user", rows.User);
+        command.Parameters.AddWithValue("@run", rows.Run);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return rows;
+    }
+
+    /// <summary>
     /// Adds the row of a tenant to <c>plat.Tenant</c> (06 ENT-Tenant) with plain SQL, as the owner of the database: active, in Mexico Central, with a
     /// random short code of the alphabet of Crockford and the name of its KEK. The tenants of the tests have no row unless a test adds it.
     /// </summary>
@@ -889,3 +1013,15 @@ public sealed class TestDatabase : IAsyncDisposable
 
 /// <summary>The ids of the rows <see cref="TestDatabase.AddAgreementRowsAsync"/> writes.</summary>
 public sealed record AgreementRows(Guid Employer, Guid Employee, Guid User, Guid Agreement, Guid Version, Guid Notice, Guid NoticeVersion);
+
+/// <summary>
+/// The ids of the rows <see cref="TestDatabase.AddRetentionRowsAsync"/> writes: the hold, the worker it freezes, who placed it, the run and the ARCO request
+/// of the worker.
+/// </summary>
+public sealed record RetentionRows(Guid Hold, Guid Employee, Guid User, Guid Run, Guid ArcoRequest);
+
+/// <summary>
+/// The ids of the rows <see cref="TestDatabase.AddArcoRowsAsync"/> writes: the request, the worker it is about, the user of human resources of every act
+/// and run, and the run that executed its resolution.
+/// </summary>
+public sealed record ArcoRows(Guid Request, Guid Employee, Guid User, Guid Run);
