@@ -693,6 +693,8 @@ describe('a new assignment (RF-TUR-010)', () => {
     [problem(409, 'ScheduleAssignmentsBusy'), 'Otro cambio está en curso'],
     [problem(403, 'Forbidden'), 'No puedes asignar horarios'],
     [problem(404, 'NotFound'), 'El destino o la plantilla ya no existen'],
+    // BLK-F2-003 part 3i: a schedule that programs for a minor what art. 177 and 178 forbid is never saved, warnings accepted or not.
+    [problem(422, 'ScheduleViolatesLaw'), 'Este horario no se puede asignar a ese destino'],
   ])('explains a refusal of the API (%#)', async (answer, title) => {
     const user = userEvent.setup();
     renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
@@ -830,6 +832,39 @@ describe('the end of an assignment', () => {
       await screen.findByText('Asignación de Rotación, cuadrilla B a Ventas, desde el 04/01/2027.'),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Plantilla no disponible/)).not.toBeInTheDocument();
+  });
+
+  it('names the crew of an ended assignment of a rotation in the message of the list (MINOR of #408)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office],
+      assignments: [
+        {
+          ...teamAssignment,
+          workScheduleId: null,
+          shiftRotationId: 'r-plant',
+          crewCode: 'B',
+        },
+      ],
+      teams: [sales],
+    });
+
+    await user.click(
+      await screen.findByRole('link', {
+        name: 'Terminar la asignación de Rotación, cuadrilla B a Ventas',
+      }),
+    );
+    fireEvent.change(await screen.findByLabelText(/^Último día con este horario/), {
+      target: { value: '2027-03-31' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Terminaste la asignación de la rotación, cuadrilla B. Su último día es el 31/03/2027.',
+    );
+    expect(screen.getByRole('status')).not.toHaveTextContent('del horario .');
+    const [post] = requests(sent, 'POST', '/api/v1/schedule-assignments/a-team/end');
+    expect(post?.body).toEqual({ validTo: '2027-04-01' });
   });
 
   it('opens "Terminar" again with the end it was just given, not the one it had before', async () => {

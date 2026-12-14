@@ -133,12 +133,12 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
       // The assignment as the server answered it, so "Terminar" opened again shows its new end and not the one kept from before.
       queryClient.setQueryData(getScheduleAssignmentsGetQueryKey(assignment.id), ended);
       await queryClient.invalidateQueries({ queryKey: getScheduleAssignmentsListQueryKey() });
-      const state: AssignmentsState = {
-        ended: {
-          code: schedule?.code ?? '',
-          lastDay: ended.validTo === null ? form.getValues('lastDay') : lastDayOf(ended.validTo),
-        },
-      };
+      const lastDay = ended.validTo === null ? form.getValues('lastDay') : lastDayOf(ended.validTo);
+      // An assignment of a rotation has no template: the list names its crew, as the confirmation does (MINOR of #408).
+      const state: AssignmentsState =
+        assignment.workScheduleId === null
+          ? { ended: { crew: assignment.crewCode ?? '', lastDay } }
+          : { ended: { code: schedule?.code ?? '', lastDay } };
       await navigate('/configuracion/horarios/asignaciones', { state });
     },
     onError: (error) => {

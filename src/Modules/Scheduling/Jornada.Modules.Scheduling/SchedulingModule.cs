@@ -38,6 +38,7 @@ public static class SchedulingModule
 
         services.AddTenantDbContext<SchedulingDbContext>(Schema);
         services.AddScoped<EffectiveSchedules>();
+        services.AddScoped<MinorChecks>();
         services.AddScoped<EffectiveWorkModes>();
         services.AddScoped<ISchedulingQueries, SchedulingQueries>();
 

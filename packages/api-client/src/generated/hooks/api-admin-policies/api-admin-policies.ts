@@ -1454,7 +1454,7 @@ export const getShiftOverridesCreateUrl = (employeeId: string,) => {
 }
 
 /**
- * definition es "Rest" o el turno de un día de una versión de plantilla fija o semanal variable ({"workScheduleVersionId":"…","day":"Mon"}); prevalece sobre la asignación de ese día y solo de ese día (RN-040). isHolidayWorkDesignation designa un festivo para laborarlo (art. 75): va con un turno en un día de descanso obligatorio del trabajador, y un turno en ese día la necesita. Con advertencias de RN-047 se guarda solo con acceptWarnings. Una segunda sobrescritura del mismo día responde 409 DuplicateShiftOverride.
+ * definition es "Rest" o el turno de un día de una versión de plantilla fija o semanal variable ({"workScheduleVersionId":"…","day":"Mon"}); prevalece sobre la asignación de ese día y solo de ese día (RN-040). isHolidayWorkDesignation designa un festivo para laborarlo (art. 75): va con un turno en un día de descanso obligatorio del trabajador, y un turno en ese día la necesita. Con advertencias de RN-047 se guarda solo con acceptWarnings. Una segunda sobrescritura del mismo día responde 409 DuplicateShiftOverride. Si programa a un trabajador menor de edad lo que prohíben los arts. 177 y 178, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.
  * @summary Cambiar el turno de un trabajador en una fecha o designar un festivo para laborarlo
  */
 export const shiftOverridesCreate = async (employeeId: string,
@@ -1508,7 +1508,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ShiftOverridesCreateMutationVariables = {employeeId: string;data: BodyType<ShiftOverrideDraft>}
 
     /**
- * definition es "Rest" o el turno de un día de una versión de plantilla fija o semanal variable ({"workScheduleVersionId":"…","day":"Mon"}); prevalece sobre la asignación de ese día y solo de ese día (RN-040). isHolidayWorkDesignation designa un festivo para laborarlo (art. 75): va con un turno en un día de descanso obligatorio del trabajador, y un turno en ese día la necesita. Con advertencias de RN-047 se guarda solo con acceptWarnings. Una segunda sobrescritura del mismo día responde 409 DuplicateShiftOverride.
+ * definition es "Rest" o el turno de un día de una versión de plantilla fija o semanal variable ({"workScheduleVersionId":"…","day":"Mon"}); prevalece sobre la asignación de ese día y solo de ese día (RN-040). isHolidayWorkDesignation designa un festivo para laborarlo (art. 75): va con un turno en un día de descanso obligatorio del trabajador, y un turno en ese día la necesita. Con advertencias de RN-047 se guarda solo con acceptWarnings. Una segunda sobrescritura del mismo día responde 409 DuplicateShiftOverride. Si programa a un trabajador menor de edad lo que prohíben los arts. 177 y 178, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.
  * @summary Cambiar el turno de un trabajador en una fecha o designar un festivo para laborarlo
  */
 export const useShiftOverridesCreate = <TError = ErrorType<ProblemDetails>,
@@ -4019,7 +4019,7 @@ export const getScheduleAssignmentsCreateUrl = () => {
 }
 
 /**
- * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). Lleva workScheduleId o shiftRotationId con su crewCode, no los dos. La plantilla debe regir desde validFrom. Una rotación activa se evalúa contra RN-047 desde validFrom: con advertencias, se asigna solo con acceptWarnings (400 ScheduleWarningsNotAccepted). Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).
+ * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). Lleva workScheduleId o shiftRotationId con su crewCode, no los dos. La plantilla debe regir desde validFrom. Una rotación activa se evalúa contra RN-047 desde validFrom: con advertencias, se asigna solo con acceptWarnings (400 ScheduleWarningsNotAccepted). Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040). Si programa a un menor de edad que alcanza lo que prohíben los arts. 177 y 178 (domingo, festivo, horas extra; jornada o periodos sin reposo de un menor de 16) en los días que gobierna, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.
  * @summary Asignar una plantilla de horario o una rotación a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha
  */
 export const scheduleAssignmentsCreate = async (scheduleAssignmentDraft: ScheduleAssignmentDraft, options?: Parameters<typeof apiFetch>[1]): Promise<ScheduleAssignmentView> => {
@@ -4072,7 +4072,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ScheduleAssignmentsCreateMutationVariables = {data: BodyType<ScheduleAssignmentDraft>}
 
     /**
- * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). Lleva workScheduleId o shiftRotationId con su crewCode, no los dos. La plantilla debe regir desde validFrom. Una rotación activa se evalúa contra RN-047 desde validFrom: con advertencias, se asigna solo con acceptWarnings (400 ScheduleWarningsNotAccepted). Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).
+ * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). Lleva workScheduleId o shiftRotationId con su crewCode, no los dos. La plantilla debe regir desde validFrom. Una rotación activa se evalúa contra RN-047 desde validFrom: con advertencias, se asigna solo con acceptWarnings (400 ScheduleWarningsNotAccepted). Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040). Si programa a un menor de edad que alcanza lo que prohíben los arts. 177 y 178 (domingo, festivo, horas extra; jornada o periodos sin reposo de un menor de 16) en los días que gobierna, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.
  * @summary Asignar una plantilla de horario o una rotación a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha
  */
 export const useScheduleAssignmentsCreate = <TError = ErrorType<ProblemDetails>,
@@ -5514,7 +5514,7 @@ export const getWorkScheduleVersionsCreateUrl = (workScheduleId: string,) => {
 }
 
 /**
- * La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2).
+ * La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2). Si programa a un menor de edad al que se asigna la plantilla lo que prohíben los arts. 177 y 178 en los días que gobierna, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.
  * @summary Agregar una versión a una plantilla desde una fecha (el historial conserva la anterior)
  */
 export const workScheduleVersionsCreate = async (workScheduleId: string,
@@ -5568,7 +5568,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type WorkScheduleVersionsCreateMutationVariables = {workScheduleId: string;data: BodyType<WorkScheduleVersionDraft>}
 
     /**
- * La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2).
+ * La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2). Si programa a un menor de edad al que se asigna la plantilla lo que prohíben los arts. 177 y 178 en los días que gobierna, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.
  * @summary Agregar una versión a una plantilla desde una fecha (el historial conserva la anterior)
  */
 export const useWorkScheduleVersionsCreate = <TError = ErrorType<ProblemDetails>,

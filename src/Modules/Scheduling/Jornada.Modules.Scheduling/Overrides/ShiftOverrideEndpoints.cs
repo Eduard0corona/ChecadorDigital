@@ -40,13 +40,15 @@ internal static class ShiftOverrideEndpoints
                 "definition es \"Rest\" o el turno de un día de una versión de plantilla fija o semanal variable ({\"workScheduleVersionId\":\"…\",\"day\":\"Mon\"}); "
                 + "prevalece sobre la asignación de ese día y solo de ese día (RN-040). isHolidayWorkDesignation designa un festivo para laborarlo (art. 75): va con "
                 + "un turno en un día de descanso obligatorio del trabajador, y un turno en ese día la necesita. Con advertencias de RN-047 se guarda solo con "
-                + "acceptWarnings. Una segunda sobrescritura del mismo día responde 409 DuplicateShiftOverride.")
+                + "acceptWarnings. Una segunda sobrescritura del mismo día responde 409 DuplicateShiftOverride. Si programa a un trabajador menor de edad lo que "
+                + "prohíben los arts. 177 y 178, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.ShiftOverrideManage), Write)
             .RequireIdempotencyKey()
             .Produces<ShiftOverrideView>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
         return endpoints;
     }
 

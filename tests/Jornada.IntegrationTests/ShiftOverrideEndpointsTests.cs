@@ -30,6 +30,11 @@ public sealed class ShiftOverrideEndpointsTests(SqlServerFixture sql)
 
     private const string Night = """{"segments":[{"start":"22:00","end":"05:00"}]}""";
 
+    private const string CatalogueGap =
+        "El catálogo normativo no tiene vigentes en esa fecha los parámetros que clasifican y validan la jornada (RN-045, RN-047): elige una fecha posterior.";
+
+    private const string NotPlaced = "El trabajador no tiene relación laboral y adscripción vigentes ese día: elige un día en que las tenga.";
+
     private static readonly Guid TenantA = TestDatabase.TenantA.Value;
 
     /// <summary>The day the API takes as today, a Monday: the changes of these tests fall around it.</summary>
@@ -339,7 +344,13 @@ public sealed class ShiftOverrideEndpointsTests(SqlServerFixture sql)
         await ExpectInvalidAsync(admin, world.Ana, Draft("2027-01-05", Shift(trusted, "Mon")), "definition.workScheduleVersionId");
         await ExpectInvalidAsync(admin, world.Ana, Draft("2027-01-05", Shift(inactive, "Mon")), "definition.workScheduleVersionId");
         await ExpectInvalidAsync(admin, world.Ana, Draft("2027-01-05", Shift(office.Version, "Sat")), "definition.day");
-        await ExpectInvalidAsync(admin, world.Ana, Draft("2025-12-31", JsonValue.Create("Rest")), "workdayDate");
+
+        // Two refusals of the same field told apart by their message: a day the catalogue does not cover (its parameters start in 2026), and a day the
+        // catalogue covers on which the worker is not placed yet (hired on 1-mar-2027).
+        await ExpectInvalidAsync(admin, world.Ana, Draft("2025-12-31", JsonValue.Create("Rest")), "workdayDate", CatalogueGap);
+        var newcomer = await HiredAsync(identity.Database, TestDatabase.TenantA, world.Site, "2027-03-01");
+        await ExpectInvalidAsync(admin, newcomer, Draft("2027-01-05", JsonValue.Create("Rest")), "workdayDate", NotPlaced);
+
         (await SendAsync(admin, HttpMethod.Post, Path(world.Ana), Draft("2027-01-05", Shift(Guid.CreateVersion7(), "Mon")))).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(admin, HttpMethod.Post, Path(Guid.CreateVersion7()), Draft("2027-01-05", JsonValue.Create("Rest")))).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(admin, HttpMethod.Post, Path(world.Ana), Draft("2027-01-05", JsonValue.Create("Rest")), idempotent: false)).Status
@@ -425,11 +436,15 @@ public sealed class ShiftOverrideEndpointsTests(SqlServerFixture sql)
         return body;
     }
 
-    private static async Task ExpectInvalidAsync(HttpClient client, Guid employee, JsonObject body, string field)
+    private static async Task ExpectInvalidAsync(HttpClient client, Guid employee, JsonObject body, string field, string? message = null)
     {
         var (status, reply, _) = await SendAsync(client, HttpMethod.Post, Path(employee), body);
         status.ShouldBe(HttpStatusCode.BadRequest, $"{field}: {reply.ToJsonString()}");
         reply["errors"]!.AsObject().Select(static error => error.Key).ShouldBe([field], field);
+        if (message is not null)
+        {
+            reply["errors"]![field]!.AsArray().Select(static text => (string?)text).ShouldBe([message], field);
+        }
     }
 
     private static async Task ExpectInvalidQueryAsync(HttpClient client, string path, string field)
@@ -513,6 +528,27 @@ public sealed class ShiftOverrideEndpointsTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@name", "Planta " + suffix[..6]);
         await command.ExecuteNonQueryAsync(Token);
         return new World(site, team, ana, bruno, mara);
+    }
+
+    /// <summary>A worker of the work site hired, and adscribed to it, on <paramref name="hireDate"/> (as the owner, through RLS), by the employer of the site.</summary>
+    private static async Task<Guid> HiredAsync(TestDatabase database, TenantId tenant, Guid site, string hireDate)
+    {
+        var employee = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState)
+            VALUES (@employee, @tenant, N'Lía', N'Soto', N'Lía', 1, 0, 'Active');
+            INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, TerminationDate, TerminationReasonCode, IsTrustedPosition, PayPeriodFrequency)
+            SELECT NEWID(), @tenant, @employee, EmployerId, 'E-004', @hired, @hired, NULL, NULL, 0, 'Weekly' FROM org.WorkSiteEmployer WHERE WorkSiteId = @site;
+            INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom, ValidTo) VALUES (NEWID(), @tenant, @employee, @site, @hired, NULL);
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", employee);
+        command.Parameters.AddWithValue("@site", site);
+        command.Parameters.AddWithValue("@hired", DateOnly.Parse(hireDate, System.Globalization.CultureInfo.InvariantCulture));
+        await command.ExecuteNonQueryAsync(Token);
+        return employee;
     }
 
     private static string Random(int length) =>

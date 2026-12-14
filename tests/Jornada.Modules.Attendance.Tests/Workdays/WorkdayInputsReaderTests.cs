@@ -99,6 +99,7 @@ public sealed class WorkdayInputsReaderTests
             ScheduleVersionId = Version,
             WorkMode = DayMode.Remote,
             UnderSixteen = false,
+            UnderEighteen = false,
             Exempt = false,
             Agreement = AgreementAcceptanceHistory.None,
         });
@@ -123,7 +124,7 @@ public sealed class WorkdayInputsReaderTests
         foreach (var day in new[] { days[0], days[1], days[2], days[5], days[6] })
         {
             day.ShouldBe(
-                new WorkdayDay(day.Date, monterrey, null, [], DayKind.NonWorkingDay, false, false, null, DayMode.OnSite, false, false, AgreementAcceptanceHistory.None, []),
+                new WorkdayDay(day.Date, monterrey, null, [], DayKind.NonWorkingDay, false, false, null, DayMode.OnSite, false, false, false, AgreementAcceptanceHistory.None, []),
                 day.Date.ToString());
         }
 
@@ -167,7 +168,7 @@ public sealed class WorkdayInputsReaderTests
     {
         var scheduling = Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2));
         var timeTracking = new TimeTracking([]);
-        (await new WorkdayInputsReader(scheduling, timeTracking, new Organization(null), new Catalogue(), new Compliance()).ReadAsync(Ana, Wednesday, At(10, 0), Token))
+        (await new WorkdayInputsReader(scheduling, timeTracking, new Organization(null), new Minors(), new Catalogue(), new Compliance()).ReadAsync(Ana, Wednesday, At(10, 0), Token))
             .ShouldBeNull();
         scheduling.Asked.ShouldBeEmpty("without policies nothing else is read");
 
@@ -178,12 +179,55 @@ public sealed class WorkdayInputsReaderTests
 
         // Organization has policies for the date but no labour relation or no adscription in force on it: nothing to calculate either.
         var noEmployment = new Organization(Policies) { Employments = [] };
-        (await new WorkdayInputsReader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, noEmployment, new Catalogue(), new Compliance())
+        (await new WorkdayInputsReader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, noEmployment, new Minors(), new Catalogue(), new Compliance())
             .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldBeNull();
         var noAdscription = new Organization(Policies) { Adscriptions = [] };
-        (await new WorkdayInputsReader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, noAdscription, new Catalogue(), new Compliance())
+        (await new WorkdayInputsReader(Scheduling.Placed(Wednesday.PlusDays(-2), Wednesday.PlusDays(2)), timeTracking, noAdscription, new Minors(), new Catalogue(), new Compliance())
             .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldBeNull();
         timeTracking.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RN_051_each_day_says_whether_the_worker_is_under_16_and_under_18_on_its_date_as_Organization_gives_their_dates()
+    {
+        // Turns 16 on Thursday and 18 two years later: under 16 until Wednesday, under 18 every day read.
+        var minors = new Minors(new MinorWorker(Ana, Wednesday.PlusDays(1), Wednesday.PlusDays(1).PlusYears(2)));
+
+        var days = (await Reader(Scheduling.Placed(Wednesday.PlusDays(-3), Wednesday.PlusDays(3)), new TimeTracking([]), new Catalogue(), minors: minors)
+            .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldNotBeNull().Inputs.Days;
+
+        minors.Asked.ShouldBe([(WorkerReach.Employee, (Guid?)Ana.Value, new DateInterval(Wednesday.PlusDays(-3), Wednesday.PlusDays(3)))]);
+        days.Select(static day => day.UnderSixteen).ShouldBe([true, true, true, true, false, false, false]);
+        days.ShouldAllBe(static day => day.UnderEighteen);
+
+        // A worker of 17 is under 18 and not under 16; an adult, neither.
+        var seventeen = new Minors(new MinorWorker(Ana, null, Wednesday.PlusDays(2)));
+        days = (await Reader(Scheduling.Placed(Wednesday.PlusDays(-3), Wednesday.PlusDays(3)), new TimeTracking([]), new Catalogue(), minors: seventeen)
+            .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldNotBeNull().Inputs.Days;
+        days.ShouldAllBe(static day => !day.UnderSixteen);
+        days.Select(static day => day.UnderEighteen).ShouldBe([true, true, true, true, true, false, false]);
+        days = (await Reader(Scheduling.Placed(Wednesday.PlusDays(-3), Wednesday.PlusDays(3)), new TimeTracking([]), new Catalogue())
+            .ReadAsync(Ana, Wednesday, At(10, 0), Token)).ShouldNotBeNull().Inputs.Days;
+        days.ShouldAllBe(static day => !day.UnderSixteen && !day.UnderEighteen);
+    }
+
+    [Fact]
+    public async Task RN_046_the_daily_limit_of_a_worker_under_16_is_minors_u16_daily_max_hours_of_the_catalogue()
+    {
+        // 09:00 to 18:00 without the meal is 8 h of a diurnal day: for a worker under 16, L_d = min(8 h, 6 h) and the last 2 h are over the limit.
+        var timeTracking = new TimeTracking([
+            new PunchInForce(Guid.CreateVersion7(), PunchTypeCode.ClockIn, At(9, 0), At(9, 0), PunchStatusCode.Valid, false, false, null),
+            new PunchInForce(Guid.CreateVersion7(), PunchTypeCode.ClockOut, At(18, 0), At(18, 0), PunchStatusCode.Valid, false, false, null),
+        ]);
+        var minors = new Minors(new MinorWorker(Ana, Wednesday.PlusYears(1), Wednesday.PlusYears(3)));
+        var read = (await Reader(Scheduling.Placed(Wednesday, Wednesday.PlusDays(2)), timeTracking, new Catalogue(), minors: minors)
+            .ReadAsync(Ana, Wednesday, At(20, 0), Token)).ShouldNotBeNull();
+
+        var workday = WorkdayCalculator.Calculate(read.Inputs, read.RuleSet).ShouldHaveSingleItem();
+
+        read.RuleSet.MinorsUnder16DailyMax.ShouldBe(Duration.FromHours(6), "minors_u16_daily_max_hours of LFT-2026-05");
+        workday.Time.Effective.ShouldBe(Duration.FromHours(8));
+        workday.DailyLimit.ShouldBe(Duration.FromHours(6));
     }
 
     [Fact]
@@ -254,8 +298,21 @@ public sealed class WorkdayInputsReaderTests
             Breaks = [new ScheduledBreakOfDay(type, Window(date), Duration.FromHours(1), false, false)],
         };
 
-    private static WorkdayInputsReader Reader(Scheduling scheduling, TimeTracking timeTracking, Catalogue legal, Compliance? compliance = null) =>
-        new(scheduling, timeTracking, new Organization(Policies), legal, compliance ?? new Compliance());
+    private static WorkdayInputsReader Reader(Scheduling scheduling, TimeTracking timeTracking, Catalogue legal, Compliance? compliance = null, Minors? minors = null) =>
+        new(scheduling, timeTracking, new Organization(Policies), minors ?? new Minors(), legal, compliance ?? new Compliance());
+
+    /// <summary>The workers under 18 of Organization: those given, for a query of one worker; it records what it was asked.</summary>
+    private sealed class Minors(params MinorWorker[] minors) : IMinorWorkers
+    {
+        public List<(WorkerReach Level, Guid? Target, DateInterval Dates)> Asked { get; } = [];
+
+        public ValueTask<IReadOnlyList<MinorWorker>> ListAsync(WorkerReach level, Guid? target, DateInterval dates, CancellationToken cancellationToken)
+        {
+            Asked.Add((level, target, dates));
+            return ValueTask.FromResult<IReadOnlyList<MinorWorker>>(
+                level == WorkerReach.Employee ? [.. minors.Where(minor => minor.Employee.Value == target)] : throw new NotSupportedException());
+        }
+    }
 
     /// <summary>The acceptances of the agreement of each employer given, and none for any other; it records what it was asked.</summary>
     private sealed class Compliance : IComplianceQueries

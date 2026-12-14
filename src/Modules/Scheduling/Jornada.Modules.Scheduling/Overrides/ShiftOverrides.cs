@@ -219,7 +219,9 @@ internal sealed class ListShiftOverridesValidator : IValidator<ListShiftOverride
 /// on such a day needs it (400 otherwise): a shift on a holiday without the designation would schedule nothing (RN-041).</item>
 /// <item>RN-047 (<see cref="ScheduleWarnings.OfOverride"/>) with the legal values in force on the day, decided as an assignment of a rotation without the
 /// levels it reaches (<see cref="ScheduleActions.Decide"/> with none): every finding warns and is saved only with <c>acceptWarnings</c> (D14). The policy
-/// of the worker (<c>P.Attendance.schedule_excess_action</c>) and the rules of minors come with part 3i.</item>
+/// of the worker (<c>P.Attendance.schedule_excess_action</c>) is not read yet (a gap of the note).</item>
+/// <item>The rules of minors (part 3i, <see cref="MinorChecks.OverrideAsync"/>): a change that programs for a worker under 18 what art. 177 and 178 forbid
+/// is refused (422 <c>ScheduleViolatesLaw</c>), with or without <c>acceptWarnings</c>.</item>
 /// <item>A second change of the same day is a 409 (<c>PA-F2-003-5</c>): checked first, and by the unique key when two arrive at once.</item>
 /// </list>
 /// No integration event: 07 §5.2 has none for a change of shift and nothing consumes the one of the assignments yet (ADR-IMP-008); a gap of the note.
@@ -229,6 +231,7 @@ internal sealed class CreateShiftOverrideHandler(
     IOrganizationQueries organization,
     IEmployeeScopeFilter scopeFilter,
     EffectiveSchedules schedules,
+    MinorChecks minorChecks,
     ILegalParameters legal,
     IAuditTrail audit,
     TimeProvider timeProvider) : ICommandHandler<CreateShiftOverrideCommand, ShiftOverrideView>
@@ -295,11 +298,17 @@ internal sealed class CreateShiftOverrideHandler(
         var rules = await schedules.RulesAsync(date, cancellationToken).ConfigureAwait(false);
         var changed = EffectiveDays.Override(
             unchanged, new DayOverride(id, version?.WorkScheduleId, version?.Id, version?.VersionNumber, version?.Kind, designation), shift, rules);
+        // Part 3i: what the change programs for a minor that art. 177 and 178 forbid is refused before any warning, whatever acceptWarnings says.
+        if (await minorChecks.OverrideAsync(EmployeeId.From(employeeId), first, last, days, changed, cancellationToken).ConfigureAwait(false) is { } forbidden)
+        {
+            return forbidden;
+        }
+
         var limits = periods.Last(limits => limits.From <= date);
         var decision = ScheduleActions.Decide(ScheduleWarnings.OfOverride(changed, days, shift, rules.WeekStart, limits), []);
         if (decision.IsBlocked)
         {
-            throw new InvalidOperationException("A change of shift is evaluated without the rules of minors and without levels reached, so nothing blocks (part 3b).");
+            throw new InvalidOperationException("The warnings of a change of shift are decided without levels reached, so they never block (part 3b).");
         }
 
         if (decision.Warnings.Count > 0 && draft.AcceptWarnings != true)

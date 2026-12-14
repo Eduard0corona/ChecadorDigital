@@ -45,14 +45,16 @@ internal static class ScheduleAssignmentEndpoints
                 + "la actual se termina primero (409 ScheduleAssignmentOverlap). Lleva workScheduleId o shiftRotationId con su crewCode, no los dos. La "
                 + "plantilla debe regir desde validFrom. Una rotación activa se evalúa contra RN-047 desde validFrom: con advertencias, se asigna solo con "
                 + "acceptWarnings (400 ScheduleWarningsNotAccepted). Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de "
-                + "mayor prioridad (RN-040).")
+                + "mayor prioridad (RN-040). Si programa a un menor de edad que alcanza lo que prohíben los arts. 177 y 178 (domingo, festivo, horas extra; "
+                + "jornada o periodos sin reposo de un menor de 16) en los días que gobierna, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyManage), AssignmentWrite)
             .RequireIdempotencyKey()
             .Produces<ScheduleAssignmentView>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
         group.MapGet("/schedule-assignments/{scheduleAssignmentId:guid}", GetAsync).WithName("ScheduleAssignments_Get")
             .WithSummary("Una asignación de horario")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyView), AssignmentRead)
