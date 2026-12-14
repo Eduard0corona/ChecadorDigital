@@ -100,7 +100,7 @@ internal enum NotCreatedReason
 {
     /// <summary>
     /// The person cannot read it: not a worker of the tenant, their data blocked or dissociated, or without an active account
-    /// (<see cref="IRecipientQueries.FindWorkerAsync"/>).
+    /// (<see cref="IRecipientQueries.FindWorkerAsync"/>); for N-25, no worker in force at the employer can (<see cref="IRecipientQueries.ListWorkersOfEmployerAsync"/>).
     /// </summary>
     NoRecipient,
 

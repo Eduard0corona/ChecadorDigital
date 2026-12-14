@@ -52,8 +52,7 @@ public static class TimeTrackingModule
 
         // What the module publishes that no module consumes yet (ADR-IMP-008): the worker marks their messages processed instead of retrying them until
         // they are poison. 07 §5.2 gives them to Attendance and Notifications; the block of the first consumer of each one removes its line
-        // (CorrectionResolvedV1 and CorrectionReminderDueV1: Notifications, BLK-F1-021 part 21e-1).
-        services.AddIntegrationEventWithoutConsumer<PunchStatusChangedV1>();
+        // (CorrectionResolvedV1 and CorrectionReminderDueV1: Notifications, BLK-F1-021 part 21e-1; PunchStatusChangedV1: Notifications, part 21e-2).
         services.AddIntegrationEventWithoutConsumer<PunchSignalAddedV1>();
         services.AddIntegrationEventWithoutConsumer<PunchAttemptRecordedV1>();
         services.AddIntegrationEventWithoutConsumer<CorrectionRespondedV1>();

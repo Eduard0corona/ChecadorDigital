@@ -8,6 +8,7 @@ using Jornada.Modules.Notifications;
 using Jornada.Modules.Notifications.Templates;
 using Jornada.Modules.Organization.Contracts.Recipients;
 using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
 using Shouldly;
@@ -18,7 +19,8 @@ namespace Jornada.IntegrationTests;
 /// The handlers of the category <c>Notifications</c> (D56; 06 §8: <c>notif.Notification</c> and <c>notif.NotificationDelivery</c>, 90 days, DELETE; 08 §4.10;
 /// BLK-F1-021 part 21e-1) as the pipeline of Compliance calls them: in the scope of the tenant of the operation, inside the transaction of its unit of work,
 /// under the row-level security of <c>notif</c>, in the order of the names of the stores; what a legal hold covers is reported and left untouched (D28); a
-/// dry run only counts; a notification goes with its deliveries; each outcome with the SHA-256 of its items. No job of retention is scheduled yet.
+/// dry run only counts; a notification goes with its deliveries; each outcome with the SHA-256 of its items. No job of retention is scheduled yet. One case
+/// runs them as the login of <c>jornada_retention_role</c> with the real recipients of Organization (part 21e-2, MINOR 4912065772 of PR #409, PA-021-19).
 /// </summary>
 public sealed class NotificationRetentionTests(SqlServerFixture sql)
 {
@@ -152,6 +154,80 @@ public sealed class NotificationRetentionTests(SqlServerFixture sql)
         (await DeliveryCountAsync(database, TestDatabase.TenantA)).ShouldBe(2, "those of the one who stays");
     }
 
+    /// <summary>
+    /// The handlers as the login of <c>jornada_retention_role</c> runs them (06 §8, D56: the identity of the purge), with the real recipients of Organization:
+    /// that role has DML only on the tables classed <c>Suppressible</c> (<c>PermissionScriptBuilder</c>) and nothing on <c>identity.TenantMembership</c>
+    /// (<c>db/security/050_identity.sql</c>). So the term and a selection by user work, and the suppression of the worker an ARCO request names, which needs
+    /// the user of their account, fails with 229 (permission denied) and deletes nothing: closed, but the right is not fulfilled. No permission is granted here;
+    /// the owner decides with which identity the pipeline of personal data runs (PA-021-19).
+    /// </summary>
+    [Fact]
+    public async Task Under_the_retention_role_the_suppression_of_a_worker_cannot_read_their_account_so_it_fails_closed_and_keeps_every_row()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true, withIdentity: true, withNotifications: true);
+        var titular = Guid.CreateVersion7();
+        var employee = EmployeeId.From(Guid.CreateVersion7());
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await CorrectionNotificationsTests.ExecuteAsync(
+                connection,
+                """
+                INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState)
+                VALUES (@employee, @tenant, N'Persona', N'Uno', N'Persona', 1, 0, 'Active');
+                """,
+                ("@employee", employee.Value), ("@tenant", TestDatabase.TenantA.Value));
+        }
+
+        await using (var connection = await database.OpenAsync())
+        {
+            await CorrectionNotificationsTests.AddAccountAsync(connection, TestDatabase.TenantA, titular, employee.Value, "Active");
+        }
+
+        var first = await AddAsync(database, TestDatabase.TenantA, titular, Now - Duration.FromDays(2));
+        var second = await AddAsync(database, TestDatabase.TenantA, titular, Now - Duration.FromDays(1));
+        var old = await AddAsync(database, TestDatabase.TenantA, Guid.CreateVersion7(), Cutoff - Duration.FromDays(1));
+        await using var retention = CorrectionNotificationsTests.Worker(database, await LoginAsync(database, "jornada_retention_role"));
+        PersonalDataContext Personal(PersonalDataSubject subject) => new(TestDatabase.TenantA, Guid.CreateVersion7(), subject, false, new Holds());
+
+        // The ARCO request names the worker: the handler asks Organization for the user of their account, which the role cannot read.
+        var denied = await Should.ThrowAsync<Exception>(() => RunAsync(retention, Notifications, handler => handler.SuppressAsync(Personal(PersonalDataSubject.Of(employee)), Token)));
+        var sqlError = Chain(denied).OfType<SqlException>().FirstOrDefault().ShouldNotBeNull(denied.ToString());
+        sqlError.Number.ShouldBe(229, "permission denied, not another failure");
+        sqlError.Message.ShouldContain("TenantMembership");
+        (await IdsAsync(database, TestDatabase.TenantA)).ShouldBe([first, second, old], ignoreOrder: true, "fails closed: the transaction of the pipeline deletes nothing");
+        (await DeliveryCountAsync(database, TestDatabase.TenantA)).ShouldBe(6);
+
+        // What does not need the account works under the role: the same titular by the user (a selection by people), and the term of 90 days.
+        Outcomes(await RunAsync(retention, Notifications, handler => handler.SuppressAsync(Personal(PersonalDataSubject.Of(UserId.From(titular))), Token)))
+            .ShouldBe([(PersonalDataAction.Deleted, 2)]);
+        Outcomes(await RunAsync(retention, Notifications, handler => handler.ExpireAsync(Retention(new RetentionSelection.RecordedBefore(Cutoff), dryRun: false, new Holds()), Token)))
+            .ShouldBe([(PersonalDataAction.Deleted, 1)]);
+        (await IdsAsync(database, TestDatabase.TenantA)).ShouldBeEmpty();
+        (await DeliveryCountAsync(database, TestDatabase.TenantA)).ShouldBe(0);
+    }
+
+    private static IEnumerable<Exception> Chain(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            yield return current;
+        }
+    }
+
+    /// <summary>A login of <paramref name="role"/> in the database of the test, and its connection string (as <c>PublicVerificationRecordTests</c>).</summary>
+    private static async Task<string> LoginAsync(TestDatabase database, string role)
+    {
+        var login = "ntf_" + Guid.NewGuid().ToString("N")[..12];
+        var password = "Aa1!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        await using (var connection = await database.OpenAsync())
+        {
+            await AppendOnlyTests.ExecuteAsync(connection, $"CREATE LOGIN [{login}] WITH PASSWORD = '{password}', CHECK_POLICY = OFF;");
+            await AppendOnlyTests.ExecuteAsync(connection, $"CREATE USER [{login}] FOR LOGIN [{login}]; ALTER ROLE {role} ADD MEMBER [{login}];");
+        }
+
+        return new SqlConnectionStringBuilder(database.ConnectionString) { UserID = login, Password = password, IntegratedSecurity = false }.ConnectionString;
+    }
+
     private Task<TestDatabase> DatabaseAsync(Accounts accounts) => TestDatabase.CreateAsync(
         sql,
         withNotifications: true,
@@ -168,10 +244,13 @@ public sealed class NotificationRetentionTests(SqlServerFixture sql)
     }
 
     /// <summary>One call of a handler as the pipeline makes it: in the tenant of A, in the transaction of the unit of work of its scope, committed.</summary>
-    private static async Task<PersonalDataResult> RunAsync(TestDatabase database, string store, Func<IPersonalDataHandler, Task<PersonalDataResult>> call)
+    private static Task<PersonalDataResult> RunAsync(TestDatabase database, string store, Func<IPersonalDataHandler, Task<PersonalDataResult>> call) =>
+        RunAsync(database.Services, store, call);
+
+    private static async Task<PersonalDataResult> RunAsync(IServiceProvider services, string store, Func<IPersonalDataHandler, Task<PersonalDataResult>> call)
     {
         using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
-        await using var scope = database.Services.CreateAsyncScope();
+        await using var scope = services.CreateAsyncScope();
         var handler = Handlers(scope)[store];
         var result = await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync<PersonalDataResult>(
             async _ => await call(handler),
@@ -240,6 +319,10 @@ public sealed class NotificationRetentionTests(SqlServerFixture sql)
 
         public ValueTask<UserId?> FindUserOfWorkerAsync(EmployeeId employee, CancellationToken cancellationToken) =>
             ValueTask.FromResult(accounts.Where(account => account.Employee == employee).Select(static account => (UserId?)UserId.From(account.User)).FirstOrDefault());
+
+        public ValueTask<EmployerWorkerRecipients> ListWorkersOfEmployerAsync(
+            Guid employer, Instant at, EmployeeId? after, int limit, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
     }
 
     /// <summary>

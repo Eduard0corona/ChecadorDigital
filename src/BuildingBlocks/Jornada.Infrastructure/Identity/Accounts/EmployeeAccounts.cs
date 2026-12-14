@@ -29,6 +29,24 @@ public interface IEmployeeAccounts
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <exception cref="InvalidOperationException">There is no tenant in the scope.</exception>
     ValueTask<UserId?> FindUserAsync(EmployeeId employee, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The users of the <see cref="MembershipStatus.Active"/> memberships in the tenant of the scope linked to <paramref name="employees"/>, by worker, in one
+    /// read: a worker without one is not in the answer (<see cref="FindActiveUserAsync"/> for each, at once). At most <see cref="EmployeeAccountBatch.MaxSize"/>
+    /// workers, so the list of ids of the statement stays bounded (BLK-F1-021 part 21e-2: the workers of an employer, by pages).
+    /// </summary>
+    /// <param name="employees">The workers, of the tenant of the scope; repeated ids count once.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <exception cref="ArgumentOutOfRangeException">More than <see cref="EmployeeAccountBatch.MaxSize"/> distinct workers.</exception>
+    /// <exception cref="InvalidOperationException">There is no tenant in the scope.</exception>
+    ValueTask<IReadOnlyDictionary<EmployeeId, UserId>> FindActiveUsersAsync(IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken);
+}
+
+/// <summary>The bound of <see cref="IEmployeeAccounts.FindActiveUsersAsync"/>.</summary>
+public static class EmployeeAccountBatch
+{
+    /// <summary>The most workers one read takes: the largest page of 07 §1.5, well below the 2,100 parameters of a statement of SQL Server.</summary>
+    public const int MaxSize = 200;
 }
 
 /// <summary>
@@ -84,9 +102,38 @@ internal sealed class EmployeeAccounts(EmployeeAccountDbContext context, ITenant
 
     public ValueTask<UserId?> FindUserAsync(EmployeeId employee, CancellationToken cancellationToken) => FindAsync(employee, activeOnly: false, cancellationToken);
 
+    public async ValueTask<IReadOnlyDictionary<EmployeeId, UserId>> FindActiveUsersAsync(IReadOnlyCollection<EmployeeId> employees, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(employees);
+        List<Guid> ids = [.. employees.Select(static employee => employee.Value).Distinct()];
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(ids.Count, EmployeeAccountBatch.MaxSize, nameof(employees));
+        var tenant = Tenant();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<EmployeeId, UserId>();
+        }
+
+        var rows = await context.Memberships.AsNoTracking()
+            .Where(membership => membership.TenantId == tenant && membership.EmployeeId != null && ids.Contains(membership.EmployeeId.Value)
+                && membership.Status == MembershipStatus.Active)
+            .Select(static membership => new { Employee = membership.EmployeeId!.Value, membership.UserId })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var users = new Dictionary<EmployeeId, UserId>();
+        foreach (var row in rows)
+        {
+            if (!users.TryAdd(EmployeeId.From(row.Employee), UserId.From(row.UserId)))
+            {
+                throw new InvalidOperationException("A worker has one membership per tenant (UQ (TenantId, EmployeeId) of identity.TenantMembership).");
+            }
+        }
+
+        return users;
+    }
+
     private async ValueTask<UserId?> FindAsync(EmployeeId employee, bool activeOnly, CancellationToken cancellationToken)
     {
-        var tenant = (tenantContext.TenantId ?? throw new InvalidOperationException("The account of a worker is read inside the scope of a tenant.")).Value;
+        var tenant = Tenant();
         var id = employee.Value;
         var users = await context.Memberships.AsNoTracking()
             .Where(membership => membership.TenantId == tenant && membership.EmployeeId == id && (!activeOnly || membership.Status == MembershipStatus.Active))
@@ -100,4 +147,8 @@ internal sealed class EmployeeAccounts(EmployeeAccountDbContext context, ITenant
             _ => throw new InvalidOperationException("A worker has one membership per tenant (UQ (TenantId, EmployeeId) of identity.TenantMembership)."),
         };
     }
+
+    // The schema identity has no row-level security (06 §4.2): every read filters by the tenant of the scope itself.
+    private Guid Tenant() =>
+        (tenantContext.TenantId ?? throw new InvalidOperationException("The account of a worker is read inside the scope of a tenant.")).Value;
 }

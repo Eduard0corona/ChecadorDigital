@@ -3,6 +3,8 @@ extern alias Worker;
 using System.Text.RegularExpressions;
 using Jornada.Application;
 using Jornada.Infrastructure.Outbox;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Microsoft.Extensions.DependencyInjection;
@@ -47,6 +49,22 @@ public sealed partial class WorkerIntegrationEventsTests
 
         var unpublished = registry.DeclaredWithoutConsumer.Where(type => !published.Contains(type)).Select(static type => type.FullName).Order(StringComparer.Ordinal);
         unpublished.ShouldBeEmpty("no code of the hosts publishes it any more: remove its AddIntegrationEventWithoutConsumer");
+    }
+
+    [Fact]
+    public void The_worker_notifies_a_punch_validated_a_missing_punch_and_a_version_of_the_agreement_to_accept()
+    {
+        // BLK-F1-021 part 21e-2: N-12, N-14 and N-25 have their consumer in Notifications, and none of their events is declared without consumer any more.
+        var registry = WorkerRegistry();
+
+        foreach (var type in new[] { typeof(PunchStatusChangedV1), typeof(MissingPunchDetectedV1), typeof(AgreementVersionPublishedV1) })
+        {
+            registry.HandlersOf(type).Select(static handler => handler.Assembly.GetName().Name)
+                .ShouldContain("Jornada.Modules.Notifications", $"{type.Name}: its notification is written by the worker");
+            registry.DeclaredWithoutConsumer.ShouldNotContain(type);
+        }
+
+        registry.HandlersOf(typeof(AgreementVersionPublishedV1)).Count.ShouldBe(2, "and Compliance still rebuilds the standings of the workers of the employer");
     }
 
     [Fact]
