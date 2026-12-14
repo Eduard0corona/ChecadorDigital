@@ -163,7 +163,7 @@ function renderVersions(
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router };
+  return { sent, router, store };
 }
 
 /** The template with a new last version from `validFrom`, as the API answers 201: the last one ends that day. */
@@ -199,6 +199,12 @@ const pathOf = (id: string) => `/configuracion/horarios/plantillas/${id}/version
 
 const posts = (sent: Sent[]) =>
   sent.filter((request) => request.method === 'POST' && request.path.endsWith('/versions'));
+
+/** The reads of the template of the page. */
+const templateReads = (sent: Sent[]) =>
+  sent.filter(
+    (request) => request.method === 'GET' && request.path === `/api/v1/work-schedules/${OFFICE_ID}`,
+  );
 
 /** Writes a value into a control, as an `<input type="date">` or `<input type="time">` gives it. */
 function change(label: string | RegExp, value: string, container: HTMLElement = document.body) {
@@ -639,9 +645,7 @@ describe('UX-095, what the API answers to a new version', () => {
     await openWith('2027-04-01');
     await save(user);
 
-    const alert = await screen.findByText(
-      /^Otra persona agregó una versión a la plantilla mientras escribías/,
-    );
+    const alert = await screen.findByText(/^Otra versión de la plantilla se guardó antes que esta/);
     expect(screen.getByLabelText(/^Vigente desde/)).toHaveAccessibleDescription(
       /La plantilla ya tiene una versión que empieza ese día o después\./,
     );
@@ -668,7 +672,7 @@ describe('UX-095, what the API answers to a new version', () => {
     await save(user);
 
     expect(
-      await screen.findByText(/^Otra persona agregó una versión a la plantilla mientras escribías/),
+      await screen.findByText(/^Otra versión de la plantilla se guardó antes que esta/),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Volver a leer la plantilla' })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Vigente desde/)).not.toHaveAttribute('aria-invalid', 'true');
@@ -777,6 +781,12 @@ describe('UX-095, what the API answers to a new version', () => {
     await openWith('2027-06-01');
     await save(user);
     expect(await screen.findByText('No sabemos si se guardó la versión')).toBeInTheDocument();
+    // The template is read again: without the version, the form keeps what was sent (review of #429).
+    await waitFor(() => {
+      expect(templateReads(sent)).toHaveLength(2);
+    });
+    expect(screen.getByLabelText(/^Vigente desde/)).toHaveValue('2027-06-01');
+    expect(screen.getByText('Versión 2, desde el 01/03/2027')).toBeInTheDocument();
     await save(user);
 
     expect(await screen.findByRole('status')).toHaveTextContent(
@@ -786,6 +796,56 @@ describe('UX-095, what the API answers to a new version', () => {
     expect(again?.body).toEqual(lost?.body);
     expect(again?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
   });
+  it('reads the template again after a 5xx, and starts again from the version the API saved, so another body never adds a second one (review of #429)', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const { sent } = renderVersions(
+      pathOf(OFFICE_ID),
+      manager,
+      [officeTemplate()],
+      (draft, store) => {
+        calls += 1;
+        if (calls === 1) {
+          // The API saved the version, and a gateway lost its answer.
+          store(withVersion(officeTemplate(), draft.validFrom ?? '', draft.definition));
+          return { status: 502, body: { status: 502, code: 'BadGateway' } };
+        }
+
+        return added(officeTemplate())(draft, store);
+      },
+    );
+
+    await openWith('2027-06-01');
+    await save(user);
+
+    expect(
+      await screen.findByText(
+        'La plantilla tiene una versión más reciente que la que leíste: la versión 3, desde el 01/06/2027. Si es la que guardaste, ya está en el historial. El formulario empieza ahora desde ella.',
+      ),
+    ).toHaveAttribute('role', 'status');
+    expect(screen.getByText('Versión 3, desde el 01/06/2027')).toBeInTheDocument();
+    expect(screen.queryByText('No sabemos si se guardó la versión')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^Vigente desde/)).toHaveValue('');
+    expect(screen.getByLabelText(/^Vigente desde/)).toHaveAttribute('min', '2027-06-02');
+    expect(templateReads(sent)).toHaveLength(2);
+    expect(posts(sent)).toHaveLength(1);
+  });
+
+  it('never says a version read again when the page opens over a template kept from before', async () => {
+    const { router, store } = renderVersions(pathOf(OFFICE_ID), manager, [officeTemplate()]);
+    await screen.findByText('Versión 2, desde el 01/03/2027');
+
+    await router.navigate('/configuracion/horarios');
+    await screen.findByRole('cell', { name: 'OFICINA' });
+    store(withVersion(officeTemplate(), '2027-05-01', { days: week }));
+    await router.navigate(pathOf(OFFICE_ID));
+
+    expect(await screen.findByText('Versión 3, desde el 01/05/2027')).toBeInTheDocument();
+    expect(
+      screen.queryByText(/^La plantilla tiene una versión más reciente/),
+    ).not.toBeInTheDocument();
+  });
+
   it.each(['Guardar con estas advertencias', 'Guardar versión'])(
     'after accepting the warnings with an answer that never arrived, keeps them and "%s" sends the same body with the same key (07 §1.4)',
     async (button) => {

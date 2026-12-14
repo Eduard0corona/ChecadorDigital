@@ -1738,8 +1738,10 @@ export const esMX = {
         submit: 'Guardar versión',
         cancel: 'Cancelar',
         changed:
-          'Otra persona agregó una versión a la plantilla mientras escribías, así que no se guardó la tuya. Vuelve a leerla: el formulario empieza otra vez desde su última versión, y repite tus cambios.',
+          'Otra versión de la plantilla se guardó antes que esta, así que no se guardó la que enviaste. Puede ser de otra persona, o tuya si se perdió la respuesta de un guardado anterior. Vuelve a leerla: el formulario empieza otra vez desde su última versión; repite tus cambios si aún hacen falta.',
         reload: 'Volver a leer la plantilla',
+        renewed:
+          'La plantilla tiene una versión más reciente que la que leíste: la versión {{number}}, desde el {{date}}. Si es la que guardaste, ya está en el historial. El formulario empieza ahora desde ella.',
         forbidden: {
           title: 'No puedes agregar versiones a las plantillas de horario',
           body: 'Solo quien tiene alcance sobre toda la organización agrega versiones a las plantillas de horario. Puedes consultarlas.',

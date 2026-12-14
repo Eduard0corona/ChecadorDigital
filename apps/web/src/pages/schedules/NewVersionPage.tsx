@@ -62,12 +62,19 @@ function useWorkSchedule(workScheduleId: string) {
 /**
  * UX-095, "editar una plantilla en uso pide fecha efectiva y crea versión" (RF-TUR-001 CA2; BLK-F2-003 part 3m-4): a new version of a template from its
  * first day. The template is read again each time the page opens, and the form starts from its last version as the API gives it; a last version read
- * again (another person added one) is a new form.
+ * again (another person added one, or this one with an answer that was lost) is a new form, and the page says so.
  */
 export function NewVersionPage() {
   const { workScheduleId = '' } = useParams();
   const schedule = useWorkSchedule(workScheduleId);
   const last = schedule.data === undefined ? null : lastVersionOf(schedule.data);
+  // The last version of the first read since the page opened (not one kept from before): a later one is said above the form that starts again from it
+  // (review of #429). A version this page saved is its own, and is not said.
+  const [opened, setOpened] = useState<string | null>(null);
+  if (last !== null && opened === null && schedule.isFetchedAfterMount) {
+    setOpened(last.id);
+  }
+
   if (schedule.data === undefined) {
     return <ScheduleLoading schedule={schedule} />;
   }
@@ -77,7 +84,13 @@ export function NewVersionPage() {
       <Notice />
     </Page>
   ) : (
-    <VersionPage key={last.id} last={last} schedule={schedule.data} />
+    <VersionPage
+      key={last.id}
+      last={last}
+      onSaved={setOpened}
+      renewed={opened !== null && last.id !== opened}
+      schedule={schedule.data}
+    />
   );
 }
 
@@ -167,13 +180,20 @@ function TemplateFacts({
   );
 }
 
-/** The page of a template read: its facts, and the form of the new version when its kind takes one and its last version can be read. */
+/**
+ * The page of a template read: its facts, and the form of the new version when its kind takes one and its last version can be read. `renewed`: the
+ * last version is not the one the page first read, so the form starts again from it; `onSaved` gets the version the form saved.
+ */
 function VersionPage({
   schedule,
   last,
+  renewed,
+  onSaved,
 }: {
   schedule: WorkScheduleView;
   last: WorkScheduleVersionView;
+  renewed: boolean;
+  onSaved: (versionId: string) => void;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -184,6 +204,14 @@ function VersionPage({
         {t(($) => $.page.schedules.version.title, { code: schedule.code })}
       </h1>
       <TemplateFacts last={last} schedule={schedule} />
+      {renewed && (
+        <p className="rounded-card border border-border p-4" role="status">
+          {t(($) => $.page.schedules.version.renewed, {
+            number: numberOf(last.versionNumber),
+            date: formatLocalDate(last.validFrom),
+          })}
+        </p>
+      )}
     </>
   );
   if (start === null) {
@@ -204,7 +232,7 @@ function VersionPage({
   return (
     <section aria-labelledby={headingId} className="flex max-w-4xl flex-col gap-4">
       {heading}
-      <VersionForm last={last} schedule={schedule} start={start} />
+      <VersionForm last={last} onSaved={onSaved} schedule={schedule} start={start} />
     </section>
   );
 }
@@ -229,10 +257,13 @@ function VersionForm({
   schedule,
   last,
   start,
+  onSaved,
 }: {
   schedule: WorkScheduleView;
   last: WorkScheduleVersionView;
   start: ScheduleValues;
+  /** The version saved, before the template with it goes to the cache: the page does not say it as one read again. */
+  onSaved: (versionId: string) => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -280,9 +311,20 @@ function VersionForm({
       // The list shows the last version of each template: it is read again with the new one.
       await queryClient.invalidateQueries({ queryKey: getWorkSchedulesListQueryKey() });
       await navigate(SCHEDULES, { state });
+      if (version !== null) {
+        onSaved(version.id);
+      }
+
       queryClient.setQueryData(getWorkSchedulesGetQueryKey(saved.id), saved);
     },
     onError: (error) => {
+      if (mayHaveArrived(error)) {
+        // The API may have added the version before its answer was lost (07 §1.4): the template is read again rather than taken as unchanged. With the
+        // version, its last one is another, which is the key of the page, so the form starts again from it and no other body adds a version nobody
+        // wanted to the history; without it, the form and the retry with the same key stay as they are (review of #429).
+        void queryClient.invalidateQueries({ queryKey: getWorkSchedulesGetQueryKey(schedule.id) });
+      }
+
       // After "guardar con estas advertencias" whose answer may not have arrived, the warnings stay: the person may still be retrying what they accepted, and
       // that retry is the same body with the same key (07 §1.4; as the form of a new template, review of #428).
       if (!(mayHaveArrived(error) && sent.current?.draft.acceptWarnings === true)) {
