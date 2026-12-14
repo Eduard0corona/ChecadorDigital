@@ -7,7 +7,9 @@ using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
+using NodaTime.Text;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -15,7 +17,8 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// "Mi equipo hoy" (07 <c>GET /team/today</c>; UX-050; RF-REP-001, RF-REP-011, SEC-002; BLK-F1-032 part 32c-2) over SQL Server: the rows of the date of
 /// <c>rep.DailyEmployeeFact</c> within the real scope of <c>Team.View</c>, the shift of 22:00 on its date with the presence of
-/// <c>time.EmployeePunchState</c>, the list by urgency with the names of Organization in pages, its tag for a 304 and no-store.
+/// <c>time.EmployeePunchState</c>, the list by urgency with the names of Organization in pages, its tag for a 304 and no-store, and the rows of yesterday
+/// on the structure of their date too (D54 DD-1).
 /// </summary>
 public sealed partial class StructureEndpointsTests
 {
@@ -152,6 +155,127 @@ public sealed partial class StructureEndpointsTests
         again.CacheControl.ShouldBe("no-store");
         (await TeamTodayAsync(admin, "?shift=09:00", ifNoneMatch: mine.ETag)).Status.ShouldBe(HttpStatusCode.OK);
     }
+
+    [Fact]
+    public async Task RF_REP_011_D54_DD_1_yesterday_on_my_team_today_shows_only_the_workers_on_the_team_on_that_date()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAtAsync(identity, ScopeToday);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var moved = await MovedTodayAsync(api, admin, ScopeToday.InZone(MexicoCity).Date);
+        using var bruno = await LinkedPersonAsync(identity, api, moved.Bruno);
+        using var ana = await LinkedPersonAsync(identity, api, moved.Ana);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+
+        // Yesterday Carla was not on Bruno's team: he does not get her row (state, entry, flags), also narrowed to his team.
+        var yesterday = await TeamTodayAsync(bruno, "?date=" + moved.Yesterday);
+        yesterday.Status.ShouldBe(HttpStatusCode.OK);
+        People(yesterday.Body).ShouldBe([moved.Dario]);
+        Counter(yesterday.Body, "scheduled").ShouldBe(1);
+        People((await TeamTodayAsync(bruno, $"?date={moved.Yesterday}&scope=direct")).Body).ShouldBe([moved.Dario]);
+
+        // Today (without date, or with the date of today) the scope of today alone decides: Carla is on his team, whatever her row of today says (S6).
+        People((await TeamTodayAsync(bruno)).Body).ShouldBe([moved.Carla, moved.Dario], ignoreOrder: true);
+        People((await TeamTodayAsync(bruno, "?date=" + moved.Today)).Body).ShouldBe([moved.Carla, moved.Dario], ignoreOrder: true);
+
+        // Ana stopped seeing Carla with the transfer, yesterday too; human resources of the whole tenant and the administrator see every row of yesterday.
+        People((await TeamTodayAsync(ana, "?date=" + moved.Yesterday)).Body).ShouldBe([moved.Elena]);
+        People((await TeamTodayAsync(ana)).Body).ShouldBe([moved.Elena]);
+        People((await TeamTodayAsync(hr, "?date=" + moved.Yesterday)).Body).ShouldBe([moved.Carla, moved.Dario, moved.Elena], ignoreOrder: true);
+        People((await TeamTodayAsync(admin, "?date=" + moved.Yesterday)).Body).ShouldBe([moved.Carla, moved.Dario, moved.Elena], ignoreOrder: true);
+
+        static List<string> People(JsonObject body) => [.. body["people"]!.AsArray().Select(static person => person!["employeeId"]!.GetValue<string>())];
+    }
+
+    [Fact]
+    public async Task RF_REP_011_D54_DD_1_the_csv_of_my_team_today_of_yesterday_holds_only_the_workers_on_the_team_on_that_date()
+    {
+        // The real clock, held still: the CSV asks for a recent authentication against it (as in RF_REP_012_the_csv_of_my_team_today_…).
+        var start = Instant.FromUnixTimeMilliseconds(SystemClock.Instance.GetCurrentInstant().ToUnixTimeMilliseconds());
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(
+            identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(new FieldEncryptionTests.MutableClock(start))));
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var moved = await MovedTodayAsync(api, admin, start.InZone(MexicoCity).Date);
+        using var bruno = await LinkedPersonAsync(identity, api, moved.Bruno);
+        using var ana = await LinkedPersonAsync(identity, api, moved.Ana);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+
+        // Yesterday Carla was not on Bruno's team: her line is not in his file, by id or by name.
+        var file = await TeamTodayExportAsync(bruno, "?date=" + moved.Yesterday);
+        file.Status.ShouldBe(HttpStatusCode.OK, file.Text);
+        file.FileName.ShouldBe($"REP-003_{moved.Yesterday}.csv");
+        Lines(file.Text).ShouldBe([moved.Dario]);
+        file.Text.ShouldNotContain(moved.Carla);
+        file.Text.ShouldNotContain("Mena");
+
+        // Today she is on his file; Ana's file of yesterday no longer has her; human resources of the whole tenant still get every line of yesterday.
+        Lines((await TeamTodayExportAsync(bruno)).Text).ShouldBe([moved.Carla, moved.Dario], ignoreOrder: true);
+        Lines((await TeamTodayExportAsync(ana, "?date=" + moved.Yesterday)).Text).ShouldBe([moved.Elena]);
+        Lines((await TeamTodayExportAsync(hr, "?date=" + moved.Yesterday)).Text).ShouldBe([moved.Carla, moved.Dario, moved.Elena], ignoreOrder: true);
+
+        // The id of the worker of each line (comma, the separator by default), without the header nor the end of the last line.
+        static List<string> Lines(string text) =>
+            [.. text.Split("\r\n").Skip(1).Where(static line => line.Length > 0).Select(static line => line.Split(',')[0])];
+    }
+
+    /// <summary>
+    /// Carla and Elena reported to Ana and Darío to Bruno for a week; on <paramref name="today"/> Carla moves to Bruno's team. Each row of yesterday and of
+    /// today carries the manager of its date, except Carla's row of today, written before the transfer, which still names Ana.
+    /// </summary>
+    private static async Task<MovedToday> MovedTodayAsync(ApiServer api, HttpClient admin, LocalDate today)
+    {
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerIdAsync(admin, Named(Worker("E-001", alfa, centro, kioskOnly: true), "Ana", "Zamora"));
+        var bruno = await WorkerIdAsync(admin, Named(Worker("E-002", alfa, centro, kioskOnly: true), "Bruno", "Arias"));
+        var carla = await WorkerIdAsync(admin, Named(Worker("E-003", alfa, centro, kioskOnly: true), "Carla", "Mena"));
+        var dario = await WorkerIdAsync(admin, Named(Worker("E-004", alfa, centro, kioskOnly: true), "Darío", "Luna"));
+        var elena = await WorkerIdAsync(admin, Named(Worker("E-005", alfa, centro, kioskOnly: true), "Elena", "Paz"));
+        var aWeekAgo = LocalDatePattern.Iso.Format(today.PlusDays(-7));
+        foreach (var (report, manager) in ((string, string)[])[(carla, ana), (elena, ana), (dario, bruno)])
+        {
+            (await SendAsync(admin, HttpMethod.Post, ManagerOf(report), Manager(manager, aWeekAgo))).Status.ShouldBe(HttpStatusCode.Created);
+        }
+
+        (await SendAsync(admin, HttpMethod.Post, ManagerOf(carla), Manager(bruno, LocalDatePattern.Iso.Format(today)))).Status.ShouldBe(HttpStatusCode.Created);
+        var yesterday = today.PlusDays(-1);
+        await TodayFactsAsync(
+            api,
+            [
+                OnDate(carla, alfa, centro, yesterday, ana), OnDate(elena, alfa, centro, yesterday, ana), OnDate(dario, alfa, centro, yesterday, bruno),
+                OnDate(carla, alfa, centro, today, ana), OnDate(elena, alfa, centro, today, ana), OnDate(dario, alfa, centro, today, bruno),
+            ]);
+        return new MovedToday(ana, bruno, carla, dario, elena, LocalDatePattern.Iso.Format(today), LocalDatePattern.Iso.Format(yesterday));
+    }
+
+    /// <summary>
+    /// A row of <paramref name="date"/> of a worker scheduled at 09:00 in Mexico City with 10 minutes of tolerance, with the manager of that date (04
+    /// §2.2), as the consumer of the daily fact writes it.
+    /// </summary>
+    private static DailyEmployeeFact OnDate(string employee, string employer, string workSite, LocalDate date, string manager) => new()
+    {
+        TenantId = TestDatabase.TenantA,
+        EmployeeId = EmployeeId.From(Guid.Parse(employee)),
+        WorkdayDate = date.ToDateOnly(),
+        FactVersion = 1,
+        UpdatedAtUtc = date.AtStartOfDayInZone(MexicoCity).ToDateTimeUtc(),
+        EmployerId = Guid.Parse(employer),
+        WorkSiteId = Guid.Parse(workSite),
+        ManagerEmployeeId = EmployeeId.From(Guid.Parse(manager)),
+        DayKind = "Workday",
+        ScheduleKind = "Fixed",
+        ExpectedStartUtc = date.At(new LocalTime(9, 0)).InZoneStrictly(MexicoCity).ToDateTimeUtc(),
+        ExpectedStartLocalMinute = 540,
+        ShiftStartLocalMinute = 540,
+        RegistrationGraceMinutes = 10,
+        AgreementStatus = "Accepted",
+        ReferenceTimeZone = "America/Mexico_City",
+        EffectiveWorkMode = "OnSite",
+        ScheduledMinutes = 480,
+    };
+
+    /// <summary>The workers of <see cref="MovedTodayAsync"/> and the dates of today and yesterday (<c>yyyy-MM-dd</c>).</summary>
+    private sealed record MovedToday(string Ana, string Bruno, string Carla, string Dario, string Elena, string Today, string Yesterday);
 
     /// <summary>A row of 3-dec-2026 of a synthetic worker of the shift of 22:00 in Mexico City (04:00 UTC of the 4th) with 10 minutes of tolerance.</summary>
     private static DailyEmployeeFact NightShift(Guid worker) => Shift(worker, Instant.FromUtc(2026, 12, 4, 4, 0), 22 * 60);

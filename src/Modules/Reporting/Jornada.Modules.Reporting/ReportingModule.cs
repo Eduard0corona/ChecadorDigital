@@ -49,6 +49,9 @@ public static class ReportingModule
         services.TryAddScoped<TeamTodayReader>();
         services.TryAddScoped<ITeamTodayBoards, TeamTodayBoards>();
 
+        // What a scope reaches on the date of each row (S6, D54 DD-1): the reports on screen and "Mi equipo hoy" of a past date read the same reach.
+        services.TryAddScoped<ReportReaches>();
+
         // The end of the generation of an export (part 29g-3), published with no consumer yet (ADR-IMP-008): the worker marks its messages processed.
         // 07 §5.2 gives it to Notifications, whose block removes this line.
         services.AddIntegrationEventWithoutConsumer<ExportCompletedV1>();
