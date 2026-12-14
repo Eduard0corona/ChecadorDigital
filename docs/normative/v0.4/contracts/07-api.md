@@ -148,7 +148,7 @@ Todas las respuestas 4xx/5xx usan `application/problem+json`:
 
 ### 1.7 Rate limiting por tenant
 
-`Microsoft.AspNetCore.RateLimiting`, *token bucket* particionado; contadores en memoria por instancia en el MVP (05 §14.7), salvo los límites por tenant de la política `imports`, que se cuentan en SQL para que valgan entre instancias. Respuesta `429` con `Retry-After` y cabeceras `RateLimit-Policy`/`RateLimit` (borrador IETF).
+`Microsoft.AspNetCore.RateLimiting`, *token bucket* particionado; contadores en memoria por instancia en el MVP (05 §14.7), salvo los límites por tenant de la política `imports`, que se cuentan en SQL bajo un bloqueo por tenant (06 ENT-ImportJob, reserva de subida) para que valgan entre instancias. Respuesta `429` con `Retry-After` y cabeceras `RateLimit-Policy`/`RateLimit` (borrador IETF).
 
 | Política (`x-rate-limit-policy`) | Partición | Límite por defecto | Prioridad |
 |---|---|---|---|
