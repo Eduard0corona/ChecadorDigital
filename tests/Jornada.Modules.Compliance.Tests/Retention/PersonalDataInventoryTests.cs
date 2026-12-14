@@ -35,7 +35,9 @@ public sealed class PersonalDataInventoryTests
 
         PersonalDataInventory.Operational.Select(store => store.ToString()).ShouldBe(
         [
-            "Sql:api.IdempotencyRecord", "Sql:att.RecalcQueue", "Sql:outbox.InboxMessage", "Sql:outbox.OutboxMessage", "Sql:rep.ExportFile", "Sql:rep.ExportJob",
+            "Sql:api.IdempotencyRecord", "Sql:att.RecalcQueue", "Sql:hangfire.AggregatedCounter", "Sql:hangfire.Counter", "Sql:hangfire.Hash",
+            "Sql:hangfire.Job", "Sql:hangfire.JobParameter", "Sql:hangfire.JobQueue", "Sql:hangfire.List", "Sql:hangfire.Schema", "Sql:hangfire.Server",
+            "Sql:hangfire.Set", "Sql:hangfire.State", "Sql:outbox.InboxMessage", "Sql:outbox.OutboxMessage", "Sql:rep.ExportFile", "Sql:rep.ExportJob",
             "Blob:exports",
         ]);
         PersonalDataInventory.Operational.ShouldNotContain(store => personal.Contains(store));

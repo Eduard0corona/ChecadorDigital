@@ -180,6 +180,7 @@ public sealed class PermissionMatrixTests
             "Correction.Create Delegate CompanyPolicy",
             "Audit.View DeviceAdmin DeviceEntriesOnly",
             "Export.Authority Auditor ExplicitGrant",
+            "LegalHold.Manage HrGeneralist ExplicitGrant",
         ], ignoreOrder: true);
     }
 

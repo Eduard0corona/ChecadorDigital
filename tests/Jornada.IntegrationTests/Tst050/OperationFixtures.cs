@@ -714,6 +714,28 @@ internal static class OperationFixtures
             Headers = static ids => IfMatchSameKey("PrivacyNotices_Publish", ids),
         },
 
+        // API-Privacy-Admin (BLK-F1-033 part 33d): the legal holds. The list filters by a work site of the tenant (an id of the query, with its kind); each
+        // placement takes a fresh key and places a new hold on the work site of its body; a release applies once, so it repeats the same key for the same
+        // ids and the second credential gets the first answer again (07 §1.4). A role that holds LegalHold.Manage only with a condition reaches nothing
+        // and gets 404, past the authorization.
+        ["LegalHolds_List"] = new()
+        {
+            Seed = static async (database, tenant) => new Dictionary<string, string>(StringComparer.Ordinal) { ["scopeId"] = (await WorkSiteAsync(database, tenant))["workSiteId"] },
+            Query = static _ => new Dictionary<string, string>(StringComparer.Ordinal) { ["scopeType"] = "WorkSite" },
+        },
+        ["LegalHolds_Create"] = new()
+        {
+            Seed = static async (database, tenant) => new Dictionary<string, string>(StringComparer.Ordinal) { ["scopeId"] = (await WorkSiteAsync(database, tenant))["workSiteId"] },
+            Body = static (_, ids) => new { scopeType = "WorkSite", scopeId = ids["scopeId"], categories = new[] { "Location" }, caseReference = "TST-050", reason = "TST-050" },
+            Headers = static _ => Idempotent(),
+        },
+        ["LegalHolds_Release"] = new()
+        {
+            Seed = static (database, tenant) => LegalHoldAsync(database, tenant),
+            Body = static (_, _) => new { reason = "TST-050" },
+            Headers = static ids => IfMatchSameKey("LegalHolds_Release", ids),
+        },
+
         // API-Privacy (part 20f-2): the notice and the consents of the person, of the employer of the worker the caller is; anyone else gets 404. The notice
         // has its full and simplified versions 1 in force: the acknowledgement reads the simplified one, the grant the full one. The consents take the purpose of
         // the path, which is not an id.
@@ -1205,6 +1227,36 @@ internal static class OperationFixtures
         {
             ["holidayCalendarId"] = id.ToString(),
             ["scopeId"] = workSite,
+            [Etag] = EntityTags.Format(version),
+        };
+    }
+
+    /// <summary>
+    /// An active legal hold on a new work site of the tenant for the coordinates (as the owner, through RLS), placed long before the calls, with its
+    /// version.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> LegalHoldAsync(TestDatabase database, TenantId tenant)
+    {
+        var workSite = (await WorkSiteAsync(database, tenant))["workSiteId"];
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @version TABLE (RowVersion binary(8));
+            INSERT INTO compl.LegalHold (Id, TenantId, ScopeType, ScopeId, CaseReference, Reason, Status, PlacedByUserId, PlacedAtUtc)
+            OUTPUT inserted.RowVersion INTO @version
+            VALUES (@id, @tenant, 'WorkSite', @site, N'TST-050', N'TST-050', 'Active', @user, '2026-06-01T12:00:00');
+            INSERT INTO compl.LegalHoldCategory (TenantId, LegalHoldId, DataCategory) VALUES (@tenant, @id, 'Location');
+            SELECT RowVersion FROM @version;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@site", Guid.Parse(workSite));
+        command.Parameters.AddWithValue("@user", Guid.CreateVersion7());
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["legalHoldId"] = id.ToString(),
             [Etag] = EntityTags.Format(version),
         };
     }

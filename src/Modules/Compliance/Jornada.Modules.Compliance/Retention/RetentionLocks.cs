@@ -17,6 +17,12 @@ internal static class RetentionLocks
     /// <summary>How long an operation waits for another one of its tenant (as the locks of the other modules).</summary>
     public const int TimeoutMilliseconds = 10_000;
 
+    /// <summary>The answer when the lock is not granted in time (409 <c>RetentionBusy</c>): nothing was touched.</summary>
+    public static Error Busy() =>
+        Error.Conflict(
+            PersonalDataPipeline.RetentionBusy,
+            "Otra operación de retención o de retención legal de esta organización está en curso: intenta de nuevo en unos momentos.");
+
     /// <summary>The name of the lock of the tenant: the same for the pipeline and for the placement and release of a hold.</summary>
     /// <param name="tenant">The tenant.</param>
     public static string Resource(TenantId tenant) => $"compl.LegalHold/{tenant.Value:N}";
