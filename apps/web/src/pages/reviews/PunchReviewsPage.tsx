@@ -6,6 +6,14 @@ import { useCallback, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHoldsOverOthers } from '../../app/session';
 import { LoadingRows } from '../schedules/SchedulesPage';
+import { BATCH_LIMIT, batchOf, canBatch } from './batch';
+import {
+  BatchBar,
+  RowBox,
+  SelectAllBox,
+  useBatchValidation,
+  type Selection,
+} from './BatchValidation';
 import { EvidencePanel, useValidation } from './EvidencePanel';
 import { FolioSearch } from './FolioSearch';
 import {
@@ -44,17 +52,20 @@ const filterIds = {
 } satisfies Record<keyof ReviewFilters, string>;
 
 /**
- * UX-071 "Revisión de marcajes" (09 §3.5; RF-VER-014; BLK-F1-026 parts 26a and 26b): on the left, the punches under review the person reaches (07
+ * UX-071 "Revisión de marcajes" (09 §3.5; RF-VER-014; BLK-F1-026 parts 26a, 26b and 26f): on the left, the punches under review the person reaches (07
  * `GET /punch-reviews`, PunchReview.View, within their scope: 05 §4.6), the highest risk first and, in each level, the oldest first, with the filters of
- * RF-VER-014 (centro, motivo, fecha y riesgo), the search by folio and "Cargar más" over the cursor of the API; on the right, the `EvidencePanel` of the
- * punch open, with "Validar", "Siguiente" and "Anterior". The list is not read again by itself while the person reviews (a row that moved under them
- * would lose their place): a punch validated or found in another state keeps its row, which says its new state, until the filters are applied again.
- * No coordinates and no selfie reach this page (D31): the API does not answer them here.
+ * RF-VER-014 (centro, motivo, fecha y riesgo), the search by folio and "Cargar más" over the cursor of the API, and, for whoever validates, a box per row
+ * and "Validar seleccionados (N)" (RN-206, `BatchBar`); on the right, the `EvidencePanel` of the punch open, with "Validar", "Siguiente" and "Anterior".
+ * The list is not read again by itself while the person reviews (a row that moved under them would lose their place): a punch validated or found in
+ * another state keeps its row, which says its new state, until the filters are applied again. No coordinates and no selfie reach this page (D31): the
+ * API does not answer them here.
  */
 export function PunchReviewsPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const listHeadingId = useId();
+  const batchHelpId = useId();
+  const batchLimitId = useId();
   const [applied, setApplied] = useState<ReviewFilters>(EMPTY_FILTERS);
   const [draft, setDraft] = useState<ReviewFilters>(EMPTY_FILTERS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -62,6 +73,9 @@ export function PunchReviewsPage() {
   const [statuses, setStatuses] = useState<Readonly<Record<string, string>>>({});
   const queryClient = useQueryClient();
   const readsPunches = useHoldsOverOthers('Punch.View');
+  const resolves = useHoldsOverOthers('PunchReview.Resolve');
+  // The punches marked for the batch. They belong to the page, as the filters: applying them again empties the marks with the list.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const params = useMemo(() => reviewParams(applied), [applied]);
   const list = usePunchReviews(params);
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
@@ -73,6 +87,7 @@ export function PunchReviewsPage() {
     setApplied(filters);
     setSelectedId(null);
     setStatuses({});
+    setSelected(new Set());
   };
   const open = (punchId: string) => {
     setSelectedId(punchId);
@@ -89,6 +104,11 @@ export function PunchReviewsPage() {
   // clearing the filters reads it again from nothing), and must not turn the shortcuts back on, nor lose the answer of "Validar", when it returns.
   const [shortcuts, setShortcuts] = useState(true);
   const validation = useValidation(onStatus);
+  const batch = useBatchValidation({ onStatus, onKeep: setSelected, readsDetail: readsPunches });
+  // The boxes and the batch, only for whoever validates (PunchReview.Resolve); the API decides anyway (07 §2.3).
+  const selection: Selection | null = resolves
+    ? { selected, onChange: setSelected, statusOf, helpId: batchHelpId, limitId: batchLimitId }
+    : null;
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
@@ -104,11 +124,13 @@ export function PunchReviewsPage() {
             {t(($) => $.page.punchReviews.list.heading)}
           </h2>
           <Results
+            batch={batch}
             filtered={isFiltered(applied)}
             items={items}
             list={list}
             onOpen={open}
             selectedId={selectedId}
+            selection={selection}
             statusOf={statusOf}
           />
         </section>
@@ -322,7 +344,10 @@ function FiltersForm({
   );
 }
 
-/** The results of the filters: loading, the answers of the API that are not a page, the empty states, and the table with "Cargar más". */
+/**
+ * The results of the filters: loading, the answers of the API that are not a page, the empty states, and the table with "Cargar más" (and, for whoever
+ * validates, the batch over it).
+ */
 function Results({
   list,
   items,
@@ -330,6 +355,8 @@ function Results({
   selectedId,
   onOpen,
   statusOf,
+  selection,
+  batch,
 }: {
   list: ReturnType<typeof usePunchReviews>;
   items: readonly PunchReviewItem[];
@@ -337,6 +364,8 @@ function Results({
   selectedId: string | null;
   onOpen: (punchId: string) => void;
   statusOf: (item: PunchReviewItem) => string;
+  selection: Selection | null;
+  batch: ReturnType<typeof useBatchValidation>;
 }) {
   const { t } = useTranslation();
   if (list.isPending) {
@@ -369,11 +398,13 @@ function Results({
         {t(($) => $.page.punchReviews.list.loaded, { count: items.length })}{' '}
         {list.hasNextPage && t(($) => $.page.punchReviews.list.moreAvailable)}
       </p>
+      {selection !== null && <BatchBar batch={batch} items={items} selection={selection} />}
       <ReviewsTable
         items={items}
         now={serverNow()}
         onOpen={onOpen}
         selectedId={selectedId}
+        selection={selection}
         statusOf={statusOf}
       />
       <p className="text-note text-muted-foreground">{t(($) => $.page.punchReviews.list.zone)}</p>
@@ -437,9 +468,10 @@ function ListFailure({ error, onRetry }: { error: ApiProblem; onRetry: () => voi
 }
 
 /**
- * The punches in a plain table with headers (09 §8.2): the worker and the folio head each row, then the day and the time in the zone of reference of
- * the worker (an estimate says so, RN-007), the type, the methods of the rule, why it is under review in plain words, the risk and the age. The name of
- * the worker opens the punch in the panel (`aria-current` on the one open), and a punch found in another state says it under its folio.
+ * The punches in a plain table with headers (09 §8.2): for whoever validates, first the box of the batch (UX-071: "columnas: casilla, trabajador, …",
+ * with "Seleccionar todos" in its header); the worker and the folio head each row, then the day and the time in the zone of reference of the worker (an
+ * estimate says so, RN-007), the type, the methods of the rule, why it is under review in plain words, the risk and the age. The name of the worker
+ * opens the punch in the panel (`aria-current` on the one open), and a punch found in another state says it under its folio, without a box.
  */
 function ReviewsTable({
   items,
@@ -447,20 +479,30 @@ function ReviewsTable({
   selectedId,
   onOpen,
   statusOf,
+  selection,
 }: {
   items: readonly PunchReviewItem[];
   now: number;
   selectedId: string | null;
   onOpen: (punchId: string) => void;
   statusOf: (item: PunchReviewItem) => string;
+  selection: Selection | null;
 }) {
   const { t } = useTranslation();
+  const full =
+    selection !== null && batchOf(items, selection.selected, statusOf).length >= BATCH_LIMIT;
   return (
     <div className="overflow-auto rounded-card border border-border">
       <table className="w-full border-collapse text-body-dense">
         <caption className="sr-only">{t(($) => $.page.punchReviews.list.caption)}</caption>
         <thead className="bg-muted">
           <tr>
+            {selection !== null && (
+              <th className="w-12 px-3 py-2 text-left" scope="col">
+                <span className="sr-only">{t(($) => $.page.punchReviews.batch.column)}</span>
+                <SelectAllBox items={items} selection={selection} />
+              </th>
+            )}
             <th className="px-3 py-2 text-left font-semibold" scope="col">
               {t(($) => $.page.punchReviews.list.worker)}
             </th>
@@ -493,6 +535,13 @@ function ReviewsTable({
                 className={cn('border-t border-border align-top', selected && 'bg-accent')}
                 key={item.punch.punchId}
               >
+                {selection !== null && (
+                  <td className="px-3 py-2">
+                    {canBatch(item, statusOf) && (
+                      <RowBox full={full} item={item} selection={selection} />
+                    )}
+                  </td>
+                )}
                 <th className="px-3 py-2 text-left font-normal" scope="row">
                   <span className="flex flex-col items-start gap-1">
                     <button

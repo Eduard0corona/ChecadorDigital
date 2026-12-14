@@ -1,5 +1,4 @@
 import {
-  getPunchesGetQueryKey,
   punchReviewsValidate,
   type ApiProblem,
   type PunchDetail,
@@ -16,22 +15,22 @@ import {
   formatLocalDate,
   cn,
 } from '@jornada/ui-web';
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, CircleHelp, CircleX } from 'lucide-react';
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import { mayHaveArrived, useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { useHoldsOverOthers } from '../../app/session';
 import {
   HISTORY_STATUSES,
   channelText,
   explainedReasons,
   historyDays,
-  historyKey,
   historyRange,
   methodResultText,
   neighbourOf,
   outcomeOf,
+  readAgain,
   shortcutOf,
   statusCounts,
   timeText,
@@ -127,13 +126,15 @@ export function EvidencePanel({
   }, [focusRequest]);
 
   // Validating needs the evidence read and still under review (RN-180: "evidencia revisada"), by someone who resolves reviews, one at a time. A detail
-  // that could not be read again (gone, no access) does not count as read.
+  // the API refused to read again (gone, no access) does not count as read; one whose new read was lost on the way (no connection, a 5xx: after a
+  // validation without an answer, for one) keeps the evidence and the state it last read, so "Validar" can be tried again with the same key.
+  const refused = detail.isError && !mayHaveArrived(detail.error);
   const canValidate =
     item !== null &&
     resolves &&
     !validation.mutation.isPending &&
     statusOf(item) === 'UnderReview' &&
-    (!readsDetail || (!detail.isError && current?.status === 'UnderReview'));
+    (!readsDetail || (!refused && current?.status === 'UnderReview'));
   const validate = () => {
     if (item === null || !canValidate) {
       return;
@@ -419,25 +420,11 @@ function failureText(t: Translate, failure: ValidationFailure, folio: string): s
       return t(($) => $.page.punchReviews.evidence.result.gone, { folio });
     case 'offline':
       return t(($) => $.page.punchReviews.evidence.result.offline, { folio });
+    case 'serverError':
+      return t(($) => $.page.punchReviews.evidence.result.serverError, { folio });
     case 'failed':
       return t(($) => $.page.punchReviews.evidence.result.failed, { folio });
   }
-}
-
-/**
- * The detail and the history of a punch, read again after a decision on it, also when its panel is no longer open (J or K moved on before the answer):
- * its row and its panel say the state the API now holds. Gives the state read, or undefined when the punch was never read here (no `Punch.View`).
- */
-async function readAgain(queryClient: QueryClient, item: PunchReviewItem) {
-  const key = getPunchesGetQueryKey(item.punch.punchId);
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: key, refetchType: 'all' }),
-    queryClient.invalidateQueries({
-      queryKey: historyKey(item.employee.employeeId, historyRange(item.punch)),
-      refetchType: 'all',
-    }),
-  ]);
-  return queryClient.getQueryData<PunchDetail>(key)?.status;
 }
 
 /**
@@ -445,7 +432,10 @@ async function readAgain(queryClient: QueryClient, item: PunchReviewItem) {
  * same punch and comment sent again after a lost answer keep their key). SUPUESTO: no confirmation for one punch (UX-071 asks for it only for the
  * batch), and nothing to undo it here: the result is said at once with the folio (09 §2.5), and only "reabrir la revisión" of RH (07
  * `POST /punches/{punchId}/reopen-review`, RN-180) takes a punch back under review. A 409 (no longer under review) or a 404 (gone) reads the punch
- * again, so its row and its panel say where it is now. Used by the page, which stays mounted while the panel comes and goes with the inbox.
+ * again, so its row and its panel say where it is now; so does an answer that may have been lost after the API validated (no connection, a 5xx:
+ * `mayHaveArrived`), which is never said as "not validated", and keeps its key. The reads are never waited for: the mutation ends with the answer, so
+ * "Validar" (and V) on the next punch is not held by the reads of the previous one. Used by the page, which stays mounted while the panel comes and
+ * goes with the inbox.
  */
 export function useValidation(onStatus: (punchId: string, status: string) => void) {
   const { t } = useTranslation();
@@ -468,7 +458,7 @@ export function useValidation(onStatus: (punchId: string, status: string) => voi
     onMutate: () => {
       setOutcome(null);
     },
-    onSuccess: async (decision, { item }) => {
+    onSuccess: (decision, { item }) => {
       keyFor.reset();
       onStatus(item.punch.punchId, decision.status);
       setOutcome({
@@ -480,24 +470,29 @@ export function useValidation(onStatus: (punchId: string, status: string) => voi
         failure: null,
         supportCode: null,
       });
-      await readAgain(queryClient, item);
+      void readAgain(queryClient, item);
     },
-    onError: async (error, { item }) => {
+    onError: (error, { item }) => {
       const failure = validationFailure(error);
       setOutcome({
         punchId: item.punch.punchId,
         text: failureText(t, failure, item.punch.folio),
         failure,
-        supportCode: failure === 'failed' ? error.supportCode : null,
+        supportCode: failure === 'serverError' || failure === 'failed' ? error.supportCode : null,
       });
       if (failure === 'notUnderReview' || failure === 'gone') {
-        // Done or gone: the next attempt is another operation, and the punch is read again to show where it is. Its row learns its state here, not
-        // only from its panel, which J or K may have closed meanwhile.
+        // Done or gone: the next attempt is another operation.
         keyFor.reset();
-        const status = await readAgain(queryClient, item);
-        if (status !== undefined && status !== item.punch.status) {
-          onStatus(item.punch.punchId, status);
-        }
+      }
+
+      if (failure === 'notUnderReview' || failure === 'gone' || mayHaveArrived(error)) {
+        // The punch is read again to show where it is: done, gone, or validated although its answer was lost (then the same body keeps its key). Its
+        // row learns its state here, not only from its panel, which J or K may have closed meanwhile.
+        void readAgain(queryClient, item).then((status) => {
+          if (status !== undefined && status !== item.punch.status) {
+            onStatus(item.punch.punchId, status);
+          }
+        });
       }
     },
   });

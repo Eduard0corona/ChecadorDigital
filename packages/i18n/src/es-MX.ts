@@ -815,13 +815,82 @@ export const esMX = {
             'No puedes validar el marcaje {{folio}}: nadie valida sus propios marcajes. Pide a otra persona que lo revise.',
           forbidden: 'No tienes permiso para validar el marcaje {{folio}}.',
           gone: 'El marcaje {{folio}} ya no está en tu bandeja: ya no existe o ya no está a tu alcance.',
-          offline: 'Sin conexión: el marcaje {{folio}} no se validó. Intenta de nuevo.',
+          // The answer was lost (no connection, or a 5xx): the API may have validated it (07 §1.4). The same key goes again, and the punch is read again
+          // meanwhile.
+          offline:
+            'Sin conexión: no sabemos si el marcaje {{folio}} se validó. Intenta de nuevo; no se validará dos veces.',
+          serverError:
+            'No sabemos si el marcaje {{folio}} se validó: el servidor no respondió. Intenta de nuevo; no se validará dos veces.',
           failed: 'No pudimos validar el marcaje {{folio}}. Intenta de nuevo.',
         },
         shortcuts: {
           toggle: 'Usar atajos de teclado',
           on: 'V valida el marcaje abierto, J abre el siguiente y K el anterior. No funcionan mientras escribes en un campo.',
           off: 'Los atajos están desactivados. Usa los botones «Validar», «Siguiente» y «Anterior».',
+        },
+      },
+      // UX-071, the validation in batch (RN-206; BLK-F1-026 part 26f) over 07 POST /punch-reviews/validate-batch: a box per row, "Validar
+      // seleccionados (N)" and a confirmation with the count and the reasons included. "Seleccionar todos" leaves out the punches of risk Alto, which
+      // are marked one by one (UX-071, Validaciones), and a batch holds at most 50 punches.
+      batch: {
+        column: 'Lote',
+        help: 'Marca los marcajes que ya revisaste para validarlos juntos, hasta 50 por lote. «Seleccionar todos» deja fuera los de riesgo Alto: márcalos uno por uno.',
+        selectAll: 'Seleccionar todos menos los de riesgo Alto, hasta 50',
+        select: 'Incluir en el lote el marcaje de {{name}} del {{when}}',
+        highRisk:
+          'Riesgo Alto: «Seleccionar todos» no lo incluye. Márcalo solo si ya revisaste su evidencia.',
+        limit:
+          'Llegaste al máximo de 50 marcajes por lote. Valida estos y después elige los demás.',
+        validate: 'Validar seleccionados ({{count}})',
+        dialog: {
+          title: '¿Validar {{count}} marcaje en revisión?',
+          title_other: '¿Validar {{count}} marcajes en revisión?',
+          body: 'Cada uno pasará a «Válido» y quedará registrado que tú lo validaste. El marcaje no cambia: ni su hora ni sus datos.',
+          reasons: 'Motivos incluidos',
+          reason: '{{reason}}: {{count}} marcaje',
+          reason_other: '{{reason}}: {{count}} marcajes',
+          highRisk: 'Incluye {{count}} marcaje de riesgo Alto que marcaste tú.',
+          highRisk_other: 'Incluye {{count}} marcajes de riesgo Alto que marcaste uno por uno.',
+          comment: 'Comentario para todos',
+          commentHelp: 'Opcional. Cada marcaje lo guarda en su historial. Hasta 1,000 caracteres.',
+          confirm: 'Validar {{count}} marcaje',
+          confirm_other: 'Validar {{count}} marcajes',
+        },
+        result: {
+          label: 'Resultado de la validación en lote',
+          validated: 'Se validó el marcaje del lote.',
+          validated_other: 'Se validaron los {{count}} marcajes del lote.',
+          partial: 'Se validó {{count}} de {{total}} marcajes.',
+          partial_other: 'Se validaron {{count}} de {{total}} marcajes.',
+          none: 'No se validó el marcaje del lote.',
+          none_other: 'No se validó ninguno de los {{count}} marcajes del lote.',
+          failures: 'No se validó {{count}} marcaje:',
+          failures_other: 'No se validaron {{count}} marcajes:',
+          // One punch of the batch that the API did not validate (07 PunchValidationOutcome.outcome), by its folio (09 §2.5).
+          item: {
+            ownPunch: 'Marcaje {{folio}} de {{name}}: nadie valida sus propios marcajes.',
+            notUnderReview:
+              'Marcaje {{folio}} de {{name}}: ya no estaba en revisión. Te mostramos su estado actual.',
+            busy: 'Marcaje {{folio}} de {{name}}: se estaba registrando otro cambio de su trabajador. Sigue seleccionado para que lo intentes de nuevo.',
+            failed: 'Marcaje {{folio}} de {{name}}: no se validó.',
+          },
+          // The answer of the batch was lost: the API may have validated it (07 §1.4). The same key goes again, and the punches are read again.
+          offline:
+            'Sin conexión: no sabemos si se validó el marcaje del lote. Revisa la lista e intenta de nuevo; no se validará dos veces.',
+          offline_other:
+            'Sin conexión: no sabemos si se validaron los {{count}} marcajes del lote. Revisa la lista e intenta de nuevo con los que sigan seleccionados; ninguno se validará dos veces.',
+          serverError:
+            'No sabemos si se validó el marcaje del lote: el servidor no respondió. Revisa la lista e intenta de nuevo; no se validará dos veces.',
+          serverError_other:
+            'No sabemos si se validaron los {{count}} marcajes del lote: el servidor no respondió. Revisa la lista e intenta de nuevo con los que sigan seleccionados; ninguno se validará dos veces.',
+          running: 'La validación del lote sigue en proceso. Intenta de nuevo en unos segundos.',
+          applied:
+            'El lote ya se había aplicado, pero su respuesta se perdió. Te mostramos el estado de cada marcaje en la lista.',
+          gone: 'No se validó ninguno: uno o más marcajes ya no están en tu bandeja (ya no existen o ya no están a tu alcance). Aplica los filtros de nuevo para ver la bandeja al día.',
+          forbidden: 'No se validó ninguno: no tienes permiso para validar estos marcajes.',
+          invalid:
+            'No se validó ninguno: un lote lleva de 1 a 50 marcajes distintos y un comentario de hasta 1,000 caracteres.',
+          failed: 'No pudimos validar el lote. Intenta de nuevo.',
         },
       },
     },

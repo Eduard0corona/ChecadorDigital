@@ -244,12 +244,28 @@ describe('shortcutOf (09 UX-071: "Validar" (atajo V), "Siguiente" (J) / "Anterio
     expect(press('j', field('<textarea data-target></textarea>'))).toBeNull();
     expect(press('k', field('<select data-target><option>a</option></select>'))).toBeNull();
     expect(press('v', field('<div contenteditable="true"><p data-target>x</p></div>'))).toBeNull();
-    expect(press('j', field('<dialog open><button data-target>x</button></dialog>'))).toBeNull();
     expect(press('j', field('<button data-target>x</button>'))).toBe('next');
     expect(press('v', document.body, { ctrlKey: true })).toBeNull();
     expect(press('j', document.body, { altKey: true })).toBeNull();
     expect(press('k', document.body, { metaKey: true })).toBeNull();
     expect(press('v', document.body, { defaultPrevented: true })).toBeNull();
+    document.body.innerHTML = '';
+  });
+
+  it('never acts while a dialog is open, inside it or wherever the focus fell (the confirmation of the batch, 26f)', () => {
+    const outside = document.createElement('button');
+    const dialog = document.createElement('dialog');
+    dialog.innerHTML = '<button data-target>Cancelar</button>';
+    document.body.append(outside, dialog);
+    expect(press('j', outside)).toBe('next');
+
+    dialog.setAttribute('open', '');
+    expect(press('j', dialog.querySelector('[data-target]'))).toBeNull();
+    expect(press('v', outside)).toBeNull();
+    expect(press('k', document.body)).toBeNull();
+
+    dialog.removeAttribute('open');
+    expect(press('v', outside)).toBe('validate');
     document.body.innerHTML = '';
   });
 
@@ -301,9 +317,10 @@ describe('validationFailure (07 POST /punches/{punchId}/validate)', () => {
     expect(validationFailure(problem(404, 'NotFound'))).toBe('gone');
   });
 
-  it('says that there was no connection, and anything else with its support code', () => {
+  it('never says a lost answer (no connection, a 5xx) as not validated, and anything else with its support code (07 §1.4)', () => {
     expect(validationFailure(new ApiProblem(0, { code: 'NetworkError' }))).toBe('offline');
-    expect(validationFailure(problem(500, 'InternalError'))).toBe('failed');
+    expect(validationFailure(problem(500, 'InternalError'))).toBe('serverError');
+    expect(validationFailure(problem(503, 'ServiceUnavailable'))).toBe('serverError');
     expect(validationFailure(problem(422, 'IdempotencyKeyReused'))).toBe('failed');
   });
 });

@@ -15,7 +15,7 @@ import {
 } from '@jornada/api-client';
 import { formatTime } from '@jornada/i18n';
 import { addDays, isoWeekday, localDateOf } from '@jornada/ui-web';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
 import type { useTranslation } from 'react-i18next';
 import { isEstimatedTime } from '../../app/punch';
 import { pageParams, usePages } from '../schedules/paging';
@@ -177,8 +177,9 @@ const SHORTCUTS: Record<string, ShortcutAction> = {
 
 /**
  * The action of a key pressed on the page, or null. A shortcut is a single letter (WCAG 2.1.4), so it never acts while the person writes (a text field,
- * a list of choices, an editable area), inside an open dialog, with Ctrl, Alt or Meta (the shortcuts of the browser and of assistive technology), or
- * when something else already took the key. Holding V down validates once.
+ * a list of choices, an editable area), while a dialog is open (the confirmation of the batch: wherever the focus is, a key never acts on the page
+ * behind it), with Ctrl, Alt or Meta (the shortcuts of the browser and of assistive technology), or when something else already took the key. Holding
+ * V down validates once.
  */
 export function shortcutOf(
   event: Pick<
@@ -196,6 +197,11 @@ export function shortcutOf(
     (target.isContentEditable ||
       target.closest('input, textarea, select, [contenteditable="true"], dialog[open]') !== null)
   ) {
+    return null;
+  }
+
+  // A modal dialog open: the page behind is inert, also when the focus fell out of the dialog (a click on its text leaves it on the body).
+  if (document.querySelector('dialog[open]') !== null) {
     return null;
   }
 
@@ -244,6 +250,23 @@ export const historyKey = (employeeId: string, range: { from: string; to: string
   ] as const;
 
 /**
+ * The detail and the history of a punch, read again after a decision on it, also when its panel is no longer open (J or K moved on before the answer):
+ * its row and its panel say the state the API now holds. Gives the state read, or undefined when the punch was never read here (no `Punch.View`). A
+ * validation never waits for it: the next "Validar" must not wait for the reads of the previous one.
+ */
+export async function readAgain(queryClient: QueryClient, item: PunchReviewItem) {
+  const key = getPunchesGetQueryKey(item.punch.punchId);
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: key, refetchType: 'all' }),
+    queryClient.invalidateQueries({
+      queryKey: historyKey(item.employee.employeeId, historyRange(item.punch)),
+      refetchType: 'all',
+    }),
+  ]);
+  return queryClient.getQueryData<PunchDetail>(key)?.status;
+}
+
+/**
  * The punches of a worker in the days of the mini history (07 `GET /punches?employeeId=&from=&to=`, Punch.View), every page: a worker punches a few
  * times a day, and a page holds 200 of them.
  */
@@ -268,12 +291,20 @@ export async function findByFolio(folio: string, signal?: AbortSignal) {
 
 /** Why "Validar" did not validate (07 `POST /punches/{punchId}/validate`), from the answer of the API. */
 export type ValidationFailure =
-  'notUnderReview' | 'running' | 'ownPunch' | 'forbidden' | 'gone' | 'offline' | 'failed';
+  | 'notUnderReview'
+  | 'running'
+  | 'ownPunch'
+  | 'forbidden'
+  | 'gone'
+  | 'offline'
+  | 'serverError'
+  | 'failed';
 
 /**
  * The failure of a validation by the answer of the API: 409 `InvalidStateTransition` (no longer under review) or a 409 of the same key without
  * `Retry-After` (it was already done and its answer lost, 07 §1.4) mean the row is read again; a 409 with `Retry-After`, the first request of the key is
- * still running; 403 `ConflictOfInterest`, the punch of the reviewer themselves (RN-170); any other 403, no permission; 404, out of reach or gone.
+ * still running; 403 `ConflictOfInterest`, the punch of the reviewer themselves (RN-170); any other 403, no permission; 404, out of reach or gone. No
+ * connection or a 5xx may have lost the answer after the API validated (07 §1.4, `mayHaveArrived`): neither is ever said as "not validated".
  */
 export function validationFailure(error: ApiProblem): ValidationFailure {
   if (error.isNetworkError) {
@@ -290,6 +321,6 @@ export function validationFailure(error: ApiProblem): ValidationFailure {
     case 404:
       return 'gone';
     default:
-      return 'failed';
+      return error.status >= 500 ? 'serverError' : 'failed';
   }
 }
