@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 14866,
-      "sha256": "9452ebc29626ff028dee8d9441401c030dde639d57a5b1d3e6915f19e876463e"
+      "bytes": 15751,
+      "sha256": "967b3a6d926ff364c10493fc128fa4c881c307e7c4dcd8e234676b085ec1d668"
     },
     {
       "path": "README.md",
@@ -53,8 +53,8 @@
     },
     {
       "path": "decision-log.md",
-      "bytes": 5783,
-      "sha256": "a2a0ddc07ecb99b8eaf95f6bbaebb8eb27afa366bed4fb897647e3a14fde2125"
+      "bytes": 6764,
+      "sha256": "6421c4ceec69a2157b7489262a41746df7dd125a7af436bb17756820ea161eef"
     },
     {
       "path": "docs/adr/ADR-001-monolito-modular-dotnet.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 15532,
-      "sha256": "c659fd2766d36a4a8bce7b4cf87a9e727c9b77c74bab3e0835b2d5405461c516"
+      "bytes": 16440,
+      "sha256": "1fb47e2a2924d6d66744b8784b9234c1e413c11f60daf8e980c42014a24741ce"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 158298,
-      "sha256": "0f72bde80c5bc0df8203b6513cbc1ce5e38ba5756e25bca9034c6e790103ab6b"
+      "bytes": 159875,
+      "sha256": "723001e7e7e39171e437e83006817c1ba7494a1ec0265000fbcbaf5069e370ee"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -208,8 +208,8 @@
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
-      "bytes": 29757,
-      "sha256": "5cff1cd67be341c654a08d8c5fda1b065d7df56709376ac753219b4c2d8618d9"
+      "bytes": 29788,
+      "sha256": "45197156a8826e81e6947b5825b8ce2d7cc7d4623d1170d4122e636de48d4439"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
