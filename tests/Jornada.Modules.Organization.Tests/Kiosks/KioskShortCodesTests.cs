@@ -95,9 +95,11 @@ public sealed class KioskShortCodesTests
     public async Task A_candidate_that_is_not_a_short_code_is_a_fault_of_the_source_and_is_never_checked_nor_returned(string candidate)
     {
         var checks = 0;
+        // A valid free code after the bad one: an allocator that skipped the bad candidate would return it instead of stopping.
+        var source = new ScriptedShortCodes(candidate, "8H2M");
 
-        await Should.ThrowAsync<InvalidOperationException>(() => KioskShortCodeAllocator.FirstFreeAsync(
-            new ScriptedShortCodes(candidate),
+        var exception = await Should.ThrowAsync<InvalidOperationException>(() => KioskShortCodeAllocator.FirstFreeAsync(
+            source,
             (_, _) =>
             {
                 checks++;
@@ -105,14 +107,25 @@ public sealed class KioskShortCodesTests
             },
             Token));
 
+        exception.Message.ShouldContain("is not 4 symbols of Crockford's base32", Case.Sensitive, "the fault of the source, not running out of tries");
+        source.Drawn.ShouldBe(1, "the search stops at the bad candidate and draws no other");
         checks.ShouldBe(0);
     }
 
-    /// <summary>A source that draws the given candidates in order.</summary>
+    /// <summary>
+    /// A source that draws the given candidates in order and counts them. After the last one it fails with <see cref="ScriptExhaustedException"/>, never
+    /// with an <see cref="InvalidOperationException"/> like the faults of the allocator (or the one of an empty <c>Queue&lt;T&gt;</c>), so that running out
+    /// of the script never passes for one of them.
+    /// </summary>
     private sealed class ScriptedShortCodes(params string[] codes) : IKioskShortCodeSource
     {
-        private readonly Queue<string> _codes = new(codes);
+        public int Drawn { get; private set; }
 
-        public string Next() => _codes.Dequeue();
+        public string Next() => Drawn < codes.Length
+            ? codes[Drawn++]
+            : throw new ScriptExhaustedException($"The scripted source drew all its {codes.Length} candidates and was asked for one more.");
     }
+
+    /// <summary>A test that asked the scripted source for more candidates than it scripted.</summary>
+    private sealed class ScriptExhaustedException(string message) : Exception(message);
 }
