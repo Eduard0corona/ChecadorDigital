@@ -6,7 +6,8 @@
     documento exacto, versiones (RN-189), estado del trabajador ante el convenio (RN-168) y consentimientos (RF-ADM-014). Desde BLK-F1-033 (parte 33a-1):
     el legal hold acotado por D56 y la regla de IsHeld() (D28, PRV-025), las categorías de datos de 06 y el calendario de días hábiles de los plazos
     ARCO (PRV-018); desde la parte 33a-2, el núcleo ARCO: estados y máquina de 06, plazos de D56, matriz de 08 §4.10 y resolución autorizada con su
-    SHA-256 sobre JCS. Lo que toque SQL vive en tests/Jornada.IntegrationTests.
+    SHA-256 sobre JCS; desde la parte 33c-1, el contrato por categoría y la evaluación de IsHeld() sobre los holds guardados, que falla cerrado. Lo
+    que toque SQL vive en tests/Jornada.IntegrationTests.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

@@ -267,7 +267,9 @@ public sealed class ArcoVocabularyTests
             + "OR ([Status] IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered') AND [ClosedAtUtc] IS NULL)");
         ArcoVocabulary.ActedAsCheck.ShouldBe("[ActedAs] IN ('Subject', 'EmployerResponsible', 'JornadaProcessor')");
         ArcoVocabulary.ActorCheck.ShouldBe(
-            "[ActorKind] NOT IN ('User', 'System', 'Kiosk', 'Support') OR ([ActorKind] IN ('User', 'Support') AND [ActorUserId] IS NOT NULL)");
+            "[ActorKind] NOT IN ('User', 'System', 'Kiosk', 'Support') "
+            + "OR ([ActorKind] = 'User' AND [ActorUserId] IS NOT NULL AND [OnBehalfOfUserId] IS NULL) "
+            + "OR ([ActorKind] = 'Support' AND [ActorUserId] IS NOT NULL AND [OnBehalfOfUserId] IS NOT NULL)");
         ArcoVocabulary.TransitionCheck.ShouldStartWith(
             $"[Act] NOT IN ('Receive', 'Forward', 'VerifyIdentity', 'BeginAnalysis', 'Extend', 'Respond', 'Reject', 'MarkEffected', 'Withdraw') "
             + $"OR ([FromStatus] IS NOT NULL AND [FromStatus] NOT IN ({Statuses})) OR [ToStatus] NOT IN ({Statuses}) "
