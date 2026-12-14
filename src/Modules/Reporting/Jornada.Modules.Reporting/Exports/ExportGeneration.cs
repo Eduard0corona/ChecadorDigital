@@ -210,7 +210,8 @@ internal sealed class CompleteExportGenerationHandler(ReportingDbContext context
         }));
         job.Status = nameof(ExportJobStatus.Completed);
         job.CompletedAtUtc = completed;
-        job.ExpiresAtUtc = ExportJobs.ExpiresAt(Instant.FromDateTimeUtc(completed)).ToDateTimeUtc();
+        // completed may be the start read from SQL, whose kind is not Utc: a clock behind the request (the start is then the request).
+        job.ExpiresAtUtc = ExportJobs.ExpiresAt(ExportReads.Moment(completed)).ToDateTimeUtc();
         job.RowCount = command.RowCount;
         job.CutoffJson = command.CutoffJson;
         job.ManifestSha256 = command.ManifestSha256;
