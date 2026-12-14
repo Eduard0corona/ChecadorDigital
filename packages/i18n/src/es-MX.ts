@@ -135,6 +135,15 @@ export const esMX = {
       employerResolved: 'Aplicada sin acuerdo (en disputa)',
       withdrawn: 'Retirada',
     },
+    // The catalogue of reasons of a correction (`reasonCode` of 07 POST /corrections and of POST /punches/{punchId}/request-invalidation): the one of
+    // UX-022 ("Se me olvidó", "No tenía señal", "Falló la app", "Falló el kiosco", "Otro"), in the voice of the person who proposes it to the worker.
+    reason: {
+      ForgotToPunch: 'Se le olvidó registrar',
+      NoSignal: 'No tenía señal',
+      AppFailure: 'Falló la app',
+      KioskFailure: 'Falló el kiosco',
+      Other: 'Otro',
+    },
   },
   request: {
     status: {
@@ -225,6 +234,9 @@ export const esMX = {
     reason: {
       label: 'Motivo',
       count: '{{count}} de al menos {{min}} caracteres',
+      countMax: '{{count}} de al menos {{min}} caracteres y hasta {{max}}',
+      catalog: 'Tipo de motivo',
+      choose: 'Elige uno',
     },
   },
   period: {
@@ -827,6 +839,54 @@ export const esMX = {
           toggle: 'Usar atajos de teclado',
           on: 'V valida el marcaje abierto, J abre el siguiente y K el anterior. No funcionan mientras escribes en un campo.',
           off: 'Los atajos están desactivados. Usa los botones «Validar», «Siguiente» y «Anterior».',
+          // For whoever proposes corrections (Correction.Propose): I opens "Proponer invalidación" (UX-071).
+          onWithInvalidation:
+            'V valida el marcaje abierto, I propone invalidarlo, J abre el siguiente y K el anterior. No funcionan mientras escribes en un campo.',
+          offWithInvalidation:
+            'Los atajos están desactivados. Usa los botones «Validar», «Proponer invalidación», «Siguiente» y «Anterior».',
+        },
+      },
+      // UX-071 "Proponer invalidación" (atajo I; RN-170; BLK-F1-026 part 26g) over 07 POST /punches/{punchId}/request-invalidation: a proposal of the
+      // correction InvalidatePunch to the worker, with a reason of the catalogue and its text. The punch stays under review and in the computation until
+      // the worker accepts it, and nothing changes if they do not (D14): no text ever says the punch was invalidated or removed.
+      invalidation: {
+        propose: 'Proponer invalidación',
+        proposeContext: 'del marcaje de {{name}}',
+        dialog: {
+          title: 'Proponer la invalidación del marcaje {{folio}}',
+          warning:
+            'Es una propuesta a {{name}}, no una invalidación: el marcaje sigue en revisión y cuenta en su jornada hasta que acepte. Si no acepta o no responde, no cambia nada. Verá el motivo que escribas.',
+          confirm: 'Proponer invalidación',
+          // The punch already has a correction without resolving (07 PunchDetail.openCorrectionId): RN-160 and RN-187 let only its proposer or HR replace it.
+          replaces:
+            'Ya tiene una corrección sin resolver: si la propusiste tú o eres de RH, esta propuesta la retira y toma su lugar; si no, no se propondrá nada.',
+        },
+        result: {
+          label: 'Resultado de la propuesta de invalidación',
+          proposed:
+            'Propusiste a {{name}} invalidar el marcaje {{folio}}. Sigue en revisión y cuenta en su jornada hasta que acepte la propuesta; si no la acepta, no cambia nada.',
+          due: 'Tiene hasta el {{date}} para responder.',
+          // 409 without Retry-After: the proposal of that key was already made and its answer lost (07 §1.4).
+          applied:
+            'La propuesta de invalidar el marcaje {{folio}} ya se había enviado, pero su respuesta se perdió. Sigue en revisión y cuenta en su jornada hasta que {{name}} acepte.',
+          notUnderReview: 'No se propuso nada: el marcaje {{folio}} ya no estaba en revisión.',
+          alreadyOpen:
+            'No se propuso la invalidación del marcaje {{folio}}: ya tiene una corrección sin resolver que no puedes reemplazar. Solo quien la propuso o RH pueden hacerlo.',
+          busy: 'No se propuso la invalidación del marcaje {{folio}}: se estaba registrando otro cambio de su trabajador. Intenta de nuevo; conservamos tu motivo.',
+          running:
+            'La propuesta de invalidar el marcaje {{folio}} sigue en proceso. Intenta de nuevo en unos segundos.',
+          ownPunch:
+            'No puedes proponer la invalidación del marcaje {{folio}}: nadie propone correcciones a su propio registro. Pide a otra persona que lo revise.',
+          forbidden: 'No tienes permiso para proponer la invalidación del marcaje {{folio}}.',
+          gone: 'No se propuso la invalidación del marcaje {{folio}}: ya no existe o no puedes proponer correcciones a su trabajador. Un jefe las propone solo si la política de su empresa lo permite.',
+          sequence:
+            'No se propuso la invalidación del marcaje {{folio}}: sin él, otro marcaje de la jornada quedaría fuera de orden (por ejemplo, una salida sin su entrada).',
+          // The answer was lost (no connection, or a 5xx): the API may have made the proposal (07 §1.4). The same reason goes again with the same key.
+          offline:
+            'Sin conexión: no sabemos si se propuso la invalidación del marcaje {{folio}}. Vuelve a enviarla: conservamos tu motivo y no se propondrá dos veces.',
+          serverError:
+            'No sabemos si se propuso la invalidación del marcaje {{folio}}: el servidor no respondió. Vuelve a enviarla: conservamos tu motivo y no se propondrá dos veces.',
+          failed: 'No pudimos proponer la invalidación del marcaje {{folio}}. Intenta de nuevo.',
         },
       },
       // UX-071, the validation in batch (RN-206; BLK-F1-026 part 26f) over 07 POST /punch-reviews/validate-batch: a box per row, "Validar
@@ -871,6 +931,9 @@ export const esMX = {
             ownPunch: 'Marcaje {{folio}} de {{name}}: nadie valida sus propios marcajes.',
             notUnderReview:
               'Marcaje {{folio}} de {{name}}: ya no estaba en revisión. Te mostramos su estado actual.',
+            // For a role that does not read the punches (no Punch.View): its state is not read again.
+            notUnderReviewUnread:
+              'Marcaje {{folio}} de {{name}}: ya no estaba en revisión. Aplica los filtros de nuevo para ver la bandeja al día.',
             busy: 'Marcaje {{folio}} de {{name}}: se estaba registrando otro cambio de su trabajador. Sigue seleccionado para que lo intentes de nuevo.',
             failed: 'Marcaje {{folio}} de {{name}}: no se validó.',
           },
@@ -886,6 +949,9 @@ export const esMX = {
           running: 'La validación del lote sigue en proceso. Intenta de nuevo en unos segundos.',
           applied:
             'El lote ya se había aplicado, pero su respuesta se perdió. Te mostramos el estado de cada marcaje en la lista.',
+          // The same, for a role that does not read the punches (no Punch.View): nothing is read again, so the marks go and the inbox is applied again.
+          appliedUnread:
+            'El lote ya se había aplicado, pero su respuesta se perdió. Quitamos sus marcas: aplica los filtros de nuevo para ver la bandeja al día.',
           gone: 'No se validó ninguno: uno o más marcajes ya no están en tu bandeja (ya no existen o ya no están a tu alcance). Aplica los filtros de nuevo para ver la bandeja al día.',
           forbidden: 'No se validó ninguno: no tienes permiso para validar estos marcajes.',
           invalid:

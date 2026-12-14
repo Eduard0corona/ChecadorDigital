@@ -166,11 +166,12 @@ export function neighbourOf(
   return items[next]?.punch.punchId ?? null;
 }
 
-/** What a key of UX-071 does: "Validar" (V), "Siguiente" (J) and "Anterior" (K). */
-export type ShortcutAction = 'validate' | 'next' | 'previous';
+/** What a key of UX-071 does: "Validar" (V), "Proponer invalidación" (I), "Siguiente" (J) and "Anterior" (K). */
+export type ShortcutAction = 'validate' | 'invalidate' | 'next' | 'previous';
 
 const SHORTCUTS: Record<string, ShortcutAction> = {
   v: 'validate',
+  i: 'invalidate',
   j: 'next',
   k: 'previous',
 };
@@ -179,7 +180,7 @@ const SHORTCUTS: Record<string, ShortcutAction> = {
  * The action of a key pressed on the page, or null. A shortcut is a single letter (WCAG 2.1.4), so it never acts while the person writes (a text field,
  * a list of choices, an editable area), while a dialog is open (the confirmation of the batch: wherever the focus is, a key never acts on the page
  * behind it), with Ctrl, Alt or Meta (the shortcuts of the browser and of assistive technology), or when something else already took the key. Holding
- * V down validates once.
+ * V down validates once, and holding I down opens "Proponer invalidación" once.
  */
 export function shortcutOf(
   event: Pick<
@@ -206,7 +207,7 @@ export function shortcutOf(
   }
 
   const action = SHORTCUTS[event.key.toLowerCase()] ?? null;
-  return action === 'validate' && event.repeat ? null : action;
+  return (action === 'validate' || action === 'invalidate') && event.repeat ? null : action;
 }
 
 /**
