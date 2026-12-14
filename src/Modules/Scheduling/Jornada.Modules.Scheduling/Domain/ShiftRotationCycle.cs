@@ -34,7 +34,8 @@ internal readonly record struct RotationPosition(RotationShift? Shift)
 /// <item><c>SUPUESTO:</c> a cycle has from <see cref="MinLength"/> to <see cref="MaxLength"/> days and at least one shift: a cycle of one day, or one
 /// without shifts, is a fixed schedule or no schedule, not a rotation; a cycle longer than a year is not a rotation of a plant or a store (06 keeps
 /// <c>CycleLengthDays</c> as <c>smallint</c> without a range).</item>
-/// <item><c>SUPUESTO:</c> an offset goes from 0 to N − 1, so each crew has one way to be written (the schema of part 3d keeps it so).</item>
+/// <item><c>SUPUESTO:</c> an offset goes from 0 to N − 1, so each crew has one way to be written: part 3e checks it against the cycle when it adds
+/// the crew, and the schema of part 3d, which does not see the N of the rotation in the row of the crew, keeps 0 to <see cref="MaxLength"/> − 1.</item>
 /// <item>The cycle has no zone and no hours: the version and the day of each shift do (<see cref="DayDefinition"/>), and the effective schedule converts
 /// them in the reference zone of the day (RN-040, RN-003; part 3e).</item>
 /// </list>
