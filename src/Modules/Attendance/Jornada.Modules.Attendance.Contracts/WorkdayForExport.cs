@@ -27,11 +27,17 @@ namespace Jornada.Modules.Attendance.Contracts;
 /// <param name="NonComputableBreakMinutes">The minutes of the breaks that do not.</param>
 /// <param name="ProvisionalMinutes">The part of <c>W_d</c> that rests on punches "en revisión" (RN-030).</param>
 /// <param name="DisputedMinutes">The part of <c>W_d</c> resolved by the employer (RN-162).</param>
-/// <param name="OrdinaryMinutes">The ordinary minutes (RN-050); 0 until the block that classifies them.</param>
-/// <param name="ExcessOverAgreedMinutes">The minutes beyond the agreed workday (RN-051); 0 until that block.</param>
-/// <param name="ExcessOverLegalMinutes">The minutes beyond the legal maximum (RN-051); 0 until that block.</param>
-/// <param name="RestDayWorkMinutes">The minutes worked on a rest day (art. 73); 0 until that block.</param>
-/// <param name="HolidayWorkMinutes">The minutes worked on a mandatory rest day (art. 75); 0 until that block.</param>
+/// <param name="OrdinaryMinutes">The ordinary minutes (RN-080); 0 until the block that classifies them.</param>
+/// <param name="ExcessOverAgreedMinutes">The minutes beyond the agreed workday (RN-080, RN-082); 0 until that block.</param>
+/// <param name="ExcessOverLegalMinutes">The minutes beyond the legal maximum (RN-082); 0 until that block.</param>
+/// <param name="RestDayWorkMinutes">
+/// The minutes worked on a rest day (art. 73): <c>min(W_d, L_d)</c> on a <c>RestDay</c> (RN-049), 0 on any other kind and in a row calculated before
+/// BLK-F2-003 part 3j until its date is recalculated.
+/// </param>
+/// <param name="HolidayWorkMinutes">
+/// The minutes worked on a mandatory rest day (art. 75): <c>min(W_d, L_d)</c> on a <c>Holiday</c> (RN-049), 0 on any other kind and in a row calculated
+/// before BLK-F2-003 part 3j until its date is recalculated.
+/// </param>
 /// <param name="Flags">Its flags (RN-031), <c>NoAgreement</c> and <c>Exempt</c> among them; always exported.</param>
 /// <param name="CalculationVersion">The version of the calculation that wrote it (RN-222).</param>
 /// <param name="RuleSetVersion">The set of rules in force it was calculated with (RN-222).</param>

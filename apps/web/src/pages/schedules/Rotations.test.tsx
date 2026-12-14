@@ -849,6 +849,45 @@ describe('the assignment of a crew of a rotation', () => {
     expect(requests(sent, 'POST', '/api/v1/schedule-assignments')).toHaveLength(0);
   });
 
+  it('lists in the summary of errors only the fields of what is assigned once it changes (MINOR 4913225266 of #412)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderRotations('/configuracion/horarios/asignaciones/nueva', manager, {
+      schedules: [morning],
+      rotations: [plant, single],
+    });
+    const linksLeadToControls = () => {
+      for (const link of within(screen.getByRole('alert')).getAllByRole('link')) {
+        const id = (link.getAttribute('href') ?? '').slice(1);
+        expect(document.getElementById(id), id).not.toBeNull();
+      }
+    };
+
+    // A template, with nothing chosen: the template and the first day are missing.
+    await user.click(await screen.findByRole('button', { name: 'Asignar horario' }));
+    const summary = await screen.findByRole('alert');
+    expect(summary).toHaveTextContent('Elige una plantilla.');
+    expect(summary).toHaveTextContent('Elige el primer día en que aplica.');
+    linksLeadToControls();
+
+    // A rotation instead: the template is no longer on the page, nor is its error; the first day still is.
+    await user.click(screen.getByRole('radio', { name: 'Una rotación' }));
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Elige una plantilla.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Elige el primer día en que aplica.');
+    linksLeadToControls();
+
+    // Sent as a rotation, the rotation is missing; back to a template, its error leaves with its control.
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Elige una rotación activa.');
+    });
+    linksLeadToControls();
+    await user.click(screen.getByRole('radio', { name: 'Una plantilla' }));
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Elige una rotación activa.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Elige una plantilla.');
+    linksLeadToControls();
+    expect(requests(sent, 'POST', '/api/v1/schedule-assignments')).toHaveLength(0);
+  });
+
   it('shows the warnings of the LFT of the assignment and assigns with them only when accepted', async () => {
     const user = userEvent.setup();
     const warning = 'Siete días seguidos sin descanso desde el 04/01/2027.';

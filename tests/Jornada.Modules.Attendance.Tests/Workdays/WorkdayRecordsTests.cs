@@ -7,6 +7,7 @@ using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Platform.Contracts.Regulatory;
 using Jornada.Modules.Scheduling.Contracts;
+using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using NodaTime;
@@ -56,7 +57,7 @@ public sealed class WorkdayRecordsTests
 
         (record.HasNoAgreement, record.AgreementVersionId).ShouldBe((true, (Guid?)null));
         WorkdayRecords.StatusOf(record).ShouldBe(WorkdayStates.NoAgreement);
-        record.CalculationVersion.ShouldBe(2, "version 1 wrote NoAgreement whatever the worker accepted");
+        record.CalculationVersion.ShouldBe(3, "version 1 wrote NoAgreement whatever the worker accepted, and version 2 no flag of RN-049");
     }
 
     [Fact]
@@ -225,7 +226,10 @@ public sealed class WorkdayRecordsTests
             PayPeriodId = period,
             LateMinutes = 5,
             OrdinaryMinutes = 480,
+            EmergencyMinutes = 15,
             IsSundayWork = true,
+            RestDayWorkMinutes = 3,
+            HolidayWorkMinutes = 5,
             IsPostClose = true,
             AgreementVersionId = period,
         };
@@ -234,10 +238,38 @@ public sealed class WorkdayRecordsTests
 
         (record.Revision, record.LastRecalcReason, record.CalculatedAtUtc).ShouldBe((7, "PunchRecorded", calculatedAt));
         record.RowVersion.ShouldBe([1, 2, 3]);
-        (record.PayPeriodId, record.LateMinutes, record.OrdinaryMinutes).ShouldBe((period, 5, 480));
-        (record.IsSundayWork, record.IsPostClose).ShouldBe((true, true));
+        (record.PayPeriodId, record.LateMinutes, record.OrdinaryMinutes, record.EmergencyMinutes).ShouldBe((period, 5, 480, 15));
+        record.IsPostClose.ShouldBeTrue();
         record.EffectiveMinutes.ShouldBe(480);
         record.AgreementVersionId.ShouldBe(AgreementVersionId, "the version of the agreement is calculated since BLK-F1-020 part 20h, not left");
+        (record.IsSundayWork, record.RestDayWorkMinutes, record.HolidayWorkMinutes)
+            .ShouldBe((false, 0, 0), "the flags of RN-049 are calculated since BLK-F2-003 part 3j, not left: a Monday that is a workday has none");
+    }
+
+    [Fact]
+    public void RN_049_a_row_keeps_the_flags_of_Sunday_rest_day_and_holiday_of_its_workday()
+    {
+        // Sunday 12 September 2027, the weekly rest, without a schedule: 10 h worked, L_d of a day workday is 8 h. Thursday 16 September, a holiday:
+        // 5 h worked.
+        var days = Week("2027-09-12", "2027-09-16")
+            .Select(static day => day.Date == Day("2027-09-12") ? day with { Kind = DayKind.RestDay }
+                : day.Date == Day("2027-09-16") ? day with { Kind = DayKind.Holiday, IsHoliday = true }
+                : day)
+            .ToList();
+        var workdays = Calculate(
+            days, Later, In("2027-09-12T08:00"), Out("2027-09-12T18:00"), In("2027-09-16T09:00"), Out("2027-09-16T14:00"));
+
+        var sunday = WorkdayRecords.New(Ana, workdays[0], Placement, Sources);
+        var holiday = WorkdayRecords.New(Ana, workdays[1], Placement, Sources);
+
+        (sunday.DayKind, sunday.IsSundayWork, sunday.RestDayWorkMinutes, sunday.HolidayWorkMinutes).ShouldBe(("RestDay", true, 480, 0));
+        (holiday.DayKind, holiday.IsSundayWork, holiday.RestDayWorkMinutes, holiday.HolidayWorkMinutes).ShouldBe(("Holiday", false, 0, 300));
+        (sunday.CalculationVersion, holiday.CalculationVersion).ShouldBe((WorkdayRecords.CalculationVersion, WorkdayRecords.CalculationVersion));
+
+        // Filled again with the same workday, nothing changes (RN-223): the recalculation compares that way.
+        var again = WorkdayRecords.New(Ana, workdays[0], Placement, Sources);
+        WorkdayRecords.Fill(again, workdays[0], Placement, Sources);
+        (again.IsSundayWork, again.RestDayWorkMinutes, again.HolidayWorkMinutes).ShouldBe((true, 480, 0));
     }
 
     [Fact]

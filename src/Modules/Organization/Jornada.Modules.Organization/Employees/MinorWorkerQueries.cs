@@ -68,7 +68,7 @@ internal sealed class MinorWorkerQueries(OrganizationDbContext context) : IMinor
                     .Select(static row => new { row.EmployeeId, row.HireDate, row.TerminationDate })
                     .ToListAsync(cancellationToken)
                     .ConfigureAwait(false))
-                .Select(static row => new ReachRow(row.EmployeeId, row.HireDate, row.TerminationDate?.AddDays(1)))
+                .Select(static row => MinorReach.EmploymentPeriod(row.EmployeeId, row.HireDate, row.TerminationDate))
                 .ToList(),
             _ => throw new ArgumentOutOfRangeException(nameof(level), level, "A level of the structure without its workers."),
         };
@@ -91,6 +91,16 @@ internal sealed record ReachRow(Guid EmployeeId, DateOnly From, DateOnly? To);
 /// <summary>Who of the workers read is under 18 on a date of the dates asked on which the level reaches them (<see cref="IMinorWorkers.ListAsync"/>).</summary>
 internal static class MinorReach
 {
+    /// <summary>
+    /// The period in which a labour relation reaches its worker: <c>[HireDate, TerminationDate + 1)</c>, because the day of the termination is the last
+    /// day worked and is included (RF-ADM-015 CA1); without a termination, no end.
+    /// </summary>
+    /// <param name="employeeId">The worker.</param>
+    /// <param name="hireDate">The first day of the relation (<c>org.Employment.HireDate</c>).</param>
+    /// <param name="terminationDate">Its last day (<c>org.Employment.TerminationDate</c>), or null.</param>
+    public static ReachRow EmploymentPeriod(Guid employeeId, DateOnly hireDate, DateOnly? terminationDate) =>
+        new(employeeId, hireDate, terminationDate?.AddDays(1));
+
     /// <summary>
     /// The workers of <paramref name="workers"/> under 18 (<see cref="MinorWorker.IsUnder18"/>) on some date of <paramref name="dates"/> within a period of
     /// <paramref name="periods"/> of theirs, by id; with no periods (one worker named by the level), on some date of <paramref name="dates"/>. The day they
