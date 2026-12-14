@@ -4,9 +4,11 @@ using Jornada.Modules.Compliance.Agreements;
 using Jornada.Modules.Compliance.Auditing;
 using Jornada.Modules.Compliance.Contracts;
 using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
+using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Compliance.Dpa;
 using Jornada.Modules.Compliance.Persistence;
 using Jornada.Modules.Compliance.PrivacyNotices;
+using Jornada.Modules.Compliance.Retention;
 using Jornada.Modules.Organization.Contracts.Dpa;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,7 +35,8 @@ public static class ComplianceModule
     /// processing agreement (<see cref="IDpaStatus"/>, the guard of PRV-001 that Organization declares and asks, BLK-F1-020 part 20c; it replaces the
     /// answer of Organization without Compliance, whatever the order of the modules); the projection of the standings before the agreement and its
     /// consumer of the changes of the versions in force (<see cref="AgreementStandingProjector"/>, part 20d-2); the queries of other modules
-    /// (<see cref="IComplianceQueries"/>: the versions a worker accepted, which Attendance ties each workday to, part 20h); and the command and query handlers and
+    /// (<see cref="IComplianceQueries"/>: the versions a worker accepted, which Attendance ties each workday to, part 20h; <see cref="ILegalHoldQueries"/>:
+    /// <c>IsHeld()</c> of D28 with the placements of Organization, BLK-F1-033 part 33c-1); and the command and query handlers and
     /// validators of this assembly (the query of the audit log, part 3c-3c). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock
     /// (<c>AddJornadaTime</c>), the encryption (<c>AddJornadaEncryption</c>, which uses the store), the chain of the audit log (the Integrity module), the
     /// actor of the audit log (<see cref="IAuditActorAccessor"/>: without one, recording fails instead of naming the system) and, for the query, the scope
@@ -52,6 +55,7 @@ public static class ComplianceModule
         services.AddIntegrationEventConsumer<AgreementVersionPublishedV1, AgreementVersionsChangedConsumer>();
         services.AddIntegrationEventConsumer<AgreementVersionRetiredV1, AgreementVersionsChangedConsumer>();
         services.AddScoped<IComplianceQueries, ComplianceQueries>();
+        services.AddScoped<ILegalHoldQueries, LegalHoldQueries>();
         return services.AddJornadaApplication(typeof(ComplianceModule).Assembly);
     }
 

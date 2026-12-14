@@ -370,6 +370,8 @@ public sealed class ArcoSchemaTests(SqlServerFixture sql)
             ([("ActorKind", "'System'"), ("ActorUserId", "NULL")], "CK_ArcoRequestEvent_Actor", "D56: nothing about a request is automatic"),
             ([("ActorKind", "'Kiosk'")], "CK_ArcoRequestEvent_Actor", "a kiosk has nothing to do with a request"),
             ([("ActorUserId", "NULL")], "CK_ArcoRequestEvent_Actor", "a person acts with their user"),
+            ([("ActorKind", "'Support'"), ("ActorUserId", $"'{Operator}'")], "CK_ArcoRequestEvent_Actor", "support always says on whose behalf it acts"),
+            ([("OnBehalfOfUserId", $"'{Hr}'")], "CK_ArcoRequestEvent_Actor", "a person acts in their own name; only support acts on behalf of someone"),
         })
         {
             var exception = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, EventOf(pending, overrides)));
