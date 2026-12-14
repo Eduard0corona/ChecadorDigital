@@ -64,7 +64,10 @@ internal sealed record EmailAttemptDecision(DeliveryStatus Status, EmailFailure?
 /// <para>
 /// <c>SUPUESTO</c>: the waits are counted from the delivery of the notification (06 <c>DeliverAfterUtc</c>), not from the last attempt, because
 /// <c>notif.NotificationDelivery</c> stores no instant of an attempt and this part adds no column: attempt 2 is due 1 minute after it, attempt 3 after 6
-/// and attempt 4 after 21 (waits of 1, 5 and 15 minutes when the job runs on time). An operational setting, not a legal parameter (01 §5).
+/// and attempt 4 after 21 (waits of 1, 5 and 15 minutes when the job runs on time). An operational setting, not a legal parameter (01 §5). With a backlog
+/// (the job stopped, or e-mail was turned on with old deliveries pending) every wait is already over: the job then makes at most one attempt per delivery
+/// per run and one batch of retries per run, so the attempts of an old e-mail are about one run (a minute) apart, never in a burst. Counting from the last
+/// attempt needs a column of 06 (<c>PA-021-25</c>).
 /// </para>
 /// </remarks>
 internal static class EmailRetryPolicy

@@ -46,10 +46,10 @@ internal sealed record EmailRun(bool Ran, int Sent, int Retried, int Failed, int
 /// <para>
 /// Each run takes the application lock of e-mail of its tenant (<c>sp_getapplock</c>, owned by the session of the scope, without waiting): a second run of
 /// the same tenant at the same time (the next minute, another worker) finds it taken and does nothing. Under the lock it reads at most
-/// <see cref="EmailDeliveryOptions.MaxBatchesPerRun"/> batches of <see cref="EmailDeliveryOptions.BatchSize"/> due deliveries, oldest first, and for each
-/// one: reads the confirmed address of its recipient (<see cref="IAccountEmailAddresses"/>), writes the e-mail (<see cref="EmailComposer"/>), claims the
-/// attempt (<c>Attempts + 1</c> and no error, only if the row is still as it was read), sends it, and records what <see cref="EmailRetryPolicy"/> decides,
-/// again only if the row is still the claimed one.
+/// <see cref="EmailDeliveryOptions.MaxBatchesPerRun"/> batches of <see cref="EmailDeliveryOptions.BatchSize"/> due deliveries, oldest first (retries only in
+/// the first, so a run attempts each delivery at most once), and for each one: reads the confirmed address of its recipient
+/// (<see cref="IAccountEmailAddresses"/>), writes the e-mail (<see cref="EmailComposer"/>), claims the attempt (<c>Attempts + 1</c> and no error, only if
+/// the row is still as it was read), sends it, and records what <see cref="EmailRetryPolicy"/> decides, again only if the row is still the claimed one.
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c> (the guarantee, honestly): an e-mail is sent at most once per attempt claimed, and an attempt is claimed once. A run that stops between
@@ -135,7 +135,8 @@ internal sealed partial class EmailDeliveryJob(
         var tally = new Dictionary<DeliveryStatus, int>();
         for (var batch = 0; batch < settings.MaxBatchesPerRun; batch++)
         {
-            var due = await ReadDueAsync(clock.GetCurrentInstant(), settings.BatchSize, cancellationToken).ConfigureAwait(false);
+            // Only the first batch reads retries: an attempt that failed in this run is not due again in it, however old its notification.
+            var due = await ReadDueAsync(clock.GetCurrentInstant(), settings.BatchSize, withRetries: batch == 0, cancellationToken).ConfigureAwait(false);
             if (due.Count == 0)
             {
                 break;
@@ -167,10 +168,20 @@ internal sealed partial class EmailDeliveryJob(
 
     /// <summary>
     /// The due deliveries, oldest first: by e-mail, pending, of a notification already delivered and not expired whose template this version knows, and
-    /// either never attempted or retried (<see cref="EmailRetryPolicy.Retryable"/>) with its wait over (<see cref="EmailRetryPolicy.DueAfter"/>).
+    /// either never attempted or, when <paramref name="withRetries"/>, retried (<see cref="EmailRetryPolicy.Retryable"/>) with its wait over
+    /// (<see cref="EmailRetryPolicy.DueAfter"/>).
     /// </summary>
+    /// <param name="now">The instant of the read.</param>
+    /// <param name="batchSize">The most deliveries it takes.</param>
+    /// <param name="withRetries">
+    /// Whether it reads retries too. Only the first read of a run does: the waits count from the delivery of the notification, so the attempt that just failed
+    /// in this run would still be due (a backlog whose waits are all over) and a later read of the same run would try it again at once. A run therefore makes
+    /// at most one attempt per delivery and at most one batch of retries.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The due deliveries.</returns>
     /// <remarks>One retry level per attempt before the last: <see cref="EmailRetryPolicy.MaxAttempts"/> is 4, and a test checks the two agree.</remarks>
-    internal async Task<IReadOnlyList<DueEmail>> ReadDueAsync(Instant now, int batchSize, CancellationToken cancellationToken)
+    internal async Task<IReadOnlyList<DueEmail>> ReadDueAsync(Instant now, int batchSize, bool withRetries, CancellationToken cancellationToken)
     {
         var nowUtc = now.ToDateTimeUtc();
         var firstDue = (now - EmailRetryPolicy.DueAfter(0)).ToDateTimeUtc();
@@ -185,7 +196,7 @@ internal sealed partial class EmailDeliveryJob(
                     on new { delivery.TenantId, Id = delivery.NotificationId } equals new { notification.TenantId, notification.Id }
                 where delivery.Channel == Email && delivery.Status == Pending && notification.ExpiresAtUtc > nowUtc && keys.Contains(notification.TitleKey)
                     && ((delivery.Attempts == 0 && delivery.LastErrorCode == null && notification.DeliverAfterUtc <= firstDue)
-                        || (delivery.LastErrorCode != null && retryable.Contains(delivery.LastErrorCode)
+                        || (withRetries && delivery.LastErrorCode != null && retryable.Contains(delivery.LastErrorCode)
                             && ((delivery.Attempts == 1 && notification.DeliverAfterUtc <= secondDue)
                                 || (delivery.Attempts == 2 && notification.DeliverAfterUtc <= thirdDue)
                                 || (delivery.Attempts == 3 && notification.DeliverAfterUtc <= fourthDue))))

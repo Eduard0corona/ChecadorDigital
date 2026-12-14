@@ -121,6 +121,33 @@ public sealed class EmailDeliveryJobTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task A_backlog_whose_waits_are_over_gets_at_most_one_attempt_per_delivery_and_one_batch_of_retries_per_run()
+    {
+        await using var database = await DatabaseAsync();
+        var lupita = await AddUserAsync(database, TestDatabase.TenantA, "lupita.test@example.com");
+        var sender = new RecordingSender(static _ => new EmailReceipt(EmailOutcome.Throttled, ProviderMessageId: null));
+        await using var worker = Worker(database, sender, batchSize: 2, maxBatchesPerRun: 4);
+        var backlog = new List<Guid>();
+        for (var second = 0; second < 3; second++)
+        {
+            Clock(worker).Now = Start + Duration.FromSeconds(second);
+            backlog.Add(await WriteAsync(worker, TestDatabase.TenantA, NotificationCatalog.PunchReviewed, lupita, "{}", occurrence: $"{second}"));
+        }
+
+        // An hour later every wait (1, 6 and 21 minutes) is over: the job stopped, or e-mail was turned on late.
+        Clock(worker).Now = Start + Duration.FromHours(1);
+        (await RunAsync(worker, TestDatabase.TenantA)).ShouldBe(new EmailRun(true, 0, Retried: 3, 0, 0, 0), "one attempt each, not four");
+        sender.Sent.Select(static email => email.OperationId).ShouldBe(backlog.Select(EmailOperationIds.Of));
+        (await DeliveriesAsync(database, TestDatabase.TenantA)).ShouldAllBe(static row => row.Status == "Pending" && row.Attempts == 1);
+
+        // The next run retries one batch (the 2 oldest), once each; the third waits for a later run.
+        (await RunAsync(worker, TestDatabase.TenantA)).ShouldBe(new EmailRun(true, 0, Retried: 2, 0, 0, 0));
+        sender.Sent.Skip(3).Select(static email => email.OperationId).ShouldBe(backlog.Take(2).Select(EmailOperationIds.Of));
+        (await DeliveriesAsync(database, TestDatabase.TenantA)).OrderBy(row => backlog.IndexOf(row.NotificationId)).Select(static row => row.Attempts)
+            .ShouldBe([(short)2, (short)2, (short)1]);
+    }
+
+    [Fact]
     public async Task An_unknown_outcome_fails_at_once_and_an_attempt_claimed_by_a_run_that_stopped_is_failed_and_never_sent_again()
     {
         await using var database = await DatabaseAsync();
