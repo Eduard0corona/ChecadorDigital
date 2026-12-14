@@ -99,6 +99,7 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
         {
             DaySchedule? schedule = null;
             ScheduleDefinition? definition = null;
+            FlexibleSchedule? flexible = null;
             if (chosen[date] is { } choice)
             {
                 var template = templates[choice.Assignment.WorkScheduleId];
@@ -115,10 +116,20 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
                     version.Number,
                     template.Unscheduled,
                     template.Kind);
-                definition = template.Unscheduled ? null : version.Definition;
+                definition = version.Definition;
+                flexible = version.Flexible;
             }
 
             var dayHolidays = await holidays.OnAsync(legal, date, worker, cancellationToken).ConfigureAwait(false);
+            if (flexible is not null)
+            {
+                // BLK-F2-003 part 3g: a flexible day also needs the daily maxima and the values that classify it (SUPUESTO 42).
+                var limits = await ScheduleRules.LimitsAsync(legal, date, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException($"The catalogue lacks a value of a flexible schedule in force on {date:yyyy-MM-dd}: the scheduled day cannot be resolved.");
+                result.Add(EffectiveDays.Resolve(date, dayZone, schedule!, flexible, dayHolidays, await RulesAsync(date, cancellationToken).ConfigureAwait(false), limits));
+                continue;
+            }
+
             var rules = definition is null ? null : await RulesAsync(date, cancellationToken).ConfigureAwait(false);
             result.Add(EffectiveDays.Resolve(date, dayZone, schedule, definition, dayHolidays, rules));
         }
@@ -178,7 +189,10 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
         ];
     }
 
-    /// <summary>The templates chosen on some day, with all their versions and each definition read once.</summary>
+    /// <summary>
+    /// The templates chosen on some day, with all their versions and each definition read once: by <see cref="ScheduleDefinitionJson"/>, or by
+    /// <see cref="FlexibleScheduleJson"/> for a <c>Flexible</c> template (part 3g); none for an <c>Unscheduled</c> one.
+    /// </summary>
     private async Task<Dictionary<Guid, Template>> TemplatesAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken)
     {
         var wanted = ids.Distinct().ToList();
@@ -198,19 +212,24 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
             .ToLookup(static row => row.WorkScheduleId);
         return wanted.ToDictionary(static id => id, id =>
         {
-            var unscheduled = kinds[id] == ScheduleVocabulary.Unscheduled;
-            return new Template(id, kinds[id], [.. versions[id].Select(row => new TemplateVersion(
+            var kind = kinds[id];
+            return new Template(id, kind, [.. versions[id].Select(row => new TemplateVersion(
                 row.Id,
                 row.VersionNumber,
                 LocalDate.FromDateOnly(row.ValidFrom),
                 row.ValidTo is { } end ? LocalDate.FromDateOnly(end) : null,
-                unscheduled ? null : Definition(id, row.DefinitionJson)))]);
+                kind is ScheduleVocabulary.Unscheduled or ScheduleVocabulary.Flexible ? null : Definition(id, row.DefinitionJson),
+                kind == ScheduleVocabulary.Flexible ? Flexible(id, row.DefinitionJson) : null))]);
         });
     }
 
     private static ScheduleDefinition Definition(Guid template, string json) =>
         ScheduleDefinitionJson.Parse(json).Definition
         ?? throw new InvalidOperationException($"A version of the template {template} has a definition the module does not read: it was validated when saved (part 4b).");
+
+    private static FlexibleSchedule Flexible(Guid template, string json) =>
+        FlexibleScheduleJson.Parse(json).Schedule
+        ?? throw new InvalidOperationException($"A version of the template {template} has a flexible definition the module does not read: it was validated when saved (part 3g).");
 
     /// <summary>The active calendars that can apply to the worker in the range (of the tenant, their employers and their work sites), with their days in it.</summary>
     private async Task<List<CalendarDays>> CalendarDaysAsync(List<WorkerOnDate> workers, LocalDate first, LocalDate last, CancellationToken cancellationToken)
@@ -266,7 +285,7 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
         public bool Unscheduled => Kind == ScheduleVocabulary.Unscheduled;
     }
 
-    private sealed record TemplateVersion(Guid Id, int Number, LocalDate ValidFrom, LocalDate? ValidTo, ScheduleDefinition? Definition)
+    private sealed record TemplateVersion(Guid Id, int Number, LocalDate ValidFrom, LocalDate? ValidTo, ScheduleDefinition? Definition, FlexibleSchedule? Flexible)
     {
         public bool Covers(LocalDate date) => ValidFrom <= date && (ValidTo is not { } to || date < to);
     }

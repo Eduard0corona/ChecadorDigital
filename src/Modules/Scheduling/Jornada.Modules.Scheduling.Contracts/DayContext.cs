@@ -71,7 +71,10 @@ public sealed record WorkModeOfDay(DayMode Mode, DayModeSource Source, Guid? Wor
 /// <param name="DesignatedToWork">Whether the worker is designated to work on that holiday (art. 75); always false until the overrides of a day exist.</param>
 /// <param name="Assignment">The assignment and version that govern the day; null when none does (RN-040 step 3).</param>
 /// <param name="Holidays">The mandatory rest days that apply, national first and then by calendar.</param>
-/// <param name="Scheduled">The scheduled hours: only on a <see cref="DayKind.Workday"/> of a fixed or weekly schedule; null otherwise.</param>
+/// <param name="Scheduled">
+/// The scheduled hours: only on a <see cref="DayKind.Workday"/> of a fixed, weekly or flexible schedule (<see cref="ScheduledHours.Flexible"/>); null
+/// otherwise.
+/// </param>
 /// <param name="Classification">The classification of the scheduled hours (RN-045) with the values in force on the day; null without them.</param>
 public sealed record ScheduleOfDay(
     DayKind Kind,
@@ -123,20 +126,38 @@ public sealed record ScheduleAssignmentOfDay(
 /// <param name="HolidayCalendarId">The calendar (06 ENT-HolidayCalendar), for a day of a calendar or a local election it includes.</param>
 public sealed record HolidayOfDay(string Source, string Kind, string? Key, Guid? HolidayCalendarId);
 
-/// <summary>The scheduled hours of a day in its reference zone, as UTC instants (RN-003).</summary>
-/// <param name="Segments">The scheduled segments, in order.</param>
-/// <param name="DeductedBreaks">The parts of the segments taken by the breaks that do not count, in order.</param>
-/// <param name="Effective">The segments minus those breaks: the intervals RN-045 classifies.</param>
-/// <param name="Scheduled"><c>S_d</c> = Σ segments − breaks that do not count, in real time (differences of UTC instants).</param>
-/// <param name="Continuous">Whether the day is a continuous shift (art. 63, <c>ContinuousShift</c>).</param>
+/// <summary>
+/// The scheduled hours of a day in its reference zone, as UTC instants (RN-003). For a flexible day (<see cref="Flexible"/>; RN-043, BLK-F2-003 part 3g),
+/// <c>SUPUESTO</c> 43 of the note of the block: its one segment is the span in which it may be worked, from the start of the band to the end of the day of
+/// whoever enters at the end of the band and works the target; what RN-045 classifies is the target from the start of the band.
+/// </summary>
+/// <param name="Segments">The scheduled segments, in order; for a flexible day, the one span in which it may be worked.</param>
+/// <param name="DeductedBreaks">The parts of the segments taken by the breaks that do not count, in order; for a flexible day, of what RN-045 classifies.</param>
+/// <param name="Effective">
+/// The segments minus those breaks: the intervals RN-045 classifies; for a flexible day, the target from the start of the band (<c>SUPUESTO</c> 10 and 24).
+/// </param>
+/// <param name="Scheduled">
+/// <c>S_d</c> = Σ segments − breaks that do not count, in real time (differences of UTC instants); for a flexible day, <c>T_d</c>, or <c>L_d</c> with a
+/// weekly target (RN-043).
+/// </param>
+/// <param name="Continuous">Whether the day is a continuous shift (art. 63, <c>ContinuousShift</c>); never a flexible day (<c>SUPUESTO</c> 41).</param>
 public sealed record ScheduledHours(
     IReadOnlyList<Interval> Segments, IReadOnlyList<Interval> DeductedBreaks, IReadOnlyList<Interval> Effective, Duration Scheduled, bool Continuous)
 {
-    /// <summary><c>ExpectedStart</c>: the start of the first segment.</summary>
-    public Instant ExpectedStart => Segments[0].Start;
+    /// <summary><c>ExpectedStart</c> (RN-060): the start of the first segment; for a flexible day, <c>LateRef</c> (RN-043), the reference of lateness.</summary>
+    public Instant ExpectedStart => Flexible?.LateRef ?? Segments[0].Start;
 
-    /// <summary><c>ExpectedEnd</c>: the end of the last segment.</summary>
+    /// <summary>
+    /// <c>ExpectedEnd</c>: the end of the last segment, which bounds the association of a punch (RN-004) and the open workday (RN-005); for a flexible
+    /// day, the end of its span.
+    /// </summary>
     public Instant ExpectedEnd => Segments[^1].End;
+
+    /// <summary><c>ExpectedEndOrdinary</c> (RN-060): the end of the last segment; none for a flexible day, which has no early exit.</summary>
+    public Instant? ExpectedEndOrdinary => Flexible is null ? Segments[^1].End : null;
+
+    /// <summary>The band and the reference of lateness of a flexible day (RN-043); null for a fixed or weekly schedule.</summary>
+    public FlexibleHours? Flexible { get; init; }
 
     /// <summary>
     /// The breaks of the schedule on that day (RN-026), in the order of the template, each with its window placed in the reference zone (RN-003): the
@@ -144,6 +165,11 @@ public sealed record ScheduledHours(
     /// </summary>
     public IReadOnlyList<ScheduledBreakOfDay> Breaks { get; init; } = [];
 }
+
+/// <summary>What a day of a flexible schedule has of its own (RN-043), as UTC instants (RN-003).</summary>
+/// <param name="Band">The band of entry <c>[BandStart, BandEnd]</c>.</param>
+/// <param name="LateRef"><c>LateRef = CoreStart ?? BandEnd</c>: the <c>ExpectedStart</c> of the day (RN-060) and the reference of lateness (RN-061).</param>
+public sealed record FlexibleHours(Interval Band, Instant LateRef);
 
 /// <summary>A break of the schedule of a day (RN-026), with its window as UTC instants (RN-003).</summary>
 /// <param name="Type">Its type.</param>

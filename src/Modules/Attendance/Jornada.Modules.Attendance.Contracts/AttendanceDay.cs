@@ -31,10 +31,11 @@ namespace Jornada.Modules.Attendance.Contracts;
 /// <param name="ScheduleTemplateId">The template that governs the date (06 ENT-WorkSchedule, 04 §2.2); null when no assignment does.</param>
 /// <param name="ShiftStartLocalMinute">
 /// The minute of the day, in the reference zone, at which the scheduled hours of the date start (04 §2.2, 0 to 1439); null when the date schedules no hours.
+/// For a flexible day, the minute of its <c>ExpectedStart</c>, <c>LateRef</c> (RN-060; <c>SUPUESTO</c> 47 of BLK-F2-003).
 /// </param>
 /// <param name="ExpectedStart">
 /// <c>ExpectedStart</c> (04 MET-005, RN-060): the instant the scheduled hours of the date start; null when it schedules none. Without permissions by hours
-/// (BLK-F2-005), the start of the shift.
+/// (BLK-F2-005), the start of the shift; for a flexible day, <c>LateRef</c> (RN-043, RN-060).
 /// </param>
 /// <param name="RegistrationGraceMinutes">
 /// How long after <paramref name="ExpectedStart"/> a worker without an entry is "sin registrar" in the dashboard of the day (04 MET-005:

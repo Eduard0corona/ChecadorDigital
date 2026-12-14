@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Jornada.Modules.Scheduling.Domain;
 using Jornada.Modules.Scheduling.Schedules;
 using Jornada.SharedKernel;
 
@@ -10,6 +11,8 @@ public sealed class ScheduleRulesTests
     private const string Weekday = """{"segments":[{"start":"09:00","end":"18:00"}],"breaks":[{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}]}""";
 
     private static readonly JsonElement Weekdays = Json("""{"days":{"Mon":""" + Weekday + ""","Tue":""" + Weekday + "}}");
+
+    private static readonly JsonElement Band = Json("""{"flex":{"bandStart":"07:00","bandEnd":"10:00","targetDailyMinutes":480,"days":["Mon","Tue","Wed","Thu","Fri"]}}""");
 
     [Theory]
     [InlineData("Fixed")]
@@ -56,8 +59,8 @@ public sealed class ScheduleRulesTests
     [InlineData(null)]
     [InlineData("fixed")]
     [InlineData("Rotating")]
-    [InlineData("Flexible")]
-    public void A_kind_is_fixed_weekly_variable_or_unscheduled(string? kind)
+    [InlineData("flexible")]
+    public void A_kind_is_fixed_weekly_variable_flexible_or_unscheduled(string? kind)
     {
         Fields(ScheduleRules.Errors(new WorkScheduleDraft("OFICINA", "Oficina", kind, "2027-01-04", Weekdays))).ShouldBe(["kind"]);
     }
@@ -97,6 +100,56 @@ public sealed class ScheduleRulesTests
         Fields(ScheduleRules.Errors(new WorkScheduleVersionDraft("2027-02-01", wrong)))
             .ShouldBe(["definition.days.Lun", "definition.days.Mon.segments[0].start"], ignoreOrder: true);
         Fields(ScheduleRules.Errors(new WorkScheduleVersionDraft("2027-02-01", Json("[]")))).ShouldBe(["definition"]);
+    }
+
+    [Fact]
+    public void A_flexible_template_takes_a_band_a_target_and_its_days_in_flex()
+    {
+        // BLK-F2-003 part 3g: the kind Flexible is saved, read by FlexibleScheduleJson (3c) with its errors at the path of each field.
+        ScheduleRules.Errors(new WorkScheduleDraft("FLEX", "Flexible", "Flexible", "2027-01-04", Band)).ShouldBeEmpty();
+        Fields(ScheduleRules.Errors(new WorkScheduleDraft("FLEX", "Flexible", "Flexible", "2027-01-04", null))).ShouldBe(["definition"]);
+
+        var wrong = Json("""{"flex":{"bandStart":"7:00","bandEnd":"10:00","targetDailyMinutes":480,"days":["Mon","Lun"]}}""");
+        Fields(ScheduleRules.Errors(new WorkScheduleDraft("FLEX", "Flexible", "Flexible", "2027-01-04", wrong)))
+            .ShouldBe(["definition.flex.bandStart", "definition.flex.days[1]"], ignoreOrder: true);
+
+        // Each kind reads its own shape: a flexible template has no segments by day, and a template of days has no flex.
+        Fields(ScheduleRules.Errors(new WorkScheduleDraft("FLEX", "Flexible", "Flexible", "2027-01-04", Weekdays)))
+            .ShouldBe(["definition.flex", "definition.days"], ignoreOrder: true);
+        Fields(ScheduleRules.Errors(new WorkScheduleDraft("OFICINA", "Oficina", "Fixed", "2027-01-04", Band))).ShouldContain("definition.flex");
+        Fields(ScheduleRules.Errors(new WorkScheduleDraft("OFICINA", "Oficina", "WeeklyVariable", "2027-01-04", Band))).ShouldContain("definition.flex");
+        Fields(ScheduleRules.Errors(new WorkScheduleDraft("SIN-HORARIO", "Sin horario", "Unscheduled", "2027-01-04", Band))).ShouldBe(["definition"]);
+    }
+
+    [Fact]
+    public void A_version_reads_its_definition_by_its_shape_and_its_template_by_its_kind()
+    {
+        ScheduleRules.Errors(new WorkScheduleVersionDraft("2027-02-01", Band)).ShouldBeEmpty();
+        Fields(ScheduleRules.Errors(new WorkScheduleVersionDraft("2027-02-01", Json("""{"flex":{"bandStart":"07:00","bandEnd":"10:00","days":["Mon"]}}"""))))
+            .ShouldBe(["definition.flex"]);
+
+        ScheduleRules.DefinitionErrors("Flexible", Band).ShouldBeEmpty();
+        ScheduleRules.DefinitionErrors("Flexible", null).Select(static error => error.FieldErrors!.Keys.Single()).ShouldBe(["definition"]);
+        ScheduleRules.DefinitionErrors("Flexible", Weekdays).Select(static error => error.FieldErrors!.Keys.Single())
+            .ShouldBe(["definition.flex", "definition.days"], ignoreOrder: true);
+        ScheduleRules.DefinitionErrors("Fixed", Band).Select(static error => error.FieldErrors!.Keys.Single()).ShouldContain("definition.flex");
+    }
+
+    [Fact]
+    public void A_flexible_definition_is_stored_in_its_canonical_form()
+    {
+        // SUPUESTO 22 and 36 of BLK-F2-003: what is stored is what FlexibleScheduleJson writes, whatever the order or the spaces of what came.
+        var came = Json("""{ "flex": { "days": ["Fri","Mon"], "targetWeeklyMinutes": 900, "bandEnd": "10:00", "bandStart": "06:00" } }""");
+
+        var definition = ScheduleRules.Definition("Flexible", came);
+
+        definition.Days.ShouldBeNull();
+        definition.WorksNoDay.ShouldBeFalse();
+        definition.Json.ShouldBe(
+            """{"flex":{"bandStart":"06:00","bandEnd":"10:00","coreStart":null,"coreEnd":null,"targetWeeklyMinutes":900,"days":["Mon","Fri"],"breaks":[]}}""");
+        FlexibleScheduleJson.Canonical(FlexibleScheduleJson.Parse(definition.Json).Schedule!).ShouldBe(definition.Json);
+        ScheduleRules.Definition("Unscheduled", null).WorksNoDay.ShouldBeTrue();
+        ScheduleRules.Definition("Fixed", Weekdays).WorksNoDay.ShouldBeFalse();
     }
 
     [Fact]

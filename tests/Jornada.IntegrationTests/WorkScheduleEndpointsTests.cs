@@ -174,7 +174,12 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
         refused.ShouldBe(HttpStatusCode.BadRequest);
         ((string?)body["code"]).ShouldBe("ValidationFailed");
         body["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["code", "name", "kind", "validFrom"], ignoreOrder: true);
-        await ExpectInvalidAsync(admin, Schedules, Draft("FLEX", "Flexible", "2027-01-04", Days(Weekdays, NineToSix)), "kind");
+        await ExpectInvalidAsync(admin, Schedules, Draft("FLEX", "Flexible", "2027-01-04", null), "definition");
+        await ExpectInvalidAsync(
+            admin,
+            Schedules,
+            Draft("FLEX", "Flexible", "2027-01-04", JsonNode.Parse("""{"flex":{"bandStart":"7:00","bandEnd":"10:00","targetDailyMinutes":480,"days":["Mon"]}}""")),
+            "definition.flex.bandStart");
         await ExpectInvalidAsync(admin, Schedules, Draft("OFICINA", "Fixed", "2027-01-04", null), "definition");
         await ExpectInvalidAsync(admin, Schedules, Draft("OFICINA", "Unscheduled", "2027-01-04", Days(Weekdays, NineToSix)), "definition");
         await ExpectInvalidAsync(admin, Schedules, Draft("OFICINA", "Fixed", "2027-01-04", JsonNode.Parse("""{"days":{"Lun":{"segments":[{"start":"09:00","end":"18:00"}]}}}""")), "definition.days.Lun");
@@ -384,6 +389,63 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
             ((string?)third["validationResult"]!["evaluatedTo"]).ShouldBe("2027-07-02");
             ((string?)third["validationResult"]!["warnings"]![0]!["code"]).ShouldBe("WeeklyMaxExceeded");
         }
+    }
+
+    [Fact]
+    public async Task RF_TUR_004_a_flexible_template_is_saved_with_its_band_its_target_and_its_days_and_validated_by_RN_047()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+
+        // BLK-F2-003 part 3g: the kind Flexible is saved, its definition stored in its canonical form (SUPUESTO 22 and 36), its figures those of its target
+        // (SUPUESTO 37 and 38) and its type that of the target from the start of the band (SUPUESTO 39).
+        var band = JsonNode.Parse("""{"flex":{"days":["Fri","Thu","Wed","Tue","Mon"],"targetDailyMinutes":480,"bandEnd":"10:00","bandStart":"07:00"}}""");
+        var (created, schedule, _) = await SendAsync(admin, HttpMethod.Post, Schedules, Draft("FLEX", "Flexible", "2027-01-04", band));
+        created.ShouldBe(HttpStatusCode.Created, schedule.ToJsonString());
+        ((string?)schedule["kind"]).ShouldBe("Flexible");
+        var version = schedule["versions"]!.AsArray().ShouldHaveSingleItem()!;
+        version["definition"]!.ToJsonString().ShouldBe(
+            """{"flex":{"bandStart":"07:00","bandEnd":"10:00","coreStart":null,"coreEnd":null,"targetDailyMinutes":480,"days":["Mon","Tue","Wed","Thu","Fri"],"breaks":[]}}""");
+        ((string?)version["scheduledWorkdayType"]).ShouldBe("Day");
+        ((int)version["weeklyScheduledMinutes"]!).ShouldBe(2400);
+        version["dailyScheduledMinutes"]!.ToJsonString().ShouldBe("""{"Mon":480,"Tue":480,"Wed":480,"Thu":480,"Fri":480}""");
+        version["warnings"]!.AsArray().Count.ShouldBe(0);
+        var id = (string)schedule["id"]!;
+        (await SendAsync(admin, HttpMethod.Get, $"{Schedules}?kind=Flexible")).Body["items"]!.AsArray().Select(static item => (string)item!["code"]!).ShouldBe(["FLEX"]);
+
+        // RN-047 of a weekly target (SUPUESTO 40): 48 h in 5 days ask 9.6 h a day, over the 8 h of a day workday, and over the 46 h of 2027.
+        var weekly = JsonNode.Parse("""{"flex":{"bandStart":"07:00","bandEnd":"10:00","targetWeeklyMinutes":2880,"days":["Mon","Tue","Wed","Thu","Fri"]}}""");
+        var (refused, refusedBody, _) = await SendAsync(admin, HttpMethod.Post, Schedules, Draft("FLEX-SEMANAL", "Flexible", "2027-01-04", weekly));
+        refused.ShouldBe(HttpStatusCode.BadRequest, refusedBody.ToJsonString());
+        ((string?)refusedBody["code"]).ShouldBe("ScheduleWarningsNotAccepted");
+        refusedBody["errors"]!["acceptWarnings"]!.AsArray().Select(static message => (string)message!).ShouldBe(
+        [
+            "El objetivo semanal de 48 h en 5 días pide en promedio 9.6 h al día y el máximo diario de una jornada diurna es de 8 h (art. 61).",
+            "48 h programadas exceden el máximo semanal de 46 h vigente en 2027.",
+        ]);
+        var accepted = Draft("FLEX-SEMANAL", "Flexible", "2027-01-04", weekly);
+        accepted["acceptWarnings"] = true;
+        var (saved, savedBody, _) = await SendAsync(admin, HttpMethod.Post, Schedules, accepted);
+        saved.ShouldBe(HttpStatusCode.Created, savedBody.ToJsonString());
+        ((int)savedBody["versions"]![0]!["weeklyScheduledMinutes"]!).ShouldBe(2880);
+        savedBody["versions"]![0]!["dailyScheduledMinutes"]!.ToJsonString().ShouldBe("{}", "S_d of a weekly target is L_d, a legal value of each date (SUPUESTO 38)");
+        savedBody["versions"]![0]!["warnings"]!.AsArray().Select(static warning => (string)warning!["code"]!).ShouldBe(["DailyMaxExceeded", "WeeklyMaxExceeded"]);
+
+        // A version of a flexible template is flexible: segments by day are refused, and a band with core hours is a new version.
+        var versions = $"{Schedules}/{id}/versions";
+        await ExpectInvalidAsync(admin, versions, Version("2027-03-01", Days(Weekdays, NineToSix)), "definition.flex");
+        var core = JsonNode.Parse("""{"flex":{"bandStart":"07:00","bandEnd":"10:00","coreStart":"09:00","coreEnd":"15:00","targetDailyMinutes":450,"days":["Mon","Tue","Wed","Thu","Fri"]}}""");
+        var (added, addedBody, _) = await SendAsync(admin, HttpMethod.Post, versions, Version("2027-03-01", core));
+        added.ShouldBe(HttpStatusCode.Created, addedBody.ToJsonString());
+        ((string?)addedBody["versions"]![1]!["definition"]!["flex"]!["coreStart"]).ShouldBe("09:00");
+        ((int)addedBody["versions"]![1]!["weeklyScheduledMinutes"]!).ShouldBe(2250);
+        ((string?)addedBody["versions"]![0]!["validTo"]).ShouldBe("2027-03-01");
+
+        // A template of days does not take flex.
+        var (fixedRefused, fixedBody, _) = await SendAsync(admin, HttpMethod.Post, Schedules, Draft("FIJO", "Fixed", "2027-01-04", band));
+        fixedRefused.ShouldBe(HttpStatusCode.BadRequest);
+        fixedBody["errors"]!.AsObject().Select(static error => error.Key).ShouldContain("definition.flex");
     }
 
     private static JsonObject Draft(string code, string kind, string validFrom, JsonNode? definition)

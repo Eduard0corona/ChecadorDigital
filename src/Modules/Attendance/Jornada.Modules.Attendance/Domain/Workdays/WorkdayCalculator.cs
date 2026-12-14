@@ -161,8 +161,8 @@ internal sealed record WorkdayResult(
     /// <summary><c>ExpectedStartUtc</c>.</summary>
     public Instant? ExpectedStart => Scheduled?.ExpectedStart;
 
-    /// <summary><c>ExpectedEndOrdinaryUtc</c>: the end of the last scheduled segment.</summary>
-    public Instant? ExpectedEndOrdinary => Scheduled?.ExpectedEnd;
+    /// <summary><c>ExpectedEndOrdinaryUtc</c>: the end of the last scheduled segment; none for a flexible day, which has no early exit (RN-060).</summary>
+    public Instant? ExpectedEndOrdinary => Scheduled?.ExpectedEndOrdinary;
 
     /// <summary><c>FirstClockInUtc</c>: the entry of its first segment.</summary>
     public Instant? FirstClockIn => Segments.Count == 0 ? null : Segments[0].Start.At;
@@ -250,8 +250,11 @@ internal static class WorkdayCalculator
 
     private static WorkdayResult Result(WorkdayGroup group, List<WorkdayPunch> invalidated, WorkdayDay day, Instant asOf, WorkdayRuleSet ruleSet)
     {
-        // Only the workday that took the shift of its date has its breaks, its expected start and its preauthorized overtime (RN-026, RN-027).
-        var plan = group.Scheduled is { } shift ? new WorkedTimePlan(day.PlannedBreaks, shift.ExpectedStart, day.PreauthorizedOvertime) : WorkedTimePlan.Unscheduled;
+        // Only the workday that took the shift of its date has its breaks, its expected start and its preauthorized overtime (RN-026, RN-027). The start of
+        // its scheduled hours: the band of a flexible day, whose ExpectedStart is LateRef (BLK-F2-003 part 3g, SUPUESTO 45; RF-TUR-004 CA1).
+        var plan = group.Scheduled is { } shift
+            ? new WorkedTimePlan(day.PlannedBreaks, shift.Segments[0].Start, day.PreauthorizedOvertime)
+            : WorkedTimePlan.Unscheduled;
         var time = WorkedTimeCalculator.Compute(group.Pairing, plan, ruleSet.WorkedTime);
 
         // RN-045: the real classification of what counts, in the zone of the workday; the schedule governs when the workday has one (RN-149: in the zone
