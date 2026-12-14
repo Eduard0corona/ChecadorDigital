@@ -471,6 +471,22 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
     }
 
     [Fact]
+    public async Task A_worker_whose_clock_is_behind_the_request_completes_the_export_at_the_request_and_keeps_its_files_7_days_from_it()
+    {
+        // The worker reads a minute before the request: the start is the request (as SQL gives it back) and the completion is not before the start.
+        var clock = new FieldEncryptionTests.MutableClock(Now - Duration.FromMinutes(1));
+        await using var world = await WorldAsync(clock: clock);
+        var job = await RequestAsync(world.Database, coordinates: false);
+
+        await RunAsync(world.Database, job);
+
+        var export = await ExportAsync(world.Database, job);
+        (export.Status, export.StartedAtUtc, export.CompletedAtUtc, export.ExpiresAtUtc)
+            .ShouldBe((nameof(ExportJobStatus.Completed), RequestedAt, RequestedAt, RequestedAt.AddDays(7)));
+        (await BlobsAsync(world.Container)).Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_cancelled_export_is_not_generated()
     {
         await using var world = await WorldAsync();
