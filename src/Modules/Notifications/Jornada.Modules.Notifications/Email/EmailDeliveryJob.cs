@@ -89,7 +89,10 @@ internal sealed partial class EmailDeliveryJob(
 
     /// <summary>Sends the e-mails due in <paramref name="tenant"/>.</summary>
     /// <param name="tenant">The tenant (the scope of the job, 05 §9.2).</param>
-    /// <param name="cancellationToken">Cancels the run: an e-mail in flight is recorded with an unknown outcome.</param>
+    /// <param name="cancellationToken">
+    /// Cancels the run: an e-mail in flight is recorded with an unknown outcome, one whose answer is already known is recorded with that answer, and the run
+    /// stops (it throws <see cref="OperationCanceledException"/>) before the next delivery.
+    /// </param>
     /// <returns>What the run did.</returns>
     /// <remarks>Not retried by Hangfire: the next run, a minute later, picks up what is left.</remarks>
     [AutomaticRetry(Attempts = 0, OnAttemptsExceeded = AttemptsExceededAction.Delete)]
@@ -258,18 +261,23 @@ internal sealed partial class EmailDeliveryJob(
 
         var decision = EmailRetryPolicy.After(receipt.Outcome, attempt);
         var accepted = Milliseconds(clock.GetCurrentInstant());
-        if (!await RecordAsync(due, attempt, decision, receipt.ProviderMessageId, cancellationToken, accepted).ConfigureAwait(false))
+
+        // The answer of the provider is known, so it is recorded even when the run is cancelled meanwhile, as the branch above records its unknown outcome:
+        // with the token of the run, an e-mail the provider accepted would stay claimed, and the next run would fail it as unknown, without its
+        // ProviderMessageId or its latency (review of #423).
+        var recorded = await RecordAsync(due, attempt, decision, receipt.ProviderMessageId, CancellationToken.None, accepted).ConfigureAwait(false);
+        if (!recorded)
         {
             LogNotRecorded(logger);
-            return null;
         }
-
-        if (decision.Status == DeliveryStatus.Sent)
+        else if (decision.Status == DeliveryStatus.Sent)
         {
             NotificationDeliveryMetrics.RecordEmail(due.EventCode, Instant.FromDateTimeUtc(DateTime.SpecifyKind(due.DeliverAfterUtc, DateTimeKind.Utc)), accepted);
         }
 
-        return decision.Status;
+        // Then a cancelled run stops, as after the branch above: the rest waits for the next run.
+        cancellationToken.ThrowIfCancellationRequested();
+        return recorded ? decision.Status : null;
     }
 
     // The outcome of the attempt the run claimed, only while the row is that claim (pending, its attempt, no error).

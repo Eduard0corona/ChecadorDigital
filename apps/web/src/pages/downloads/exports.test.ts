@@ -5,6 +5,8 @@ import {
   canCancel,
   exportPath,
   fileSize,
+  isReport,
+  isReportFailureCode,
   linkExpired,
   shownStatus,
   statusBadge,
@@ -15,6 +17,23 @@ const t = createI18n().t;
 const ME = '0190A000-0000-7000-8000-00000000000A';
 
 describe('the helpers of the downloads center', () => {
+  it('tells a report asked for in the background, and the codes of its generation that have words (BLK-F1-032 part 32i-2)', () => {
+    expect(isReport({ kind: 'Report' })).toBe(true);
+    expect(isReport({ kind: 'Authority' })).toBe(false);
+    expect(isReport({ kind: 'report' })).toBe(false);
+    for (const code of [
+      'ExportAccessRevoked',
+      'ExportScopeEmpty',
+      'ExportReportRefused',
+      'ExportReportTooLarge',
+    ]) {
+      expect(isReportFailureCode(code)).toBe(true);
+    }
+
+    expect(isReportFailureCode('ExportGenerationFailed')).toBe(false);
+    expect(isReportFailureCode(null)).toBe(false);
+  });
+
   it('names the status of the API in words, and shows a complete export whose files expired as "Caducada"', () => {
     expect(statusLabel(t, 'Queued')).toBe('En cola');
     expect(statusLabel(t, 'Running')).toBe('Generando');

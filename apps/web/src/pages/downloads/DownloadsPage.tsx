@@ -34,6 +34,7 @@ import {
   exportPath,
   inProgress,
   isOwn,
+  isReport,
   kindLabel,
   shownStatus,
   statusBadge,
@@ -87,8 +88,8 @@ export function useExports(filters: Filters) {
 /**
  * UX-113, "Centro de descargas" (09 §5.6, F-19; RF-REP-012 CA1, RF-AUT-005; BLK-F1-029 part 29j-2): the exports the person asked for, or all of the
  * tenant for its administrator (07 API-Exports: "Solicitante, ADM"), with who asked for each and when, its status, until when its files live, and its
- * folio to copy. Each one opens its page, where its files are downloaded; its requester cancels it here while it waits in the queue. The API decides
- * who sees what: the page shows what it answers.
+ * folio to copy (a report has none: "Sin folio", BLK-F1-032 part 32i-2). Each one opens its page, where its files are downloaded; its requester cancels
+ * it here while it waits in the queue. The API decides who sees what: the page shows what it answers.
  */
 export function DownloadsPage() {
   const { t } = useTranslation();
@@ -149,10 +150,7 @@ export function DownloadsPage() {
           role="status"
           tabIndex={-1}
         >
-          {t(($) => $.page.downloads.cancel.done, {
-            ...dayAndTime(cancelled.summary.requestedAt),
-            folio: cancelled.summary.exportId,
-          })}
+          {cancelledText(t, cancelled.summary)}
         </p>
       )}
       {cancelling !== null && (
@@ -388,11 +386,17 @@ function ExportRow({
       </td>
       <td className="px-3 py-2">
         <span className="flex flex-col items-start gap-1">
-          <span className="font-mono text-note break-all">{item.exportId}</span>
-          <CopyButton
-            label={t(($) => $.page.downloads.list.copyFolio, when)}
-            value={item.exportId}
-          />
+          {isReport(item) ? (
+            <span className="text-muted-foreground">{t(($) => $.page.downloads.list.noFolio)}</span>
+          ) : (
+            <>
+              <span className="font-mono text-note break-all">{item.exportId}</span>
+              <CopyButton
+                label={t(($) => $.page.downloads.list.copyFolio, when)}
+                value={item.exportId}
+              />
+            </>
+          )}
           {item.manifestSha256 !== null && (
             <>
               <span className="text-note text-muted-foreground">
@@ -442,6 +446,17 @@ export function exportName(t: Translate, item: Pick<ExportSummary, 'kind' | 'rep
   return item.reportCode === null
     ? kind
     : t(($) => $.page.downloads.list.report, { kind, code: item.reportCode });
+}
+
+/** What the page says once an export was cancelled: its folio, but for a report, which has none (part 32i-2). */
+export function cancelledText(
+  t: Translate,
+  summary: Pick<ExportSummary, 'kind' | 'requestedAt' | 'exportId'>,
+): string {
+  const when = dayAndTime(summary.requestedAt);
+  return isReport(summary)
+    ? t(($) => $.page.downloads.cancel.doneReport, when)
+    : t(($) => $.page.downloads.cancel.done, { ...when, folio: summary.exportId });
 }
 
 /** Who asked for an export: "Tú" for the person of the session, their name for anybody else, and a note when they left the tenant. */
