@@ -16,6 +16,35 @@
     "compl.AgreementAcceptance": {
       "class": "AppendOnly"
     },
+    "compl.ArcoCommandRun": {
+      "class": "AppendOnly"
+    },
+    "compl.ArcoRequest": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "ForwardedAtUtc",
+        "PreventiveAlertDate",
+        "ResponseDueDate",
+        "ExtendedAtUtc",
+        "ExtensionReason",
+        "AnsweredAtUtc",
+        "OutcomeCode",
+        "EffectDueDate",
+        "RejectionReasonCode",
+        "ClosedAtUtc",
+        "RequestNoteText",
+        "ResponseExportJobId",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
+    "compl.ArcoRequestEvent": {
+      "class": "AppendOnly"
+    },
+    "compl.ArcoResolution": {
+      "class": "AppendOnly"
+    },
     "compl.AuditEntry": {
       "class": "AppendOnly",
       "retentionDelete": true
@@ -32,6 +61,20 @@
     "compl.EmployeeAgreementStatus": {
       "class": "Projection"
     },
+    "compl.LegalHold": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "ReleasedByUserId",
+        "ReleasedAtUtc",
+        "ReleaseReason",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
+    "compl.LegalHoldCategory": {
+      "class": "AppendOnly"
+    },
     "compl.PrivacyNotice": {
       "class": "Mutable"
     },
@@ -39,6 +82,18 @@
       "class": "ContentImmutable",
       "mutableColumns": [
         "Status"
+      ]
+    },
+    "compl.PurgeLogEntry": {
+      "class": "AppendOnly",
+      "retentionDelete": true
+    },
+    "compl.RetentionRun": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "CompletedAtUtc",
+        "SummaryJson"
       ]
     },
     "compl.TenantDataKey": {
@@ -82,6 +137,24 @@
     "integ.LedgerEntry": {
       "class": "AppendOnly"
     },
+    "notif.Notification": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "ReadAtUtc",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
+    "notif.NotificationDelivery": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "Status",
+        "Attempts",
+        "ProviderMessageId",
+        "LastErrorCode",
+        "SentAtUtc"
+      ]
+    },
     "org.AllowedIpRange": {
       "class": "Mutable"
     },
@@ -116,6 +189,18 @@
       ]
     },
     "org.Invitation": {
+      "class": "Mutable"
+    },
+    "org.Kiosk": {
+      "class": "Mutable"
+    },
+    "org.KioskPairingCode": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "UsedAtUtc"
+      ]
+    },
+    "org.KioskStatus": {
       "class": "Mutable"
     },
     "org.ManagerAssignment": {

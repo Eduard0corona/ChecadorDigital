@@ -8,6 +8,7 @@ export * from './api-exports/api-exports.zod';
 export * from './api-geofences/api-geofences.zod';
 export * from './api-integrity/api-integrity.zod';
 export * from './api-me/api-me.zod';
+export * from './api-notifications/api-notifications.zod';
 export * from './api-platform/api-platform.zod';
 export * from './api-privacy/api-privacy.zod';
 export * from './api-publicverify/api-publicverify.zod';

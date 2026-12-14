@@ -20,6 +20,7 @@ export {
 } from './compounds/PunchButton';
 export { EmptyState, type EmptyStateProps } from './compounds/EmptyState';
 export { ErrorState, type ErrorStateProps } from './compounds/ErrorState';
+export { ConfirmDialog, type ConfirmDialogProps } from './compounds/ConfirmDialog';
 export {
   ConfirmWithReasonDialog,
   type ConfirmWithReasonDialogProps,

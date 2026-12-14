@@ -40,6 +40,7 @@ public sealed class MigrationsModelTests
         FactoryTypes().Select(static type => type.Name).ShouldContain("AttendanceDesignTimeFactory");
         FactoryTypes().Select(static type => type.Name).ShouldContain("RequestsDesignTimeFactory");
         FactoryTypes().Select(static type => type.Name).ShouldContain("ReportingDesignTimeFactory");
+        FactoryTypes().Select(static type => type.Name).ShouldContain("NotificationsDesignTimeFactory");
     }
 
     private static IEnumerable<Type> FactoryTypes()
