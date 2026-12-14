@@ -62,10 +62,10 @@ public sealed partial class CorrectionNotificationsTests
         draft.PayloadJson.ShouldBe("""{"fecha_jornada":"2026-11-12"}""", "the raw value, in-app only (PA-021-10)");
         draft.DeepLink.ShouldBe($"/mi/correcciones/{Correction:D}", "09 §3.2, UX-023 (PA-021-16)");
         InApp(draft).Body.ShouldBe("Hay un cambio propuesto en tu registro del jue 12/11. Revísalo y responde si estás de acuerdo.");
-        draft.Plan.Deliveries.ShouldBe(
+        draft.PlanFor(ChannelSwitches.Off).Deliveries.ShouldBe(
             [new(NotificationChannel.Push, false, SkipReason.ChannelDisabled), new(NotificationChannel.Email, false, SkipReason.ChannelDisabled)],
             "push and e-mail are off (D58, D60): it arrives in-app, and the record of deliveries says why");
-        draft.Plan.Attempted.ShouldBe([NotificationChannel.InApp]);
+        draft.PlanFor(ChannelSwitches.Off).Attempted.ShouldBe([NotificationChannel.InApp]);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed partial class CorrectionNotificationsTests
         draft.PayloadJson.ShouldBe("""{"fecha_jornada":"2026-11-12"}""");
         draft.DeepLink.ShouldBe($"/mi/correcciones/{Correction:D}");
         InApp(draft).Body.ShouldStartWith("Se aplicó un cambio en tu registro del jue 12/11 sin tu acuerdo.");
-        draft.Plan.Attempted.ShouldBe([NotificationChannel.InApp]);
+        draft.PlanFor(ChannelSwitches.Off).Attempted.ShouldBe([NotificationChannel.InApp]);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed partial class CorrectionNotificationsTests
         draft.Definition.ShouldBeSameAs(NotificationCatalog.CorrectionReminder);
         draft.PayloadJson.ShouldBe("""{"fecha_jornada":"2026-11-12","fecha_limite":"2026-11-17"}""");
         InApp(draft).Body.ShouldBe("El cambio propuesto en tu registro del jue 12/11 vence pronto. Responde a más tardar el mar 17/11.");
-        draft.Plan.Deliveries.ShouldBe([new(NotificationChannel.Push, false, SkipReason.ChannelDisabled), new(NotificationChannel.Email, true, SkipReason.ChannelDisabled)]);
+        draft.PlanFor(ChannelSwitches.Off).Deliveries.ShouldBe([new(NotificationChannel.Push, false, SkipReason.ChannelDisabled), new(NotificationChannel.Email, true, SkipReason.ChannelDisabled)]);
     }
 
     [Theory]

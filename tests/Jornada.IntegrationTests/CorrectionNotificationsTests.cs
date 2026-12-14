@@ -205,13 +205,15 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
 
     /// <summary>
     /// The worker over the database (its owner, so the dispatcher can claim the outbox, unless <paramref name="connectionString"/> names another login) with
-    /// what the consumers of Notifications read: Organization and the accounts of the workers; the clock of the test.
+    /// what the consumers of Notifications read: Organization and the accounts of the workers; the clock of the test. The jobs of e-mail (part 21f) are
+    /// registered with e-mail off and the Hangfire of the tests, which nothing reaches, unless <paramref name="configure"/> changes them.
     /// </summary>
-    internal static ServiceProvider Worker(TestDatabase database, string? connectionString = null)
+    internal static ServiceProvider Worker(TestDatabase database, string? connectionString = null, Action<IServiceCollection>? configure = null)
     {
         var clock = new FieldEncryptionTests.MutableClock(Now);
         return TestDatabase.BuildServices(connectionString ?? database.ConnectionString, services =>
         {
+            services.AddUnusedHangfire();
             services.AddJornadaTime();
             services.AddSingleton(clock);
             services.Replace(ServiceDescriptor.Singleton<IClock>(clock));
@@ -225,6 +227,7 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
             services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
             services.AddOutboxDispatcher();
             services.AddNotificationsWorker();
+            configure?.Invoke(services);
         });
     }
 

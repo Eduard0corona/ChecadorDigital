@@ -1,6 +1,9 @@
 using Jornada.Modules.Notifications.Domain;
+using Jornada.Modules.Notifications.Domain.Delivery;
+using Jornada.Modules.Notifications.Email;
 using Jornada.Modules.Notifications.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using NodaTime;
 
 namespace Jornada.Modules.Notifications.Events;
@@ -44,8 +47,16 @@ internal static class NotificationWriterBatch
 /// notification is its deterministic id, so a second delivery of the same event finds it and writes nothing; two deliveries at once both insert, the second one
 /// fails on the key and its delivery is retried, and then finds the first (ADR-011: the delivery is retried, never lost).
 /// </summary>
-internal sealed class NotificationWriter(NotificationsDbContext context) : INotificationWriter
+/// <remarks>
+/// Its deliveries follow the channels of the environment (<see cref="EmailDeliveryOptions.Switches"/>, BLK-F1-021 part 21f): with e-mail off (D58, the
+/// default) the e-mail is skipped with <see cref="SkipReason.ChannelDisabled"/>, as before that part; with e-mail on it is pending, for the job of e-mail.
+/// </remarks>
+/// <param name="context">The context of <c>notif</c>.</param>
+/// <param name="email">The e-mail of this environment.</param>
+internal sealed class NotificationWriter(NotificationsDbContext context, IOptions<EmailDeliveryOptions> email) : INotificationWriter
 {
+    private readonly ChannelSwitches _switches = email.Value.Switches;
+
     public async Task<bool> WriteAsync(NotificationDraft draft, Instant now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -115,7 +126,7 @@ internal sealed class NotificationWriter(NotificationsDbContext context) : INoti
             ExpiresAtUtc = (created + NotificationsVocabulary.Lifetime).ToDateTimeUtc(),
             CreatedAtUtc = created.ToDateTimeUtc(),
         });
-        context.Deliveries.AddRange(draft.Plan.Deliveries.Select(delivery => new NotificationDelivery
+        context.Deliveries.AddRange(draft.PlanFor(_switches).Deliveries.Select(delivery => new NotificationDelivery
         {
             NotificationId = draft.Id,
             Channel = delivery.Channel.ToString(),

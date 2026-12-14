@@ -67,10 +67,10 @@ public sealed partial class RecordNotificationsTests
         draft.PayloadJson.ShouldBe("{}", "the event carries neither the type nor the date of the punch (PA-021-5)");
         draft.DeepLink.ShouldBe("/mi", "09 §3.2, UX-010 (PA-021-16)");
         InApp(draft).ShouldBe(new RenderedMessage("Registro revisado", "Uno de tus registros fue revisado y quedó como válido."));
-        draft.Plan.Deliveries.ShouldBe(
+        draft.PlanFor(ChannelSwitches.Off).Deliveries.ShouldBe(
             [new(NotificationChannel.Push, false, SkipReason.ChannelDisabled), new(NotificationChannel.Email, true, SkipReason.ChannelDisabled)],
             "push and its fallback e-mail are off (D58, D60): it arrives in-app, and the record of deliveries says why");
-        draft.Plan.Attempted.ShouldBe([NotificationChannel.InApp]);
+        draft.PlanFor(ChannelSwitches.Off).Attempted.ShouldBe([NotificationChannel.InApp]);
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed partial class RecordNotificationsTests
         draft.PayloadJson.ShouldBe("""{"fecha_jornada":"2026-11-12","tipo_registro":"ClockOut"}""", "the raw values, in-app only (PA-021-10)");
         draft.DeepLink.ShouldBe("/mi");
         InApp(draft).Body.ShouldBe("No registraste tu salida del jue 12/11. Puedes solicitar la corrección desde el detalle.", "PA-021-6: never \"de hoy\"");
-        draft.Plan.Attempted.ShouldBe([NotificationChannel.InApp]);
+        draft.PlanFor(ChannelSwitches.Off).Attempted.ShouldBe([NotificationChannel.InApp]);
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed partial class RecordNotificationsTests
         draft.PayloadJson.ShouldBe("{}");
         draft.DeepLink.ShouldBe("/mi/documentos", "09 §3.2, UX-042 (PA-021-16)");
         InApp(draft).Body.ShouldBe("Tu empresa tiene un convenio de registro de jornada pendiente de tu respuesta. Revísalo y responde.");
-        draft.Plan.Attempted.ShouldBe([NotificationChannel.InApp]);
+        draft.PlanFor(ChannelSwitches.Off).Attempted.ShouldBe([NotificationChannel.InApp]);
 
         var id = draft.Id;
         id.ShouldBe(NotificationIds.Of(TenantA, NotificationEventCode.AgreementPending, AgreementVersion, Lupita, string.Empty));

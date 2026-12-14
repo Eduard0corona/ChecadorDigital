@@ -152,6 +152,8 @@ public sealed class JornadaSpansTests
     [InlineData("error.code", "ValidationFailed", true)]
     [InlineData("error.code", "validation failed", false)]
     [InlineData("error.code", "", false)]
+    [InlineData("notification.event", "CorrectionProposed", true)]
+    [InlineData("notification.event", "worker.test@example.com", false)]
     [InlineData("channel", "mobile", true)]
     [InlineData("channel", "", false)]
     public void IsValidTagValue_checks_the_shape_of_the_closed_value_tags_and_nothing_of_the_free_text_ones(string tag, string value, bool valid)

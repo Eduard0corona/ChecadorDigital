@@ -260,6 +260,31 @@ internal static class ReviewedLogParameters
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
         new(
+            "Jornada.Modules.Notifications",
+            "Jornada.Modules.Notifications.Email.AcsEmailSender.LogNoToken",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of Azure.Identity or of .NET); the message, which may carry the endpoint of the managed identity or the id of its client, is not logged."),
+        new(
+            "Jornada.Modules.Notifications",
+            "Jornada.Modules.Notifications.Email.AcsEmailSender.LogUnknown",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET or of Azure.Core); the message, which may carry the endpoint of ACS, is not logged, and the e-mail, its address and its text are never logged."),
+        new(
+            "Jornada.Modules.Notifications",
+            "Jornada.Modules.Notifications.Email.EmailDeliveryJob.LogSenderThrew",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of Azure.Core or of the sender); the message, which may carry the address of the recipient, is not logged."),
+        new(
+            "Jornada.Modules.Notifications",
+            "Jornada.Modules.Notifications.Email.EmailDeliveryJob.LogNotReleased",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of EF Core); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Notifications",
+            "Jornada.Modules.Notifications.Email.EmailDeliverySchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
             "Jornada.Modules.Platform",
             "Jornada.Modules.Platform.Anonymizers.AnonymizerNetworksJob.LogRejected",
             "reason",
