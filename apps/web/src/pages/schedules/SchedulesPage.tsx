@@ -15,6 +15,7 @@ import { Link, useLocation } from 'react-router';
 import { useHoldsOverOthers } from '../../app/session';
 import { pageParams, PAGE_SIZE } from './paging';
 import { SchedulesTabs } from './SchedulesTabs';
+import { describeSchedule, readSchedule } from './summary';
 
 /** The permission of the writes on the templates (07: POST /work-schedules); reading needs Policy.View, which the route asks for. */
 export const MANAGE_PERMISSION = 'Policy.Manage';
@@ -64,9 +65,9 @@ function useAllWorkSchedules() {
 }
 
 /**
- * UX-095, minimal (10 BLK-F1-004: "crear un horario fijo y asignarlo"): the templates of schedule of the tenant with the figures of their last version,
- * computed by the API with the legal parameters in force (RN-045, RN-047), and the way to a new one. The assignments of the templates are the other
- * section of Horarios.
+ * UX-095 (10 BLK-F1-004: "crear un horario fijo y asignarlo"; BLK-F2-003 part 3m-3): the templates of schedule of the tenant with their kind, their
+ * schedule in words and the figures of their last version, computed by the API with the legal parameters in force (RN-045, RN-047), and the way to a new
+ * one. The assignments of the templates are another section of Horarios.
  */
 export function SchedulesPage() {
   const { t } = useTranslation();
@@ -87,6 +88,12 @@ export function SchedulesPage() {
         header: t(($) => $.page.schedules.list.kind),
         id: 'kind',
         cell: ({ row }) => kindLabel(t, row.original.kind),
+      },
+      {
+        // The schedule as the definition of the last version says it (the days and their segments, the band and the target of a flexible one).
+        header: t(($) => $.page.schedules.list.schedule),
+        id: 'schedule',
+        cell: ({ row }) => describeSchedule(t, readSchedule(row.original.lastVersion.definition)),
       },
       {
         header: t(($) => $.page.schedules.list.workdayType),
