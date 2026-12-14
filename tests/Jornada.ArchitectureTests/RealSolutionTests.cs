@@ -290,6 +290,41 @@ public class RealSolutionTests
     }
 
     [Fact]
+    public void R6_every_module_that_reaches_the_retention_part_of_compliance_reaches_the_events_of_the_legal_hold_too()
+    {
+        // 05 §3.4: the retention part of Compliance.Contracts (ILegalHoldQueries and the events LegalHoldPlacedV1/LegalHoldReleasedV1) is consumable by
+        // every module; 07 §5.2 puts the events under IntegrationEvents, so the port names the two records besides the namespace Retention.
+        string[] retentionPart = ["Retention", "IntegrationEvents.LegalHoldPlacedV1", "IntegrationEvents.LegalHoldReleasedV1"];
+        var toCompliance = ContractWhitelist.Official.All.Where(e => e.Provider == "Compliance").ToList();
+
+        foreach (var (consumer, _, edge) in toCompliance.Where(e => e.Edge.Kind == ContractEdgeKind.Port))
+        {
+            edge.PortNamespaces.ShouldBeSubsetOf(
+                consumer == "Notifications" ? ["IntegrationEvents", "Retention"] : retentionPart, $"{consumer} -> Compliance");
+            if (consumer != "Notifications")
+            {
+                edge.PortNamespaces.ShouldBe(retentionPart, ignoreOrder: true, $"{consumer} -> Compliance");
+            }
+        }
+
+        // Every module but Platform and Integrity, which consume nothing.
+        toCompliance.Select(e => e.Consumer).Order(StringComparer.Ordinal)
+            .ShouldBe(["Attendance", "Notifications", "Organization", "Reporting", "Requests", "Scheduling", "TimeTracking"]);
+        toCompliance.Single(e => e.Consumer == "Attendance").Edge.Kind.ShouldBe(ContractEdgeKind.Core, "Attendance consumes the whole contracts of Compliance");
+        typeof(Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldPlacedV1).FullName
+            .ShouldBe("Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldPlacedV1", "the port names the record by its namespace and name");
+        typeof(Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldReleasedV1).FullName
+            .ShouldBe("Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldReleasedV1");
+    }
+
+    [Fact]
+    public void R10_handlers_of_personal_data_use_only_the_connection_and_the_transaction_of_their_scope()
+    {
+        // No module implements a handler yet (33g-1 onwards): the rule runs over every assembly of src/ so that the first one is checked when it arrives.
+        ArchitectureRules.PersonalDataHandlers(RealSolution.Subject).ShouldBeNone("Rule 10 (D28, BLK-F1-033 part 33c-2b)");
+    }
+
+    [Fact]
     public void R7_integration_events_carry_only_ids_and_enumerations()
     {
         ArchitectureRules.IntegrationEvents(RealSolution.Subject).ShouldBeNone("Rule 7 (05 §3.5)");

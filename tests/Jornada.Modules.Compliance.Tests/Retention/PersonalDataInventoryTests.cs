@@ -1,0 +1,73 @@
+using Jornada.Modules.Compliance.Contracts.Retention;
+using Jornada.Modules.Compliance.Retention;
+
+namespace Jornada.Modules.Compliance.Tests.Retention;
+
+/// <summary>
+/// The inventory of categories by store as data (BLK-F1-033 §2, item 5; D56). Whether it matches the tables and the handlers of the hosts is the gate's
+/// (<c>Jornada.Api.Tests</c>, <c>PersonalDataInventoryGateTests</c>); here, its own shape.
+/// </summary>
+public sealed class PersonalDataInventoryTests
+{
+    [Fact]
+    public void D56_every_category_has_its_stores_each_pair_once_and_nothing_is_handled_before_a_module_registers_a_handler()
+    {
+        Enum.GetValues<DataCategory>().ShouldAllBe(category => PersonalDataInventory.Of(category).Any(), "each of the ten categories names its stores, existing or pending");
+        PersonalDataInventory.Entries.GroupBy(entry => (entry.Category, entry.Store)).ShouldAllBe(group => group.Count() == 1);
+        PersonalDataInventory.Entries.ShouldNotContain(entry => entry.Status == PersonalDataStoreStatus.Handled, "no module implements a handler yet (33g-1 onwards)");
+
+        // Only the identification and the contact of a person live in one table under two categories (§2).
+        PersonalDataInventory.Entries.GroupBy(entry => entry.Store).Where(group => group.Count() > 1).Select(group => group.Key.Name)
+            .ShouldBe(["org.Employee"]);
+        PersonalDataInventory.Of(DataCategory.Location).Single().ToString().ShouldBe("Location Sql:time.PunchLocation HandlerPending 33g-1");
+        PersonalDataInventory.Of(DataCategory.Selfie).Select(entry => entry.ToString())
+            .ShouldBe(["Selfie Sql:time.PunchEvidence StorePending BLK-F1-023", "Selfie Blob:selfies StorePending BLK-F1-023"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void D56_a_store_is_personal_operational_or_reviewed_without_data_of_a_titular_never_two_of_those()
+    {
+        var personal = PersonalDataInventory.Entries.Select(entry => entry.Store).ToHashSet();
+        var reviewed = PersonalDataInventory.WithoutTitularData.Select(store => store.Store).ToList();
+
+        PersonalDataInventory.Operational.Select(store => store.ToString()).ShouldBe(
+        [
+            "Sql:api.IdempotencyRecord", "Sql:att.RecalcQueue", "Sql:outbox.InboxMessage", "Sql:outbox.OutboxMessage", "Sql:rep.ExportFile", "Sql:rep.ExportJob",
+            "Blob:exports",
+        ]);
+        PersonalDataInventory.Operational.ShouldNotContain(store => personal.Contains(store));
+        reviewed.ShouldBeUnique();
+        reviewed.ShouldNotContain(store => personal.Contains(store) || PersonalDataInventory.Operational.Contains(store));
+        reviewed.ShouldAllBe(store => store.Medium == PersonalDataMedium.Sql);
+    }
+
+    [Fact]
+    public void D56_a_pending_pair_names_its_block_or_its_part_and_a_handled_one_names_none()
+    {
+        var store = PersonalDataStore.Table("time.PunchLocation");
+
+        PersonalDataInventoryEntry.HandlerPending(DataCategory.Location, store, "33g-1").PendingIn.ShouldBe("33g-1");
+        PersonalDataInventoryEntry.StorePending(DataCategory.Selfie, store, "BLK-F1-023").PendingIn.ShouldBe("BLK-F1-023");
+        PersonalDataInventoryEntry.Handled(DataCategory.Location, store).PendingIn.ShouldBeNull();
+        PersonalDataInventory.Entries.Where(entry => entry.Status != PersonalDataStoreStatus.Handled).ShouldAllBe(entry => entry.PendingIn != null);
+
+        foreach (var name in new[] { "", "later", "BLK-F9-001", "BLK-F1-23", "33", "33G-1", "33g-12", " 33g-1" })
+        {
+            Should.Throw<ArgumentException>(() => PersonalDataInventoryEntry.HandlerPending(DataCategory.Location, store, name), name);
+        }
+
+        Should.Throw<ArgumentException>(() => PersonalDataInventoryEntry.HandlerPending(DataCategory.Location, store, null!));
+        Should.Throw<ArgumentOutOfRangeException>(() => PersonalDataInventoryEntry.Handled((DataCategory)99, store));
+    }
+
+    [Fact]
+    public void D56_the_stores_without_handler_of_a_category_are_the_existing_ones_still_pending_never_the_future_ones()
+    {
+        // What PREGUNTA ABIERTA 25 would wire into the pipeline (a category with stores that hold data and no handler); the pipeline does not use it yet.
+        PersonalDataInventory.WithoutHandler(DataCategory.Network).Select(entry => entry.Store.Name)
+            .ShouldBe(["time.PunchNetwork", "time.RejectedSubmission", "compl.AuditEntryNetwork"], ignoreOrder: true);
+        PersonalDataInventory.WithoutHandler(DataCategory.Selfie).ShouldBeEmpty("its stores do not exist yet (BLK-F1-023)");
+        PersonalDataInventory.WithoutHandler(DataCategory.HealthDocuments).ShouldBeEmpty("its stores do not exist yet (BLK-F2-010)");
+        PersonalDataInventory.WithoutHandler(DataCategory.TimeRecord).ShouldNotContain(entry => entry.Status == PersonalDataStoreStatus.StorePending);
+    }
+}

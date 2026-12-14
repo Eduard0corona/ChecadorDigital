@@ -2,10 +2,13 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Jornada.Application;
+using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Compliance;
 using Jornada.Modules.Compliance.Contracts.Retention;
+using Jornada.Modules.Compliance.Domain.Arco;
+using Jornada.Modules.Compliance.Persistence;
 using Jornada.Modules.Compliance.Retention;
 using Jornada.Modules.Organization;
 using Jornada.Modules.Platform;
@@ -22,7 +25,8 @@ namespace Jornada.IntegrationTests;
 /// <summary>
 /// The single pipeline of personal data on real SQL (BLK-F1-033 part 33c-2a; D28, D56, PRV-025): a fake handler of <c>time.PunchLocation</c> stands for
 /// the handlers of the modules (33g and later), and the pipeline puts the lock of the legal holds of the tenant, the idempotency of the run or the
-/// resolution, the filter of <c>IsHeld()</c> that fails closed, the purge log with the digest of the ids, and the audit log, all in one transaction.
+/// resolution, the filter of <c>IsHeld()</c> that fails closed, the purge log with the digest of the ids, and the audit log, all in one transaction. A
+/// handler that erases rows of SQL for real (<see cref="ErasingSqlHandler"/>) shows that a refusal rolls its deletion back with the rest (part 33c-2b).
 /// </summary>
 public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
 {
@@ -80,18 +84,26 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
     [Fact]
     public async Task D28_a_handler_that_erases_without_asking_IsHeld_is_refused_and_nothing_of_the_operation_is_kept()
     {
-        var store = new LocationStore { AskNothing = true };
-        await using var database = await DatabaseAsync(store);
-        await WorldAsync(database, store);
+        // A handler that deletes for real, through the connection and the transaction of the unit of work of its scope (the contract of
+        // IPersonalDataHandler), and never asks IsHeld(): its six rows of sample.SampleRecord are the coordinates of Ana, Bruno (under a hold of Location)
+        // and a worker no one can place, one row per coordinate with the worker as its note.
+        var probe = new ErasureProbe();
+        await using var database = await DatabaseAsync(services => new ErasingSqlHandler(services.GetRequiredService<UnitOfWorkConnection>(), probe));
+        var (ana, bruno, stranger) = await WorldAsync(database, new LocationStore());
+        await database.AddRecordsAsync(TestDatabase.TenantA, [.. Enumerable.Repeat($"{ana}", 3), .. Enumerable.Repeat($"{bruno}", 2), $"{stranger}"]);
         var run = await RunningRunAsync(database);
 
         (await Should.ThrowAsync<InvalidOperationException>(() => SendAsync(database, Expire(run, dryRun: false))))
             .Message.ShouldContain(nameof(PersonalDataProblem.ErasedWithoutAskingTheFilter));
+
+        (probe.Calls, probe.Deleted, probe.LeftInTheTransaction).ShouldBe((1, 6, 0), "the handler deleted the six rows inside the transaction of the command");
+        (await RowsAsync(database, "SELECT Note, COUNT(*) FROM sample.SampleRecord GROUP BY Note;"))
+            .ShouldBe([$"{ana}|3", $"{bruno}|2", $"{stranger}|1"], ignoreOrder: true, "the refusal rolled the deletion back: the six rows are there, the held ones too");
         (await RowsAsync(database, "SELECT (SELECT COUNT(*) FROM compl.PurgeLogEntry), (SELECT COUNT(*) FROM compl.AuditEntry), (SELECT SummaryJson FROM compl.RetentionRun);"))
             .ShouldBe(["0|0|{}"]);
         await Should.ThrowAsync<InvalidOperationException>(
             () => SendAsync(database, Expire(run, dryRun: true) with { Tenant = TestDatabase.TenantB }), "an operation of another tenant than the scope's");
-        store.Calls.ShouldBe(1);
+        probe.Calls.ShouldBe(1);
     }
 
     [Fact]
@@ -129,6 +141,37 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
             .ShouldBe([$"PersonalDataSimulated|ArcoRequest|{request}", $"PersonalDataProcessed|ArcoRequest|{request}"]);
     }
 
+    [Fact]
+    public async Task D56_an_executed_measure_answers_AlreadyDone_with_its_digest_even_after_its_request_is_no_longer_answered()
+    {
+        var store = new LocationStore();
+        await using var database = await DatabaseAsync(store);
+        var (ana, _, _) = await WorldAsync(database, store);
+        var (request, sha) = await AnsweredRequestAsync(database, ana);
+        var done = (await SendAsync(database, Arco(request, sha, PersonalDataOperation.Suppress, dryRun: false))).Value;
+
+        // The responsible marks the request effected (33e-2): its append-only event and the columns of its row that 06 lets change.
+        var effected = ArcoVocabulary.EventRows.Single(static row => row.From == ArcoRequestStatus.Answered && row.To == ArcoRequestStatus.Effected);
+        await ExecuteAsync(database, $"""
+            INSERT INTO compl.ArcoRequestEvent (Id, TenantId, ArcoRequestId, Act, FromStatus, ToStatus, ActedAs, ActorKind, ActorUserId, RecordedAtUtc)
+            VALUES ('{Guid.CreateVersion7()}', @tenant, '{request}', '{effected.Act}', 'Answered', 'Effected', '{effected.Part}', 'User', '{Guid.CreateVersion7()}',
+                '2027-07-20T17:00:00');
+            UPDATE compl.ArcoRequest SET Status = 'Effected', ClosedAtUtc = '2027-07-20T17:00:00' WHERE Id = '{request}';
+            """);
+        (await RowsAsync(database, "SELECT Status FROM compl.ArcoRequest;")).ShouldBe(["Effected"]);
+
+        // The execution was recorded, so a retry answers what it did before asking whether the request is still answered.
+        var again = (await SendAsync(database, Arco(request, sha, PersonalDataOperation.Suppress, dryRun: false))).Value;
+        (again.AlreadyDone, again.ItemCount, again.HeldCount).ShouldBe((true, 3, 0));
+        again.OutputSha256.ToArray().ShouldBe(done.OutputSha256.ToArray(), "the digest the execution recorded");
+        store.Calls.ShouldBe(1, "no handler ran again");
+        (await RowsAsync(database, "SELECT (SELECT COUNT(*) FROM compl.ArcoCommandRun), (SELECT COUNT(*) FROM compl.PurgeLogEntry), (SELECT COUNT(*) FROM compl.AuditEntry);"))
+            .ShouldBe(["1|1|1"], "AlreadyDone writes nothing");
+
+        // A simulation is not an execution: it never answers AlreadyDone, and the request is no longer answered.
+        (await SendAsync(database, Arco(request, sha, PersonalDataOperation.Suppress, dryRun: true))).Error!.Code.ShouldBe(PersonalDataPipeline.ArcoRequestNotAnswered);
+    }
+
     private static ExpirePersonalDataCommand Expire(Guid run, bool dryRun) => new(
         TestDatabase.TenantA, run, DataCategory.Location, RetentionMeasure.Delete, new RetentionSelection.RecordedBefore(Instant.FromUtc(2026, 6, 1, 0, 0)), dryRun);
 
@@ -144,8 +187,11 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
         return await scope.ServiceProvider.GetRequiredService<IDispatcher>().Send(command, Token);
     }
 
-    // The host of the Worker: Platform, Organization (the placements), Compliance and the audit log, with the fake handler of the coordinates.
-    private Task<TestDatabase> DatabaseAsync(LocationStore store) => TestDatabase.CreateAsync(sql, withRoles: true, withDataKeys: true, withLedger: true, configure: services =>
+    // The host of the Worker: Platform, Organization (the placements), Compliance and the audit log, with a fake handler of the coordinates.
+    private Task<TestDatabase> DatabaseAsync(LocationStore store) => DatabaseAsync(_ => new LocationHandler(store));
+
+    private Task<TestDatabase> DatabaseAsync(Func<IServiceProvider, IPersonalDataHandler> handler) =>
+        TestDatabase.CreateAsync(sql, withRoles: true, withDataKeys: true, withLedger: true, configure: services =>
     {
         services.AddLogging();
         services.AddMetrics();
@@ -154,7 +200,7 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
         services.AddComplianceModule();
         services.AddAuditLogOfTheHost();
         services.AddJornadaEncryption(new ConfigurationBuilder().Build(), new HostingEnvironment { EnvironmentName = Environments.Development });
-        services.AddScoped<IPersonalDataHandler>(_ => new LocationHandler(store));
+        services.AddScoped(handler);
     });
 
     // Ana at Mérida and Bruno at Cancún, Bruno under a hold of Location; three coordinates of Ana, two of Bruno and one of a worker no one can place.
@@ -245,9 +291,6 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
         public int Calls { get; set; }
 
         public Func<Task>? During { get; set; }
-
-        /// <summary>A handler that breaks the contract: it never asks <c>IsHeld()</c>.</summary>
-        public bool AskNothing { get; init; }
     }
 
     /// <summary>A handler of <c>Location</c> in <c>time.PunchLocation</c>, as a module would write it: it asks the filter for each person and skips the held.</summary>
@@ -286,8 +329,7 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
             var erased = new List<long>();
             foreach (var person in candidates.GroupBy(static item => item.Employee))
             {
-                if (!store.AskNothing
-                    && (await holds.IsHeldAsync(PersonalDataSubject.Of(EmployeeId.From(person.Key)), March2026, cancellationToken)).IsHeld)
+                if ((await holds.IsHeldAsync(PersonalDataSubject.Of(EmployeeId.From(person.Key)), March2026, cancellationToken)).IsHeld)
                 {
                     outcomes.Add(PersonalDataOutcome.Of(PersonalDataAction.HeldSkipped, person.Key, person.Select(static item => item.Id)));
                     continue;
@@ -304,5 +346,61 @@ public sealed class PersonalDataPipelineTests(SqlServerFixture sql)
 
             return PersonalDataResult.Of(outcomes);
         }
+    }
+
+    /// <summary>What <see cref="ErasingSqlHandler"/> did: its calls, the rows it deleted and those left in the table inside the transaction.</summary>
+    private sealed class ErasureProbe
+    {
+        public int Calls { get; set; }
+
+        public int Deleted { get; set; }
+
+        public int? LeftInTheTransaction { get; set; }
+    }
+
+    /// <summary>
+    /// A handler of <c>Location</c> whose data are the rows of <c>sample.SampleRecord</c>: it breaks the contract by deleting without asking
+    /// <c>IsHeld()</c>, and keeps the other rule of <see cref="IPersonalDataHandler"/>: it writes only through the connection and the transaction of the unit
+    /// of work of its scope, so the pipeline can roll it back.
+    /// </summary>
+    private sealed class ErasingSqlHandler(UnitOfWorkConnection unitOfWork, ErasureProbe probe) : IPersonalDataHandler
+    {
+        public DataCategory Category => DataCategory.Location;
+
+        public PersonalDataStore Store { get; } = PersonalDataStore.Table("time.PunchLocation");
+
+        public PersonalDataRectification Rectification { get; } = PersonalDataRectification.NotApplicable(PersonalDataGround.CapturedTechnicalDatum);
+
+        public async Task<PersonalDataResult> ExpireAsync(RetentionContext context, CancellationToken cancellationToken)
+        {
+            probe.Calls++;
+            var transaction = unitOfWork.CurrentTransaction ?? throw new InvalidOperationException("The pipeline runs a handler inside the transaction of its command.");
+            var deleted = new List<Guid>();
+            await using (var delete = unitOfWork.Connection.CreateCommand())
+            {
+                delete.Transaction = transaction;
+                delete.CommandText = "DELETE FROM sample.SampleRecord OUTPUT deleted.Id;";
+                await using var reader = await delete.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
+                {
+                    deleted.Add(reader.GetGuid(0));
+                }
+            }
+
+            await using var count = unitOfWork.Connection.CreateCommand();
+            count.Transaction = transaction;
+            count.CommandText = "SELECT COUNT(*) FROM sample.SampleRecord;";
+            (probe.Deleted, probe.LeftInTheTransaction) = (deleted.Count, (int)(await count.ExecuteScalarAsync(cancellationToken))!);
+            return PersonalDataResult.Of(PersonalDataOutcome.Of(PersonalDataAction.Deleted, null, deleted));
+        }
+
+        public Task<PersonalDataResult> AccessAsync(PersonalDataContext context, CancellationToken cancellationToken) =>
+            Task.FromResult(PersonalDataResult.NotApplicable(PersonalDataGround.CapturedTechnicalDatum));
+
+        public Task<PersonalDataResult> BlockAsync(PersonalDataContext context, CancellationToken cancellationToken) =>
+            Task.FromResult(PersonalDataResult.NotApplicable(PersonalDataGround.CapturedTechnicalDatum));
+
+        public Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken) =>
+            Task.FromResult(PersonalDataResult.NotApplicable(PersonalDataGround.CapturedTechnicalDatum));
     }
 }
