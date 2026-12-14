@@ -871,6 +871,9 @@ export const esMX = {
             ownPunch: 'Marcaje {{folio}} de {{name}}: nadie valida sus propios marcajes.',
             notUnderReview:
               'Marcaje {{folio}} de {{name}}: ya no estaba en revisión. Te mostramos su estado actual.',
+            // For a role that does not read the punches (no Punch.View): its state is not read again.
+            notUnderReviewUnread:
+              'Marcaje {{folio}} de {{name}}: ya no estaba en revisión. Aplica los filtros de nuevo para ver la bandeja al día.',
             busy: 'Marcaje {{folio}} de {{name}}: se estaba registrando otro cambio de su trabajador. Sigue seleccionado para que lo intentes de nuevo.',
             failed: 'Marcaje {{folio}} de {{name}}: no se validó.',
           },
@@ -886,6 +889,9 @@ export const esMX = {
           running: 'La validación del lote sigue en proceso. Intenta de nuevo en unos segundos.',
           applied:
             'El lote ya se había aplicado, pero su respuesta se perdió. Te mostramos el estado de cada marcaje en la lista.',
+          // The same, for a role that does not read the punches (no Punch.View): nothing is read again, so the marks go and the inbox is applied again.
+          appliedUnread:
+            'El lote ya se había aplicado, pero su respuesta se perdió. Quitamos sus marcas: aplica los filtros de nuevo para ver la bandeja al día.',
           gone: 'No se validó ninguno: uno o más marcajes ya no están en tu bandeja (ya no existen o ya no están a tu alcance). Aplica los filtros de nuevo para ver la bandeja al día.',
           forbidden: 'No se validó ninguno: no tienes permiso para validar estos marcajes.',
           invalid:
