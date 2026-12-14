@@ -1527,6 +1527,8 @@ export const esMX = {
         newAssignment: 'Nueva asignación',
         assigned: 'Asignaste el horario {{code}} a {{target}}.',
         ended: 'Terminaste la asignación del horario {{code}}. Su último día es el {{date}}.',
+        endedRotation:
+          'Terminaste la asignación de la rotación, cuadrilla {{crew}}. Su último día es el {{date}}.',
         wholeTenant: 'toda la organización',
         list: {
           caption: 'Asignaciones de horario con su destino, su plantilla y su vigencia',
@@ -1586,6 +1588,10 @@ export const esMX = {
           busy: {
             title: 'Otro cambio está en curso',
             body: 'Alguien más está cambiando las asignaciones de ese destino. Vuelve a intentarlo en unos segundos.',
+          },
+          minors: {
+            title: 'Este horario no se puede asignar a ese destino',
+            body: 'Le programaría a un trabajador menor de edad lo que prohíben los artículos 177 y 178 de la LFT, como trabajar en domingo o en un día de descanso obligatorio u horas extra. No se guardó: elige otro horario, otras fechas u otro destino.',
           },
           forbidden: {
             title: 'No puedes asignar horarios',

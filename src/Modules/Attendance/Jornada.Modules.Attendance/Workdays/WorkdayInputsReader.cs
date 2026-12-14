@@ -35,14 +35,16 @@ internal sealed record WorkdayRuleSetSources(WorkdayPolicies Policies, IReadOnly
 /// Reads what the engine of BLK-F1-016 needs to calculate the workdays of a worker on a date, only through the contracts of the other modules (05 §3.4):
 /// the days from Scheduling (<see cref="ISchedulingQueries"/>), the punches in force from TimeTracking (<see cref="ITimeTrackingQueries"/>), the policies
 /// and the structure of the worker from Organization (<see cref="IOrganizationQueries.GetWorkdayPoliciesAsync"/>,
-/// <see cref="IOrganizationQueries.GetEmployeePlacementsAsync"/>), the legal values from the catalogue (<see cref="ILegalParameters"/>) and the
-/// acceptances of the agreement of register from Compliance (<see cref="IComplianceQueries"/>, BLK-F1-020 part 20h).
+/// <see cref="IOrganizationQueries.GetEmployeePlacementsAsync"/>) with whether they are under 16 or 18 on each day (<see cref="IMinorWorkers"/>, BLK-F2-003
+/// part 3i), the legal values from the catalogue (<see cref="ILegalParameters"/>) and the acceptances of the agreement of register from Compliance
+/// (<see cref="IComplianceQueries"/>, BLK-F1-020 part 20h).
 /// Reads only: the recalculation (<see cref="RecalculateWorkdayHandler"/>) calculates and keeps the workdays of the date.
 /// </summary>
 internal sealed class WorkdayInputsReader(
     ISchedulingQueries scheduling,
     ITimeTrackingQueries timeTracking,
     IOrganizationQueries organization,
+    IMinorWorkers minors,
     ILegalParameters legal,
     IComplianceQueries compliance)
 {
@@ -95,7 +97,10 @@ internal sealed class WorkdayInputsReader(
         }
 
         var agreements = await AgreementsAsync(employee, contexts, placements, cancellationToken).ConfigureAwait(false);
-        var days = Days(contexts, agreements);
+        var minor = (await minors.ListAsync(WorkerReach.Employee, employee.Value, new DateInterval(date.PlusDays(-Reach), date.PlusDays(Reach)), cancellationToken)
+                .ConfigureAwait(false))
+            .SingleOrDefault();
+        var days = Days(contexts, agreements, minor);
         var punches = await timeTracking.GetPunchesInForceAsync(employee, PunchInterval(days), cancellationToken).ConfigureAwait(false);
         var legalValues = new List<LegalParameterValue>(LegalKeys.Length);
         foreach (var key in LegalKeys)
@@ -115,21 +120,21 @@ internal sealed class WorkdayInputsReader(
     /// The days of the engine. A day on which the worker is not placed (before their hire or after their termination) only borders the others: it takes
     /// the zone of the nearest day of the date and has no schedule.
     /// </summary>
-    private static WorkdayDay[] Days(List<DayContext?> contexts, AgreementAcceptanceHistory[] agreements)
+    private static WorkdayDay[] Days(List<DayContext?> contexts, AgreementAcceptanceHistory[] agreements, MinorWorker? minor)
     {
         var days = new WorkdayDay[contexts.Count];
-        days[Reach] = Day(contexts[Reach]!, agreements[Reach]);
+        days[Reach] = Day(contexts[Reach]!, agreements[Reach], minor);
         for (var index = Reach - 1; index >= 0; index--)
         {
             days[index] = contexts[index] is { } context
-                ? Day(context, agreements[index])
+                ? Day(context, agreements[index], minor)
                 : Bordering(days[index + 1].Date.PlusDays(-1), days[index + 1].Zone);
         }
 
         for (var index = Reach + 1; index < contexts.Count; index++)
         {
             days[index] = contexts[index] is { } context
-                ? Day(context, agreements[index])
+                ? Day(context, agreements[index], minor)
                 : Bordering(days[index - 1].Date.PlusDays(1), days[index - 1].Zone);
         }
 
@@ -166,11 +171,11 @@ internal sealed class WorkdayInputsReader(
     }
 
     /// <summary>
-    /// A day of the context of Scheduling, with the acceptances of the agreement of its employer. <c>SUPUESTO:</c> until their blocks exist, nobody is under
-    /// 16 (BLK-F2-003) or exempt (RN-241: subject by default; the exemptions of the tenant are not kept yet), and no overtime is authorized beforehand
-    /// (BLK-F2-011).
+    /// A day of the context of Scheduling, with the acceptances of the agreement of its employer and whether the worker is under 16 or 18 on its date (RN-051,
+    /// from Organization; BLK-F2-003 part 3i). <c>SUPUESTO:</c> until their blocks exist, nobody is exempt (RN-241: subject by default; the exemptions of the
+    /// tenant are not kept yet), and no overtime is authorized beforehand (BLK-F2-011).
     /// </summary>
-    private static WorkdayDay Day(DayContext context, AgreementAcceptanceHistory agreement)
+    private static WorkdayDay Day(DayContext context, AgreementAcceptanceHistory agreement, MinorWorker? minor)
     {
         var scheduled = context.Schedule.Scheduled;
         return new WorkdayDay(
@@ -183,14 +188,15 @@ internal sealed class WorkdayInputsReader(
             context.Schedule.DesignatedToWork,
             context.Schedule.VersionId,
             context.WorkMode.Mode,
-            UnderSixteen: false,
+            UnderSixteen: minor?.IsUnder16(context.Date) == true,
+            UnderEighteen: minor?.IsUnder18(context.Date) == true,
             Exempt: false,
             Agreement: agreement,
             PreauthorizedOvertime: []);
     }
 
     private static WorkdayDay Bordering(LocalDate date, DateTimeZone zone) =>
-        new(date, zone, null, [], DayKind.NonWorkingDay, false, false, null, DayMode.OnSite, false, false, AgreementAcceptanceHistory.None, []);
+        new(date, zone, null, [], DayKind.NonWorkingDay, false, false, null, DayMode.OnSite, false, false, false, AgreementAcceptanceHistory.None, []);
 
     /// <summary>
     /// The instants of the punches to read: from the start of <c>d−2</c> to the end of <c>d+2</c>, each in the zone of its day, narrowed where a change of

@@ -18,7 +18,7 @@ namespace Jornada.Modules.Scheduling.Schedules;
 /// tenant of the scope, and from where Organization places the worker each day. Internal to the module: <see cref="ISchedulingQueries.GetDayContextAsync"/>
 /// gives it to the other modules with the work mode and the reference zone of the day.
 /// </summary>
-internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizationQueries organization, ILegalParameters legal)
+internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizationQueries organization, IMinorWorkers minors, ILegalParameters legal)
 {
     /// <summary>The most days one call resolves: a leap year.</summary>
     public const int MaxDays = 366;
@@ -102,6 +102,7 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
         var holidays = new HolidayIndex(await CalendarDaysAsync(days.Select(static day => day.Worker).ToList(), first, last, cancellationToken).ConfigureAwait(false));
 
         List<EffectiveDay> result = [];
+        Minor? minor = null;
         foreach (var (date, worker, dayZone) in days)
         {
             var dayHolidays = await holidays.OnAsync(legal, date, worker, cancellationToken).ConfigureAwait(false);
@@ -139,7 +140,13 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
                 // BLK-F2-003 part 3g: a flexible day also needs the daily maxima and the values that classify it (SUPUESTO 42).
                 var limits = await ScheduleRules.LimitsAsync(legal, date, cancellationToken).ConfigureAwait(false)
                     ?? throw new InvalidOperationException($"The catalogue lacks a value of a flexible schedule in force on {date:yyyy-MM-dd}: the scheduled day cannot be resolved.");
-                result.Add(EffectiveDays.Resolve(date, dayZone, schedule!, flexible, dayHolidays, await RulesAsync(date, cancellationToken).ConfigureAwait(false), limits));
+
+                // Part 3i: S_d of a weekly target is at most minors_u16_daily_max_hours while the worker is under 16 (RN-043, RN-046), read once per call.
+                minor ??= new Minor((await minors.ListAsync(WorkerReach.Employee, employee.Value, new DateInterval(first, last), cancellationToken).ConfigureAwait(false))
+                    .SingleOrDefault());
+                var cap = minor.Worker?.IsUnder16(date) == true ? await Under16DailyMaxAsync(date, cancellationToken).ConfigureAwait(false) : (Duration?)null;
+                result.Add(EffectiveDays.Resolve(
+                    date, dayZone, schedule!, flexible, dayHolidays, await RulesAsync(date, cancellationToken).ConfigureAwait(false), limits, cap));
                 continue;
             }
 
@@ -424,6 +431,15 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
             NightWindow.FromParameter((await Value(LegalParameterKeys.ShiftWindowNight).ConfigureAwait(false)).Value),
             LegalValues.Hours(await Value(LegalParameterKeys.MixedNightThresholdHours).ConfigureAwait(false)));
     }
+
+    /// <summary><c>minors_u16_daily_max_hours</c> in force on <paramref name="date"/> (RN-046; AI-01 §4, invariant 7).</summary>
+    /// <exception cref="InvalidOperationException">The catalogue lacks it on that date.</exception>
+    private async Task<Duration> Under16DailyMaxAsync(LocalDate date, CancellationToken cancellationToken) =>
+        LegalValues.Hours(await legal.GetAsync(LegalParameterKeys.MinorsUnder16DailyMaxHours, date, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"The catalogue has no {LegalParameterKeys.MinorsUnder16DailyMaxHours} in force on {date:yyyy-MM-dd}: the day of a worker under 16 cannot be resolved."));
+
+    /// <summary>Whether the worker of a call is under 18 on some day of it, read once (<see cref="IMinorWorkers"/>): null when they are not.</summary>
+    private sealed record Minor(MinorWorker? Worker);
 
     private sealed record Template(Guid Id, string Kind, IReadOnlyList<TemplateVersion> Versions)
     {

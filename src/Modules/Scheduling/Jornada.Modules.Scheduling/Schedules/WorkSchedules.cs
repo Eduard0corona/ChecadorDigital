@@ -462,8 +462,8 @@ internal static partial class ScheduleRules
         AcceptedWarningsByUserId = evaluation.Warnings.Count == 0 ? null : author,
     };
 
-    /// <summary>The values of the catalogue a version is validated with (<see cref="ScheduleLimits"/>).</summary>
-    private static readonly string[] LimitKeys =
+    /// <summary>The values of the catalogue a version is validated with (<see cref="ScheduleLimits"/>); also read by the rules of minors (part 3i).</summary>
+    internal static readonly string[] LimitKeys =
     [
         LegalParameterKeys.ShiftWindowNight, LegalParameterKeys.MixedNightThresholdHours, LegalParameterKeys.DailyMaxHoursDay,
         LegalParameterKeys.DailyMaxHoursNight, LegalParameterKeys.DailyMaxHoursMixed, LegalParameterKeys.WeeklyMaxOrdinaryHours,
@@ -649,7 +649,8 @@ internal sealed class CreateWorkScheduleHandler(SchedulingDbContext context, ILe
 /// number of the version). SUPUESTO: the first day may be in the past (RN-223 recalculates from the start of a change of schedule; the closed periods of
 /// RN-224 come with BLK-F2).
 /// </summary>
-internal sealed class AddWorkScheduleVersionHandler(SchedulingDbContext context, ILegalParameters legal, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
+internal sealed class AddWorkScheduleVersionHandler(
+    SchedulingDbContext context, ILegalParameters legal, MinorChecks minorChecks, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<AddWorkScheduleVersionCommand, WorkScheduleView>
 {
     public async Task<Result<WorkScheduleView>> Handle(AddWorkScheduleVersionCommand command, CancellationToken cancellationToken)
@@ -711,6 +712,12 @@ internal sealed class AddWorkScheduleVersionHandler(SchedulingDbContext context,
         catch (DbUpdateException exception) when (ScheduleRules.IsDuplicateKey(exception))
         {
             return ScheduleRules.Busy();
+        }
+
+        // Part 3i: written first, so that the effective schedule of each minor its template reaches reads it; a refusal rolls the transaction back.
+        if (await minorChecks.VersionAsync(schedule.Id, version.Id, validFrom, ScheduleRules.Today(clock), cancellationToken).ConfigureAwait(false) is { } forbidden)
+        {
+            return forbidden;
         }
 
         await audit.RecordAsync(SchedulingAudit.Actions.WorkScheduleVersionAdded, SchedulingAudit.Entities.WorkSchedule, schedule.Id, changes, cancellationToken)

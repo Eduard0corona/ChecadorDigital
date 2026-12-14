@@ -366,14 +366,16 @@ internal sealed class ListScheduleAssignmentsValidator : IValidator<ListSchedule
 /// Writes an assignment after checking its target and its template or rotation, and that no other assignment of the same level and target overlaps it
 /// (under the lock of that target, so two at once do not both pass); publishes <see cref="ScheduleAssignmentChangedV1"/> in the same transaction and
 /// audits it. An assignment of a rotation is evaluated against RN-047 from its first day (<see cref="AssignmentRules.RotationAsync"/>), and its audit
-/// entry keeps that validation. SUPUESTO: the first day may be in the past (RN-223 recalculates from a change of schedule); the closed periods of RF-TUR-010
-/// CA2 and RN-224 come with the pay periods.
+/// entry keeps that validation. An assignment that programs for a minor it reaches what art. 177 and 178 forbid is refused (422
+/// <c>ScheduleViolatesLaw</c>, <see cref="MinorChecks.AssignmentAsync"/>, part 3i), whatever <c>acceptWarnings</c> says. SUPUESTO: the first day may be in
+/// the past (RN-223 recalculates from a change of schedule); the closed periods of RF-TUR-010 CA2 and RN-224 come with the pay periods.
 /// </summary>
 internal sealed class CreateScheduleAssignmentHandler(
     SchedulingDbContext context,
     IOrganizationQueries organization,
     ITenantContext tenantContext,
     ILegalParameters legal,
+    MinorChecks minorChecks,
     IOutbox outbox,
     IAuditTrail audit,
     TimeProvider timeProvider,
@@ -473,6 +475,13 @@ internal sealed class CreateScheduleAssignmentHandler(
         }
 
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Part 3i: written first, so that the effective schedule of each minor it reaches reads it; a refusal rolls the transaction back (05 §3.5).
+        if (await minorChecks.AssignmentAsync(assignment, ScheduleRules.Today(clock), cancellationToken).ConfigureAwait(false) is { } forbidden)
+        {
+            return forbidden;
+        }
+
         outbox.Add(AssignmentRules.Changed(assignment, validFrom));
         await audit.RecordAsync(SchedulingAudit.Actions.ScheduleAssignmentCreated, SchedulingAudit.Entities.ScheduleAssignment, assignment.Id, changes, cancellationToken)
             .ConfigureAwait(false);

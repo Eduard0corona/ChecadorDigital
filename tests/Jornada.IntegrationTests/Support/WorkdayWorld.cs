@@ -19,7 +19,7 @@ namespace Jornada.IntegrationTests.Support;
 /// What the other modules tell Attendance about the workdays of Ana (BLK-F1-017), as a test sets it: the instant, her punches in force and whether she is
 /// placed. Placed, every day has the schedule of 09:00 to 18:00 with a meal of 14:00 to 15:00 that does not count, in Mexico City, with one relation with
 /// the employer and one adscription from 2020; she accepted no version of its agreement of register and has no direct manager unless the test says so
-/// (BLK-F1-020 part 20h, BLK-F1-032). Every identifier is fixed, so the same inputs calculate the same row.
+/// (BLK-F1-020 part 20h, BLK-F1-032), and she is of age (BLK-F2-003 part 3i). Every identifier is fixed, so the same inputs calculate the same row.
 /// </summary>
 internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQueries, IComplianceQueries
 {
@@ -85,7 +85,7 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
 
     /// <summary>
     /// Gives the services the world as both clocks (<see cref="IClock"/> and the <see cref="TimeProvider"/> the outbox claims its messages with) and the
-    /// five contracts the recalculation reads.
+    /// six contracts the recalculation reads.
     /// </summary>
     public void Register(IServiceCollection services)
     {
@@ -94,6 +94,7 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
         services.AddSingleton<ISchedulingQueries>(this);
         services.AddSingleton<ITimeTrackingQueries>(this);
         services.AddSingleton<IOrganizationQueries>(new Organization(this));
+        services.AddSingleton<IMinorWorkers>(new Adults());
         services.AddSingleton<ILegalParameters>(new Catalogue());
         services.AddSingleton<IComplianceQueries>(this);
     }
@@ -232,6 +233,13 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<StatutoryHoliday>> GetHolidaysAsync(int year, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    /// <summary>The workers under 18 of Organization: none, Ana is of age.</summary>
+    private sealed class Adults : IMinorWorkers
+    {
+        public ValueTask<IReadOnlyList<MinorWorker>> ListAsync(WorkerReach level, Guid? target, DateInterval dates, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<MinorWorker>>([]);
     }
 
     /// <summary>The policies and the structure of Ana while the world says she is placed.</summary>

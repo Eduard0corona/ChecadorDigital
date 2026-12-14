@@ -244,9 +244,13 @@ internal static class MinorScheduleRules
         return period is { } last ? Duration.Max(longest, last.Duration) : longest;
     }
 
-    /// <summary>The local dates of the segments of a day in its zone, in order (a segment that ends at midnight does not touch the next date).</summary>
+    /// <summary>
+    /// The local dates of the segments of a day in its zone, in order (a segment that ends at midnight does not touch the next date), up to its
+    /// <see cref="ScheduledDay.LatestEnd"/> when it has one (a flexible day whose entry may come later, part 3i).
+    /// </summary>
     private static IEnumerable<LocalDate> DatesTouched(ScheduledDay day) =>
         day.Segments
+            .Concat(day.LatestEnd is { } latest && latest > day.ExpectedStart ? [new Interval(day.ExpectedStart, latest)] : [])
             .Where(static segment => segment.Duration > Duration.Zero)
             .SelectMany(segment =>
             {

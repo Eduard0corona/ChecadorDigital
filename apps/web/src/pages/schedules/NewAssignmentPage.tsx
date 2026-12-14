@@ -459,7 +459,10 @@ export function NewAssignmentPage() {
   );
 }
 
-/** What the API refused, in words where the page knows the reason (07: 403 of a smaller scope, 404, 409); otherwise the standard error. */
+/**
+ * What the API refused, in words where the page knows the reason (07: 403 of a smaller scope, 404, 409, and the 422 of a schedule that programs for a
+ * minor what art. 177 and 178 forbid, BLK-F2-003 part 3i); otherwise the standard error.
+ */
 function Failure({ failure }: { failure: ApiProblem }) {
   const { t } = useTranslation();
   const known =
@@ -471,7 +474,9 @@ function Failure({ failure }: { failure: ApiProblem }) {
           ? 'overlap'
           : failure.code === 'ScheduleAssignmentsBusy'
             ? 'busy'
-            : null;
+            : failure.code === 'ScheduleViolatesLaw'
+              ? 'minors'
+              : null;
   return known === null ? (
     <ErrorState supportCode={failure.supportCode} />
   ) : (
