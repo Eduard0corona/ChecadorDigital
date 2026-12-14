@@ -808,9 +808,12 @@ export const esMX = {
             'No puedes validar el marcaje {{folio}}: nadie valida sus propios marcajes. Pide a otra persona que lo revise.',
           forbidden: 'No tienes permiso para validar el marcaje {{folio}}.',
           gone: 'El marcaje {{folio}} ya no está en tu bandeja: ya no existe o ya no está a tu alcance.',
-          // The answer was lost: the API may have validated it (07 §1.4). The same key goes again, and the punch is read again meanwhile.
+          // The answer was lost (no connection, or a 5xx): the API may have validated it (07 §1.4). The same key goes again, and the punch is read again
+          // meanwhile.
           offline:
             'Sin conexión: no sabemos si el marcaje {{folio}} se validó. Intenta de nuevo; no se validará dos veces.',
+          serverError:
+            'No sabemos si el marcaje {{folio}} se validó: el servidor no respondió. Intenta de nuevo; no se validará dos veces.',
           failed: 'No pudimos validar el marcaje {{folio}}. Intenta de nuevo.',
         },
         shortcuts: {

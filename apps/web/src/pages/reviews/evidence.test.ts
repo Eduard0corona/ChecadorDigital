@@ -317,9 +317,10 @@ describe('validationFailure (07 POST /punches/{punchId}/validate)', () => {
     expect(validationFailure(problem(404, 'NotFound'))).toBe('gone');
   });
 
-  it('says that there was no connection, and anything else with its support code', () => {
+  it('never says a lost answer (no connection, a 5xx) as not validated, and anything else with its support code (07 §1.4)', () => {
     expect(validationFailure(new ApiProblem(0, { code: 'NetworkError' }))).toBe('offline');
-    expect(validationFailure(problem(500, 'InternalError'))).toBe('failed');
+    expect(validationFailure(problem(500, 'InternalError'))).toBe('serverError');
+    expect(validationFailure(problem(503, 'ServiceUnavailable'))).toBe('serverError');
     expect(validationFailure(problem(422, 'IdempotencyKeyReused'))).toBe('failed');
   });
 });

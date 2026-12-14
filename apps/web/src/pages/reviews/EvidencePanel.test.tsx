@@ -763,9 +763,57 @@ describe('"Validar" (07 POST /punches/{punchId}/validate; RN-170: a change of st
     expect(keys[0]).toBe(keys[1]);
   }, 15_000);
 
+  it('never says a 5xx as not validated: it may have validated (07 §1.4), so it keeps its key, reads the punch again and shows the support code', async () => {
+    const user = userEvent.setup();
+    const validatePath = `/api/v1/punches/${ana.punch.punchId}/validate`;
+    const { sent } = renderReviews(hr, {
+      validate: (_punchId, attempt) =>
+        attempt === 1 ? problem(503, 'ServiceUnavailable') : undefined,
+    });
+    await openAna(user);
+
+    await user.click(validateButton());
+
+    const alert = await within(panel()).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'No sabemos si el marcaje J-7Q4K1-M9XA1 se validó: el servidor no respondió. Intenta de nuevo; no se validará dos veces.',
+    );
+    expect(alert).not.toHaveTextContent('No pudimos validar');
+    expect(alert).toHaveTextContent('Código: 4BF9-2F35');
+    await waitFor(() => {
+      expect(requestsTo(sent, `/api/v1/punches/${ana.punch.punchId}`)).toHaveLength(2);
+    });
+
+    await user.click(validateButton());
+    await waitFor(() => {
+      expect(announced()).toHaveTextContent(/^Validaste el marcaje J-7Q4K1-M9XA1/);
+    });
+    const keys = requestsTo(sent, validatePath, 'POST').map((request) => request.key);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('says a 5xx after which the API did validate with the row at «Válido» (07 §1.4)', async () => {
+    const user = userEvent.setup();
+    renderReviews(hr, { validate: () => ({ ...problem(500, 'InternalError'), applied: true }) });
+    await openAna(user);
+
+    await user.click(validateButton());
+
+    expect(await within(panel()).findByRole('alert')).toHaveTextContent(
+      'No sabemos si el marcaje J-7Q4K1-M9XA1 se validó: el servidor no respondió.',
+    );
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('rowheader', { name: /^Ana López/ })).getByText('Válido'),
+      ).toBeInTheDocument();
+    });
+    expect(validateButton()).toBeDisabled();
+  });
+
   it('shows the support code of any other failure', async () => {
     const user = userEvent.setup();
-    renderReviews(hr, { validate: () => problem(500, 'InternalError') });
+    renderReviews(hr, { validate: () => problem(422, 'IdempotencyKeyReused') });
     await openAna(user);
 
     await user.click(validateButton());
@@ -777,7 +825,7 @@ describe('"Validar" (07 POST /punches/{punchId}/validate; RN-170: a change of st
     expect(alert).toHaveTextContent('Código: 4BF9-2F35');
   });
 
-  it('says a failed validation with its folio even when J opened the next punch before the answer (09 §2.5)', async () => {
+  it('says the answer of a validation with its folio even when J opened the next punch before it came (09 §2.5)', async () => {
     const user = userEvent.setup();
     const { gate, release } = heldAnswer();
     renderReviews(hr, {
@@ -793,7 +841,7 @@ describe('"Validar" (07 POST /punches/{punchId}/validate; RN-170: a change of st
 
     const alert = await within(panel()).findByRole('alert');
     expect(alert).toHaveTextContent(
-      'No pudimos validar el marcaje J-7Q4K1-M9XA1. Intenta de nuevo.',
+      'No sabemos si el marcaje J-7Q4K1-M9XA1 se validó: el servidor no respondió. Intenta de nuevo; no se validará dos veces.',
     );
     expect(alert).toHaveTextContent('Código: 4BF9-2F35');
     expect(

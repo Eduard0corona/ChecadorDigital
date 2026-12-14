@@ -420,6 +420,8 @@ function failureText(t: Translate, failure: ValidationFailure, folio: string): s
       return t(($) => $.page.punchReviews.evidence.result.gone, { folio });
     case 'offline':
       return t(($) => $.page.punchReviews.evidence.result.offline, { folio });
+    case 'serverError':
+      return t(($) => $.page.punchReviews.evidence.result.serverError, { folio });
     case 'failed':
       return t(($) => $.page.punchReviews.evidence.result.failed, { folio });
   }
@@ -476,7 +478,7 @@ export function useValidation(onStatus: (punchId: string, status: string) => voi
         punchId: item.punch.punchId,
         text: failureText(t, failure, item.punch.folio),
         failure,
-        supportCode: failure === 'failed' ? error.supportCode : null,
+        supportCode: failure === 'serverError' || failure === 'failed' ? error.supportCode : null,
       });
       if (failure === 'notUnderReview' || failure === 'gone') {
         // Done or gone: the next attempt is another operation.

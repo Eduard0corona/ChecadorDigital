@@ -291,12 +291,20 @@ export async function findByFolio(folio: string, signal?: AbortSignal) {
 
 /** Why "Validar" did not validate (07 `POST /punches/{punchId}/validate`), from the answer of the API. */
 export type ValidationFailure =
-  'notUnderReview' | 'running' | 'ownPunch' | 'forbidden' | 'gone' | 'offline' | 'failed';
+  | 'notUnderReview'
+  | 'running'
+  | 'ownPunch'
+  | 'forbidden'
+  | 'gone'
+  | 'offline'
+  | 'serverError'
+  | 'failed';
 
 /**
  * The failure of a validation by the answer of the API: 409 `InvalidStateTransition` (no longer under review) or a 409 of the same key without
  * `Retry-After` (it was already done and its answer lost, 07 §1.4) mean the row is read again; a 409 with `Retry-After`, the first request of the key is
- * still running; 403 `ConflictOfInterest`, the punch of the reviewer themselves (RN-170); any other 403, no permission; 404, out of reach or gone.
+ * still running; 403 `ConflictOfInterest`, the punch of the reviewer themselves (RN-170); any other 403, no permission; 404, out of reach or gone. No
+ * connection or a 5xx may have lost the answer after the API validated (07 §1.4, `mayHaveArrived`): neither is ever said as "not validated".
  */
 export function validationFailure(error: ApiProblem): ValidationFailure {
   if (error.isNetworkError) {
@@ -313,6 +321,6 @@ export function validationFailure(error: ApiProblem): ValidationFailure {
     case 404:
       return 'gone';
     default:
-      return 'failed';
+      return error.status >= 500 ? 'serverError' : 'failed';
   }
 }
