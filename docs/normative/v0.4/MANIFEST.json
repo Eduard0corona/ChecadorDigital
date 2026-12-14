@@ -2,7 +2,7 @@
   "project": "Checador Digital — paquete normativo",
   "version": "0.4",
   "bundle_revision": "v0.4",
-  "date": "2026-12-12",
+  "date": "2026-12-14",
   "status": "F0_READY_NOT_FROZEN",
   "file_count": 46,
   "files": [
@@ -48,8 +48,8 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 196647,
-      "sha256": "ae0f4845f48501342c1d62b6d1bd4227e34148dbcae4b21ab8f3066fcebcd1be"
+      "bytes": 197720,
+      "sha256": "ef33e1351c88eafdde5a1f43360c091243948a0d815ad9b648a60cc131b22e55"
     },
     {
       "path": "decision-log.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 166622,
-      "sha256": "13322cbffa1551e53b7968054f2b142647f7d5c4f942490374ab01d083e651d2"
+      "bytes": 166814,
+      "sha256": "9f0ef5166f6ee7d4466aea55d14565925bd683e9bf3050f372aaebfbae27e6fb"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
