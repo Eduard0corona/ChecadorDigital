@@ -1620,6 +1620,42 @@ describe('"Generar en segundo plano" (07 POST /exports/reports, RF-REP-012, D54;
     expect(backgroundRequests(sent)[2]?.headers.get('idempotency-key')).not.toBe(keys[0]);
   });
 
+  it('keeps "Exportar CSV" disabled while the request in the background has no answer, so the same report is not asked for again with another key (review of #430)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderReports(hr, { export: tooLarge });
+    const stubbed = globalThis.fetch;
+    const held: { answer?: () => void } = {};
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      if (
+        new URL(url, 'https://web.test').pathname === '/api/v1/exports/reports' &&
+        held.answer === undefined
+      ) {
+        return new Promise<Response>((resolve) => {
+          held.answer = () => {
+            resolve(stubbed(url, init));
+          };
+        });
+      }
+
+      return stubbed(url, init);
+    });
+
+    await askInBackground(user);
+    expect(await screen.findByRole('button', { name: 'Pidiendo el reporte…' })).toBeDisabled();
+    const exportButton = screen.getByRole('button', { name: 'Exportar CSV' });
+    expect(exportButton).toBeDisabled();
+    await user.click(exportButton);
+    expect(exportReads(sent)).toHaveLength(1);
+
+    await waitFor(() => {
+      expect(held.answer).toBeDefined();
+    });
+    held.answer?.();
+    expect(await screen.findByRole('heading', { name: 'Pedimos tu reporte' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Exportar CSV' })).toBeEnabled();
+    expect(backgroundRequests(sent)).toHaveLength(1);
+  });
+
   it('keeps the key without a connection, and says it may have arrived', async () => {
     const user = userEvent.setup();
     let attempt = 0;

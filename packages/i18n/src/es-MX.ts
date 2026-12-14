@@ -1482,6 +1482,7 @@ export const esMX = {
       newSchedule: 'Nuevo horario',
       created: 'Guardaste el horario {{code}}.',
       assignCreated: 'Asignar este horario',
+      versioned: 'Guardaste la versión {{number}} del horario {{code}}, vigente desde el {{date}}.',
       tabs: {
         label: 'Secciones de horarios',
         templates: 'Plantillas',
@@ -1502,6 +1503,9 @@ export const esMX = {
         warnings: 'Con advertencias aceptadas',
         noWorkday: 'Sin jornada',
         more: 'Ver más horarios',
+        actions: 'Acciones',
+        newVersion: 'Nueva versión',
+        newVersionLabel: 'Nueva versión del horario {{code}}',
       },
       kinds: {
         Fixed: 'Fijo',
@@ -1696,6 +1700,73 @@ export const esMX = {
         },
         submit: 'Guardar horario',
         cancel: 'Cancelar',
+      },
+      // A new version of a template in use, from its first day (RF-TUR-001 CA2; BLK-F2-003 part 3m-4).
+      version: {
+        title: 'Nueva versión del horario {{code}}',
+        intro:
+          'Una plantilla en uso no se edita: escribe cómo queda desde una fecha y se guarda como una versión nueva. El formulario empieza con la última versión, que se conserva en el historial y aplica hasta el día anterior al de la nueva.',
+        scope:
+          'Desde ese día, las asignaciones de esta plantilla toman la versión nueva. Las rotaciones y los cambios de turno siguen con el turno de la versión que nombran.',
+        name: 'Nombre',
+        kind: 'Tipo',
+        last: 'Última versión',
+        lastValue: 'Versión {{number}}, desde el {{date}}',
+        schedule: 'Horario',
+        validFrom: 'Vigente desde',
+        validFromHelp:
+          'El primer día en que aplica la versión nueva, posterior al {{date}}: el primer día de la versión {{number}}.',
+        validFromError: 'Elige el día en que empieza a aplicar la versión nueva.',
+        afterError:
+          'Elige un día posterior al {{date}}, el primer día de la versión {{number}}: el historial no se reescribe.',
+        conflictError:
+          'La plantilla ya tiene una versión que empieza ese día o después. Vuelve a leerla y elige un día posterior al de su última versión.',
+        kindFixed:
+          'Tipo: fijo, con los mismos tramos y pausas cada día trabajado. Una versión nueva no cambia el tipo de la plantilla.',
+        kindFixedDiffers:
+          'Tipo: fijo. Para guardar la versión, cada día trabajado lleva los mismos tramos y pausas.',
+        kindWeekly: 'Tipo: semanal variable. Una versión nueva no cambia el tipo de la plantilla.',
+        notFixedError:
+          'Esta plantilla es fija: cada día trabajado lleva los mismos tramos y pausas. Iguala los días, o crea una plantilla semanal variable con «Nuevo horario».',
+        unscheduled:
+          'Una plantilla sin horario no tiene días ni horas que cambiar, así que no lleva versiones nuevas.',
+        unknownKind: 'Esta página todavía no escribe versiones de las plantillas de este tipo.',
+        unreadable:
+          'No pudimos leer la última versión de esta plantilla, así que la versión nueva no puede empezar desde ella.',
+        notFound: 'Esa plantilla de horario no existe.',
+        back: 'Volver a los horarios',
+        submit: 'Guardar versión',
+        cancel: 'Cancelar',
+        changed:
+          'Otra versión de la plantilla se guardó antes que esta, así que no se guardó la que enviaste. Puede ser de otra persona, o tuya si se perdió la respuesta de un guardado anterior. Vuelve a leerla: el formulario empieza otra vez desde su última versión; repite tus cambios si aún hacen falta.',
+        reload: 'Volver a leer la plantilla',
+        renewed:
+          'La plantilla tiene una versión más reciente que la que leíste: la versión {{number}}, desde el {{date}}. Si es la que guardaste, ya está en el historial. El formulario empieza ahora desde ella.',
+        forbidden: {
+          title: 'No puedes agregar versiones a las plantillas de horario',
+          body: 'Solo quien tiene alcance sobre toda la organización agrega versiones a las plantillas de horario. Puedes consultarlas.',
+        },
+        removed: {
+          title: 'La plantilla ya no existe',
+          body: 'Vuelve a la lista de horarios.',
+        },
+        minors: {
+          title: 'Esta versión no se puede guardar',
+          body: 'Le programaría a un trabajador menor de edad al que se asigna la plantilla lo que prohíben los artículos 177 y 178 de la LFT, como trabajar en domingo o en un día de descanso obligatorio, horas extra o una jornada más larga que la de su edad. No es una advertencia que se pueda aceptar: cambia el horario o la fecha.',
+        },
+        // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After its first save is still running; without it, it was done and its answer lost.
+        running: {
+          title: 'La versión todavía se está guardando',
+          body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+        },
+        applied: {
+          title: 'La versión ya se había guardado',
+          body: 'Se guardó, pero se perdió su respuesta, así que volvemos a leer la plantilla: el formulario empieza desde su última versión, ya en el historial.',
+        },
+        unknown: {
+          title: 'No sabemos si se guardó la versión',
+          body: 'Se perdió la respuesta del servidor. Vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+        },
       },
       assignments: {
         intro:
@@ -5608,6 +5679,157 @@ export const esMX = {
         'El convenio del registro electrónico y el aviso de privacidad de cada razón social, con sus secciones obligatorias y sus versiones, y el contrato de encargo del tratamiento de datos.',
       privacy:
         'La retención por litigio: los congelamientos de la depuración de datos que pide un juicio, una inspección o una auditoría.',
+    },
+    // UX-132 "Verificación pública" (RF-AUT-004; BLK-F1-031 part 31f): the public page, without a session, for whoever received a document or an
+    // evidence package. The package is read in the browser; only the code, or the manifest and its signature, go to the platform.
+    verify: {
+      title: 'Verificar un documento',
+      intro:
+        'Comprueba que un documento o un paquete probatorio de Jornada es auténtico y que nadie lo cambió. No necesitas una cuenta.',
+      code: {
+        heading: 'Con el folio o el código',
+        label: 'Folio o código de verificación',
+        help: 'Está impreso en el documento, como V7Q2-K9M4-XP3D. Puedes escribirlo con mayúsculas o minúsculas, con espacios o con guiones.',
+        invalid:
+          'Escribe el código de 12 caracteres (como V7Q2-K9M4-XP3D) o el folio completo del documento.',
+        submit: 'Verificar código',
+        region: 'Resultado del código',
+      },
+      package: {
+        heading: 'Con el paquete o el manifiesto',
+        help: 'Elige el paquete probatorio (.zip) tal como lo recibiste, o su manifest.json con su manifest.jws. Tu navegador compara cada archivo con el manifiesto; a la plataforma solo se envían el manifiesto y su firma.',
+        drop: 'Arrastra aquí el paquete, o el manifiesto con su firma',
+        dropping: 'Suelta los archivos aquí',
+        choose: 'Elegir archivo',
+        chosen: 'Elegiste: {{names}}',
+        none: 'Todavía no eliges ningún archivo.',
+        submit: 'Verificar el paquete',
+        region: 'Resultado del paquete',
+        required: 'Elige el paquete (.zip), o el manifiesto con su firma.',
+        invalidChoice: 'Elige un solo paquete .zip, o el manifest.json con su manifest.jws.',
+        missingSignature: 'Elige también el manifest.jws que acompaña al manifiesto.',
+        missingManifest: 'Elige también el manifest.json que acompaña a la firma.',
+      },
+      progress: {
+        code: 'Consultando el código…',
+        reading: 'Comparando los archivos del paquete con su manifiesto…',
+        asking: 'Consultando el manifiesto y su firma…',
+      },
+      result: {
+        authentic: 'Auténtico — generado el {{date}} por {{employer}} · {{records}}',
+        authenticWithoutRecords: 'Auténtico — generado el {{date}} por {{employer}}',
+        authenticOnly: 'Auténtico',
+        records: '{{formatted}} registro',
+        records_many: '{{formatted}} registros',
+        records_other: '{{formatted}} registros',
+        documentKind: 'Documento: {{kind}}',
+        authenticCode:
+          'La plataforma tiene un documento vigente con ese código o folio. Compara estos datos con los del documento que tienes.',
+        authenticPackage:
+          'Los {{count}} archivos coinciden con su manifiesto, y la plataforma reconoce el manifiesto y su firma.',
+        authenticPackage_one:
+          'El archivo coincide con su manifiesto, y la plataforma reconoce el manifiesto y su firma.',
+        authenticManifest:
+          'La plataforma reconoce el manifiesto y su firma. Los archivos no se compararon: para eso, elige el paquete .zip completo.',
+        noMatch: 'No coincide',
+        noMatchWith: 'No coincide · {{path}}',
+        noMatchCode:
+          'No hay un documento vigente con ese código o folio. Revisa que lo escribiste como aparece en el documento.',
+        noMatchPackage:
+          'Los archivos coinciden con su manifiesto, pero la plataforma no reconoce el manifiesto o su firma: no es un paquete vigente que haya generado Jornada.',
+        noMatchManifest:
+          'La plataforma no reconoce el manifiesto o su firma: no es un paquete vigente que haya generado Jornada.',
+        mismatch:
+          'El paquete no es el que se generó: estos archivos no coinciden con su manifiesto. No se envió nada a la plataforma.',
+        more: 'Y {{count}} archivo más.',
+        more_many: 'Y {{count}} archivos más.',
+        more_other: 'Y {{count}} archivos más.',
+        notCheckedTitle: 'No se pudo comparar · {{path}}',
+        notChecked:
+          'Este navegador no compara archivos de más de 256 MiB, y el paquete no se verificó. Verifícalo con jornada-verify.',
+        otherVersionTitle: 'Este manifiesto es de otra versión',
+        otherVersion:
+          'Esta página lee los manifiestos de la versión 1. Verifica el paquete con jornada-verify.',
+        notZipTitle: 'Este archivo no es un paquete que podamos leer',
+        notZip:
+          'Elige el .zip del paquete tal como lo descargaste, sin abrirlo ni volver a comprimirlo.',
+        noManifestTitle: 'El paquete no trae manifest.json',
+        noManifest:
+          'Todo paquete probatorio de Jornada lo trae. Revisa que elegiste el .zip correcto.',
+        fileErrorTitle: 'No pudimos leer el archivo',
+        fileError: 'Vuelve a elegirlo. Si lo moviste o cambió mientras se leía, elige el nuevo.',
+        unsupportedTitle: 'Este navegador no puede leer el paquete',
+        unsupported:
+          'Usa una versión reciente de Chrome, Edge, Firefox o Safari, o verifica el manifiesto con su firma.',
+        tooLargeTitle: 'No pudimos consultar este manifiesto',
+        tooLarge:
+          'Pesa más de lo que la plataforma recibe en línea. Verifica con el folio o el código del documento, o con jornada-verify.',
+        rateLimitedTitle: 'Espera antes de volver a intentarlo',
+        rateLimited:
+          'Se hicieron muchas verificaciones desde tu red: el límite es de 10 cada 15 minutos. Vuelve a intentarlo en {{count}} segundo.',
+        rateLimited_many:
+          'Se hicieron muchas verificaciones desde tu red: el límite es de 10 cada 15 minutos. Vuelve a intentarlo en {{count}} segundos.',
+        rateLimited_other:
+          'Se hicieron muchas verificaciones desde tu red: el límite es de 10 cada 15 minutos. Vuelve a intentarlo en {{count}} segundos.',
+        rateLimitedNoTime:
+          'Se hicieron muchas verificaciones desde tu red: el límite es de 10 cada 15 minutos. Vuelve a intentarlo en unos minutos.',
+        offlineTitle: 'Sin conexión',
+        offline: 'No pudimos llegar a la plataforma. Revisa tu conexión y vuelve a intentarlo.',
+        failedTitle: 'No pudimos verificar',
+        failed: 'Algo falló de nuestro lado. Vuelve a intentarlo más tarde.',
+        filesMatched:
+          'Los {{count}} archivos sí coinciden con su manifiesto; falta la respuesta de la plataforma.',
+        filesMatched_one:
+          'El archivo sí coincide con su manifiesto; falta la respuesta de la plataforma.',
+        howTo: 'Cómo verificar por tu cuenta',
+      },
+      finding: {
+        DuplicateEntry: '{{path}}: está más de una vez en el paquete.',
+        CaseCollision: '{{path}}: otro archivo tiene el mismo nombre con otras mayúsculas.',
+        UnreadableEntry: '{{path}}: no se pudo leer del .zip (está dañado o cifrado).',
+        TooLarge: '{{path}}: no se comparó, porque pesa más de 256 MiB.',
+        ManifestMalformed: '{{path}}: no tiene la forma de un manifiesto de Jornada.',
+        MissingFile: '{{path}}: el manifiesto lo lista y falta en el paquete.',
+        ExtraFile: '{{path}}: está en el paquete y el manifiesto no lo lista.',
+        SizeMismatch: '{{path}}: su tamaño no es el del manifiesto.',
+        Sha256Mismatch: '{{path}}: su contenido cambió (su SHA-256 no es el del manifiesto).',
+        MissingSignature: '{{path}}: falta la firma del manifiesto.',
+        MissingManifest: '{{path}}: falta el manifiesto.',
+      },
+      kinds: {
+        AuthorityExport: 'Paquete probatorio para la autoridad',
+        EmployeeCertificate: 'Constancia de registro de jornada',
+        VacationStatement: 'Estado de vacaciones',
+        PayrollExport: 'Exportación para la nómina',
+      },
+      months: {
+        jan: 'ene',
+        feb: 'feb',
+        mar: 'mar',
+        apr: 'abr',
+        may: 'may',
+        jun: 'jun',
+        jul: 'jul',
+        aug: 'ago',
+        sep: 'sep',
+        oct: 'oct',
+        nov: 'nov',
+        dec: 'dic',
+      },
+      howTo: {
+        heading: 'Cómo verificar por tu cuenta',
+        intro:
+          'No tienes que confiar en esta página: el paquete trae todo lo necesario para verificarlo sin conexión, con herramientas comunes. Su LEEME.txt explica cada paso.',
+        files:
+          'Los archivos. Calcula el SHA-256 y el tamaño de cada archivo y compáralos con su entrada de files en manifest.json: con sha256sum en Linux, shasum -a 256 en macOS o Get-FileHash en PowerShell. No debe faltar ni sobrar ninguno.',
+        signature:
+          'La firma. manifest.jws es una firma ES256 de los bytes exactos de manifest.json. Se verifica con la llave pública de su kid, que la plataforma publica en el conjunto de llaves.',
+        keys: 'Ver las llaves públicas (JWKS)',
+        chain:
+          'La cadena. jornada-verify y el verificador de referencia en Python recalculan la cadena de hashes, las pruebas de inclusión y los anclajes diarios, sin conexión.',
+        privacy:
+          'Del paquete, esta página solo envía manifest.json y manifest.jws, para que la plataforma busque su huella y compruebe la firma. Los demás archivos no salen de tu navegador.',
+      },
     },
     section: {
       comingTitle: 'Esta sección todavía no está lista',
