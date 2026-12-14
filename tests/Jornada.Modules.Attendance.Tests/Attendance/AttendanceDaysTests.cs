@@ -50,6 +50,43 @@ public sealed class AttendanceDaysTests
     }
 
     [Fact]
+    public void RN_040_a_day_with_a_change_of_shift_is_Fixed_and_governed_by_its_template_or_Rotating_within_a_rotation()
+    {
+        // BLK-F2-003 part 3f: the change wins over a flexible template, over a template without schedule and over no assignment at all (RN-040 step 1).
+        var template = Guid.Parse("0199c000-0000-7000-8000-0000000000c1");
+        var version = Guid.Parse("0199c000-0000-7000-8000-0000000000c2");
+        var shift = new ShiftOverrideOfDay(Guid.Parse("0199c000-0000-7000-8000-0000000000c3"), template, version, 2, "WeeklyVariable", false);
+        var rest = new ShiftOverrideOfDay(Guid.Parse("0199c000-0000-7000-8000-0000000000c4"), null, null, null, null, false);
+
+        var flexible = Schedule("Flexible") with { Override = shift };
+        AttendanceDays.ScheduleKind(flexible).ShouldBe(AttendanceDays.Fixed);
+        flexible.WorkScheduleId.ShouldBe(template, "the template of the change, not the one of the assignment it replaces");
+        flexible.VersionId.ShouldBe(version);
+        flexible.Unscheduled.ShouldBeFalse();
+
+        var unscheduled = Schedule("Unscheduled", unscheduled: true) with { Override = rest };
+        AttendanceDays.ScheduleKind(unscheduled).ShouldBe(AttendanceDays.Fixed);
+        unscheduled.Unscheduled.ShouldBeFalse("a day given rest by a change is not a day without schedule (RN-044)");
+        unscheduled.WorkScheduleId.ShouldBeNull();
+        unscheduled.VersionId.ShouldBeNull();
+
+        var none = new ScheduleOfDay(DayKind.Workday, false, false, null, [], null, null) { Override = shift };
+        AttendanceDays.ScheduleKind(none).ShouldBe(AttendanceDays.Fixed);
+        none.WorkScheduleId.ShouldBe(template);
+
+        var id = Guid.Parse("0199c000-0000-7000-8000-0000000000b2");
+        var rotation = new ScheduleAssignmentOfDay(id, ScheduleAssignmentTarget.Team, id, false, id, id, 1, false, "Fixed")
+        {
+            ShiftRotationId = id, CrewCode = "B", RotationPosition = 14,
+        };
+        var changedShift = new ScheduleOfDay(DayKind.NonWorkingDay, false, false, rotation, [], null, null) { Override = rest };
+        AttendanceDays.ScheduleKind(changedShift).ShouldBe(AttendanceDays.Rotating);
+        changedShift.VersionId.ShouldBeNull("rest replaces the shift of the rotation on that day");
+
+        Schedule("Fixed").WorkScheduleId.ShouldBe(Guid.Parse("0199c000-0000-7000-8000-0000000000b1"), "without a change, the template of the assignment");
+    }
+
+    [Fact]
     public void A_template_of_a_kind_06_does_not_have_is_refused()
     {
         Should.Throw<InvalidOperationException>(() => AttendanceDays.ScheduleKind(Schedule("Rotating")));

@@ -304,7 +304,7 @@ public sealed class ShiftRotationEndpointsTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task RN_040_a_worker_whose_team_follows_crew_B_of_a_rotation_has_the_version_of_the_shift_of_each_day_in_the_context_of_the_day()
+    public async Task RF_TUR_003_CA1_a_worker_whose_team_follows_crew_B_of_a_rotation_has_the_version_of_the_shift_of_each_day_in_the_context_of_the_day()
     {
         await using var identity = await IdentityServer.StartAsync(sql);
         await using var api = await StartAsync(identity);

@@ -847,6 +847,17 @@ internal static class OperationFixtures
             Headers = static ids => IfMatch(ids),
         },
 
+        // API-Admin-Policies (BLK-F2-003 part 3f): the changes of shift of a worker by date. Each new change takes a day of its own, rest so that no warning of
+        // RN-047 asks for acceptWarnings, since a second change of the same day is a 409; a version in its definition is free JSON for the contract, so the
+        // suite sees no id in its body (ShiftOverrideEndpointsTests covers the version of another tenant).
+        ["ShiftOverrides_List"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant) },
+        ["ShiftOverrides_Create"] = new()
+        {
+            Seed = static (database, tenant) => EmployeeAsync(database, tenant),
+            Body = static (_, _) => new { workdayDate = Day(new DateOnly(2027, 3, 1).AddDays(Interlocked.Increment(ref shiftOverrideDays))), definition = "Rest" },
+            Headers = static _ => Idempotent(),
+        },
+
         // API-Admin-Policies (BLK-F1-004 part 4e-1): the work modes of a worker and the hybrid calendars. Each new mode starts one day after the one before
         // it, and each new calendar covers one day of its own, so none is refused for its dates; the PUT repeats what the seed wrote, so its ETag stays.
         ["WorkModes_List"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant) },
@@ -1037,6 +1048,9 @@ internal static class OperationFixtures
 
     /// <summary>The first day of the next work mode of the fixture: each call one day later, so each one starts after the last mode of the worker.</summary>
     private static int workModeDays;
+
+    /// <summary>The day of the next change of shift of the fixture: each call one day later, so none is a second change of the same day (409).</summary>
+    private static int shiftOverrideDays;
 
     /// <summary>The day of the next anchored chain of the fixture: each call one day later, so each one has its own anchor and only its own leaf.</summary>
     private static int anchoredDays;

@@ -1,6 +1,6 @@
 # BLK-F2-003 — Turnos avanzados y validación de horarios (Scheduling)
 
-> **Estado (14-dic-2026):** en curso. La parte 3a (núcleo puro de rotaciones, §2) se fusionó en #375, la 3b (RN-047 completa y menores, pura, §3) en #386, la 3c (núcleo puro del horario flexible, §4) en #393, la 3d (esquema de rotaciones, sobrescrituras y distribuciones, §5) en #400 y la 3g (plantillas flexibles en `/work-schedules`, §6) en #405. La parte 3e (`/shift-rotations` y asignación de rotaciones, §7) va en este PR. Las demás están planeadas en §1.
+> **Estado (14-dic-2026):** en curso. La parte 3a (núcleo puro de rotaciones, §2) se fusionó en #375, la 3b (RN-047 completa y menores, pura, §3) en #386, la 3c (núcleo puro del horario flexible, §4) en #393, la 3d (esquema de rotaciones, sobrescrituras y distribuciones, §5) en #400, la 3g (plantillas flexibles en `/work-schedules`, §6) en #405 y la 3e (`/shift-rotations` y asignación de rotaciones, §7) en #406. La parte 3f (sobrescrituras por fecha, §8) va en este PR. Las demás están planeadas en §1.
 >
 > **Por qué ahora:** el bloque depende de BLK-F1-004 y BLK-F1-016 (10 BLK-F2-003), y los dos están en `main`. La 4e-3 de BLK-F1-004 (domicilio de teletrabajo) no toca horarios. La reorganización del plan de #334 pone este bloque primero en el motor laboral, con "prioridad preferente, no barrera". Ese PR está **propuesto, pendiente del dueño**: este plan no depende de que se apruebe, y la autoridad sigue siendo `main` con README §1.3 (D54 a D63). Por D60, ninguna parte espera a la app: todo lo de este bloque es de backend y web.
 >
@@ -13,7 +13,7 @@
 > - Las banderas de RN-049 y RN-050 (domingo, descanso y 7.º día).
 > - UX-095 completo.
 >
-> **Terminado cuando:** TST-015, TST-016 y TST-019 (sus partes de programación) y los CA de RF-TUR-003, 004 y 007 pasan. Ver §10 para los CA que dependen de otro bloque.
+> **Terminado cuando:** TST-015, TST-016 y TST-019 (sus partes de programación) y los CA de RF-TUR-003, 004 y 007 pasan. Ver §11 para los CA que dependen de otro bloque.
 
 ## 0. Punto de partida
 
@@ -41,19 +41,19 @@ Cada parte es un PR que se puede fusionar por sí solo. El orden es núcleo puro
    - Bloqueo: ninguno. Ver `PA-F2-003-6` y `PA-F2-003-10`, que se siguen con su elección conservadora.
 3. **3c — núcleo puro del horario flexible (RN-043; #393, §4).**
    - Implementa: la forma de `flex` (con los nombres del ejemplo de 06), `LateRef = CoreStart ?? BandEnd`, `ExpectedStart`, y `S_d` con objetivo diario (`T_d`) o semanal (`L_d`). También `HoursShortfall = max(0, T_d − W_d)`, la clasificación del art. 60 de un día flexible y sus tipos de día (RN-041).
-   - Bloqueo: ninguno, con los `SUPUESTO` 10 y 22 a 27 (§8). Ver `PA-F2-003-3` y `PA-F2-003-12`.
+   - Bloqueo: ninguno, con los `SUPUESTO` 10 y 22 a 27 (§9). Ver `PA-F2-003-3` y `PA-F2-003-12`.
 4. **3d — esquema (#400, §5).**
    - Implementa: `sched.ShiftRotation`, `sched.ShiftRotationCrew`, `sched.ShiftOverride` y `sched.WorkWeekDistribution`, con RLS, auditoría, sus restricciones y la migración.
    - Bloqueo: ninguno. `PA-F2-003-4` (si la rotación se versiona) decide si hacen falta columnas de vigencia; mientras, se sigue `SUPUESTO` 9. `PA-F2-003-5` y `PA-F2-003-7` se siguen con su elección conservadora (§5).
-5. **3e — `/shift-rotations` y asignación de rotaciones (este PR, §7).**
+5. **3e — `/shift-rotations` y asignación de rotaciones (#406, §7).**
    - Implementa: `GET/POST · PUT /shift-rotations` con cuadrillas, que valida que cada versión exista en el tenant y trabaje ese día, con las advertencias de RN-047 y `acceptWarnings`. También `/schedule-assignments` con `shiftRotationId` y `crewCode`, el horario efectivo con rotación y `GetDayContextAsync`, con RF-TUR-003 CA1 de punta a punta.
-   - Bloqueo: ninguno; 3a, 3b y 3d están en `main`. `PA-F2-003-4` se sigue con `SUPUESTO` 9, y `PA-F2-003-10` con su elección conservadora (§7). Su pregunta nueva es `PA-F2-003-15` (§9).
-6. **3f — sobrescrituras por fecha.**
-   - Implementa: `GET/POST /employees/{employeeId}/shift-overrides` (jefe y RH en su alcance), RN-040 paso 1, `DesignatedToWork` (art. 75) y la auditoría, con RF-TUR-003 CA2.
-   - Bloqueo: depende de 3d. Ver `PA-F2-003-5` (cómo se deshace o reemplaza).
+   - Bloqueo: ninguno; 3a, 3b y 3d están en `main`. `PA-F2-003-4` se sigue con `SUPUESTO` 9, y `PA-F2-003-10` con su elección conservadora (§7). Su pregunta nueva es `PA-F2-003-15` (§10).
+6. **3f — sobrescrituras por fecha (este PR, §8).**
+   - Implementa: `GET/POST /employees/{employeeId}/shift-overrides` (jefe y RH en su alcance), RN-040 paso 1, `DesignatedToWork` (art. 75), RN-047 con `acceptWarnings` y la auditoría, con RF-TUR-003 CA2 de punta a punta. Con CA1 de 3e, RF-TUR-003 queda registrado.
+   - Bloqueo: ninguno; 3d y 3e están en `main` (#400 y #406). `PA-F2-003-5` (cómo se deshace o reemplaza) se sigue con su elección conservadora (§8). Sus preguntas nuevas son `PA-F2-003-16` y `PA-F2-003-17` (§10).
 7. **3g — plantillas flexibles (#405, §6).**
    - Implementa: `Flexible` en `/work-schedules` y su día efectivo, incluido lo que el cálculo lee: `S_d` y `ExpectedStart`. Lee `flex` con `FlexibleScheduleJson` y resuelve el día con `FlexibleSchedule.Resolve` (3c). También RN-047 de una plantilla flexible y RF-TUR-004 CA1 de punta a punta.
-   - Bloqueo: ninguno; 3c ya está en `main` (#393). Sigue los `SUPUESTO` 36 a 47 (§8). Ver `PA-F2-003-14`.
+   - Bloqueo: ninguno; 3c ya está en `main` (#393). Sigue los `SUPUESTO` 36 a 47 (§9). Ver `PA-F2-003-14`.
 8. **3h — distribuciones acordadas.**
    - Implementa: `GET/POST · PUT /work-week-distributions`, asignarlas, y la advertencia de riesgo del art. 61 (NRM-021, ZG-06) con `LegalRiskAcknowledgedByUserId`.
    - Bloqueo: el documento (`DocumentAttachmentId`) apunta a `compl.Attachment`, que llega con BLK-F2-010. Es la misma situación que `PA-019-2` de BLK-F1-019, así que hace falta una decisión del dueño (`PA-F2-003-7`).
@@ -62,7 +62,7 @@ Cada parte es un PR que se puede fusionar por sí solo. El orden es núcleo puro
    - Bloqueo: depende de 3b, 3e y 3f. Ver `PA-F2-003-6`. La alerta alta y `MinorOvertime` son de BLK-F2-011.
 10. **3j — banderas de RN-049 y RN-050 en la jornada.**
     - Implementa: `IsSundayWork`, `RestDayWorkMinutes = min(W_d, L_d)` en `RestDay`, `HolidayWorkMinutes` en `Holiday`, y el 7.º día consecutivo (TST-019, las partes que no son alertas).
-    - Bloqueo: guardar `SeventhConsecutiveDay` y `HolidayWorkWithoutDesignation` necesita `att.ComplianceAlert`, que es de BLK-F2-011. `WorkedWithoutWeeklyRest` no tiene columna en 06 (§11).
+    - Bloqueo: guardar `SeventhConsecutiveDay` y `HolidayWorkWithoutDesignation` necesita `att.ComplianceAlert`, que es de BLK-F2-011. `WorkedWithoutWeeklyRest` no tiene columna en 06 (§12).
 11. **3k — tolerancias.**
     - Implementa: lo que falte de RF-TUR-007 en la configuración: la ventana de marcaje anticipado y, si el dueño la pide, la tolerancia por plantilla.
     - Bloqueo: `PA-F2-003-8`. RF-TUR-007 CA1 (el retardo) se acredita con BLK-F2-005.
@@ -71,7 +71,7 @@ Cada parte es un PR que se puede fusionar por sí solo. El orden es núcleo puro
     - Bloqueo: `PA-F2-003-9` (si va en este bloque o en el tablero de BLK-F2-011 y BLK-F3).
 13. **3m en adelante — UX-095 completo, en varios PR.**
     - Implementa: turnos partidos y pausas por día, plantillas flexibles y sin horario, rotaciones con su vista previa de 4 semanas y sus cuadrillas, sobrescrituras, distribuciones con documento, validación en vivo y la pestaña de impacto.
-    - Bloqueo: cada pantalla espera a su API. La validación en vivo necesita un endpoint de vista previa que 07 no tiene (§11).
+    - Bloqueo: cada pantalla espera a su API. La validación en vivo necesita un endpoint de vista previa que 07 no tiene (§12).
 
 **Fuera del bloque:** la asignación masiva por filtro o CSV de RF-TUR-010 CA1 (`ImportJob`), el bloqueo en periodo cerrado de RF-TUR-010 CA2 (BLK-F3-001) y el planificador de RF-TUR-011 (Fase 2).
 
@@ -106,7 +106,7 @@ Cada parte es un PR que se puede fusionar por sí solo. El orden es núcleo puro
 
 ## 3. RN-047 completa y menores, pura (parte 3b)
 
-Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquetes nuevos. Las llamarán 3e (guardar y asignar una rotación) y 3i (los menores que alcanza una asignación). Sus `SUPUESTO` son del 12 al 21 (§8).
+Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquetes nuevos. Las llamarán 3e (guardar y asignar una rotación) y 3i (los menores que alcanza una asignación). Sus `SUPUESTO` son del 12 al 21 (§9).
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -121,7 +121,7 @@ Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquete
 | Valores del catálogo (AI-01 §4, invariante 7) | `LegalParameterKeys` (`Platform.Contracts`), `LegalValues.Minors` y `MinorKeys` | Agrega las cuatro claves `minors_*` que faltaban, con los nombres del seed `LFT-2026-05`. `MinorLimits` junta los valores de horarios (`ScheduleLimits`), `week_start_day` y los cinco `minors_*`. No hay valor por defecto: una clave que falta o de otro tipo es un error. Cada día usa la versión vigente en su fecha. |
 | Acción `warn` / `block` (RN-047; `PA-F2-003-6` y `PA-F2-003-10`) | `ScheduleActions`, `Scheduling/Domain/ScheduleActions.cs` | `Decide(hallazgos, alcanzados)` separa lo que bloquea de lo que advierte, en su orden. Un hallazgo de menores bloquea siempre (nivel F). Los demás bloquean si `schedule_excess_action` dice `block` en algún nivel que alcanza la asignación. Sin niveles (una plantilla o rotación guardada sola) advierten. `Parse` acepta solo `warn` y `block`; otro valor es un catálogo mal cargado. |
 
-**Cómo se siguen `PA-F2-003-6` y `PA-F2-003-10`:** con su elección conservadora (§9). Los hallazgos de menores solo salen de `MinorScheduleRules.Of`, que necesita las fechas de un trabajador, así que una plantilla o rotación sola nunca bloquea por menores. Se bloquea domingo, festivo, `S_d > L_d` y la semana sobre el máximo (menor de 18), y más de 6 h al día o de 3 h seguidas sin reposo de 1 h (menor de 16). A quién alcanza una asignación (equipo, centro, razón social u organización) lo decide 3i.
+**Cómo se siguen `PA-F2-003-6` y `PA-F2-003-10`:** con su elección conservadora (§10). Los hallazgos de menores solo salen de `MinorScheduleRules.Of`, que necesita las fechas de un trabajador, así que una plantilla o rotación sola nunca bloquea por menores. Se bloquea domingo, festivo, `S_d > L_d` y la semana sobre el máximo (menor de 18), y más de 6 h al día o de 3 h seguidas sin reposo de 1 h (menor de 16). A quién alcanza una asignación (equipo, centro, razón social u organización) lo decide 3i.
 
 **Pruebas** (75 casos nuevos; el proyecto pasa de 349 a 424):
 
@@ -178,7 +178,7 @@ No se corre integración: 3b no toca SQL.
 
 ## 4. Núcleo puro del horario flexible (parte 3c)
 
-Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquetes nuevos, y sin cambios en `openapi/v1.json` ni en el cliente generado. `/work-schedules` sigue rechazando `Flexible` con 400 hasta 3g, que llamará a estas funciones al guardar una plantilla flexible y al resolver su día efectivo. Sus `SUPUESTO` son el 10 (corregido) y del 22 al 27 (§8).
+Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquetes nuevos, y sin cambios en `openapi/v1.json` ni en el cliente generado. `/work-schedules` sigue rechazando `Flexible` con 400 hasta 3g, que llamará a estas funciones al guardar una plantilla flexible y al resolver su día efectivo. Sus `SUPUESTO` son el 10 (corregido) y del 22 al 27 (§9).
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -191,7 +191,7 @@ Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquete
 | Tipos de día (RN-041; `SUPUESTO` 27) | `FlexibleSchedule.KindOf` y `RestDays`, `WeeklyRest.OfWeek` | Un día de `days` es `Workday`. Los demás son libres y se designan como en una plantilla semanal: primero el domingo. La regla está ahora en `WeeklyRest.OfWeek`, y la usan `ScheduleDefinition` y `FlexibleSchedule`. |
 | Valores del catálogo (AI-01 §4, invariante 7) | `ScheduleLimits` | La ventana nocturna, el umbral de mixta y los tres máximos diarios llegan en `ScheduleLimits`, de la versión legal del día. No hay constantes legales: los únicos números fijos son los minutos de un día y de una semana, que limitan la forma. |
 
-**Cómo se sigue `PA-F2-003-3`:** con su elección conservadora (§9), que 3c fija así:
+**Cómo se sigue `PA-F2-003-3`:** con su elección conservadora (§10), que 3c fija así:
 
 - **Los nombres son los de 06.** El ejemplo de 06 ya nombra `bandStart`, `bandEnd`, `coreStart` y `targetDailyMinutes`. Por eso `SUPUESTO` 10 se corrige: decía `targetMinutes` y `weeklyTargetMinutes`, y que 06 no nombraba campos. El objetivo semanal se llama `targetWeeklyMinutes`, por simetría.
 - **Las horas núcleo van completas y dentro de la banda.** Así `LateRef` nunca queda después del fin de la banda, como dice RF-TUR-004.
@@ -226,7 +226,7 @@ Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquete
 
 Siete no compilaban como cambio directo (CS0162, código inalcanzable, y CA1822) y se escribieron con una condición falsa en tiempo de ejecución. El que sobrevive es quitar `Order()` de `Canonical`: un `FrozenSet` de pocos días ya se recorre en orden, pero eso no está garantizado, así que se deja.
 
-**Sin RF en `tools/gates/implemented-rf.txt`:** ningún CA queda cubierto de punta a punta. RF-TUR-004 CA1 se cumple con marcajes reales, con la plantilla guardada y el día efectivo de 3g y el cálculo de la jornada. CA2 es un retardo, que mide BLK-F2-005 (§10). Por eso las pruebas se nombran por su regla (`RN_043_…`, `RN_045_…`) o `RF_TUR_004_…` sin `CA`.
+**Sin RF en `tools/gates/implemented-rf.txt`:** ningún CA queda cubierto de punta a punta. RF-TUR-004 CA1 se cumple con marcajes reales, con la plantilla guardada y el día efectivo de 3g y el cálculo de la jornada. CA2 es un retardo, que mide BLK-F2-005 (§11). Por eso las pruebas se nombran por su regla (`RN_043_…`, `RN_045_…`) o `RF_TUR_004_…` sin `CA`.
 
 **Trazabilidad de 3c:**
 
@@ -261,7 +261,7 @@ No se corre integración: 3c no toca SQL.
 
 ## 5. Esquema de rotaciones, sobrescrituras y distribuciones (parte 3d)
 
-Solo esquema: cuatro tablas de `sched` con RLS, filtro de EF, su clase en `table-classes.json`, sus restricciones, la decisión de auditoría de cada columna y una migración que solo expande. No hay endpoints, comandos, eventos, trabajos ni web. Las escriben 3e (rotaciones y cuadrillas), 3f (sobrescrituras) y 3h (distribuciones). Sus `SUPUESTO` son del 28 al 35 (§8) y su pregunta nueva es `PA-F2-003-13` (§9).
+Solo esquema: cuatro tablas de `sched` con RLS, filtro de EF, su clase en `table-classes.json`, sus restricciones, la decisión de auditoría de cada columna y una migración que solo expande. No hay endpoints, comandos, eventos, trabajos ni web. Las escriben 3e (rotaciones y cuadrillas), 3f (sobrescrituras) y 3h (distribuciones). Sus `SUPUESTO` son del 28 al 35 (§9) y su pregunta nueva es `PA-F2-003-13` (§10).
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -280,7 +280,7 @@ Solo esquema: cuatro tablas de `sched` con RLS, filtro de EF, su clase en `table
 
 - `PA-F2-003-4`: con `SUPUESTO` 9. La rotación no tiene columnas de vigencia, porque 06 no se las da, y la base impide cambiar su ciclo en la misma fila (`SUPUESTO` 28). Si el dueño decide versionarla, las columnas se agregan con otra migración de expansión.
 - `PA-F2-003-5`: la sobrescritura tiene exactamente las columnas de 06, sin columna para deshacerla ni reemplazarla. Una segunda sobrescritura del mismo trabajador y día choca con el UQ (2601 en SQL, 409 en 3f).
-- `PA-F2-003-7`: `DocumentAttachmentId` es nulo y sin llave foránea, como `EvidenceAttachmentId` con `PA-019-2`. `compl.Attachment` es de otro esquema (06 §1.2) y llega con BLK-F2-010. Qué vale una distribución sin documento lo decide 3h (§9).
+- `PA-F2-003-7`: `DocumentAttachmentId` es nulo y sin llave foránea, como `EvidenceAttachmentId` con `PA-019-2`. `compl.Attachment` es de otro esquema (06 §1.2) y llega con BLK-F2-010. Qué vale una distribución sin documento lo decide 3h (§10).
 
 **Pruebas:**
 
@@ -333,7 +333,7 @@ Solo esquema: cuatro tablas de `sched` con RLS, filtro de EF, su clase en `table
 
 ## 6. Plantillas flexibles en `/work-schedules` (parte 3g)
 
-Usa el núcleo de 3c de punta a punta. `/work-schedules` acepta `Flexible` y guarda `flex` en su forma canónica, con sus cifras y la validación de RN-047. El horario efectivo resuelve el día flexible y se lo pasa al cálculo de la jornada. No hay tablas, migraciones, endpoints ni paquetes nuevos. `openapi/v1.json` y el cliente generado no cambian: el contrato de 07 ya tenía `kind` como texto y `definition` como objeto. Sus `SUPUESTO` son del 36 al 47 (§8) y su pregunta nueva es `PA-F2-003-14` (§9).
+Usa el núcleo de 3c de punta a punta. `/work-schedules` acepta `Flexible` y guarda `flex` en su forma canónica, con sus cifras y la validación de RN-047. El horario efectivo resuelve el día flexible y se lo pasa al cálculo de la jornada. No hay tablas, migraciones, endpoints ni paquetes nuevos. `openapi/v1.json` y el cliente generado no cambian: el contrato de 07 ya tenía `kind` como texto y `definition` como objeto. Sus `SUPUESTO` son del 36 al 47 (§9) y su pregunta nueva es `PA-F2-003-14` (§10).
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -445,7 +445,7 @@ Usa el núcleo de 3c de punta a punta. `/work-schedules` acepta `Flexible` y gua
 La prueba de la banda nocturna (`RN_004_an_entry_after_midnight_…`) no la mata ninguna de las mutaciones de RN-004, y está bien: allí `LateRef` y el inicio de la banda quedan dentro de la ventana. Esa prueba cuida la fecha de la jornada.
 ## 7. `/shift-rotations` y asignación de rotaciones (parte 3e)
 
-Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su día efectivo. Escribe las tablas de 3d y usa el núcleo de 3a (posición y tipos de día) y de 3b (RN-047 de una rotación y `ScheduleActions`). No hay migración, trabajo ni paquete nuevo. No toca las sobrescrituras (3f), las plantillas flexibles (3g), las distribuciones (3h) ni los menores (3i). Sus `SUPUESTO` son del 48 al 60 (§8) y su pregunta nueva es `PA-F2-003-15` (§9).
+Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su día efectivo. Escribe las tablas de 3d y usa el núcleo de 3a (posición y tipos de día) y de 3b (RN-047 de una rotación y `ScheduleActions`). No hay migración, trabajo ni paquete nuevo. No toca las sobrescrituras (3f), las plantillas flexibles (3g), las distribuciones (3h) ni los menores (3i). Sus `SUPUESTO` son del 48 al 60 (§9) y su pregunta nueva es `PA-F2-003-15` (§10).
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -493,12 +493,12 @@ Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su d�
   - Los rechazos campo por campo de la rotación y de su asignación (versión que no existe, de plantilla sin horario o inactiva, o día sin tramos; rotación inactiva, cuadrilla que falta o que no existe), sin escribir nada.
   - Aislamiento (07 §2.4): A no lee, cambia, lista, asigna ni filtra por la rotación de B (404, nunca 403). Una versión de B en una posición no existe para A, sola o junto a una de A. La rotación de B queda igual.
   - `SEC_029_…`: una RH con alcance de un centro y el auditor leen la lista y la rotación, y los dos reciben 403 al crearla o cambiarla. Nómina y el trabajador reciben 403 al leer. Lo rechazado no escribe nada. La matriz completa de roles es la de TST-050.
-  - `RN_040_…`: el equipo de Ana sigue la cuadrilla B. `GetDayContextAsync` da la noche del 8-ene (RF-TUR-003 CA1) con la versión y la posición 14, la posición 15 el 9-ene, y el `RestDay` sin versión el 20-ene. Antes de la asignación, el día es sin horario.
+  - `RF_TUR_003_CA1_…` (antes `RN_040_…`; 3f la renombra): el equipo de Ana sigue la cuadrilla B. `GetDayContextAsync` da la noche del 8-ene (RF-TUR-003 CA1) con la versión y la posición 14, la posición 15 el 9-ene, y el `RestDay` sin versión el 20-ene. Antes de la asignación, el día es sin horario.
 - `ScheduleAssignmentEndpointsTests`: plantilla y rotación juntas responden 400 en `shiftRotationId` y `crewCode`, y `crewCode` con una plantilla, 400 en `crewCode`.
 - TST-050 (`Tst050/OperationFixtures.cs` y `Tst050Tests.cs`): los cuatro `ShiftRotations_*` están en la matriz, y `ShiftRotations_Get` y `_Update` en SEC-003. Como un alta de asignación lleva una plantilla o una rotación y nunca las dos, la matriz manda cada cuerpo (`OtherBodies`) y busca los ids de B en cada uno. Las versiones de `positions` son JSON opaco para la matriz, así que el aislamiento de una versión de B lo prueba `ShiftRotationEndpointsTests`.
 - Web: `Assignments.test.tsx` agrega "names the crew of an assignment of a rotation, which has no template (BLK-F2-003)"; los *fixtures* llevan el `id` de la versión.
 
-**Sin RF en `tools/gates/implemented-rf.txt`:** RF-TUR-003 CA1 y RF-TUR-008 CA1 quedan cubiertos de punta a punta (`ShiftRotationEndpointsTests.RN_040_…` y `RN_047_…`), pero ninguno de los dos RF está completo. RF-TUR-003 CA2 es la sobrescritura de 3f. RF-TUR-008 CA2 es la incidencia de trabajo en descanso (3j y BLK-F2-011). RF-TUR-010 CA1 (asignación masiva) y CA2 (periodo cerrado) están fuera del bloque (§1). Por eso las pruebas se nombran por su regla (`RN_040_…`, `RN_042_…`, `RN_047_…`) o `SEC_029_…`, y no `RF_TUR_…_CA…`. RF-TUR-003 puede entrar con 3f, cuando tenga sus dos CA.
+**Sin RF en `tools/gates/implemented-rf.txt`:** RF-TUR-003 CA1 y RF-TUR-008 CA1 quedan cubiertos de punta a punta (`ShiftRotationEndpointsTests.RN_040_…`, hoy `RF_TUR_003_CA1_…`, y `RN_047_…`), pero ninguno de los dos RF está completo. RF-TUR-003 CA2 es la sobrescritura de 3f. RF-TUR-008 CA2 es la incidencia de trabajo en descanso (3j y BLK-F2-011). RF-TUR-010 CA1 (asignación masiva) y CA2 (periodo cerrado) están fuera del bloque (§1). Por eso las pruebas se nombran por su regla (`RN_040_…`, `RN_042_…`, `RN_047_…`) o `SEC_029_…`, y no `RF_TUR_…_CA…`. RF-TUR-003 puede entrar con 3f, cuando tenga sus dos CA. Así fue: 3f renombra la prueba de CA1 como `RF_TUR_003_CA1_…` y registra RF-TUR-003 (§8).
 
 **Trazabilidad de 3e:**
 
@@ -508,8 +508,8 @@ Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su d�
 | "Cada versión existe en el tenant y trabaja ese día"; `SUPUESTO` 50 | `RotationRules.VersionsAsync` y `Shifts` | `RotationRulesTests.A_shift_that_names_a_version_not_in_the_tenant_…`, `A_shift_is_a_day_with_segments_of_an_active_fixed_or_weekly_template_…`; `ShiftRotationEndpointsTests.A_rotation_and_its_assignment_are_refused_…`, `The_rotations_versions_and_crews_of_another_tenant_…` |
 | RN-047 al guardar y asignar; RF-TUR-008 CA1; D14; `PA-F2-003-10`; `SUPUESTO` 11, 48 y 49 | `RotationRules.EvaluateAsync`, `AssignmentRules.RotationAsync` y `SchedulingAudit.Validation` | `ShiftRotationEndpointsTests.RN_047_a_rotation_with_seven_days_in_a_row_and_its_assignment_…`; `SchedulingAuditTests.The_validation_of_a_rotation_records_…` |
 | RF-TUR-010 (rotaciones); 06 `CK_ScheduleAssignment_Schedule`; `SUPUESTO` 53 y 55 | `AssignmentRules.ScheduleErrors`, `RotationAsync`, `View` y la lista | `AssignmentRulesTests.A_template_or_a_rotation_is_required`, `A_rotation_is_assigned_with_the_code_…`, `The_list_filters_by_a_rotation_too_…`; `ScheduleAssignmentEndpointsTests` |
-| RN-040 paso 2; RN-042 (RF-TUR-003 CA1); RN-041; RN-045; `SUPUESTO` 54 | `EffectiveSchedules.RotationsAsync` y `RotationDayAsync`, `EffectiveDays.Resolve` (rotación) | `RotationDaysTests` (5); `ShiftRotationEndpointsTests.RN_040_a_worker_whose_team_follows_crew_B_…` |
-| 04 §2.2 `ScheduleKind`; `SUPUESTO` 60 | `ScheduleAssignmentOfDay`, `SchedulingQueries` y `AttendanceDays.ScheduleKind` | `AttendanceDaysTests.An_assignment_of_a_rotation_is_Rotating_…`; `ShiftRotationEndpointsTests.RN_040_…` |
+| RN-040 paso 2; RN-042 (RF-TUR-003 CA1); RN-041; RN-045; `SUPUESTO` 54 | `EffectiveSchedules.RotationsAsync` y `RotationDayAsync`, `EffectiveDays.Resolve` (rotación) | `RotationDaysTests` (5); `ShiftRotationEndpointsTests.RF_TUR_003_CA1_a_worker_whose_team_follows_crew_B_…` |
+| 04 §2.2 `ScheduleKind`; `SUPUESTO` 60 | `ScheduleAssignmentOfDay`, `SchedulingQueries` y `AttendanceDays.ScheduleKind` | `AttendanceDaysTests.An_assignment_of_a_rotation_is_Rotating_…`; `ShiftRotationEndpointsTests.RF_TUR_003_CA1_…` |
 | RF-ADM-017 | `SchedulingAudit.Actions.ShiftRotationCreated`, `ShiftRotationUpdated` y `Crew` | `SchedulingAuditTests.A_crew_is_a_row_of_the_history_of_its_rotation_by_its_code`; `ShiftRotationEndpointsTests.RN_047_…` (entradas y cadena) |
 | SEC-002, SEC-003 (TST-050); 07 §2.4 | RLS y filtro de EF en cada lectura | `Tst050Tests` (SEC-003, `ShiftRotations_Get` y `_Update`); `ShiftRotationEndpointsTests.The_rotations_versions_and_crews_of_another_tenant_…` |
 | SEC-029 (TST-050) | `RequiredPermissionMetadata`, `RotationRules.OutOfScope` | `Tst050Tests` (matriz de roles); `ShiftRotationEndpointsTests.SEC_029_…` |
@@ -543,7 +543,121 @@ Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su d�
 | `python3 tools/check_expand_contract.py --base origin/main --head HEAD` | Pasa: no hay migraciones. |
 | `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F2-003] Rotaciones de turnos y su asignación por API (3e)"` | Pasa: un commit `feat(BLK-F2-003)`. |
 
-## 8. `SUPUESTO`
+## 8. Sobrescrituras por fecha (parte 3f)
+
+Es la API de las sobrescrituras de turno por fecha y su lugar en el día efectivo: RN-040 paso 1 ("sobrescritura de turno de `d` (cambio de turno autorizado)"), que va antes que la asignación de una plantilla o de una rotación (RN-042: "Las sobrescrituras por fecha prevalecen"). Escribe la tabla `sched.ShiftOverride` de 3d y usa el núcleo de 3a (la forma de una posición) y de 3b (RN-047 y `ScheduleActions`). Va sobre 3e (#406, ya en `main`): usa su lectura de versiones y su día efectivo con rotación. No hay migración, trabajo ni paquete nuevo. De las plantillas flexibles (3g) solo toca su día efectivo: una sobrescritura también reemplaza un día flexible. No toca las distribuciones (3h), los menores (3i), las banderas (3j) ni la web (3m), salvo el MINOR de #406 en la web. Sus `SUPUESTO` son del 61 al 75 (§9) y sus preguntas nuevas son `PA-F2-003-16` y `PA-F2-003-17` (§10).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Rutas (07 API-Admin-Policies, "MGR, HR", K; RF-TUR-003 CA2) | `Scheduling/Overrides/ShiftOverrideEndpoints.cs`, `ShiftOverrides.cs` y `OverrideContracts.cs` | `GET /employees/{employeeId}/shift-overrides` pide el permiso nuevo `ShiftOverride.View`. `POST` pide `ShiftOverride.Manage` y `Idempotency-Key` (428 sin ella), y responde 201 con `Location` a la lista de ese día. El trabajador debe estar en el alcance de quien llama: uno fuera del alcance es 404, igual que uno de otro tenant o que no existe (07 §1.3 y §2.2; `SUPUESTO` 67). |
+| Permisos (matriz versión 9) | `SharedKernel/Authorization/Permissions.cs` y `PermissionMatrix.cs` | `ShiftOverride.View`: jefe (su equipo), RH, administrador, auditor y soporte. `ShiftOverride.Manage`: jefe (su equipo), RH y administrador. La fila de la ruta en 07 dice "MGR, HR", pero 07 §2.3 no da API-Admin-Policies al jefe (§12, hueco 37). |
+| Cuerpo y forma | `OverrideRules.Errors`, `ShiftOverrideDraft` y `Domain/ShiftOverrideJson.cs` | Lleva `workdayDate` (`AAAA-MM-DD`), `definition`, `isHolidayWorkDesignation`, `reason` y `acceptWarnings`. `definition` es `"Rest"` o `{"workScheduleVersionId","day"}`, la forma de una posición de 3a (`SUPUESTO` 61). `reason` lleva de 1 a 200 caracteres sin caracteres de control, y se guarda recortado. Un campo desconocido es 400, también `approvedByUserId` (`SUPUESTO` 72). Todos los errores salen juntos, por ruta (`definition.workScheduleVersionId`, `definition.day`). La base guarda la forma canónica. |
+| La versión existe en el tenant y trabaja ese día (`SUPUESTO` 62) | `OverrideRules.ShiftAsync`, con `RotationRules.VersionsAsync` de 3e | Una versión que no existe, o que es de otro tenant, es 404. Una de plantilla `Unscheduled` o `Flexible`, o inactiva, es 400 en `definition.workScheduleVersionId`. Un día sin tramos es 400 en `definition.day`. |
+| El día del trabajador (`SUPUESTO` 65) | `CreateShiftOverrideHandler` | El día debe tener relación laboral y adscripción vigentes, que es lo que da un día a RN-040; si no, es 400 en `workdayDate`. Puede ser pasado, pero un día ya calculado no se recalcula solo (`SUPUESTO` 69). |
+| Una por día (`PA-F2-003-5`; `SUPUESTO` 68) | `OverrideRules.Exists` | Un segundo `POST` del mismo día es 409 `DuplicateShiftOverride`. Se revisa antes de escribir, y por la llave única cuando llegan dos a la vez. No hay `PUT` ni `DELETE`. |
+| Festivo designado (art. 75; RN-041 `DesignatedToWork`; `SUPUESTO` 64) | `CreateShiftOverrideHandler` y `EffectiveDays.Override` | `isHolidayWorkDesignation: true` va solo con un turno y en un día de descanso obligatorio del trabajador: los festivos del día efectivo, nacionales y de su calendario. Un turno en un festivo la necesita. Los tres errores son 400 en `isHolidayWorkDesignation`. |
+| RN-047 al sobrescribir (`SUPUESTO` 66 y 75; D14) | `ScheduleWarnings.OfOverride` y `ScheduleActions.Decide` | Usa los valores legales del día. En el día revisa los art. 61 y 63. En su semana de calendario revisa los art. 59 y 69, solo si la sobrescritura la empeora. También advierte por el art. 69 si el día, programado solo por la sobrescritura, hace más de 7 − `weekly_rest_days_per_6_worked` días programados seguidos. Todo advierte: sin `acceptWarnings: true` responde 400 `ScheduleWarningsNotAccepted` y no guarda nada. Con él, la respuesta trae `warnings`, cada una desde la fecha del cambio. |
+| Día efectivo (RN-040 paso 1; RN-042; RN-041) | `Schedules/EffectiveSchedules.cs` (`OverridesAsync` y `OverrideAsync`) y `Domain/EffectiveDay.cs` (`DayOverride` y `EffectiveDays.Override`) | Los pasos 2 y 3 no cambian. Después, cada día con sobrescritura toma su turno en la fecha y la zona del trabajador, con su clasificación del art. 60, o descanso. La asignación que reemplaza queda en `Schedule`. Un descanso deja el `RestDay` como está y convierte cualquier otro día en `NonWorkingDay`, o en `Holiday` si hay festivo. Un turno en el `RestDay` lo deja `RestDay`, con el turno programado (`SUPUESTO` 63). Un turno en un festivo sin designación no programa nada. En un día de una plantilla flexible, la sobrescritura reemplaza también la banda: el día queda sin `Flexible`, así que un descanso no programa nada y un turno solo programa sus horas. |
+| `GetDayContextAsync` y el hecho diario (`SUPUESTO` 70 y 71) | `Scheduling.Contracts/DayContext.cs`, `SchedulingQueries.cs`, `Attendance/AttendanceDays.cs`, `AttendanceQueries.cs` y `Workdays/WorkdayInputsReader.cs` | `ScheduleOfDay` agrega `Override` (`ShiftOverrideOfDay`) y los valores calculados `WorkScheduleId` y `VersionId`, que son los de la sobrescritura si la hay. Con sobrescritura, `Unscheduled` es falso. Attendance lee `WorkScheduleId` y `VersionId` del día, y da `ScheduleKind = Fixed`, o `Rotating` si la asignación es de una rotación. |
+| Bitácora (RF-ADM-017; `SUPUESTO` 74) | `SchedulingAudit.Actions.ShiftOverrideCreated` | Deja una entrada encadenada por alta. Lleva los campos que decidió 3d (`employeeId`, `workdayDate`, `definition`, `isHolidayWorkDesignation`, y `reason` solo como resumen), más `validationResult` (el día evaluado y cada advertencia) y, si hubo advertencias, `acceptedWarningsByUserId`. |
+| Lista (07 §1.5; `SUPUESTO` 73) | `ListShiftOverridesHandler` | Va por fecha y después por id. `from` y `to` son opcionales e incluyentes; `to` antes de `from` es 400. `limit` va de 1 a 200, con `nextCursor`, que guarda el trabajador y el rango. Da `warnings: null`. |
+| OpenAPI y cliente | `openapi/v1.json` y `packages/api-client/src/generated/**` | Se regeneran con el build y con `pnpm --filter @jornada/api-client generate`. Incluyen `ShiftOverrides_List` y `ShiftOverrides_Create`, con `ShiftOverrideDraft`, `ShiftOverrideView` y `ShiftOverridePage`. |
+| Sin evento (`SUPUESTO` 69) | — | 07 §5.2 no tiene evento de sobrescritura, y `ScheduleAssignmentChangedV1` todavía no tiene consumidor (ADR-IMP-008). La sobrescritura no pone su día en `att.RecalcQueue`: una jornada ya calculada toma el turno nuevo cuando otra causa la recalcula, igual que hoy con un cambio de asignación (§12, hueco 39). |
+
+**Cómo se sigue `PA-F2-003-5`:** con su elección conservadora. No hay `PUT` ni `DELETE`, y un segundo `POST` del mismo día es 409 `DuplicateShiftOverride`, con un mensaje que dice dónde consultar la que ya existe. Deshacerla o reemplazarla espera la respuesta del dueño.
+
+**Rebase sobre #406 (3e, `0623c05`, que ya incluía #405 de 3g), y después sobre `main` con #406 (`5d8db87`) y #407 (`d78b7a1`), sin conflictos:** 3f se escribió sobre la 3e anterior (`cf769e3`), sin 3g. Los conflictos fueron de comentarios en `DayContext.cs` y `EffectiveDay.cs`, y en `SchedulingQueries.cs`, donde se conserva `Hours(day)` de 3g con el `Override` de 3f. Esta parte pasa a ser §8, sus `SUPUESTO` del 49 al 62 son ahora del 61 al 74, sus preguntas `PA-F2-003-15` y `16` son `PA-F2-003-16` y `17`, y sus huecos del 29 al 36 son del 36 al 43; sus referencias a los `SUPUESTO` y la pregunta de 3e usan los números nuevos (48 a 60 y `PA-F2-003-15`). Además, el rebase expone una interacción con los días flexibles de 3g, que 3f no conocía:
+
+- `EffectiveDays.Override` hacía `day with { … }` sin limpiar `Flexible`. Un descanso en un día flexible lo dejaba con su banda, y `SchedulingQueries.Hours` daba horas flexibles en un día de descanso; un turno dejaba una banda vieja junto a su turno. Ahora las dos ramas dejan `Flexible` nulo.
+- `ScheduleWarnings.OfOverride` solo leía `Scheduled`: la suma de la semana (art. 59), los `RestDay` sin turno y los días programados seguidos (art. 69) contaban un día flexible como no programado. Ahora usan `EffectiveDay.IsProgrammed` y `EffectiveDay.ProgrammedTime` (`S_d` de un día fijo o flexible), y la racha del art. 69 solo advierte si el día no estaba programado antes del cambio, tampoco por una banda (`SUPUESTO` 75).
+- Lo demás ya era coherente: una sobrescritura en un día que rige una plantilla flexible se permite, y su turno es de una versión `Fixed` o `WeeklyVariable` (`SUPUESTO` 62, como `SUPUESTO` 50 de 3e). Attendance lee las horas de `SchedulingQueries.Hours`, y el día es `Fixed` (`SUPUESTO` 70).
+
+**MINOR 4910469204 y 4910472283 de #406 (3e), en este PR:**
+
+- `apps/web/src/pages/schedules/EndAssignmentPage.tsx`: la confirmación de "Terminar" de una asignación de rotación decía "Plantilla no disponible". Ahora nombra su cuadrilla ("Rotación, cuadrilla B"), con la misma rama que la lista de asignaciones (`SUPUESTO` 59). Prueba: `Assignments.test.tsx`, "names the crew of an assignment of a rotation in its confirmation (MINOR of #406)".
+- `WorkScheduleEndpointsTests.A_version_of_a_template_of_days_takes_a_null_or_empty_flex_as_its_template_does` afirma la clave del rechazo, no solo el 400. La clave es `definition.days` y no `definition.flex`, como sugería la revisión: un `flex` con contenido hace flexible la versión (`HasFlex`, el MINOR de #405), y el lector de un horario flexible rechaza sus tramos por día. Si `HasFlex` dejara de tomar ese `flex` como flexible, el rechazo saldría en `definition.flex`, así que esa es la clave que distingue la rama.
+
+**Pruebas** (59 casos nuevos en Scheduling, que pasa de 570 a 629; 1 en Attendance, que pasa de 362 a 363; 7 pruebas de integración nuevas, 1 renombrada, 1 ajustada y TST-050 con las dos operaciones nuevas; 1 de la web):
+
+- `tests/Jornada.Modules.Scheduling.Tests/ShiftOverrides/OverrideDaysTests` (12 casos):
+  - RN-040 paso 1: la sobrescritura gana al día de la plantilla (el turno de noche en vez de 09:00 a 18:00, con la asignación que reemplaza) y a la posición de una rotación (descanso en un turno y turno en el descanso).
+  - RN-041: el descanso deja el `RestDay` y convierte el `Workday` y el `NonWorkingDay` en `NonWorkingDay`, y el festivo sigue festivo. Un turno en un día libre es `Workday`, y en el `RestDay` sigue `RestDay` con el turno.
+  - Art. 75: el festivo designado se programa y se marca `DesignatedToWork`; sin designación no programa nada; la designación en un `RestDay` con festivo lo deja `RestDay`.
+  - RN-044: una sobrescritura programa un día de quien no tiene horario.
+  - Los argumentos que se rechazan.
+- `ShiftOverrides/OverrideWarningsTests` (11 casos):
+  - Art. 61 con el máximo de su tipo y el de los valores legales.
+  - Art. 63 con y sin el descanso mínimo.
+  - Art. 59: un turno el sábado 9-ene lleva la semana del 4-ene-2027 a 48 h, sobre las 46 h de 2027 (TST-016). En una semana que ya excedía, solo cuenta lo que agrega.
+  - Art. 69: la semana sin `RestDay`, 7 días programados seguidos a través de dos semanas y los días de descanso de los valores legales.
+  - Sin advertencias: un descanso, un turno dentro de los límites y quien no tiene horario.
+  - El festivo designado se evalúa como día programado, y los días alrededor deben tener el del cambio.
+- `ShiftOverrides/OverrideFlexibleDaysTests` (5 casos; el rebase sobre 3g):
+  - RN-040 y RN-041: un descanso en un día flexible lo deja `NonWorkingDay` sin `Scheduled`, sin `Flexible` y sin horas para los otros módulos. Un turno en él programa solo sus horas, con su clasificación y sin banda.
+  - Art. 59: un turno de 8 h el sábado 9-ene lleva a 48 h una semana flexible de 40 h; contando los días flexibles como nada, serían 8 h. Con objetivo semanal de 30 h, `S_d = L_d` también da 48 h (`SUPUESTO` 75).
+  - Art. 69: los cinco días de la banda cuentan en los 7 días programados seguidos, y un turno en un día que la banda ya programaba no agrega días a la racha.
+  - Art. 59: un descanso en un día flexible saca sus horas de la semana.
+- `ShiftOverrides/OverrideRulesTests` (31 casos): la forma del cuerpo campo por campo y todos los errores juntos; los filtros de la lista y su cursor, que es del trabajador y del rango; y la lectura, la forma canónica y la fila rota de `DefinitionJson`.
+- `tests/Jornada.Modules.Attendance.Tests/Attendance/AttendanceDaysTests`: `RN_040_a_day_with_a_change_of_shift_is_Fixed_…`, con `WorkScheduleId`, `VersionId` y `Unscheduled` del contrato.
+- `tests/Jornada.SharedKernel.Tests/PermissionMatrixTranscriptionTests`: la fila de las sobrescrituras y su celda de `ShiftOverride.Manage`.
+- `tests/Jornada.IntegrationTests/ShiftOverrideEndpointsTests.cs` (7 pruebas, con Testcontainers; hoy fijo el 4-ene-2027):
+  - `RF_TUR_003_CA2_…`: RH sobrescribe el miércoles 6-ene de Ana con el turno de noche de otra plantilla. Comprueba la réplica con la misma `Idempotency-Key` y que `GetDayContextAsync` dé el turno de noche con la asignación que reemplaza. El 5 y el 7 siguen con su plantilla, y la lista lo trae. La bitácora tiene una entrada con su autor, sus campos y el motivo solo como resumen, y la cadena se verifica.
+  - `RN_040_…`: el equipo de Ana sigue una rotación. El descanso del martes 5-ene da `NonWorkingDay` con la posición que reemplaza, y el miércoles sigue igual. Un segundo cambio del día, turno o descanso, es 409 `DuplicateShiftOverride` y el primero queda.
+  - `RN_041_…`: un turno el 1-ene sin designación, la designación en un día que no es festivo y la designación con descanso son 400. Con designación, el 1-ene es `Holiday`, `DesignatedToWork` y programado. El descanso del 1-feb lo deja festivo.
+  - `RN_047_…`: el turno del sábado 9-ene lleva la semana a 48 h, sobre las 46 h de 2027, y se rechaza con el texto del art. 59, sin guardar. Con `acceptWarnings` se guarda con su advertencia desde el 9-ene. La lista da `warnings: null`, y la bitácora guarda `validationResult` y quién aceptó, sin el motivo en claro.
+  - `SEC_029_…`: Mara, jefa de Ana, crea y lee las de Ana, y Bruno no existe para ella (404 al leer y al crear). RH del centro crea las de Bruno y lee las de Ana; RH de otro centro recibe 404. El auditor lee y recibe 403 al crear, y nómina y el trabajador reciben 403. Lo rechazado no escribe nada.
+  - `SEC_003_…`: un trabajador de B y una versión de B no existen para A (404), y B queda sin sobrescrituras.
+  - Los rechazos campo por campo, de la versión (inexistente, sin horario, inactiva o sin tramos ese día), del día antes del alta y sin `Idempotency-Key`, sin escribir nada. Después, la lista por fecha en páginas, por rango y con el cursor de otro rango o de otro trabajador (400).
+- `ShiftRotationEndpointsTests`: `RN_040_a_worker_whose_team_follows_crew_B_…` de 3e se renombra `RF_TUR_003_CA1_…`, sin otro cambio.
+- `WorkScheduleEndpointsTests` (MINOR 4910472283 de #406): la clave `definition.days` del rechazo de una versión de días con un `flex` con contenido.
+- Web (MINOR 4910469204 de #406): `Assignments.test.tsx` abre "Terminar" de una asignación de rotación y ve su cuadrilla en la confirmación.
+- TST-050 (`Tst050/OperationFixtures.cs` y `Tst050Tests.cs`): `ShiftOverrides_List` y `ShiftOverrides_Create` entran en la matriz de roles y en SEC-003. Cada alta es un descanso en un día propio desde el 1-mar-2027. La versión de `definition` es JSON opaco para la matriz, así que el aislamiento de una versión de B lo prueba `ShiftOverrideEndpointsTests`.
+
+**RF-TUR-003 en `tools/gates/implemented-rf.txt`:** CA1 (3e, `ShiftRotationEndpointsTests.RF_TUR_003_CA1_…`) y CA2 (`ShiftOverrideEndpointsTests.RF_TUR_003_CA2_…`) quedan cubiertos de punta a punta, así que el RF se registra con `BLK-F2-003`. Lo que queda fuera no es un CA: quién autoriza cuando no es el autor (`ApprovedByUserId`, `PA-F2-003-16`) y deshacer o reemplazar una sobrescritura (`PA-F2-003-5`). Las demás pruebas se nombran por su regla (`RN_040_…`, `RN_041_…`, `RN_047_…`) o `SEC_…`. RF-TUR-008 sigue sin registrar: su CA2 es de 3j.
+
+**Trazabilidad de 3f:**
+
+| Origen | Código | Pruebas |
+|---|---|---|
+| RF-TUR-003 CA2; 07 `/employees/{employeeId}/shift-overrides`; `SUPUESTO` 61, 68, 72 y 73; `PA-F2-003-5` | `ShiftOverrideEndpoints`, `OverrideRules`, `CreateShiftOverrideHandler` y `ListShiftOverridesHandler` | `OverrideRulesTests` (31); `ShiftOverrideEndpointsTests.RF_TUR_003_CA2_…`, `RN_040_…` (409), `A_change_is_refused_field_by_field_…` |
+| RN-040 paso 1; RN-042 ("las sobrescrituras por fecha prevalecen"); RN-041; `SUPUESTO` 63 y 71 | `EffectiveDays.Override`, `EffectiveSchedules.OverridesAsync` y `SchedulingQueries.Schedule` | `OverrideDaysTests` (12); `ShiftOverrideEndpointsTests.RF_TUR_003_CA2_…` y `RN_040_…` |
+| Art. 75; RN-041 `DesignatedToWork`; NRM-036; `SUPUESTO` 64 | `CreateShiftOverrideHandler` y `EffectiveDays.Override` | `OverrideDaysTests.RN_041_a_change_that_designates_a_holiday_…`; `ShiftOverrideEndpointsTests.RN_041_…` |
+| RN-047 al sobrescribir; D14; `SUPUESTO` 66 y 74; `PA-F2-003-15` | `ScheduleWarnings.OfOverride`, `ScheduleActions.Decide` y `SchedulingAudit.Validation` | `OverrideWarningsTests` (11); `ShiftOverrideEndpointsTests.RN_047_…` |
+| "La versión existe en el tenant y trabaja ese día"; `SUPUESTO` 62 y 65 | `OverrideRules.ShiftAsync` y `CreateShiftOverrideHandler` | `ShiftOverrideEndpointsTests.A_change_is_refused_…` y `SEC_003_…` |
+| 04 §2.2 `ScheduleKind` y `ScheduleTemplateId`; `SUPUESTO` 70 y 71 | `ScheduleOfDay`, `AttendanceDays.ScheduleKind`, `AttendanceQueries` y `WorkdayInputsReader` | `AttendanceDaysTests.RN_040_a_day_with_a_change_of_shift_…` |
+| RF-ADM-017; `SUPUESTO` 35 | `SchedulingAudit.Actions.ShiftOverrideCreated` | `ShiftOverrideEndpointsTests.RF_TUR_003_CA2_…` y `RN_047_…` (entrada, resumen del motivo y cadena) |
+| SEC-002, SEC-003 (TST-050); 07 §2.4 | RLS y filtro de EF en cada lectura | `Tst050Tests` (SEC-003, `ShiftOverrides_List` y `_Create`); `ShiftOverrideEndpointsTests.SEC_003_…` |
+| SEC-029 (TST-050); 07 §2.2; `SUPUESTO` 67 | `Permissions.ShiftOverrideView` y `ShiftOverrideManage`, `PermissionMatrix` (versión 9) y `OverrideRules.EmployeeErrorAsync` | `Tst050Tests` (matriz de roles); `PermissionMatrixTranscriptionTests`; `ShiftOverrideEndpointsTests.SEC_029_…` |
+| 07 §1.4 (K) | `RequireIdempotencyKey` | `ShiftOverrideEndpointsTests.RF_TUR_003_CA2_…` (réplica) y `A_change_is_refused_…` (428) |
+| RN-040 paso 1 sobre RN-043 (día flexible de 3g); RN-047; `SUPUESTO` 75 | `EffectiveDays.Override`, `EffectiveDay.IsProgrammed` y `ProgrammedTime`, `ScheduleWarnings.OfOverride` | `OverrideFlexibleDaysTests` (5) |
+| MINOR 4910469204 y 4910472283 de #406 (3e); `SUPUESTO` 59 | `EndAssignmentPage.tsx` (`EndForm`) | `Assignments.test.tsx`; `WorkScheduleEndpointsTests.A_version_of_a_template_of_days_takes_a_null_or_empty_flex_…` |
+
+**Comandos y resultados (14-dic-2026; Docker disponible en local).** Primero sobre #406 (`0623c05`); después del rebase sobre `main` con #406 (`5d8db87`) y #407 (`d78b7a1`), se repiten el build, las pruebas unitarias, de API y de arquitectura, y parte de la integración:
+
+| Comando | Resultado |
+|---|---|
+| `dotnet build Jornada.slnx -c Release -warnaserror` | Compila: 0 advertencias y 0 errores, sobre `0623c05` y sobre `d78b7a1`. `openapi/v1.json` no cambia. |
+| `dotnet test --project tests/Jornada.Modules.Scheduling.Tests -c Release --no-build` | 629 de 629 (0 fallidas, 0 omitidas); 59 en `ShiftOverrides/`. |
+| `dotnet test --project tests/Jornada.Modules.Attendance.Tests -c Release --no-build` | 363 de 363. |
+| `dotnet test --project tests/Jornada.SharedKernel.Tests -c Release --no-build` | 420 de 420, con la transcripción de la matriz. |
+| `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build` | 309 de 309 sobre `d78b7a1` (307 sobre `0623c05`), incluidas la comparación con `openapi/v1.json` y `PersonalDataInventoryGateTests` de #407: 3f no agrega tablas, y `sched.ShiftOverride` ya está clasificada. |
+| `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build` | 230 de 230 sobre `d78b7a1` (225 sobre `0623c05`). |
+| `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build` y `tests/Jornada.Modules.Compliance.Tests` | 42 de 42 y 414 de 414. |
+| `dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build` con `--filter-class` de `*ShiftOverride*`, `*ShiftRotation*`, `*WorkSchedule*`, `*DayContext*`, `*EffectiveSchedule*`, `*ScheduleAssignment*`, `*MigrationsModel*` y `*RlsCoverage*`, sobre `0623c05` | 69 pruebas: 68 a la primera. La otra era la aserción nueva de `WorkScheduleEndpointsTests` (MINOR 4910472283 de #406) con `definition.flex`; con `definition.days`, la clase pasa 10 de 10. |
+| Lo mismo con `*WorkdayEndToEnd*`, `*RecalculateWorkday*` y `*ReportingDailyFact*` | 36 de 36. |
+| Lo mismo con `--filter-namespace Jornada.IntegrationTests.Tst050` | 6 de 6, sobre `0623c05` y sobre `d78b7a1`. |
+| Sobre `d78b7a1`, `*ShiftOverride*`, `*WorkScheduleEndpoints*`, `*ShiftRotationEndpoints*`, `*RlsCoverage*` y `*MigrationsModel*` | 46 de 46. |
+| `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 31 `.cs` nuevos o cambiados | Sin cambios. |
+| `pnpm install --frozen-lockfile` y `pnpm --filter @jornada/api-client generate` | Sin cambios en `git status`: el cliente generado es el de este PR. |
+| `pnpm --filter @jornada/api-client typecheck` y `pnpm --filter @jornada/web typecheck` | Sin errores. |
+| `pnpm --filter @jornada/web exec vitest run src/pages/schedules` | 2 archivos, 51 de 51. |
+| `eslint` y `prettier --check` sobre `EndAssignmentPage.tsx` y `Assignments.test.tsx` | Sin avisos ni cambios. Este documento está fuera de la lista de Prettier (`.prettierignore`). |
+| `python3 tools/check_rf_tests.py` | "RF-TUR-003: 2/2 CA con prueba nombrada." TST-090 se cumple para 25 RF. |
+| `python3 tools/check_sec_tests.py`, `tools/check_banned_packages.py` y `.github/scripts/check-pins.py` | Pasan: TST-093 se cumple para 24 requisitos, sin paquetes prohibidos. |
+| `python3 tools/check_expand_contract.py --base d78b7a1 --head HEAD` | Pasa: no hay migraciones. |
+| `python3 tools/check_conventional_commits.py --base d78b7a1 --head HEAD --pr-title "[BLK-F2-003] Sobrescrituras de horario por fecha (3f)"` | Pasa: un commit `feat(BLK-F2-003)`. |
+
+## 9. `SUPUESTO`
 
 1. `SUPUESTO:` **`PositionsJson` es un arreglo** con una entrada por posición desde la posición 0, así que `CycleLengthDays` es su longitud (06 solo dice "posición → `WorkScheduleVersionId` + día o `Rest`"). Una entrada es `"Rest"` o `{"workScheduleVersionId","day"}`: el turno de ese día de esa versión, con sus tramos, pausas y clasificación.
 2. `SUPUESTO:` **un ciclo tiene de 2 a 366 días** y al menos un turno. El tope cabe en `smallint` y cubre un ciclo anual. Un ciclo de 1 día es una plantilla diaria, y uno sin turnos no programa nada.
@@ -554,7 +668,7 @@ Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su d�
 7. `SUPUESTO:` **los límites legales salen del catálogo versionado** (`weekly_rest_days_per_6_worked`, `week_start_day` y, en 3b, `daily_max_hours.*`, `weekly_max_ordinary_hours` y `minors_*`), nunca de constantes (invariante 7). El único 7 del código es el número de días de una semana.
 8. `SUPUESTO:` **ninguna regla legal se acepta en silencio.** Lo que advierte (art. 61, 59, 63 y 69) se guarda solo con `acceptWarnings` y queda en `ValidationResultJson`, como en 4b-2; con `schedule_excess_action = block` en un nivel alcanzado, bloquea al asignar (`SUPUESTO` 20). Lo de menores bloquea siempre, sin `acceptWarnings` (RN-047, nivel F; RN-051; NRM-024).
 9. `SUPUESTO:` **una rotación con asignaciones no cambia sus posiciones, su ancla, su longitud ni sus desfases en la misma fila** (3d y 3e, hasta `PA-F2-003-4`). Hacerlo reescribiría días pasados, y con ellos las jornadas ya calculadas. `PUT` solo cambia el nombre y el estado, y agrega cuadrillas nuevas. Un cambio de ciclo es una rotación nueva con su asignación desde una fecha.
-10. `SUPUESTO:` **la forma de `flex`** (3c; corregido al implementarla): `{"flex":{"bandStart","bandEnd","coreStart"?,"coreEnd"?,"targetDailyMinutes"?,"targetWeeklyMinutes"?,"days":[…],"breaks"?:[…]}}`. `bandStart`, `bandEnd`, `coreStart` y `targetDailyMinutes` son los nombres del ejemplo de 06; `coreEnd`, `targetWeeklyMinutes`, `days` y `breaks` no salen en él. Lleva exactamente uno de los dos objetivos y los días de la semana que se trabajan. La clasificación del art. 60 de un día flexible usa el intervalo `[bandStart, bandStart + T_d]` más las pausas no computables (`SUPUESTO` 24 y 26). Este `SUPUESTO` decía antes `targetMinutes` y `weeklyTargetMinutes`, y que 06 solo nombraba `flex`, sin campos: el ejemplo de 06 sí los nombra (§11).
+10. `SUPUESTO:` **la forma de `flex`** (3c; corregido al implementarla): `{"flex":{"bandStart","bandEnd","coreStart"?,"coreEnd"?,"targetDailyMinutes"?,"targetWeeklyMinutes"?,"days":[…],"breaks"?:[…]}}`. `bandStart`, `bandEnd`, `coreStart` y `targetDailyMinutes` son los nombres del ejemplo de 06; `coreEnd`, `targetWeeklyMinutes`, `days` y `breaks` no salen en él. Lleva exactamente uno de los dos objetivos y los días de la semana que se trabajan. La clasificación del art. 60 de un día flexible usa el intervalo `[bandStart, bandStart + T_d]` más las pausas no computables (`SUPUESTO` 24 y 26). Este `SUPUESTO` decía antes `targetMinutes` y `weeklyTargetMinutes`, y que 06 solo nombraba `flex`, sin campos: el ejemplo de 06 sí los nombra (§12).
 11. `SUPUESTO:` **los días evaluados de una rotación son los de 4b-2:** desde el primer día de su asignación (o desde hoy, al guardarla sin asignar) hasta 60 días después del más tardío entre hoy (UTC) y ese día, partiendo en cada cambio de versión legal (3b y 3e).
 12. `SUPUESTO:` **los turnos de una rotación se leen en hora de reloj, en UTC,** en el primer día de cada versión legal, igual que los días de una plantilla en 4b-2. Una rotación no tiene zona. La zona real del trabajador entra con sus días (3i) y en el cálculo de la jornada.
 13. `SUPUESTO:` **el art. 61 de una rotación junta las posiciones con las mismas horas y el mismo tipo** en una advertencia. Así un ciclo largo no repite la misma frase por cada día.
@@ -625,8 +739,23 @@ Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su d�
 58. `SUPUESTO:` **`/work-schedules` devuelve el `id` de cada versión** (3e). 07 no da el esquema de la respuesta, y sin el id un cliente no puede nombrar el turno de una posición (`positions[i].workScheduleVersionId`). Es un campo nuevo en la respuesta: lo que ya se leía no cambia.
 59. `SUPUESTO:` **la web solo nombra la rotación en la lista de asignaciones** ("Rotación, cuadrilla B"). Sin esto, una asignación sin plantilla saldría como "Plantilla no disponible". Crear y asignar rotaciones en la web es de UX-095 (3m en adelante).
 60. `SUPUESTO:` **el `ScheduleKind` de un día de rotación es `Rotating`**, en turno o en descanso, sea cual sea la plantilla del turno (04 §2.2). `ScheduleTemplateId` del hecho diario es la plantilla del turno del día, y es nulo en un descanso.
+61. `SUPUESTO:` **`DefinitionJson` de una sobrescritura tiene la forma de una posición de rotación** (3f): `"Rest"` o `{"workScheduleVersionId","day"}`, el turno del día nombrado de una versión. 06 dice "tramos y pausas del día o `Rest`": el turno nombra el día de una versión que no cambia, en vez de copiar sus tramos y pausas, igual que una posición (`SUPUESTO` 1 y 32). Los tramos se ponen en la fecha de la sobrescritura y en la zona del trabajador (`SUPUESTO` 54). Se guarda en la forma canónica de 3a, y una fila que el módulo no lee es una fila rota, no un día sin horario.
+62. `SUPUESTO:` **la versión de una sobrescritura sigue la regla de `SUPUESTO` 50.** Debe existir en el tenant (si no, 404), ser de una plantilla `Fixed` o `WeeklyVariable` activa (si no, 400 en `definition.workScheduleVersionId`) y tener tramos el día nombrado (si no, 400 en `definition.day`). Puede ser una versión cerrada.
+63. `SUPUESTO:` **una sobrescritura no mueve el descanso semanal** (RN-041). Un descanso deja el `RestDay` como está y convierte cualquier otro día en `NonWorkingDay`, o en `Holiday` si hay festivo: no crea un `RestDay` nuevo. Un turno en el `RestDay` lo deja `RestDay` con el turno programado: trabajar en él sigue siendo descanso laborado (RN-049 `RestDayWorkMinutes`, art. 73), y RN-047 lo advierte por el art. 69. En los indicadores de 04 el día no entra en `PROG`, porque es `RestDay`, y así no cuenta como falta si no se trabaja: el art. 73 no obliga a trabajar el día de descanso. Cambiar el día de descanso de una semana es `PA-F2-003-17`.
+64. `SUPUESTO:` **la designación de un festivo para laborar** (art. 75; RN-041 `DesignatedToWork`) va solo con un turno y en un día de descanso obligatorio del trabajador: los festivos de su día efectivo, nacionales y de su calendario (RN-048). Un turno en un festivo la necesita: sin ella no programaría nada (RN-041), así que es 400 y no un turno perdido. El día designado sigue siendo `Holiday`, o `RestDay` si ya lo era, con `DesignatedToWork` y el turno programado. Un descanso en un festivo lo deja festivo.
+65. `SUPUESTO:` **la sobrescritura es de un día en que el trabajador tiene relación laboral y adscripción vigentes**, que es lo que da un día a RN-040; si no, es 400 en `workdayDate`. Puede ser un día pasado, como una asignación. El bloqueo en periodo cerrado (RF-TUR-010 CA2, RN-224) llega con BLK-F3-001. Una sobrescritura de un día ya calculado no lo recalcula sola (`SUPUESTO` 69).
+66. `SUPUESTO:` **RN-047 de una sobrescritura mide lo que agrega, y todo advierte** (3f). Usa los valores legales del día. En el día revisa los art. 61 y 63 del turno. En su semana de calendario (`week_start_day`, RN-006), el art. 59 solo si la sobrescritura sube las horas de una semana que queda sobre el máximo, y el art. 69 solo si le quita un `RestDay` sin turno y queda con menos de `weekly_rest_days_per_6_worked`. También advierte por el art. 69 si el día, que la sobrescritura programa, hace más de 7 − `weekly_rest_days_per_6_worked` días programados seguidos, aunque crucen dos semanas. Los días alrededor se leen con su horario efectivo, también con sus otras sobrescrituras. Cada advertencia aplica desde la fecha del cambio. `ScheduleActions.Decide` recibe cero niveles alcanzados, así que todo advierte, como al asignar una rotación (`SUPUESTO` 49). La política del trabajador y los menores llegan con 3i (`PA-F2-003-6` y `PA-F2-003-10`).
+67. `SUPUESTO:` **quién crea y lee una sobrescritura** (3f). Hay dos permisos nuevos en `API-Admin-Policies` (matriz versión 9). `ShiftOverride.View` lo tienen el jefe sobre su equipo, RH y el auditor sobre su alcance, el administrador y soporte. `ShiftOverride.Manage` lo tienen el jefe sobre su equipo, RH sobre su alcance y el administrador. La fila de 07 dice "MGR, HR"; el administrador tiene todo el grupo y la lectura sigue al grupo (AUD O R, SUP R), como en las demás filas. `Policy.View` y `Policy.Manage` no sirven porque no son del jefe. 07 §2.3 no da `API-Admin-Policies` al jefe (§12, hueco 37). El trabajador debe estar en el alcance de quien llama. Uno fuera de él es 404, igual que uno de otro tenant o que no existe (07 §1.3 y §2.2), para que un jefe no sepa si existe el trabajador de otro equipo.
+68. `SUPUESTO:` **un segundo `POST` del mismo día es 409 con el código nuevo `DuplicateShiftOverride`** (`PA-F2-003-5`). 07 §1.3 no tiene un código para esto. El mensaje dice dónde consultar la que ya existe. Se revisa antes de escribir, y por la llave única de 3d cuando llegan dos a la vez.
+69. `SUPUESTO:` **una sobrescritura no publica evento.** 07 §5.2 no tiene uno para ella, y `ScheduleAssignmentChangedV1`, el de las asignaciones, todavía no tiene consumidor (ADR-IMP-008). Por eso no pone su día en `att.RecalcQueue`: el día de una jornada ya calculada toma el turno nuevo cuando otra causa lo recalcula, igual que hoy con un cambio de asignación. Cuando haya consumidor, la sobrescritura necesita su evento o el de las asignaciones (§12, hueco 39).
+70. `SUPUESTO:` **el `ScheduleKind` de un día con sobrescritura** (04 §2.2) es `Rotating` si la asignación que reemplaza es de una rotación, y `Fixed` en cualquier otro caso: un turno o un descanso conocido de antemano, sea cual sea la plantilla asignada. `ScheduleTemplateId` del hecho diario es la plantilla del turno de la sobrescritura, y es nulo en un descanso.
+71. `SUPUESTO:` **el contexto del día separa la asignación de la sobrescritura** (3f). `ScheduleOfDay.Assignment` sigue siendo la asignación de RN-040 paso 2, la que la sobrescritura reemplaza ese día. `Override` (`ShiftOverrideOfDay`) es la sobrescritura, y los valores calculados `WorkScheduleId` y `VersionId` dicen qué rige el día: los de la sobrescritura si la hay, o los de la asignación. Con sobrescritura, el día no es "sin horario" (RN-044), aunque la asignación lo sea. Attendance lee esos dos valores (`ScheduleVersionId` del hecho diario).
+72. `SUPUESTO:` **el motivo es texto tal cual y `ApprovedByUserId` queda nulo** (3f). `reason` lleva de 1 a 200 caracteres sin caracteres de control, y se guarda recortado; la bitácora solo guarda su resumen (`SUPUESTO` 35, `PA-F2-003-13`). 06 da `ApprovedByUserId` sin decir quién aprueba ni cuándo. 07 no tiene un paso de aprobación, y quien crea la sobrescritura ya tiene el permiso para hacerlo, así que la columna queda nula y el cuerpo no la acepta (400 por campo desconocido). Ver `PA-F2-003-16`.
+73. `SUPUESTO:` **la lista de sobrescrituras de un trabajador** va por fecha y después por id. `from` y `to` son opcionales e incluyentes, y `to` antes de `from` es 400. `limit` va de 1 a 200 (50 por omisión), con `nextCursor`, que solo sirve para el mismo trabajador y el mismo rango (07 §1.5). Da `warnings: null`.
+74. `SUPUESTO:` **la validación de RN-047 de una sobrescritura se guarda en la bitácora** (3f), como la de una rotación (`SUPUESTO` 48). 06 no da a `ShiftOverride` las columnas `ValidationResultJson` y `AcceptedWarningsByUserId`. La entrada `ShiftOverrideCreated` lleva `validationResult` (el día evaluado y cada advertencia) y, si hubo advertencias, `acceptedWarningsByUserId`. El `POST` devuelve `warnings`; la lista da `null`.
+75. `SUPUESTO:` **RN-047 de una sobrescritura cuenta los días flexibles con su `S_d`** (3f, sobre 3g). Un día de una plantilla flexible alrededor del cambio es un día programado (art. 69) y suma su `S_d` a la semana (art. 59): `T_d` con objetivo diario y, con objetivo semanal, el `L_d` del día, como lo escriben RN-043 y RN-047 ("Σ S_d de la semana"). Con objetivo semanal eso puede advertir de una semana que `T_w` no excede, porque al guardar la plantilla la semana es `T_w` (`SUPUESTO` 37; §12, hueco 27). Es la opción conservadora: solo advierte, nunca bloquea, y se guarda con `acceptWarnings`. Un día flexible nunca es `RestDay`, y una sobrescritura lo reemplaza entero: el día queda sin banda.
 
-## 9. `PREGUNTA ABIERTA`
+## 10. `PREGUNTA ABIERTA`
 
 1. `PREGUNTA ABIERTA (PA-F2-003-1):` **¿Toda posición de descanso de una rotación es `RestDay`?** Para un ciclo 4×4 (cuatro días de trabajo y cuatro de descanso), ¿son descanso semanal los cuatro días, o solo los que se designan (y los demás `NonWorkingDay`, donde trabajar es tiempo extra y no "descanso laborado")? RN-041 habla de "días libres de la semana" de un horario, y RF-TUR-008 dice que los descansos "se derivan del horario o la rotación". Elección conservadora (3a): solo los designados por semana de calendario, igual que en una plantilla. Así no se inflan `RestDayWorkMinutes` ni la prima del art. 73. El 7.º día de RN-050 sigue protegiendo.
 2. `PREGUNTA ABIERTA (PA-F2-003-2):` **¿Quién declara los días de descanso de quien no tiene horario** (RN-044, RF-TUR-013) y dónde se guardan? Viene abierta desde BLK-F1-004 (el campo `restDays`). Mientras, sin horario no hay `RestDay`.
@@ -634,7 +763,7 @@ Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su d�
    - La alternativa para la clasificación es el tipo más estricto de cualquier entrada dentro de la banda (desde `LateRef`). Protege más a quien entra tarde cuando la banda llega a la noche, pero programa un `L_d` más bajo a quien entra temprano. Cambia una línea de `FlexibleSchedule.Resolve`.
    - Con objetivo semanal, la alternativa a `SUPUESTO` 24 es repartir `T_w` entre los días trabajados como `S_d`, en vez de `L_d`.
 4. `PREGUNTA ABIERTA (PA-F2-003-4):` **¿Se versiona una rotación?** 06 no le da vigencia y 07 permite `PUT /shift-rotations`. Elección conservadora: `SUPUESTO` 9.
-5. `PREGUNTA ABIERTA (PA-F2-003-5):` **¿Cómo se deshace o reemplaza una sobrescritura?** 07 solo tiene `GET/POST /employees/{employeeId}/shift-overrides`, y 06 la hace única por día. Elección conservadora: un segundo `POST` del mismo día es 409. Deshacerla espera la respuesta; mientras, se corrige con otra sobrescritura en otro día o con una corrección de la jornada.
+5. `PREGUNTA ABIERTA (PA-F2-003-5):` **¿Cómo se deshace o reemplaza una sobrescritura?** 07 solo tiene `GET/POST /employees/{employeeId}/shift-overrides`, y 06 la hace única por día. Elección conservadora: un segundo `POST` del mismo día es 409. Deshacerla espera la respuesta; mientras, se corrige con otra sobrescritura en otro día o con una corrección de la jornada. 3f la sigue: el 409 lleva el código nuevo `DuplicateShiftOverride` (`SUPUESTO` 68).
 6. `PREGUNTA ABIERTA (PA-F2-003-6):` **¿Qué se bloquea para un menor al programar?** RN-047 dice "< 18: domingo o festivo programado". 10 dice "domingo o con extra". 07 dice "`block` en menores" en `/work-schedules`, pero una plantilla no tiene trabajador. Elección conservadora:
    - Se bloquea toda asignación, sobrescritura o versión que, para un menor alcanzado en la fecha, programe domingo o festivo, `S_d > L_d` o una semana sobre el máximo (lo que sería extra programada).
    - Si es menor de 16, también lo que pase de 6 h al día o de 3 h seguidas sin reposo de 1 h.
@@ -647,11 +776,13 @@ Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su d�
 10. `PREGUNTA ABIERTA (PA-F2-003-10):` **¿En qué nivel se lee `schedule_excess_action`** cuando la plantilla o la rotación no tiene trabajador? Elección conservadora: al guardar una plantilla o rotación se advierte siempre. Se bloquea al asignar, si la política vigente en algún nivel alcanzado dice `block`. 3b lo implementa en `ScheduleActions.Decide`: sin niveles alcanzados, advierte; con `block` en alguno, bloquea (§3).
 11. `PREGUNTA ABIERTA (PA-F2-003-11):` **¿A qué fecha se atribuye la prima dominical** de una jornada que cruza la medianoche (VL-04, README §4.1)? RN-049 usa `premium_day_attribution = workday_date`, y el reparto calendario ya se exporta. 3j sigue RN-049 tal cual.
 12. `PREGUNTA ABIERTA (PA-F2-003-12):` **¿Qué política decide si el faltante de horas es informativo o una incidencia?** RN-043 dice "informativo o incidencia según política", pero 03 §12.3 no tiene esa clave. Tampoco dice qué semana se mide con objetivo semanal. Elección conservadora: 3c solo da la cifra (`SUPUESTO` 25) y, hasta que haya clave, es informativa: no genera incidencia ni descuento. Lo decide el dueño antes de que BLK-F2-005 (o quien la use) la muestre.
-13. `PREGUNTA ABIERTA (PA-F2-003-13):` **¿`ShiftOverride.Reason` es texto libre o un catálogo de motivos?** 06 §1.3 deja el texto libre en las tablas `*Note`, que se pueden suprimir. Sin embargo, ENT-ShiftOverride da `Reason nvc(200)?` sin marcarlo como dato personal. Un motivo libre puede hablar de la salud o la familia del trabajador. Elección conservadora (3d): la columna es la de 06 y la bitácora la trata como dato personal (`SUPUESTO` 35). 3f necesita la respuesta para su contrato: ¿un catálogo, una nota suprimible con su retención, o el texto tal cual?
+13. `PREGUNTA ABIERTA (PA-F2-003-13):` **¿`ShiftOverride.Reason` es texto libre o un catálogo de motivos?** 06 §1.3 deja el texto libre en las tablas `*Note`, que se pueden suprimir. Sin embargo, ENT-ShiftOverride da `Reason nvc(200)?` sin marcarlo como dato personal. Un motivo libre puede hablar de la salud o la familia del trabajador. Elección conservadora (3d): la columna es la de 06 y la bitácora la trata como dato personal (`SUPUESTO` 35). 3f necesita la respuesta para su contrato: ¿un catálogo, una nota suprimible con su retención, o el texto tal cual? 3f la sigue con `SUPUESTO` 72: texto tal cual de 1 a 200 caracteres, y en la bitácora solo su resumen.
 14. `PREGUNTA ABIERTA (PA-F2-003-14):` **¿Un horario flexible puede ser jornada continua (art. 63)?** `flex` no tiene `continuous`, y 06 no lo dice. Elección conservadora (3g, `SUPUESTO` 41): no lo es, así que el art. 63 no se advierte al guardar y el cálculo no lo trata como `ContinuousShift`. La alternativa es agregar `flex.continuous` y evaluarlo sobre el intervalo que clasifica 3c, como el de una plantilla.
 15. `PREGUNTA ABIERTA (PA-F2-003-15):` **¿Dónde se guarda la validación de RN-047 de una rotación y de su asignación?** RN-047 la pide "al guardar o asignar", y D14 pide que la aceptación conste. Sin embargo, 06 solo da `ValidationResultJson` y `AcceptedWarningsByUserId` a una versión de plantilla. Elección conservadora (3e): la entrada de bitácora de cada alta las lleva (`SUPUESTO` 48). Las opciones son agregar esas dos columnas a `ShiftRotation` y a `ScheduleAssignment` con una migración de expansión, o dejarlo en la bitácora. También falta decidir si la asignación de una plantilla debe evaluarse al asignar (`SUPUESTO` 49).
+15. `PREGUNTA ABIERTA (PA-F2-003-16):` **¿Quién autoriza una sobrescritura, y cuándo se llena `ApprovedByUserId`?** 02 RF-TUR-003, 03 RN-040 y 06 la llaman "cambio de turno autorizado", y 06 da a ENT-ShiftOverride `ApprovedByUserId`. Sin embargo, 07 solo tiene `POST`, sin un paso de aprobación ni un estado pendiente. Elección conservadora (3f): quien tiene `ShiftOverride.Manage` en su alcance (jefe o RH) la crea, queda como autor en `CreatedByUserId` y en la bitácora, y `ApprovedByUserId` queda nulo (`SUPUESTO` 72). Las opciones son: (a) que el autor sea quien autoriza y la columna se llene con él; (b) un flujo de aprobación, por ejemplo jefe propone y RH aprueba, que no aplica la sobrescritura hasta aprobarla; (c) quitar la columna.
+16. `PREGUNTA ABIERTA (PA-F2-003-17):` **¿Puede una sobrescritura mover el descanso semanal?** El art. 69 da un día de descanso por cada seis de trabajo, y RF-TUR-003 solo habla de "sobrescrituras puntuales por fecha", sin decir qué pasa con el descanso de la semana. Si un trabajador descansa el miércoles en vez del domingo, ¿el miércoles pasa a ser su `RestDay` de esa semana y el domingo un día libre o laborable, o el domingo sigue siendo el descanso semanal y trabajarlo es descanso laborado (RN-049, art. 73)? Elección conservadora (3f): la sobrescritura no mueve el `RestDay` (`SUPUESTO` 63). Un turno en él es trabajo en descanso con su prima, y RN-047 lo advierte por el art. 69. Moverlo cambiaría `RestDayWorkMinutes` y la prima del art. 73, así que necesita la decisión del dueño, y quizá una marca en la sobrescritura ("día de descanso de la semana").
 
-## 10. Trazabilidad por parte
+## 11. Trazabilidad por parte
 
 | Parte | RF y CA | RN, NRM | Entidades y API | Pruebas |
 |---|---|---|---|---|
@@ -659,8 +790,8 @@ Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su d�
 | 3b | RF-TUR-002 CA1 y CA2, RF-TUR-005 y RF-TUR-006 CA2 en rotaciones (el mensaje; RF-TUR-002 y 006 ya están registrados por BLK-F1-004 con las plantillas) | RN-047 (las cinco filas y la acción), RN-045, RN-046, RN-051, RN-006; NRM-020, NRM-022, NRM-024, NRM-033 | — (claves `minors_*` en `Platform.Contracts`) | TST-015 y TST-016, partes puras (§3) |
 | 3c | RF-TUR-004 (el cálculo de CA1; se acredita en 3g; CA2 con BLK-F2-005) | RN-043, RN-045, RN-046, RN-060, RN-041; NRM-020 | — (forma de `flex` de ENT-WorkScheduleVersion) | — (unitarias, §4) |
 | 3d | — (sin API: los CA se acreditan con 3e, 3f y 3h) | RN-040, RN-042; NRM-021 (la columna del riesgo) | ENT-ShiftRotation con sus cuadrillas, ENT-ShiftOverride, ENT-WorkWeekDistribution; las FK de ENT-ScheduleAssignment | TST-046 y TST-049 de las cuatro tablas (`ShiftRotationSchemaTests`, §5) |
-| 3e | RF-TUR-003 CA1 y RF-TUR-008 CA1 de punta a punta (los RF se acreditan con CA2: 3f, y 3j con BLK-F2-011), RF-TUR-010 (asignar rotaciones) | RN-040, RN-041, RN-042, RN-045, RN-047; NRM-033 | `/shift-rotations`, `/schedule-assignments` y el `id` de versión en `/work-schedules` (API-Admin-Policies); `GetDayContextAsync` | TST-050 (SEC-003 y SEC-029) de `/shift-rotations` (`ShiftRotationEndpointsTests`, §7) |
-| 3f | RF-TUR-003 CA2 | RN-040 (1), RN-041 (`DesignatedToWork`); NRM-036 | ENT-ShiftOverride, `/employees/{employeeId}/shift-overrides` | — |
+| 3e | RF-TUR-003 CA1 y RF-TUR-008 CA1 de punta a punta (RF-TUR-003 se registra con CA2 en 3f; RF-TUR-008, con CA2 en 3j y BLK-F2-011), RF-TUR-010 (asignar rotaciones) | RN-040, RN-041, RN-042, RN-045, RN-047; NRM-033 | `/shift-rotations`, `/schedule-assignments` y el `id` de versión en `/work-schedules` (API-Admin-Policies); `GetDayContextAsync` | TST-050 (SEC-003 y SEC-029) de `/shift-rotations` (`ShiftRotationEndpointsTests`, §7) |
+| 3f | RF-TUR-003 CA2 de punta a punta (RF-TUR-003 queda registrado, con CA1 de 3e) | RN-040 (1), RN-041 (`DesignatedToWork`), RN-047; NRM-020, NRM-033, NRM-036 | ENT-ShiftOverride, `/employees/{employeeId}/shift-overrides`; `GetDayContextAsync` | TST-050 (SEC-003 y SEC-029) de las sobrescrituras (`ShiftOverrideEndpointsTests`, §8) |
 | 3g | RF-TUR-004 CA1 (de punta a punta: plantilla guardada, día efectivo, marcajes reales y jornada; el RF no se registra porque CA2 es de BLK-F2-005) | RN-043, RN-047 (plantilla flexible), RN-040, RN-041, RN-004, RN-005, RN-060, RN-071; NRM-020 | ENT-WorkScheduleVersion (`flex`), `/work-schedules`, `ScheduledHours` de `GetDayContextAsync` | `WorkdayEndToEndTests.RF_TUR_004_CA1_…`, `WorkScheduleEndpointsTests.RF_TUR_004_…` y unitarias (§6) |
 | 3h | RF-TUR-002 (con documento) | RN-047 (art. 61 con acuerdo); NRM-021 | ENT-WorkWeekDistribution, `/work-week-distributions` | — |
 | 3i | — | RN-051, RN-046; NRM-024 | consulta de edades en `Organization.Contracts` | TST-015 (programación) |
@@ -674,12 +805,12 @@ Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su d�
 - RF-TUR-004 CA2 y RF-TUR-007 CA1 miden el retardo (RN-061), que es de BLK-F2-005 ("RF-TUR-007 (uso)"). Este bloque da `LateRef`, `ExpectedStart` y las tolerancias; los CA se acreditan cuando BLK-F2-005 calcule el retardo.
 - RF-TUR-007 CA2 (RN-071) ya lo calcula BLK-F1-016. Se acredita junto con CA1.
 
-## 11. Conflictos y huecos en los documentos
+## 12. Conflictos y huecos en los documentos
 
-Ninguno hace incompatibles las partes 3a a 3e ni la 3g. Los que tocan partes futuras llevan su `SUPUESTO` o su `PREGUNTA ABIERTA`.
+Ninguno hace incompatibles las partes 3a a 3g. Los que tocan partes futuras llevan su `SUPUESTO` o su `PREGUNTA ABIERTA`.
 
 1. **Nombres de las edades:** 03 RN-051 dice `Turns16On` y `Turns18On`; 06 y el código dicen `Age16Date` y `MajorityDate` (D36).
-2. **"Terminado cuando" incluye CA de otro bloque:** RF-TUR-004 CA2 y RF-TUR-007 CA1 son retardos de BLK-F2-005, que depende de este bloque (§10).
+2. **"Terminado cuando" incluye CA de otro bloque:** RF-TUR-004 CA2 y RF-TUR-007 CA1 son retardos de BLK-F2-005, que depende de este bloque (§11).
 3. **Menores al programar:** RN-047 ("domingo o festivo"), 10 ("domingo o con extra") y 07 ("`block` en menores" en plantillas) no dicen lo mismo (`PA-F2-003-6`).
 4. **Tolerancias:** RF-TUR-001 y UX-095 las ponen por plantilla, pero 03 §12.3 y 06 no tienen dónde guardarlas. Además, la ventana de marcaje anticipado no tiene clave (`PA-F2-003-8`).
 5. **Forma de `flex` y de `PositionsJson`:** 06 no define `PositionsJson`, y de `flex` solo da un ejemplo (`SUPUESTO` 1, 10 y 22).
@@ -713,8 +844,16 @@ Ninguno hace incompatibles las partes 3a a 3e ni la 3g. Los que tocan partes fut
 33. **El id de la versión:** 07 no da el esquema de `/work-schedules`, y sin el id de la versión no se puede escribir una posición (`SUPUESTO` 58).
 34. **`schedule_excess_action` al asignar:** leerlo por nivel necesita el alcance de una asignación y las políticas de cada nivel, y `Organization.Contracts` no da ninguna de las dos (`SUPUESTO` 49; 3i).
 35. **Asignar una plantilla y RN-047:** RN-047 dice "al guardar o asignar", pero la asignación de una plantilla (4d-1) no se evalúa, porque su versión ya se evaluó al guardarse. 3e evalúa solo la asignación de una rotación (`SUPUESTO` 49; `PA-F2-003-15`).
+36. **Forma de `DefinitionJson` de una sobrescritura:** 06 dice "tramos y pausas del día o `Rest`" sin dar su forma. 3f nombra el día de una versión, como una posición de rotación (`SUPUESTO` 61).
+37. **El jefe y las sobrescrituras:** la fila de `/employees/{employeeId}/shift-overrides` en 07 dice "MGR, HR", pero 07 §2.3 no da `API-Admin-Policies` al jefe (MGR "—"). 3f sigue la fila, con dos permisos propios (`SUPUESTO` 67).
+38. **El conflicto de una sobrescritura repetida:** 06 la hace única por trabajador y día, pero 07 §1.3 no tiene un código para el segundo `POST`. 3f usa el código nuevo `DuplicateShiftOverride` (409) (`SUPUESTO` 68; `PA-F2-003-5`).
+39. **Sin evento de una sobrescritura:** 07 §5.2 tiene `ScheduleAssignmentChangedV1` para que Attendance recalcule, pero no tiene evento de sobrescritura, que también cambia la jornada de un día. Mientras no haya consumidor (ADR-IMP-008), ni una ni otra recalculan un día ya calculado (`SUPUESTO` 69).
+40. **"Cambio autorizado" y `ApprovedByUserId`:** 02, 03 y 06 llaman a la sobrescritura "cambio de turno autorizado", y 06 tiene `ApprovedByUserId`, pero 07 no tiene un paso de aprobación (`SUPUESTO` 72; `PA-F2-003-16`).
+41. **Validación de una sobrescritura:** RN-047 se evalúa "al guardar o asignar" y D14 pide que la aceptación conste, pero 06 no da a ENT-ShiftOverride `ValidationResultJson` ni `AcceptedWarningsByUserId` (`SUPUESTO` 74), igual que el hueco 31.
+42. **RN-041 y las sobrescrituras:** RN-041 dice cómo se designa un festivo para laborar (`DesignatedToWork`), pero no qué tipo de día tiene un descanso o un turno de una sobrescritura, ni si una sobrescritura puede mover el descanso semanal. Tampoco 04 `PROG` dice si un turno programado en el `RestDay` es un día programado (`SUPUESTO` 63 y 64; `PA-F2-003-17`).
+43. **`ScheduleKind` de un día sobrescrito:** 04 §2.2 da `Fixed`, `Rotating`, `Flexible` y `None`, sin decir cuál tiene un día que rige una sobrescritura (`SUPUESTO` 70).
 
-## 12. Cambios a docs propuestos
+## 13. Cambios a docs propuestos
 
 Solo son propuestas. Van en un PR de documentación aparte, con `validate_contracts.py --update-manifest`, y no forman parte de este PR.
 
@@ -759,8 +898,21 @@ Solo son propuestas. Van en un PR de documentación aparte, con `validate_contra
   - En `/schedule-assignments`: `shiftRotationId`, `crewCode` y `acceptWarnings`, con `ScheduleWarningsNotAccepted`.
   - El `id` de cada versión en `/work-schedules` (`SUPUESTO` 58).
 - 03 RN-047 (3e): decir si la asignación de una plantilla se evalúa al asignar (`SUPUESTO` 49).
+- 06 ENT-ShiftOverride (3f):
+  - La forma de `DefinitionJson`: `"Rest"` o `{"workScheduleVersionId","day"}`, como una posición de rotación (`SUPUESTO` 61).
+  - `ValidationResultJson` y `AcceptedWarningsByUserId`, como en ENT-WorkScheduleVersion, o decir que la bitácora es el registro (`SUPUESTO` 74; `PA-F2-003-15`).
+  - Quién llena `ApprovedByUserId` y cuándo, o quitarla (`PA-F2-003-16`).
+- 07 API-Admin-Policies (3f):
+  - El cuerpo de `POST /employees/{employeeId}/shift-overrides`: `workdayDate`, `definition`, `isHolidayWorkDesignation`, `reason` y `acceptWarnings`, con `ScheduleWarningsNotAccepted`; y los filtros `from` y `to` de la lista (`SUPUESTO` 73).
+  - En §1.3, el código `DuplicateShiftOverride` (409) (`SUPUESTO` 68).
+  - En §2.3, dar al jefe (T) las sobrescrituras de su equipo, que pide la fila "MGR, HR", o quitarlo de la fila (`SUPUESTO` 67).
+  - En §5.2, un evento de sobrescritura para Attendance, o decir que `ScheduleAssignmentChangedV1` también la cubre (`SUPUESTO` 69).
+- 03 RN-041 (3f): el tipo de día de un descanso y de un turno de una sobrescritura, y si una sobrescritura mueve el descanso semanal (`SUPUESTO` 63 y 64; `PA-F2-003-17`).
+- 04 §2.2 (3f): el `ScheduleKind` de un día con sobrescritura (`SUPUESTO` 70).
+- 02 RF-TUR-003 (3f): decir quién autoriza el cambio de turno de la descripción (`PA-F2-003-16`).
+- 03 RN-047 (3f): decir qué suma a la semana un día flexible con objetivo semanal cuando una sobrescritura cambia otro día de ella (`SUPUESTO` 75).
 
-## 13. Cómo se valida
+## 14. Cómo se valida
 
 ```bash
 dotnet restore Jornada.slnx --locked-mode
@@ -773,4 +925,4 @@ python3 tools/check_rf_tests.py && python3 tools/check_sec_tests.py && python3 t
 python3 tools/check_expand_contract.py --base origin/main --head HEAD
 ```
 
-Las partes 3a, 3b y 3c no tienen integración: no tocan SQL. La 3d (`ShiftRotationSchemaTests`), la 3g (`WorkScheduleEndpointsTests`, `DayContextTests`, `EffectiveScheduleTests` y `WorkdayEndToEndTests`, con `WorkdayEndToEndTests.Flexible.cs`) y la 3e (`ShiftRotationEndpointsTests` y TST-050) sí: necesitan Docker por Testcontainers, así que corren en CI con `dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build`. En local se puede correr solo una clase con `-- --filter-class "Jornada.IntegrationTests.WorkScheduleEndpointsTests"`. La 3e cambia también `openapi/v1.json` y el cliente generado: `pnpm --filter @jornada/api-client generate` no debe dejar cambios, y la web se valida con `pnpm --filter @jornada/web typecheck` y `pnpm --filter @jornada/web test`.
+Las partes 3a, 3b y 3c no tienen integración: no tocan SQL. La 3d (`ShiftRotationSchemaTests`), la 3g (`WorkScheduleEndpointsTests`, `DayContextTests`, `EffectiveScheduleTests` y `WorkdayEndToEndTests`, con `WorkdayEndToEndTests.Flexible.cs`) la 3e (`ShiftRotationEndpointsTests` y TST-050) y la 3f (`ShiftOverrideEndpointsTests` y TST-050) sí: necesitan Docker por Testcontainers, así que corren en CI con `dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build`. En local se puede correr solo una clase con `-- --filter-class "Jornada.IntegrationTests.WorkScheduleEndpointsTests"`. La 3e y la 3f cambian también `openapi/v1.json` y el cliente generado: `pnpm --filter @jornada/api-client generate` no debe dejar cambios, y la web se valida con `pnpm --filter @jornada/web typecheck` y `pnpm --filter @jornada/web test`.

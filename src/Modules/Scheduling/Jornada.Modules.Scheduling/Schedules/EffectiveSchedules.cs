@@ -36,7 +36,8 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
     /// labour relation and an adscription in force. The days before the hire date, after the termination date or of a worker of another tenant are left
     /// out (an id of another tenant is not a worker here: row-level security).
     /// <list type="number">
-    /// <item>RN-040 step 1 (the override of a day, 06 ENT-ShiftOverride) does not exist yet: no day has one.</item>
+    /// <item>RN-040 step 1: the change of shift of the day (06 ENT-ShiftOverride; BLK-F2-003 part 3f) wins over the assignments, rotations included
+    /// (RN-042: "las sobrescrituras por fecha prevalecen"), on top of the day that steps 2 and 3 give (<see cref="EffectiveDays.Override"/>).</item>
     /// <item>Step 2: the assignment of <see cref="AssignmentPrecedence.Choose"/> among those of the worker, their groups of policies, their teams, their
     /// work site and their employer in force on each day, and of the whole tenant; then the version of its template in force on the day or, for an
     /// assignment of a rotation (BLK-F2-003 part 3e), the shift or the rest of the position of the day for the offset of its crew (RN-042).</item>
@@ -146,7 +147,68 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
             result.Add(EffectiveDays.Resolve(date, dayZone, schedule, definition, dayHolidays, rules));
         }
 
+        // RN-040 step 1, on top of steps 2 and 3 of each day that has a change of shift.
+        var overrides = await OverridesAsync(employee, first, last, cancellationToken).ConfigureAwait(false);
+        for (var index = 0; index < result.Count; index++)
+        {
+            if (overrides.TryGetValue(result[index].Date, out var change))
+            {
+                result[index] = await OverrideAsync(result[index], change.Override, change.Shift, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         return result;
+    }
+
+    /// <summary>RN-040 step 1 on a day (<see cref="EffectiveDays.Override"/>), with the legal values of its date.</summary>
+    private async Task<EffectiveDay> OverrideAsync(EffectiveDay day, DayOverride change, DayDefinition? shift, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(day);
+        var rules = shift is null ? null : await RulesAsync(day.Date, cancellationToken).ConfigureAwait(false);
+        return EffectiveDays.Override(day, change, shift, rules);
+    }
+
+    /// <summary>
+    /// The changes of shift of the worker in the range (06 ENT-ShiftOverride, read in the tenant of the request), each with the version and the day of its
+    /// shift: a version never changes and was checked when the change was saved (part 3f).
+    /// </summary>
+    private async Task<Dictionary<LocalDate, (DayOverride Override, DayDefinition? Shift)>> OverridesAsync(
+        EmployeeId employee, LocalDate first, LocalDate last, CancellationToken cancellationToken)
+    {
+        var from = first.ToDateOnly();
+        var to = last.ToDateOnly();
+        var rows = await context.ShiftOverrides.AsNoTracking()
+            .Where(row => row.EmployeeId == employee.Value && row.WorkdayDate >= from && row.WorkdayDate <= to)
+            .Select(static row => new { row.Id, row.WorkdayDate, row.DefinitionJson, row.IsHolidayWorkDesignation })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var changes = rows.Select(static row => (Row: row, Day: ShiftOverrideJson.Parse(row.DefinitionJson))).ToList();
+        var versions = await RotationRules.VersionsAsync(context, changes.Select(static change => change.Day), cancellationToken).ConfigureAwait(false);
+        var definitions = RotationRules.Definitions(versions);
+        return changes.ToDictionary(
+            static change => LocalDate.FromDateOnly(change.Row.WorkdayDate),
+            change =>
+            {
+                if (change.Day.Shift is not { } shift)
+                {
+                    return (new DayOverride(change.Row.Id, null, null, null, null, change.Row.IsHolidayWorkDesignation), (DayDefinition?)null);
+                }
+
+                if (!versions.TryGetValue(shift.WorkScheduleVersionId, out var version) || !definitions[version.Id].Days.TryGetValue(shift.Day, out var day))
+                {
+                    throw new InvalidOperationException(
+                        $"The change of shift {change.Row.Id} names a version that is not in the tenant or a day it does not work: it was checked when saved (part 3f).");
+                }
+
+                return (
+                    new DayOverride(change.Row.Id, version.WorkScheduleId, version.Id, version.VersionNumber, version.Kind, change.Row.IsHolidayWorkDesignation),
+                    (DayDefinition?)day);
+            });
     }
 
     /// <summary>
@@ -349,7 +411,8 @@ internal sealed class EffectiveSchedules(SchedulingDbContext context, IOrganizat
     }
 
     /// <summary>The values a scheduled day is resolved with, in force on its date.</summary>
-    private async Task<DayRules> RulesAsync(LocalDate date, CancellationToken cancellationToken)
+    /// <exception cref="InvalidOperationException">The catalogue lacks one of them on that date.</exception>
+    public async Task<DayRules> RulesAsync(LocalDate date, CancellationToken cancellationToken)
     {
         async Task<LegalParameterValue> Value(string key) =>
             await legal.GetAsync(key, date, cancellationToken).ConfigureAwait(false)

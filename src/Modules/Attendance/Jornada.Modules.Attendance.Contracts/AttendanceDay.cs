@@ -30,7 +30,7 @@ namespace Jornada.Modules.Attendance.Contracts;
 /// </param>
 /// <param name="ScheduleTemplateId">
 /// The template that governs the date (06 ENT-WorkSchedule, 04 §2.2); null when no assignment does. With a rotation (BLK-F2-003 part 3e), the template of
-/// the shift of the date, and null on a rest position.
+/// the shift of the date, and null on a rest position; with a change of shift (part 3f), the template of its shift, and null for rest.
 /// </param>
 /// <param name="ShiftStartLocalMinute">
 /// The minute of the day, in the reference zone, at which the scheduled hours of the date start (04 §2.2, 0 to 1439); null when the date schedules no hours.

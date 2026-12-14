@@ -15,7 +15,7 @@ namespace Jornada.SharedKernel.Authorization;
 public static class PermissionMatrix
 {
     /// <summary>The version of the matrix; it goes up with every change of a grant.</summary>
-    public const int Version = 8;
+    public const int Version = 9;
 
     /// <summary>Every permission with its group and the roles that hold it.</summary>
     public static IReadOnlyList<PermissionDefinition> Definitions { get; } = Build();
@@ -143,6 +143,12 @@ public static class PermissionMatrix
         Writes(PolicyManage, "API-Admin-Policies", O(HrGeneralist), A(TenantAdmin)),
         // The rules of verification: "ADM (reauth)", the row of /verification-rules in 07 (BLK-F1-005).
         Writes(PolicyConfigure, "API-Admin-Policies", A(TenantAdmin)),
+
+        // API-Admin-Policies, GET/POST /employees/{employeeId}/shift-overrides (07: "MGR, HR"; RF-TUR-003, RN-040): the change of shift of a day is decided
+        // by the manager of their team and by human resources of their scope, and the administrator holds the whole group; the reading follows the group
+        // (AUD O R, SUP R), as the other rows of the group (BLK-F2-003 part 3f).
+        Reads(ShiftOverrideView, "API-Admin-Policies", Mgr(Team), O(HrGeneralist), A(TenantAdmin), O(Auditor), Support()),
+        Writes(ShiftOverrideManage, "API-Admin-Policies", Mgr(Team), O(HrGeneralist), A(TenantAdmin)),
 
         // API-Admin-Policies, GET /legal-parameters (07): the legal parameters in force, read only, for HR, ADM, PAY and AUD (payroll needs the caps and
         // the premiums; the catalogue has no personal data).

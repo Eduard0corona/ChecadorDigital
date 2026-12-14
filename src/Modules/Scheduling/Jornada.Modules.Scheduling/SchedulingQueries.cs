@@ -68,7 +68,13 @@ internal sealed class SchedulingQueries(IOrganizationQueries organization, Effec
                 : null,
             [.. day.Holidays.Select(static holiday => new HolidayOfDay(holiday.Source, holiday.Kind, holiday.Key, holiday.HolidayCalendarId))],
             Hours(day),
-            day.Classification);
+            day.Classification)
+        {
+            Override = day.Override is { } change
+                ? new ShiftOverrideOfDay(
+                    change.OverrideId, change.WorkScheduleId, change.VersionId, change.VersionNumber, change.TemplateKind, change.IsHolidayWorkDesignation)
+                : null,
+        };
 
     /// <summary>
     /// The scheduled hours of a day for the other modules: those of a fixed or weekly day as they are, and those of a flexible day (BLK-F2-003 part 3g;

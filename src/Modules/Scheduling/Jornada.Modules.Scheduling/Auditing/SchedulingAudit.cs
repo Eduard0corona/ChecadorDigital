@@ -89,6 +89,9 @@ internal static class SchedulingAudit
 
         /// <summary>The name or the status of a rotation, and the crews added to it.</summary>
         public const string ShiftRotationUpdated = nameof(ShiftRotationUpdated);
+
+        /// <summary>A change of shift of a worker on one date and the validation of RN-047 it was saved with (RF-TUR-003 CA2; BLK-F2-003 part 3f).</summary>
+        public const string ShiftOverrideCreated = nameof(ShiftOverrideCreated);
     }
 
     /// <summary>The columns every audited row of <c>sched</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -226,7 +229,7 @@ internal static class SchedulingAudit
     }
 
     /// <summary>
-    /// The validation of RN-047 a rotation, or an assignment of one, was saved with, as fields of its entry: <c>validationResult</c> (the days evaluated and
+    /// The validation of RN-047 a rotation, an assignment of one or a change of shift (part 3f) was saved with, as fields of its entry: <c>validationResult</c> (the days evaluated and
     /// each warning, as a version keeps them in <c>ValidationResultJson</c>) and, with warnings, <c>acceptedWarningsByUserId</c>, the person who accepted
     /// them. <c>SUPUESTO</c> of BLK-F2-003 part 3e: 06 gives neither a column for them, so the audit log is their record (D14: an acceptance is never tacit).
     /// </summary>

@@ -52,6 +52,10 @@ public sealed class PermissionMatrixTranscriptionTests
         { "API-Admin-Policies (políticas, reglas, …)", [PolicyView, PolicyManage, PolicyConfigure], "— — O A — O·R — — — — R" },
         { "API-Admin-Policies (roles y permisos de datos sensibles)", [RoleManage], "— — — A — — — — — — —" },
 
+        // Not a row of 07 §2.3: the table of API-Admin-Policies gives GET/POST /employees/{employeeId}/shift-overrides to "MGR, HR" (RF-TUR-003); the
+        // administrator holds the whole group and the reading follows it (BLK-F2-003 part 3f).
+        { "API-Admin-Policies (sobrescrituras de turno por fecha)", [ShiftOverrideView, ShiftOverrideManage], "— T O A — O·R — — — — R" },
+
         // Not a row of 07 §2.3: the table of API-Admin-Policies gives GET /legal-parameters to "HR, ADM, PAY, AUD" (read only for the tenant).
         { "API-Admin-Policies (parámetros legales vigentes)", [LegalParameterView], "— — O A O O — — — — —" },
         { "API-Admin-Policies (convenio y aviso) · API-Agreement, API-Privacy", [AgreementAcceptOwn, AgreementView, AgreementManage], "S S O·R A — O·R — — — — R" },
@@ -143,6 +147,9 @@ public sealed class PermissionMatrixTranscriptionTests
         // API-Admin-Policies: "ADM (reauth)" for the rules of verification; the schedules and the holidays, "HR, ADM".
         { PolicyConfigure, "TenantAdmin" },
         { PolicyManage, "HrGeneralist TenantAdmin" },
+
+        // API-Admin-Policies (sobrescrituras de turno por fecha): the row of 07 gives the change to "MGR, HR", and the administrator holds the group.
+        { ShiftOverrideManage, "Manager Delegate HrGeneralist TenantAdmin" },
 
         // API-Kiosks: HR "O R (credenciales: O)" · ADM A · DEV O · SUP R.
         { KioskView, "HrGeneralist TenantAdmin DeviceAdmin PlatformSupport" },
