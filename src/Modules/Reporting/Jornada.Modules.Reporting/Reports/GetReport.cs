@@ -217,6 +217,7 @@ internal sealed class GetReportHandler(
     IEmployeeScopeFilter scopeFilter,
     IOrganizationQueries organization,
     IReportStructure structure,
+    ReportReaches reaches,
     ILegalParameters legal,
     IClock clock)
     : IQueryHandler<GetReportQuery, ReportView>
@@ -422,7 +423,9 @@ internal sealed class GetReportHandler(
             return ([], null, TeamMemberships.None);
         }
 
-        var reach = await ReachAsync(scope, within, dates, filter, groupBy, cancellationToken).ConfigureAwait(false);
+        // What the scope reaches on the date of each row: the managers of its team, its departments with those under them, and the memberships of the teams
+        // the scope, the filter and the groups need.
+        var reach = await reaches.OfAsync(scope, within, dates, filter.TeamId, groupBy == ReportGroupBy.Team, cancellationToken).ConfigureAwait(false);
         var read = DashboardRows.Between(context, dates.Start, dates.End, within);
         if (filter.EmployerId is { } employer)
         {
@@ -460,45 +463,6 @@ internal sealed class GetReportHandler(
 
         Instant? dataAsOf = latest is { } last ? Instant.FromDateTimeUtc(DateTime.SpecifyKind(last, DateTimeKind.Utc)) : null;
         return (rows, dataAsOf, reach.Memberships);
-    }
-
-    /// <summary>What the scope reaches on the date of each row: the managers of its team, its departments with those under them, and the memberships.</summary>
-    private async Task<ReportReach> ReachAsync(
-        EmployeeScope scope,
-        IReadOnlyList<EmployeeId>? within,
-        DateInterval dates,
-        ReportFilter filter,
-        ReportGroupBy groupBy,
-        CancellationToken cancellationToken)
-    {
-        HashSet<EmployeeId> managers = [];
-        if (scope.IncludesTeam && scope.Employee is { } person)
-        {
-            managers.Add(person);
-            if (scope.TeamReach == ManagerReach.WholeChain)
-            {
-                managers.UnionWith(await scopeFilter.EmployeesAsync(EmployeeScope.TeamOf(person, ManagerReach.WholeChain), cancellationToken).ConfigureAwait(false));
-            }
-        }
-
-        HashSet<Guid> departments = [];
-        foreach (var unit in scope.Units.Where(static unit => unit.Type == AssignmentScope.Department))
-        {
-            departments.UnionWith(await structure.GetDepartmentSubtreeAsync(unit.Id, cancellationToken).ConfigureAwait(false));
-        }
-
-        // The memberships of the teams of the scope and of the filter; of every team to group by team.
-        List<Guid> teams = [.. scope.Units.Where(static unit => unit.Type == AssignmentScope.Team).Select(static unit => unit.Id)];
-        if (filter.TeamId is { } team)
-        {
-            teams.Add(team);
-        }
-
-        var memberships = groupBy == ReportGroupBy.Team || teams.Count > 0
-            ? new TeamMemberships(
-                await structure.ListTeamMembershipsAsync(groupBy == ReportGroupBy.Team ? null : teams, dates, cancellationToken).ConfigureAwait(false))
-            : TeamMemberships.None;
-        return new ReportReach(scope, within is null ? null : within.ToHashSet(), managers, departments, memberships);
     }
 
     /// <summary>
