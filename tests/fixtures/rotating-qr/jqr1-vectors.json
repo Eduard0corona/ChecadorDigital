@@ -1,0 +1,277 @@
+{
+  "format": "JQR1",
+  "description": "Golden vectors of the rotating QR of a kiosk (05 §7.3, ADR-006; BLK-F1-024 part 24a). Test data only: these secrets are not and must never be the secret of a real kiosk. window = floor(unixSeconds / stepSeconds); mac = first 16 bytes of HMAC-SHA256(testKey, ASCII('JQR1|' + tenantShortCode + '|' + kioskShortCode + '|' + window)); token = 'JQR1.' + kioskShortCode + '.' + window + '.' + Crockford base32 of mac (26 symbols, most significant bit first, the last one with two zero bits). verify: Valid when |window - window(trustedAt)| <= 1, Expired further, SignatureInvalid when the HMAC is not the kiosk's; malformed: texts that are not a token in its canonical form.",
+  "kiosks": {
+    "A": {
+      "tenantShortCode": "T4KQ",
+      "kioskShortCode": "8H2M",
+      "stepSeconds": 30,
+      "testKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    },
+    "A-other-tenant": {
+      "tenantShortCode": "ZZ00",
+      "kioskShortCode": "8H2M",
+      "stepSeconds": 30,
+      "testKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    },
+    "A-other-secret": {
+      "tenantShortCode": "T4KQ",
+      "kioskShortCode": "8H2M",
+      "stepSeconds": 30,
+      "testKeyHex": "8f3c1a5be27d9046c1f8a3e05b7d2c9416e0fa4b83d75c2e19a6f0b4d38e7c51"
+    },
+    "B15": {
+      "tenantShortCode": "T4KQ",
+      "kioskShortCode": "K7Q3",
+      "stepSeconds": 15,
+      "testKeyHex": "8f3c1a5be27d9046c1f8a3e05b7d2c9416e0fa4b83d75c2e19a6f0b4d38e7c51"
+    },
+    "B120": {
+      "tenantShortCode": "T4KQ",
+      "kioskShortCode": "K7Q3",
+      "stepSeconds": 120,
+      "testKeyHex": "8f3c1a5be27d9046c1f8a3e05b7d2c9416e0fa4b83d75c2e19a6f0b4d38e7c51"
+    }
+  },
+  "issue": [
+    {
+      "kiosk": "A",
+      "trustedTime": "2027-01-15T15:01:58.120Z",
+      "window": 60000843,
+      "token": "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8"
+    },
+    {
+      "kiosk": "A",
+      "trustedTime": "2027-01-15T15:01:59.999Z",
+      "window": 60000843,
+      "token": "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8"
+    },
+    {
+      "kiosk": "A",
+      "trustedTime": "2027-01-15T15:02:00.000Z",
+      "window": 60000844,
+      "token": "JQR1.8H2M.60000844.5K264F2TFEC873V63N65818110"
+    },
+    {
+      "kiosk": "A",
+      "trustedTime": "1970-01-01T00:00:00.000Z",
+      "window": 0,
+      "token": "JQR1.8H2M.0.9RMFE9E7SNFVCHQC89ECXE7AKG"
+    },
+    {
+      "kiosk": "A",
+      "trustedTime": "1970-01-01T00:00:29.999Z",
+      "window": 0,
+      "token": "JQR1.8H2M.0.9RMFE9E7SNFVCHQC89ECXE7AKG"
+    },
+    {
+      "kiosk": "A",
+      "trustedTime": "1970-01-01T00:00:30.000Z",
+      "window": 1,
+      "token": "JQR1.8H2M.1.68Z31K7SYMQEGTR8VBJES502C0"
+    },
+    {
+      "kiosk": "A-other-tenant",
+      "trustedTime": "2027-01-15T15:01:58.120Z",
+      "window": 60000843,
+      "token": "JQR1.8H2M.60000843.CP86DNNWM23GHPKDAZ8A203BJ4"
+    },
+    {
+      "kiosk": "A-other-secret",
+      "trustedTime": "2027-01-15T15:01:58.120Z",
+      "window": 60000843,
+      "token": "JQR1.8H2M.60000843.1PVW122HCSXZTGWD1P4Q63MT28"
+    },
+    {
+      "kiosk": "B15",
+      "trustedTime": "2027-01-15T15:01:58.120Z",
+      "window": 120001687,
+      "token": "JQR1.K7Q3.120001687.NQF2CPK49JCR0XDDCGWD35MJA4"
+    },
+    {
+      "kiosk": "B120",
+      "trustedTime": "2027-01-15T15:01:58.120Z",
+      "window": 15000210,
+      "token": "JQR1.K7Q3.15000210.6GS47E42CAQTKEN0N9B1SKCEXR"
+    },
+    {
+      "kiosk": "B120",
+      "trustedTime": "2099-12-31T23:59:59.999Z",
+      "window": 34187039,
+      "token": "JQR1.K7Q3.34187039.JXJK2W276EHEPR9QYNB6MGMJW0"
+    }
+  ],
+  "verify": [
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+      "trustedAt": "2027-01-15T15:00:30.000Z",
+      "result": "Expired",
+      "window": 60000843,
+      "note": "first instant of window -2"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+      "trustedAt": "2027-01-15T15:00:59.999Z",
+      "result": "Expired",
+      "window": 60000843,
+      "note": "last millisecond of window -2"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+      "trustedAt": "2027-01-15T15:01:00.000Z",
+      "result": "Valid",
+      "window": 60000843,
+      "note": "first instant of window -1"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+      "trustedAt": "2027-01-15T15:01:58.120Z",
+      "result": "Valid",
+      "window": 60000843,
+      "note": "its own window"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+      "trustedAt": "2027-01-15T15:02:29.999Z",
+      "result": "Valid",
+      "window": 60000843,
+      "note": "last millisecond of window +1"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+      "trustedAt": "2027-01-15T15:02:30.000Z",
+      "result": "Expired",
+      "window": 60000843,
+      "note": "first instant of window +2"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+      "trustedAt": "2027-01-15T15:06:58.120Z",
+      "result": "Expired",
+      "window": 60000843,
+      "note": "a photo of the QR used 5 minutes later (TST-062)"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.0.9RMFE9E7SNFVCHQC89ECXE7AKG",
+      "trustedAt": "1969-12-31T23:59:30.000Z",
+      "result": "Valid",
+      "window": 0,
+      "note": "window 0 one window after the trusted time, before the epoch"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.0.9RMFE9E7SNFVCHQC89ECXE7AKG",
+      "trustedAt": "1969-12-31T23:59:29.999Z",
+      "result": "Expired",
+      "window": 0,
+      "note": "floor division before the epoch: window -2"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCHC",
+      "trustedAt": "2027-01-15T15:01:58.120Z",
+      "result": "SignatureInvalid",
+      "window": null,
+      "note": "one symbol of the HMAC changed"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.60000844.MPC4G02TACJQA9FPK242X4XCH8",
+      "trustedAt": "2027-01-15T15:02:00.000Z",
+      "result": "SignatureInvalid",
+      "window": null,
+      "note": "the window moved, the HMAC kept"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.60000843.CP86DNNWM23GHPKDAZ8A203BJ4",
+      "trustedAt": "2027-01-15T15:01:58.120Z",
+      "result": "SignatureInvalid",
+      "window": null,
+      "note": "same kiosk code and secret, other tenant"
+    },
+    {
+      "kiosk": "A",
+      "token": "JQR1.8H2M.60000843.1PVW122HCSXZTGWD1P4Q63MT28",
+      "trustedAt": "2027-01-15T15:01:58.120Z",
+      "result": "SignatureInvalid",
+      "window": null,
+      "note": "same kiosk code, other secret"
+    },
+    {
+      "kiosk": "B15",
+      "token": "JQR1.K7Q3.120001687.NQF2CPK49JCR0XDDCGWD35MJA4",
+      "trustedAt": "2027-01-15T15:02:14.999Z",
+      "result": "Valid",
+      "window": 120001687,
+      "note": "step 15 s: last millisecond of window +1"
+    },
+    {
+      "kiosk": "B15",
+      "token": "JQR1.K7Q3.120001687.NQF2CPK49JCR0XDDCGWD35MJA4",
+      "trustedAt": "2027-01-15T15:02:15.000Z",
+      "result": "Expired",
+      "window": 120001687,
+      "note": "step 15 s: first instant of window +2"
+    },
+    {
+      "kiosk": "B120",
+      "token": "JQR1.K7Q3.15000210.6GS47E42CAQTKEN0N9B1SKCEXR",
+      "trustedAt": "2027-01-15T15:03:59.999Z",
+      "result": "Valid",
+      "window": 15000210,
+      "note": "step 120 s: last millisecond of window +1"
+    },
+    {
+      "kiosk": "B120",
+      "token": "JQR1.K7Q3.15000210.6GS47E42CAQTKEN0N9B1SKCEXR",
+      "trustedAt": "2027-01-15T15:04:00.000Z",
+      "result": "Expired",
+      "window": 15000210,
+      "note": "step 120 s: first instant of window +2"
+    }
+  ],
+  "malformed": [
+    "",
+    "JQR1",
+    "jqr1.8h2m.60000843.mpc4g02tacjqa9fpk242x4xch8",
+    "jqr1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8======",
+    "JQR2.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JEQ1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M.60000843",
+    "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8.X",
+    "JQR1.8H2M.060000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M.+60000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M.-1.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M. 60000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH",
+    "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH80",
+    "JQR1.8H2M.60000843.mpc4g02tacjqa9fpk242x4xch8",
+    "JQR1.8H2M.60000843.OPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M.60000843.UPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH9",
+    "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH1",
+    "JQR1.8H2.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2MX.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8I2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8h2m.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1:8H2M:60000843:MPC4G02TACJQA9FPK242X4XCH8",
+    " JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8 ",
+    "JQR1.8H2M.60000843.MPC4G02TACJQA9FPK242X4XCH8\n",
+    "JQR1.8H2M.9999999999999999999.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M.12345678901234567890.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1..60000843.MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M..MPC4G02TACJQA9FPK242X4XCH8",
+    "JQR1.8H2M.60000843."
+  ]
+}
