@@ -1,6 +1,6 @@
 # BLK-F1-021 — Notificaciones núcleo (Notifications)
 
-> **Estado (13-dic-2026):** en curso. Parte 21a (núcleo puro, §1) fusionada en el PR #373; parte 21b (esquema `notif`, §2) fusionada en el PR #379; parte 21c (API del centro in-app, §3) en este PR.
+> **Estado (14-dic-2026):** en curso. Parte 21a (núcleo puro, §1) fusionada en el PR #373; parte 21b (esquema `notif`, §2) fusionada en el PR #379; parte 21c (API del centro in-app, §3) fusionada en el PR #385 (`cd92e0f`); parte 21d (la campana y la bandeja web de UX-040, §4) en este PR.
 >
 > El bloque (10 BLK-F1-021) hace que el trabajador y RH se enteren de lo que requiere acción, sin datos personales fuera de México (D22, D26): `Notification` in-app con un centro mínimo, `NotificationDelivery`, `DeviceToken`, push directo a FCM HTTP v1 y APNs (.p8) desde el Worker, correo por ACS, plantillas es-MX con **variables clasificadas** y su prueba de contrato (push y correo sin `Personal` ni `Sensitive`), los eventos de F1 (corrección propuesta y resuelta, resultado de revisión, faltante, convenio pendiente) y la caída a in-app y correo ante un token inválido. Implementa RF-NOT-001, RF-NOT-002, RF-NOT-003 (subconjunto), PRV-029, D22, D26, ADR-013 y RNF-021 (instrumentación), con ENT-Notification, ENT-NotificationDelivery, ENT-DeviceToken y API-Notifications. Terminado cuando: TST-075, RF-NOT-001 (caída de canal) y métricas de entrega publicadas.
 >
@@ -39,6 +39,7 @@
 > - **`PA-021-13` (no bloquea):** ¿dónde está el contador de no leídas de RF-NOT-002 CA1? 07 no tiene una ruta para él. 21c usa el conteo bajo demanda de 07 §1.5 sobre la propia lista: `GET /me/notifications?unread=true&includeTotal=true&limit=1` devuelve `total` (§3). Si el dueño prefiere una ruta propia (`GET /me/notifications/unread-count`), se agrega sin quitar la otra.
 > - **`PA-021-14` (no bloquea):** RF-NOT-002 pide "filtro por tipo", y la fila de 07 solo tiene `unread` y `cursor`. 21c no agrega el filtro; cada notificación trae su `eventCode`. Si la bandeja de 21d lo necesita (UX-040 no lo dibuja), se agrega `?eventCode=` (aditivo, con el filtro en el cursor).
 > - **`PA-021-15` (no bloquea):** ¿la desconexión (RN-150) difiere también la notificación in-app, o solo su push y su correo? 06 pone `DeliverAfterUtc` en la notificación y RN-150 dice que "se entrega" al abrir la ventana, y los plazos de RN-163 cuentan desde la entrega; 21c no muestra una notificación antes de su `DeliverAfterUtc` (§3). En F1 da igual: 21e escribe el instante de creación hasta BLK-F2-007.
+> - **`PA-021-16` (no bloquea 21d; decide 21e):** ¿qué vocabulario tiene `deepLink`? 07 solo dice que push y correo llevan `deepLink` y que la app abre el detalle con `GET /me/notifications/{id}`; 09 §3.2 da a la web las rutas `/mi/…` de las pantallas del trabajador (`/mi/correcciones/{id}` para UX-023, `/mi/documentos` para UX-042). La bandeja web de 21d sigue el enlace tal cual dentro de la web (§4), así que 21e debe escribir rutas que la web tenga (las de 09 §3.2), o el dueño decide una ruta neutral que cada cliente traduzca (la app con su navegación, la web con la suya). Las pruebas de integración de 21c insertan `/correcciones/{id}`, que la web no tiene (abre su página "no encontrada"); da igual mientras nada escriba notificaciones reales. Se asume la ruta de la web de 09 §3.2.
 
 ## 1. Núcleo puro (parte 21a)
 
@@ -314,3 +315,92 @@ Solo propuestas; ninguna se hace en este PR.
 ### Rollback
 
 Revertir el PR. No hay migración ni cambio de esquema: las tablas de 21b quedan como estaban y nada fuera del módulo usa los endpoints (la web llega en 21d). El cliente generado vuelve a su versión anterior con el mismo `revert`. Si alguien ya marcó leídas en un entorno, esas marcas quedan y no estorban al código anterior.
+
+## 4. Web: la campana y la bandeja de UX-040 (parte 21d)
+
+La campana del encabezado y la pestaña Bandeja de UX-040 en la web, sobre la API de 21c con el cliente generado (`useMyNotificationsList`, `useMyNotificationsMarkRead`, `useMyNotificationsMarkAllRead`; ningún `fetch` a mano). Sin endpoints, esquema, migraciones ni paquetes nuevos. La pestaña Preferencias es de BLK-F2-007 y el filtro por tipo espera `PA-021-14`: ninguno se dibuja. La web no es la barrera: la API responde a cada persona solo lo suyo (RLS, filtro `Tenant`, `RecipientUserId`, 21c).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Campana | `apps/web/src/pages/notifications/NotificationBell.tsx`, `apps/web/src/app/Shell.tsx` | Un enlace a `/mi/notificaciones` en el encabezado de todas las páginas ("Tu cuenta"), con el ícono, el texto visible "Notificaciones" y el número en una insignia (de 99 en adelante, "99+"). Su nombre accesible es "3 notificaciones sin leer", en singular con una ("1 notificación sin leer") y solo "Notificaciones" sin ninguna o mientras no se sabe. `aria-current="page"` en la bandeja. El *shell* la muestra a quien tiene `Notification.ManageOwn` (todos los roles de un tenant sobre sí mismos; nunca la plataforma). |
+| Contador | `notifications.ts` (`useUnreadCount`, `unreadLabel`, `badgeText`, `unreadCountOf`) | El conteo de 07 §1.5 que dejó 21c (`?unread=true&includeTotal=true&limit=1`, `PA-021-13`), `total` como número o como texto. Se vuelve a leer al volver a la página (`refetchOnWindowFocus: 'always'`) y cada minuto mientras está abierta; sin *socket*. |
+| Anuncio | `NotificationBell.tsx` | Una región `status` oculta dice la etiqueta nueva cuando el número **sube** (llegó una notificación con la página abierta); nada en la primera lectura ni cuando baja, y al bajar se vacía para no quedarse con un número que ya no es cierto. |
+| Ruta | `apps/web/src/app/App.tsx` | `mi/notificaciones` (09 §3.2) dentro de `RequireOwnPermission` con `Notification.ManageOwn`: sin él, la página "Sin acceso" y ninguna lectura. Sin entrada de menú: la campana es la entrada. |
+| Bandeja | `NotificationsPage.tsx` | De la más reciente a la más antigua, 50 por página con "Cargar más notificaciones" (el `nextCursor` de la API). Cada notificación es un botón con el ícono de su tipo, su título (negritas si no está leída), "Sin leer" en palabras con un punto (nunca solo el peso o el color), el texto completo y cuándo llegó en `<time>`. Filtro "Mostrar": Todas, Sin leer, Leídas (`unread` sin valor, `true`, `false`). Estados de 09 §2.5: cargando (filas), error con su código de soporte y "Reintentar", y vacío por filtro ("No tienes notificaciones.", "No tienes notificaciones sin leer.", "No tienes notificaciones leídas."). |
+| Abrir | `NotificationsPage.tsx` (`open`), `notifications.ts` (`internalRoute`) | Primero `POST …/{id}/read`; solo con su respuesta se vuelven a leer el contador y la lista y se sigue el enlace con el *router* de la web. Mientras se marca, la notificación está ocupada (`aria-busy`) y las demás esperan. Si falla: la persona se queda con el error, su código y "Reintentar"; un 404 dice "Esa notificación ya no está disponible." y vuelve a leer la lista. |
+| Solo rutas de la web | `internalRoute` | Solo una ruta ASCII visible que empieza con exactamente una `/` y sin `\` (la regla de `CK_Notification_DeepLink`, 21b): nunca una URL absoluta, `//host`, `/\host`, `javascript:` o una ruta relativa. Una ruta así siempre resuelve al mismo origen. Lo demás no se sigue (abajo). |
+| Marcar todo | `NotificationsPage.tsx` | "Marcar todo como leído" (solo con alguna sin leer) → `POST …/read-all` y se vuelven a leer el contador y la lista; el resultado, "Listo: marcamos todas tus notificaciones como leídas.", toma el foco (el botón desaparece con él). Si falla, una alerta con su código y el botón sigue. |
+| Hora | `notifications.ts` (`arrivedAt`) | Relativa con la hora del servidor (`serverNow`): "Hace un momento", "Hace 5 min", "Hace 3 h", "Hace 2 días"; desde los 7 días, "El 06/12/2026" en la zona de referencia de la web (`America/Mexico_City`, la de la exportación para la autoridad), y la página lo dice ("Las fechas son de la Ciudad de México.") cuando muestra alguna. |
+| Textos | `packages/i18n/src/es-MX.ts` (`app.notifications`, `page.notifications`) | Todos los textos visibles; plurales con la convención del repositorio (`_other`). |
+| Siembra E2E | `tests/Jornada.E2E.Seed/Program.cs` | Tres notificaciones sin leer del trabajador en `notif.Notification`, como las escribirán los productores de 21e: N-14 (`MissingPunchDetected.v1`, `/mi`), N-12 (`PunchReviewed.v1`, `/mi`) y N-25 (`AgreementPending.v1`, `/mi/documentos`), creadas hace 10, 20 y 30 min. SQL de la siembra en el tenant (`ExecuteInTenantAsync`), sin endpoint nuevo: nada de producción escribe notificaciones todavía. |
+| E2E | `tests/e2e/specs/web-notifications.spec.ts`, `tests/e2e/README.md` | El trabajador ve "3 notificaciones sin leer" en "Mi jornada", abre la bandeja (axe y captura a 360 y 1280 px), abre el convenio con el ratón (→ "Mis documentos", la campana en 2) y el marcaje revisado con el teclado (→ "Mi jornada", "1 notificación sin leer"), marca todo como leído (la campana en "Notificaciones", axe y captura) y filtra "Sin leer" (estado vacío, axe); la API confirma `total` 0 y las tres leídas. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **La campana es la entrada a la bandeja** para todo el que tiene `Notification.ManageOwn`, en `/mi/notificaciones` (09 §3.2), sin entrada propia en el menú: 09 §3.1 la pone en el encabezado de todas las pestañas de la app y la web del trabajador tiene sus mismas pantallas (§3.2); el "Mis notificaciones (UX-040)" de la web de jefes (§3.4) es ese mismo enlace. Si el dueño quiere además la entrada del menú, se agrega sin quitar la campana.
+- `SUPUESTO:` **Refresco al volver a la página y cada minuto**, sin *socket* ni *push* a la web (D60 y 21c no tienen canal en vivo). Un minuto es un tope de demora razonable para avisos diferibles (09 §7.2 marca "Diferible" todos los de F1) y una consulta al minuto por pestaña abierta cabe de sobra en la cuota `read` (600/min por persona).
+- `SUPUESTO:` **Se anuncia solo una subida del contador** (09 §8.2: "resultados importantes", nunca contadores de tiempo); la primera lectura y las bajadas no se anuncian.
+- `SUPUESTO:` **Un enlace que no es ruta de la web no se sigue ni se marca leído**: la notificación queda sin leer y la página dice "No podemos abrir la pantalla de esta notificación desde aquí. La dejamos sin leer para que no se te pase." Es lo conservador: marcarla perdería el aviso de algo que la persona quizá debe hacer (una corrección por responder, RN-163) sin haberle mostrado la pantalla. La API ya impide guardar otra cosa (21b), así que solo pasaría con datos corruptos.
+- `SUPUESTO:` **Se navega solo después de marcar**, nunca en paralelo: UX-040 dice "abrir notificación (la marca leída)", y navegar antes dejaría a la persona en la pantalla con la notificación sin leer si el `POST` falla. Si falla, se queda en la bandeja con "Reintentar".
+- `SUPUESTO:` **La tarjeta entera es la acción rápida**: abrir lleva a la pantalla del asunto (UX-040: "acciones rápidas que abren la pantalla correspondiente"). Botones con verbo por tipo ("Revisar", "Responder") esperan a que 21e fije los enlaces de cada evento (`PA-021-16`); hoy todos abren igual.
+- `SUPUESTO:` **Filtro por lectura** (Todas, Sin leer, Leídas): RF-NOT-002 "Leídas y no leídas", con el `unread` de tres valores de 21c. El filtro por tipo no se dibuja (`PA-021-14`).
+- `SUPUESTO:` **Hora relativa con el reloj del servidor**, y fecha absoluta desde los 7 días en la zona de referencia de la web con su aviso en la página: la API no dice la zona de la persona (como en la exportación para la autoridad), y "Hace 9 días" se lee peor que una fecha. Una hora en el futuro (relojes desfasados) se muestra "Hace un momento".
+- `SUPUESTO:` **"99+" en la insignia** con el número exacto en el nombre accesible: la insignia no crece sin límite en 360 px y el lector de pantalla oye el número real.
+- **Texto genérico**: una notificación cuyo texto la API no pudo armar (21c: "Tienes una notificación", "Ábrela para ver el detalle.", un `eventCode` que la web no conoce) se muestra y se abre como cualquier otra, con el ícono genérico de la campana.
+
+### Hallazgo de la revisión de 21c (PR #385), atendido en 21d
+
+- **MINOR (hilo 4901910887):** la prueba del cursor rechazado solo tenía un número de 20 cifras (`99999999999999999999`), que ya rechaza el tope de longitud, así que la comprobación `ticks > DateTime.MaxValue.Ticks` de `ListMyNotificationsHandler.After` no tenía prueba. `MyNotificationsPageTests.A_cursor_of_another_filter_or_list_or_that_does_not_decode_is_refused_with_its_field` agrega `4000000000000000000`: 19 cifras, cabe en un `long` y pasa del último *tick* de `DateTime`. Mutación: sin `|| ticks > DateTime.MaxValue.Ticks`, esa prueba falla (`ArgumentOutOfRangeException` al construir el `DateTime`); restaurada, 184 de 184.
+
+### Sin registro de RF-NOT-002
+
+`tools/gates/implemented-rf.txt` no cambia. La prueba de la web se llama `RF_NOT_002_CA1_the_bell_shows_3_and_each_notification_is_marked_read_when_it_is_opened` (`Notifications.test.tsx`) y el E2E lleva `@RF-NOT-002`, pero el RF no está completo: le faltan el filtro por tipo (`PA-021-14`) y las acciones rápidas por tipo, y nada escribe todavía notificaciones reales (21e). El plan registra RF-NOT-001…003 en 21i.
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-NOT-002 CA1 ("el ícono muestra 3 y cada una se marca leída al abrirla"); UX-040 A11y ("3 notificaciones sin leer") | `NotificationBell`, `useUnreadCount`, `unreadLabel`, `NotificationsPage.open` | `Notifications.test.tsx`: `RF_NOT_002_CA1_the_bell_shows_3_and_each_notification_is_marked_read_when_it_is_opened`, las 7 de "the bell of the header"; `notifications.test.ts` ("the label of the bell"); E2E `web-notifications.spec.ts` pasos 2 a 5 |
+| 09 §3.1, §3.2 y §3.4 (campana en el encabezado, `/mi/notificaciones`) | `Shell.tsx`, `App.tsx` | `is in the header of every page …` (desde `/configuracion`), `is not there for a session without the in-app center …` |
+| UX-040 Bandeja (no leídas en negritas, ícono por tipo, texto completo, hora relativa); RF-NOT-002 "leídas y no leídas" | `NotificationItem`, `eventIcons`, `arrivedAt`, `listParams` | `lists the newest first with the unread ones in bold …`, `filters by the read mark …`, `loads the next page with the cursor of its filter …`; `notifications.test.ts` ("when a notification arrived", "the inbox") |
+| UX-040 "abrir notificación (la marca leída)" | `open` | `opens a notification only once its mark is saved, and stays with the error and "Reintentar" when it is not`, `reads the list again when the notification opened no longer exists (404) …` |
+| Solo rutas internas (`CK_Notification_DeepLink`, 21b) | `internalRoute` | `never follows a link that is not a route of the web (…)` (5 casos), `notifications.test.ts` ("the route a notification opens", 14 casos) |
+| UX-040 "marcar todo como leído" | `useMyNotificationsMarkAllRead`, `invalidateNotifications` | `"Marcar todo como leído" marks every one, then reads the counter and the list again …`, `says when "Marcar todo como leído" fails …` |
+| UX-040 estado vacío; 09 §2.5 estados | `EmptyInbox`, `ErrorState`, `LoadingRows` | `shows the empty state of UX-040 without anything, and that of each filter`, `shows the standard error with its support code …` |
+| 21c texto genérico | `DEFAULT_EVENT_ICON` | `opens a notification whose text the API could not build …` |
+| 09 §8.2 (anuncios) | región `status` de `NotificationBell` | `reads the counter again when the page comes back into view, and announces once that it grew` |
+| TST-111 (axe a 360 y 1280 px) | — | E2E `web-notifications.spec.ts` (`@TST-111`) |
+
+### Pruebas
+
+- `apps/web`: 58 archivos, 1132 pruebas, todas verdes; 45 nuevas en `src/pages/notifications` (`notifications.test.ts` 22, `Notifications.test.tsx` 23, con la API falsa con estado de las demás páginas: `fetch` sustituido, la lista por páginas con su cursor, marcar una y todas).
+- Mutaciones de la web, cada una probada y revertida (las 13 hacen fallar al menos una prueba): la etiqueta sin el caso de cero (10 fallan) y sin el singular (3); navegar antes de marcar (2) y aunque falle la marca (2); la página sin `internalRoute` (5), la regla sin el patrón (15) y sin el rechazo de `\` (3); "Marcar todo" sin volver a leer (1); el 404 sin volver a leer (1); abrir sin volver a leer el contador (1); la campana que no vacía el anuncio al bajar (1), que anuncia todo cambio (1) y que no relee al volver a la página (1).
+- `packages/i18n`: 12; `packages/ui-web`: 56; verdes.
+- `Jornada.Modules.Notifications.Tests`: 184 de 184 (un caso más dentro de una prueba existente).
+- E2E: `tests/e2e` pasa `typecheck` y `lint`, pero **no se corrió localmente (Docker no disponible); lo corre el job `e2e` de CI**, con la siembra nueva.
+
+### Comandos y evidencia
+
+- `apps/web`: `pnpm run typecheck`, `pnpm run lint` (0 avisos) y `pnpm run test` (1132 correctas).
+- `packages/i18n` y `packages/ui-web`: `typecheck`, `lint` y `test` verdes; `tests/e2e`: `typecheck` y `lint` verdes.
+- `pnpm run format:check`: "All matched files use Prettier code style!"
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias, 0 errores.
+- `dotnet test --project tests/Jornada.Modules.Notifications.Tests -c Release --no-build`: 184 correctas.
+- `dotnet format whitespace Jornada.slnx --verify-no-changes --include tests/Jornada.Modules.Notifications.Tests/Center/MyNotificationsPageTests.cs`: sin cambios. En `tests/Jornada.E2E.Seed/Program.cs` reporta 10 hallazgos en los inicializadores de una línea de `JornadaUser` del administrador y de la cuenta sin rol, líneas que este PR no toca: los mismos 10 aparecen en `origin/main` (CI no corre `dotnet format`).
+- `python3 tools/check_rf_tests.py`: "OK: TST-090 cumplido para 24 RF declarado(s)."
+- `python3 tools/check_sec_tests.py`: "OK: TST-093 cumplido para 24 requisito(s) declarado(s)."
+- `python3 tools/check_banned_packages.py`: "OK: sin paquetes prohibidos (276 archivo(s) de dependencias revisado(s))."
+- `python3 .github/scripts/check-pins.py`: código de salida 0.
+
+### Cambios a docs propuestos
+
+Solo propuestas; ninguna se hace en este PR.
+
+- **09 UX-040 y §3.4:** que en la web la campana del encabezado es la entrada a `/mi/notificaciones` para todos los roles de un tenant (§3.1 la pone solo en la app), y si "Mis notificaciones" del menú de jefes es además una entrada propia.
+- **09 UX-040:** el filtro por lectura (Todas, Sin leer, Leídas), la hora relativa con fecha absoluta desde los 7 días, "99+" en la insignia y qué pasa con un enlace que no se puede abrir.
+- **07 API-Notifications / 06 ENT-Notification `DeepLink`:** el vocabulario de `deepLink`: rutas de la web de 09 §3.2 o una ruta neutral que cada cliente traduce (`PA-021-16`).
+- **02 RF-NOT-002:** separar el CA1 en su parte de API y su parte de interfaz (ya propuesto en 21c).
+
+### Rollback
+
+Revertir el PR. Sin migración ni cambio de esquema ni de API: la web vuelve a no tener campana ni bandeja, y la siembra E2E deja de escribir sus tres notificaciones (las de corridas anteriores quedan en la base local y no estorban). El caso de prueba agregado de 21c no cambia código.

@@ -27,6 +27,8 @@ import { NewEmployerRegistrationPage } from '../pages/employers/NewEmployerRegis
 import { MyDayPage } from '../pages/my/MyDayPage';
 import { MyDocumentsPage } from '../pages/my/MyDocumentsPage';
 import { MyFullPrivacyNoticePage } from '../pages/my/MyFullPrivacyNoticePage';
+import { NotificationsPage } from '../pages/notifications/NotificationsPage';
+import { NOTIFICATION_PERMISSION } from '../pages/notifications/notifications';
 import {
   NotFoundPage,
   HomePage,
@@ -184,6 +186,16 @@ export const routes: RouteObject[] = [
         element: (
           <RequireOwnPermission permission="Agreement.AcceptOwn">
             <MyFullPrivacyNoticePage />
+          </RequireOwnPermission>
+        ),
+      },
+      // UX-040, the inbox the bell opens (09 §3.2 `/mi/notificaciones`; BLK-F1-021 part 21d): of every person of a tenant over themselves, with the
+      // permission the API reads it with (07 API-Notifications, Notification.ManageOwn); the platform holds none and the API refuses it anyway.
+      {
+        path: 'mi/notificaciones',
+        element: (
+          <RequireOwnPermission permission={NOTIFICATION_PERMISSION}>
+            <NotificationsPage />
           </RequireOwnPermission>
         ),
       },
