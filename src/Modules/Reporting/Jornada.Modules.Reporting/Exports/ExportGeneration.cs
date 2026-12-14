@@ -87,9 +87,9 @@ internal static class ExportGenerations
     /// employer only when it is a persona moral. The tenant travels in the envelope of the outbox.
     /// </summary>
     /// <remarks>
-    /// Only an export for the authority completes today (<see cref="GenerateExportJob"/> refuses the other kinds): its kind is
-    /// <see cref="PublicVerificationKind.AuthorityExport"/>. A kind without its kind of public verification is a fault of the deployment, never a package
-    /// whose code does not verify.
+    /// Only an export for the authority completes with a manifest (a report completes without one, <see cref="CompleteReportExportHandler"/>; the
+    /// other kinds are refused by <see cref="GenerateExportJob"/>): its kind is <see cref="PublicVerificationKind.AuthorityExport"/>. A kind without
+    /// its kind of public verification is a fault of the deployment, never a package whose code does not verify.
     /// </remarks>
     public static RegisterPublicVerificationV1 Registered(ExportJob job, CompleteExportGenerationCommand completion) => new(
         completion.VerificationCode,

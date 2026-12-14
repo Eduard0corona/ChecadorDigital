@@ -3,6 +3,7 @@ using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Identity;
+using Jornada.Modules.Reporting.Reports;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -30,6 +31,10 @@ internal static class ExportEndpoints
     // SEC-029: the matrix decides who requests it; SEC-045 and SEC-054: the request is in the audit log with who, what, why and the justification.
     private static readonly ContractExtensions AuthorityContract =
         new(["RF-AUT-001", "RF-AUT-002", "RF-AUT-005", "RF-AUT-006"], ["SEC-029", "SEC-045", "SEC-054"], ["HR", "ADM", "AUD"]);
+
+    // 07: "MGR, HR, ADM, PAY, AUD | K | RF-REP-012, D54" (BLK-F1-032 part 32i-1). SEC-029: the matrix decides who requests it and the scope what the file
+    // holds, again when it is generated and when it is downloaded (D54, D63).
+    private static readonly ContractExtensions ReportContract = new(["RF-REP-012"], ["SEC-029", "SEC-054"], ["MGR", "HR", "ADM", "PAY", "AUD"]);
 
     // 07: "Solicitante, ADM". Anybody of the tenant can be the requester of some export (the certificate of the worker, RF-MAR-014; the reports of 04),
     // so the roles are those of any session (07 §2.3) and the handler decides which exports each one sees: the requester their own, the administrator of
@@ -60,6 +65,28 @@ internal static class ExportEndpoints
                 + "Idempotency-Key. Cuota exports del tenant: 20 solicitudes por hora y a lo más 3 exportaciones en curso (en cola o generándose); más allá, "
                 + "429 RateLimited con Retry-After.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.ExportAuthority), AuthorityContract)
+            .RequireRecentAuthentication()
+            .RequireIdempotencyKey()
+            .RequireRateLimiting(RateLimitPolicies.Exports)
+            .Produces<ExportAccepted>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/exports/reports", RequestReportAsync).WithName("Exports_RequestReports")
+            .WithSummary("Pedir en segundo plano el archivo CSV de un reporte, sin el límite de 10,000 líneas de la exportación síncrona")
+            .WithDescription(
+                "Pone la exportación en cola y responde 202 con su id; GET /exports/{id} la sigue y, completa, su archivo se descarga como cualquier otra "
+                + "exportación (7 días). reportCode es el código (REP-005) o el alias (attendance); los demás campos son los parámetros de GET "
+                + "/reports/{reportCode}/export sin limit ni cursor, con las mismas respuestas: 404 para un reporte que no existe o no es para ti y para "
+                + "un filtro que el tenant no tiene, 422 ReportOptionNotAvailable para format xlsx o pdf, mode asClosed y granularity year o payPeriod, y "
+                + "400 para lo demás. separator es comma (por defecto), semicolon o tab. El archivo se genera con tu alcance de ese momento, no el de la "
+                + "solicitud: si ya no tienes el permiso o tu alcance no alcanza a nadie, la exportación falla sin archivo; su descarga vuelve a revisar "
+                + "que tu alcance alcance a todos los trabajadores del archivo (404 si no). Pide una autenticación reciente e Idempotency-Key. Cuota "
+                + "exports del tenant: 20 solicitudes por hora y a lo más 3 exportaciones en curso; más allá, 429 RateLimited con Retry-After.")
+            .WithMetadata(new RequiredPermissionMetadata(Permissions.ReportExport), ReportContract)
             .RequireRecentAuthentication()
             .RequireIdempotencyKey()
             .RequireRateLimiting(RateLimitPolicies.Exports)
@@ -149,10 +176,11 @@ internal static class ExportEndpoints
     private static async Task<IResult> CancelAsync(Guid exportId, ClaimsPrincipal user, IDispatcher dispatcher, CancellationToken cancellationToken) =>
         (await dispatcher.Send(new CancelExportCommand(Person(user), exportId), cancellationToken).ConfigureAwait(false)).ToHttpResult();
 
-    private static async Task<IResult> IssueDownloadLinkAsync(Guid exportId, string fileId, HttpContext http, IDispatcher dispatcher, CancellationToken cancellationToken)
+    private static async Task<IResult> IssueDownloadLinkAsync(
+        Guid exportId, string fileId, HttpContext http, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
     {
         var user = http.User;
-        var command = new IssueDownloadLinkCommand(Person(user), exportId, fileId, RecentAuthenticationWindow.AuthenticatedAt(user));
+        var command = new IssueDownloadLinkCommand(Person(user), exportId, fileId, RecentAuthenticationWindow.AuthenticatedAt(user), ReportScope(scopes, user));
         var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
         if (result.Error?.Code == IssueDownloadLinkHandler.ReauthenticationRequired)
         {
@@ -164,9 +192,11 @@ internal static class ExportEndpoints
     }
 
     private static async Task<IResult> DownloadAsync(
-        Guid exportId, string fileId, string? token, HttpContext http, IDispatcher dispatcher, CancellationToken cancellationToken)
+        Guid exportId, string fileId, string? token, HttpContext http, IScopeResolver scopes, IDispatcher dispatcher, CancellationToken cancellationToken)
     {
-        var result = await dispatcher.Send(new DownloadExportFileCommand(Person(http.User), exportId, fileId, token), cancellationToken).ConfigureAwait(false);
+        var user = http.User;
+        var command = new DownloadExportFileCommand(Person(user), exportId, fileId, token, ReportScope(scopes, user));
+        var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult(file =>
         {
             // RFC 9530: the client checks the bytes it got against the SHA-256 that GET /exports/{exportId} and the manifest list. The stream does not
@@ -190,6 +220,33 @@ internal static class ExportEndpoints
         var result = await dispatcher.Send(new RequestAuthorityExportCommand(Person(user), scope, draft), cancellationToken).ConfigureAwait(false);
         return ExportQueue.Answer(result, http, queueLimits.Value, accepted => TypedResults.Accepted($"{Prefix}/exports/{accepted.ExportId:D}", accepted));
     }
+
+    private static async Task<IResult> RequestReportAsync(
+        ReportExportDraft draft,
+        ClaimsPrincipal user,
+        HttpContext http,
+        IScopeResolver scopes,
+        IDispatcher dispatcher,
+        IOptions<ExportQueueLimits> queueLimits,
+        CancellationToken cancellationToken)
+    {
+        // The scope of GET /reports/{reportCode}/export (REP-019 only for its audience): a report that is not for the caller is the 404 of one that does not
+        // exist. A body without a code goes on to the validator, which answers the 400.
+        var scope = await ReportEndpoints.ScopeForAsync(scopes, user, Permissions.ReportExport, draft.ReportCode ?? string.Empty, cancellationToken)
+            .ConfigureAwait(false);
+        if (scope is null)
+        {
+            return ((Result<ExportAccepted>)ReportCatalog.Unknown()).ToHttpResult();
+        }
+
+        var command = new RequestReportExportCommand(Person(user), scope, draft, PermissionReach.PassedSecondFactor(user));
+        var result = await dispatcher.Send(command, cancellationToken).ConfigureAwait(false);
+        return ExportQueue.Answer(result, http, queueLimits.Value, accepted => TypedResults.Accepted($"{Prefix}/exports/{accepted.ExportId:D}", accepted));
+    }
+
+    // The scope of Report.Export of the session for the report of an export, resolved only for the file of a report (D54, D63).
+    private static ReportExportScope ReportScope(IScopeResolver scopes, ClaimsPrincipal user) =>
+        (reportCode, cancellationToken) => ReportEndpoints.ExportScopeForAsync(scopes, user, reportCode, cancellationToken);
 
     private static UserId Person(ClaimsPrincipal user) =>
         UserId.TryParse(user.FindFirst(JornadaOidc.SubjectClaim)?.Value, provider: null, out var person)

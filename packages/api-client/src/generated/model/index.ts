@@ -270,6 +270,7 @@ export * from './regulatoryParameterView';
 export * from './rehireDraft';
 export * from './releaseLegalHoldDraft';
 export * from './reportAttendanceView';
+export * from './reportExportDraft';
 export * from './reportFiguresView';
 export * from './reportFiltersView';
 export * from './reportFlagsView';

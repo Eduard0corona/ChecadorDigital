@@ -176,9 +176,23 @@ internal static class ReportEndpoints
     /// (REP-019, <see cref="ReportCatalog.AudienceOf"/>) is read and exported with the reach of the roles of its audience only, and is null (a 404, as a
     /// report that does not exist) for anyone else. A code that does not exist goes on to the handler, which answers the same 404.
     /// </summary>
-    private static async ValueTask<EmployeeScope?> ScopeForAsync(
+    internal static async ValueTask<EmployeeScope?> ScopeForAsync(
         IScopeResolver scopes, ClaimsPrincipal user, PermissionCode permission, string reportCode, CancellationToken cancellationToken) =>
         ReportCatalog.TryFind(reportCode, out var kind, out _, out _) && ReportCatalog.AudienceOf(kind) is { } audience
             ? await scopes.ResolveAmongAsync(user, permission, audience, cancellationToken).ConfigureAwait(false)
             : await scopes.ResolveAsync(user, permission, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// The scope of <c>Report.Export</c> of the caller for the file of an exported report (BLK-F1-032 part 32i-1, D54): as <see cref="ScopeForAsync"/>, but
+    /// null too when no role of the session holds the permission at all, so a file whose report holds nobody is not served to whoever lost it.
+    /// </summary>
+    internal static async ValueTask<EmployeeScope?> ExportScopeForAsync(
+        IScopeResolver scopes, ClaimsPrincipal user, string reportCode, CancellationToken cancellationToken) =>
+        await scopes.ResolveAmongAsync(
+            user,
+            Permissions.ReportExport,
+            ReportCatalog.TryFind(reportCode, out var kind, out _, out _) && ReportCatalog.AudienceOf(kind) is { } audience
+                ? audience
+                : PermissionMatrix.RolesWith(Permissions.ReportExport),
+            cancellationToken).ConfigureAwait(false);
 }

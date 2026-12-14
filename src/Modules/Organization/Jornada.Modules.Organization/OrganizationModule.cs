@@ -49,6 +49,7 @@ public static class OrganizationModule
         services.AddTenantDbContext<OrganizationDbContext>(Schema);
         services.AddHybridCache();
         services.AddScoped<IAssignedRoles, AssignedRolesReader>();
+        services.AddScoped<IPersonAccess, PersonAccessReader>();
         services.AddScoped<IEmployeeScopeFilter, OrganizationScopeFilter>();
         services.AddScoped<IManagerReachPolicy, DirectReportsPolicy>();
         services.AddScoped<IOrganizationQueries, OrganizationQueries>();
