@@ -220,9 +220,15 @@ public sealed class LegalHoldEndpointsTests(SqlServerFixture sql)
         using var payroll = (await PersonAsync(identity, api, Roles.Payroll)).Client;
         using var employee = (await PersonAsync(identity, api, Roles.Employee, "Self")).Client;
 
+        var (worker, siteEmployer) = await WorkerAsync(identity.Database, TestDatabase.TenantA, site);
+        var (otherWorker, _) = await WorkerAsync(identity.Database, TestDatabase.TenantA, otherSite);
+
         var onSite = await PlacedAsync(admin, Draft("WorkSite", site, ["Location"]));
         var onOtherSite = await PlacedAsync(admin, Draft("WorkSite", otherSite, ["Location"]));
         var onTenant = await PlacedAsync(admin, Draft("Tenant", null, ["Location"]));
+        var onWorker = await PlacedAsync(admin, Draft("Employee", worker, ["TimeRecord"]));
+        var onOtherWorker = await PlacedAsync(admin, Draft("Employee", otherWorker, ["TimeRecord"]));
+        var onEmployer = await PlacedAsync(admin, Draft("Employer", siteEmployer, ["Requests"]));
 
         // HR holds LegalHold.Manage only by an explicit grant, which reaches nothing yet: it fails closed with 404 and writes nothing. The release is of
         // Retention.Manage, the administrator's; the auditor and payroll never place one.
@@ -241,11 +247,22 @@ public sealed class LegalHoldEndpointsTests(SqlServerFixture sql)
                 .ShouldBe(HttpStatusCode.Forbidden);
         }
 
-        // Who reaches the whole tenant sees every hold; HR of a work site sees the ones of its site only; payroll and the worker have no Retention.View.
-        string[] every = [(string)onTenant["id"]!, (string)onOtherSite["id"]!, (string)onSite["id"]!];
+        // Who reaches the whole tenant sees every hold. HR of a work site sees the hold of its site and the one of the worker assigned to it, and not the one
+        // of the employer that operates there: a scope of a work site reaches no employer (ListLegalHoldsHandler.VisibleAsync). Payroll and the worker have
+        // no Retention.View.
+        string[] every =
+        [
+            (string)onEmployer["id"]!, (string)onOtherWorker["id"]!, (string)onWorker["id"]!, (string)onTenant["id"]!, (string)onOtherSite["id"]!,
+            (string)onSite["id"]!,
+        ];
         (await IdsAsync(hr, Holds)).ShouldBe(every);
         (await IdsAsync(auditor, Holds)).ShouldBe(every);
-        (await IdsAsync(siteHr, Holds)).ShouldBe([(string)onSite["id"]!]);
+        (await IdsAsync(siteHr, Holds)).ShouldBe([(string)onWorker["id"]!, (string)onSite["id"]!]);
+        (await IdsAsync(siteHr, $"{Holds}?scopeType=Employee&scopeId={worker}")).ShouldBe([(string)onWorker["id"]!]);
+
+        // A subject the scope does not reach is not found, the same answer as one that does not exist (SEC-003).
+        (await SendAsync(siteHr, HttpMethod.Get, $"{Holds}?scopeType=Employee&scopeId={otherWorker}")).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await SendAsync(siteHr, HttpMethod.Get, $"{Holds}?scopeType=Employer&scopeId={siteEmployer}")).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(siteHr, HttpMethod.Get, $"{Holds}?scopeType=WorkSite&scopeId={otherSite}")).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(siteHr, HttpMethod.Get, $"{Holds}?scopeType=Tenant&scopeId={TenantA}")).Status.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(payroll, HttpMethod.Get, Holds)).Status.ShouldBe(HttpStatusCode.Forbidden);
@@ -435,6 +452,32 @@ public sealed class LegalHoldEndpointsTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@employer", employer);
         await command.ExecuteNonQueryAsync(Token);
         return id;
+    }
+
+    /// <summary>
+    /// A worker of the tenant assigned to <paramref name="site"/> since 2026-01-01, with a labour relation with the employer that operates there (as the owner,
+    /// through RLS). Returns the worker and that employer.
+    /// </summary>
+    private static async Task<(Guid Employee, Guid Employer)> WorkerAsync(TestDatabase database, TenantId tenant, Guid site)
+    {
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @employer uniqueidentifier = (SELECT EmployerId FROM org.WorkSiteEmployer WHERE TenantId = @tenant AND WorkSiteId = @site);
+            INSERT INTO org.Employee (Id, TenantId, GivenNames, FamilyName, DisplayName, UsesKioskOnly, OvertimeRestricted, DataLifecycleState)
+            VALUES (@id, @tenant, N'Persona', N'Retenida', N'Persona', 1, 0, 'Active');
+            INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, IsTrustedPosition, PayPeriodFrequency)
+            VALUES (NEWID(), @tenant, @id, @employer, @number, '2026-01-01', '2026-01-01', 0, 'Weekly');
+            INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom) VALUES (NEWID(), @tenant, @id, @site, '2026-01-01');
+            SELECT @employer;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@site", site);
+        command.Parameters.AddWithValue("@number", "R-" + Random(12, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"));
+        var employer = (Guid)(await command.ExecuteScalarAsync(Token))!;
+        return (id, employer);
     }
 
     private static string Random(int length, string alphabet) =>
