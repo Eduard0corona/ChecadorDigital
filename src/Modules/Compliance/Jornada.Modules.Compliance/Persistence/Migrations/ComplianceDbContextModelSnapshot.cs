@@ -134,6 +134,460 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.ArcoCommandRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ArcoRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CompletedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("DataCategory")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<int>("HeldCount")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsDryRun")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("ItemCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Measure")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("OperatorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("OutputSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<byte[]>("ResolutionSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "ArcoRequestId", "ResolutionSha256")
+                        .HasDatabaseName("IX_ArcoCommandRun_TenantId_ArcoRequestId_ResolutionSha256");
+
+                    b.HasIndex("TenantId", "ArcoRequestId", "Measure", "DataCategory")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ArcoCommandRun_Execution")
+                        .HasFilter("[IsDryRun] = 0");
+
+                    b.HasIndex("TenantId", "ArcoRequestId", "StartedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_ArcoCommandRun");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "ArcoRequestId", "StartedAtUtc", "Id"));
+
+                    b.ToTable("ArcoCommandRun", "compl", t =>
+                        {
+                            t.HasTrigger("TR_ArcoCommandRun_AppendOnly");
+
+                            t.HasCheckConstraint("CK_ArcoCommandRun_Completed", "[CompletedAtUtc] >= [StartedAtUtc]");
+
+                            t.HasCheckConstraint("CK_ArcoCommandRun_Counts", "[ItemCount] >= 0 AND [HeldCount] >= 0");
+
+                            t.HasCheckConstraint("CK_ArcoCommandRun_DataCategory", "[DataCategory] IN ('TimeRecord', 'Requests', 'Location', 'Selfie', 'Network', 'RiskSignals', 'HealthDocuments', 'Audit', 'Account', 'Notifications')");
+
+                            t.HasCheckConstraint("CK_ArcoCommandRun_Measure", "[Measure] IN ('Deliver', 'ProposeCorrection', 'EditWithAudit', 'Block', 'Suppress', 'AssignAlternativeMethod', 'ChangePreferences')");
+
+                            t.HasCheckConstraint("CK_ArcoCommandRun_MeasureOfCategory", "[Measure] NOT IN ('Deliver', 'ProposeCorrection', 'EditWithAudit', 'Block', 'Suppress', 'AssignAlternativeMethod', 'ChangePreferences') OR [DataCategory] NOT IN ('TimeRecord', 'Requests', 'Location', 'Selfie', 'Network', 'RiskSignals', 'HealthDocuments', 'Audit', 'Account', 'Notifications') OR ([DataCategory] IN ('TimeRecord') AND [Measure] IN ('Deliver', 'ProposeCorrection', 'Block')) OR ([DataCategory] IN ('Requests') AND [Measure] IN ('Deliver', 'ProposeCorrection', 'EditWithAudit', 'Block')) OR ([DataCategory] IN ('Location', 'Selfie', 'Network') AND [Measure] IN ('Deliver', 'Suppress', 'AssignAlternativeMethod')) OR ([DataCategory] IN ('RiskSignals', 'Audit') AND [Measure] IN ('Deliver')) OR ([DataCategory] IN ('HealthDocuments') AND [Measure] IN ('Deliver', 'EditWithAudit', 'Block')) OR ([DataCategory] IN ('Account') AND [Measure] IN ('Deliver', 'EditWithAudit', 'Block', 'ChangePreferences')) OR ([DataCategory] IN ('Notifications') AND [Measure] IN ('Deliver', 'Suppress', 'ChangePreferences'))");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.ArcoRequestEventRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Act")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ActedAs")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ArcoRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FromStatus")
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("OnBehalfOfUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "ArcoRequestId", "Act")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ArcoRequestEvent_TenantId_ArcoRequestId_Act");
+
+                    b.HasIndex("TenantId", "ArcoRequestId", "RecordedAtUtc", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_ArcoRequestEvent");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "ArcoRequestId", "RecordedAtUtc", "Id"));
+
+                    b.ToTable("ArcoRequestEvent", "compl", t =>
+                        {
+                            t.HasTrigger("TR_ArcoRequestEvent_AppendOnly");
+
+                            t.HasCheckConstraint("CK_ArcoRequestEvent_Act", "[Act] IN ('Receive', 'Forward', 'VerifyIdentity', 'BeginAnalysis', 'Extend', 'Respond', 'Reject', 'MarkEffected', 'Withdraw')");
+
+                            t.HasCheckConstraint("CK_ArcoRequestEvent_ActedAs", "[ActedAs] IN ('Subject', 'EmployerResponsible', 'JornadaProcessor')");
+
+                            t.HasCheckConstraint("CK_ArcoRequestEvent_Actor", "[ActorKind] NOT IN ('User', 'System', 'Kiosk', 'Support') OR ([ActorKind] IN ('User', 'Support') AND [ActorUserId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ArcoRequestEvent_ActorKind", "[ActorKind] IN ('User', 'System', 'Kiosk', 'Support')");
+
+                            t.HasCheckConstraint("CK_ArcoRequestEvent_FromStatus", "[FromStatus] IS NULL OR [FromStatus] IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered', 'Effected', 'Rejected', 'Withdrawn')");
+
+                            t.HasCheckConstraint("CK_ArcoRequestEvent_ToStatus", "[ToStatus] IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered', 'Effected', 'Rejected', 'Withdrawn')");
+
+                            t.HasCheckConstraint("CK_ArcoRequestEvent_Transition", "[Act] NOT IN ('Receive', 'Forward', 'VerifyIdentity', 'BeginAnalysis', 'Extend', 'Respond', 'Reject', 'MarkEffected', 'Withdraw') OR ([FromStatus] IS NOT NULL AND [FromStatus] NOT IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered', 'Effected', 'Rejected', 'Withdrawn')) OR [ToStatus] NOT IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered', 'Effected', 'Rejected', 'Withdrawn') OR [ActedAs] NOT IN ('Subject', 'EmployerResponsible', 'JornadaProcessor') OR ([FromStatus] IS NULL AND (([Act] = 'Receive' AND [ToStatus] = 'IdentityVerified' AND [ActedAs] IN ('Subject')) OR ([Act] = 'Receive' AND [ToStatus] = 'Received' AND [ActedAs] IN ('EmployerResponsible', 'JornadaProcessor')))) OR ([FromStatus] IS NOT NULL AND (([Act] = 'Forward' AND [FromStatus] = 'Received' AND [ToStatus] = 'Received' AND [ActedAs] IN ('JornadaProcessor')) OR ([Act] = 'VerifyIdentity' AND [FromStatus] = 'Received' AND [ToStatus] = 'IdentityVerified' AND [ActedAs] IN ('EmployerResponsible')) OR ([Act] = 'Reject' AND [FromStatus] = 'Received' AND [ToStatus] = 'Rejected' AND [ActedAs] IN ('EmployerResponsible')) OR ([Act] = 'Withdraw' AND [FromStatus] = 'Received' AND [ToStatus] = 'Withdrawn' AND [ActedAs] IN ('Subject', 'EmployerResponsible')) OR ([Act] = 'BeginAnalysis' AND [FromStatus] = 'IdentityVerified' AND [ToStatus] = 'InProgress' AND [ActedAs] IN ('EmployerResponsible')) OR ([Act] = 'Reject' AND [FromStatus] = 'IdentityVerified' AND [ToStatus] = 'Rejected' AND [ActedAs] IN ('EmployerResponsible')) OR ([Act] = 'Withdraw' AND [FromStatus] = 'IdentityVerified' AND [ToStatus] = 'Withdrawn' AND [ActedAs] IN ('Subject', 'EmployerResponsible')) OR ([Act] = 'Extend' AND [FromStatus] = 'InProgress' AND [ToStatus] = 'Extended' AND [ActedAs] IN ('EmployerResponsible')) OR ([Act] = 'Respond' AND [FromStatus] = 'InProgress' AND [ToStatus] = 'Answered' AND [ActedAs] IN ('EmployerResponsible')) OR ([Act] = 'Reject' AND [FromStatus] = 'InProgress' AND [ToStatus] = 'Rejected' AND [ActedAs] IN ('EmployerResponsible')) OR ([Act] = 'Withdraw' AND [FromStatus] = 'InProgress' AND [ToStatus] = 'Withdrawn' AND [ActedAs] IN ('Subject', 'EmployerResponsible')) OR ([Act] = 'Respond' AND [FromStatus] = 'Extended' AND [ToStatus] = 'Answered' AND [ActedAs] IN ('EmployerResponsible')) OR ([Act] = 'Reject' AND [FromStatus] = 'Extended' AND [ToStatus] = 'Rejected' AND [ActedAs] IN ('EmployerResponsible')) OR ([Act] = 'Withdraw' AND [FromStatus] = 'Extended' AND [ToStatus] = 'Withdrawn' AND [ActedAs] IN ('Subject', 'EmployerResponsible')) OR ([Act] = 'MarkEffected' AND [FromStatus] = 'Answered' AND [ToStatus] = 'Effected' AND [ActedAs] IN ('EmployerResponsible'))))");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.ArcoRequestRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("AnsweredAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Controller")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("EffectDueDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("ExtendedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("ExtensionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Folio")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<long>("FolioNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly?>("ForwardDueDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("ForwardedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Intake")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("OutcomeCode")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateOnly>("PreventiveAlertDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("ReceivedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateOnly>("ReceivedDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("RejectionReasonCode")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("RequestNoteText")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("RequesterIsSubject")
+                        .HasColumnType("bit");
+
+                    b.Property<DateOnly>("ResponseDueDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("ResponseExportJobId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid?>("SubjectEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_ArcoRequest_TenantId_Id");
+
+                    b.HasIndex("TenantId", "Folio")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ArcoRequest_TenantId_Folio");
+
+                    b.HasIndex("TenantId", "FolioNumber")
+                        .IsUnique()
+                        .HasDatabaseName("CIX_ArcoRequest");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "FolioNumber"));
+
+                    b.HasIndex("TenantId", "SubjectEmployeeId")
+                        .HasDatabaseName("IX_ArcoRequest_TenantId_SubjectEmployeeId")
+                        .HasFilter("[SubjectEmployeeId] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Status", "ResponseDueDate")
+                        .HasDatabaseName("IX_ArcoRequest_TenantId_Status_ResponseDueDate");
+
+                    b.ToTable("ArcoRequest", "compl", t =>
+                        {
+                            t.HasTrigger("TR_ArcoRequest_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Answer", "[Status] NOT IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered', 'Effected', 'Rejected', 'Withdrawn') OR ([Status] IN ('Answered', 'Effected') AND [AnsweredAtUtc] IS NOT NULL AND [OutcomeCode] IS NOT NULL AND [EffectDueDate] IS NOT NULL) OR ([Status] IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Rejected', 'Withdrawn') AND [AnsweredAtUtc] IS NULL AND [OutcomeCode] IS NULL AND [EffectDueDate] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Channel", "[Channel] IN ('App', 'Web', 'Email', 'Paper')");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_ChannelOfIntake", "[Intake] NOT IN ('SubjectPortal', 'HumanResources', 'ReceivedByJornada') OR [Channel] NOT IN ('App', 'Web', 'Email', 'Paper') OR ([Intake] = 'SubjectPortal' AND [Channel] IN ('App', 'Web')) OR ([Intake] = 'HumanResources' AND [Channel] IN ('Email', 'Paper')) OR ([Intake] = 'ReceivedByJornada' AND [Channel] IN ('Email', 'Paper'))");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Closed", "[Status] NOT IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered', 'Effected', 'Rejected', 'Withdrawn') OR ([Status] IN ('Effected', 'Rejected', 'Withdrawn') AND [ClosedAtUtc] IS NOT NULL) OR ([Status] IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered') AND [ClosedAtUtc] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Controller", "[Controller] IN ('Employer')");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Deadlines", "[PreventiveAlertDate] > [ReceivedDate] AND [ResponseDueDate] > [PreventiveAlertDate] AND ([ForwardDueDate] IS NULL OR ([ForwardDueDate] > [ReceivedDate] AND [ForwardDueDate] < [ResponseDueDate])) AND ([EffectDueDate] IS NULL OR [EffectDueDate] > [ReceivedDate])");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Extension", "[Status] NOT IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered', 'Effected', 'Rejected', 'Withdrawn') OR [Status] IN ('Answered', 'Effected', 'Rejected', 'Withdrawn') OR ([Status] IN ('Extended') AND [ExtendedAtUtc] IS NOT NULL) OR ([Status] IN ('Received', 'IdentityVerified', 'InProgress') AND [ExtendedAtUtc] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_ExtensionReason", "[ExtensionReason] IS NULL OR ([ExtendedAtUtc] IS NOT NULL AND LEN([ExtensionReason]) > 0)");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Folio", "[Folio] = 'A-' + CASE WHEN [FolioNumber] < 10000 THEN RIGHT('000' + CAST([FolioNumber] AS varchar(14)), 4) ELSE CAST([FolioNumber] AS varchar(14)) END AND DATALENGTH([Folio]) = LEN([Folio])");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_FolioNumber", "[FolioNumber] BETWEEN 1 AND 99999999999999");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Forward", "[Intake] NOT IN ('SubjectPortal', 'HumanResources', 'ReceivedByJornada') OR [Controller] NOT IN ('Employer') OR [Status] NOT IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered', 'Effected', 'Rejected', 'Withdrawn') OR (([Intake] = 'ReceivedByJornada' AND [Controller] = 'Employer') AND [ForwardDueDate] IS NOT NULL AND ([ForwardedAtUtc] IS NOT NULL OR [Status] IN ('Received', 'Withdrawn'))) OR (NOT ([Intake] = 'ReceivedByJornada' AND [Controller] = 'Employer') AND [ForwardDueDate] IS NULL AND [ForwardedAtUtc] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Intake", "[Intake] IN ('SubjectPortal', 'HumanResources', 'ReceivedByJornada')");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Kind", "[Kind] IN ('Access', 'Rectification', 'Cancellation', 'Opposition')");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Order", "[ForwardedAtUtc] >= [ReceivedAtUtc] AND [ExtendedAtUtc] >= [ReceivedAtUtc] AND [ExtendedAtUtc] >= [ForwardedAtUtc] AND [AnsweredAtUtc] >= [ReceivedAtUtc] AND [AnsweredAtUtc] >= [ForwardedAtUtc] AND [AnsweredAtUtc] >= [ExtendedAtUtc] AND [ClosedAtUtc] >= [ReceivedAtUtc] AND [ClosedAtUtc] >= [ForwardedAtUtc] AND [ClosedAtUtc] >= [ExtendedAtUtc] AND [ClosedAtUtc] >= [AnsweredAtUtc]");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_OutcomeCode", "[OutcomeCode] IS NULL OR [OutcomeCode] IN ('Granted', 'PartiallyGranted', 'Denied')");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Portal", "[Intake] <> 'SubjectPortal' OR ([SubjectEmployeeId] IS NOT NULL AND [RequesterIsSubject] = 1 AND [Status] <> 'Received')");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_ReceivedDate", "[ReceivedDate] BETWEEN DATEADD(day, -1, CAST([ReceivedAtUtc] AS date)) AND DATEADD(day, 1, CAST([ReceivedAtUtc] AS date))");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Rejection", "[Status] NOT IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered', 'Effected', 'Rejected', 'Withdrawn') OR ([Status] IN ('Rejected') AND [RejectionReasonCode] IS NOT NULL) OR ([Status] IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered', 'Effected', 'Withdrawn') AND [RejectionReasonCode] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_RejectionReasonCode", "[RejectionReasonCode] IS NULL OR [RejectionReasonCode] IN ('IdentityNotVerified', 'RequesterNotEntitled', 'RequirementsNotMet')");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_RequestNoteText", "[RequestNoteText] IS NULL OR LEN([RequestNoteText]) > 0");
+
+                            t.HasCheckConstraint("CK_ArcoRequest_Status", "[Status] IN ('Received', 'IdentityVerified', 'InProgress', 'Extended', 'Answered', 'Effected', 'Rejected', 'Withdrawn')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.ArcoResolutionRecord", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ArcoRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CanonicalJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("CanonicalVersion")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("DecidedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("DecidedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OutcomeCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("ResolutionSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.HasKey("TenantId", "ArcoRequestId")
+                        .HasName("PK_ArcoResolution");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId", "ArcoRequestId"));
+
+                    b.HasAlternateKey("TenantId", "ArcoRequestId", "ResolutionSha256")
+                        .HasName("UQ_ArcoResolution_TenantId_ArcoRequestId_ResolutionSha256");
+
+                    b.ToTable("ArcoResolution", "compl", t =>
+                        {
+                            t.HasTrigger("TR_ArcoResolution_AppendOnly");
+
+                            t.HasCheckConstraint("CK_ArcoResolution_CanonicalJson", "ISJSON([CanonicalJson], OBJECT) = 1");
+
+                            t.HasCheckConstraint("CK_ArcoResolution_CanonicalVersion", "[CanonicalVersion] BETWEEN 1 AND 1");
+
+                            t.HasCheckConstraint("CK_ArcoResolution_OutcomeCode", "[OutcomeCode] IN ('Granted', 'PartiallyGranted', 'Denied')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.AuditEntry", b =>
                 {
                     b.Property<long>("Id")
@@ -1188,6 +1642,39 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
                         .HasConstraintName("FK_AgreementAcceptance_Version");
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.ArcoCommandRun", b =>
+                {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.ArcoResolutionRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ArcoRequestId", "ResolutionSha256")
+                        .HasPrincipalKey("TenantId", "ArcoRequestId", "ResolutionSha256")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ArcoCommandRun_ArcoResolution");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.ArcoRequestEventRecord", b =>
+                {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.ArcoRequestRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ArcoRequestId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ArcoRequestEvent_ArcoRequest");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.ArcoResolutionRecord", b =>
+                {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.ArcoRequestRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ArcoRequestId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ArcoResolution_ArcoRequest");
+                });
+
             modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.AuditEntryNetwork", b =>
                 {
                     b.HasOne("Jornada.Modules.Compliance.Persistence.AuditEntry", null)
@@ -1250,6 +1737,13 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
 
             modelBuilder.Entity("Jornada.Modules.Compliance.Persistence.PurgeLogEntry", b =>
                 {
+                    b.HasOne("Jornada.Modules.Compliance.Persistence.ArcoRequestRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ArcoRequestId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_PurgeLogEntry_ArcoRequest");
+
                     b.HasOne("Jornada.Modules.Compliance.Persistence.RetentionRun", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "RetentionRunId")

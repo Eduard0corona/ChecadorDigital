@@ -295,7 +295,10 @@ internal enum ArcoRefusal
 /// <param name="ActedAs">The part the one who acted played.</param>
 /// <param name="By">Their user; null for the system.</param>
 /// <param name="At">When, by the trusted time.</param>
-/// <param name="Comment">The reason of an extension (06 <c>Comment</c> nvc(1000) <b>SUP</b>). Free text: it may carry personal data and is never logged.</param>
+/// <param name="Comment">
+/// The reason of an extension (06 <c>Comment</c> nvc(1000) <b>SUP</b>). Free text: it may carry personal data and is never logged. The schema (part 33b-2)
+/// keeps it in <c>compl.ArcoRequest.ExtensionReason</c>, which can be dissociated, not in the append-only event.
+/// </param>
 internal sealed record ArcoRequestEvent(
     ArcoAct Act,
     ArcoRequestStatus? From,

@@ -16,6 +16,35 @@
     "compl.AgreementAcceptance": {
       "class": "AppendOnly"
     },
+    "compl.ArcoCommandRun": {
+      "class": "AppendOnly"
+    },
+    "compl.ArcoRequest": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Status",
+        "ForwardedAtUtc",
+        "PreventiveAlertDate",
+        "ResponseDueDate",
+        "ExtendedAtUtc",
+        "ExtensionReason",
+        "AnsweredAtUtc",
+        "OutcomeCode",
+        "EffectDueDate",
+        "RejectionReasonCode",
+        "ClosedAtUtc",
+        "RequestNoteText",
+        "ResponseExportJobId",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
+    "compl.ArcoRequestEvent": {
+      "class": "AppendOnly"
+    },
+    "compl.ArcoResolution": {
+      "class": "AppendOnly"
+    },
     "compl.AuditEntry": {
       "class": "AppendOnly",
       "retentionDelete": true
