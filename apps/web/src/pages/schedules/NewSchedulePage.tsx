@@ -16,175 +16,467 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, TriangleAlert } from 'lucide-react';
 import { useId, useMemo, useRef, useState } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { useForm, useWatch, type FieldPath } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
-import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
-import { DAYS, definitionOf, kindOf, placeErrors, type DayCode } from './definition';
+import { mayHaveArrived, useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import {
+  BREAK_TYPES,
+  DAYS,
+  MAX_BREAKS,
+  draftOf,
+  issuesOf,
+  kindOf,
+  placeOfScheduleError,
+  windowMinutes,
+  type BreakErrorField,
+  type BreakOwner,
+  type BreakRow,
+  type DayCode,
+  type FlexErrorField,
+  type Issue,
+  type Mode,
+  type ScheduleValues,
+  type Target,
+} from './definition';
+import { isDate } from './rotation';
+import {
+  BreaksFields,
+  FlexFields,
+  WeekGrid,
+  breakIds,
+  breakPath,
+  flexDayId,
+  ids,
+  modeIds,
+  segmentIds,
+  segmentPath,
+} from './ScheduleFields';
 import type { CreatedState } from './SchedulesPage';
+import { dayList } from './summary';
+
+type Translate = ReturnType<typeof useTranslation>['t'];
 
 /** The code of a template, as the API checks it (`WorkSchedules.Code`): 1 to 32 upper-case letters, digits, - or _, from a letter or a digit. */
 const CODE = /^[A-Z0-9][A-Z0-9_-]{0,31}$/;
 
-/** A time of the day as an `<input type="time">` gives it. */
-const TIME = /^\d{2}:\d{2}$/;
+const MODES = ['days', 'Flexible', 'Unscheduled'] as const satisfies readonly Mode[];
 
-/** A date as an `<input type="date">` gives it. */
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** The ids of the controls, which the summary of errors links to. */
-const ids = {
-  code: 'horario-clave',
-  name: 'horario-nombre',
-  validFrom: 'horario-desde',
-  week: 'horario-dias',
-  mealEnabled: 'horario-comida',
-  mealFrom: 'horario-comida-desde',
-  mealTo: 'horario-comida-hasta',
-  mealMinutes: 'horario-comida-minutos',
-  mealComputable: 'horario-comida-computa',
-  mealPunch: 'horario-comida-registro',
-} as const;
-
-const dayIds = (day: DayCode) => ({
-  works: `horario-${day}-trabaja`,
-  start: `horario-${day}-inicio`,
-  end: `horario-${day}-fin`,
-});
-
-/** The path of a field of a row of the grid, as react-hook-form names it (`days.0.start`). */
-const dayField = <F extends 'works' | 'start' | 'end'>(index: number, field: F) =>
-  `days.${String(index)}.${field}` as `days.${number}.${F}`;
-
-/** The grid starts as an office week: Monday to Friday from 09:00 to 18:00, with a meal from 14:00 to 15:00 that does not count as time worked. */
-const defaultValues = {
+/**
+ * The form starts as an office week: Monday to Friday from 09:00 to 18:00, with a meal from 14:00 to 15:00 that does not count as time worked, the same
+ * every day. A flexible template starts with its days only: its band and its target are the person's to write.
+ */
+const defaultValues: ScheduleValues = {
   code: '',
   name: '',
   validFrom: '',
+  mode: 'days',
   days: DAYS.map((day) => ({
     works: day !== 'Sat' && day !== 'Sun',
-    start: '09:00',
-    end: '18:00',
+    segments: [{ start: '09:00', end: '18:00' }],
+    continuous: false,
+    breaks: [],
   })),
-  meal: {
-    enabled: true,
-    from: '14:00',
-    to: '15:00',
-    minutes: '60',
-    computable: false,
-    punchRequired: false,
+  sameBreaks: true,
+  breaks: [
+    {
+      type: 'Meal',
+      from: '14:00',
+      to: '15:00',
+      minutes: '60',
+      computable: false,
+      punchRequired: false,
+    },
+  ],
+  flex: {
+    bandStart: '',
+    bandEnd: '',
+    core: false,
+    coreStart: '',
+    coreEnd: '',
+    target: 'daily',
+    hours: '',
+    minutes: '',
+    days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
   },
 };
 
+const dayLabel = (t: Translate, day: DayCode) => t(($) => $.page.schedules.days[day]);
+
+const dayAt = (index: number): DayCode => DAYS[index] ?? 'Mon';
+
+/** The break a message is about, in the values of the form. */
+const breakAt = (values: ScheduleValues, owner: BreakOwner, index: number): BreakRow | undefined =>
+  owner === null ? values.breaks[index] : values.days[owner]?.breaks[index];
+
+/** How long a break lasts, from 1 minute to what its window lasts, with that length when the window can be read. */
+function minutesMessage(t: Translate, row: BreakRow | undefined): string {
+  const max = row === undefined ? null : windowMinutes(row);
+  return max === null
+    ? t(($) => $.page.schedules.form.breaks.minutesAnyError)
+    : t(($) => $.page.schedules.form.breaks.minutesError, { max });
+}
+
+function flexMessage(t: Translate, field: FlexErrorField, target: Target): string {
+  switch (field) {
+    case 'bandStart':
+      return t(($) => $.page.schedules.form.flex.bandStartError);
+    case 'bandEnd':
+      return t(($) => $.page.schedules.form.flex.bandEndError);
+    case 'coreStart':
+      return t(($) => $.page.schedules.form.flex.coreStartError);
+    case 'coreEnd':
+      return t(($) => $.page.schedules.form.flex.coreEndError);
+    case 'target':
+      return target === 'daily'
+        ? t(($) => $.page.schedules.form.flex.dailyError)
+        : t(($) => $.page.schedules.form.flex.weeklyError);
+    case 'days':
+      return t(($) => $.page.schedules.form.flex.daysError);
+  }
+}
+
+/** The field of a flexible template a message goes on: the target on its hours. */
+const flexPath = (field: FlexErrorField) =>
+  field === 'target' ? ('flex.hours' as const) : (`flex.${field}` as const);
+
+/** The message of a problem of a break. */
+function breakMessage(
+  t: Translate,
+  issue: Extract<Issue, { kind: 'break' }>,
+  values: ScheduleValues,
+): string {
+  switch (issue.problem) {
+    case 'time':
+      return t(($) => $.page.schedules.form.breaks.timeError);
+    case 'outside':
+      return issue.owner === null
+        ? t(($) => $.page.schedules.form.breaks.outsideDaysError, {
+            days: dayList(t, issue.days ?? []),
+          })
+        : t(($) => $.page.schedules.form.breaks.outsideError);
+    case 'minutes':
+      return minutesMessage(t, breakAt(values, issue.owner, issue.index));
+    case 'lactation':
+      return t(($) => $.page.schedules.form.breaks.lactationError);
+  }
+}
+
+/** Where a problem the form finds goes (the path of its control) and what it says. */
+function issueOf(
+  t: Translate,
+  issue: Issue,
+  values: ScheduleValues,
+): { path: (string | number)[]; message: string } {
+  switch (issue.kind) {
+    case 'noDay':
+      return {
+        path: ['days', 0, 'works'],
+        message: t(($) => $.page.schedules.form.week.noneError),
+      };
+    case 'segment': {
+      const day = dayLabel(t, dayAt(issue.day));
+      return {
+        path: ['days', issue.day, 'segments', issue.index, 'start'],
+        message:
+          issue.problem === 'time'
+            ? t(($) => $.page.schedules.form.week.timeError, { day })
+            : issue.problem === 'same'
+              ? t(($) => $.page.schedules.form.week.sameError, { day })
+              : t(($) => $.page.schedules.form.week.spanError, { day }),
+      };
+    }
+    case 'break': {
+      const path =
+        issue.owner === null
+          ? ['breaks', issue.index, issue.field]
+          : ['days', issue.owner, 'breaks', issue.index, issue.field];
+      return { path, message: breakMessage(t, issue, values) };
+    }
+    case 'flex':
+      return {
+        path: flexPath(issue.field).split('.'),
+        message: flexMessage(t, issue.field, values.flex.target),
+      };
+    case 'flexBreaks':
+      return {
+        path: ['breaks', issue.index, 'minutes'],
+        message: t(($) => $.page.schedules.form.breaks.flexError),
+      };
+  }
+}
+
+/** A field of a break and the message of an error of the API on it. */
+function breakError(
+  t: Translate,
+  field: BreakErrorField,
+  row: BreakRow | undefined,
+): { field: 'type' | 'from' | 'minutes' | 'computable'; message: string } {
+  switch (field) {
+    case 'type':
+      return { field: 'type', message: t(($) => $.page.schedules.form.breaks.typeError) };
+    case 'other':
+      return { field: 'type', message: t(($) => $.page.schedules.form.breaks.otherError) };
+    case 'window':
+      return { field: 'from', message: t(($) => $.page.schedules.form.breaks.outsideError) };
+    case 'windowHour':
+      return { field: 'from', message: t(($) => $.page.schedules.form.breaks.timeError) };
+    case 'minutes':
+      return { field: 'minutes', message: minutesMessage(t, row) };
+    case 'computable':
+      return {
+        field: 'computable',
+        message: t(($) => $.page.schedules.form.breaks.lactationError),
+      };
+  }
+}
+
+/** The errors of validation of the API on what was sent, each one where the form shows it, in the words of the form (never the text of the API). */
+interface PlacedErrors {
+  fields: { name: FieldPath<ScheduleValues>; message: string }[];
+  kind: string[];
+  week: string[];
+  warnings: string[] | null;
+  general: boolean;
+}
+
+function placeServerErrors(
+  t: Translate,
+  errors: Record<string, string[]>,
+  sentValues: ScheduleValues,
+): PlacedErrors {
+  const fields = new Map<FieldPath<ScheduleValues>, Set<string>>();
+  const placed: PlacedErrors = { fields: [], kind: [], week: [], warnings: null, general: false };
+  const put = (name: FieldPath<ScheduleValues>, message: string) => {
+    fields.set(name, (fields.get(name) ?? new Set()).add(message));
+  };
+  // The windows of the breaks of every day that miss the segments of some days, by break: one message with those days.
+  const outside = new Map<number, DayCode[]>();
+  const days = sentValues.mode === 'days';
+  const flexible = sentValues.mode === 'Flexible';
+  for (const [path, messages] of Object.entries(errors)) {
+    const place = placeOfScheduleError(path);
+    switch (place.place) {
+      case 'field':
+        put(
+          place.field,
+          place.field === 'code'
+            ? t(($) => $.page.schedules.form.codeError)
+            : place.field === 'name'
+              ? t(($) => $.page.schedules.form.nameError)
+              : t(($) => $.page.schedules.form.validFromServer),
+        );
+        break;
+      case 'warnings':
+        // The warnings of RN-047 (400 `ScheduleWarningsNotAccepted`) say what the template exceeds: they are read as the API says them.
+        placed.warnings = [...(placed.warnings ?? []), ...messages];
+        break;
+      case 'kind':
+        placed.kind.push(t(($) => $.page.schedules.form.kind.serverError));
+        break;
+      case 'week':
+        if (days) {
+          placed.week.push(t(($) => $.page.schedules.form.week.noneError));
+        } else {
+          placed.general = true;
+        }
+        break;
+      case 'day': {
+        const index = DAYS.indexOf(place.day);
+        const day = dayLabel(t, place.day);
+        if (!days) {
+          placed.general = true;
+        } else if (place.problem === 'breaks') {
+          placed.week.push(
+            t(($) => $.page.schedules.form.week.breaksError, { day, max: MAX_BREAKS }),
+          );
+        } else if (place.problem === 'overlap') {
+          put(
+            segmentPath(index, 0, 'start'),
+            t(($) => $.page.schedules.form.week.overlapError, { day }),
+          );
+        } else {
+          const last = Math.max((sentValues.days[index]?.segments.length ?? 1) - 1, 0);
+          put(
+            segmentPath(index, last, 'start'),
+            t(($) => $.page.schedules.form.week.spanError, { day }),
+          );
+        }
+        break;
+      }
+      case 'segment': {
+        const day = dayLabel(t, place.day);
+        if (days) {
+          put(
+            segmentPath(DAYS.indexOf(place.day), place.index, 'start'),
+            place.part === 'hour'
+              ? t(($) => $.page.schedules.form.week.timeError, { day })
+              : t(($) => $.page.schedules.form.week.sameError, { day }),
+          );
+        } else {
+          placed.general = true;
+        }
+        break;
+      }
+      case 'break': {
+        if (place.day === null ? !flexible : !days) {
+          placed.general = true;
+          break;
+        }
+
+        // The breaks of every day are one list in the form: an error of a day goes on that break.
+        const owner: BreakOwner =
+          place.day === null || sentValues.sameBreaks ? null : DAYS.indexOf(place.day);
+        if (place.field === 'window' && place.day !== null && owner === null) {
+          outside.set(place.index, [...(outside.get(place.index) ?? []), place.day]);
+          break;
+        }
+
+        const error = breakError(t, place.field, breakAt(sentValues, owner, place.index));
+        put(breakPath(owner, place.index, error.field), error.message);
+        break;
+      }
+      case 'flex':
+        if (flexible) {
+          put(flexPath(place.field), flexMessage(t, place.field, sentValues.flex.target));
+        } else {
+          placed.general = true;
+        }
+        break;
+      case 'flexBreaks': {
+        if (!flexible) {
+          placed.general = true;
+          break;
+        }
+
+        const first = sentValues.breaks.findIndex((row) => !row.computable);
+        put(
+          first >= 0 ? breakPath(null, first, 'minutes') : 'flex.hours',
+          t(($) => $.page.schedules.form.breaks.flexError),
+        );
+        break;
+      }
+      case 'general':
+        placed.general = true;
+        break;
+    }
+  }
+
+  for (const [index, missed] of outside) {
+    put(
+      breakPath(null, index, 'from'),
+      t(($) => $.page.schedules.form.breaks.outsideDaysError, { days: dayList(t, missed) }),
+    );
+  }
+
+  placed.fields = [...fields].map(([name, messages]) => ({
+    name,
+    message: [...messages].join(' '),
+  }));
+  return placed;
+}
+
+/** What was sent: the body, the values of the form when it was sent (its warnings are about them, D14), and those values as they were. */
+interface Sent {
+  draft: WorkScheduleDraft;
+  values: string;
+  form: ScheduleValues;
+}
+
 /**
- * UX-095, minimal (10 BLK-F1-004): a new template from the grid of days × entry and exit (09: "la cuadrícula de horario es una tabla de campos de hora
- * con etiquetas «Lunes, inicio»"), with one meal for every day worked. Its kind follows from the grid (the same hours every day: fixed), and the API
- * computes the type of workday and the hours with the legal parameters in force. When the template goes over what the LFT allows (RN-047), the API
- * answers its warnings; the person reads them and may save it with them, which the version keeps with who accepted them.
+ * UX-095 (10 BLK-F1-004, BLK-F2-003 part 3m-3): a new template of any kind the API writes. One of days (09: "la cuadrícula de horario es una tabla de
+ * campos de hora con etiquetas «Lunes, inicio»") has the segments of each day worked, more than one for a split shift (RF-TUR-002), and its breaks, the
+ * same every day or each day its own (RF-TUR-006); it is fixed when every day is the same and weekly variable when they differ. A flexible one has its
+ * band of entry, its core hours and a target of each day or of the week (RF-TUR-004, RN-043). One without a schedule has no days (RF-TUR-013, RN-044).
+ * The API computes the type of workday and the hours with the legal parameters in force; when the template goes over what the LFT allows (RN-047) the
+ * person reads its warnings and may save it with them, only while the form still holds what was sent (D14).
  */
 export function NewSchedulePage() {
   const { t } = useTranslation();
   const headingId = useId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const dayLabel = (day: DayCode) => t(($) => $.page.schedules.days[day]);
   const [failure, setFailure] = useState<ApiProblem | null>(null);
   const [warned, setWarned] = useState<{ messages: string[]; values: string } | null>(null);
-  const [server, setServer] = useState<{ week: string[]; meal: string[] }>({ week: [], meal: [] });
-  const sent = useRef<{ draft: WorkScheduleDraft; values: string } | null>(null);
-  const schema = useMemo(
-    () =>
-      z
-        .object({
-          code: z
-            .string()
-            .trim()
-            .regex(
-              CODE,
-              t(($) => $.page.schedules.form.codeError),
-            ),
-          name: z
-            .string()
-            .trim()
-            .min(
-              1,
-              t(($) => $.page.schedules.form.nameError),
-            )
-            .max(
-              200,
-              t(($) => $.page.schedules.form.nameError),
-            ),
-          validFrom: z.string().regex(
-            DATE,
-            t(($) => $.page.schedules.form.validFromError),
+  const [server, setServer] = useState<{ kind: string[]; week: string[] }>({ kind: [], week: [] });
+  const sent = useRef<Sent | null>(null);
+  const schema = useMemo(() => {
+    const segment = z.object({ start: z.string(), end: z.string() });
+    const breakRow = z.object({
+      type: z.enum(BREAK_TYPES),
+      from: z.string(),
+      to: z.string(),
+      minutes: z.string(),
+      computable: z.boolean(),
+      punchRequired: z.boolean(),
+    });
+    return z
+      .object({
+        code: z
+          .string()
+          .trim()
+          .regex(
+            CODE,
+            t(($) => $.page.schedules.form.codeError),
           ),
-          days: z.array(z.object({ works: z.boolean(), start: z.string(), end: z.string() })),
-          meal: z.object({
-            enabled: z.boolean(),
-            from: z.string(),
-            to: z.string(),
-            minutes: z.string(),
-            computable: z.boolean(),
-            punchRequired: z.boolean(),
+        name: z
+          .string()
+          .trim()
+          .min(
+            1,
+            t(($) => $.page.schedules.form.nameError),
+          )
+          .max(
+            200,
+            t(($) => $.page.schedules.form.nameError),
+          ),
+        validFrom: z.string().refine(
+          isDate,
+          t(($) => $.page.schedules.form.validFromError),
+        ),
+        mode: z.enum(MODES),
+        days: z.array(
+          z.object({
+            works: z.boolean(),
+            segments: z.array(segment),
+            continuous: z.boolean(),
+            breaks: z.array(breakRow),
           }),
-        })
-        .superRefine((values, context) => {
-          if (!values.days.some((day) => day.works)) {
-            context.addIssue({
-              code: 'custom',
-              path: ['days', 0, 'works'],
-              message: t(($) => $.page.schedules.form.week.noneError),
-            });
-          }
-
-          values.days.forEach((day, index) => {
-            const code = DAYS[index];
-            if (code !== undefined && day.works && !(TIME.test(day.start) && TIME.test(day.end))) {
-              context.addIssue({
-                code: 'custom',
-                path: ['days', index, 'start'],
-                message: t(($) => $.page.schedules.form.week.timeError, { day: dayLabel(code) }),
-              });
-            }
-          });
-          if (!values.meal.enabled) {
-            return;
-          }
-
-          if (!(TIME.test(values.meal.from) && TIME.test(values.meal.to))) {
-            context.addIssue({
-              code: 'custom',
-              path: ['meal', 'from'],
-              message: t(($) => $.page.schedules.form.meal.windowError),
-            });
-          }
-
-          const minutes = Number(values.meal.minutes);
-          if (!/^\d+$/.test(values.meal.minutes.trim()) || minutes < 1 || minutes > 480) {
-            context.addIssue({
-              code: 'custom',
-              path: ['meal', 'minutes'],
-              message: t(($) => $.page.schedules.form.meal.minutesError),
-            });
-          }
+        ),
+        sameBreaks: z.boolean(),
+        breaks: z.array(breakRow),
+        flex: z.object({
+          bandStart: z.string(),
+          bandEnd: z.string(),
+          core: z.boolean(),
+          coreStart: z.string(),
+          coreEnd: z.string(),
+          target: z.enum(['daily', 'weekly']),
+          hours: z.string(),
+          minutes: z.string(),
+          days: z.array(z.enum(DAYS)),
         }),
-    // dayLabel only reads t.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t],
-  );
-  const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
+      })
+      .superRefine((values, context) => {
+        for (const issue of issuesOf(values)) {
+          const { path, message } = issueOf(t, issue, values);
+          context.addIssue({ code: 'custom', path, message });
+        }
+      });
+  }, [t]);
+  const form = useForm<ScheduleValues>({
     resolver: zodResolver(schema),
     mode: 'onTouched',
     defaultValues,
   });
-  const days = useWatch({ control: form.control, name: 'days' });
-  const mealEnabled = useWatch({ control: form.control, name: 'meal.enabled' });
 
   // A warning is about what was sent: it is shown only while the form still holds what was sent, so "save with these warnings" never saves something
-  // the person has not read.
+  // the person has not read (D14).
   const current = JSON.stringify(useWatch({ control: form.control }));
   const warnings = warned !== null && warned.values === current ? warned.messages : null;
+  const values = form.getValues();
+  const mode = values.mode;
 
   const keyFor = useIdempotencyKey();
   const create = useMutation<WorkScheduleView, ApiProblem, WorkScheduleDraft>({
@@ -195,7 +487,8 @@ export function NewSchedulePage() {
       await navigate('/configuracion/horarios', { state });
     },
     onError: (error) => {
-      if (error.code === 'DuplicateWorkScheduleCode') {
+      setWarned(null);
+      if (error.status === 409 && error.code === 'DuplicateWorkScheduleCode') {
         form.setError(
           'code',
           { message: t(($) => $.page.schedules.form.codeTaken) },
@@ -204,74 +497,122 @@ export function NewSchedulePage() {
         return;
       }
 
-      const placed = placeErrors(
-        error.status === 400 ? (error.problem.errors ?? {}) : {},
-        dayLabel,
-      );
-      if (placed.size === 0) {
+      const last = sent.current;
+      if (error.status !== 400 || last === null) {
         setFailure(error);
         return;
       }
 
-      const messages = placed.get('warnings');
-      setWarned(
-        messages !== undefined && sent.current !== null
-          ? { messages, values: sent.current.values }
-          : null,
-      );
-      setServer({ week: placed.get('week') ?? [], meal: placed.get('meal') ?? [] });
-      (['code', 'name', 'validFrom'] as const).forEach((field, index) => {
-        const messages = placed.get(field);
-        if (messages !== undefined) {
-          form.setError(field, { message: messages.join(' ') }, { shouldFocus: index === 0 });
-        }
+      const placed = placeServerErrors(t, error.problem.errors ?? {}, last.form);
+      if (placed.warnings !== null) {
+        setWarned({ messages: placed.warnings, values: last.values });
+      }
+
+      setServer({ kind: placed.kind, week: placed.week });
+      placed.fields.forEach(({ name, message }, index) => {
+        form.setError(name, { message }, { shouldFocus: index === 0 });
       });
+      if (
+        placed.general ||
+        (placed.fields.length === 0 &&
+          placed.kind.length === 0 &&
+          placed.week.length === 0 &&
+          placed.warnings === null)
+      ) {
+        setFailure(error);
+      }
     },
   });
 
   const send = (draft: WorkScheduleDraft) => {
     setFailure(null);
-    setServer({ week: [], meal: [] });
-    sent.current = { draft, values: JSON.stringify(form.getValues()) };
+    setServer({ kind: [], week: [] });
+    const snapshot = form.getValues();
+    sent.current = { draft, values: JSON.stringify(snapshot), form: structuredClone(snapshot) };
     create.mutate(draft);
   };
 
   const errors = form.formState.errors;
-  const dayErrors = DAYS.flatMap((day, index) => {
-    const message = errors.days?.[index]?.start?.message;
-    return message ? [{ id: dayIds(day).start, message }] : [];
-  });
   const noneError = errors.days?.[0]?.works?.message;
-  const weekMessages = [
-    ...(noneError ? [noneError] : []),
-    ...dayErrors.map((error) => error.message),
-    ...server.week,
-  ];
-  const summary =
-    form.formState.submitCount > 0
-      ? [
-          ...(['code', 'name', 'validFrom'] as const).flatMap((field) => {
-            const message = errors[field]?.message;
-            return message ? [{ id: ids[field], message }] : [];
-          }),
-          ...(noneError ? [{ id: dayIds('Mon').works, message: noneError }] : []),
-          ...dayErrors,
-          // The summary keys its entries by the control they point to: the messages of the API on the grid or the meal go as one entry each.
-          ...(server.week.length > 0 ? [{ id: ids.week, message: server.week.join(' ') }] : []),
-          ...(errors.meal?.from?.message
-            ? [{ id: ids.mealFrom, message: errors.meal.from.message }]
-            : []),
-          ...(errors.meal?.minutes?.message
-            ? [{ id: ids.mealMinutes, message: errors.meal.minutes.message }]
-            : []),
-          ...(server.meal.length > 0
-            ? [{ id: ids.mealEnabled, message: server.meal.join(' ') }]
-            : []),
-        ]
-      : [];
+  const weekMessages = [...(noneError ? [noneError] : []), ...server.week];
+  const summary = form.formState.submitCount > 0 ? summaryOf() : [];
+
+  /** The errors of the controls on the page (09 §2.5, MINOR 4913225266 of #412): those of the kind chosen only, each one linked to its control. */
+  function summaryOf(): { id: string; message: string }[] {
+    const entries: { id: string; message: string }[] = [];
+    const add = (id: string, message: string | undefined) => {
+      if (message !== undefined && message !== '') {
+        entries.push({ id, message });
+      }
+    };
+    add(ids.code, errors.code?.message);
+    add(ids.name, errors.name?.message);
+    add(ids.validFrom, errors.validFrom?.message);
+    add(modeIds[mode], server.kind.join(' '));
+    const breaksOf = (owner: BreakOwner, day: DayCode | null, count: number) => {
+      for (let index = 0; index < count; index += 1) {
+        const error =
+          owner === null ? errors.breaks?.[index] : errors.days?.[owner]?.breaks?.[index];
+        const controls = breakIds(day, index);
+        add(controls.type, error?.type?.message);
+        add(controls.from, error?.from?.message);
+        add(controls.minutes, error?.minutes?.message);
+        add(controls.computable, error?.computable?.message);
+      }
+    };
+    if (mode === 'days') {
+      add(`horario-Mon-trabaja`, noneError);
+      add(ids.week, server.week.join(' '));
+      DAYS.forEach((day, index) => {
+        const row = values.days[index];
+        if (row?.works !== true) {
+          return;
+        }
+
+        row.segments.forEach((_, segment) => {
+          add(
+            segmentIds(day, segment).start,
+            errors.days?.[index]?.segments?.[segment]?.start?.message,
+          );
+        });
+      });
+      if (values.sameBreaks) {
+        breaksOf(null, null, values.breaks.length);
+      } else {
+        DAYS.forEach((day, index) => {
+          const row = values.days[index];
+          if (row?.works === true) {
+            breaksOf(index, day, row.breaks.length);
+          }
+        });
+      }
+    }
+
+    if (mode === 'Flexible') {
+      add(ids.bandStart, errors.flex?.bandStart?.message);
+      add(ids.bandEnd, errors.flex?.bandEnd?.message);
+      if (values.flex.core) {
+        add(ids.coreStart, errors.flex?.coreStart?.message);
+        add(ids.coreEnd, errors.flex?.coreEnd?.message);
+      }
+
+      add(ids.hours, errors.flex?.hours?.message);
+      add(flexDayId('Mon'), errors.flex?.days?.message);
+      breaksOf(null, null, values.breaks.length);
+    }
+
+    return entries;
+  }
+
+  const modeField = form.register('mode');
+  const kindHint =
+    kindOf(values) === 'Fixed'
+      ? t(($) => $.page.schedules.form.week.kindFixed)
+      : t(($) => $.page.schedules.form.week.kindWeekly);
+  const kindError = server.kind.length > 0 ? `${ids.kind}-error` : undefined;
 
   return (
-    <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
+    <section aria-labelledby={headingId} className="flex max-w-4xl flex-col gap-4">
       <h1 className="text-title font-semibold" id={headingId}>
         {t(($) => $.page.schedules.form.title)}
       </h1>
@@ -281,17 +622,8 @@ export function NewSchedulePage() {
         className="flex flex-col gap-6"
         noValidate
         onSubmit={(event) =>
-          void form.handleSubmit((values) => {
-            send({
-              code: values.code,
-              name: values.name,
-              kind: kindOf(values.days),
-              validFrom: values.validFrom,
-              definition: definitionOf(values.days, {
-                ...values.meal,
-                minutes: Number(values.meal.minutes),
-              }),
-            });
+          void form.handleSubmit((valid) => {
+            send(draftOf(valid));
           })(event)
         }
       >
@@ -341,174 +673,63 @@ export function NewSchedulePage() {
           </FormField>
         </div>
 
-        <fieldset className="flex flex-col gap-2">
+        <fieldset className="flex flex-col gap-2" id={ids.kind}>
           <legend className="mb-2 text-label font-medium">
-            {t(($) => $.page.schedules.form.week.title)}
+            {t(($) => $.page.schedules.form.kind.legend)}
           </legend>
-          <div className="overflow-x-auto" id={ids.week} tabIndex={-1}>
-            <table className="w-full border-collapse text-left">
-              <caption className="sr-only">{t(($) => $.page.schedules.form.week.caption)}</caption>
-              <thead>
-                <tr className="border-b border-border">
-                  <th className="py-2 pr-4 font-medium" scope="col">
-                    {t(($) => $.page.schedules.form.week.day)}
-                  </th>
-                  <th className="py-2 pr-4 font-medium" scope="col">
-                    {t(($) => $.page.schedules.form.week.works)}
-                  </th>
-                  <th className="py-2 pr-4 font-medium" scope="col">
-                    {t(($) => $.page.schedules.form.week.start)}
-                  </th>
-                  <th className="py-2 font-medium" scope="col">
-                    {t(($) => $.page.schedules.form.week.end)}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {DAYS.map((day, index) => {
-                  const label = dayLabel(day);
-                  const invalid = errors.days?.[index]?.start !== undefined;
-                  return (
-                    <tr className="border-b border-border" key={day}>
-                      <th className="py-2 pr-4 font-normal" scope="row">
-                        {label}
-                      </th>
-                      <td className="py-2 pr-4">
-                        <input
-                          aria-describedby={
-                            weekMessages.length > 0 ? `${ids.week}-error` : undefined
-                          }
-                          aria-label={t(($) => $.page.schedules.form.week.worksLabel, {
-                            day: label,
-                          })}
-                          className="size-5"
-                          id={dayIds(day).works}
-                          type="checkbox"
-                          {...form.register(dayField(index, 'works'))}
-                        />
-                      </td>
-                      <td className="py-2 pr-4">
-                        <input
-                          aria-describedby={invalid ? `${ids.week}-error` : undefined}
-                          aria-invalid={invalid}
-                          aria-label={t(($) => $.page.schedules.form.week.startLabel, {
-                            day: label,
-                          })}
-                          className={controlClasses}
-                          id={dayIds(day).start}
-                          type="time"
-                          {...form.register(dayField(index, 'start'))}
-                        />
-                      </td>
-                      <td className="py-2">
-                        <input
-                          aria-describedby={invalid ? `${ids.week}-error` : undefined}
-                          aria-invalid={invalid}
-                          aria-label={t(($) => $.page.schedules.form.week.endLabel, { day: label })}
-                          className={controlClasses}
-                          id={dayIds(day).end}
-                          type="time"
-                          {...form.register(dayField(index, 'end'))}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <p aria-live="polite" className="text-muted-foreground">
-            {kindOf(days) === 'Fixed'
-              ? t(($) => $.page.schedules.form.week.kindFixed)
-              : t(($) => $.page.schedules.form.week.kindWeekly)}
-          </p>
-          <Messages id={`${ids.week}-error`} messages={weekMessages} />
+          {MODES.map((choice) => {
+            const helpId = `${modeIds[choice]}-help`;
+            return (
+              <div className="flex flex-col gap-1" key={choice}>
+                <label className="flex min-h-touch items-center gap-2" htmlFor={modeIds[choice]}>
+                  <input
+                    aria-describedby={[helpId, kindError].filter(Boolean).join(' ')}
+                    className="size-5"
+                    id={modeIds[choice]}
+                    type="radio"
+                    value={choice}
+                    {...modeField}
+                    onChange={(event) => {
+                      // The controls of the other kinds leave the page: so do their errors (09 §2.5).
+                      form.clearErrors(['days', 'breaks', 'flex']);
+                      setServer({ kind: [], week: [] });
+                      void modeField.onChange(event);
+                    }}
+                  />
+                  {choice === 'days'
+                    ? t(($) => $.page.schedules.form.kind.days)
+                    : choice === 'Flexible'
+                      ? t(($) => $.page.schedules.form.kind.flexible)
+                      : t(($) => $.page.schedules.form.kind.unscheduled)}
+                </label>
+                <p className="pl-7 text-note text-muted-foreground" id={helpId}>
+                  {choice === 'days'
+                    ? t(($) => $.page.schedules.form.kind.daysHelp)
+                    : choice === 'Flexible'
+                      ? t(($) => $.page.schedules.form.kind.flexibleHelp)
+                      : t(($) => $.page.schedules.form.kind.unscheduledHelp)}
+                </p>
+              </div>
+            );
+          })}
+          <Messages id={kindError} messages={server.kind} />
         </fieldset>
 
-        <fieldset className="flex flex-col gap-4">
-          <legend className="mb-2 text-label font-medium">
-            {t(($) => $.page.schedules.form.meal.legend)}
-          </legend>
-          <label className="flex items-center gap-2" htmlFor={ids.mealEnabled}>
-            <input
-              aria-describedby={server.meal.length > 0 ? `${ids.mealEnabled}-error` : undefined}
-              className="size-5"
-              id={ids.mealEnabled}
-              type="checkbox"
-              {...form.register('meal.enabled')}
-            />
-            {t(($) => $.page.schedules.form.meal.enabled)}
-          </label>
-          {mealEnabled && (
-            <>
-              <p className="text-note text-muted-foreground">
-                {t(($) => $.page.schedules.form.meal.help)}
-              </p>
-              <div className="grid gap-4 sm:grid-cols-3">
-                <FormField
-                  error={errors.meal?.from?.message}
-                  id={ids.mealFrom}
-                  label={t(($) => $.page.schedules.form.meal.from)}
-                  required
-                >
-                  {(control) => (
-                    <input
-                      className={controlClasses}
-                      type="time"
-                      {...control}
-                      {...form.register('meal.from')}
-                    />
-                  )}
-                </FormField>
-                <FormField id={ids.mealTo} label={t(($) => $.page.schedules.form.meal.to)} required>
-                  {(control) => (
-                    <input
-                      aria-invalid={errors.meal?.from !== undefined}
-                      className={controlClasses}
-                      id={control.id}
-                      type="time"
-                      {...form.register('meal.to')}
-                    />
-                  )}
-                </FormField>
-                <FormField
-                  error={errors.meal?.minutes?.message}
-                  id={ids.mealMinutes}
-                  label={t(($) => $.page.schedules.form.meal.minutes)}
-                  required
-                >
-                  {(control) => (
-                    <input
-                      className={controlClasses}
-                      inputMode="numeric"
-                      {...control}
-                      {...form.register('meal.minutes')}
-                    />
-                  )}
-                </FormField>
-              </div>
-              <label className="flex items-center gap-2" htmlFor={ids.mealComputable}>
-                <input
-                  className="size-5"
-                  id={ids.mealComputable}
-                  type="checkbox"
-                  {...form.register('meal.computable')}
-                />
-                {t(($) => $.page.schedules.form.meal.computable)}
-              </label>
-              <label className="flex items-center gap-2" htmlFor={ids.mealPunch}>
-                <input
-                  className="size-5"
-                  id={ids.mealPunch}
-                  type="checkbox"
-                  {...form.register('meal.punchRequired')}
-                />
-                {t(($) => $.page.schedules.form.meal.punchRequired)}
-              </label>
-            </>
-          )}
-          <Messages id={`${ids.mealEnabled}-error`} messages={server.meal} />
-        </fieldset>
+        {mode === 'days' && (
+          <WeekGrid
+            describedBy={weekMessages.length > 0 ? `${ids.week}-error` : undefined}
+            form={form}
+            kindHint={kindHint}
+          >
+            <Messages id={`${ids.week}-error`} messages={weekMessages} />
+          </WeekGrid>
+        )}
+        {mode === 'Flexible' && <FlexFields form={form} />}
+        {mode !== 'Unscheduled' && (
+          <BreaksFields flexible={mode === 'Flexible'} form={form}>
+            {null}
+          </BreaksFields>
+        )}
 
         {warnings !== null && (
           <div
@@ -530,6 +751,7 @@ export function NewSchedulePage() {
                 aria-busy={create.isPending}
                 disabled={create.isPending}
                 onClick={() => {
+                  // The warnings are shown only while the form holds what was sent (D14): the same body goes again, accepting them.
                   if (sent.current !== null) {
                     send({ ...sent.current.draft, acceptWarnings: true });
                   }
@@ -551,23 +773,41 @@ export function NewSchedulePage() {
             <Link to="/configuracion/horarios">{t(($) => $.page.schedules.form.cancel)}</Link>
           </Button>
         </div>
-        {failure &&
-          (failure.status === 403 ? (
-            // 07: only a scope over the whole tenant creates a template, and the session does not say the scope of a permission (07 §3).
-            <ErrorState
-              body={t(($) => $.page.schedules.form.forbidden.body)}
-              supportCode={failure.supportCode}
-              title={t(($) => $.page.schedules.form.forbidden.title)}
-            />
-          ) : (
-            <ErrorState supportCode={failure.supportCode} />
-          ))}
+        {failure && <Failure failure={failure} />}
       </form>
     </section>
   );
 }
 
-/** A list of errors of a group of fields (the grid, the meal), with the id the controls point to. */
+/**
+ * What the API refused, in words where the page knows the reason (07: only a scope over the whole tenant creates a template, and the session does not
+ * say the scope of a permission, 07 §3; no answer or a 5xx, which may have saved it, so the same body goes again with the same key, 07 §1.4); otherwise
+ * the standard error.
+ */
+function Failure({ failure }: { failure: ApiProblem }) {
+  const { t } = useTranslation();
+  if (failure.status === 403) {
+    return (
+      <ErrorState
+        body={t(($) => $.page.schedules.form.forbidden.body)}
+        supportCode={failure.supportCode}
+        title={t(($) => $.page.schedules.form.forbidden.title)}
+      />
+    );
+  }
+
+  return mayHaveArrived(failure) ? (
+    <ErrorState
+      body={t(($) => $.page.schedules.form.unknown.body)}
+      supportCode={failure.supportCode}
+      title={t(($) => $.page.schedules.form.unknown.title)}
+    />
+  ) : (
+    <ErrorState supportCode={failure.supportCode} />
+  );
+}
+
+/** A list of errors of a group of fields (the grid, the kind), with the id the controls point to. */
 export function Messages({ id, messages }: { id?: string; messages: string[] }) {
   if (messages.length === 0) {
     return null;

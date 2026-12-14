@@ -1421,7 +1421,8 @@ export const esMX = {
         cancel: 'Cancelar',
       },
     },
-    // UX-095, minimal (BLK-F1-004): the templates of schedule and a new fixed or weekly one with its days, its meal and the warnings of the LFT.
+    // UX-095 (BLK-F1-004, BLK-F2-003 part 3m-3): the templates of schedule and a new one of any kind written in the web (days with split segments and
+    // their breaks, flexible or without a schedule) with the warnings of the LFT.
     schedules: {
       title: 'Horarios',
       intro:
@@ -1438,10 +1439,11 @@ export const esMX = {
       },
       list: {
         title: 'Plantillas',
-        caption: 'Plantillas de horario con su tipo, su jornada y sus horas por semana',
+        caption: 'Plantillas de horario con su tipo, su horario, su jornada y sus horas por semana',
         code: 'Clave',
         name: 'Nombre',
         kind: 'Tipo',
+        schedule: 'Horario',
         workdayType: 'Jornada',
         weekly: 'Horas por semana',
         validFrom: 'Vigente desde',
@@ -1473,10 +1475,43 @@ export const esMX = {
         Sat: 'Sábado',
         Sun: 'Domingo',
       },
+      // The days inside a sentence ("de lunes a viernes").
+      dayNames: {
+        Mon: 'lunes',
+        Tue: 'martes',
+        Wed: 'miércoles',
+        Thu: 'jueves',
+        Fri: 'viernes',
+        Sat: 'sábado',
+        Sun: 'domingo',
+      },
+      // The types of a break of a template (RN-026).
+      breakTypes: {
+        Meal: 'Comida',
+        Rest: 'Descanso',
+        Personal: 'Personal',
+        Lactation: 'Lactancia',
+        UncountedTravel: 'Traslado que no cuenta como tiempo trabajado',
+      },
+      // The schedule of a template in the list, read from the definition of its last version as the API gives it.
+      summary: {
+        days: '{{days}}, {{hours}}',
+        split: 'Partido: {{schedule}}',
+        separator: '; ',
+        range: '{{from}} a {{to}}',
+        comma: ', ',
+        and: ' y ',
+        band: 'Banda de entrada de {{start}} a {{end}}',
+        core: 'horas núcleo de {{start}} a {{end}}',
+        daily: '{{duration}} al día',
+        weekly: '{{duration}} a la semana',
+        none: 'Sin días ni horas programados',
+        unknown: 'Definición no disponible',
+      },
       form: {
         title: 'Nuevo horario',
         intro:
-          'Marca los días trabajados con su hora de inicio y de fin. Si todos tienen el mismo horario, la plantilla es fija; si no, es semanal variable. Al guardar se calculan la jornada (diurna, nocturna o mixta) y las horas por semana con los parámetros legales vigentes.',
+          'Elige el tipo de horario y escribe sus días, sus horas y sus pausas. Al guardar se calculan la jornada (diurna, nocturna o mixta) y las horas por semana con los parámetros legales vigentes.',
         code: 'Clave',
         codeHelp: 'Mayúsculas, dígitos, - o _; por ejemplo, OFICINA-9-18.',
         codeError: 'Escribe de 1 a 32 mayúsculas, dígitos, - o _, empezando con letra o dígito.',
@@ -1486,32 +1521,113 @@ export const esMX = {
         validFrom: 'Vigente desde',
         validFromHelp: 'El primer día en que aplica.',
         validFromError: 'Elige el día en que empieza a aplicar.',
+        validFromServer:
+          'Elige otro día: en esa fecha el catálogo normativo no tiene vigentes los parámetros legales que clasifican y revisan la jornada.',
+        kind: {
+          legend: 'Tipo de horario',
+          days: 'Por días y horas',
+          daysHelp:
+            'Cada día trabajado con sus tramos. Si todos tienen los mismos tramos y pausas, la plantilla es fija; si no, es semanal variable.',
+          flexible: 'Flexible',
+          flexibleHelp: 'Una banda de entrada y unas horas objetivo por día o por semana.',
+          unscheduled: 'Sin horario',
+          unscheduledHelp:
+            'Sin días ni horas: se registran las entradas y las salidas y se calculan las horas trabajadas, sin retardos, salidas anticipadas ni faltas automáticas.',
+          serverError:
+            'El tipo de horario no corresponde a lo que escribiste. Revisa el tipo, los días y las horas, y vuelve a guardar.',
+        },
         week: {
           title: 'Días y horas',
-          caption: 'Horario de cada día de la semana',
+          caption: 'Tramos de cada día de la semana',
+          help: 'Para un horario partido, agrega un tramo al día. Cada tramo empieza a la hora en que termina el anterior o después.',
           day: 'Día',
           works: 'Trabaja',
-          start: 'Inicio',
-          end: 'Fin',
+          segments: 'Tramos',
+          continuous: 'Jornada continua',
           worksLabel: '{{day}}, trabaja',
           startLabel: '{{day}}, inicio',
           endLabel: '{{day}}, fin',
+          segmentStartLabel: '{{day}}, inicio del tramo {{number}}',
+          segmentEndLabel: '{{day}}, fin del tramo {{number}}',
+          continuousLabel: '{{day}}, jornada continua',
+          continuousHelp:
+            'Marca la jornada continua de los días que la tienen: se revisa contra el descanso mínimo del art. 63 con los parámetros legales vigentes.',
+          addSegment: 'Agregar tramo',
+          addSegmentLabel: 'Agregar tramo al {{day}}',
+          removeSegment: 'Quitar',
+          removeSegmentLabel: 'Quitar el tramo {{number}} del {{day}}',
+          copy: 'Usar el horario del {{day}} en los demás días trabajados',
           noneError: 'Marca al menos un día trabajado.',
-          timeError: '{{day}}: escribe la hora de inicio y la de fin.',
-          kindFixed: 'Tipo: fijo, con el mismo horario cada día trabajado.',
-          kindWeekly: 'Tipo: semanal variable, con horarios distintos según el día.',
+          timeError: '{{day}}: escribe la hora de inicio y la de fin de cada tramo.',
+          sameError: '{{day}}: cada tramo termina a una hora distinta de la que empieza.',
+          spanError:
+            '{{day}}: los tramos duran a lo más 24 horas desde el inicio del primero, y cada uno empieza a la hora en que termina el anterior o después.',
+          overlapError:
+            '{{day}}: su horario se cruza con el de otro día. Ajusta los tramos para que no se encimen.',
+          breaksError: '{{day}}: lleva a lo más {{max}} pausas.',
+          kindFixed: 'Tipo: fijo, con los mismos tramos y pausas cada día trabajado.',
+          kindWeekly: 'Tipo: semanal variable, con tramos o pausas distintos según el día.',
         },
-        meal: {
-          legend: 'Comida',
-          enabled: 'Incluye comida',
-          help: 'La ventana en la que se toma la comida, igual cada día trabajado.',
+        breaks: {
+          legend: 'Pausas',
+          help: 'La comida y los descansos del horario: la ventana en la que se toman, cuánto duran, si cuentan como tiempo trabajado y si se registra su inicio y su fin.',
+          same: 'Las mismas pausas todos los días trabajados',
+          sameHelp:
+            'Desmárcala para dar a cada día sus propias pausas. Si la vuelves a marcar, todos los días toman las del primer día trabajado.',
+          flexHelp: 'Las pausas son las mismas cada día trabajado.',
+          dayLegend: 'Pausas del {{day}}',
+          none: 'Sin pausas.',
+          item: 'Pausa {{number}}',
+          type: 'Tipo',
           from: 'Desde',
           to: 'Hasta',
           minutes: 'Duración (minutos)',
           computable: 'Cuenta como tiempo trabajado',
           punchRequired: 'Se registra su inicio y su fin',
-          windowError: 'Escribe la hora de inicio y la de fin de la ventana de comida.',
-          minutesError: 'Escribe una duración de 1 a 480 minutos.',
+          add: 'Agregar pausa',
+          addLabel: 'Agregar pausa al {{day}}',
+          remove: 'Quitar',
+          removeLabel: 'Quitar la pausa {{number}}',
+          removeDayLabel: 'Quitar la pausa {{number}} del {{day}}',
+          typeError: 'Elige el tipo de la pausa.',
+          otherError: 'Revisa los datos de esta pausa.',
+          timeError: 'Escribe la hora de inicio y la de fin de la ventana.',
+          outsideError: 'La ventana queda fuera de los tramos del día.',
+          outsideDaysError: 'La ventana queda fuera de los tramos de {{days}}.',
+          minutesError: 'Escribe una duración de 1 a {{max}} minutos, lo que dura la ventana.',
+          minutesAnyError: 'Escribe una duración de 1 minuto a lo que dura la ventana.',
+          lactationError:
+            'La pausa de lactancia siempre cuenta como tiempo trabajado (art. 170 fr. IV).',
+          flexError:
+            'Las pausas que no cuentan como tiempo trabajado, más el objetivo diario si lo hay, suman a lo más 24 horas.',
+        },
+        flex: {
+          band: 'Banda de entrada',
+          bandHelp: 'De qué hora a qué hora se puede entrar.',
+          bandStart: 'Inicio de la banda de entrada',
+          bandEnd: 'Fin de la banda de entrada',
+          core: 'Con horas núcleo',
+          coreHelp:
+            'Las horas en que hay que estar presente. Empiezan dentro de la banda de entrada.',
+          coreStart: 'Inicio de las horas núcleo',
+          coreEnd: 'Fin de las horas núcleo',
+          target: 'Horas objetivo',
+          daily: 'Por día trabajado',
+          weekly: 'Por semana',
+          hours: 'Horas',
+          minutes: 'Minutos',
+          days: 'Días que se trabajan',
+          bandStartError: 'Escribe la hora en que se abre la banda de entrada.',
+          bandEndError:
+            'Escribe la hora en que se cierra la banda de entrada, distinta de la que se abre.',
+          coreStartError:
+            'Escribe la hora de inicio de las horas núcleo, dentro de la banda de entrada.',
+          coreEndError: 'Escribe la hora de fin de las horas núcleo, distinta de la de inicio.',
+          dailyError:
+            'Escribe un objetivo de 1 minuto a 24 horas por día, con los minutos de 0 a 59.',
+          weeklyError:
+            'Escribe un objetivo de 1 minuto a 168 horas por semana, con los minutos de 0 a 59.',
+          daysError: 'Marca al menos un día que se trabaja.',
         },
         warnings: {
           title: 'El horario excede lo que permite la LFT',
@@ -1521,6 +1637,10 @@ export const esMX = {
         forbidden: {
           title: 'No puedes crear plantillas de horario',
           body: 'Solo quien tiene alcance sobre toda la organización crea plantillas de horario. Puedes consultarlas.',
+        },
+        unknown: {
+          title: 'No sabemos si se guardó la plantilla',
+          body: 'Se perdió la respuesta del servidor. Vuelve a guardarla: con los mismos datos no se guarda dos veces.',
         },
         submit: 'Guardar horario',
         cancel: 'Cancelar',
