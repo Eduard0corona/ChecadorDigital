@@ -86,6 +86,7 @@ public sealed partial class EvidencePackageTests
                 new AuthorityExportGenerator(sources.Organization, sources.Attendance, sources.TimeTracking, services.GetRequiredService<IIntegrityLedger>()),
                 services.GetRequiredService<ICorrectionExportQueries>(),
                 services.GetRequiredService<IIntegrityLedger>(),
+                services.GetRequiredService<IAgreementEvidence>(),
                 services.GetRequiredService<IIntegrityEvidence>(),
                 services.GetRequiredService<ISnapshotReader>(),
                 keys,
@@ -100,11 +101,12 @@ public sealed partial class EvidencePackageTests
         var manifest = package.Manifest;
         package.Paths.Take(5).ShouldBe(["LEEME.txt", $"plantilla/{TemplateId:D}.json", "datos/jornadas.csv", "datos/marcajes.csv", "datos/trabajadores.csv"]);
 
-        // The proofs, then the ledger whose hashes the rows write, then the corrections, then the anchors.
+        // The proofs, then the ledger whose hashes the rows write, then the corrections and the acts on the agreement, then the anchors.
         var ledger = package.Paths.IndexOf(PackageV1.LedgerPath(world.Employee));
         package.Paths.FindLastIndex(static path => path.StartsWith("pruebas/", StringComparison.Ordinal)).ShouldBeLessThan(ledger);
         package.Paths[ledger + 1].ShouldBe("datos/correcciones.csv");
-        package.Paths[ledger + 2].ShouldStartWith("anclajes/");
+        package.Paths[ledger + 2].ShouldBe("datos/convenios.csv");
+        package.Paths[ledger + 3].ShouldStartWith("anclajes/");
 
         // Every correction of the period, in the sections of REP-028, one row per event: the accepted ones, the one resolved by the employer with its rejection
         // (RF-COR-005 CA2), the rejected, the one without an answer, the pending (the reassignment from D−3 to D−4 too), the withdrawn.
@@ -129,7 +131,8 @@ public sealed partial class EvidencePackageTests
         text.ShouldNotContain(CorrectionExportQueriesTests.EvidenceText);
 
         manifest.Files.Single(static file => file.Path == "datos/correcciones.csv").Rows.ShouldBe(rows.Count);
-        written.RowCount.ShouldBe(rows.Count + 1, "the corrections and the one worker of trabajadores.csv");
+        Csv.Read(package.Content["datos/convenios.csv"]).ShouldHaveSingleItem()["seccion"].ShouldBe("sin_convenio", "the worker never answered the agreement");
+        written.RowCount.ShouldBe(rows.Count + 2, "the corrections, the one worker of trabajadores.csv and their row without agreement");
 
         // Each entry a row references is in a segment, recomputed by the verifier: the line of an event has the event as its source, the one of the punch
         // corrected the punch; the one that applied an added punch, the punch it created.
@@ -202,7 +205,7 @@ public sealed partial class EvidencePackageTests
             .ShouldBe([("rechazada", "1", "5", "2027-03-04T08:00:00-06:00"), ("rechazada", "6", "5", "2027-03-04T08:00:00-06:00")]);
         var hashes = EntryHashes(package, TestDatabase.TenantA.Value, Ana.Value);
         rows.Select(static row => (row["evento_entry_hash"], row["original_entry_hash"])).ShouldBe([(hashes[1], hashes[5]), (hashes[6], hashes[5])], "from the genesis");
-        written.RowCount.ShouldBe(9 + 2, "two workdays, four punches, three workers and the two events of the correction");
+        written.RowCount.ShouldBe(9 + 2 + 3, "two workdays, four punches, three workers, the two events of the correction and a row without agreement per worker");
         world.Sources.Corrections.Asked.Select(static asked => asked.Statuses.Count).ShouldBe([1, 1, 1, 1, 2, 1], "one read per section, for the page of three");
 
         // A correction of the same workday under another employer is not in the package (04 REP-028: only its days under that employer), nor are its entries.
@@ -294,13 +297,15 @@ public sealed partial class EvidencePackageTests
         row["evento_entry_hash"].ShouldBe(EntryHashes(theirs, TestDatabase.TenantA.Value, Ana.Value)[chained.Seq]);
     }
 
-    [Fact]
-    public async Task A_template_with_a_file_named_as_the_corrections_is_refused_before_anything_is_read_or_written()
+    [Theory]
+    [InlineData("correcciones")]
+    [InlineData("convenios")]
+    public async Task A_template_with_a_file_named_as_the_corrections_or_the_agreements_is_refused_before_anything_is_read_or_written(string name)
     {
         await using var world = await WorldAsync();
         var job = Job(TestDatabase.TenantA);
         var reserved = new AuthorityExportTemplate(
-            TemplateId, "STPS-JORNADAS", 1, new ExportTemplateDefinition([ExportSources.File("correcciones", ExportVocabulary.Employees)]));
+            TemplateId, "STPS-JORNADAS", 1, new ExportTemplateDefinition([ExportSources.File(name, ExportVocabulary.Employees)]));
         var request = EvidencePackageRequest.For(job, reserved, AuthorityExportPlan.For(job, reserved.Definition).ShouldNotBeNull(), Code);
         var output = new MemoryStream();
         var asked = world.Sources.Organization.Pages.Count;

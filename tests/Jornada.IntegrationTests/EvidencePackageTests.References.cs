@@ -225,6 +225,7 @@ public sealed partial class EvidencePackageTests
             new AuthorityExportGenerator(world.Sources.Organization, world.Sources.Attendance, world.Sources.TimeTracking, ledger),
             world.Sources.Corrections,
             ledger,
+            services.GetRequiredService<IAgreementEvidence>(),
             new UncheckedEvidence(services.GetRequiredService<IIntegrityEvidence>(), world.Anchors.Database),
             services.GetRequiredService<ISnapshotReader>(),
             world.Keys,

@@ -15,7 +15,7 @@ A y B hacen los pasos 1 a 5 completos y dan el mismo reporte. C y D sirven para 
 - **El dominio público de verificación** (la consulta por código de verificación y el testigo público de los anclajes): todavía no está definido.
 - **`--online`**: la opción existe, pero hoy solo responde "aún no disponible" y sale con 3, sin reporte.
 - **Binarios firmados y publicados.** Ningún binario está firmado con un certificado de código ni publicado. El workflow manual `verifier-release.yml` arma los seis binarios, la herramienta `.nupkg` y `SHA256SUMS` como un artefacto privado del repositorio; mientras tanto, se compila desde el código (A.1) o se usa Python (B).
-- **El paso 6** (los datos de `datos/` contra las entradas del *ledger*): ninguna herramienta lo hace todavía, así que un paquete íntegro da **3, nunca 0**. Mientras tanto, el paso 5 de `LEEME.txt` (las columnas `evento_seq`, `original_seq`, `aplicacion_seq` y sus `…_entry_hash` de `datos/correcciones.csv` contra `ledger/`) se hace a mano.
+- **El paso 6** (los datos de `datos/` contra las entradas del *ledger*): ninguna herramienta lo hace todavía, así que un paquete íntegro da **3, nunca 0**. Mientras tanto, el paso 5 de `LEEME.txt` (las columnas `evento_seq`, `original_seq`, `aplicacion_seq` y sus `…_entry_hash` de `datos/correcciones.csv`, y `seq` y `entry_hash` de `datos/convenios.csv`, contra `ledger/`) se hace a mano.
 
 Los ejemplos usan el paquete dorado del repositorio, `tramos.zip`, y el **JWKS de prueba** de los vectores: sus llaves se derivan de etiquetas públicas. Sirven para practicar; nunca para confiar en un paquete real.
 
@@ -42,7 +42,7 @@ Además, el primer anclaje del paquete se liga con el día anterior por un hash 
 | 2. `manifest.jws` con la llave de su `kid` | Paso 2, `signature` | A, B y D |
 | 3. Las cadenas de `ledger/` | Paso 3, `chains` | A, B y C.4 |
 | 4. Las pruebas contra los anclajes, y la cadena de anclajes | Pasos 4, `proofs`, y 5, `anchors` | A, B y C.3 |
-| 5. `datos/correcciones.csv` contra `ledger/` | Paso 6, `data` (aún no existe) | a mano |
+| 5. `datos/correcciones.csv` y `datos/convenios.csv` contra `ledger/` | Paso 6, `data` (aún no existe) | a mano |
 
 ## Para practicar
 
@@ -58,7 +58,7 @@ sha256sum tramos.zip
 ```
 
 ```text
-9d538ae35719bf09668b4b5945fc69a5843d67582e7b9ca63acbf39b421e0a5c  tramos.zip
+ee5e7748c1d1436548576e2a0af79c87d6be84327b6a5933973e91c1e3d66d82  tramos.zip
 ```
 
 ## A. El binario `jornada-verify`
@@ -125,7 +125,7 @@ echo "código: $?"
 jornada-verify 1.0.0 · verificación sin red · llaves: las de --jwks
 Folio: 0199e000-0000-7000-8000-0000000e0d01
 Código de verificación: 7KD2-M9QX-4HTV
-SHA-256 de manifest.json: 6ac017ccd885f4c5b985ad6f097b35c0e869ce3a2a101bc7b756f48afed0b625
+SHA-256 de manifest.json: 8926b2672d9a140fa6de761f54d55c1e85ee3735ce5284583f0a223b540b7295
 Llave de la firma (kid): export-signing-v1
 
 Paso 1 · Archivos contra manifest.json: aprobado
@@ -282,6 +282,7 @@ anclajes/2027-03-03.json: OK
 anclajes/2027-03-04.json: OK
 anclajes/2027-03-05.json: OK
 anclajes/2027-03-06.json: OK
+datos/convenios.csv: OK
 datos/correcciones.csv: OK
 datos/jornadas.csv: OK
 datos/marcajes.csv: OK
@@ -314,7 +315,7 @@ sha256sum manifest.json
 
 ```text
 ni faltan ni sobran archivos
-6ac017ccd885f4c5b985ad6f097b35c0e869ce3a2a101bc7b756f48afed0b625  manifest.json
+8926b2672d9a140fa6de761f54d55c1e85ee3735ce5284583f0a223b540b7295  manifest.json
 ```
 
 El SHA-256 de `manifest.json` es el `manifestSha256` del reporte: el hash que identifica el paquete. En PowerShell (Windows PowerShell 5.1 o PowerShell 7), desde la carpeta que contiene `paquete`:
@@ -329,7 +330,7 @@ Compare-Object -CaseSensitive -ReferenceObject @($m.files.path) -DifferenceObjec
 ```
 
 ```text
-6ac017ccd885f4c5b985ad6f097b35c0e869ce3a2a101bc7b756f48afed0b625
+8926b2672d9a140fa6de761f54d55c1e85ee3735ce5284583f0a223b540b7295
 ```
 
 Sin líneas de "NO COINCIDE", "FALTA" o "SOBRA", cada archivo es el que firma el manifiesto y no falta ni sobra ninguno. Un archivo que falta, además, hace que `Get-FileHash` escriba un error.

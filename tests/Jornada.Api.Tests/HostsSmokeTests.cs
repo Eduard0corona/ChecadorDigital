@@ -112,6 +112,7 @@ public sealed class HostsSmokeTests
         }
 
         services.IsService(typeof(IIntegrityEvidence)).ShouldBeTrue("the chains, proofs and anchors of the package (BLK-F1-030 part 30c)");
+        services.IsService(typeof(IAgreementEvidence)).ShouldBeTrue("the acts on the agreement of datos/convenios.csv (part 30f)");
         services.IsService(typeof(Jornada.Infrastructure.Exports.IManifestSigner)).ShouldBeTrue("the signature of its manifest (part 30b)");
     }
 
