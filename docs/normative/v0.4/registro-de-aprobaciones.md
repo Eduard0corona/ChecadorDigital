@@ -65,7 +65,7 @@
 >   - con retención legal se respeta `HeldSkipped`, y si no se puede evaluar, se pospone y se alerta.
 > - **Alineación:** 05, 06, 07 y BLK-F1-009; la evidencia del WAF de ADR-009 punto 6 sigue pendiente para staging.
 >
-> El dueño dejó la fusión pendiente de verificar estas correcciones y el CI del nuevo commit. Las correcciones posteriores de la revisión automática del PR (*compare-and-set* de las transiciones y de la reanudación, el plazo del `commit`, la limpieza de un job sin filas, `api.IdempotencyRecord`, la validación interrumpida y el turno por tenant, este último con la `PREGUNTA ABIERTA P-04` de 06 §11 sobre si un job detenido impide las demás importaciones del tenant) **no** forman parte de esta resolución: las verifica el dueño al revisar y fusionar el PR.
+> El dueño dejó la fusión pendiente de verificar estas correcciones y el CI del nuevo commit. Las correcciones posteriores de la revisión automática del PR (*compare-and-set* de las transiciones y de la reanudación, el plazo del `commit`, la limpieza de un job sin filas, `api.IdempotencyRecord`, la validación interrumpida, el turno por tenant, este último con la `PREGUNTA ABIERTA P-04` de 06 §11 sobre si un job detenido impide las demás importaciones del tenant, las retomas acotadas (`RetakeCount`, su límite inicial de 3, el paso a `Failed` de una validación que las agota y la detención con `RetriesExhausted` de una confirmación) y la liberación del turno al expirar) **no** forman parte de esta resolución: las verifica el dueño al revisar y fusionar el PR.
 
 ## 2. Decisiones del coordinador (no aprobadas por el dueño todavía)
 
