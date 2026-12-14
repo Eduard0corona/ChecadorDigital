@@ -52,6 +52,10 @@ public static class ReportingModule
         // What a scope reaches on the date of each row (S6, D54 DD-1): the reports on screen and "Mi equipo hoy" of a past date read the same reach.
         services.TryAddScoped<ReportReaches>();
 
+        // The report as the screen builds it, for the request of its asynchronous export and its generation (BLK-F1-032 part 32i-1), which also read the
+        // workers its rows hold.
+        services.TryAddScoped<GetReportHandler>();
+
         // The end of the generation of an export (part 29g-3), published with no consumer yet (ADR-IMP-008): the worker marks its messages processed.
         // 07 §5.2 gives it to Notifications, whose block removes this line.
         services.AddIntegrationEventWithoutConsumer<ExportCompletedV1>();
@@ -105,6 +109,7 @@ public static class ReportingModule
             services.TryAddScoped<IExportGenerationJobs, HangfireExportGenerationJobs>();
             services.TryAddScoped<AuthorityExportGenerator>();
             services.TryAddScoped<EvidencePackageWriter>();
+            services.TryAddScoped<ReportExportGenerator>();
             services.TryAddScoped<GenerateExportJob>();
             services.TryAddScoped<ExpiredExportsJob>();
             services.TryAddScoped<ExpiredExportsFanOut>();

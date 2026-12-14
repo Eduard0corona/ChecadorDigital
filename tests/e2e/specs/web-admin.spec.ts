@@ -16,7 +16,8 @@ import { apiUrl, identityUrl } from '../support/urls';
  * the end it signs out and signs in again with the code of its app (SEC-024; since BLK-F1-009 part 9d-2 the worker of web-sign-in.spec.ts has no second
  * factor, so this account covers the second step), walks the export for the authority to its summary (UX-075, BLK-F1-029 part 29j-1), follows it in the
  * downloads center (UX-113, part 29j-2), finds it in the audit log (UX-076, part 29k), opens its start page, the board of HR (UX-070 basic,
- * BLK-F1-032 part 32g-1), "Mi equipo hoy" with its CSV (UX-050, part 32g-2) and "Reportes" with its CSV (UX-111 básicos, part 32g-3). Each screen
+ * BLK-F1-032 part 32g-1), "Mi equipo hoy" with its CSV (UX-050, part 32g-2), "Reportes" with its CSV (UX-111 básicos, part 32g-3) and the tab
+ * "Retención por litigio" of "Privacidad" (UX-099, BLK-F1-033 part 33j-3), where it places a hold on its employer and releases it. Each screen
  * leaves its capture for the PR (test data, no real person). The names, the RFC, the code and the
  * number are new on every run: the database of a local run keeps the ones before.
  */
@@ -37,7 +38,7 @@ interface Session {
 test('el administrador configura la organización desde la web: asistente, razón social, centro, trabajador, jefe directo, hoja de activación y rol, con axe en cada pantalla @SEC-024 @TST-111 @RF-ADM-001 @RF-ADM-002 @RF-ADM-003 @RF-ADM-006 @RF-ADM-008 @RF-ADM-009 @RF-ADM-011', async ({
   page,
 }) => {
-  // Twenty-two screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
+  // Twenty-six screens, each with axe and its capture, the map, and a second sign-in: more than the minute of one sign-in.
   test.setTimeout(600_000);
   const run = word(6);
   const employer = `Comercializadora ${run}`;
@@ -684,6 +685,109 @@ test('el administrador configura la organización desde la web: asistente, razó
   test.info().annotations.push({
     type: 'exportación de REP-019',
     description: reportCsv.status() === 200 ? 'se descargó' : 'pidió confirmar la identidad',
+  });
+
+  // 17. "Retención por litigio" (UX-099; BLK-F1-033 part 33j-3), from the settings: "Privacidad" opens its tab, with the holds of earlier runs of a
+  // local database or none, with axe and its capture. "Nuevo congelamiento" (LegalHold.Manage, x-reauth): within the recent authentication of the
+  // second sign-in (10 minutes, 05 §8.3), a hold on the employer of this run for two categories, with its case and its reason; the list shows it
+  // active, placed by "Tú", and "Levantar" (Retention.Manage, x-reauth, If-Match) releases it with a reason, and it stays in the list as released.
+  // Nothing of the hold in the address of the page. Each screen with axe and its capture. Past the window, the form asks to confirm the identity and
+  // nothing is placed, as in steps 15 and 16; the one that ran stays as an annotation.
+  await page.goto('/configuracion');
+  await page
+    .getByRole('navigation', { name: 'Pantallas de configuración' })
+    .getByRole('link', { name: /^Privacidad/ })
+    .click();
+  await expect(page).toHaveURL(/\/configuracion\/privacidad\/retencion-por-litigio$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacidad' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Retención por litigio' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Todavía no hay congelamientos' }).or(
+      page.getByRole('table', {
+        name: 'Congelamientos por litigio, del más reciente al más antiguo',
+      }),
+    ),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, 'admin-retencion-litigio');
+
+  await page.getByRole('link', { name: 'Nuevo congelamiento' }).first().click();
+  await expect(page).toHaveURL(/\/configuracion\/privacidad\/retencion-por-litigio\/nuevo$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Nuevo congelamiento' })).toBeVisible();
+  const caseReference = page.getByLabel(/^Expediente/);
+  await expect(
+    caseReference.or(page.getByRole('heading', { name: 'Confirma tu identidad' })),
+  ).toBeVisible();
+  const holdCase = `E2E-JL-${run}`;
+  const placing = await caseReference.isVisible();
+  if (placing) {
+    await page.getByLabel(/^Alcance/).selectOption({ label: 'Una razón social' });
+    await page.getByLabel(/^Razón social/).selectOption({ label: employer });
+    await page.getByRole('checkbox', { name: /^Registros de jornada/ }).check();
+    await page.getByRole('checkbox', { name: /^Ubicación de los registros/ }).check();
+    await caseReference.fill(holdCase);
+    await page.getByLabel(/^Motivo/).fill('Prueba E2E: demanda laboral ficticia.');
+    await expectAccessible(page);
+    await capture(page, 'admin-retencion-litigio-nuevo');
+    const placed = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v1/legal-holds' &&
+        response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Colocar congelamiento' }).click();
+    expect((await placed).status()).toBe(201);
+    await expect(page).toHaveURL(/\/configuracion\/privacidad\/retencion-por-litigio$/);
+    await expect(
+      page
+        .getByRole('status')
+        .filter({ hasText: `Colocaste el congelamiento del expediente ${holdCase}.` }),
+    ).toBeVisible();
+    const holds = page.getByRole('table', {
+      name: 'Congelamientos por litigio, del más reciente al más antiguo',
+    });
+    const held = holds.getByRole('row').filter({ hasText: holdCase });
+    await expect(held).toContainText('Razón social');
+    await expect(held).toContainText(employer);
+    await expect(held).toContainText('Activo');
+    await expect(held).toContainText('Tú');
+    await held.click();
+    const detail = page.getByRole('region', { name: `Congelamiento del expediente ${holdCase}` });
+    await expect(detail).toContainText('Registros de jornada');
+    await expect(detail).toContainText('Ubicación de los registros');
+    await detail.getByRole('button', { name: 'Levantar' }).click();
+    const releasing = page.getByRole('region', {
+      name: `Levantar el congelamiento del expediente ${holdCase}`,
+    });
+    await releasing.getByLabel(/^Motivo del levantamiento/).fill('Prueba E2E: sentencia firme.');
+    await expectAccessible(page);
+    await capture(page, 'admin-retencion-litigio-levantar');
+    const released = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/release'),
+    );
+    await releasing.getByRole('button', { name: 'Levantar congelamiento' }).click();
+    const release = await released;
+    expect(release.status()).toBe(200);
+    expect(release.request().headers()['if-match'] ?? '').not.toBe('');
+    await expect(
+      page
+        .getByRole('status')
+        .filter({ hasText: `Levantaste el congelamiento del expediente ${holdCase}.` }),
+    ).toBeVisible();
+    await expect(held).toContainText('Levantado');
+    expect(new URL(page.url()).search).toBe('');
+    await expectAccessible(page);
+    await capture(page, 'admin-retencion-litigio-levantado');
+  } else {
+    await expect(page.getByRole('button', { name: 'Confirmar mi identidad' })).toBeVisible();
+    await expect(page.getByLabel(/^Expediente/)).toHaveCount(0);
+    await expectAccessible(page);
+    await capture(page, 'admin-retencion-litigio-nuevo');
+  }
+  test.info().annotations.push({
+    type: 'retención por litigio',
+    description: placing ? 'se colocó y se levantó' : 'pidió confirmar la identidad',
   });
 });
 

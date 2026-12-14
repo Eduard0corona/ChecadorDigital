@@ -586,10 +586,11 @@ public partial class FixtureTests
 
     [Fact]
     [Trait("TST", "TST-089")]
-    public void R6_a_consumer_that_keeps_the_enumeration_of_an_event_in_a_local_needs_the_enumeration_in_the_port()
+    public void R6_a_consumer_that_passes_the_enumeration_of_an_event_to_a_method_needs_the_enumeration_in_the_port()
     {
-        // HoldConsumer passes the scope of FxR6HoldPlacedV1 to a method and keeps it in a local and an array: the enumeration is a dependency of its own,
-        // as LegalHoldScopeCode is for a consumer of LegalHoldPlacedV1 (review of 33c-2b), so a port with the record alone reports it.
+        // HoldConsumer passes the scope of FxR6HoldPlacedV1 to methods whose signatures name the enumeration, and keeps it in a local and an array: the
+        // enumeration is a dependency of its own, as LegalHoldScopeCode is for a consumer of LegalHoldPlacedV1 (review of 33c-2b), so a port with the
+        // record alone reports it. The case of a local alone, without a signature that names it, is the next test (review of #410).
         var withoutEnum = new ContractWhitelist()
             .Port("FxR6CycleA", "FxR6CycleB", "Approvals", "Queries", "Holds.FxR6HoldPlacedV1", "Holds.FxR6HoldMovedV1", "Holds.FxR6HoldPlacedV10")
             .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
@@ -609,6 +610,45 @@ public partial class FixtureTests
                 "Holds.FxR6HoldScopeCode")
             .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
         ArchitectureRules.ContractGraph(RealCycleSubject(), withEnum).ShouldNotReport("(module FxR6CycleA)");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-089")]
+    public void R6_a_consumer_that_keeps_the_enumeration_of_an_event_only_in_a_local_needs_the_enumeration_in_the_port()
+    {
+        // HoldLocalConsumer names FxR6HoldScopeCode only in a local of a method body (review of #410, thread 4913041908): first, that no signature, field
+        // or property of it names the enumeration, so what R6 reports comes from the body of the method compiled in Release.
+        var consumer = Fixtures.Subject(Fixtures.R6CycleA).Assemblies.Single().GetType("Jornada.Modules.FxR6CycleA.HoldLocalConsumer", throwOnError: true)!;
+        const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        var enumeration = typeof(Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldScopeCode);
+        consumer.GetMethods(Declared)
+            .SelectMany(static method => method.GetParameters().Select(static parameter => parameter.ParameterType).Append(method.ReturnType))
+            .Concat(consumer.GetFields(Declared).Select(static field => field.FieldType))
+            .Concat(consumer.GetProperties(Declared).Select(static property => property.PropertyType))
+            .ShouldNotContain(enumeration);
+        consumer.GetMethod("CountWide", Declared)!.GetMethodBody()!.LocalVariables.Select(static local => local.LocalType).ShouldContain(enumeration);
+
+        var withoutEnum = new ContractWhitelist()
+            .Port("FxR6CycleA", "FxR6CycleB", "Approvals", "Queries", "Holds.FxR6HoldPlacedV1", "Holds.FxR6HoldMovedV1", "Holds.FxR6HoldPlacedV10")
+            .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
+        var violations = ArchitectureRules.ContractGraph(RealCycleSubject(), withoutEnum);
+        violations.ShouldReport(
+            "Jornada.Modules.FxR6CycleA.HoldLocalConsumer (module FxR6CycleA)",
+            "uses Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldScopeCode,");
+        violations.ShouldNotReport("HoldLocalConsumer (module FxR6CycleA) uses Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldPlacedV1,");
+
+        var withEnum = new ContractWhitelist()
+            .Port(
+                "FxR6CycleA",
+                "FxR6CycleB",
+                "Approvals",
+                "Queries",
+                "Holds.FxR6HoldPlacedV1",
+                "Holds.FxR6HoldMovedV1",
+                "Holds.FxR6HoldPlacedV10",
+                "Holds.FxR6HoldScopeCode")
+            .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
+        ArchitectureRules.ContractGraph(RealCycleSubject(), withEnum).ShouldNotReport("HoldLocalConsumer");
     }
 
     [Fact]

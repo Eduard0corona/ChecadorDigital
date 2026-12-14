@@ -353,6 +353,26 @@ internal static class OperationFixtures
             Headers = static _ => Idempotent(),
         },
 
+        // API-Exports, the export of a report in the background (BLK-F1-032 part 32i-1): the report and the filters of Reports_Export, ids of the body; the
+        // roles of Report.Export with a recent sign-in. Each call takes a fresh key: each request is a new export in the queue.
+        ["Exports_RequestReports"] = new()
+        {
+            Seed = static (database, tenant) => ReportFiltersAsync(database, tenant),
+            Body = static (_, ids) => new
+            {
+                reportCode = "attendance",
+                from = "2026-11-01",
+                to = "2026-11-30",
+                employerId = ids["employerId"],
+                workSiteId = ids["workSiteId"],
+                departmentId = ids["departmentId"],
+                teamId = ids["teamId"],
+                managerId = ids["managerId"],
+                employeeId = ids["employeeId"],
+            },
+            Headers = static _ => Idempotent(),
+        },
+
         // API-Exports, the reads and the cancellation (BLK-F1-029 part 29e-2): for any person of the tenant, who sees what they requested (the TenantAdmin,
         // all of them). Only its requester cancels an export, once: the isolation suite queues one of the caller, and each repeats the same key for the
         // same ids, so the second credential gets the first answer again (07 §1.4).

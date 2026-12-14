@@ -10,7 +10,7 @@ namespace Jornada.Modules.Reporting.Exports;
 /// <summary>
 /// Expires a completed export whose files expired (BLK-F1-029 part 29i-3): <c>Completed</c> to <c>Expired</c> (<see cref="ExportJobs"/>). The cleanup
 /// deletes its files from the container first (<see cref="ExpiredExportsJob"/>); its rows in <c>rep.ExportFile</c> stay, with the name and the SHA-256
-/// of each file, as the record of what it delivered.
+/// of each file, as the record of what it delivered, and those of <c>rep.ExportEmployee</c> (the workers of the file of a report, part 32i-1) go.
 /// </summary>
 /// <param name="ExportId">The export.</param>
 internal sealed record ExpireExportCommand(Guid ExportId) : ICommand<Guid>;
@@ -47,6 +47,8 @@ internal sealed class ExpireExportHandler(ReportingDbContext context, IClock clo
             return NotDue();
         }
 
+        // The workers of the file of a report go with the file (BLK-F1-032 part 32i-1): nothing is left to download, so nothing to check them against.
+        await context.ExportEmployees.Where(employee => employee.ExportJobId == job.Id).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         return job.Id;
     }
 

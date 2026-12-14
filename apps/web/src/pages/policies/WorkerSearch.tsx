@@ -18,7 +18,7 @@ export interface WorkerChoice {
  * A worker found by the start of their name or their whole number among the active ones (07: GET /employees with `search` and `status=Active`): only
  * the summaries of the list, never `GET /employees/{id}`. The worker chosen stays in the results while the person searches another name, so the choice
  * is never hidden. Inside a form, `radio` registers the choice as a field; otherwise `selected` says which one is chosen. `labels` names the search and
- * its results when a page has two searches.
+ * its results when a page has two searches. `initial` is a worker already chosen before the search (one that another page passed on), shown as chosen.
  */
 export function WorkerSearch({
   ids,
@@ -27,6 +27,7 @@ export function WorkerSearch({
   error,
   radio,
   labels,
+  initial,
 }: {
   ids: { search: string; results: string };
   selected: string;
@@ -34,10 +35,11 @@ export function WorkerSearch({
   error?: string;
   radio?: UseFormRegisterReturn;
   labels?: { search: string; results: string };
+  initial?: WorkerChoice;
 }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
-  const [chosen, setChosen] = useState<WorkerChoice | null>(null);
+  const [chosen, setChosen] = useState<WorkerChoice | null>(initial ?? null);
   const query = useDeferredValue(search.trim());
   const workers = useEmployeesList(
     { search: query, status: 'Active', limit: SEARCH_LIMIT },

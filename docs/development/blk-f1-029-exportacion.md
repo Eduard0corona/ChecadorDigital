@@ -912,3 +912,15 @@ Las pruebas:
 ### Decisiones y `SUPUESTO:`
 
 - `SUPUESTO:` **La jornada de la prueba se escribe como la escribe el recálculo, no con marcajes por la API.** Lo que va del marcaje al recálculo ya lo prueba `WorkdayEndToEndTests` (BLK-F1-017, parte 17d-4). Esta prueba demuestra que la generación, con los módulos reales y la plantilla publicada desde la plataforma, escribe sus campos y su formato.
+
+## 23. Corrección: la completación con el reloj del worker detrás de la solicitud
+
+La revisión de BLK-F1-032 (parte 32i-1, #426) encontró que `CompleteExportGenerationHandler` (`Exports/ExportGeneration.cs`) llevaba la completación a su inicio cuando el reloj del worker va detrás (`completed < started`), y luego calculaba la caducidad con `Instant.FromDateTimeUtc(completed)`. Ese inicio viene de SQL sin `DateTimeKind.Utc`, así que `FromDateTimeUtc` lanzaba una excepción y, en el último intento, la exportación quedaba `Failed` sin ninguna falla de sus fuentes. Pasa cuando el reloj del worker va detrás de la hora de la solicitud: el inicio es entonces la solicitud (`StartExportGenerationHandler`).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| La caducidad se calcula con el momento de la fila | `CompleteExportGenerationHandler` | `ExportReads.Moment(completed)`, que toma la hora como UTC sin importar con qué `Kind` se leyó, igual que la completación de un reporte de 32i-1. No cambia ningún valor guardado: la completación y la caducidad son las mismas que antes cuando el reloj no va detrás. |
+
+Prueba: `ExportGenerationTests.A_worker_whose_clock_is_behind_the_request_completes_the_export_at_the_request_and_keeps_its_files_7_days_from_it` (el reloj un minuto antes de la solicitud). Sin la corrección falla: la exportación queda `Failed`, con inicio y sin completación. Con ella pasa, y la clase completa (19 pruebas) pasa también.
+
+**Rollback:** revertir el commit. No hay migración ni contrato.

@@ -244,6 +244,9 @@
     "rep.DailyEmployeeFact": {
       "class": "Projection"
     },
+    "rep.ExportEmployee": {
+      "class": "Mutable"
+    },
     "rep.ExportFile": {
       "class": "AppendOnly",
       "retentionDelete": true

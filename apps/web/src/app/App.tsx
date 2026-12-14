@@ -2,7 +2,7 @@ import { ApiProblem } from '@jornada/api-client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { i18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
-import { RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
+import { Navigate, RouterProvider, type RouteObject, type createBrowserRouter } from 'react-router';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { AgreementEditorPage } from '../pages/agreements/AgreementEditorPage';
 import { AgreementProgressPage } from '../pages/agreements/AgreementProgressPage';
@@ -39,6 +39,9 @@ import {
 } from '../pages/pages';
 import { NewAllowedIpRangePage } from '../pages/network/NewAllowedIpRangePage';
 import { OfficeNetworkPage } from '../pages/network/OfficeNetworkPage';
+import { LegalHoldsPage } from '../pages/privacy/LegalHoldsPage';
+import { LEGAL_HOLDS, PLACE_PERMISSION, VIEW_PERMISSION } from '../pages/privacy/legalHolds';
+import { NewLegalHoldPage } from '../pages/privacy/NewLegalHoldPage';
 import { ReferencePage } from '../pages/reference/ReferencePage';
 import { ReportsPage } from '../pages/reports/ReportsPage';
 import { AddPolicyGroupMemberPage } from '../pages/policies/AddPolicyGroupMemberPage';
@@ -56,10 +59,12 @@ import { AssignmentsPage } from '../pages/schedules/AssignmentsPage';
 import { EndAssignmentPage } from '../pages/schedules/EndAssignmentPage';
 import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
 import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
+import { NewShiftOverridePage } from '../pages/schedules/NewShiftOverridePage';
 import { RotationFormPage } from '../pages/schedules/RotationFormPage';
 import { RotationPage } from '../pages/schedules/RotationPage';
 import { RotationsPage } from '../pages/schedules/RotationsPage';
 import { SchedulesPage } from '../pages/schedules/SchedulesPage';
+import { ShiftOverridesPage } from '../pages/schedules/ShiftOverridesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { InvitationSheetsPage } from '../pages/people/InvitationSheetsPage';
 import { InvitationsPage } from '../pages/people/InvitationsPage';
@@ -614,6 +619,33 @@ export const routes: RouteObject[] = [
           </RequirePermission>
         ),
       },
+      // UX-099, "Privacidad: ARCO y retención" (BLK-F1-033 part 33j-3): it opens its only tab so far, "Retención por litigio", which reads with
+      // Retention.View (07: GET /legal-holds; HR and the auditor in their scope, the administrator in the whole tenant). "Nuevo congelamiento" asks
+      // for LegalHold.Manage (07: POST /legal-holds), and the API decides anyway.
+      {
+        path: 'configuracion/privacidad',
+        element: (
+          <RequirePermission permission={VIEW_PERMISSION}>
+            <Navigate replace to={LEGAL_HOLDS} />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: LEGAL_HOLDS.slice(1),
+        element: (
+          <RequirePermission permission={VIEW_PERMISSION}>
+            <LegalHoldsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: `${LEGAL_HOLDS.slice(1)}/nuevo`,
+        element: (
+          <RequirePermission permission={PLACE_PERMISSION}>
+            <NewLegalHoldPage />
+          </RequirePermission>
+        ),
+      },
       {
         path: 'plataforma/catalogo-normativo/nueva',
         element: (
@@ -683,6 +715,22 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.Manage">
             <EndAssignmentPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/cambios',
+        element: (
+          <RequirePermission permission="ShiftOverride.View">
+            <ShiftOverridesPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/cambios/nuevo',
+        element: (
+          <RequirePermission permission="ShiftOverride.Manage">
+            <NewShiftOverridePage />
           </RequirePermission>
         ),
       },

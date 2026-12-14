@@ -370,6 +370,8 @@ export const esMX = {
     roles: 'Roles y usuarios',
     assistant: 'Asistente',
     agreements: 'Convenio y aviso de privacidad',
+    // UX-099 (09 §3.5: "Privacidad: ARCO y retención"; BLK-F1-033 part 33j-3): today its tab "Retención por litigio".
+    privacy: 'Privacidad',
   },
   // The states of Mexico by their INEGI code ("01" to "32"), as the SAT and the IMSS write an address (BLK-F1-008 part 8c-1).
   geo: {
@@ -1432,6 +1434,7 @@ export const esMX = {
         templates: 'Plantillas',
         rotations: 'Rotaciones',
         assignments: 'Asignaciones',
+        overrides: 'Cambios de turno',
       },
       list: {
         title: 'Plantillas',
@@ -1789,6 +1792,107 @@ export const esMX = {
             body: 'Revisa las advertencias, que van desde el primer día de la asignación. Si las aceptas, quedan registradas junto con quién las aceptó.',
             accept: 'Asignar con estas advertencias',
           },
+        },
+      },
+      // UX-095, changes of shift by date (BLK-F2-003 part 3m-2): what a worker has scheduled on one day instead of what their assignment says (RN-040,
+      // step 1), and the designation of a holiday to be worked (art. 75).
+      overrides: {
+        intro:
+          'Un cambio de turno reemplaza, solo en un día, lo que la asignación le programa a un trabajador: un turno de una plantilla o descanso. Busca al trabajador para ver sus cambios.',
+        newOverride: 'Nuevo cambio de turno',
+        saved: 'Guardaste el cambio de turno de {{name}} del {{date}}.',
+        list: {
+          title: 'Cambios de turno de {{name}}',
+          caption:
+            'Cambios de turno de {{name}} por fecha, con lo que se programa, el festivo designado y el motivo',
+          date: 'Fecha',
+          shift: 'Turno o descanso',
+          holiday: 'Festivo',
+          reason: 'Motivo',
+          day: '{{day}} {{date}}',
+          designated: 'Designado para laborarlo (art. 75)',
+          noReason: 'Sin motivo',
+          unreadable: 'No se pudo leer',
+          unavailable: '{{day}} (plantilla no disponible)',
+          loadingShift: '{{day}} (cargando la plantilla…)',
+          more: 'Ver más cambios',
+          filters: 'Fechas',
+          from: 'Desde',
+          to: 'Hasta',
+          filtersHelp: 'Opcional. Sin fechas, se muestran todos sus cambios.',
+          dateError: 'Escribe una fecha válida.',
+          rangeError: 'La fecha final no puede ser anterior a la inicial.',
+          notFound: {
+            title: 'Ese trabajador no existe o no está en tu alcance',
+            body: 'Busca a otro trabajador.',
+          },
+          forbidden: {
+            title: 'No puedes ver los cambios de turno',
+            body: 'Tu rol no permite consultar los cambios de turno de los trabajadores.',
+          },
+        },
+        empty: {
+          title: 'Sin cambios de turno',
+          body: 'Registra uno con «Nuevo cambio de turno».',
+        },
+        form: {
+          title: 'Nuevo cambio de turno',
+          intro:
+            'Elige al trabajador, el día y lo que se le programa ese día: un turno o descanso. El cambio aplica solo ese día y gana a su asignación. Al guardar se revisan los límites de la LFT con los parámetros legales de ese día.',
+          worker: 'Trabajador',
+          workerError: 'Busca y elige al trabajador.',
+          date: 'Día',
+          dateError: 'Elige el día del cambio.',
+          shift: 'Turno o descanso',
+          shiftHelp:
+            'Un turno de una plantilla fija o semanal variable activa, o descanso. Puede ser el turno de otro día de la semana: el del lunes también se puede trabajar un miércoles.',
+          shiftPlaceholder: 'Elige un turno o descanso',
+          shiftError: 'Elige un turno o descanso.',
+          noShifts:
+            'No hay plantillas fijas o semanales variables activas con días de trabajo. Crea una en Plantillas para elegir sus turnos; descanso sí se puede programar.',
+          designation: 'Designar el festivo para laborarlo (art. 75)',
+          designationHelp:
+            'Márcalo si ese día es de descanso obligatorio para el trabajador y debe laborarlo. Un turno en un festivo lo necesita.',
+          reason: 'Motivo',
+          reasonHelp:
+            'Opcional, en una línea. Lo ve quien consulta los cambios del trabajador: no escribas datos de salud ni otros datos personales.',
+          reasonError: 'Escribe el motivo en una línea de hasta 200 caracteres, o déjalo vacío.',
+          server: {
+            workdayDate:
+              'Ese día no se puede cambiar: elige uno en que el trabajador tenga relación laboral y adscripción vigentes, y que el catálogo normativo cubra.',
+            shift:
+              'Ese turno ya no se puede usar: su plantilla está inactiva o ya no es fija ni semanal variable. Elige otro turno o descanso.',
+            shiftDay:
+              'La plantilla ya no trabaja ese día de la semana. Elige otro turno o descanso.',
+            holiday:
+              'Ese día es festivo para el trabajador: para programarle un turno, márcalo como designado para laborarlo (art. 75), o programa descanso.',
+            notHoliday: 'Ese día no es festivo para el trabajador: quita la designación.',
+            duplicate:
+              'El trabajador ya tiene un cambio de turno ese día: revísalo en la lista de sus cambios o elige otro día.',
+          },
+          warnings: {
+            title: 'El cambio excede lo que permite la LFT',
+            body: 'Revisa las advertencias. Si las aceptas, quedan registradas en la bitácora junto con quién las aceptó.',
+            accept: 'Guardar con estas advertencias',
+          },
+          minors: {
+            title: 'Este cambio no se puede guardar',
+            body: 'Le programaría a un trabajador menor de edad lo que prohíben los artículos 177 y 178 de la LFT, como trabajar en domingo o en un día de descanso obligatorio, horas extra o una jornada más larga que la de su edad. No es una advertencia que se pueda aceptar: elige otro turno, descanso u otro día.',
+          },
+          notFound: {
+            title: 'No encontramos al trabajador o el turno',
+            body: 'Puede que el trabajador ya no esté en tu alcance o que la plantilla del turno ya no exista. Vuelve a elegirlos.',
+          },
+          forbidden: {
+            title: 'No puedes cambiar turnos',
+            body: 'Tu rol no permite cambiar el turno de los trabajadores.',
+          },
+          unknown: {
+            title: 'No sabemos si se guardó el cambio',
+            body: 'Se perdió la respuesta del servidor. Vuelve a guardarlo: con los mismos datos no se guarda dos veces.',
+          },
+          submit: 'Guardar cambio de turno',
+          cancel: 'Cancelar',
         },
       },
     },
@@ -4368,6 +4472,221 @@ export const esMX = {
         body: 'Todavía no hay invitaciones; mientras, puedes capturar a tus trabajadores en Personas.',
         add: 'Capturar un trabajador',
       },
+      // UX-090 "Incluye el control de retención por litigio" (D28; BLK-F1-033 part 33j-3): the way to UX-099, apart from the steps, which it does not
+      // count.
+      legalHolds: {
+        title: 'Retención por litigio',
+        body: 'Cuando un juicio, una inspección o una auditoría pidan conservar datos, congela aquí su depuración. No es un paso para operar.',
+        link: 'Ir a retención por litigio',
+      },
+    },
+    // UX-099, "Privacidad: ARCO y retención" (09 §3.5, §5.5; BLK-F1-033 part 33j-3): today its tab "Retención por litigio". The tabs "Solicitudes ARCO"
+    // (part 33j-2) and "Retención" (BLK-F2-001) add their words here when they arrive.
+    privacy: {
+      title: 'Privacidad',
+      tabs: {
+        label: 'Secciones de privacidad',
+        legalHolds: 'Retención por litigio',
+      },
+    },
+    // The tab "Retención por litigio" of UX-099 (D28, RF-AUT-008, PRV-025; 07 API-Privacy-Admin): the holds of 06 ENT-LegalHold, which 09 calls
+    // "congelamientos", their placement and their release.
+    legalHolds: {
+      title: 'Retención por litigio',
+      intro:
+        'Un congelamiento suspende la depuración de las categorías de datos que nombra, de un trabajador, un centro de trabajo, una razón social o toda la organización, mientras dure un juicio, una inspección o una auditoría. Lo que cubre no se borra hasta que se levanta.',
+      zone: 'Las fechas y horas son de la Ciudad de México.',
+      add: 'Nuevo congelamiento',
+      placed:
+        'Colocaste el congelamiento del expediente {{caseReference}}. La depuración ya omite lo que cubre.',
+      released:
+        'Levantaste el congelamiento del expediente {{caseReference}}. La depuración vuelve a aplicar a lo que cubría, según sus plazos.',
+      wholeTenant: 'Toda la organización',
+      self: 'Tú',
+      someone: 'Otra persona de la organización',
+      dateTime: '{{date}} a las {{time}}',
+      scopes: {
+        Employee: 'Trabajador',
+        WorkSite: 'Centro de trabajo',
+        Employer: 'Razón social',
+        Tenant: 'Organización',
+      },
+      statuses: {
+        Active: 'Activo',
+        Released: 'Levantado',
+      },
+      // 06 ENT-RetentionPolicy `DataCategory`, in its order, with what each one holds (`Compliance.Contracts.Retention.DataCategory`).
+      categories: {
+        TimeRecord: 'Registros de jornada',
+        Requests: 'Solicitudes y avisos',
+        Location: 'Ubicación de los registros',
+        Selfie: 'Fotos de verificación',
+        Network: 'Red y navegador',
+        RiskSignals: 'Señales de riesgo',
+        HealthDocuments: 'Incapacidades y sus comprobantes',
+        Audit: 'Bitácora de auditoría',
+        Account: 'Cuenta y contacto',
+        Notifications: 'Notificaciones',
+      },
+      categoryHelp: {
+        TimeRecord: 'Marcajes, jornadas, correcciones, convenios y consentimientos.',
+        Requests: 'Permisos, vacaciones, avisos de retardo y horas extra.',
+        Location: 'Las coordenadas precisas de cada registro.',
+        Selfie: 'Las fotos tomadas al registrar.',
+        Network: 'La dirección IP y el navegador de cada registro.',
+        RiskSignals: 'Las señales de riesgo y su revisión humana.',
+        HealthDocuments: 'Las incapacidades y sus documentos, sin diagnóstico.',
+        Audit: 'Quién hizo qué y cuándo.',
+        Account: 'La cuenta de acceso y los datos de contacto.',
+        Notifications: 'Los avisos de la app y sus envíos.',
+      },
+      filters: {
+        label: 'Filtrar la lista',
+        status: 'Estado',
+        scope: 'Alcance',
+        any: 'Todos',
+        subject: 'Solo los congelamientos de este alcance:',
+        clearSubject: 'Ver los de todos',
+      },
+      list: {
+        caption: 'Congelamientos por litigio, del más reciente al más antiguo',
+        scope: 'Alcance',
+        caseReference: 'Expediente y motivo',
+        period: 'Periodo de los datos',
+        status: 'Estado',
+        placed: 'Creado',
+        allDays: 'Todos los días',
+        since: 'Desde el {{from}}',
+        until: 'Hasta el {{to}}',
+        between: 'Del {{from}} al {{to}}',
+        unknownName: 'Nombre no disponible',
+        choose: 'Elige un congelamiento de la lista para ver su detalle.',
+        more: 'Cargar más',
+      },
+      empty: {
+        title: 'Todavía no hay congelamientos',
+        body: 'Coloca uno cuando un juicio, una inspección o una auditoría pidan conservar datos que de otro modo se depurarían.',
+      },
+      emptyFiltered: {
+        title: 'Ningún congelamiento coincide con los filtros',
+        body: 'Cambia o quita los filtros para ver otros.',
+      },
+      subjectNotFound: {
+        title: 'No encontramos ese alcance',
+        body: 'Ese trabajador, centro de trabajo o razón social no existe en tu organización o no está en tu alcance.',
+      },
+      detail: {
+        title: 'Congelamiento del expediente {{caseReference}}',
+        scope: 'Alcance',
+        categories: 'Categorías congeladas',
+        period: 'Periodo de los datos',
+        caseReference: 'Expediente',
+        reason: 'Motivo',
+        status: 'Estado',
+        placedAt: 'Creado',
+        placedBy: 'Creado por',
+        releasedAt: 'Levantado',
+        releasedBy: 'Levantado por',
+        releaseReason: 'Motivo del levantamiento',
+        id: 'Identificador',
+        onlySubject: 'Ver solo los congelamientos de este alcance',
+        release: 'Levantar',
+        close: 'Cerrar el detalle',
+      },
+      release: {
+        title: 'Levantar el congelamiento del expediente {{caseReference}}',
+        body: 'Al levantarlo, la depuración vuelve a aplicar a lo que cubría, según sus plazos. El congelamiento sigue en la lista como levantado, y la bitácora guarda quién lo levantó y cuándo.',
+        reason: 'Motivo del levantamiento',
+        reasonHelp: 'Obligatorio, hasta 400 caracteres.',
+        reasonError: 'Escribe el motivo, de hasta 400 caracteres.',
+        confirm: 'Levantar congelamiento',
+        cancel: 'Cancelar',
+        changed:
+          'El congelamiento cambió desde que lo leíste, así que no se levantó. Volvimos a leer la lista: revísalo y vuelve a intentarlo.',
+        released:
+          'No se levantó: el congelamiento ya no está activo, o se colocó hace un instante según el reloj del servidor. Volvimos a leer la lista; si sigue activo, vuelve a intentarlo.',
+        notFound:
+          'Ese congelamiento ya no existe o no está en tu alcance. Volvimos a leer la lista.',
+        busy: 'Otra operación de retención de tu organización está en curso, así que no se levantó. Intenta de nuevo en unos momentos.',
+        running:
+          'Tu solicitud anterior para levantarlo sigue en curso. Espera unos segundos y vuelve a intentarlo.',
+        applied:
+          'Esta solicitud ya se había aplicado, pero su respuesta no llegó. Volvimos a leer la lista para mostrar cómo quedó.',
+        precondition:
+          'No pudimos enviar la versión del congelamiento que leíste. Volvimos a leer la lista; vuelve a intentarlo.',
+        unreachable:
+          'No sabemos si se levantó, porque la respuesta no llegó. Volvimos a leer la lista; si sigue activo, vuelve a intentarlo: la misma solicitud no se aplica dos veces.',
+        forbidden: {
+          title: 'No puedes levantar congelamientos',
+          body: 'Levantar un congelamiento es del administrador de la organización.',
+        },
+      },
+      form: {
+        title: 'Nuevo congelamiento',
+        intro:
+          'Congela la depuración de las categorías de datos que elijas, para un alcance y, si quieres, solo para los datos de un periodo. El expediente y el motivo quedan en el congelamiento; la bitácora guarda solo su huella.',
+        scope: 'Alcance',
+        scopes: {
+          Employee: 'Un trabajador',
+          WorkSite: 'Un centro de trabajo',
+          Employer: 'Una razón social',
+          Tenant: 'Toda la organización',
+        },
+        workSite: 'Centro de trabajo',
+        workSitePlaceholder: 'Elige un centro',
+        inactiveSite: '{{name}} (inactivo)',
+        employer: 'Razón social',
+        employerPlaceholder: 'Elige una razón social',
+        inactiveEmployer: '{{name}} (inactiva)',
+        search: 'Buscar trabajador',
+        searchHelp:
+          'Escribe su nombre o su número de empleado. Aparecen también quienes ya causaron baja.',
+        results: 'Trabajadores encontrados',
+        noResults: 'Nadie coincide con la búsqueda.',
+        employee: '{{name}} (núm. {{number}})',
+        terminated: '{{label}}, con baja',
+        subjectError: 'Elige a quién o a qué cubre el congelamiento.',
+        categories: 'Categorías de datos que se congelan',
+        categoriesHelp: 'Elige al menos una: solo esas dejan de depurarse.',
+        categoriesError:
+          'Elige al menos una categoría: un congelamiento sin categorías no congela nada.',
+        periodFrom: 'Primer día de los datos',
+        periodTo: 'Último día de los datos',
+        periodHelp: 'Opcional. Sin fechas, cubre los datos de todos los días.',
+        periodFromError: 'Escribe una fecha válida o déjala vacía.',
+        periodToError: 'Escribe una fecha válida, no anterior al primer día, o déjala vacía.',
+        caseReference: 'Expediente',
+        caseReferenceHelp:
+          'El número del juicio o de la inspección, o la referencia del caso. Hasta 120 caracteres.',
+        caseReferenceError: 'Escribe el expediente, de hasta 120 caracteres.',
+        reason: 'Motivo',
+        reasonHelp: 'Por qué se congela. Hasta 400 caracteres.',
+        reasonError: 'Escribe el motivo, de hasta 400 caracteres.',
+        submit: 'Colocar congelamiento',
+        cancel: 'Cancelar',
+        subjectNotFound:
+          'No encontramos ese trabajador, centro de trabajo, razón social u organización en tu alcance, así que no se colocó. Colocar un congelamiento pide alcanzar toda la organización: hoy lo hace el administrador.',
+        busy: 'Otra operación de retención de tu organización está en curso, así que no se colocó. Intenta de nuevo en unos momentos.',
+        running:
+          'Tu solicitud anterior para colocarlo sigue en curso. Espera unos segundos y vuelve a intentarlo.',
+        applied:
+          'Este congelamiento ya se había colocado, pero su respuesta no llegó. Revisa los congelamientos de su alcance.',
+        appliedLink: 'Ver los congelamientos de este alcance',
+        precondition: 'No pudimos enviar la clave de la operación. Vuelve a intentarlo.',
+        unreachable:
+          'No sabemos si se colocó, porque la respuesta no llegó. Vuelve a intentarlo: la misma solicitud no se coloca dos veces.',
+        forbidden: {
+          title: 'No puedes colocar congelamientos',
+          body: 'Colocar un congelamiento es del administrador de la organización, o de RH con una concesión explícita.',
+        },
+      },
+      // 05 §8.3, 07 §2.2: placing or releasing a hold asks for a recent authentication; the sign-in comes back here.
+      reauth: {
+        title: 'Confirma tu identidad',
+        body: 'Colocar o levantar un congelamiento pide que hayas iniciado sesión hace poco. Confirma tu identidad y vuelve a esta página.',
+        expired:
+          'Tu confirmación de identidad venció antes de guardar, así que no se cambió nada. Confírmala de nuevo y vuelve a intentarlo.',
+      },
     },
     // UX-075, the export for the authority (09 §5.4, F-19; BLK-F1-029 part 29j-1): a wizard of 4 steps over POST /exports/authority. The reasons are
     // those of RF-AUT-005 by the exact name the API reads (ExportReasonCode).
@@ -5090,6 +5409,8 @@ export const esMX = {
       roles: 'Las personas de tu organización con sus roles, su alcance y su segundo factor.',
       agreements:
         'El convenio del registro electrónico y el aviso de privacidad de cada razón social, con sus secciones obligatorias y sus versiones, y el contrato de encargo del tratamiento de datos.',
+      privacy:
+        'La retención por litigio: los congelamientos de la depuración de datos que pide un juicio, una inspección o una auditoría.',
     },
     section: {
       comingTitle: 'Esta sección todavía no está lista',

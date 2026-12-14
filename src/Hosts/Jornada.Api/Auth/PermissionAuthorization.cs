@@ -17,7 +17,7 @@ namespace Jornada.Api.Auth;
 internal static class PermissionAuthorization
 {
     /// <summary>The value of <c>amr</c> that says the session passed a second factor (RFC 8176).</summary>
-    public const string MultiFactor = "mfa";
+    public const string MultiFactor = PermissionReach.MultiFactor;
 
     /// <summary>
     /// Registers the handlers, the effective permissions and their scope (<see cref="IScopeResolver"/>), a policy named after each permission of the matrix
@@ -264,7 +264,7 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
         return definition.Grants
             .Where(static grant => grant.Condition == PermissionCondition.None)
             .FirstOrDefault(grant => assignments.Any(
-                assignment => assignment.Role == grant.Role && Reach(grant.Scope, assignment, employee: null, ManagerReach.DirectReports).IsWholeTenant))
+                assignment => assignment.Role == grant.Role && PermissionReach.Reach(grant.Scope, assignment, employee: null, ManagerReach.DirectReports).IsWholeTenant))
             ?.Role;
     }
 
@@ -312,38 +312,21 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
         ClaimsPrincipal user, PermissionCode permission, PermissionCondition condition, IReadOnlyCollection<Role>? audience, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
-        if (PermissionMatrix.Find(permission) is not { } definition || !UserId.TryParse(user.FindFirst(Claims.Subject)?.Value, out var person))
+        if (PermissionMatrix.Find(permission) is null || !UserId.TryParse(user.FindFirst(Claims.Subject)?.Value, out var person))
         {
             return (EmployeeScope.Nothing, false);
         }
 
-        var scope = EmployeeScope.Nothing;
-        var held = false;
-        foreach (var assignment in await AssignmentsAsync(user, cancellationToken).ConfigureAwait(false))
-        {
-            if (audience is not null && !audience.Contains(assignment.Role))
-            {
-                continue;
-            }
-
-            foreach (var grant in definition.Grants.Where(grant => grant.Role == assignment.Role && grant.Condition == condition))
-            {
-                held = true;
-                var employee = OfThePerson(grant.Scope, assignment) ? await EmployeeAsync(person, cancellationToken).ConfigureAwait(false) : null;
-                var team = grant.Scope == PermissionScope.Team && employee is not null
-                    ? await TeamReachAsync(cancellationToken).ConfigureAwait(false)
-                    : ManagerReach.DirectReports;
-                scope = scope.Union(Reach(grant.Scope, assignment, employee, team));
-            }
-        }
-
-        return (scope, held);
+        // The rules of the matrix are those of PermissionReach, which a job that acts for a person without a session applies too (BLK-F1-032 part 32i-1).
+        return await PermissionReach.ResolveAsync(
+            await AssignmentsAsync(user, cancellationToken).ConfigureAwait(false),
+            permission,
+            condition,
+            audience,
+            token => EmployeeAsync(person, token),
+            TeamReachAsync,
+            cancellationToken).ConfigureAwait(false);
     }
-
-    /// <summary>Whether what the grant reaches is of the person themselves (their records or their team), so it needs their employee record.</summary>
-    private static bool OfThePerson(PermissionScope reach, AssignedRole assignment) =>
-        reach is PermissionScope.Self or PermissionScope.Team
-        || (reach is PermissionScope.Tenant or PermissionScope.Organization or PermissionScope.Site && assignment.Scope is AssignmentScope.Self);
 
     /// <summary>The employee record of the person in the tenant, read once per request and only when a grant needs it.</summary>
     private async ValueTask<EmployeeId?> EmployeeAsync(UserId person, CancellationToken cancellationToken)
@@ -362,29 +345,6 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
     private async ValueTask<ManagerReach> TeamReachAsync(CancellationToken cancellationToken) =>
         teamReach ??= await services.GetRequiredService<IManagerReachPolicy>().GetAsync(cancellationToken).ConfigureAwait(false);
 
-    /// <summary>
-    /// What one grant reaches (07 §2.3, 05 §4.6). <c>S</c> and <c>T</c> are of the person, through their employee record: without one they reach nobody;
-    /// <c>T</c> goes as far as <paramref name="team"/>.
-    /// <c>O</c>, the site of a kiosk and even <c>A</c> are bounded by the scope of the assignment: the narrower of the two, so an assignment to one employer
-    /// never reaches the whole tenant. Aggregates (D40: never one employee), the platform (no data of the workers) and an assisted access (its own grant,
-    /// RF-PLT-007) reach no employee through a role.
-    /// </summary>
-    private static EmployeeScope Reach(PermissionScope reach, AssignedRole assignment, EmployeeId? employee, ManagerReach team) => reach switch
-    {
-        PermissionScope.Self => OwnRecordsOf(employee),
-        PermissionScope.Team => employee is { } manager ? EmployeeScope.TeamOf(manager, team) : EmployeeScope.Nothing,
-        PermissionScope.Tenant or PermissionScope.Organization or PermissionScope.Site => assignment.Scope switch
-        {
-            AssignmentScope.Tenant => EmployeeScope.WholeTenant,
-            AssignmentScope.Self => OwnRecordsOf(employee),
-            _ when assignment.ScopeId is { } unit && unit != Guid.Empty => EmployeeScope.Within(new OrganizationUnit(assignment.Scope, unit)),
-            _ => EmployeeScope.Nothing,
-        },
-        _ => EmployeeScope.Nothing,
-    };
-
-    private static EmployeeScope OwnRecordsOf(EmployeeId? employee) => employee is { } own ? EmployeeScope.OwnRecordsOf(own) : EmployeeScope.Nothing;
-
     /// <summary>The valid assignments of the person in the tenant of the request whose role counts for this session.</summary>
     private async ValueTask<IReadOnlyList<AssignedRole>> AssignmentsAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
     {
@@ -398,8 +358,7 @@ internal sealed class EffectivePermissions(IServiceProvider services) : IScopeRe
 
         // Resolved only here: the fallback policy runs on every request (a probe, a route that does not exist), and the roles need the database.
         var assignedRoles = services.GetRequiredService<IAssignedRoles>();
-        var multiFactor = user.FindAll(Claims.AuthenticationMethodReference).Any(static claim => claim.Value == PermissionAuthorization.MultiFactor);
         var assigned = await assignedRoles.GetAsync(person, cancellationToken).ConfigureAwait(false);
-        return [.. assigned.Where(assignment => multiFactor || !assignment.Role.RequiresMfa)];
+        return PermissionReach.Counting(assigned, PermissionReach.PassedSecondFactor(user));
     }
 }
