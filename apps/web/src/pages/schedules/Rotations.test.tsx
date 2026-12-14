@@ -1,10 +1,11 @@
-import type {
-  ScheduleAssignmentDraft,
-  ScheduleAssignmentView,
-  ShiftRotationDraft,
-  ShiftRotationEdit,
-  ShiftRotationView,
-  WorkScheduleSummary,
+import {
+  getShiftRotationsListQueryKey,
+  type ScheduleAssignmentDraft,
+  type ScheduleAssignmentView,
+  type ShiftRotationDraft,
+  type ShiftRotationEdit,
+  type ShiftRotationView,
+  type WorkScheduleSummary,
 } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -116,6 +117,7 @@ interface Sent {
 interface Reply {
   status: number;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -127,7 +129,8 @@ interface Api {
   rotationPageSize?: number;
   /** An answer in place of a page of a list (its path), as a failure. */
   fail?: (path: string) => Reply | undefined;
-  create?: (draft: ShiftRotationDraft) => Reply | undefined;
+  /** The answer to a new rotation; `store` keeps it as the API would (saved, its answer lost). Without an answer, a 201 with the rotation stored. */
+  create?: (draft: ShiftRotationDraft, store: () => void) => Reply | undefined;
   update?: (id: string, edit: ShiftRotationEdit) => Reply | undefined;
   assign?: (draft: ScheduleAssignmentDraft) => Reply | undefined;
 }
@@ -160,13 +163,15 @@ function renderRotations(
       return Promise.resolve(
         new Response(json, {
           status: answer.status,
-          headers:
-            json === null
+          headers: {
+            ...(json === null
               ? {}
               : {
                   'content-type':
                     answer.status < 400 ? 'application/json' : 'application/problem+json',
-                },
+                }),
+            ...answer.headers,
+          },
         }),
       );
     };
@@ -203,19 +208,20 @@ function renderRotations(
       case 'POST /api/v1/shift-rotations': {
         const draft = body as ShiftRotationDraft;
         const positions = (draft.positions ?? []) as unknown[];
-        const answer = api.create?.(draft) ?? {
+        const saved = rotation('r-new', {
+          name: draft.name ?? '',
+          anchorDate: draft.anchorDate ?? '',
+          cycleLengthDays: positions.length,
+          positions,
+          crews: (draft.crews ?? []).map((crew) => ({
+            crewCode: crew.crewCode ?? '',
+            offsetDays: crew.offsetDays ?? 0,
+          })),
+          warnings: draft.acceptWarnings === true ? [] : null,
+        });
+        const answer = api.create?.(draft, () => stored.push(saved)) ?? {
           status: 201,
-          body: rotation('r-new', {
-            name: draft.name ?? '',
-            anchorDate: draft.anchorDate ?? '',
-            cycleLengthDays: positions.length,
-            positions,
-            crews: (draft.crews ?? []).map((crew) => ({
-              crewCode: crew.crewCode ?? '',
-              offsetDays: crew.offsetDays ?? 0,
-            })),
-            warnings: draft.acceptWarnings === true ? [] : null,
-          }),
+          body: saved,
         };
         if (answer.status === 201) {
           stored.push(answer.body as ShiftRotationView);
@@ -284,9 +290,18 @@ function renderRotations(
     return reply(problem(404, 'NotFound'));
   });
   const router = createMemoryRouter(routes, { initialEntries: [entry] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router };
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
+  return { sent, router, queryClient };
 }
+
+/** The 409 `Conflict` of `IdempotencyKeyMiddleware` to the same key (07 §1.4): still running, with `Retry-After`; or done and its answer lost. */
+const sameKeyRunning: Reply = {
+  status: 409,
+  body: { status: 409, code: 'Conflict' },
+  headers: { 'Retry-After': '1' },
+};
+const sameKeyApplied: Reply = { status: 409, body: { status: 409, code: 'Conflict' } };
 
 const requests = (sent: Sent[], method: string, path: string) =>
   sent.filter((request) => request.method === method && request.path === path);
@@ -695,6 +710,68 @@ describe('a new rotation (RF-TUR-003)', () => {
     await user.click(screen.getByRole('button', { name: 'Guardar rotación' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Un turno elegido ya no existe');
+  });
+
+  it('says the rotation is still being saved when its key is still running, and saving again sends the same body with the same key (07 §1.4)', async () => {
+    const user = userEvent.setup();
+    const answers: Reply[] = [sameKeyRunning];
+    const { sent, router } = renderRotations(NEW, manager, {
+      schedules: [morning],
+      create: () => answers.shift(),
+    });
+
+    await fillRotation(user, 'Planta 2x2');
+    await user.click(screen.getByRole('button', { name: 'Guardar rotación' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('La rotación todavía se está guardando');
+    expect(alert).toHaveTextContent(
+      'Espera unos segundos y vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+    );
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar rotación' }));
+
+    expect(await screen.findByText(/^Guardaste la rotación Planta 2x2/)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/configuracion/horarios/rotaciones/r-new');
+    const [running, again] = requests(sent, 'POST', '/api/v1/shift-rotations');
+    expect(again?.body).toEqual(running?.body);
+    expect(again?.headers.get('Idempotency-Key')).toBe(running?.headers.get('Idempotency-Key'));
+  });
+
+  it('says the rotation was already saved when its key was applied, reads the list again and links to it, never the standard error', async () => {
+    const user = userEvent.setup();
+    const { sent, router, queryClient } = renderRotations(LIST, manager, {
+      schedules: [morning],
+      rotations: [plant],
+      create: (_draft, store) => {
+        // The API saved it, and its answer was not kept: the same key gets the 409 without `Retry-After`.
+        store();
+        return sameKeyApplied;
+      },
+    });
+
+    await user.click(await screen.findByRole('link', { name: 'Nueva rotación' }));
+    await fillRotation(user, 'Planta 2x2');
+    await user.click(screen.getByRole('button', { name: 'Guardar rotación' }));
+
+    const notice = await screen.findByText(
+      'La rotación ya se había guardado, pero se perdió su respuesta. Búscala por su nombre en la lista de rotaciones.',
+    );
+    expect(notice.closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // The page opens nothing it does not know: it stays, and the list it links to will be read again.
+    expect(router.state.location.pathname).toBe(NEW);
+    const lists = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: getShiftRotationsListQueryKey() });
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.every((query) => query.state.isInvalidated)).toBe(true);
+    expect(requests(sent, 'POST', '/api/v1/shift-rotations')).toHaveLength(1);
+
+    await user.click(screen.getByRole('link', { name: 'Ir a las rotaciones' }));
+
+    expect(await screen.findByRole('link', { name: 'Planta 2x2' })).toBeInTheDocument();
   });
 });
 

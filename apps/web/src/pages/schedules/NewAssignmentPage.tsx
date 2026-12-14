@@ -22,8 +22,9 @@ import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { z } from 'zod';
-import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import { sameKeyConflict, useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import type { AssignmentsState } from './AssignmentsPage';
+import { AppliedNotice } from './NewSchedulePage';
 import { WarningsPanel } from './RotationFormPage';
 import type { RotationAssignedState } from './RotationsPage';
 import {
@@ -269,6 +270,11 @@ export function NewAssignmentPage() {
     },
     onError: (error) => {
       setWarned(null);
+      if (sameKeyConflict(error) === 'applied') {
+        // The API says the assignment was saved and its answer lost (07 §1.4): the list is read again, where the page sends the person (part 3m-6).
+        void queryClient.invalidateQueries({ queryKey: getScheduleAssignmentsListQueryKey() });
+      }
+
       const problems = error.status === 400 ? (error.problem.errors ?? {}) : {};
       // The warnings of RN-047 of a rotation (400 `ScheduleWarningsNotAccepted`), to be read and accepted.
       const accept = problems.acceptWarnings;
@@ -710,10 +716,22 @@ export function NewAssignmentPage() {
 
 /**
  * What the API refused, in words where the page knows the reason (07: 403 of a smaller scope, 404, 409, and the 422 of a schedule that programs for a
- * minor what art. 177 and 178 forbid, BLK-F2-003 part 3i); otherwise the standard error.
+ * minor what art. 177 and 178 forbid, BLK-F2-003 part 3i; the 409 `Conflict` of the key, still running or already saved, 07 §1.4, part 3m-6); otherwise
+ * the standard error. An assignment already saved is not an error: the page says where it is.
  */
 function Failure({ failure }: { failure: ApiProblem }) {
   const { t } = useTranslation();
+  const sameKey = sameKeyConflict(failure);
+  if (sameKey === 'applied') {
+    return (
+      <AppliedNotice
+        link={t(($) => $.page.schedules.assignments.form.applied.link)}
+        text={t(($) => $.page.schedules.assignments.form.applied.body)}
+        to="/configuracion/horarios/asignaciones"
+      />
+    );
+  }
+
   const known =
     failure.status === 403
       ? 'forbidden'
@@ -725,7 +743,7 @@ function Failure({ failure }: { failure: ApiProblem }) {
             ? 'busy'
             : failure.code === 'ScheduleViolatesLaw'
               ? 'minors'
-              : null;
+              : sameKey;
   return known === null ? (
     <ErrorState supportCode={failure.supportCode} />
   ) : (

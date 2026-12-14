@@ -20,8 +20,14 @@ import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { z } from 'zod';
-import { mayHaveArrived, useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import {
+  mayHaveArrived,
+  sameKeyConflict,
+  useIdempotencyKey,
+  withIdempotencyKey,
+} from '../../app/idempotency';
 import { WorkerSearch } from '../policies/WorkerSearch';
+import { AppliedNotice } from './NewSchedulePage';
 import {
   isReason,
   isWorkdayDate,
@@ -162,8 +168,14 @@ export function NewShiftOverridePage() {
       });
       await navigate(OVERRIDES, { state: overrideState(saved, override.workdayDate) });
     },
-    onError: (error, { draft }) => {
+    onError: (error, { draft, worker: sentTo }) => {
       setWarned(null);
+      if (sameKeyConflict(error) === 'applied') {
+        // The API says the change was saved and its answer lost (07 §1.4): the list of the changes of that worker is read again, where the page sends the
+        // person (part 3m-6).
+        void queryClient.invalidateQueries({ queryKey: getShiftOverridesListQueryKey(sentTo.id) });
+      }
+
       if (error.status === 409 && error.code === 'DuplicateShiftOverride') {
         form.setError(
           'workdayDate',
@@ -423,7 +435,7 @@ export function NewShiftOverridePage() {
             </Link>
           </Button>
         </div>
-        {failure && <Failure failure={failure} />}
+        {failure && <Failure failure={failure} worker={create.variables?.worker ?? null} />}
       </form>
     </section>
   );
@@ -438,10 +450,23 @@ function hasWarnings(error: ApiProblem): boolean {
  * What the API refused, in words where the page knows the reason (07: 403 without `ShiftOverride.Manage`; 404 of a worker that does not exist or is
  * outside the scope of the person, which look the same, or of a version of a template that does not exist; the 422 of a change that programs for a minor
  * what art. 177 and 178 forbid, which is not a warning to accept, part 3i; no answer or a 5xx, which may have saved it, so the same body goes again with
- * the same key, 07 §1.4); otherwise the standard error.
+ * the same key, 07 §1.4; the 409 `Conflict` of that key, still running or already saved, part 3m-6); otherwise the standard error. A change already
+ * saved is not an error: the page says where it is, the list of the changes of the worker it was sent for.
  */
-function Failure({ failure }: { failure: ApiProblem }) {
+function Failure({ failure, worker }: { failure: ApiProblem; worker: OverrideWorker | null }) {
   const { t } = useTranslation();
+  const sameKey = sameKeyConflict(failure);
+  if (sameKey === 'applied') {
+    return (
+      <AppliedNotice
+        link={t(($) => $.page.schedules.overrides.form.applied.link)}
+        state={worker === null ? undefined : overrideState(worker)}
+        text={t(($) => $.page.schedules.overrides.form.applied.body)}
+        to={OVERRIDES}
+      />
+    );
+  }
+
   const known =
     failure.status === 403
       ? 'forbidden'
@@ -451,7 +476,7 @@ function Failure({ failure }: { failure: ApiProblem }) {
           ? 'minors'
           : mayHaveArrived(failure)
             ? 'unknown'
-            : null;
+            : sameKey;
   return known === null ? (
     <ErrorState supportCode={failure.supportCode} />
   ) : (

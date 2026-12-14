@@ -1,7 +1,8 @@
-import type {
-  WorkScheduleDraft,
-  WorkScheduleSummary,
-  WorkScheduleVersionView,
+import {
+  getWorkSchedulesListQueryKey,
+  type WorkScheduleDraft,
+  type WorkScheduleSummary,
+  type WorkScheduleVersionView,
 } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -66,6 +67,7 @@ interface Sent {
 interface Reply {
   status: number;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 /** An answer that never arrives (no connection), as `fetch` fails then. */
@@ -75,13 +77,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * The app at a path against a fake API of templates: GET lists them by pages of `pageSize` (the cursor is the index of the next one), and POST answers
- * with `create`; a template created with 201 joins the list.
+ * with `create`; a template created with 201 joins the list, and so does one that `create` stores while it answers otherwise (saved, its answer lost).
  */
 function renderSchedules(
   path: string,
   session: ReturnType<typeof tenantSession>,
   schedules: WorkScheduleSummary[],
-  options: { create?: (draft: WorkScheduleDraft) => Reply | typeof LOST; pageSize?: number } = {},
+  options: {
+    create?: (draft: WorkScheduleDraft, store: () => void) => Reply | typeof LOST;
+    pageSize?: number;
+  } = {},
 ) {
   const sent: Sent[] = [];
   const stored = [...schedules];
@@ -101,13 +106,15 @@ function renderSchedules(
       return Promise.resolve(
         new Response(json, {
           status: answer.status,
-          headers:
-            json === null
+          headers: {
+            ...(json === null
               ? {}
               : {
                   'content-type':
                     answer.status < 400 ? 'application/json' : 'application/problem+json',
-                },
+                }),
+            ...answer.headers,
+          },
         }),
       );
     };
@@ -131,14 +138,17 @@ function renderSchedules(
 
     if (parsed.pathname === '/api/v1/work-schedules' && method === 'POST' && options.create) {
       const draft = body as WorkScheduleDraft;
-      const answer = options.create(draft);
+      const store = () => {
+        const code = draft.code ?? '';
+        stored.push(schedule(`id-${code}`, code, { name: draft.name ?? '' }));
+      };
+      const answer = options.create(draft, store);
       if (answer === LOST) {
         return Promise.reject(new TypeError('Failed to fetch'));
       }
 
       if (answer.status === 201) {
-        const code = draft.code ?? '';
-        stored.push(schedule(`id-${code}`, code, { name: draft.name ?? '' }));
+        store();
       }
 
       return reply(answer);
@@ -147,8 +157,9 @@ function renderSchedules(
     return reply({ status: 404, body: { status: 404, code: 'NotFound' } });
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router };
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
+  return { sent, router, queryClient };
 }
 
 const created = (draft: WorkScheduleDraft): Reply => ({
@@ -165,6 +176,14 @@ const created = (draft: WorkScheduleDraft): Reply => ({
 
 const posts = (sent: Sent[]) =>
   sent.filter((request) => request.method === 'POST' && request.path === '/api/v1/work-schedules');
+
+/** The 409 `Conflict` of `IdempotencyKeyMiddleware` to the same key (07 §1.4): still running, with `Retry-After`; or done and its answer lost. */
+const sameKeyRunning: Reply = {
+  status: 409,
+  body: { status: 409, code: 'Conflict' },
+  headers: { 'Retry-After': '1' },
+};
+const sameKeyApplied: Reply = { status: 409, body: { status: 409, code: 'Conflict' } };
 
 /** Fills the code, the name and the first day; the grid keeps its office week. */
 async function fillHeader(user: ReturnType<typeof userEvent.setup>, code = 'OFICINA-9-18') {
@@ -1195,6 +1214,91 @@ describe('UX-095, what the API answers to a new template', () => {
       expect(again?.headers.get('Idempotency-Key')).toBe(accepted?.headers.get('Idempotency-Key'));
     },
   );
+
+  it('says the template is still being saved when its key is still running, keeps the warnings accepted and sends the same body with the same key (07 §1.4)', async () => {
+    const user = userEvent.setup();
+    const answers: (Reply | typeof LOST)[] = [
+      {
+        status: 400,
+        body: {
+          status: 400,
+          code: 'ScheduleWarningsNotAccepted',
+          errors: { acceptWarnings: ['La semana de 45 h excede la máxima de 42 h.'] },
+        },
+      },
+      LOST,
+      sameKeyRunning,
+    ];
+    const { sent } = renderSchedules('/configuracion/horarios/nuevo', manager, [], {
+      create: (draft) => answers.shift() ?? created(draft),
+    });
+
+    await fillHeader(user);
+    await save(user);
+    await user.click(await screen.findByRole('button', { name: 'Guardar con estas advertencias' }));
+    expect(await screen.findByText('No sabemos si se guardó la plantilla')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar con estas advertencias' }));
+
+    expect(await screen.findByText('La plantilla todavía se está guardando')).toBeInTheDocument();
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    // What the person accepted is still on the page: the first save of the key may still create it.
+    expect(screen.getByText('El horario excede lo que permite la LFT')).toBeInTheDocument();
+    await save(user);
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Guardaste el horario OFICINA-9-18.',
+    );
+    const [, accepted, running, again] = posts(sent);
+    expect(accepted?.body).toMatchObject({ acceptWarnings: true });
+    for (const request of [running, again]) {
+      expect(request?.body).toEqual(accepted?.body);
+      expect(request?.headers.get('Idempotency-Key')).toBe(
+        accepted?.headers.get('Idempotency-Key'),
+      );
+    }
+  });
+
+  it('says the template was already saved when its key was applied, reads the list again and links to it, never the standard error', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const { sent, router, queryClient } = renderSchedules('/configuracion/horarios', manager, [], {
+      create: (_draft, store) => {
+        calls += 1;
+        if (calls === 1) {
+          return LOST;
+        }
+
+        // The API saved it, and its answer was not kept: the same key gets the 409 without `Retry-After`.
+        store();
+        return sameKeyApplied;
+      },
+    });
+
+    await user.click(await screen.findByRole('link', { name: 'Nuevo horario' }));
+    await fillHeader(user);
+    await save(user);
+    expect(await screen.findByText('No sabemos si se guardó la plantilla')).toBeInTheDocument();
+    await save(user);
+
+    const notice = await screen.findByRole('status');
+    expect(notice).toHaveTextContent(
+      'La plantilla ya se había guardado, pero se perdió su respuesta. Búscala por su clave en la lista de horarios.',
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    // The page opens nothing it does not know: it stays, and the list it links to will be read again.
+    expect(router.state.location.pathname).toBe('/configuracion/horarios/nuevo');
+    const lists = queryClient.getQueryCache().findAll({ queryKey: getWorkSchedulesListQueryKey() });
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.every((query) => query.state.isInvalidated)).toBe(true);
+    const [lost, applied] = posts(sent);
+    expect(applied?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+    expect(posts(sent)).toHaveLength(2);
+
+    await user.click(within(notice).getByRole('link', { name: 'Ir a los horarios' }));
+
+    expect(await screen.findByRole('cell', { name: 'OFICINA-9-18' })).toBeInTheDocument();
+  });
 
   it('keeps the form and gives the support code when the server fails', async () => {
     const user = userEvent.setup();
