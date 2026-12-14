@@ -14,7 +14,7 @@ internal static class ScheduleVocabulary
     /// <summary>A template whose days worked have different hours.</summary>
     public const string WeeklyVariable = "WeeklyVariable";
 
-    /// <summary>A template of flexible hours (a band and a daily target); BLK-F2-003.</summary>
+    /// <summary>A template of flexible hours (RN-043): a band of entry, optional core hours and a daily or weekly target (<c>flex</c>; BLK-F2-003 part 3g).</summary>
     public const string Flexible = "Flexible";
 
     /// <summary>A template with no hours (RN-044): it is assigned to whoever works without a schedule.</summary>
@@ -35,8 +35,8 @@ internal static class ScheduleVocabulary
     /// <summary>The kinds of 06 (<c>CK_WorkSchedule_Kind</c>).</summary>
     public static readonly string[] Kinds = [Fixed, WeeklyVariable, Flexible, Unscheduled];
 
-    /// <summary>The kinds a template takes in BLK-F1-004: the flexible ones come with BLK-F2-003.</summary>
-    public static readonly string[] WritableKinds = [Fixed, WeeklyVariable, Unscheduled];
+    /// <summary>The kinds a template takes: all of 06 since BLK-F2-003 part 3g, which adds the flexible one.</summary>
+    public static readonly string[] WritableKinds = [Fixed, WeeklyVariable, Flexible, Unscheduled];
 
     /// <summary>The statuses of 06 (<c>CK_WorkSchedule_Status</c>).</summary>
     public static readonly string[] Statuses = [Active, "Inactive"];

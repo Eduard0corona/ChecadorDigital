@@ -57,9 +57,14 @@ internal sealed record DayRules(IsoDayOfWeek WeekStart, int RestDaysPerWeek, Nig
 /// <param name="Holidays">The mandatory rest days that apply, national first and then by calendar.</param>
 /// <param name="Scheduled">
 /// The scheduled day (segments, breaks, <c>S_d</c>, <c>ExpectedStart</c>, <c>ExpectedEnd</c>, <c>ContinuousShift</c>): only on a programmed day, a
-/// <see cref="DayKind.Workday"/> of a fixed or weekly schedule. Null on a free day, a holiday without designation and a day without schedule.
+/// <see cref="DayKind.Workday"/> of a fixed or weekly schedule. Null on a free day, a holiday without designation, a day without schedule and a day of a
+/// flexible schedule.
 /// </param>
 /// <param name="Classification">The classification of the scheduled day (RN-045) with the values in force on its date; null with no scheduled day.</param>
+/// <param name="Flexible">
+/// The day of a flexible schedule (band, <c>LateRef</c>, <c>S_d</c>; RN-043, <see cref="FlexibleSchedule.Resolve"/>): only on a
+/// <see cref="DayKind.Workday"/> of a flexible schedule (BLK-F2-003 part 3g), with its classification in <paramref name="Classification"/>; null otherwise.
+/// </param>
 internal sealed record EffectiveDay(
     LocalDate Date,
     DateTimeZone Zone,
@@ -69,7 +74,8 @@ internal sealed record EffectiveDay(
     bool DesignatedToWork,
     IReadOnlyList<DayHoliday> Holidays,
     ScheduledDay? Scheduled,
-    WorkdayClassification? Classification)
+    WorkdayClassification? Classification,
+    FlexibleDay? Flexible = null)
 {
     /// <summary>
     /// Whether the day is "sin horario" (RN-044): no assignment governs it, or the template assigned is <c>Unscheduled</c>. Entries and exits are recorded
@@ -118,13 +124,58 @@ internal static class EffectiveDays
 
         ArgumentNullException.ThrowIfNull(rules);
         var weekday = date.DayOfWeek;
-        var kind = definition.KindOf(weekday, rules.WeekStart, rules.RestDaysPerWeek) switch
-        {
-            DayKind.Workday or DayKind.NonWorkingDay when isHoliday => DayKind.Holiday,
-            var other => other,
-        };
+        var kind = WithHolidays(definition.KindOf(weekday, rules.WeekStart, rules.RestDaysPerWeek), isHoliday);
         var scheduled = kind == DayKind.Workday ? definition.Days[weekday].Resolve(date, zone) : null;
         return new EffectiveDay(
             date, zone, schedule, kind, isHoliday, false, holidays, scheduled, scheduled?.Classify(rules.Night, rules.MixedNightThreshold));
     }
+
+    /// <summary>
+    /// The effective day of a flexible schedule (RN-043; BLK-F2-003 part 3g), with the rules of a weekly template: the kind of its day of the week
+    /// (<see cref="FlexibleSchedule.KindOf"/>, <c>SUPUESTO</c> 27) with the holidays of RN-048 over it, and only a <see cref="DayKind.Workday"/> resolved in
+    /// the zone (<see cref="FlexibleSchedule.Resolve"/>) with the legal values in force on the day (<c>SUPUESTO</c> 42). <c>SUPUESTO</c> 46: no worker is
+    /// under 16 until part 3i passes their age, so <c>S_d</c> of a weekly target has no cap of a minor.
+    /// </summary>
+    /// <param name="date">The day.</param>
+    /// <param name="zone">The reference zone.</param>
+    /// <param name="schedule">The assignment and the version that govern it, of a <c>Flexible</c> template.</param>
+    /// <param name="flexible">The flexible schedule of that version.</param>
+    /// <param name="holidays">The mandatory rest days that apply to the worker on the day.</param>
+    /// <param name="rules">The legal values of the kinds of day in force on the day.</param>
+    /// <param name="limits">The legal values that classify the day and give its daily maximum, in force on the day.</param>
+    public static EffectiveDay Resolve(
+        LocalDate date,
+        DateTimeZone zone,
+        DaySchedule schedule,
+        FlexibleSchedule flexible,
+        IReadOnlyList<DayHoliday> holidays,
+        DayRules rules,
+        ScheduleLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        ArgumentNullException.ThrowIfNull(schedule);
+        ArgumentNullException.ThrowIfNull(flexible);
+        ArgumentNullException.ThrowIfNull(holidays);
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(limits);
+        if (schedule.Unscheduled)
+        {
+            throw new ArgumentException("A flexible schedule goes with a template that schedules hours.", nameof(schedule));
+        }
+
+        var isHoliday = holidays.Count > 0;
+        var kind = WithHolidays(flexible.KindOf(date.DayOfWeek, rules.WeekStart, rules.RestDaysPerWeek), isHoliday);
+        var day = kind == DayKind.Workday ? flexible.Resolve(date, zone, limits) : null;
+        return new EffectiveDay(date, zone, schedule, kind, isHoliday, false, holidays, null, day?.Classification, day);
+    }
+
+    /// <summary>
+    /// The kind of a day once its holidays are known (RN-041, RN-048): a mandatory rest day makes a <see cref="DayKind.Workday"/> or a
+    /// <see cref="DayKind.NonWorkingDay"/> a <see cref="DayKind.Holiday"/>, and leaves a <see cref="DayKind.RestDay"/> as it is.
+    /// </summary>
+    private static DayKind WithHolidays(DayKind kind, bool isHoliday) => kind switch
+    {
+        DayKind.Workday or DayKind.NonWorkingDay when isHoliday => DayKind.Holiday,
+        var other => other,
+    };
 }
