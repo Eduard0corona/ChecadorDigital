@@ -84,11 +84,16 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
   const schedules = useEveryWorkSchedule();
   const schedule = schedules.items.find((item) => item.id === assignment.workScheduleId);
   const scheduleName =
-    schedule !== undefined
-      ? `${schedule.code} · ${schedule.name}`
-      : !schedules.query.isError && (schedules.query.isPending || schedules.query.hasNextPage)
-        ? t(($) => $.state.loading)
-        : t(($) => $.page.schedules.assignments.list.unknownSchedule);
+    // An assignment of a rotation (BLK-F2-003 part 3e) has no template: it names its crew, as the list of assignments does.
+    assignment.workScheduleId === null
+      ? t(($) => $.page.schedules.assignments.list.rotation, {
+          crew: assignment.crewCode ?? '',
+        })
+      : schedule !== undefined
+        ? `${schedule.code} · ${schedule.name}`
+        : !schedules.query.isError && (schedules.query.isPending || schedules.query.hasNextPage)
+          ? t(($) => $.state.loading)
+          : t(($) => $.page.schedules.assignments.list.unknownSchedule);
   const name = assignment.targetType === 'Tenant' ? null : nameOf(assignment);
   const target =
     assignment.targetType === 'Tenant'

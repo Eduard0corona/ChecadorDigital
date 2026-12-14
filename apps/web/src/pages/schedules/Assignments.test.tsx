@@ -805,6 +805,33 @@ describe('the end of an assignment', () => {
     });
   });
 
+  it('names the crew of an assignment of a rotation in its confirmation (MINOR of #406)', async () => {
+    const user = userEvent.setup();
+    renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office],
+      assignments: [
+        {
+          ...teamAssignment,
+          workScheduleId: null,
+          shiftRotationId: 'r-plant',
+          crewCode: 'B',
+        },
+      ],
+      teams: [sales],
+    });
+
+    await user.click(
+      await screen.findByRole('link', {
+        name: 'Terminar la asignación de Rotación, cuadrilla B a Ventas',
+      }),
+    );
+
+    expect(
+      await screen.findByText('Asignación de Rotación, cuadrilla B a Ventas, desde el 04/01/2027.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Plantilla no disponible/)).not.toBeInTheDocument();
+  });
+
   it('opens "Terminar" again with the end it was just given, not the one it had before', async () => {
     const user = userEvent.setup();
     renderAssignments('/configuracion/horarios/asignaciones', manager, {

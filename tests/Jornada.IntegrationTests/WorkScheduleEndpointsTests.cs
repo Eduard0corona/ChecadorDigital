@@ -475,6 +475,10 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
         band["flex"] = JsonNode.Parse("""{"bandStart":"07:00","bandEnd":"10:00","targetDailyMinutes":480,"days":["Mon"]}""");
         var (refused, refusedBody, _) = await SendAsync(hr, HttpMethod.Post, versions, Version("2027-05-03", band));
         refused.ShouldBe(HttpStatusCode.BadRequest, refusedBody.ToJsonString());
+
+        // The flex with content makes the version flexible (HasFlex), so the reader of a flexible schedule refuses its segments by day. Were that flex read
+        // as one of a template of days, the refusal would be on "definition.flex" instead (MINOR 4910472283 of #406).
+        refusedBody["errors"]!.AsObject().Select(static error => error.Key).ShouldBe(["definition.days"]);
     }
 
     private static JsonObject Draft(string code, string kind, string validFrom, JsonNode? definition)

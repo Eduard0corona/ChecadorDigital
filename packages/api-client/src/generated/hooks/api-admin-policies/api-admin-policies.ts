@@ -79,6 +79,10 @@ import type {
   ScheduleAssignmentPage,
   ScheduleAssignmentView,
   ScheduleAssignmentsListParams,
+  ShiftOverrideDraft,
+  ShiftOverridePage,
+  ShiftOverrideView,
+  ShiftOverridesListParams,
   ShiftRotationDraft,
   ShiftRotationEdit,
   ShiftRotationPage,
@@ -1312,6 +1316,210 @@ export const useAgreementAcceptancesRecord = <TError = ErrorType<ProblemDetails>
         TContext
       > => {
       return useMutation(getAgreementAcceptancesRecordMutationOptions(options), queryClient);
+    }
+    export const getShiftOverridesListUrl = (employeeId: string,
+    params?: ShiftOverridesListParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/employees/${employeeId}/shift-overrides?${stringifiedParams}` : `/api/v1/employees/${employeeId}/shift-overrides`
+}
+
+/**
+ * from y to (AAAA-MM-DD, incluyentes) acotan los días. Un trabajador fuera del alcance responde 404, como uno que no existe.
+ * @summary Sobrescrituras de turno de un trabajador, por fecha
+ */
+export const shiftOverridesList = async (employeeId: string,
+    params?: ShiftOverridesListParams, options?: Parameters<typeof apiFetch>[1]): Promise<ShiftOverridePage> => {
+
+  return apiFetch<ShiftOverridePage>(getShiftOverridesListUrl(employeeId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getShiftOverridesListQueryKey = (employeeId: string,
+    params?: ShiftOverridesListParams,) => {
+    return [
+    `/api/v1/employees/${employeeId}/shift-overrides`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getShiftOverridesListQueryOptions = <TData = Awaited<ReturnType<typeof shiftOverridesList>>, TError = ErrorType<ProblemDetails>>(employeeId: string,
+    params?: ShiftOverridesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftOverridesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getShiftOverridesListQueryKey(employeeId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof shiftOverridesList>>> = ({ signal }) => shiftOverridesList(employeeId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: employeeId !== null && employeeId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof shiftOverridesList>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ShiftOverridesListQueryResult = NonNullable<Awaited<ReturnType<typeof shiftOverridesList>>>
+export type ShiftOverridesListQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * from y to (AAAA-MM-DD, incluyentes) acotan los días. Un trabajador fuera del alcance responde 404, como uno que no existe.
+ * @summary Sobrescrituras de turno de un trabajador, por fecha
+ */
+export function useShiftOverridesList<TData = Awaited<ReturnType<typeof shiftOverridesList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params: undefined |  ShiftOverridesListParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftOverridesList>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof shiftOverridesList>>,
+          TError,
+          Awaited<ReturnType<typeof shiftOverridesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * from y to (AAAA-MM-DD, incluyentes) acotan los días. Un trabajador fuera del alcance responde 404, como uno que no existe.
+ * @summary Sobrescrituras de turno de un trabajador, por fecha
+ */
+export function useShiftOverridesList<TData = Awaited<ReturnType<typeof shiftOverridesList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: ShiftOverridesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftOverridesList>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof shiftOverridesList>>,
+          TError,
+          Awaited<ReturnType<typeof shiftOverridesList>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * from y to (AAAA-MM-DD, incluyentes) acotan los días. Un trabajador fuera del alcance responde 404, como uno que no existe.
+ * @summary Sobrescrituras de turno de un trabajador, por fecha
+ */
+export function useShiftOverridesList<TData = Awaited<ReturnType<typeof shiftOverridesList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: ShiftOverridesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftOverridesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * from y to (AAAA-MM-DD, incluyentes) acotan los días. Un trabajador fuera del alcance responde 404, como uno que no existe.
+ * @summary Sobrescrituras de turno de un trabajador, por fecha
+ */
+export function useShiftOverridesList<TData = Awaited<ReturnType<typeof shiftOverridesList>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: ShiftOverridesListParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof shiftOverridesList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getShiftOverridesListQueryOptions(employeeId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getShiftOverridesCreateUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/shift-overrides`
+}
+
+/**
+ * definition es "Rest" o el turno de un día de una versión de plantilla fija o semanal variable ({"workScheduleVersionId":"…","day":"Mon"}); prevalece sobre la asignación de ese día y solo de ese día (RN-040). isHolidayWorkDesignation designa un festivo para laborarlo (art. 75): va con un turno en un día de descanso obligatorio del trabajador, y un turno en ese día la necesita. Con advertencias de RN-047 se guarda solo con acceptWarnings. Una segunda sobrescritura del mismo día responde 409 DuplicateShiftOverride.
+ * @summary Cambiar el turno de un trabajador en una fecha o designar un festivo para laborarlo
+ */
+export const shiftOverridesCreate = async (employeeId: string,
+    shiftOverrideDraft: ShiftOverrideDraft, options?: Parameters<typeof apiFetch>[1]): Promise<ShiftOverrideView> => {
+
+  return apiFetch<ShiftOverrideView>(getShiftOverridesCreateUrl(employeeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(shiftOverrideDraft)
+  }
+);}
+
+
+
+
+
+export const getShiftOverridesCreateMutationKey = () => ['shiftOverridesCreate'] as const;
+
+export const getShiftOverridesCreateMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shiftOverridesCreate>>, TError,ShiftOverridesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof shiftOverridesCreate>>, TError,ShiftOverridesCreateMutationVariables, TContext> => {
+
+const mutationKey = getShiftOverridesCreateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof shiftOverridesCreate>>, ShiftOverridesCreateMutationVariables> = (props) => {
+          const {employeeId,data} = props ?? {};
+
+          return  shiftOverridesCreate(employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ShiftOverridesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof shiftOverridesCreate>>>
+    export type ShiftOverridesCreateMutationBody = BodyType<ShiftOverrideDraft>
+    export type ShiftOverridesCreateMutationError = ErrorType<ProblemDetails>
+    export type ShiftOverridesCreateMutationVariables = {employeeId: string;data: BodyType<ShiftOverrideDraft>}
+
+    /**
+ * definition es "Rest" o el turno de un día de una versión de plantilla fija o semanal variable ({"workScheduleVersionId":"…","day":"Mon"}); prevalece sobre la asignación de ese día y solo de ese día (RN-040). isHolidayWorkDesignation designa un festivo para laborarlo (art. 75): va con un turno en un día de descanso obligatorio del trabajador, y un turno en ese día la necesita. Con advertencias de RN-047 se guarda solo con acceptWarnings. Una segunda sobrescritura del mismo día responde 409 DuplicateShiftOverride.
+ * @summary Cambiar el turno de un trabajador en una fecha o designar un festivo para laborarlo
+ */
+export const useShiftOverridesCreate = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shiftOverridesCreate>>, TError,ShiftOverridesCreateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof shiftOverridesCreate>>,
+        TError,
+        ShiftOverridesCreateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getShiftOverridesCreateMutationOptions(options), queryClient);
     }
     export const getWorkModesListUrl = (employeeId: string,
     params?: WorkModesListParams,) => {

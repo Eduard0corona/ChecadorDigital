@@ -68,12 +68,19 @@ public sealed record WorkModeOfDay(DayMode Mode, DayModeSource Source, Guid? Wor
 /// <summary>The effective schedule of a worker on a day (RN-040), with its kind (RN-041) and its holidays (RN-048).</summary>
 /// <param name="Kind">Its kind (RN-041).</param>
 /// <param name="IsHoliday">Whether a mandatory rest day applies (RN-041 <c>IsHoliday</c>): also on a <see cref="DayKind.RestDay"/>, which stays a rest day.</param>
-/// <param name="DesignatedToWork">Whether the worker is designated to work on that holiday (art. 75); always false until the overrides of a day exist.</param>
-/// <param name="Assignment">The assignment and version that govern the day; null when none does (RN-040 step 3).</param>
+/// <param name="DesignatedToWork">
+/// Whether the worker is designated to work on that holiday (art. 75): only by a change of shift of the day that designates it (<see cref="Override"/>), and
+/// then the day is evaluated as a programmed one (RN-041).
+/// </param>
+/// <param name="Assignment">
+/// The assignment and version of RN-040 step 2; null when none applies (step 3). With a change of shift (<see cref="Override"/>), the assignment it
+/// replaces on that day: <see cref="WorkScheduleId"/> and <see cref="VersionId"/> say what governs the day.
+/// </param>
 /// <param name="Holidays">The mandatory rest days that apply, national first and then by calendar.</param>
 /// <param name="Scheduled">
-/// The scheduled hours: only on a <see cref="DayKind.Workday"/> of a fixed, weekly or flexible schedule (<see cref="ScheduledHours.Flexible"/>) or a
-/// shift of a rotation; null otherwise.
+/// The scheduled hours: only on a <see cref="DayKind.Workday"/> of a fixed, weekly or flexible schedule (<see cref="ScheduledHours.Flexible"/>), a shift of
+/// a rotation or of a change of shift (also on a <see cref="DayKind.RestDay"/>, which stays a rest day: the work on it is rest day work), or a holiday a
+/// change of shift designates to be worked; null otherwise.
 /// </param>
 /// <param name="Classification">The classification of the scheduled hours (RN-045) with the values in force on the day; null without them.</param>
 public sealed record ScheduleOfDay(
@@ -86,11 +93,39 @@ public sealed record ScheduleOfDay(
     WorkdayClassification? Classification)
 {
     /// <summary>
-    /// Whether the day is "sin horario" (RN-044): no assignment governs it, or its template is <c>Unscheduled</c>. Entries and exits are recorded and
-    /// <c>W_d</c> computed, without lateness, early exits, automatic absences or reminders of entry.
+    /// The change of shift of the day (RN-040 step 1; 06 ENT-ShiftOverride; BLK-F2-003 part 3f), which wins over <see cref="Assignment"/>; null without
+    /// one.
     /// </summary>
-    public bool Unscheduled => Assignment is null || Assignment.Unscheduled;
+    public ShiftOverrideOfDay? Override { get; init; }
+
+    /// <summary>
+    /// Whether the day is "sin horario" (RN-044): no change of shift and no assignment govern it, or the template assigned is <c>Unscheduled</c>. Entries
+    /// and exits are recorded and <c>W_d</c> computed, without lateness, early exits, automatic absences or reminders of entry.
+    /// </summary>
+    public bool Unscheduled => Override is null && (Assignment is null || Assignment.Unscheduled);
+
+    /// <summary>The template that governs the day: the one of the change of shift, if any (null for rest), or the one of <see cref="Assignment"/>.</summary>
+    public Guid? WorkScheduleId => Override is { } change ? change.WorkScheduleId : Assignment?.WorkScheduleId;
+
+    /// <summary>
+    /// The version that governs the day (<c>ScheduleVersionId</c> of the workday): the one of the change of shift, if any (null for rest), or the one of
+    /// <see cref="Assignment"/>.
+    /// </summary>
+    public Guid? VersionId => Override is { } change ? change.VersionId : Assignment?.VersionId;
 }
+
+/// <summary>
+/// The change of shift of a worker on a day (RN-040 step 1; 06 ENT-ShiftOverride; BLK-F2-003 part 3f): the shift of a day of a version of a template, or
+/// rest, instead of what the assignment says, and whether it designates a holiday to be worked (art. 75).
+/// </summary>
+/// <param name="OverrideId">The change (06 ENT-ShiftOverride).</param>
+/// <param name="WorkScheduleId">The template of the shift; null for rest.</param>
+/// <param name="VersionId">The version of the shift; null for rest.</param>
+/// <param name="VersionNumber">Its number; null for rest.</param>
+/// <param name="TemplateKind">The kind of its template: <c>Fixed</c> or <c>WeeklyVariable</c>; null for rest.</param>
+/// <param name="IsHolidayWorkDesignation">Whether it designates a holiday of the day to be worked (06 <c>IsHolidayWorkDesignation</c>).</param>
+public sealed record ShiftOverrideOfDay(
+    Guid OverrideId, Guid? WorkScheduleId, Guid? VersionId, int? VersionNumber, string? TemplateKind, bool IsHolidayWorkDesignation);
 
 /// <summary>
 /// The assignment of schedule that governs a day (RN-040 step 2) and the version of its template in force on it or, for an assignment of a rotation

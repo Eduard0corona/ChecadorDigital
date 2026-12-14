@@ -181,7 +181,7 @@ internal sealed class WorkdayInputsReader(
             context.Schedule.Kind,
             context.Schedule.IsHoliday,
             context.Schedule.DesignatedToWork,
-            context.Schedule.Assignment?.VersionId,
+            context.Schedule.VersionId,
             context.WorkMode.Mode,
             UnderSixteen: false,
             Exempt: false,

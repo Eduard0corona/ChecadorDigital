@@ -25,7 +25,9 @@ internal static class AttendanceDays
 
     /// <summary>
     /// The <c>ScheduleKind</c> of the date (04 §2.2) from the kind of its template (06 ENT-WorkSchedule <c>Kind</c>), or <c>Rotating</c> when an assignment
-    /// of a rotation governs it, on a shift as on a rest position (BLK-F2-003 part 3e).
+    /// of a rotation governs it, on a shift as on a rest position (BLK-F2-003 part 3e), also on a day of it with a change of shift. <c>SUPUESTO</c> of
+    /// BLK-F2-003 part 3f: any other day with a change of shift (RN-040 step 1) is <c>Fixed</c>, a shift or rest known in advance, whatever the assignment it
+    /// replaces on that day.
     /// </summary>
     /// <remarks>
     /// <c>SUPUESTO:</c> 06 has the kinds <c>Fixed</c>, <c>WeeklyVariable</c>, <c>Flexible</c> and <c>Unscheduled</c>, and 04 <c>Fixed</c>, <c>Rotating</c>,
@@ -43,12 +45,17 @@ internal static class AttendanceDays
             return None;
         }
 
-        if (schedule.Assignment!.ShiftRotationId is not null)
+        if (schedule.Assignment?.ShiftRotationId is not null)
         {
             return Rotating;
         }
 
-        var kind = schedule.Assignment.TemplateKind;
+        if (schedule.Override is not null)
+        {
+            return Fixed;
+        }
+
+        var kind = schedule.Assignment!.TemplateKind;
         return kind switch
         {
             "Fixed" or "WeeklyVariable" => Fixed,

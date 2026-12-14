@@ -265,7 +265,7 @@ internal static class MinorScheduleRules
     private static ScheduleWarning Finding(string code, string legalBasis, LocalDate date, MinorLimits limits, string message) =>
         new(code, legalBasis, ScheduleWarnings.Code(date.DayOfWeek), limits.From, message, date);
 
-    /// <summary>A date in Spanish with its day of the week (<c>domingo 10-ene-2027</c>).</summary>
-    private static string Text(LocalDate date) =>
+    /// <summary>A date in Spanish with its day of the week (<c>domingo 10-ene-2027</c>); also of the warnings of a change of shift (BLK-F2-003 part 3f).</summary>
+    internal static string Text(LocalDate date) =>
         $"{ScheduleWarnings.Name(date.DayOfWeek)} {date.Day.ToString(CultureInfo.InvariantCulture)}-{MonthNames[date.Month - 1]}-{date.Year.ToString(CultureInfo.InvariantCulture)}";
 }

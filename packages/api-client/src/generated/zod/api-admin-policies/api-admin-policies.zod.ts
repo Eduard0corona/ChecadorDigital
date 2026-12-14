@@ -478,6 +478,80 @@ export const AgreementAcceptancesRecordResponse = zod.object({
 })
 
 /**
+ * from y to (AAAA-MM-DD, incluyentes) acotan los días. Un trabajador fuera del alcance responde 404, como uno que no existe.
+ * @summary Sobrescrituras de turno de un trabajador, por fecha
+ */
+export const ShiftOverridesListParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const shiftOverridesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ShiftOverridesListQueryParams = zod.object({
+  "from": zod.string().optional(),
+  "to": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', shiftOverridesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const ShiftOverridesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "employeeId": zod.uuid(),
+  "workdayDate": zod.string(),
+  "definition": zod.unknown(),
+  "isHolidayWorkDesignation": zod.boolean(),
+  "reason": zod.string().nullable(),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})).nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * definition es "Rest" o el turno de un día de una versión de plantilla fija o semanal variable ({"workScheduleVersionId":"…","day":"Mon"}); prevalece sobre la asignación de ese día y solo de ese día (RN-040). isHolidayWorkDesignation designa un festivo para laborarlo (art. 75): va con un turno en un día de descanso obligatorio del trabajador, y un turno en ese día la necesita. Con advertencias de RN-047 se guarda solo con acceptWarnings. Una segunda sobrescritura del mismo día responde 409 DuplicateShiftOverride.
+ * @summary Cambiar el turno de un trabajador en una fecha o designar un festivo para laborarlo
+ */
+export const ShiftOverridesCreateParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const ShiftOverridesCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ShiftOverridesCreateBody = zod.object({
+  "workdayDate": zod.string().nullable(),
+  "definition": zod.union([zod.null(),zod.unknown()]),
+  "isHolidayWorkDesignation": zod.boolean().nullish(),
+  "reason": zod.string().nullish(),
+  "acceptWarnings": zod.boolean().nullish()
+})
+
+export const ShiftOverridesCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "employeeId": zod.uuid(),
+  "workdayDate": zod.string(),
+  "definition": zod.unknown(),
+  "isHolidayWorkDesignation": zod.boolean(),
+  "reason": zod.string().nullable(),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})).nullable()
+})
+
+/**
  * Con activeOn, solo la que rige ese día. Un trabajador sin modalidades trabaja de forma presencial.
  * @summary Modalidades base de un trabajador, por fecha de inicio
  */

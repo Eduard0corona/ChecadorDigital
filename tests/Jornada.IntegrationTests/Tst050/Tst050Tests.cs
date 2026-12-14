@@ -149,7 +149,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "IntegrityLedger_List", "IntegrityProofs_Get", "AuditEntries_List", "WorkSchedules_Get", "WorkScheduleVersions_Create",
                 "HolidayCalendars_Create", "HolidayCalendars_Get", "HolidayCalendars_Update", "HolidayCalendarEntries_Replace", "Holidays_List",
                 "ScheduleAssignments_List", "ScheduleAssignments_Create", "ScheduleAssignments_Get", "ScheduleAssignments_End",
-                "ShiftRotations_Get", "ShiftRotations_Update", "WorkModes_List", "WorkModes_Create", "HybridPatterns_List", "HybridPatterns_Create", "HybridPatterns_Get", "HybridPatterns_Update",
+                "ShiftRotations_Get", "ShiftRotations_Update", "ShiftOverrides_List", "ShiftOverrides_Create", "WorkModes_List", "WorkModes_Create", "HybridPatterns_List", "HybridPatterns_Create", "HybridPatterns_Get", "HybridPatterns_Update",
                 "VerificationRules_Get", "VerificationRules_Update",
                 "PolicyGroups_Get", "PolicyGroups_Update", "PolicyGroups_Impact", "PolicyGroupMembers_List", "PolicyGroupMembers_Add", "PolicyGroupMembers_End",
                 "Policies_List", "Policies_Set", "Policies_Impact", "EffectivePolicy_Get",
