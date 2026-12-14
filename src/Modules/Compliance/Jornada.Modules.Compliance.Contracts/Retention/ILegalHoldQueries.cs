@@ -30,7 +30,9 @@ public interface ILegalHoldQueries
 
 /// <summary>
 /// The filter of legal holds that the pipeline gives a handler (BLK-F1-033 §2, item 3), bound to the tenant and the category of the operation: the handler
-/// asks it for each candidate before touching it and reports what it skips as <see cref="PersonalDataAction.HeldSkipped"/>.
+/// asks it for each candidate before touching it and reports what it skips as <see cref="PersonalDataAction.HeldSkipped"/>. It never throws for a datum it
+/// cannot evaluate: it holds it (<see cref="LegalHoldReason.EvaluationFailed"/>). The pipeline refuses the result of a handler that erased something
+/// without asking it, or that was told "held" and skipped nothing (part 33c-2).
 /// </summary>
 public interface ILegalHoldFilter
 {
@@ -55,6 +57,12 @@ public enum LegalHoldReason
     /// datum is held (it fails closed, D28).
     /// </summary>
     SubjectUnresolved,
+
+    /// <summary>
+    /// The query failed (the database, a timeout): whether a hold covers the datum cannot be told, so it is held (it fails closed, D28). Only the filter of
+    /// the pipeline answers it (part 33c-2); <see cref="ILegalHoldQueries"/> throws instead.
+    /// </summary>
+    EvaluationFailed,
 }
 
 /// <summary>The answer of <c>IsHeld()</c>: whether the datum is held, why, and the holds that cover it (what a <c>HeldSkipped</c> reports).</summary>
@@ -71,6 +79,9 @@ public sealed record LegalHoldVerdict
 
     /// <summary>The person cannot be resolved: held.</summary>
     public static LegalHoldVerdict Unresolved { get; } = new(LegalHoldReason.SubjectUnresolved, []);
+
+    /// <summary>Whether a hold covers the datum could not be evaluated: held.</summary>
+    public static LegalHoldVerdict Unevaluated { get; } = new(LegalHoldReason.EvaluationFailed, []);
 
     /// <summary>Why it is held, or <see cref="LegalHoldReason.NotHeld"/>.</summary>
     public LegalHoldReason Reason { get; }

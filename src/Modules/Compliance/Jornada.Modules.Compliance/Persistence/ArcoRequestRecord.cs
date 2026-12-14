@@ -237,6 +237,9 @@ internal sealed class ArcoCommandRun : ITenantOwned
     /// <summary>How many a legal hold kept (<c>IsHeld()</c>, D28).</summary>
     public int HeldCount { get; set; }
 
-    /// <summary>The SHA-256 of its result in its canonical form (part 33h), so the run proves what it did without naming anyone.</summary>
+    /// <summary>
+    /// The SHA-256 of its result in its canonical form (<see cref="Retention.PersonalDataOperations.Output"/>, part 33c-2a), so the run proves what it did
+    /// without naming anyone.
+    /// </summary>
     public byte[] OutputSha256 { get; set; } = [];
 }

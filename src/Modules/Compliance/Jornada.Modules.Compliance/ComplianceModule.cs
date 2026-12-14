@@ -37,7 +37,8 @@ public static class ComplianceModule
     /// consumer of the changes of the versions in force (<see cref="AgreementStandingProjector"/>, part 20d-2); the queries of other modules
     /// (<see cref="IComplianceQueries"/>: the versions a worker accepted, which Attendance ties each workday to, part 20h; <see cref="ILegalHoldQueries"/>:
     /// <c>IsHeld()</c> of D28 with the placements of Organization, BLK-F1-033 part 33c-1); and the command and query handlers and
-    /// validators of this assembly (the query of the audit log, part 3c-3c). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock
+    /// validators of this assembly (the query of the audit log, part 3c-3c; the single pipeline of personal data over the <c>IPersonalDataHandler</c>s the
+    /// modules register, part 33c-2a). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock
     /// (<c>AddJornadaTime</c>), the encryption (<c>AddJornadaEncryption</c>, which uses the store), the chain of the audit log (the Integrity module), the
     /// actor of the audit log (<see cref="IAuditActorAccessor"/>: without one, recording fails instead of naming the system) and, for the query, the scope
     /// of the caller and the members of the tenant (<c>IEmployeeScopeFilter</c> and <c>ITenantMembers</c>, from Organization and the host).
