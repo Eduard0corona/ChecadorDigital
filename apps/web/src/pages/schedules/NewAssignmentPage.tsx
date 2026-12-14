@@ -295,19 +295,21 @@ export function NewAssignmentPage() {
   });
 
   const errors = form.formState.errors;
+  // Only the fields whose control is on the page: those of the mode chosen (MINOR 4913225266 of #412).
+  const fields =
+    kind === 'template'
+      ? (['targetType', 'targetId', 'workScheduleId', 'validFrom', 'lastDay'] as const)
+      : ([
+          'targetType',
+          'targetId',
+          'shiftRotationId',
+          'crewCode',
+          'validFrom',
+          'lastDay',
+        ] as const);
   const summary =
     form.formState.submitCount > 0
-      ? (
-          [
-            'targetType',
-            'targetId',
-            'workScheduleId',
-            'shiftRotationId',
-            'crewCode',
-            'validFrom',
-            'lastDay',
-          ] as const
-        ).flatMap((field) => {
+      ? fields.flatMap((field) => {
           const message = errors[field]?.message;
           return message ? [{ id: ids[field], message }] : [];
         })
@@ -504,12 +506,29 @@ export function NewAssignmentPage() {
             {t(($) => $.page.schedules.rotations.assignment.what)}
           </legend>
           <div className="flex flex-wrap gap-4">
-            {KINDS.map((option) => (
-              <label className="flex min-h-touch items-center gap-2" key={option}>
-                <input className="size-5" type="radio" value={option} {...form.register('kind')} />
-                {t(($) => $.page.schedules.rotations.assignment[option])}
-              </label>
-            ))}
+            {KINDS.map((option) => {
+              const registered = form.register('kind');
+              return (
+                <label className="flex min-h-touch items-center gap-2" key={option}>
+                  <input
+                    className="size-5"
+                    type="radio"
+                    value={option}
+                    {...registered}
+                    onChange={(event) => {
+                      // The controls of the other mode leave the page: so do their errors (09 §2.5; MINOR 4913225266 of #412).
+                      form.clearErrors(
+                        option === 'template'
+                          ? ['shiftRotationId', 'crewCode']
+                          : ['workScheduleId'],
+                      );
+                      void registered.onChange(event);
+                    }}
+                  />
+                  {t(($) => $.page.schedules.rotations.assignment[option])}
+                </label>
+              );
+            })}
           </div>
         </fieldset>
 

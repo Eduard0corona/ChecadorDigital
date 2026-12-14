@@ -81,7 +81,7 @@ internal sealed class WorkdayRecord : ITenantOwned
 
     /// <summary>
     /// Zero until the block that calculates it, like the minutes of early departure and of permissions (BLK-F2-005), of absence (BLK-F2-010) and the
-    /// ordinary, excess, emergency, rest-day and holiday minutes (BLK-F2-011).
+    /// ordinary, excess and emergency minutes (BLK-F2-011).
     /// </summary>
     public int LateMinutes { get; set; }
 
@@ -99,10 +99,13 @@ internal sealed class WorkdayRecord : ITenantOwned
 
     public int EmergencyMinutes { get; set; }
 
+    /// <summary><c>min(W_d, L_d)</c> on a <c>RestDay</c> (RN-049; since BLK-F2-003 part 3j); zero on any other kind and in a row of an older version.</summary>
     public int RestDayWorkMinutes { get; set; }
 
+    /// <summary><c>min(W_d, L_d)</c> on a <c>Holiday</c> (RN-049; since BLK-F2-003 part 3j); zero on any other kind and in a row of an older version.</summary>
     public int HolidayWorkMinutes { get; set; }
 
+    /// <summary><c>SundayWork</c>: <c>W_d &gt; 0</c> and the date is a Sunday (RN-049; since BLK-F2-003 part 3j); false in a row of an older version.</summary>
     public bool IsSundayWork { get; set; }
 
     /// <summary>The flags of RN-031.</summary>

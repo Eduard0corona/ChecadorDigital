@@ -105,7 +105,10 @@ internal enum WorkdayFlags
     Exempt = 128,
 }
 
-/// <summary>A workday as the engine calculates it: the columns of 06 ENT-WorkdayRecord that do not depend on lateness, absences or overtime.</summary>
+/// <summary>
+/// A workday as the engine calculates it: the columns of 06 ENT-WorkdayRecord that do not depend on lateness, absences or overtime, the flags of
+/// Sunday, rest day and holiday of RN-049 included (BLK-F2-003 part 3j).
+/// </summary>
 /// <param name="WorkdayDate">Its date (RN-004).</param>
 /// <param name="Ordinal">Its place among the workdays of its date; above 1, <c>DoubleShift</c> (RN-005).</param>
 /// <param name="ReferenceZone">Its zone, fixed by its first punch (RN-002, RN-003).</param>
@@ -180,12 +183,42 @@ internal sealed record WorkdayResult(
 
     /// <summary><c>L_d</c> in minutes.</summary>
     public int DailyLimitMinutes => WorkdayMinutes.Of(DailyLimit);
+
+    /// <summary>
+    /// <c>SundayWork</c> (RN-049; 06 <c>IsSundayWork</c>; BLK-F2-003 part 3j): the workday has <c>W_d &gt; 0</c> and its <see cref="WorkdayDate"/> is a
+    /// Sunday, whatever its kind: a Sunday of the schedule too (RF-HEX-007 CA2). The premium goes to the date of the workday
+    /// (<c>premium_day_attribution = workday_date</c>, the only value the catalogue admits; <c>SUPUESTO</c> 98 of the note): a night workday of Saturday
+    /// that ends on Sunday is not one, and one of Sunday that ends on Monday is. The minutes by calendar date stay in <c>CalendarSplitJson</c>.
+    /// </summary>
+    public bool IsSundayWork => Worked && WorkdayDate.DayOfWeek == IsoDayOfWeek.Sunday;
+
+    /// <summary>
+    /// <c>RestDayWorkMinutes = min(W_d, L_d)</c> on a <see cref="DayKind.RestDay"/> (RN-049; art. 73), a holiday that falls on it included (RN-041:
+    /// it stays a rest day with <see cref="IsHoliday"/>; <c>SUPUESTO</c> 100); zero on any other kind. What exceeds <c>L_d</c> is overtime (RN-080,
+    /// BLK-F2-011).
+    /// </summary>
+    public int RestDayWorkMinutes => DayKind == DayKind.RestDay ? PremiumMinutes : 0;
+
+    /// <summary>
+    /// <c>HolidayWorkMinutes = min(W_d, L_d)</c> on a <see cref="DayKind.Holiday"/> (RN-049; art. 75), designated to work or not (CP-19 (a)); zero on any
+    /// other kind. Work on a holiday without designation is also the alert <c>HolidayWorkWithoutDesignation</c>, which BLK-F2-011 keeps.
+    /// </summary>
+    public int HolidayWorkMinutes => DayKind == DayKind.Holiday ? PremiumMinutes : 0;
+
+    /// <summary>
+    /// <c>W_d &gt; 0</c> in whole minutes (03 §0.1; <c>SUPUESTO</c> 99): a workday with less than a minute of effective time carries no premium.
+    /// </summary>
+    private bool Worked => Time.EffectiveMinutes > 0;
+
+    /// <summary><c>min(W_d, L_d)</c> in whole minutes: the floor of each is taken once, and the floor of the smaller is the smaller of the floors.</summary>
+    private int PremiumMinutes => Math.Min(Time.EffectiveMinutes, DailyLimitMinutes);
 }
 
 /// <summary>
 /// The calculation of the workdays of a worker (10 BLK-F1-016): pure, without I/O, clock or database. Groups the punches into workdays (RN-004, RN-005),
-/// pairs them (RN-020…RN-024), computes their hours worked (RN-026, RN-027), classifies them (RN-045), gives their daily limit (RN-046) and their flags
-/// (RN-030, RN-031, RN-241). It does not calculate lateness, absences or overtime (BLK-F2-005, BLK-F2-010, BLK-F2-011).
+/// pairs them (RN-020…RN-024), computes their hours worked (RN-026, RN-027), classifies them (RN-045), gives their daily limit (RN-046), their flags
+/// (RN-030, RN-031, RN-241) and those of Sunday, rest day and holiday (RN-049, BLK-F2-003 part 3j). It does not calculate lateness, absences or overtime
+/// (BLK-F2-005, BLK-F2-010, BLK-F2-011).
 /// </summary>
 internal static class WorkdayCalculator
 {
