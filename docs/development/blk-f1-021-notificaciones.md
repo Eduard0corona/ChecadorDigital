@@ -22,6 +22,8 @@
 >
 > Fuera del bloque: preferencias evento × canal, desconexión, escalamientos por falta de respuesta y resumen diario (BLK-F2-007, que estrechará la caída de 21a "según las preferencias"); SMS y WhatsApp como canal de notificación (Fase 2). Lo que otros bloques esperan de este y se conecta cuando exista 21e: el aviso a los tenants de BLK-F1-001, el instante de entrega de RN-163 (BLK-F1-019), los avisos de BLK-F1-020 a RH, N-29 "exportación lista" para la exportación asíncrona de BLK-F1-032 y el aviso de retardo de RF-NOT-001 CA1 (BLK-F2-005).
 >
+> **N-29 está en el catálogo, sin conectar (BLK-F1-032 parte 32i-2).** Su plantilla (`ExportReady`: in-app con el tipo de archivo y correo genérico, sin push) y los `CHECK` de `notif.Notification` que la admiten (migración _expand_ `NotificationExportReady`) ya existen, pero nada la escribe: no hay consumidor de `ExportCompletedV1`. El evento (07 §5.2: `exportId`, `kind`, `status`) no dice quién pidió la exportación, y la regla R6 (05 §3.4) no deja a Notifications leer `rep.ExportJob` para saberlo. Es el mismo caso que `PA-021-3` con N-09. La decisión es la PREGUNTA ABIERTA 9 de la nota de BLK-F1-032 (§17), con tres opciones: una `NotificationRequest` de Reporting por el _outbox_, el usuario solicitante en `ExportCompletedV1`, o un puerto estrecho de Reporting para Notifications (MAJOR). Hasta entonces, la web no promete el aviso de un reporte.
+>
 > **Preguntas abiertas (`PREGUNTA ABIERTA`), con lo que se asume mientras tanto:**
 >
 > - **`PA-021-1` (no bloquea):** ¿se adopta Fluid? 05 §10.3 y 10 dicen "plantillas Fluid". 21a usa un renderizador mínimo con el subconjunto más pequeño de Liquid (`{{ nombre }}`), sin paquete nuevo (§1, "Fluid"). Se adopta Fluid cuando una plantilla necesite condicionales, plurales o filtros; las plantillas aceptadas hoy son Liquid válido y no cambian.
@@ -77,8 +79,11 @@ Catálogo de F1 (09 §7.2; todos "Diferible", así que ninguno es crítico):
 | N-12 | `PunchReviewed` | Trabajador | Push, in-app | No | Registro revisado | Tu registro fue revisado | `enlace` |
 | N-14 | `MissingPunchDetected` | Trabajador | Push, in-app | No | Te falta un registro | Te falta un registro | `tipo_registro`, `fecha_jornada`, `enlace` |
 | N-25 | `AgreementPending` | Trabajador | Push, in-app | Sí | Convenio por revisar | Tu empresa tiene un documento para ti | `enlace` |
+| N-29 | `ExportReady` | Quien pidió la exportación | In-app, correo | No | Archivo listo | Tu archivo está listo | `tipo_archivo`, `enlace` |
 
 `fecha_jornada`, `fecha_limite`, `respuesta` y `tipo_registro` son `Personal` y solo aparecen in-app (p. ej., "No registraste tu salida del mié 12/11. Puedes solicitar la corrección desde el detalle."); `enlace` es `Public`.
+
+N-29 llegó al catálogo con BLK-F1-032 parte 32i-2 y todavía no tiene consumidor (arriba, y §17 de la nota de 32). `tipo_archivo` es una `Choice` `Personal` con las dos clases de exportación que se completan hoy (`Authority`: "tu exportación para la autoridad"; `Report`: "tu reporte"), porque "para la autoridad" revela una inspección o un juicio; por eso solo aparece in-app (D26), y el correo dice "Tu archivo está listo" sin nombrar el tipo.
 
 ### Fluid
 

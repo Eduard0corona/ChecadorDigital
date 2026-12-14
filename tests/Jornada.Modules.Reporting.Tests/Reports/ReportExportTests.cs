@@ -5,6 +5,7 @@ using Jornada.Application;
 using Jornada.Application.Auditing;
 using Jornada.Application.Authorization;
 using Jornada.Modules.Reporting.Domain.Exports;
+using Jornada.Modules.Reporting.Exports;
 using Jornada.Modules.Reporting.Reports;
 using Jornada.SharedKernel;
 
@@ -50,6 +51,19 @@ public sealed class ReportExportTests
             + "5b000000-0000-0000-0000-000000000002,Planta Bajío,2027-03-01,2027-03-05,1,5,5,5,1,0,1,,,0,0,0,0\r\n"
             + ",Total,2027-03-01,2027-03-05,3,15,15,15,0.9333,1,0.9333,,,1,0,0,0\r\n");
         ReportCsv.Lines(report).ShouldBe(2, "the line Total is not a row of the report");
+    }
+
+    [Fact]
+    public void A_summary_counts_its_line_Total_so_a_file_at_the_limit_still_opens_whole_in_a_sheet()
+    {
+        var row = Row(Leon, "Planta León", Figures(1, 5, 1m, 0));
+        var fits = Summary(Figures(1, 5, 1m, 0), [.. Enumerable.Repeat(row, 1_048_574)]);
+        var over = fits with { Rows = [.. fits.Rows, row], RowCount = fits.RowCount + 1 };
+
+        (ReportCsv.Lines(fits), ReportCsv.FileLines(fits), ReportExportRequest.FitsASheet(fits)).ShouldBe((1_048_574L, 1_048_575L, true));
+        (ReportCsv.Lines(over), ReportCsv.FileLines(over), ReportExportRequest.FitsASheet(over))
+            .ShouldBe((1_048_575L, 1_048_576L, false), "the header, 1,048,575 rows and Total are one line more than a sheet holds");
+        ReportCsv.FileLines(Matrix()).ShouldBe(ReportCsv.Lines(Matrix()), "a matrix has no line Total");
     }
 
     [Fact]

@@ -29,6 +29,12 @@ internal enum NotificationEventCode
 
     /// <summary>N-25: the worker has an agreement to answer (<c>AgreementVersionPublishedV1</c>).</summary>
     AgreementPending,
+
+    /// <summary>
+    /// N-29: the file of an export its requester asked for is ready (<c>ExportCompletedV1</c> with <c>Completed</c>). In the catalog since BLK-F1-032 part
+    /// 32i-2, without a consumer yet: the event does not say who asked for the export (PREGUNTA ABIERTA 9 of the note of BLK-F1-032, with <c>PA-021-3</c>).
+    /// </summary>
+    ExportReady,
 }
 
 /// <summary>

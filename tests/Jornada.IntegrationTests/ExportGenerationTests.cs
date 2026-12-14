@@ -476,7 +476,9 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         // The worker reads a minute before the request: the start is the request (as SQL gives it back) and the completion is not before the start.
         var clock = new FieldEncryptionTests.MutableClock(Now - Duration.FromMinutes(1));
         await using var world = await WorldAsync(clock: clock);
-        var job = await RequestAsync(world.Database, coordinates: false);
+
+        // Seeded with another expiry, so the 7 days from the request are only there if the completion writes them (review of #427).
+        var job = await RequestAsync(world.Database, coordinates: false, expires: RequestedAt.AddDays(1));
 
         await RunAsync(world.Database, job);
 
@@ -755,7 +757,8 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
         TenantId? tenant = null,
         LocalDate? from = null,
         LocalDate? to = null,
-        Guid[]? employees = null)
+        Guid[]? employees = null,
+        DateTime? expires = null)
     {
         var justification = coordinates ? "La inspección pide dónde se marcó" : null;
         var request = new AuthorityExportRequest(
@@ -774,7 +777,7 @@ public sealed class ExportGenerationTests(SqlServerFixture sql, TzdbBlobStoreTes
             SensitiveJustification = justification,
             RequestedByUserId = Requester,
             RequestedAtUtc = RequestedAt,
-            ExpiresAtUtc = RequestedAt.AddDays(7),
+            ExpiresAtUtc = expires ?? RequestedAt.AddDays(7),
             CreatedAtUtc = RequestedAt,
             CreatedByUserId = Requester,
         };

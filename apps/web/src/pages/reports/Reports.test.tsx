@@ -177,6 +177,9 @@ interface Sent {
   path: string;
   search: URLSearchParams;
   headers: Headers;
+  method: string;
+  /** The JSON of a request with a body (the export in the background), parsed. */
+  body: unknown;
 }
 
 interface Reply {
@@ -194,9 +197,14 @@ interface Api {
   weekStart?: (read: number) => Reply;
   /** GET /reports/{code}/export, for each attempt (1, 2, …); by default the CSV of attendance. */
   export?: (attempt: number, code: string, search: URLSearchParams) => Reply;
+  /** POST /exports/reports, for each attempt (1, 2, …); by default 202 with the export in the queue. */
+  background?: (attempt: number) => Reply;
 }
 
 const ok = (body: unknown): Reply => ({ status: 200, body });
+
+/** The export of a report in the background that the API accepts (07 `POST /exports/reports`, `202 ExportAccepted`). */
+const EXPORT_ID = '0190a000-0000-7000-8000-0000000e0001';
 
 const TRACE = '4bf92f3577b34da6a3ce929d0e0e4736';
 
@@ -248,10 +256,17 @@ function renderReports(
   let reads = 0;
   let weekReads = 0;
   let exports = 0;
+  let backgrounds = 0;
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const parsed = new URL(url, 'https://web.test');
     const headers = new Headers(init.headers);
-    sent.push({ path: parsed.pathname, search: parsed.searchParams, headers });
+    sent.push({
+      path: parsed.pathname,
+      search: parsed.searchParams,
+      headers,
+      method: init.method ?? 'GET',
+      body: typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null,
+    });
     const reply = ({ status, body, raw, headers: extra = {} }: Reply) => {
       const json = body === undefined ? null : JSON.stringify(body);
       return Promise.resolve(
@@ -269,6 +284,17 @@ function renderReports(
 
     if (parsed.pathname === '/api/v1/bff/session') {
       return reply(ok(session));
+    }
+
+    if (parsed.pathname === '/api/v1/exports/reports' && init.method === 'POST') {
+      backgrounds += 1;
+      return reply(
+        api.background?.(backgrounds) ?? {
+          status: 202,
+          body: { exportId: EXPORT_ID, status: 'Queued' },
+          headers: { location: `/api/v1/exports/${EXPORT_ID}` },
+        },
+      );
     }
 
     const exported = /^\/api\/v1\/reports\/([^/]+)\/export$/.exec(parsed.pathname);
@@ -326,6 +352,18 @@ const weekReads = (sent: Sent[]) =>
       /^\/api\/v1\/reports\/[^/]+$/.test(request.path) && isWeekStartRead(request.search),
   );
 const exportReads = (sent: Sent[]) => sent.filter((request) => request.path.endsWith('/export'));
+const backgroundRequests = (sent: Sent[]) =>
+  sent.filter((request) => request.path === '/api/v1/exports/reports');
+
+/** The nearest element around `element` that matches `selector`; the test fails without one. */
+const around = (element: Element, selector: string): HTMLElement => {
+  const found = element.closest<HTMLElement>(selector);
+  if (found === null) {
+    throw new Error(`Nothing ${selector} around the element`);
+  }
+
+  return found;
+};
 const catalogReads = (sent: Sent[]) =>
   sent.filter((request) => Object.keys(lists).includes(request.path));
 const lastRead = (sent: Sent[]) => {
@@ -1394,10 +1432,10 @@ describe('"Exportar CSV" (07 GET /reports/{reportCode}/export, RF-REP-012)', () 
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('says that a report of more than 10,000 lines does not fit (422 ReportTooLarge), without a retry', async () => {
+  it('offers a report of more than 10,000 lines (422 ReportTooLarge) in the background, without a retry and without asking for it by itself', async () => {
     const user = userEvent.setup();
     const save = vi.spyOn(browser, 'saveFile').mockImplementation(() => undefined);
-    renderReports(hr, {
+    const { sent } = renderReports(hr, {
       export: () => ({
         status: 422,
         body: { status: 422, code: 'ReportTooLarge', traceId: TRACE },
@@ -1407,11 +1445,14 @@ describe('"Exportar CSV" (07 GET /reports/{reportCode}/export, RF-REP-012)', () 
     await user.click(await screen.findByRole('button', { name: 'Exportar CSV' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('El reporte es demasiado grande para exportarlo');
+    expect(alert).toHaveTextContent('El reporte es demasiado grande para descargarlo aquí');
     expect(alert).toHaveTextContent(
-      'Pasa de 10,000 filas y no cabe en un solo archivo. Acota el periodo, los filtros o la agrupación y vuelve a exportar.',
+      'Pasa de 10,000 filas. Podemos generarlo en segundo plano, con todas sus filas, y dejarlo en el centro de descargas. También puedes acotar el periodo, los filtros o la agrupación y volver a exportar.',
     );
     expect(within(alert).queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generar en segundo plano' })).toBeEnabled();
+    // The quota of exports is shared with the authority: nothing goes to the queue until the person asks.
+    expect(backgroundRequests(sent)).toEqual([]);
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -1427,16 +1468,19 @@ describe('"Exportar CSV" (07 GET /reports/{reportCode}/export, RF-REP-012)', () 
 
     await user.click(await screen.findByRole('button', { name: 'Exportar CSV' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'El reporte es demasiado grande para exportarlo',
+      'El reporte es demasiado grande para descargarlo aquí',
     );
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Agrupar por' }), 'workSite');
 
     await waitFor(() => {
       expect(
-        screen.queryByText('El reporte es demasiado grande para exportarlo'),
+        screen.queryByText('El reporte es demasiado grande para descargarlo aquí'),
       ).not.toBeInTheDocument();
     });
+    expect(
+      screen.queryByRole('button', { name: 'Generar en segundo plano' }),
+    ).not.toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Exportar CSV' })).toBeEnabled();
   });
 
@@ -1466,5 +1510,262 @@ describe('"Exportar CSV" (07 GET /reports/{reportCode}/export, RF-REP-012)', () 
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(save).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('"Generar en segundo plano" (07 POST /exports/reports, RF-REP-012, D54; BLK-F1-032 part 32i-2)', () => {
+  const tooLarge = (): Reply => ({
+    status: 422,
+    body: { status: 422, code: 'ReportTooLarge', traceId: TRACE },
+  });
+
+  /** Exports the report, which is too large, and asks for it in the background. */
+  async function askInBackground(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Exportar CSV' }));
+    await user.click(await screen.findByRole('button', { name: 'Generar en segundo plano' }));
+  }
+
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+  it('asks for the same report and its filters with an Idempotency-Key, says it was asked for and links to it in the downloads center, without promising a notice', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderReports(
+      manager,
+      { export: tooLarge },
+      `/reportes?desglose=semana&agrupar=equipo&centro=${SITE_NORTE}&modalidad=campo`,
+    );
+
+    await askInBackground(user);
+
+    const heading = await screen.findByRole('heading', { name: 'Pedimos tu reporte' });
+    await waitFor(() => {
+      expect(heading).toHaveFocus();
+    });
+    const done = around(heading, '[role="status"]');
+    expect(done).toHaveTextContent(
+      'Se genera en segundo plano con el periodo y los filtros elegidos. Búscalo en el centro de descargas: ahí verás cuándo está listo y lo descargarás. El archivo se conserva 7 días.',
+    );
+    expect(done).toHaveTextContent('EstadoEn cola');
+    expect(
+      within(done).getByRole('link', { name: 'Seguirlo en el centro de descargas' }),
+    ).toHaveAttribute('href', `/reportes/descargas/${EXPORT_ID}`);
+    // N-29 is not connected yet (PREGUNTA ABIERTA 9): the page promises no notice.
+    expect(screen.queryByText(/avisaremos/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Generar en segundo plano' }),
+    ).not.toBeInTheDocument();
+
+    const [request, ...others] = backgroundRequests(sent);
+    expect(others).toEqual([]);
+    expect(request?.method).toBe('POST');
+    expect(request?.headers.get('idempotency-key')).toMatch(UUID);
+    expect(request?.body).toEqual({
+      reportCode: 'attendance',
+      from: '2026-12-01',
+      to: '2026-12-10',
+      granularity: 'week',
+      groupBy: 'team',
+      mode: null,
+      view: null,
+      employerId: null,
+      workSiteId: SITE_NORTE,
+      departmentId: null,
+      teamId: null,
+      managerId: null,
+      managerReach: null,
+      employeeId: null,
+      workMode: 'field',
+      format: 'csv',
+      separator: 'comma',
+    });
+  });
+
+  it('asks again with the same key after no answer or a 5xx, so it is never queued twice, and with a new one once it was accepted', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderReports(hr, {
+      export: tooLarge,
+      background: (attempt) =>
+        attempt === 1
+          ? { status: 502, body: { status: 502, code: 'BadGateway', traceId: TRACE } }
+          : {
+              status: 202,
+              body: { exportId: EXPORT_ID, status: 'Queued' },
+            },
+    });
+
+    await askInBackground(user);
+    const failure = around(
+      await screen.findByRole('heading', { level: 3, name: 'No pudimos pedir el reporte' }),
+      '[role="alert"]',
+    );
+    expect(failure).toHaveTextContent(
+      'Vuelve a intentarlo: si la solicitud ya había llegado, no se pide dos veces.',
+    );
+    expect(failure).toHaveTextContent('Código: 4BF9-2F35');
+
+    await user.click(screen.getByRole('button', { name: 'Generar en segundo plano' }));
+    expect(await screen.findByRole('heading', { name: 'Pedimos tu reporte' })).toBeInTheDocument();
+
+    const keys = backgroundRequests(sent).map((request) => request.headers.get('idempotency-key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(UUID);
+    expect(keys[1]).toBe(keys[0]);
+
+    // Another export of the same report, once this one was accepted, is another request with its own key.
+    await user.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+    await user.click(await screen.findByRole('button', { name: 'Generar en segundo plano' }));
+    await waitFor(() => {
+      expect(backgroundRequests(sent)).toHaveLength(3);
+    });
+    expect(backgroundRequests(sent)[2]?.headers.get('idempotency-key')).not.toBe(keys[0]);
+  });
+
+  it('keeps the key without a connection, and says it may have arrived', async () => {
+    const user = userEvent.setup();
+    let attempt = 0;
+    const { sent } = renderReports(hr, { export: tooLarge });
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      if (new URL(url, 'https://web.test').pathname === '/api/v1/exports/reports') {
+        attempt += 1;
+        if (attempt === 1) {
+          sent.push({
+            path: '/api/v1/exports/reports',
+            search: new URLSearchParams(),
+            headers: new Headers(init.headers),
+            method: init.method ?? 'GET',
+            body: null,
+          });
+          return Promise.reject(new TypeError('Failed to fetch'));
+        }
+      }
+
+      return stubbed(url, init);
+    });
+
+    await askInBackground(user);
+    expect(await screen.findByText('Sin conexión')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'No sabemos si la solicitud llegó. Vuelve a intentarlo cuando tengas conexión: si ya había llegado, no se pide dos veces.',
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Generar en segundo plano' }));
+    expect(await screen.findByRole('heading', { name: 'Pedimos tu reporte' })).toBeInTheDocument();
+    const keys = backgroundRequests(sent).map((request) => request.headers.get('idempotency-key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('asks to confirm the identity on 401 ReauthenticationRequired, back to the same filters, and nothing was asked for', async () => {
+    const user = userEvent.setup();
+    const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    renderReports(
+      hr,
+      {
+        export: tooLarge,
+        background: () => ({
+          status: 401,
+          body: { status: 401, code: 'ReauthenticationRequired' },
+          headers: {
+            'www-authenticate': 'Bearer error="insufficient_user_authentication", max_age=600',
+          },
+        }),
+      },
+      '/reportes?agrupar=centro',
+    );
+
+    await askInBackground(user);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Confirma tu identidad para generarlo' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Generar un reporte en segundo plano pide que hayas iniciado sesión hace poco, así que no se pidió nada. Confirma tu identidad y vuelve a esta página, con los mismos filtros, para pedirlo.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirmar mi identidad' }));
+    expect(assign).toHaveBeenCalledWith(
+      '/api/v1/bff/login?returnUrl=%2Freportes%3Fagrupar%3Dcentro&reauthenticate=true',
+    );
+  });
+
+  it.each([
+    [
+      'an option the file in the background does not have yet (422 ReportOptionNotAvailable)',
+      { status: 422, body: { status: 422, code: 'ReportOptionNotAvailable' } },
+      'Este reporte todavía no se genera en segundo plano',
+      'Una de sus opciones aún no está disponible para los archivos en segundo plano. No se pidió nada: cambia la vista o acota el reporte para descargarlo aquí.',
+    ],
+    [
+      'no permission (403)',
+      { status: 403, body: { status: 403, code: 'Forbidden' } },
+      'Sin permiso para exportar',
+      'No tienes permiso para generar este reporte en segundo plano. No se pidió nada. Si crees que es un error, habla con RH.',
+    ],
+    [
+      'a report or a filter out of reach (404)',
+      { status: 404, body: { status: 404, code: 'NotFound' } },
+      'No encontramos el reporte o uno de sus filtros',
+      'El reporte o una de las unidades del filtro ya no está disponible para ti. No se pidió nada: revisa los filtros y vuelve a intentarlo.',
+    ],
+    [
+      'the same key still running (409 with Retry-After)',
+      {
+        status: 409,
+        body: { status: 409, code: 'Conflict' },
+        headers: { 'retry-after': '1' },
+      },
+      'Esta solicitud ya está en camino',
+      'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a intentarlo: no se pide dos veces.',
+    ],
+    [
+      'the quota of exports of the tenant (429 with Retry-After)',
+      {
+        status: 429,
+        body: { status: 429, code: 'RateLimited' },
+        headers: { 'retry-after': '60' },
+      },
+      'Llegaste al límite de exportaciones',
+      'Tu organización pidió muchas exportaciones en la última hora o ya tiene varias en curso. No se pidió nada: vuelve a intentarlo en 60 segundos.',
+    ],
+  ] satisfies [string, Reply, string, string][])(
+    'says what happened on %s, and nothing else is shown as asked for',
+    async (_case, answer, title, body) => {
+      const user = userEvent.setup();
+      renderReports(hr, { export: tooLarge, background: () => answer });
+
+      await askInBackground(user);
+
+      const heading = await screen.findByRole('heading', { level: 3, name: title });
+      expect(around(heading, '[role="alert"]')).toHaveTextContent(body);
+      expect(screen.queryByRole('heading', { name: 'Pedimos tu reporte' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Generar en segundo plano' })).toBeEnabled();
+    },
+  );
+
+  it('sends the person to the downloads center when the same key was already done and its answer lost (409 without Retry-After)', async () => {
+    const user = userEvent.setup();
+    renderReports(hr, {
+      export: tooLarge,
+      background: () => ({ status: 409, body: { status: 409, code: 'Conflict' } }),
+    });
+
+    await askInBackground(user);
+
+    const heading = await screen.findByRole('heading', {
+      level: 3,
+      name: 'Tu reporte quizá ya quedó pedido',
+    });
+    const alert = around(heading, '[role="alert"]');
+    expect(alert).toHaveTextContent(
+      'Recibimos esta solicitud, pero se perdió su respuesta. Búscalo en el centro de descargas antes de pedirlo otra vez.',
+    );
+    expect(within(alert).getByRole('link', { name: 'Ir al centro de descargas' })).toHaveAttribute(
+      'href',
+      '/reportes/descargas',
+    );
   });
 });

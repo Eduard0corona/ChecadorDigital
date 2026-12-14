@@ -76,11 +76,18 @@ internal sealed record ReportExportRequest(ReportExportDraft Draft, bool SecondF
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     /// <summary>
-    /// <c>SUPUESTO</c> (32i-1): the most lines of data of the file, 1,048,575: a sheet of a spreadsheet holds 1,048,576 rows with the header (RF-REP-012
-    /// CA2 opens the file in one), and a file beyond it would not open whole. More fails its generation with
-    /// <see cref="ExportGenerationErrors.ReportTooLarge"/>.
+    /// <c>SUPUESTO</c> (32i-1): the most lines of the file after its header, 1,048,575, the line <c>Total</c> of a summary included
+    /// (<see cref="ReportCsv.FileLines"/>; review of #426): a sheet of a spreadsheet holds 1,048,576 rows with the header (RF-REP-012 CA2 opens the file in
+    /// one), and a file beyond it would not open whole. More fails its generation with <see cref="ExportGenerationErrors.ReportTooLarge"/>.
     /// </summary>
     public const long MaxLines = 1_048_575;
+
+    /// <summary>
+    /// Whether the file of <paramref name="report"/> opens whole in a sheet: its lines after the header, <c>Total</c> included, at most
+    /// <see cref="MaxLines"/>.
+    /// </summary>
+    /// <param name="report">The report of the file.</param>
+    public static bool FitsASheet(ReportView report) => ReportCsv.FileLines(report) <= MaxLines;
 
     /// <summary>
     /// What the file covers, as the audit entry of the request shows it: the report, its range, its shape, its format and its filters (identifiers), nothing
