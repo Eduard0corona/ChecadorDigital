@@ -191,6 +191,18 @@
     "org.Invitation": {
       "class": "Mutable"
     },
+    "org.Kiosk": {
+      "class": "Mutable"
+    },
+    "org.KioskPairingCode": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "UsedAtUtc"
+      ]
+    },
+    "org.KioskStatus": {
+      "class": "Mutable"
+    },
     "org.ManagerAssignment": {
       "class": "Mutable"
     },
