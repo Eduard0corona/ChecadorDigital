@@ -11,12 +11,13 @@ import {
   FormErrorSummary,
   FormField,
   controlClasses,
+  formatLocalDate,
   zodResolver,
 } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, TriangleAlert } from 'lucide-react';
 import { useId, useMemo, useRef, useState } from 'react';
-import { useForm, useWatch, type FieldPath } from 'react-hook-form';
+import { useForm, useWatch, type FieldErrors, type FieldPath } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
@@ -40,6 +41,7 @@ import {
   type ScheduleValues,
   type Target,
 } from './definition';
+import { isWorkdayDate } from './override';
 import { isDate } from './rotation';
 import {
   BreaksFields,
@@ -55,6 +57,7 @@ import {
 } from './ScheduleFields';
 import type { CreatedState } from './SchedulesPage';
 import { dayList } from './summary';
+import { startsAfter } from './version';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
@@ -233,7 +236,7 @@ function breakError(
 }
 
 /** The errors of validation of the API on what was sent, each one where the form shows it, in the words of the form (never the text of the API). */
-interface PlacedErrors {
+export interface PlacedErrors {
   fields: { name: FieldPath<ScheduleValues>; message: string }[];
   kind: string[];
   week: string[];
@@ -241,10 +244,16 @@ interface PlacedErrors {
   general: boolean;
 }
 
-function placeServerErrors(
+/**
+ * Places the errors of a 400 of the API on the form. The form of a new version (`version`, BLK-F2-003 part 3m-4) sends neither the code, the name nor
+ * the kind, which do not change: `kind` is a fixed template whose days differ (`ScheduleRules.DefinitionErrors`), said on the grid, and an error of the
+ * code, the name or the whole definition has no control there, so it gives the standard error.
+ */
+export function placeServerErrors(
   t: Translate,
   errors: Record<string, string[]>,
   sentValues: ScheduleValues,
+  version = false,
 ): PlacedErrors {
   const fields = new Map<FieldPath<ScheduleValues>, Set<string>>();
   const placed: PlacedErrors = { fields: [], kind: [], week: [], warnings: null, general: false };
@@ -259,6 +268,11 @@ function placeServerErrors(
     const place = placeOfScheduleError(path);
     switch (place.place) {
       case 'field':
+        if (version && place.field !== 'validFrom') {
+          placed.general = true;
+          break;
+        }
+
         put(
           place.field,
           place.field === 'code'
@@ -273,7 +287,13 @@ function placeServerErrors(
         placed.warnings = [...(placed.warnings ?? []), ...messages];
         break;
       case 'kind':
-        placed.kind.push(t(($) => $.page.schedules.form.kind.serverError));
+        if (!version) {
+          placed.kind.push(t(($) => $.page.schedules.form.kind.serverError));
+        } else if (path === 'kind' && days) {
+          placed.week.push(t(($) => $.page.schedules.version.notFixedError));
+        } else {
+          placed.general = true;
+        }
         break;
       case 'week':
         if (days) {
@@ -377,6 +397,208 @@ function placeServerErrors(
   return placed;
 }
 
+/**
+ * What a new version checks besides its definition (BLK-F2-003 part 3m-4): its first day comes after the first day of the last version, as the API
+ * requires (409 `EffectiveDateConflict` otherwise), and a fixed template keeps the same segments and breaks every day worked, because a version never
+ * changes the kind of its template (`ScheduleRules.DefinitionErrors`).
+ */
+export interface VersionRules {
+  /** The first day of the last version (`YYYY-MM-DD`). */
+  after: string;
+  /** The number of the last version. */
+  number: number;
+  /** Whether the template is `Fixed`. */
+  fixed: boolean;
+}
+
+/**
+ * The schema of the form of a template (BLK-F2-003 part 3m-3) or of a new version of one (`version`, part 3m-4): what the API refuses, checked before
+ * sending (09 §2.5), each problem on its control. A new version sends neither the code nor the name, so they are not checked.
+ */
+export function scheduleSchema(t: Translate, version?: VersionRules) {
+  const segment = z.object({ start: z.string(), end: z.string() });
+  const breakRow = z.object({
+    type: z.enum(BREAK_TYPES),
+    from: z.string(),
+    to: z.string(),
+    minutes: z.string(),
+    computable: z.boolean(),
+    punchRequired: z.boolean(),
+  });
+  const header =
+    version === undefined
+      ? {
+          code: z
+            .string()
+            .trim()
+            .regex(
+              CODE,
+              t(($) => $.page.schedules.form.codeError),
+            ),
+          name: z
+            .string()
+            .trim()
+            .min(
+              1,
+              t(($) => $.page.schedules.form.nameError),
+            )
+            .max(
+              200,
+              t(($) => $.page.schedules.form.nameError),
+            ),
+          validFrom: z.string().refine(
+            isDate,
+            t(($) => $.page.schedules.form.validFromError),
+          ),
+        }
+      : {
+          code: z.string(),
+          name: z.string(),
+          validFrom: z.string().superRefine((value, context) => {
+            if (!isWorkdayDate(value)) {
+              context.addIssue({
+                code: 'custom',
+                message: t(($) => $.page.schedules.version.validFromError),
+              });
+            } else if (!startsAfter(value, version.after)) {
+              context.addIssue({
+                code: 'custom',
+                message: t(($) => $.page.schedules.version.afterError, {
+                  date: formatLocalDate(version.after),
+                  number: version.number,
+                }),
+              });
+            }
+          }),
+        };
+  return z
+    .object({
+      ...header,
+      mode: z.enum(MODES),
+      days: z.array(
+        z.object({
+          works: z.boolean(),
+          segments: z.array(segment),
+          continuous: z.boolean(),
+          breaks: z.array(breakRow),
+        }),
+      ),
+      sameBreaks: z.boolean(),
+      breaks: z.array(breakRow),
+      flex: z.object({
+        bandStart: z.string(),
+        bandEnd: z.string(),
+        core: z.boolean(),
+        coreStart: z.string(),
+        coreEnd: z.string(),
+        target: z.enum(['daily', 'weekly']),
+        hours: z.string(),
+        minutes: z.string(),
+        days: z.array(z.enum(DAYS)),
+      }),
+    })
+    .superRefine((values, context) => {
+      for (const issue of issuesOf(values)) {
+        const { path, message } = issueOf(t, issue, values);
+        context.addIssue({ code: 'custom', path, message });
+      }
+
+      if (version?.fixed === true && values.mode === 'days' && kindOf(values) !== 'Fixed') {
+        context.addIssue({
+          code: 'custom',
+          path: ['days', 'root'],
+          message: t(($) => $.page.schedules.version.notFixedError),
+        });
+      }
+    });
+}
+
+/** A message of the summary of errors, with the id of the control it links to. */
+export interface SummaryEntry {
+  id: string;
+  message: string;
+}
+
+/**
+ * The errors of the controls on the page (09 §2.5, MINOR 4913225266 of #412): those of the kind written only, each one linked to its control. `header`
+ * says which fields of the top of the form are on the page, `kind` the messages of the API on the choice of the kind when the page has it, and `week` the
+ * messages of the whole grid besides "a day worked at least" (those of the API, and that a fixed template keeps the same days, part 3m-4).
+ */
+export function errorSummary(
+  errors: FieldErrors<ScheduleValues>,
+  values: ScheduleValues,
+  week: readonly string[],
+  header: readonly ('code' | 'name' | 'validFrom')[],
+  kind?: SummaryEntry,
+): SummaryEntry[] {
+  const entries: SummaryEntry[] = [];
+  const add = (id: string, message: string | undefined) => {
+    if (message !== undefined && message !== '') {
+      entries.push({ id, message });
+    }
+  };
+  for (const field of header) {
+    add(ids[field], errors[field]?.message);
+  }
+
+  if (kind !== undefined) {
+    add(kind.id, kind.message);
+  }
+
+  const breaksOf = (owner: BreakOwner, day: DayCode | null, count: number) => {
+    for (let index = 0; index < count; index += 1) {
+      const error = owner === null ? errors.breaks?.[index] : errors.days?.[owner]?.breaks?.[index];
+      const controls = breakIds(day, index);
+      add(controls.type, error?.type?.message);
+      add(controls.from, error?.from?.message);
+      add(controls.minutes, error?.minutes?.message);
+      add(controls.computable, error?.computable?.message);
+    }
+  };
+  if (values.mode === 'days') {
+    add(`horario-Mon-trabaja`, errors.days?.[0]?.works?.message);
+    add(ids.week, week.join(' '));
+    DAYS.forEach((day, index) => {
+      const row = values.days[index];
+      if (row?.works !== true) {
+        return;
+      }
+
+      row.segments.forEach((_, segment) => {
+        add(
+          segmentIds(day, segment).start,
+          errors.days?.[index]?.segments?.[segment]?.start?.message,
+        );
+      });
+    });
+    if (values.sameBreaks) {
+      breaksOf(null, null, values.breaks.length);
+    } else {
+      DAYS.forEach((day, index) => {
+        const row = values.days[index];
+        if (row?.works === true) {
+          breaksOf(index, day, row.breaks.length);
+        }
+      });
+    }
+  }
+
+  if (values.mode === 'Flexible') {
+    add(ids.bandStart, errors.flex?.bandStart?.message);
+    add(ids.bandEnd, errors.flex?.bandEnd?.message);
+    if (values.flex.core) {
+      add(ids.coreStart, errors.flex?.coreStart?.message);
+      add(ids.coreEnd, errors.flex?.coreEnd?.message);
+    }
+
+    add(ids.hours, errors.flex?.hours?.message);
+    add(flexDayId('Mon'), errors.flex?.days?.message);
+    breaksOf(null, null, values.breaks.length);
+  }
+
+  return entries;
+}
+
 /** What was sent: the body, the values of the form when it was sent (its warnings are about them, D14), and those values as they were. */
 interface Sent {
   draft: WorkScheduleDraft;
@@ -401,70 +623,7 @@ export function NewSchedulePage() {
   const [warned, setWarned] = useState<{ messages: string[]; values: string } | null>(null);
   const [server, setServer] = useState<{ kind: string[]; week: string[] }>({ kind: [], week: [] });
   const sent = useRef<Sent | null>(null);
-  const schema = useMemo(() => {
-    const segment = z.object({ start: z.string(), end: z.string() });
-    const breakRow = z.object({
-      type: z.enum(BREAK_TYPES),
-      from: z.string(),
-      to: z.string(),
-      minutes: z.string(),
-      computable: z.boolean(),
-      punchRequired: z.boolean(),
-    });
-    return z
-      .object({
-        code: z
-          .string()
-          .trim()
-          .regex(
-            CODE,
-            t(($) => $.page.schedules.form.codeError),
-          ),
-        name: z
-          .string()
-          .trim()
-          .min(
-            1,
-            t(($) => $.page.schedules.form.nameError),
-          )
-          .max(
-            200,
-            t(($) => $.page.schedules.form.nameError),
-          ),
-        validFrom: z.string().refine(
-          isDate,
-          t(($) => $.page.schedules.form.validFromError),
-        ),
-        mode: z.enum(MODES),
-        days: z.array(
-          z.object({
-            works: z.boolean(),
-            segments: z.array(segment),
-            continuous: z.boolean(),
-            breaks: z.array(breakRow),
-          }),
-        ),
-        sameBreaks: z.boolean(),
-        breaks: z.array(breakRow),
-        flex: z.object({
-          bandStart: z.string(),
-          bandEnd: z.string(),
-          core: z.boolean(),
-          coreStart: z.string(),
-          coreEnd: z.string(),
-          target: z.enum(['daily', 'weekly']),
-          hours: z.string(),
-          minutes: z.string(),
-          days: z.array(z.enum(DAYS)),
-        }),
-      })
-      .superRefine((values, context) => {
-        for (const issue of issuesOf(values)) {
-          const { path, message } = issueOf(t, issue, values);
-          context.addIssue({ code: 'custom', path, message });
-        }
-      });
-  }, [t]);
+  const schema = useMemo(() => scheduleSchema(t), [t]);
   const form = useForm<ScheduleValues>({
     resolver: zodResolver(schema),
     mode: 'onTouched',
@@ -540,74 +699,13 @@ export function NewSchedulePage() {
   const errors = form.formState.errors;
   const noneError = errors.days?.[0]?.works?.message;
   const weekMessages = [...(noneError ? [noneError] : []), ...server.week];
-  const summary = form.formState.submitCount > 0 ? summaryOf() : [];
-
-  /** The errors of the controls on the page (09 §2.5, MINOR 4913225266 of #412): those of the kind chosen only, each one linked to its control. */
-  function summaryOf(): { id: string; message: string }[] {
-    const entries: { id: string; message: string }[] = [];
-    const add = (id: string, message: string | undefined) => {
-      if (message !== undefined && message !== '') {
-        entries.push({ id, message });
-      }
-    };
-    add(ids.code, errors.code?.message);
-    add(ids.name, errors.name?.message);
-    add(ids.validFrom, errors.validFrom?.message);
-    add(modeIds[mode], server.kind.join(' '));
-    const breaksOf = (owner: BreakOwner, day: DayCode | null, count: number) => {
-      for (let index = 0; index < count; index += 1) {
-        const error =
-          owner === null ? errors.breaks?.[index] : errors.days?.[owner]?.breaks?.[index];
-        const controls = breakIds(day, index);
-        add(controls.type, error?.type?.message);
-        add(controls.from, error?.from?.message);
-        add(controls.minutes, error?.minutes?.message);
-        add(controls.computable, error?.computable?.message);
-      }
-    };
-    if (mode === 'days') {
-      add(`horario-Mon-trabaja`, noneError);
-      add(ids.week, server.week.join(' '));
-      DAYS.forEach((day, index) => {
-        const row = values.days[index];
-        if (row?.works !== true) {
-          return;
-        }
-
-        row.segments.forEach((_, segment) => {
-          add(
-            segmentIds(day, segment).start,
-            errors.days?.[index]?.segments?.[segment]?.start?.message,
-          );
-        });
-      });
-      if (values.sameBreaks) {
-        breaksOf(null, null, values.breaks.length);
-      } else {
-        DAYS.forEach((day, index) => {
-          const row = values.days[index];
-          if (row?.works === true) {
-            breaksOf(index, day, row.breaks.length);
-          }
-        });
-      }
-    }
-
-    if (mode === 'Flexible') {
-      add(ids.bandStart, errors.flex?.bandStart?.message);
-      add(ids.bandEnd, errors.flex?.bandEnd?.message);
-      if (values.flex.core) {
-        add(ids.coreStart, errors.flex?.coreStart?.message);
-        add(ids.coreEnd, errors.flex?.coreEnd?.message);
-      }
-
-      add(ids.hours, errors.flex?.hours?.message);
-      add(flexDayId('Mon'), errors.flex?.days?.message);
-      breaksOf(null, null, values.breaks.length);
-    }
-
-    return entries;
-  }
+  const summary =
+    form.formState.submitCount > 0
+      ? errorSummary(errors, values, server.week, ['code', 'name', 'validFrom'], {
+          id: modeIds[mode],
+          message: server.kind.join(' '),
+        })
+      : [];
 
   const modeField = form.register('mode');
   const kindHint =

@@ -60,6 +60,7 @@ import { EndAssignmentPage } from '../pages/schedules/EndAssignmentPage';
 import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
 import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
 import { NewShiftOverridePage } from '../pages/schedules/NewShiftOverridePage';
+import { NewVersionPage } from '../pages/schedules/NewVersionPage';
 import { RotationFormPage } from '../pages/schedules/RotationFormPage';
 import { RotationPage } from '../pages/schedules/RotationPage';
 import { RotationsPage } from '../pages/schedules/RotationsPage';
@@ -659,6 +660,15 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.Manage">
             <NewSchedulePage />
+          </RequirePermission>
+        ),
+      },
+      {
+        // A new version of a template from a day (UX-095, BLK-F2-003 part 3m-4); the templates have no page of their own, so it hangs from Horarios.
+        path: 'configuracion/horarios/plantillas/:workScheduleId/versiones/nueva',
+        element: (
+          <RequirePermission permission="Policy.Manage">
+            <NewVersionPage />
           </RequirePermission>
         ),
       },
