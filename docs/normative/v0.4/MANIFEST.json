@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 11323,
-      "sha256": "b7845c413b4b8f492811d632ddc56e22bbb43e5c05e8d2fa494eb7ccb5593e49"
+      "bytes": 11497,
+      "sha256": "1ca0a2c05c1040b485c7f1429aedb16afe0570dce7aafed2cece811ceeaac820"
     },
     {
       "path": "README.md",
@@ -48,8 +48,8 @@
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 191791,
-      "sha256": "c6100b5a27d87f8ee1eb10379bd78fe26de249264c08e439f6f21fddfa3c357c"
+      "bytes": 191945,
+      "sha256": "3f49dbd08b71b7b79a45befab529204384af2cbf51e97d3cce6706f397182667"
     },
     {
       "path": "decision-log.md",
@@ -183,8 +183,8 @@
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
-      "bytes": 139337,
-      "sha256": "b97039691fbc9b9b48832063bfddf58af47fe2529ca42326bdc6a0c8c44c2232"
+      "bytes": 139606,
+      "sha256": "d4640d29fb5ae8327e08fa6184c365c2129da296842b1792c70d653b1190f795"
     },
     {
       "path": "specs/05-arquitectura.md",
