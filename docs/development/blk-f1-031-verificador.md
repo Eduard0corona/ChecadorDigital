@@ -1,6 +1,6 @@
 # BLK-F1-031 — Verificador `jornada-verify` y página pública
 
-> **Estado (12-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en `main` (#363, §11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en `main` (#364, §12). 31e (los endpoints públicos `/verify`, con las correcciones de la revisión de #364) está en `main` (#365, §13). 31g-1 (la especificación `jornada-platform-anchor/v1`, con ADR-IMP-013 propuesto) está en `main` (#366, §14). 31g-2 (el *job* y la raíz de plataforma pública, sin la ruta de la prueba) está en `main` (#367, §15). 31g-3 (la ruta de la prueba de un tenant) espera la decisión del dueño sobre ADR-IMP-013. 31i (el material publicable, sin publicar: el workflow manual de los binarios, las especificaciones y la guía de `docs/verificacion/`, y la ayuda del verificador Python) está en revisión (§16). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
+> **Estado (14-dic-2026):** 31a-1 (el reporte `jornada-verify-report/v1` y los pasos 1 y 2, con ADR-IMP-012 propuesto) está en `main` (#358). 31a-2 (los pasos 3 a 5 y la primera ruptura) está en `main` (#360, §8). 31b-1 (la CLI `jornada-verify` sin red, con la lectura del ZIP y de la carpeta igual en C# y en Python) está en `main` (#361, §9). 31b-2 (los paquetes dorados del escritor real y las pruebas de integración de TST-045 y TST-041) está en `main` (#362, §10). 31c-1 (las referencias `entryHash` en `datos/`, con las correcciones de la revisión de #362) está en `main` (#363, §11). 31c-2 espera la decisión del dueño sobre los `SUPUESTO` 35 y 65. 31d (el registro de verificación pública, con la corrección de la revisión de #363) está en `main` (#364, §12). 31e (los endpoints públicos `/verify`, con las correcciones de la revisión de #364) está en `main` (#365, §13). 31g-1 (la especificación `jornada-platform-anchor/v1`, con ADR-IMP-013 propuesto) está en `main` (#366, §14). 31g-2 (el *job* y la raíz de plataforma pública, sin la ruta de la prueba) está en `main` (#367, §15). 31g-3 (la ruta de la prueba de un tenant) espera la decisión del dueño sobre ADR-IMP-013. 31i (el material publicable, sin publicar: el workflow manual de los binarios, las especificaciones y la guía de `docs/verificacion/`, y la ayuda del verificador Python) está en `main` (#369, §16). 31f (la página pública UX-132 en `/verificar`, con su E2E) está en revisión (§17). Las demás partes no han empezado. Depende de BLK-F1-030: 30a-1 a 30e están en `main` (30e, `correcciones.csv`, en #357) y 30f y 30g siguen pendientes.
 >
 > **Qué es:** la verificación independiente del paquete probatorio (10 BLK-F1-031; 05 §5.7; RF-AUT-004; SEC-009; NRM-012; UX-132). Incluye:
 > - la CLI `jornada-verify` con los 6 pasos de 05 §5.7, salida en es-MX y en JSON, código de salida ≠ 0 con la primera ruptura y modo `--online`;
@@ -145,12 +145,12 @@
 ### 31f · Página UX-132
 - **Alcance:**
   - Una ruta pública fuera del `Shell`, sin sesión, con folio o código y una zona para subir el manifiesto o el ZIP.
-  - El navegador lee el ZIP con código propio (`DecompressionStream('deflate-raw')` y Web Crypto), compara cada archivo con el manifiesto, nombra el que no coincide y solo envía el SHA-256 del manifiesto.
+  - El navegador lee el ZIP con código propio (`DecompressionStream('deflate-raw')` y Web Crypto), compara cada archivo con el manifiesto y nombra el que no coincide. Solo cuando todos coinciden envía `manifest.json` y `manifest.jws` (`POST /verify/manifests`, como dice 07). El plan decía "solo envía el SHA-256 del manifiesto" (SUPUESTO-UX-14); esa variante sigue como propuesta (§13, `SUPUESTO` 80).
   - El resultado se anuncia en una región `aria-live`, con un enlace a "Cómo verificar por tu cuenta".
 - **Pruebas:**
   - Vitest con los paquetes dorados: señala los mismos archivos que la CLI.
-  - Playwright + axe: el paquete íntegro da "Auténtico…" y un byte cambiado en `datos/marcajes.csv` da "No coincide · datos/marcajes.csv" (TST-045 en la página, RF-AUT-004 CA2).
-  - Ninguna petición lleva contenido del paquete.
+  - Playwright + axe: un byte cambiado en `datos/marcajes.csv` da "No coincide · datos/marcajes.csv" (TST-045 en la página, RF-AUT-004 CA2). El paquete íntegro con "Auténtico…" espera una llave de desarrollo que firme el paquete del E2E; mientras, el código del paquete registrado da "Auténtico…" (§17, `SUPUESTO` 134).
+  - Ninguna petición lleva otro contenido del paquete que `manifest.json` y `manifest.jws`.
 - **Depende de:** 31e y 31b-1. **Dueño:** G3 visual en 360 y 1280 px.
 
 ### 31g-1 · Especificación `jornada-platform-anchor/v1`
@@ -336,6 +336,17 @@
     - que los binarios de Linux son para glibc, y cómo se llaman los binarios y `SHA256SUMS` (`SUPUESTO` 111 y 114).
   - **ADR-IMP-012, punto 2:** `jornada-verify-report/v1` se congela con la primera versión *publicada* de la CLI, no con 31i, que no publica (`SUPUESTO` 121).
   - **ADR-IMP-010 y `LEEME.txt`:** cinco pasos frente a los seis del reporte (`SUPUESTO` 122).
+- **Desde 31f (§17):**
+  - **09 UX-132:**
+    - la ruta de la página en la web, `/verificar`, y qué responde en `verify.` (`SUPUESTO` 124; el 84 de §13);
+    - el texto de SUPUESTO-UX-14 ("solo envía la huella"): la página envía `manifest.json` y `manifest.jws`, como 07 (`SUPUESTO` 128; el 80 de §13 sigue abierto);
+    - "indica qué archivo no coincide": el primero en el título y la lista de todos, hasta 50 (`SUPUESTO` 131);
+    - el estado "revocado" no se distingue de "No coincide", porque la API no lo dice (`SUPUESTO` 131; el 82 de §13);
+    - el formato de la fecha, 03-feb-2027, frente a 03/02/2027 (`SUPUESTO` 132; la 17 de §4);
+    - el modo de solo manifiesto, con `manifest.json` y `manifest.jws` sin el ZIP (`SUPUESTO` 128).
+  - **02 RF-AUT-004:** si "Documento: …" (el `kind`) se muestra, como hace la página (`SUPUESTO` 131; el 82 de §13).
+  - **07 API-PublicVerify:** que la página no compara un archivo de más de 256 MiB, el `MaxEntryBytes` de `jornada-verify`, y no envía nada (`SUPUESTO` 127).
+  - **11 TST-045 y TST-111:** la parte de la página, con el paquete dorado en Vitest y en Playwright (`SUPUESTO` 134).
 
 ## 7. Parte 31a-1: el reporte y los pasos 1 y 2
 
@@ -1339,3 +1350,184 @@ Se suman a los de §4 y §7 a §14. El 9 de §4 sigue vigente y esta parte lo co
 - **31c-2** agrega los hallazgos del paso 6 a `jornada-verify-report-v1.md`, y el paso 6 y el código 0 a `como-verificar.md`, donde hoy el paso 6 se hace a mano. El humo no cambia: lee los casos de `packages.json`.
 - **31h** agrega `--online` y el dominio público a la guía cuando existan. `jornada-platform-anchor-v1.md` ya explica el enlace.
 - **31j** registra RF-AUT-004 y SEC-009 cuando un tercero pueda conseguir la CLI publicada.
+
+## 17. Parte 31f: la página UX-132
+
+La página pública de verificación de la web, en `/verificar`: fuera del `Shell`, sin sesión y sin pedir nada a la API hasta que la persona verifica. Tiene dos formas de verificar:
+
+- **con el folio o el código** del documento: `GET /verify/{code}` como JSON;
+- **con el paquete probatorio** (.zip), o con su `manifest.json` y su `manifest.jws`. El navegador lee el ZIP con código propio (`DecompressionStream('deflate-raw')` y Web Crypto) y compara cada archivo con el manifiesto. Solo si todos coinciden envía los dos archivos de la firma (`POST /verify/manifests`).
+
+El resultado se anuncia en una región `aria-live`, con el enlace "Cómo verificar por tu cuenta".
+
+**Sin cambios de backend ni de contrato:** usa `publicVerifyGet` y `publicVerifyCheckManifest` del cliente generado (31e), y `pnpm --filter @jornada/api-client generate` no deja diferencias. Sin migraciones ni paquetes npm o NuGet nuevos. No toca `docs/normative/`. La página mínima del servidor en `/verify/{code}` (§13, `SUPUESTO` 84) sigue igual.
+
+**Cobertura.** No registra RF-AUT-004 ni SEC-009 en `tools/gates/` y no nombra pruebas `RF_AUT_004_…`: eso es de 31j, cuando un tercero pueda conseguir la CLI publicada (§16). Esta parte construye la página de RF-AUT-004 CA1 y CA2 y la parte de TST-045 en la página.
+
+### Qué se construyó
+
+- **`apps/web/src/pages/verify/zip.ts`**: el lector ZIP del navegador, con las reglas de `PackageZip.cs` y de `zip_source` del verificador Python (ADR-IMP-012, punto 14):
+  - el registro final y Zip64, el directorio central exacto, los campos extra y los nombres (UTF-8 estricto con el bit 11, CP437 sin él);
+  - por entrada: sin cifrado ni parches, Stored o Deflate, la cabecera local coherente y sin el campo Unicode Path;
+  - lee una entrada solo hasta lo que se le pide, en trozos de 16 KiB: una bomba de descompresión cuesta lo pedido;
+  - revisa el final (nada más y el CRC-32) solo cuando la lectura pide más que su tamaño, como la CLI;
+  - unos bytes después del final de un Deflate hacen ilegible la entrada, como dice el estándar Compression Streams. Es más estricto que la CLI (`SUPUESTO` 125).
+- **`packageCheck.ts`**: el paso 1 de `jornada-verify` sobre las entradas (`FileUnion`, `Presence`, `CompareBytes`) y la presencia de `manifest.jws` del paso 2. Da los mismos códigos de `jornada-verify-report/v1`, ordenados por ruta y luego por código:
+  - `MissingManifest`, `DuplicateEntry`, `CaseCollision` y `UnreadableEntry`;
+  - `ManifestMalformed`, `MissingFile` y `ExtraFile`;
+  - `SizeMismatch`, `Sha256Mismatch` y `MissingSignature`;
+  - y `TooLarge`, propio de la página (`SUPUESTO` 127).
+- **`verification.ts`**:
+  - la normalización del folio o código con la regla de la API (§13, `SUPUESTO` 81), para no enviar un texto que no es código;
+  - el cuerpo del POST en base64, que se comprueba contra los 256 KiB de la API antes de enviarlo;
+  - la traducción de cada respuesta a un veredicto (`Authentic`, `NoMatch`, 413, 429 con sus segundos, sin conexión, error con su código de soporte).
+- **`upload.ts`**: qué eligió la persona (un .zip, o un `.json` con un `.jws`) y el recorrido de cada caso, sin petición cuando algo no coincide.
+- **`VerifyPage.tsx`**:
+  - la página, con su encabezado propio y el salto al contenido;
+  - el formulario del folio o código;
+  - la zona para arrastrar o elegir los archivos, con el botón "Elegir archivo" (el `input` de archivo está oculto);
+  - las dos regiones `role="status"` con `aria-live="polite"`;
+  - la sección "Cómo verificar por tu cuenta" (`#como-verificar`), con el enlace a `/.well-known/jwks.json`.
+- **`apps/web/src/app/App.tsx`**: la ruta `/verificar`, fuera del `Shell`.
+- **`packages/i18n/src/es-MX.ts`**: los textos de `page.verify`, con los plurales `_many` (1,000,000 usa `many` en es-MX) y los meses abreviados.
+- **`apps/web/vitest.setup.ts`**: `Blob.prototype.arrayBuffer` para jsdom, que no lo trae.
+- **`apps/web/src/test/zipBuilder.ts`**: el armador de ZIP de las pruebas, el mismo de `_zip_build` del verificador Python.
+- **E2E:**
+  - `tests/e2e/specs/web-verify.spec.ts`, con su lector y escritor de ZIP para los fixtures, `tests/e2e/support/zip.ts`;
+  - `tests/Jornada.E2E.Seed` registra en `plat.PublicVerificationRecord` el código, el folio, el tipo, la razón social, la fecha y el SHA-256 del manifiesto del paquete dorado `tramos.zip`, como lo haría el job de exportación, con 6 registros (las filas de su `datos/marcajes.csv`). Lo hace una sola vez: el código es la llave;
+  - el párrafo de `tests/e2e/README.md`.
+
+### Pruebas
+
+- **Vitest (`apps/web`), 198 pruebas nuevas en 4 archivos:**
+  - `zip.test.ts` (47): los 41 casos de las reglas de la CLI, con los mismos nombres que en C# y Python. 40 dan el mismo resultado; el de los bytes después del Deflate da una entrada ilegible (el 125). Además:
+    - la bomba de 64 MiB, que lee 11 bytes y a lo más 64 KiB del archivo;
+    - el final que solo se revisa al pedir más que el tamaño;
+    - un `File` real;
+    - un archivo que no se puede leer, que no es una entrada ilegible;
+    - el CRC-32 de "123456789".
+  - `packageCheck.test.ts` (122), contra los vectores dorados de `tests/Jornada.Verifier.Tests/vectors/verify-v1`:
+    - el SHA-256 de los tres ZIP de `packages.json`;
+    - sus 21 casos, en 6 de ellos con hallazgos de la página. Los tres de TST-045 dan `Sha256Mismatch` en `datos/marcajes.csv`;
+    - los 95 casos de `verify.json`: 86 comparables, 26 con hallazgos, y los mismos códigos que la CLI en los pasos 1 y 2. Se omiten 3 casos de `maxEntryBytes` y 6 en los que la CLI no compara los archivos porque el manifiesto no es canónico; en esos 6, la página no señala ningún archivo;
+    - las pruebas propias de `readManifest`, el plegado de mayúsculas y `TooLarge` sin leer el archivo.
+  - `verification.test.ts` (12):
+    - la normalización, también con textos que parecen rutas;
+    - el base64 de 200,000 bytes y el límite del cuerpo;
+    - una sola petición por respuesta (200, 413, 429, sin conexión, 500), y el POST con `X-CSRF: 1` y el cuerpo exacto.
+  - `VerifyPage.test.tsx` (17), con una API falsa que guarda cada petición. Después de cada prueba revisa dos cosas:
+    - que solo hubo un GET sin cuerpo a `/verify/{código o folio}`, o un POST a `/verify/manifests` con exactamente `manifestJson` y `manifestJws`;
+    - que nada se escribió en la consola.
+
+    Cubre:
+    - la página pública: sin `Shell`, sin menú y sin peticiones al cargar;
+    - "Auténtico — generado el 03-feb-2027 por Empresa X, S.A. de C.V. · 1,240 registros", con el tipo, el enlace y el singular;
+    - "No coincide" con un folio;
+    - el texto inválido, que no se envía y se marca;
+    - el 429 con sus segundos, sin reintento, y el de después de comparar los archivos;
+    - sin conexión, y un 500 con su código de soporte;
+    - `tramos.zip` íntegro: un solo POST con el base64 exacto de sus dos archivos;
+    - el byte 1132 de `datos/marcajes.csv` cambiado: "No coincide · datos/marcajes.csv", sin peticiones;
+    - un archivo que falta y uno que sobra;
+    - un manifiesto demasiado grande, que no se envía;
+    - un archivo que no es ZIP y un ZIP sin manifiesto;
+    - el modo de solo manifiesto, los errores de la elección y la zona para soltar archivos.
+- **La suite de la web, con Node 24 (el de `.nvmrc` y CI):** 74 archivos y 1,565 pruebas, todas pasan. Con Node 22, que el repositorio no admite (`engines`), el caso de los bytes después del Deflate falla a propósito: su `DecompressionStream` los ignora, como la CLI. Ahí se notó la diferencia del 125. En la primera corrida completa con Node 22 falló una prueba que no se repitió en las dos siguientes; su salida no se guardó, así que no se sabe cuál fue.
+- **i18n:** 12 pruebas pasan, sin errores de tipos ni de lint.
+- **Playwright + axe (`tests/e2e`), 3 pruebas nuevas, corridas en local como corre el job `e2e`.** Usan SQL Server 2022 en Docker, el migrador, la siembra, Identity y la Api en HTTPS, la web compilada con `VITE_REFERENCE_PAGE=true`, Chromium 1243 y Node 24:
+  - la página vacía, en claro y oscuro, a 360 y 1280 px: pasa axe, no pide nada a la API y no tiene rechazos de la CSP. Deja cuatro capturas `verificacion-{tema}-{ancho}.png`;
+  - por código:
+    - `0000-0000-0000` da "No coincide";
+    - `7kd2 m9qx 4htv` da "Auténtico — generado el 09-mar-2027 por Comercial del Norte, S.A. de C.V. · 6 registros", con "Documento: Paquete probatorio para la autoridad";
+    - son exactamente dos GET a `/verify/…`, sin cuerpo;
+  - por paquete:
+    - `tramos.zip` con el byte 1132 de `datos/marcajes.csv` cambiado (y el ZIP rehecho con su CRC) da "No coincide · datos/marcajes.csv", sin ninguna petición;
+    - `tramos.zip` íntegro hace un solo POST, con el base64 exacto de `manifest.json` y `manifest.jws`. Como las llaves de desarrollo no firmaron el paquete dorado, la respuesta es "No coincide", con "Los archivos coinciden con su manifiesto, pero la plataforma no reconoce…";
+    - axe pasa con cada resultado, y quedan dos capturas más.
+
+  La suite completa de E2E pasa: 7 pruebas en 1.1 min.
+
+### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
+
+Se suman a los de §4 y §7 a §16. Siguen abiertos, y esta parte los usa:
+
+- la 17 de §4 (la fecha);
+- el 77 (el límite del POST), el 80 (la variante con el hash), el 82 (mostrar `kind`) y el 84 (la página del servidor), de §13.
+
+El 19 de §4 queda así: la página no verifica la firma, la envía con el manifiesto y la verifica la API.
+
+124. **La ruta.** `SUPUESTO:` la página vive en `/verificar` de la web, la sirve la Api como el resto de la web (el *fallback* de `WebAppHosting`) y no tiene sesión ni `Shell`. La página mínima del servidor en `/verify/{code}` sigue igual (el 84), y las dos conviven. `PREGUNTA ABIERTA:`
+     - en `verify.`, ¿se sirve la web con `/verificar`, o `/verify/{code}` del servidor enlaza a la página?
+     - ¿a cuál de las dos apunta lo que imprime el documento?
+125. **Bytes después de un Deflate.** `SUPUESTO:` el lector sigue las reglas de la CLI, y 40 de sus 41 casos dan lo mismo que en C# y Python. El otro es un Deflate con bytes después de su final:
+     - .NET y Python se detienen en el final y leen la entrada;
+     - el estándar Compression Streams los rechaza, y así lo hacen Chromium 1243 (probado) y Node 24. El `DecompressionStream` de Node 22 los ignoraba;
+     - la página dice entonces que la entrada no se pudo leer: "No coincide · {archivo}".
+
+     Es más estricto y nunca más laxo: la página no da por buena una entrada que la CLI rechaza. El escritor de los paquetes no deja nada después del final. No se probaron Firefox ni Safari. `PREGUNTA ABIERTA:` ¿se acepta esa diferencia? ¿Se prueba la página en Firefox y Safari antes de 31j?
+126. **Qué compara la página.** `SUPUESTO:` el paso 1 de la CLI sobre los archivos y la presencia de `manifest.jws`. Del manifiesto solo lee `v` y `files`:
+     - no revisa su forma canónica, su orden ni sus referencias: la API verifica la firma y el registro, y `jornada-verify` todos los pasos;
+     - un manifiesto que no es JSON o no tiene esa forma da `ManifestMalformed` y no se envía. La CLI, en cambio, no compara los archivos de un manifiesto que no es canónico;
+     - un manifiesto de otra versión dice "Este manifiesto es de otra versión" y no se envía.
+
+     `PREGUNTA ABIERTA:` ¿se acepta este alcance?
+127. **El límite por archivo.** `SUPUESTO:` Web Crypto no calcula un SHA-256 por partes, así que cada archivo se lee completo en memoria para su hash. Un archivo de más de 256 MiB (el `MaxEntryBytes` de la CLI) no se lee ni se compara: la página dice "No se pudo comparar · {archivo}", recomienda `jornada-verify` y no envía nada (`TooLarge`). `PREGUNTA ABIERTA:` ¿se acepta, o se escribe un SHA-256 por partes propio, sin paquete npm, para los archivos grandes?
+128. **Qué se envía.** `SUPUESTO:` como dice 07 (el 80 sigue abierto):
+     - solo cuando todos los archivos coinciden, la página envía `manifest.json` y `manifest.jws` en base64, una vez;
+     - con un archivo que no coincide no hay ninguna petición, y la página lo dice ("No se envió nada a la plataforma");
+     - un cuerpo de más de 256 KiB no se envía: la página dice lo mismo que ante un 413 (el 77);
+     - "subir el manifiesto o el ZIP" incluye el modo de solo manifiesto, con los dos archivos y sin el ZIP. La página pide los dos, envía los dos y aclara que los archivos no se compararon.
+
+     La nota de privacidad de la página dice qué sale del navegador. `PREGUNTA ABIERTA:` ¿se corrige SUPUESTO-UX-14 ("solo envía la huella")? El manifiesto lleva la razón social, el RFC y el periodo (el 80).
+129. **Sesión y CSRF.** `SUPUESTO:` la página usa el cliente generado con el transporte de la web: `credentials: 'same-origin'` y `X-CSRF: 1` en el POST. En el host de la app, la cookie de una sesión abierta viaja, y `/verify` la ignora porque es anónimo. `PREGUNTA ABIERTA:` ¿se envía `/verify` con `credentials: 'omit'`, para que nunca lleve la cookie? Pediría un transporte propio para esta página.
+130. **El código en el navegador.** `SUPUESTO:` la página normaliza lo escrito con la misma regla que la API (el 81), hasta 64 caracteres. Pide el código en su forma impresa (`XXXX-XXXX-XXXX`) o el folio en minúsculas. Un texto que no es ni lo uno ni lo otro no se envía: el campo se marca y explica la forma, con un ejemplo. Así no gasta la cuota.
+131. **Los resultados.** `SUPUESTO:`
+     - **Auténtico:** "Auténtico — generado el {fecha} por {razón social} · {N} registros", más "Documento: {tipo}" (el 82) y una explicación. Con el paquete, "Los N archivos coinciden con su manifiesto, y la plataforma reconoce el manifiesto y su firma".
+     - **No coincide:** incluye lo revocado y lo vencido, porque la API no los distingue (31e). La página no tiene un estado "revocado".
+     - **Un paquete que no coincide:** "No coincide · {primer archivo}", por ruta y luego por código, y la lista de hasta 50 hallazgos con "Y N archivos más".
+     - **Errores:**
+       - 413 y el cuerpo demasiado grande;
+       - 429, con los segundos de `Retry-After` solo en segundos (una fecha HTTP dice "unos minutos") y sin reintentar nunca;
+       - sin conexión;
+       - un error del servidor con su código de soporte;
+       - un archivo que no es ZIP, un ZIP sin `manifest.json`, otra versión, un archivo que no se pudo leer y un navegador sin `DecompressionStream`.
+     - **Después de comparar:** cuando falla la consulta, la página dice que los archivos sí coincidieron.
+
+     `PREGUNTA ABIERTA:` ¿se aprueban los textos? ¿Se muestra el tipo (el 82)?
+132. **La fecha.** `SUPUESTO:` 03-feb-2027, como la página del servidor (el 85), con los meses del catálogo de textos: `Intl` en es-MX escribe "feb." con punto. `PREGUNTA ABIERTA:` la 17 de §4.
+133. **"Cómo verificar por tu cuenta".** `SUPUESTO:` es una sección de la misma página (`#como-verificar`) con los tres pasos de `LEEME.txt` y el enlace al JWKS. Cuando se publique la guía de `docs/verificacion/como-verificar.md` (31j), la sección enlaza a ella. Mientras, no promete un repositorio abierto que aún no existe. `PREGUNTA ABIERTA:` ¿cuál será la URL pública de la guía?
+134. **El E2E.** `SUPUESTO:` el spec corre en el job `e2e` de hoy, sin cambiar el workflow, porque la siembra registra el código de `tramos.zip`. El paquete íntegro con "Auténtico…" queda pendiente: las llaves de firma de manifiestos de desarrollo se crean en memoria en cada proceso, y solo `Jornada.Worker` firma un paquete con ellas. El job no corre el Worker, y la llave de los vectores no está en la Api. `PREGUNTA ABIERTA:` ¿se carga en Development una llave fija (por ejemplo, la de los vectores) para que el E2E vea "Auténtico" con el paquete? Sería un cambio de configuración del backend, en su propio PR.
+
+### Trazabilidad
+
+| ID | Qué cubre esta parte | Prueba |
+|---|---|---|
+| UX-132 (09) | La página pública, sus estados, `aria-live` y "Cómo verificar por tu cuenta" | `VerifyPage.test.tsx`, `web-verify.spec.ts` |
+| RF-AUT-004 CA1 (02) | "Auténtico — generado el 03-feb-2027 por …" con el código (sin registrar: 31j) | `VerifyPage.test.tsx`, `web-verify.spec.ts` (por código) |
+| RF-AUT-004 CA2 (02) | "No coincide · datos/marcajes.csv" con un byte cambiado (sin registrar: 31j) | `VerifyPage.test.tsx`, `packageCheck.test.ts`, `web-verify.spec.ts` (por paquete) |
+| TST-045 (11) | La parte de la página: los mismos archivos que la CLI en los vectores dorados | `packageCheck.test.ts`, `zip.test.ts` |
+| TST-111 (11) | axe sin violaciones *serious* ni *critical*, en claro y oscuro, a 360 y 1280 px | `web-verify.spec.ts` |
+| 07 API-PublicVerify | El GET como JSON y el POST con los dos archivos, sin otro contenido del paquete | `verification.test.ts`, `VerifyPage.test.tsx`, `web-verify.spec.ts` |
+| SEC-009 (08) | La verificación por un tercero sin cuenta, sin datos personales en la consola (sin registrar: 31j) | `VerifyPage.test.tsx` |
+
+### Comandos y resultados
+
+- `pnpm --filter @jornada/web typecheck` y `lint`: sin errores.
+- `pnpm --filter @jornada/web test` con Node 24: 74 archivos y 1,565 pruebas pasan.
+- `pnpm --filter @jornada/i18n test`, `typecheck` y `lint`: 12 pruebas pasan, sin errores.
+- `pnpm --filter @jornada/e2e typecheck` y `lint`: sin errores. `playwright test`: 7 pruebas pasan, en local.
+- `pnpm --filter @jornada/api-client generate`: sin diferencias.
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 advertencias y 0 errores. Por la siembra: `Jornada.Repo.Tests` (42) y `Jornada.ArchitectureTests` (233) pasan.
+- Prettier `--check` de cada archivo .ts, .tsx y .md tocado, y `pnpm run format:check`: sin cambios.
+- *Gates*: `check_conventional_commits.py` (con el título del PR), `check_rf_tests.py`, `check_sec_tests.py`, `check_expand_contract.py` y `check_banned_packages.py` pasan.
+
+### Rollback
+
+Revertir el commit. Esto quita la ruta `/verificar`, sus textos y sus pruebas, y la fila que la siembra agrega a una base de desarrollo, que solo vive en la base de E2E. No hay migraciones, datos de producción ni cambios de contrato. La página mínima del servidor en `/verify/{code}` y los endpoints de 31e siguen igual.
+
+### Para 31j y después
+
+- **31j** registra RF-AUT-004 y SEC-009 cuando la CLI esté publicada. Entonces enlaza la sección "Cómo verificar por tu cuenta" con la guía publicada (el 133).
+- **[dueño] G3 visual** en 360 y 1280 px: las capturas `verificacion-*.png` del artefacto `capturas-web` del job `e2e`.
+- **Si se aprueba la variante con el hash (el 80):** la página ya tiene el manifiesto en el navegador. Solo cambia `verifyManifest` para enviar su SHA-256 en vez de los dos archivos.
+- **Si se aprueba una llave fija en Development (el 134):** el E2E agrega "Auténtico" con el paquete íntegro.
