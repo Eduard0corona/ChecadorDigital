@@ -554,6 +554,65 @@ public partial class FixtureTests
 
     [Fact]
     [Trait("TST", "TST-089")]
+    public void R6_a_port_that_names_a_type_accepts_that_type_and_reports_a_sibling_and_a_type_whose_name_only_starts_the_same()
+    {
+        // A reads three records of B's Holds; the port names one of them by its type. The prefix is the full name itself or the full name followed by a
+        // dot, so FxR6HoldPlacedV10 (same start, another type) and FxR6HoldMovedV1 (same namespace) stay outside.
+        var table = new ContractWhitelist()
+            .Port("FxR6CycleA", "FxR6CycleB", "Approvals", "Queries", "Holds.FxR6HoldPlacedV1", "Holds.FxR6HoldScopeCode")
+            .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
+
+        var violations = ArchitectureRules.ContractGraph(RealCycleSubject(), table);
+
+        violations.ShouldNotReport("uses Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldPlacedV1,");
+        violations.ShouldNotReport("uses Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldScopeCode,");
+        violations.ShouldReport("HoldConsumer", "uses Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldMovedV1,");
+        violations.ShouldReport("HoldConsumer", "uses Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldPlacedV10,");
+        violations.ShouldNotReport("CycleAConsumer");
+        violations.ShouldNotReport("cycle");
+
+        // The port of the review of 33c-2b: just the record. It is accepted and its two neighbours are still reported.
+        var record = new ContractWhitelist()
+            .Port("FxR6CycleA", "FxR6CycleB", "Holds.FxR6HoldPlacedV1")
+            .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
+        var onlyRecord = ArchitectureRules.ContractGraph(RealCycleSubject(), record);
+        onlyRecord.ShouldNotReport("uses Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldPlacedV1,");
+        onlyRecord.ShouldReport(
+            "HoldConsumer",
+            "uses Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldMovedV1,",
+            "may use only the types under Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldPlacedV1 of");
+        onlyRecord.ShouldReport("HoldConsumer", "uses Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldPlacedV10,");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-089")]
+    public void R6_a_consumer_that_keeps_the_enumeration_of_an_event_in_a_local_needs_the_enumeration_in_the_port()
+    {
+        // HoldConsumer passes the scope of FxR6HoldPlacedV1 to a method and keeps it in a local and an array: the enumeration is a dependency of its own,
+        // as LegalHoldScopeCode is for a consumer of LegalHoldPlacedV1 (review of 33c-2b), so a port with the record alone reports it.
+        var withoutEnum = new ContractWhitelist()
+            .Port("FxR6CycleA", "FxR6CycleB", "Approvals", "Queries", "Holds.FxR6HoldPlacedV1", "Holds.FxR6HoldMovedV1", "Holds.FxR6HoldPlacedV10")
+            .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
+        var violations = ArchitectureRules.ContractGraph(RealCycleSubject(), withoutEnum);
+        violations.ShouldReport("HoldConsumer", "uses Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldScopeCode,");
+        violations.ShouldNotReport("uses Jornada.Modules.FxR6CycleB.Contracts.Holds.FxR6HoldPlacedV1,");
+
+        var withEnum = new ContractWhitelist()
+            .Port(
+                "FxR6CycleA",
+                "FxR6CycleB",
+                "Approvals",
+                "Queries",
+                "Holds.FxR6HoldPlacedV1",
+                "Holds.FxR6HoldMovedV1",
+                "Holds.FxR6HoldPlacedV10",
+                "Holds.FxR6HoldScopeCode")
+            .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
+        ArchitectureRules.ContractGraph(RealCycleSubject(), withEnum).ShouldNotReport("(module FxR6CycleA)");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-089")]
     public void R6_accepts_an_allowed_acyclic_edge()
     {
         var table = new ContractWhitelist().Core("FxClean", "FxProvider");

@@ -185,6 +185,12 @@ public static class Permissions
     /// <summary>API-Admin-Policies (retención), API-Privacy-Admin (legal hold): change.</summary>
     public static readonly PermissionCode RetentionManage = new("Retention.Manage");
 
+    /// <summary>
+    /// API-Privacy-Admin (legal hold): place a legal hold (07: <c>POST /legal-holds</c>; 06 ENT-LegalHold: "Solo TenantAdmin o RH con permiso
+    /// LegalHold.Manage"; D28). Releasing one stays with <see cref="RetentionManage"/> ("ADM — reauth", 07).
+    /// </summary>
+    public static readonly PermissionCode LegalHoldManage = new("LegalHold.Manage");
+
     /// <summary>API-Admin-Policies (bitácora <c>/audit-entries</c>).</summary>
     public static readonly PermissionCode AuditView = new("Audit.View");
 

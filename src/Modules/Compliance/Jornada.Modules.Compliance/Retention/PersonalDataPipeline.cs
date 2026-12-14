@@ -282,8 +282,7 @@ internal sealed class PersonalDataPipeline(
         }
     }
 
-    private static Error Busy() =>
-        Error.Conflict(RetentionBusy, "Otra operación de retención o de retención legal de esta organización está en curso: intenta de nuevo en unos momentos.");
+    private static Error Busy() => RetentionLocks.Busy();
 
     private static Error SummaryUnreadable() =>
         Error.Conflict(RetentionRunSummaryUnreadable, "El resumen de la corrida de retención no se puede leer: no se toca ningún dato hasta revisarlo.");

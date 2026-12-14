@@ -94,9 +94,12 @@ internal sealed class ContractWhitelist
         const string Ledger = "Ledger";
         var table = new ContractWhitelist();
 
-        // The retention part of Compliance.Contracts, "consumible por todos" (05 §3.4): the namespace Retention and the two events of the legal hold, which
-        // 07 §5.2 puts under IntegrationEvents (BLK-F1-033 part 33c-2b). A port names a namespace or a type: the prefix is compared with the full name.
-        string[] retentionPart = ["Retention", "IntegrationEvents.LegalHoldPlacedV1", "IntegrationEvents.LegalHoldReleasedV1"];
+        // The retention part of Compliance.Contracts, "consumible por todos" (05 §3.4): the namespace Retention, the two events of the legal hold, which
+        // 07 §5.2 puts under IntegrationEvents (BLK-F1-033 part 33c-2b), and LegalHoldScopeCode, the type of the scopeType of LegalHoldPlacedV1, which a
+        // consumer that reads the event names as soon as it keeps the value in a local or passes it on (part 33d). A port names a namespace or a type: the
+        // prefix is compared with the full name, as the namespace itself or followed by a dot.
+        string[] retentionPart =
+            ["Retention", "IntegrationEvents.LegalHoldPlacedV1", "IntegrationEvents.LegalHoldReleasedV1", "IntegrationEvents.LegalHoldScopeCode"];
 
         // Platform: no consumes. Integrity: only SharedKernel.
 

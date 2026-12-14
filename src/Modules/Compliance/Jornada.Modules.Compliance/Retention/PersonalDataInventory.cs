@@ -128,13 +128,30 @@ internal static class PersonalDataInventory
     public static IReadOnlyList<PersonalDataInventoryEntry> Entries { get; } = BuildEntries();
 
     /// <summary>
-    /// The operational stores of 06 §8 (<c>OutboxMessage</c>/<c>InboxMessage</c> 7 days, <c>IdempotencyRecord</c> 24 h, the files of the exports 7 days)
-    /// and the queue of the recalculation: they keep their own cleanup, never enter an ARCO resolution by category and no handler claims them.
+    /// The operational stores of 06 §8 (<c>OutboxMessage</c>/<c>InboxMessage</c> 7 days, <c>IdempotencyRecord</c> 24 h, the files of the exports 7 days),
+    /// the queue of the recalculation and the storage of the jobs of the Worker (<c>hangfire</c>): they keep their own cleanup, never enter an ARCO
+    /// resolution by category and no handler claims them.
     /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (MINOR of #407, part 33d): the tables of <c>hangfire</c> are those the install script of Hangfire.SqlServer leaves (the migrator runs
+    /// it, <c>HangfireSchemaMigration</c>). They are operational, not reviewed as holding no personal data: the arguments of a job carry ids of the tenant
+    /// and of what it processes, never the data of a titular (ADR-012), and Hangfire expires its jobs and their state by itself.
+    /// </remarks>
     public static IReadOnlyList<PersonalDataStore> Operational { get; } =
     [
         PersonalDataStore.Table("api.IdempotencyRecord"),
         PersonalDataStore.Table("att.RecalcQueue"),
+        PersonalDataStore.Table("hangfire.AggregatedCounter"),
+        PersonalDataStore.Table("hangfire.Counter"),
+        PersonalDataStore.Table("hangfire.Hash"),
+        PersonalDataStore.Table("hangfire.Job"),
+        PersonalDataStore.Table("hangfire.JobParameter"),
+        PersonalDataStore.Table("hangfire.JobQueue"),
+        PersonalDataStore.Table("hangfire.List"),
+        PersonalDataStore.Table("hangfire.Schema"),
+        PersonalDataStore.Table("hangfire.Server"),
+        PersonalDataStore.Table("hangfire.Set"),
+        PersonalDataStore.Table("hangfire.State"),
         PersonalDataStore.Table("outbox.InboxMessage"),
         PersonalDataStore.Table("outbox.OutboxMessage"),
         PersonalDataStore.Table("rep.ExportFile"),

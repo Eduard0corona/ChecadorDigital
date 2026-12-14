@@ -65,6 +65,10 @@ public sealed class PermissionMatrixTranscriptionTests
         { "API-Admin-Policies (aceptación en papel, CCT o RIT)", [AgreementRecordAcceptance], "— — O A — — — — — — —" },
         { "API-Admin-Policies (retención) · API-Privacy-Admin (legal hold)", [RetentionView, RetentionManage], "— — O·R A — O·R — — — — —" },
 
+        // Not a row of 07 §2.3: the table of API-Privacy-Admin gives POST /legal-holds to "ADM, HR (con permiso)" (06 ENT-LegalHold: "RH con permiso
+        // LegalHold.Manage"); HR holds it only by an explicit grant, which PermissionMatrixTests checks (BLK-F1-033 part 33d).
+        { "API-Privacy-Admin (colocar legal hold)", [LegalHoldManage], "— — O A — — — — — — —" },
+
         // 07: — · — · O R · A R · — · O R · O R (dispositivos) (a row that only reads).
         { "API-Admin-Policies (bitácora)", [AuditView], "— — O A — O O — — — —" },
         { "API-Privacy-Admin (ARCO)", [ArcoSubmitOwn, ArcoView, ArcoResolve], "S — O A — O·R — — — — —" },

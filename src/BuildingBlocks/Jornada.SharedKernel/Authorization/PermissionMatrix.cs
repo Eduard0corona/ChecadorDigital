@@ -15,7 +15,7 @@ namespace Jornada.SharedKernel.Authorization;
 public static class PermissionMatrix
 {
     /// <summary>The version of the matrix; it goes up with every change of a grant.</summary>
-    public const int Version = 9;
+    public const int Version = 10;
 
     /// <summary>Every permission with its group and the roles that hold it.</summary>
     public static IReadOnlyList<PermissionDefinition> Definitions { get; } = Build();
@@ -168,6 +168,10 @@ public static class PermissionMatrix
         // API-Admin-Policies (retención) · API-Privacy-Admin (legal hold): O R · A · O R.
         Reads(RetentionView, "API-Admin-Policies", O(HrGeneralist), A(TenantAdmin), O(Auditor)),
         Writes(RetentionManage, "API-Admin-Policies", A(TenantAdmin)),
+        // Placing a legal hold (BLK-F1-033 part 33d): 06 ENT-LegalHold gives it to the administrator and to HR "con permiso LegalHold.Manage", so HR holds
+        // it only by an explicit grant, which reaches nothing until grants exist (it fails closed). SUPUESTO: PRV-025 also names the auditor "con permiso",
+        // but the auditor only reads (05 §8.5, SEC-028), so the matrix leaves the auditor out (PREGUNTA ABIERTA 28 of the note of BLK-F1-033).
+        Writes(LegalHoldManage, "API-Privacy-Admin", G(HrGeneralist, Organization, ExplicitGrant), A(TenantAdmin)),
 
         // API-Admin-Policies (bitácora): O R · A R · O R · O R (dispositivos).
         Reads(AuditView, "API-Admin-Policies", O(HrGeneralist), A(TenantAdmin), O(Auditor), G(DeviceAdmin, Organization, DeviceEntriesOnly)),

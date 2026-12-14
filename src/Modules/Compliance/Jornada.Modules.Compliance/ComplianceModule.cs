@@ -36,7 +36,8 @@ public static class ComplianceModule
     /// answer of Organization without Compliance, whatever the order of the modules); the projection of the standings before the agreement and its
     /// consumer of the changes of the versions in force (<see cref="AgreementStandingProjector"/>, part 20d-2); the queries of other modules
     /// (<see cref="IComplianceQueries"/>: the versions a worker accepted, which Attendance ties each workday to, part 20h; <see cref="ILegalHoldQueries"/>:
-    /// <c>IsHeld()</c> of D28 with the placements of Organization, BLK-F1-033 part 33c-1); and the command and query handlers and
+    /// <c>IsHeld()</c> of D28 with the placements of Organization, BLK-F1-033 part 33c-1); the events of the legal hold, published without a consumer
+    /// yet (<see cref="LegalHoldPlacedV1"/>, <see cref="LegalHoldReleasedV1"/>, part 33d); and the command and query handlers and
     /// validators of this assembly (the query of the audit log, part 3c-3c; the single pipeline of personal data over the <c>IPersonalDataHandler</c>s the
     /// modules register, part 33c-2a). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock
     /// (<c>AddJornadaTime</c>), the encryption (<c>AddJornadaEncryption</c>, which uses the store), the chain of the audit log (the Integrity module), the
@@ -57,6 +58,10 @@ public static class ComplianceModule
         services.AddIntegrationEventConsumer<AgreementVersionRetiredV1, AgreementVersionsChangedConsumer>();
         services.AddScoped<IComplianceQueries, ComplianceQueries>();
         services.AddScoped<ILegalHoldQueries, LegalHoldQueries>();
+
+        // The events of the legal hold (part 33d): published in the transaction of the hold, and no module consumes them yet (ADR-IMP-008).
+        services.AddIntegrationEventWithoutConsumer<LegalHoldPlacedV1>();
+        services.AddIntegrationEventWithoutConsumer<LegalHoldReleasedV1>();
         return services.AddJornadaApplication(typeof(ComplianceModule).Assembly);
     }
 
@@ -72,14 +77,14 @@ public static class ComplianceModule
     /// <summary>
     /// Maps the module endpoints under its own <c>MapGroup</c> (05 §3.3): the audit log (<c>GET /audit-entries</c>, BLK-F1-003 part 3c-3c), the data
     /// processing agreement (<c>GET /dpa</c>, <c>POST /dpa/accept</c>, BLK-F1-020 part 20c), the agreements of the employers (<c>/agreements</c>, part
-    /// 20d), their privacy notices (<c>/privacy-notices</c>, part 20e) and the agreement as the person answers it (<c>/me/agreement</c>, part 20f-1).
-    /// Returns the same builder to allow chaining.
+    /// 20d), their privacy notices (<c>/privacy-notices</c>, part 20e), the agreement as the person answers it (<c>/me/agreement</c>, part 20f-1) and the
+    /// legal holds (<c>/legal-holds</c>, BLK-F1-033 part 33d). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapComplianceEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
         return endpoints.MapAuditEndpoints().MapDpaEndpoints().MapAgreementEndpoints().MapPrivacyNoticeEndpoints().MapMyAgreementEndpoints()
-            .MapMyPrivacyNoticeEndpoints();
+            .MapMyPrivacyNoticeEndpoints().MapLegalHoldEndpoints();
     }
 }

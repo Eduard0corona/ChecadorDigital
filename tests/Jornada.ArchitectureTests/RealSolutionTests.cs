@@ -293,8 +293,10 @@ public class RealSolutionTests
     public void R6_every_module_that_reaches_the_retention_part_of_compliance_reaches_the_events_of_the_legal_hold_too()
     {
         // 05 §3.4: the retention part of Compliance.Contracts (ILegalHoldQueries and the events LegalHoldPlacedV1/LegalHoldReleasedV1) is consumable by
-        // every module; 07 §5.2 puts the events under IntegrationEvents, so the port names the two records besides the namespace Retention.
-        string[] retentionPart = ["Retention", "IntegrationEvents.LegalHoldPlacedV1", "IntegrationEvents.LegalHoldReleasedV1"];
+        // every module; 07 §5.2 puts the events under IntegrationEvents, so the port names the two records besides the namespace Retention, and the enum
+        // LegalHoldScopeCode, the type of the scopeType of LegalHoldPlacedV1, which a consumer names as soon as it keeps that value in a local.
+        string[] retentionPart =
+            ["Retention", "IntegrationEvents.LegalHoldPlacedV1", "IntegrationEvents.LegalHoldReleasedV1", "IntegrationEvents.LegalHoldScopeCode"];
         var toCompliance = ContractWhitelist.Official.All.Where(e => e.Provider == "Compliance").ToList();
 
         foreach (var (consumer, _, edge) in toCompliance.Where(e => e.Edge.Kind == ContractEdgeKind.Port))
@@ -315,6 +317,10 @@ public class RealSolutionTests
             .ShouldBe("Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldPlacedV1", "the port names the record by its namespace and name");
         typeof(Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldReleasedV1).FullName
             .ShouldBe("Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldReleasedV1");
+        typeof(Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldScopeCode).FullName
+            .ShouldBe("Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldScopeCode");
+        typeof(Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldPlacedV1).GetProperty("ScopeType")!.PropertyType
+            .ShouldBe(typeof(Jornada.Modules.Compliance.Contracts.IntegrationEvents.LegalHoldScopeCode), "the event carries the enum, so the port names it");
     }
 
     [Fact]
