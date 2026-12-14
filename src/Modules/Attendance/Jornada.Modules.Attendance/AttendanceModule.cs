@@ -36,9 +36,7 @@ public static class AttendanceModule
         services.AddScoped<WorkdayInputsReader>();
         services.AddScoped<IAttendanceQueries, AttendanceQueries>();
 
-        // Published with no consumer yet (ADR-IMP-008): the worker marks its messages processed. 07 §5.2 gives it to Notifications, whose block removes
-        // this line.
-        services.AddIntegrationEventWithoutConsumer<MissingPunchDetectedV1>();
+        // MissingPunchDetectedV1 is consumed by Notifications (N-14, BLK-F1-021 part 21e-2), which removed its declaration without consumer (ADR-IMP-008).
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
     }
 

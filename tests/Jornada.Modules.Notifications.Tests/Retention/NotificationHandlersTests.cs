@@ -168,6 +168,10 @@ public sealed class NotificationHandlersTests
             Asked.Add(employee);
             return ValueTask.FromResult<UserId?>(null);
         }
+
+        public ValueTask<EmployerWorkerRecipients> ListWorkersOfEmployerAsync(
+            Guid employer, Instant at, EmployeeId? after, int limit, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
     }
 
     private sealed class NoHolds : ILegalHoldFilter

@@ -3,7 +3,9 @@ using Jornada.Application;
 using Jornada.Infrastructure.Outbox;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance;
+using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.Notifications;
 using Jornada.Modules.Notifications.Domain.Templating;
 using Jornada.Modules.Notifications.Events;
@@ -32,7 +34,7 @@ namespace Jornada.IntegrationTests;
 public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
 {
     // 10:00 of Friday 13 November 2026 in Mexico City: the proposal of HR about the workday of Thursday 12, to answer by the end of Tuesday 17.
-    private static readonly Instant Now = Instant.FromUtc(2026, 11, 13, 16, 0);
+    internal static readonly Instant Now = Instant.FromUtc(2026, 11, 13, 16, 0);
     private static readonly LocalDate Workday = new(2026, 11, 12);
     private static readonly Instant DueAt = Instant.FromUtc(2026, 11, 18, 5, 59, 59) + Duration.FromMilliseconds(999);
 
@@ -202,13 +204,13 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
         TestDatabase.CreateAsync(sql, withRoles: true, withIdentity: true, withNotifications: true, withOutbox: true);
 
     /// <summary>
-    /// The worker over the database (its owner, so the dispatcher can claim the outbox) with what the consumers of Notifications read: Organization and the
-    /// accounts of the workers; the clock of the test.
+    /// The worker over the database (its owner, so the dispatcher can claim the outbox, unless <paramref name="connectionString"/> names another login) with
+    /// what the consumers of Notifications read: Organization and the accounts of the workers; the clock of the test.
     /// </summary>
-    private static ServiceProvider Worker(TestDatabase database)
+    internal static ServiceProvider Worker(TestDatabase database, string? connectionString = null)
     {
         var clock = new FieldEncryptionTests.MutableClock(Now);
-        return TestDatabase.BuildServices(database.ConnectionString, services =>
+        return TestDatabase.BuildServices(connectionString ?? database.ConnectionString, services =>
         {
             services.AddJornadaTime();
             services.AddSingleton(clock);
@@ -226,8 +228,8 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
         });
     }
 
-    /// <summary>Adds the events to the outbox as TimeTracking does: in one transaction of <paramref name="tenant"/>.</summary>
-    private static async Task PublishAsync(ServiceProvider worker, TenantId tenant, IReadOnlyList<object> events)
+    /// <summary>Adds the events to the outbox as their module does (TimeTracking, Attendance, Compliance): in one transaction of <paramref name="tenant"/>.</summary>
+    internal static async Task PublishAsync(ServiceProvider worker, TenantId tenant, IReadOnlyList<object> events)
     {
         using var tenantScope = TenantScope.Begin(tenant);
         await using var scope = worker.CreateAsyncScope();
@@ -248,6 +250,15 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
                         case CorrectionResolvedV1 resolved:
                             outbox.Add(resolved);
                             break;
+                        case PunchStatusChangedV1 changed:
+                            outbox.Add(changed);
+                            break;
+                        case MissingPunchDetectedV1 detected:
+                            outbox.Add(detected);
+                            break;
+                        case AgreementVersionPublishedV1 published:
+                            outbox.Add(published);
+                            break;
                         default:
                             throw new ArgumentOutOfRangeException(nameof(events));
                     }
@@ -260,7 +271,7 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
     }
 
     /// <summary>Dispatches the outbox until it is empty, and checks every message was delivered without an error (none retried, none poison).</summary>
-    private static async Task DispatchAsync(ServiceProvider worker, TestDatabase database)
+    internal static async Task DispatchAsync(ServiceProvider worker, TestDatabase database)
     {
         var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
         while (await dispatcher.DispatchBatchAsync(Token) > 0)
@@ -271,7 +282,7 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
             .ShouldAllBe(static delivery => delivery.Item2 && delivery.LastError == null);
     }
 
-    private static OutboxEnvelope Envelope<TEvent>(TenantId tenant, TEvent integrationEvent)
+    internal static OutboxEnvelope Envelope<TEvent>(TenantId tenant, TEvent integrationEvent)
         where TEvent : class =>
         new(Guid.CreateVersion7(), tenant, IntegrationEventRegistry.NameOf(typeof(TEvent)), JsonSerializer.Serialize(integrationEvent, IntegrationEventRegistry.JsonOptions), Now);
 
@@ -334,7 +345,7 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
     }
 
     /// <summary>The membership of <paramref name="user"/> in <paramref name="tenant"/>, linked to <paramref name="employee"/> (and the user, if new).</summary>
-    private static Task AddAccountAsync(SqlConnection connection, TenantId tenant, Guid user, Guid employee, string status) =>
+    internal static Task AddAccountAsync(SqlConnection connection, TenantId tenant, Guid user, Guid employee, string status) =>
         ExecuteAsync(
             connection,
             """
@@ -346,7 +357,7 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
             """,
             ("@user", user), ("@tenant", tenant.Value), ("@employee", employee), ("@status", status));
 
-    private static async Task ExecuteAsync(SqlConnection connection, string sql, params (string Name, object Value)[] parameters)
+    internal static async Task ExecuteAsync(SqlConnection connection, string sql, params (string Name, object Value)[] parameters)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
@@ -358,7 +369,7 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
         await command.ExecuteNonQueryAsync(Token);
     }
 
-    private static async Task<List<NotificationRow>> NotificationsAsync(TestDatabase database, TenantId tenant)
+    internal static async Task<List<NotificationRow>> NotificationsAsync(TestDatabase database, TenantId tenant)
     {
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
@@ -379,7 +390,7 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
         return rows;
     }
 
-    private static async Task<List<(Guid Notification, string Channel, string Status, int Attempts, string? LastErrorCode)>> DeliveriesAsync(TestDatabase database, TenantId tenant)
+    internal static async Task<List<(Guid Notification, string Channel, string Status, int Attempts, string? LastErrorCode)>> DeliveriesAsync(TestDatabase database, TenantId tenant)
     {
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
@@ -395,7 +406,7 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
         return rows;
     }
 
-    private static async Task<List<string>> InboxAsync(TestDatabase database, Guid message)
+    internal static async Task<List<string>> InboxAsync(TestDatabase database, Guid message)
     {
         await using var connection = await database.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -419,7 +430,7 @@ public sealed class CorrectionNotificationsTests(SqlServerFixture sql)
         public Guid SuspendedUser { get; } = Guid.CreateVersion7();
     }
 
-    private sealed record NotificationRow(
+    internal sealed record NotificationRow(
         Guid Id, Guid RecipientUserId, string EventCode, bool IsCritical, string TitleKey, string PayloadJson, string DeepLink, string SubjectType, Guid SubjectId,
         DateTime DeliverAfterUtc, DateTime ExpiresAtUtc, DateTime CreatedAtUtc, Guid? CreatedByUserId);
 }

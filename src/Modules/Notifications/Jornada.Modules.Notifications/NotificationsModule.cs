@@ -1,4 +1,6 @@
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Notifications.Center;
 using Jornada.Modules.Notifications.Events;
@@ -43,8 +45,10 @@ public static class NotificationsModule
 
     /// <summary>
     /// Registers what only the worker runs of the module (after <see cref="AddNotificationsModule"/> and <c>AddOutboxDispatcher</c>): the consumers of the
-    /// events of F1 that notify a worker (BLK-F1-021 part 21e-1), each in the tenant of its event and once per event: <c>CorrectionProposedV1</c> (N-07),
-    /// <c>CorrectionReminderDueV1</c> (N-08) and <c>CorrectionResolvedV1</c> (N-10). Their recipients come from Organization (<c>Recipients</c>).
+    /// events of F1 that notify a worker, each in the tenant of its event and once per event: <c>CorrectionProposedV1</c> (N-07),
+    /// <c>CorrectionReminderDueV1</c> (N-08) and <c>CorrectionResolvedV1</c> (N-10) since BLK-F1-021 part 21e-1; <c>PunchStatusChangedV1</c> (N-12),
+    /// <c>MissingPunchDetectedV1</c> (N-14) and <c>AgreementVersionPublishedV1</c> (N-25) since part 21e-2. Their recipients come from Organization
+    /// (<c>Recipients</c>).
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection.</returns>
@@ -56,6 +60,9 @@ public static class NotificationsModule
         services.AddIntegrationEventConsumer<CorrectionProposedV1, CorrectionProposedConsumer>();
         services.AddIntegrationEventConsumer<CorrectionReminderDueV1, CorrectionReminderConsumer>();
         services.AddIntegrationEventConsumer<CorrectionResolvedV1, CorrectionResolvedConsumer>();
+        services.AddIntegrationEventConsumer<PunchStatusChangedV1, PunchReviewedConsumer>();
+        services.AddIntegrationEventConsumer<MissingPunchDetectedV1, MissingPunchDetectedConsumer>();
+        services.AddIntegrationEventConsumer<AgreementVersionPublishedV1, AgreementPublishedConsumer>();
         return services;
     }
 

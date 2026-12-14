@@ -169,6 +169,10 @@ public sealed class CorrectionConsumersTests
 
         public ValueTask<UserId?> FindUserOfWorkerAsync(EmployeeId employee, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("A consumer notifies the recipient; the user of any account is only for the data of the worker (D56).");
+
+        public ValueTask<EmployerWorkerRecipients> ListWorkersOfEmployerAsync(
+            Guid employer, Instant at, EmployeeId? after, int limit, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A consumer of the events of a correction notifies its worker, not those of an employer.");
     }
 
     /// <summary>The store with the key of <c>notif.Notification</c>: a notification whose id exists is not written again.</summary>
@@ -186,6 +190,9 @@ public sealed class CorrectionConsumersTests
             LastNow = now;
             return Task.FromResult(Stored.TryAdd(draft.Id, draft));
         }
+
+        public Task<int> WriteAllAsync(IReadOnlyCollection<NotificationDraft> drafts, Instant now, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A notification of a correction has one recipient.");
     }
 
     private sealed class FixedClock(Instant now) : IClock

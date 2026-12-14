@@ -17,6 +17,26 @@ internal interface INotificationWriter
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Whether it was stored now; false when it already existed.</returns>
     Task<bool> WriteAsync(NotificationDraft draft, Instant now, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores a batch of notifications of one event to several recipients (N-25, BLK-F1-021 part 21e-2), in the same transaction and with the same rule as
+    /// <see cref="WriteAsync"/>: each one whose id already exists is skipped, the others are stored in one round trip.
+    /// </summary>
+    /// <param name="drafts">The notifications, at most <see cref="NotificationWriterBatch.MaxSize"/>, with distinct ids.</param>
+    /// <param name="now">Now: their creation and their delivery.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many were stored now.</returns>
+    Task<int> WriteAllAsync(IReadOnlyCollection<NotificationDraft> drafts, Instant now, CancellationToken cancellationToken);
+}
+
+/// <summary>The bound of a batch of <see cref="INotificationWriter.WriteAllAsync"/>.</summary>
+internal static class NotificationWriterBatch
+{
+    /// <summary>
+    /// The most notifications in one batch: a page of recipients of Organization (<c>EmployerWorkerRecipients.MaxLimit</c>), well under the 2,100
+    /// parameters of a command of SQL Server for the ids looked up.
+    /// </summary>
+    public const int MaxSize = 200;
 }
 
 /// <summary>
@@ -34,8 +54,51 @@ internal sealed class NotificationWriter(NotificationsDbContext context) : INoti
             return false;
         }
 
-        // 06 §1: datetime2(3). The 90 days are counted from the same millisecond that is stored (CK_Notification_ExpiresAtUtc).
-        var created = Instant.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
+        Add(draft, Created(now));
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<int> WriteAllAsync(IReadOnlyCollection<NotificationDraft> drafts, Instant now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(drafts);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(drafts.Count, NotificationWriterBatch.MaxSize, nameof(drafts));
+        if (drafts.Count == 0)
+        {
+            return 0;
+        }
+
+        List<Guid> ids = [.. drafts.Select(static draft => draft.Id)];
+        if (ids.Distinct().Count() != ids.Count)
+        {
+            throw new ArgumentException("A batch holds each notification once.", nameof(drafts));
+        }
+
+        var existing = (await context.Notifications.AsNoTracking().Where(notification => ids.Contains(notification.Id))
+            .Select(static notification => notification.Id).ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
+        var created = Created(now);
+        var stored = 0;
+        foreach (var draft in drafts.Where(draft => !existing.Contains(draft.Id)))
+        {
+            Add(draft, created);
+            stored++;
+        }
+
+        if (stored > 0)
+        {
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        // The context lives for the whole delivery of the event, and what is stored is not read again: it does not grow with every batch.
+        context.ChangeTracker.Clear();
+        return stored;
+    }
+
+    /// <summary>06 §1: datetime2(3). The 90 days are counted from the same millisecond that is stored (CK_Notification_ExpiresAtUtc).</summary>
+    private static Instant Created(Instant now) => Instant.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
+
+    private void Add(NotificationDraft draft, Instant created)
+    {
         var definition = draft.Definition;
         context.Notifications.Add(new Notification
         {
@@ -59,7 +122,5 @@ internal sealed class NotificationWriter(NotificationsDbContext context) : INoti
             Status = delivery.InitialStatus.ToString(),
             LastErrorCode = delivery.Skip?.ToString(),
         }));
-        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return true;
     }
 }
