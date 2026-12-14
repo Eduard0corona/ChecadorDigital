@@ -71,6 +71,29 @@ public sealed class MinorReachTests
     }
 
     [Fact]
+    public void An_employment_reaches_a_minor_through_the_day_it_ends_included()
+    {
+        // The query gives an employment as [HireDate, TerminationDate + 1) (RF-ADM-015: the last day worked is included). Ana's ends on the first date
+        // asked, so it reaches her that day; Bruno's ends the day before it, so it reaches him on none.
+        MinorRow[] rows = [new(Ana, null, new DateOnly(2028, 1, 1)), new(Bruno, null, new DateOnly(2028, 1, 1))];
+        ReachRow[] periods =
+        [
+            new(Ana, new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 4).AddDays(1)),
+            new(Bruno, new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 3).AddDays(1)),
+        ];
+
+        MinorReach.Select(rows, periods, Dates).Select(static minor => minor.Employee.Value).ShouldBe([Ana]);
+
+        // The same on the last date asked: hired that day and leaving that day is one day in the dates; hired the day after, none.
+        ReachRow[] atTheEnd =
+        [
+            new(Ana, new DateOnly(2027, 3, 7), new DateOnly(2027, 3, 7).AddDays(1)),
+            new(Bruno, new DateOnly(2027, 3, 8), new DateOnly(2027, 3, 8).AddDays(1)),
+        ];
+        MinorReach.Select(rows, atTheEnd, Dates).Select(static minor => minor.Employee.Value).ShouldBe([Ana]);
+    }
+
+    [Fact]
     public void A_worker_without_either_date_is_never_a_minor()
     {
         MinorReach.Select([new MinorRow(Ana, null, null)], null, Dates).ShouldBeEmpty();

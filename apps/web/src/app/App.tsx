@@ -56,6 +56,9 @@ import { AssignmentsPage } from '../pages/schedules/AssignmentsPage';
 import { EndAssignmentPage } from '../pages/schedules/EndAssignmentPage';
 import { NewAssignmentPage } from '../pages/schedules/NewAssignmentPage';
 import { NewSchedulePage } from '../pages/schedules/NewSchedulePage';
+import { RotationFormPage } from '../pages/schedules/RotationFormPage';
+import { RotationPage } from '../pages/schedules/RotationPage';
+import { RotationsPage } from '../pages/schedules/RotationsPage';
 import { SchedulesPage } from '../pages/schedules/SchedulesPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { InvitationSheetsPage } from '../pages/people/InvitationSheetsPage';
@@ -624,6 +627,38 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Policy.Manage">
             <NewSchedulePage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/rotaciones',
+        element: (
+          <RequirePermission permission="Policy.View">
+            <RotationsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/rotaciones/nueva',
+        element: (
+          <RequirePermission permission="Policy.Manage">
+            <RotationFormPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/rotaciones/:rotationId',
+        element: (
+          <RequirePermission permission="Policy.View">
+            <RotationPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'configuracion/horarios/rotaciones/:rotationId/editar',
+        element: (
+          <RequirePermission permission="Policy.Manage">
+            <RotationFormPage />
           </RequirePermission>
         ),
       },

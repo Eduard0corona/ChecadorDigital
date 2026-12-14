@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 import { useHoldsOverOthers } from '../../app/session';
 import { pageParams, PAGE_SIZE, type Page } from './paging';
+import { rotationAssignedMessage } from './RotationsPage';
 import { LoadingRows, MANAGE_PERMISSION } from './SchedulesPage';
 import { SchedulesTabs } from './SchedulesTabs';
 import { levelLabel, useEveryWorkSchedule, useTargetNames, type TargetName } from './targets';
@@ -103,7 +104,8 @@ export function AssignmentsPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const canManage = useHoldsOverOthers(MANAGE_PERMISSION);
-  const message = messageOf(useLocation().state, t);
+  const state: unknown = useLocation().state;
+  const message = rotationAssignedMessage(state, t) ?? messageOf(state, t);
   const list = useAssignmentPages();
   const assignments = useMemo(
     () => list.data?.pages.flatMap((page) => page.items) ?? [],

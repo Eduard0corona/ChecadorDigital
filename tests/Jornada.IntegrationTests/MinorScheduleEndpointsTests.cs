@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
@@ -123,6 +124,66 @@ public sealed class MinorScheduleEndpointsTests(SqlServerFixture sql)
         toOffice["targetId"] = world.Office.ToString();
         toOffice["validFrom"] = "2027-03-01";
         await CreatedAsync(admin, Assignments, toOffice);
+    }
+
+    [Fact]
+    public async Task RN_047_a_template_assigned_to_the_work_site_the_employer_or_the_policy_group_of_a_worker_under_18_is_blocked()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var world = await WorldAsync(identity.Database, TestDatabase.TenantA, Majority);
+        var group = await PolicyGroupOfAsync(identity.Database, world.Beto);
+        var sunday = await TemplateAsync(admin, "DOM", Days(("Sun", SixHours)));
+        (string Level, Guid Target)[] levels = [("WorkSite", world.Site), ("Employer", world.Employer), ("PolicyGroup", group)];
+
+        // Beto is 17: adscribed to the work site (EmployeeAssignment), in a labour relation with Alfa (Employment) and a member of the group
+        // (PolicyGroupMembership). Each of them reaches him (SUPUESTO 78), so each assignment of six hours on Sunday is refused.
+        foreach (var (level, target) in levels)
+        {
+            var (status, problem, _) = await SendAsync(admin, HttpMethod.Post, Assignments, Assignment(level, target, sunday, "2027-01-04"));
+            ExpectBlocked(status, problem, OnSunday);
+        }
+
+        (await CountAsync(identity.Database, "sched.ScheduleAssignment")).ShouldBe(0);
+
+        // From the day he turns 18 each level takes the same template.
+        foreach (var (level, target) in levels)
+        {
+            await CreatedAsync(admin, Assignments, Assignment(level, target, sunday, "2027-06-01"));
+        }
+
+        (await CountAsync(identity.Database, "sched.ScheduleAssignment")).ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task RN_047_an_employer_reaches_a_worker_under_18_through_the_last_day_of_their_employment_and_not_after_it()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+
+        // Two employers of the tenant, each with a Beto of 17: one left on Saturday 9-ene-2027, the other leaves on Sunday 10-ene-2027 (the last day
+        // worked, included: RF-ADM-015).
+        var left = await WorldAsync(identity.Database, TestDatabase.TenantA, Majority, leaves: new DateOnly(2027, 1, 9));
+        var leaving = await WorldAsync(identity.Database, TestDatabase.TenantA, Majority, leaves: new DateOnly(2027, 1, 10));
+        var sunday = await TemplateAsync(admin, "DOM", Days(("Sun", SixHours)));
+
+        // From Sunday 10-ene-2027 the first employer and the whole tenant no longer reach the first Beto; both still reach the second on that Sunday.
+        var dates = new DateInterval(new LocalDate(2027, 1, 10), new LocalDate(2027, 3, 11));
+        (await MinorsAsync(api, WorkerReach.Employer, left.Employer, dates)).ShouldBeEmpty();
+        (await MinorsAsync(api, WorkerReach.Employer, leaving.Employer, dates)).ShouldBe([leaving.Beto]);
+        (await MinorsAsync(api, WorkerReach.Tenant, null, dates)).ShouldBe([leaving.Beto]);
+
+        // On Saturday 9-ene-2027 both are employed.
+        (await MinorsAsync(api, WorkerReach.Tenant, null, new DateInterval(new LocalDate(2027, 1, 9), new LocalDate(2027, 3, 11))))
+            .ShouldBe([left.Beto, leaving.Beto], ignoreOrder: true);
+
+        // So six hours on Sunday from that day are refused for the second employer, whose Beto works it, and assigned to the first.
+        var (status, problem, _) = await SendAsync(admin, HttpMethod.Post, Assignments, Assignment("Employer", leaving.Employer, sunday, "2027-01-10"));
+        ExpectBlocked(status, problem, OnSunday);
+        await CreatedAsync(admin, Assignments, Assignment("Employer", left.Employer, sunday, "2027-01-10"));
+        (await CountAsync(identity.Database, "sched.ScheduleAssignment")).ShouldBe(1);
     }
 
     [Fact]
@@ -292,6 +353,33 @@ public sealed class MinorScheduleEndpointsTests(SqlServerFixture sql)
 
     private static string OverridesOf(Guid employee) => $"/api/v1/employees/{employee}/shift-overrides";
 
+    /// <summary>A group of policies of tenant A that holds <paramref name="employee"/> since 2026 (as the owner, through RLS).</summary>
+    private static async Task<Guid> PolicyGroupOfAsync(TestDatabase database, Guid employee)
+    {
+        var group = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.PolicyGroup (Id, TenantId, Name, Priority, MembershipMode, Status) VALUES (@group, @tenant, @name, 10, 'Manual', 'Active');
+            INSERT INTO org.PolicyGroupMembership (TenantId, PolicyGroupId, EmployeeId, ValidFrom, Source) VALUES (@tenant, @group, @employee, '2026-01-01', 'Manual');
+            """;
+        command.Parameters.AddWithValue("@group", group);
+        command.Parameters.AddWithValue("@tenant", TenantA);
+        command.Parameters.AddWithValue("@name", "Grupo " + Random(6));
+        command.Parameters.AddWithValue("@employee", employee);
+        await command.ExecuteNonQueryAsync(Token);
+        return group;
+    }
+
+    /// <summary>The workers under 18 a level reaches on the dates, through the contract of Organization, in a tenant scope as Scheduling reads them.</summary>
+    private static async Task<Guid[]> MinorsAsync(ApiServer api, WorkerReach level, Guid? target, DateInterval dates)
+    {
+        await using var scope = api.Factory.Services.CreateAsyncScope();
+        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        var minors = await scope.ServiceProvider.GetRequiredService<IMinorWorkers>().ListAsync(level, target, dates, Token);
+        return [.. minors.Select(static minor => minor.Employee.Value)];
+    }
+
     /// <summary>The context of the day through the public contract, in a tenant scope as another module or a job reads it.</summary>
     private static async Task<DayContext?> ContextAsync(ApiServer api, Guid employee, LocalDate date)
     {
@@ -336,9 +424,10 @@ public sealed class MinorScheduleEndpointsTests(SqlServerFixture sql)
     /// <summary>
     /// The workers of the tenant (as the owner, through RLS), all at employer Alfa and adscribed to a work site in Mexico City since 2026: Ana and Beto in
     /// team Planta, Carla in team Oficina. Beto turns 18 on <paramref name="majority"/> and 16 on <paramref name="sixteen"/>, when given (06
-    /// <c>Employee.MajorityDate</c> and <c>Age16Date</c>; never a date of birth).
+    /// <c>Employee.MajorityDate</c> and <c>Age16Date</c>; never a date of birth), and his employment ends on <paramref name="leaves"/>, when given (the last
+    /// day worked, RF-ADM-015).
     /// </summary>
-    private static async Task<World> WorldAsync(TestDatabase database, TenantId tenant, DateOnly? majority, DateOnly? sixteen = null)
+    private static async Task<World> WorldAsync(TestDatabase database, TenantId tenant, DateOnly? majority, DateOnly? sixteen = null, DateOnly? leaves = null)
     {
         var (alfa, site, plant, office) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         var (ana, beto, carla) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
@@ -357,7 +446,7 @@ public sealed class MinorScheduleEndpointsTests(SqlServerFixture sql)
                    (@carla, @tenant, N'Carla', N'Vega', N'Carla', 1, 0, 'Active', NULL, NULL);
             INSERT INTO org.Employment (Id, TenantId, EmployeeId, EmployerId, EmployeeNumber, HireDate, SeniorityDate, TerminationDate, TerminationReasonCode, IsTrustedPosition, PayPeriodFrequency)
             VALUES (NEWID(), @tenant, @ana, @alfa, 'E-001', '2026-01-01', '2026-01-01', NULL, NULL, 0, 'Weekly'),
-                   (NEWID(), @tenant, @beto, @alfa, 'E-002', '2026-01-01', '2026-01-01', NULL, NULL, 0, 'Weekly'),
+                   (NEWID(), @tenant, @beto, @alfa, 'E-002', '2026-01-01', '2026-01-01', @leaves, @reason, 0, 'Weekly'),
                    (NEWID(), @tenant, @carla, @alfa, 'E-003', '2026-01-01', '2026-01-01', NULL, NULL, 0, 'Weekly');
             INSERT INTO org.EmployeeAssignment (Id, TenantId, EmployeeId, WorkSiteId, ValidFrom, ValidTo)
             VALUES (NEWID(), @tenant, @ana, @site, '2026-01-01', NULL),
@@ -377,12 +466,14 @@ public sealed class MinorScheduleEndpointsTests(SqlServerFixture sql)
         command.Parameters.AddWithValue("@carla", carla);
         command.Parameters.AddWithValue("@majority", majority is { } eighteen ? eighteen : DBNull.Value);
         command.Parameters.AddWithValue("@sixteen", sixteen is { } turns16 ? turns16 : DBNull.Value);
+        command.Parameters.AddWithValue("@leaves", leaves is { } last ? last : DBNull.Value);
+        command.Parameters.AddWithValue("@reason", leaves is null ? DBNull.Value : "Resignation");
         command.Parameters.AddWithValue("@rfc", "ALF990101" + suffix[..3]);
         command.Parameters.AddWithValue("@code", "CDMX-" + suffix[..8]);
         command.Parameters.AddWithValue("@plantName", "Planta " + suffix[..6]);
         command.Parameters.AddWithValue("@officeName", "Oficina " + suffix[..6]);
         await command.ExecuteNonQueryAsync(Token);
-        return new World(plant, office, ana, beto, carla);
+        return new World(plant, office, ana, beto, carla, site, alfa);
     }
 
     private static string Random(int length) =>
@@ -420,8 +511,8 @@ public sealed class MinorScheduleEndpointsTests(SqlServerFixture sql)
         return (response.StatusCode, text.Length == 0 ? [] : JsonNode.Parse(text)!.AsObject(), response.Headers.Location?.OriginalString);
     }
 
-    /// <summary>The teams and the workers of a tenant.</summary>
-    private sealed record World(Guid Plant, Guid Office, Guid Ana, Guid Beto, Guid Carla);
+    /// <summary>The teams, the workers, the work site and the employer of a tenant.</summary>
+    private sealed record World(Guid Plant, Guid Office, Guid Ana, Guid Beto, Guid Carla, Guid Site, Guid Employer);
 
     private sealed class FixedClock(Instant now) : IClock
     {
