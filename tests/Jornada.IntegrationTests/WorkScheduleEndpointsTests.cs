@@ -448,6 +448,35 @@ public sealed class WorkScheduleEndpointsTests(SqlServerFixture sql)
         fixedBody["errors"]!.AsObject().Select(static error => error.Key).ShouldContain("definition.flex");
     }
 
+    [Fact]
+    public async Task A_version_of_a_template_of_days_takes_a_null_or_empty_flex_as_its_template_does()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity);
+        using var hr = await PersonAsync(identity, api, Roles.HrGeneralist);
+
+        // MINOR of #405: "flex" null or {} is tolerated by a template of days (ScheduleDefinitionJson), and a new version reads its definition the same way.
+        var emptyFlex = Days(Weekdays, NineToSix);
+        emptyFlex["flex"] = new JsonObject();
+        var nullFlex = Days(Weekdays, EightToFive);
+        nullFlex["flex"] = null;
+        var id = await CreatedIdAsync(hr, Draft("OFICINA", "Fixed", "2027-01-04", emptyFlex));
+        var versions = $"{Schedules}/{id}/versions";
+
+        var (empty, emptyBody, _) = await SendAsync(hr, HttpMethod.Post, versions, Version("2027-03-01", emptyFlex));
+        empty.ShouldBe(HttpStatusCode.Created, emptyBody.ToJsonString());
+        var (none, noneBody, _) = await SendAsync(hr, HttpMethod.Post, versions, Version("2027-04-05", nullFlex));
+        none.ShouldBe(HttpStatusCode.Created, noneBody.ToJsonString());
+        noneBody["versions"]!.AsArray().Count.ShouldBe(3);
+        ((string?)noneBody["versions"]![2]!["definition"]!["days"]!["Mon"]!["segments"]![0]!["start"]).ShouldBe("08:00");
+
+        // A flex with content is still a flexible schedule, refused on a template of days.
+        var band = Days(Weekdays, NineToSix);
+        band["flex"] = JsonNode.Parse("""{"bandStart":"07:00","bandEnd":"10:00","targetDailyMinutes":480,"days":["Mon"]}""");
+        var (refused, refusedBody, _) = await SendAsync(hr, HttpMethod.Post, versions, Version("2027-05-03", band));
+        refused.ShouldBe(HttpStatusCode.BadRequest, refusedBody.ToJsonString());
+    }
+
     private static JsonObject Draft(string code, string kind, string validFrom, JsonNode? definition)
     {
         var draft = new JsonObject { ["code"] = code, ["name"] = $"Plantilla {code}", ["kind"] = kind, ["validFrom"] = validFrom };

@@ -522,8 +522,14 @@ internal static partial class ScheduleRules
     private static List<Error> FieldErrors(IEnumerable<DefinitionError> errors) =>
         [.. errors.Select(static error => Invalid(error.Path.Length == 0 ? "definition" : "definition." + error.Path, error.Message))];
 
-    /// <summary>Whether a definition has the shape of a flexible schedule: an object with <c>flex</c>.</summary>
-    private static bool HasFlex(JsonElement definition) => definition.ValueKind == JsonValueKind.Object && definition.TryGetProperty("flex", out _);
+    /// <summary>
+    /// Whether a definition has the shape of a flexible schedule: an object with a <c>flex</c> that is not null nor an empty object, the same tolerance
+    /// as <see cref="ScheduleDefinitionJson"/>, so a version of a template of days takes the definition its template took (MINOR of #405).
+    /// </summary>
+    private static bool HasFlex(JsonElement definition) =>
+        definition.ValueKind == JsonValueKind.Object
+        && definition.TryGetProperty("flex", out var flex)
+        && !(flex.ValueKind == JsonValueKind.Null || (flex.ValueKind == JsonValueKind.Object && !flex.EnumerateObject().Any()));
 
     [GeneratedRegex(@"^[A-Z0-9][A-Z0-9_-]{0,31}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex Code();

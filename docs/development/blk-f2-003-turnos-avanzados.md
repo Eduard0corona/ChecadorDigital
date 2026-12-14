@@ -515,6 +515,9 @@ Es la API de las rotaciones con sus cuadrillas, su asignación por nivel y su d�
 | SEC-029 (TST-050) | `RequiredPermissionMetadata`, `RotationRules.OutOfScope` | `Tst050Tests` (matriz de roles); `ShiftRotationEndpointsTests.SEC_029_…` |
 | 07 §1.4 y §1.6 (K / E) | `RequireIdempotencyKey`, `ReturnsEntityTag` y `RequireIfMatch` | `ShiftRotationEndpointsTests.RN_042_…` (réplica, 428 y 412) |
 | `SUPUESTO` 58 y 59 | `WorkScheduleVersionView.Id`; `AssignmentsPage.tsx` | `Schedules.test.tsx` y `Assignments.test.tsx` |
+| MINOR 4909903078 de #405 (3g) | `WorkSchedules.HasFlex`: un `flex` nulo o vacío no hace flexible una definición, con la misma tolerancia que `ScheduleDefinitionJson` | `WorkScheduleEndpointsTests.A_version_of_a_template_of_days_takes_a_null_or_empty_flex_as_its_template_does` |
+
+**Rebase sobre #405 (3g, `9dad8a3`):** 3g y 3e tocaban la evaluación por periodos de `ScheduleRules` y el día efectivo. Se conservan de 3e `Horizon`, `PeriodsAsync` (nulo cuando falta un valor del catálogo) y `CatalogueGap`, y de 3g `LimitsAsync`, la evaluación de una versión flexible y la rama flexible de `EffectiveSchedules`, que ahora lee los festivos del día una sola vez, antes de la rama de rotación. Tras el rebase: `dotnet build Jornada.slnx -warnaserror` sin advertencias; Scheduling 570 de 570, Attendance 362 de 362, Api 307 de 307 (con la comparación de `openapi/v1.json`) y Architecture 225 de 225; integración con `--filter-class` de `ShiftRotation*`, `WorkSchedule*`, `DayContext*`, `EffectiveSchedule*`, `WorkdayEndToEnd*`, `Tst050*` y `ScheduleAssignment*`, 64 de 64; `pnpm --filter @jornada/api-client generate` sin diferencias; `pnpm --filter @jornada/web typecheck` sin errores; `vitest run src/pages/schedules`, 50 de 50.
 
 **Comandos y resultados (14-dic-2026, sobre `main` con #400; Docker disponible en local):**
 
