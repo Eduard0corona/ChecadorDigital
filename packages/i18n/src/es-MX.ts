@@ -1430,6 +1430,7 @@ export const esMX = {
       newSchedule: 'Nuevo horario',
       created: 'Guardaste el horario {{code}}.',
       assignCreated: 'Asignar este horario',
+      versioned: 'Guardaste la versión {{number}} del horario {{code}}, vigente desde el {{date}}.',
       tabs: {
         label: 'Secciones de horarios',
         templates: 'Plantillas',
@@ -1450,6 +1451,9 @@ export const esMX = {
         warnings: 'Con advertencias aceptadas',
         noWorkday: 'Sin jornada',
         more: 'Ver más horarios',
+        actions: 'Acciones',
+        newVersion: 'Nueva versión',
+        newVersionLabel: 'Nueva versión del horario {{code}}',
       },
       kinds: {
         Fixed: 'Fijo',
@@ -1644,6 +1648,62 @@ export const esMX = {
         },
         submit: 'Guardar horario',
         cancel: 'Cancelar',
+      },
+      // A new version of a template in use, from its first day (RF-TUR-001 CA2; BLK-F2-003 part 3m-4).
+      version: {
+        title: 'Nueva versión del horario {{code}}',
+        intro:
+          'Una plantilla en uso no se edita: escribe cómo queda desde una fecha y se guarda como una versión nueva. El formulario empieza con la última versión, que se conserva en el historial y aplica hasta el día anterior al de la nueva.',
+        scope:
+          'Desde ese día, las asignaciones de esta plantilla toman la versión nueva. Las rotaciones y los cambios de turno siguen con el turno de la versión que nombran.',
+        name: 'Nombre',
+        kind: 'Tipo',
+        last: 'Última versión',
+        lastValue: 'Versión {{number}}, desde el {{date}}',
+        schedule: 'Horario',
+        validFrom: 'Vigente desde',
+        validFromHelp:
+          'El primer día en que aplica la versión nueva, posterior al {{date}}: el primer día de la versión {{number}}.',
+        validFromError: 'Elige el día en que empieza a aplicar la versión nueva.',
+        afterError:
+          'Elige un día posterior al {{date}}, el primer día de la versión {{number}}: el historial no se reescribe.',
+        conflictError:
+          'La plantilla ya tiene una versión que empieza ese día o después. Vuelve a leerla y elige un día posterior al de su última versión.',
+        kindFixed:
+          'Tipo: fijo, con los mismos tramos y pausas cada día trabajado. Una versión nueva no cambia el tipo de la plantilla.',
+        kindFixedDiffers:
+          'Tipo: fijo. Para guardar la versión, cada día trabajado lleva los mismos tramos y pausas.',
+        kindWeekly: 'Tipo: semanal variable. Una versión nueva no cambia el tipo de la plantilla.',
+        notFixedError:
+          'Esta plantilla es fija: cada día trabajado lleva los mismos tramos y pausas. Iguala los días, o crea una plantilla semanal variable con «Nuevo horario».',
+        unscheduled:
+          'Una plantilla sin horario no tiene días ni horas que cambiar, así que no lleva versiones nuevas.',
+        unknownKind: 'Esta página todavía no escribe versiones de las plantillas de este tipo.',
+        unreadable:
+          'No pudimos leer la última versión de esta plantilla, así que la versión nueva no puede empezar desde ella.',
+        notFound: 'Esa plantilla de horario no existe.',
+        back: 'Volver a los horarios',
+        submit: 'Guardar versión',
+        cancel: 'Cancelar',
+        changed:
+          'Otra persona agregó una versión a la plantilla mientras escribías, así que no se guardó la tuya. Vuelve a leerla: el formulario empieza otra vez desde su última versión, y repite tus cambios.',
+        reload: 'Volver a leer la plantilla',
+        forbidden: {
+          title: 'No puedes agregar versiones a las plantillas de horario',
+          body: 'Solo quien tiene alcance sobre toda la organización agrega versiones a las plantillas de horario. Puedes consultarlas.',
+        },
+        removed: {
+          title: 'La plantilla ya no existe',
+          body: 'Vuelve a la lista de horarios.',
+        },
+        minors: {
+          title: 'Esta versión no se puede guardar',
+          body: 'Le programaría a un trabajador menor de edad al que se asigna la plantilla lo que prohíben los artículos 177 y 178 de la LFT, como trabajar en domingo o en un día de descanso obligatorio, horas extra o una jornada más larga que la de su edad. No es una advertencia que se pueda aceptar: cambia el horario o la fecha.',
+        },
+        unknown: {
+          title: 'No sabemos si se guardó la versión',
+          body: 'Se perdió la respuesta del servidor. Vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+        },
       },
       assignments: {
         intro:
