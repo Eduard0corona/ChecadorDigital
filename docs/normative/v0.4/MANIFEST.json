@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 15738,
-      "sha256": "08fefadf4728407e2316b1e9ce79f3a1fd5954a387a33577f886dfdd620041f8"
+      "bytes": 16713,
+      "sha256": "199c74cffff4eeb9e47ec0c636e694d709e57aaceec7cb0fc7c09c887f5a62eb"
     },
     {
       "path": "README.md",
@@ -43,13 +43,13 @@
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 146256,
-      "sha256": "4910626cc109f99494b2b880d7d935318df0aa3b2b3a636934915957298204e4"
+      "bytes": 146292,
+      "sha256": "6198e799d342e3b03d3b4ddf059a0d3723b261ac9997b0f64681c34ea0de8468"
     },
     {
       "path": "database/06-modelo-de-datos.md",
-      "bytes": 193859,
-      "sha256": "b33461975e45c20928848c0b3e1674f98b97123efd3034c60a7e606ac667b17b"
+      "bytes": 194216,
+      "sha256": "88c7e4b95c26e3cd43599ad1b7b14c57e964d53145f9bb4f98456c2caee4c8ca"
     },
     {
       "path": "decision-log.md",
@@ -178,8 +178,8 @@
     },
     {
       "path": "specs/03-reglas-de-negocio.md",
-      "bytes": 159009,
-      "sha256": "e630085a25a86fe4d28c34b625e385b5744286bc2a9c187b9703a9a8333293fb"
+      "bytes": 160184,
+      "sha256": "eda0f2077cc277a33fcbcb08d1a2ae2f88f72185846fc1ea6a39c1b9c4f776b3"
     },
     {
       "path": "specs/04-reportes-y-metricas.md",
@@ -188,8 +188,8 @@
     },
     {
       "path": "specs/05-arquitectura.md",
-      "bytes": 167547,
-      "sha256": "9895b2703724f2f226ca2cb72d1a116c9efb08847e6f1bc64a5626bd3c777e87"
+      "bytes": 167907,
+      "sha256": "68a89977275ee9e155245c5dc21048336f3244b7ace9268b9f2419f7d389d83b"
     },
     {
       "path": "specs/08-privacidad-y-seguridad.md",
@@ -203,13 +203,13 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 178392,
-      "sha256": "cd903c78fa2ee8d1d44ed0d86da771c6c1e20bc80500a19e01b317164133e486"
+      "bytes": 178874,
+      "sha256": "6ad3d0f0e05f68b20dff46f344681e9c88fc38c71b9ae5a856486e3f9759fe46"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
       "bytes": 29752,
-      "sha256": "3ec877e17a1d74afbf32e3cd1bb0ee80e3d2c9161194e46198360a959a8bdb42"
+      "sha256": "3e4bc9ef07ac01c6b4e0e477fe64dd19226c328d1251c7e0326bd23161180db3"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
