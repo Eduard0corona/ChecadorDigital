@@ -126,10 +126,11 @@ internal sealed record FlexibleSchedule
     /// A day worked on a date and in a reference zone (RN-040, RN-043, RN-045, RN-046):
     /// <list type="bullet">
     /// <item><c>ExpectedStart = LateRef</c> (RN-060), converted as RN-003 says.</item>
-    /// <item>The day is classified with the art. 60 (RN-045) on the interval that starts at <c>BandStart</c> (RN-003) and lasts, in real time, the daily target
-    /// plus the expected minutes of the breaks that do not count; those breaks are then deducted from their windows as RN-026 does
-    /// (<see cref="DayDefinition.ResolveSegments"/>). <c>SUPUESTO</c> 10: the scheduled day is classified before the real hour is known, from the first
-    /// minute of the band.</item>
+    /// <item>The day is classified with the art. 60 (RN-045) on the shortest interval that starts at <c>BandStart</c> (RN-003) and holds, in real time, the
+    /// daily target once the breaks that do not count are deducted from their windows as RN-026 does (<see cref="DayDefinition.ResolveSegments"/>). A break
+    /// deducts only the part of its window inside the interval, so one whose window falls after the target is reached, or partly after it, lengthens the
+    /// interval only by what it deducts (<see cref="EndOf"/>). <c>SUPUESTO</c> 10: the scheduled day is classified before the real hour is known, from the
+    /// first minute of the band.</item>
     /// <item><c>SUPUESTO</c> 24: with a weekly target the interval lasts the longest daily maximum of <paramref name="limits"/> instead of <c>T_d</c>. A
     /// longer interval from the same start only adds night minutes, so no day of <c>L_d</c> or less from that start is of a stricter type, and the type does
     /// not depend on the <c>L_d</c> it decides.</item>
@@ -159,8 +160,8 @@ internal sealed record FlexibleSchedule
         }
 
         var start = DayDefinition.At(date, zone, Band.Start);
-        var length = (DailyTarget ?? Longest(limits)) + NotCounted(Breaks);
-        var reference = DayDefinition.ResolveSegments(date, zone, [new Interval(start, start + length)], Breaks, continuous: false);
+        var reference = DayDefinition.ResolveSegments(
+            date, zone, [new Interval(start, EndOf(date, zone, start, DailyTarget ?? Longest(limits)))], Breaks, continuous: false);
         var classification = reference.Classify(limits.Night, limits.MixedNightThreshold);
         var scheduled = DailyTarget ?? Shortest(limits.DailyMax(classification.Type), under16DailyMax);
         return new FlexibleDay(date, zone, DayDefinition.At(date, zone, LateRef), scheduled, classification, reference.Effective, reference.Breaks, DailyTarget);
@@ -180,6 +181,18 @@ internal sealed record FlexibleSchedule
         worked < Duration.Zero ? throw new ArgumentOutOfRangeException(nameof(worked), worked, "The time worked is not negative.")
         : target > worked ? target - worked
         : Duration.Zero;
+
+    /// <summary>
+    /// The end of the interval classified: the first instant at which the time from <paramref name="start"/>, without what the breaks that do not count deduct
+    /// (RN-026), reaches <paramref name="target"/>. Each break takes the first minutes of what is left of its window, so on a shorter interval it takes the
+    /// same minutes cut at its end: the time left on <c>[start, start + target + NotCounted]</c>, which holds at least <paramref name="target"/> because the
+    /// breaks deduct at most <c>NotCounted</c>, reaches the target at the same instant as on the interval that ends there.
+    /// </summary>
+    private Instant EndOf(LocalDate date, DateTimeZone zone, Instant start, Duration target)
+    {
+        var longest = DayDefinition.ResolveSegments(date, zone, [new Interval(start, start + target + NotCounted(Breaks))], Breaks, continuous: false);
+        return IntervalSets.TakeFirst(longest.Effective, target)[^1].End;
+    }
 
     /// <summary>The expected minutes of the breaks that do not count.</summary>
     private static Duration NotCounted(IEnumerable<ScheduledBreak> breaks) =>

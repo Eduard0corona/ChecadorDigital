@@ -205,6 +205,82 @@ public sealed class FlexibleScheduleTests
         rest.Classification.Type.ShouldBe(WorkdayType.Day);
     }
 
+    [Theory]
+    [InlineData("23:00", "00:00")]
+    [InlineData("20:30", "21:30")]
+    [InlineData("20:00", "21:00")]
+    public void RN_045_a_break_that_does_not_count_and_falls_after_the_target_does_not_lengthen_the_interval_classified(string from, string to)
+    {
+        // 6 hours from 14:00 end at 20:00: a meal after that, or that starts within the hour after it, deducts nothing, so the day is 14:00 to 20:00, Day.
+        var day = Flex($$"""
+            {"bandStart":"14:00","bandEnd":"16:00","targetDailyMinutes":360,"days":["Mon"],
+            "breaks":[{"type":"Meal","window":["{{from}}","{{to}}"],"expectedMinutes":60,"computable":false}]}
+            """).Resolve(Monday, MexicoCity, Limits());
+
+        day.Classified.ShouldBe([Between(14, 0, 20, 0)]);
+        day.Classification.ShouldBe(new WorkdayClassification(WorkdayType.Day, Duration.FromHours(6), Duration.Zero));
+        day.Breaks.ShouldHaveSingleItem().Expected.ShouldBe(Duration.FromHours(1));
+    }
+
+    [Fact]
+    public void RN_045_a_break_that_the_target_reaches_lengthens_the_interval_only_by_what_it_deducts()
+    {
+        // 6.5 hours from 14:00 reach the meal of 20:00 to 21:00 after 6: it deducts its 60 minutes and the day ends at 21:30, with 30 night minutes.
+        var reached = Flex("""
+            {"bandStart":"14:00","bandEnd":"16:00","targetDailyMinutes":390,"days":["Mon"],
+            "breaks":[{"type":"Meal","window":["20:00","21:00"],"expectedMinutes":60,"computable":false}]}
+            """).Resolve(Monday, MexicoCity, Limits());
+        reached.Classified.ShouldBe([Between(14, 0, 20, 0), Between(21, 0, 21, 30)]);
+        reached.Classification.ShouldBe(new WorkdayClassification(WorkdayType.Mixed, Duration.FromMinutes(390), Duration.FromMinutes(30)));
+
+        // A window of two hours from 19:30 takes its 60 minutes at its start (RN-026): 14:00 to 19:30, then 20:30 to 21:00.
+        var wide = Flex("""
+            {"bandStart":"14:00","bandEnd":"16:00","targetDailyMinutes":360,"days":["Mon"],
+            "breaks":[{"type":"Meal","window":["19:30","21:30"],"expectedMinutes":60,"computable":false}]}
+            """).Resolve(Monday, MexicoCity, Limits());
+        wide.Classified.ShouldBe([Between(14, 0, 19, 30), Between(20, 30, 21, 0)]);
+        wide.Classification.ShouldBe(new WorkdayClassification(WorkdayType.Mixed, Duration.FromHours(6), Duration.FromMinutes(30)));
+    }
+
+    [Fact]
+    public void RN_046_with_a_weekly_target_a_break_after_the_longest_maximum_does_not_make_the_day_mixed()
+    {
+        // The longest maximum (8 h) from 12:00 ends at 20:00: a meal of 21:00 to 22:00 deducts nothing, so the day is Day and S_d = L_d = 8 h, not 7.5 h.
+        var day = Flex("""
+            {"bandStart":"12:00","bandEnd":"13:00","targetWeeklyMinutes":2400,"days":["Mon"],
+            "breaks":[{"type":"Meal","window":["21:00","22:00"],"expectedMinutes":60,"computable":false}]}
+            """).Resolve(Monday, MexicoCity, Limits());
+
+        day.Classified.ShouldBe([Between(12, 0, 20, 0)]);
+        day.Classification.Type.ShouldBe(WorkdayType.Day);
+        day.Scheduled.ShouldBe(Duration.FromHours(8));
+    }
+
+    [Fact]
+    public void RN_045_the_time_classified_is_the_target_wherever_the_window_of_a_break_that_does_not_count_falls()
+    {
+        // 6 hours from 14:00 and a meal of 60 minutes that does not count, its window of one or two hours at every quarter of the 24 hours from the band: what
+        // is classified holds exactly the 6 hours, from 14:00 or, when the meal opens the band, from its end; never more, as when every break lengthened it.
+        var start = Between(14, 0, 16, 0).Start;
+        foreach (var width in new[] { 60, 120 })
+        {
+            for (var offset = 0; offset + width < 24 * 60; offset += 15)
+            {
+                var from = new LocalTime(14, 0).PlusMinutes(offset).ToString("HH':'mm", CultureInfo.InvariantCulture);
+                var to = new LocalTime(14, 0).PlusMinutes(offset + width).ToString("HH':'mm", CultureInfo.InvariantCulture);
+                var day = Flex($$"""
+                    {"bandStart":"14:00","bandEnd":"16:00","targetDailyMinutes":360,"days":["Mon"],
+                    "breaks":[{"type":"Meal","window":["{{from}}","{{to}}"],"expectedMinutes":60,"computable":false}]}
+                    """).Resolve(Monday, MexicoCity, Limits());
+
+                var window = $"{from}–{to}";
+                day.Classified[0].Start.ShouldBe(offset == 0 ? start + Duration.FromHours(1) : start, window);
+                day.Classified.Aggregate(Duration.Zero, static (sum, interval) => sum + interval.Duration).ShouldBe(Duration.FromHours(6), window);
+                day.Classification.Worked.ShouldBe(Duration.FromHours(6), window);
+            }
+        }
+    }
+
     [Fact]
     public void RN_003_in_Ciudad_Juarez_the_target_of_a_night_when_the_clock_goes_forward_is_real_time()
     {
