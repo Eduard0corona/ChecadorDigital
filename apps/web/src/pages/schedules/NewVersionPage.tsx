@@ -248,6 +248,18 @@ interface Sent {
 type Failure = { kind: 'changed' } | { kind: 'problem'; problem: ApiProblem };
 
 /**
+ * The 409 `Conflict` of `IdempotencyKeyMiddleware` to the same key (07 §1.4): with `Retry-After` the first save of that key is still running, so the
+ * same body goes again with the same key in a moment; without it that save was already done and its answer lost, so the template is read again (a retry
+ * would get the same 409 forever). As `reports.ts`, `batch.ts` and `CancelExport.tsx` (review of #429).
+ */
+const sameKeyConflict = (problem: ApiProblem): 'running' | 'applied' | null =>
+  problem.status === 409 && problem.code === 'Conflict'
+    ? problem.retryAfter !== null
+      ? 'running'
+      : 'applied'
+    : null;
+
+/**
  * The form of the new version (07: POST /work-schedules/{workScheduleId}/versions, with `Idempotency-Key`): the first day, after that of the last
  * version, and what it schedules, written with the controls of a new template of its kind (part 3m-3), which does not change. The API computes its
  * figures and its warnings of RN-047 with the legal parameters in force; the person reads them and may save it with them only while the form still holds
@@ -318,16 +330,18 @@ function VersionForm({
       queryClient.setQueryData(getWorkSchedulesGetQueryKey(saved.id), saved);
     },
     onError: (error) => {
-      if (mayHaveArrived(error)) {
-        // The API may have added the version before its answer was lost (07 §1.4): the template is read again rather than taken as unchanged. With the
-        // version, its last one is another, which is the key of the page, so the form starts again from it and no other body adds a version nobody
-        // wanted to the history; without it, the form and the retry with the same key stay as they are (review of #429).
+      const sameKey = sameKeyConflict(error);
+      if (mayHaveArrived(error) || sameKey === 'applied') {
+        // The API may have added the version before its answer was lost, or says it did (07 §1.4): the template is read again rather than taken as
+        // unchanged. With the version, its last one is another, which is the key of the page, so the form starts again from it and no other body adds a
+        // version nobody wanted to the history; without it, the form and the retry with the same key stay as they are (review of #429).
         void queryClient.invalidateQueries({ queryKey: getWorkSchedulesGetQueryKey(schedule.id) });
       }
 
-      // After "guardar con estas advertencias" whose answer may not have arrived, the warnings stay: the person may still be retrying what they accepted, and
-      // that retry is the same body with the same key (07 §1.4; as the form of a new template, review of #428).
-      if (!(mayHaveArrived(error) && sent.current?.draft.acceptWarnings === true)) {
+      // After "guardar con estas advertencias" whose answer may not have arrived, or whose first save is still running, the warnings stay: the person may
+      // still be retrying what they accepted, and that retry is the same body with the same key (07 §1.4; as the form of a new template, review of #428).
+      const retrying = mayHaveArrived(error) || sameKey === 'running';
+      if (!(retrying && sent.current?.draft.acceptWarnings === true)) {
         setWarned(null);
       }
 
@@ -407,12 +421,13 @@ function VersionForm({
         noValidate
         onSubmit={(event) =>
           void form.handleSubmit((valid) => {
-            // An answer that may not have arrived, with the form unchanged since: the same body goes again (its warnings accepted or not), so its key is
-            // the same and the API repeats its first answer instead of adding the version twice (07 §1.4; as the form of a new template).
+            // An answer that may not have arrived, or a first save of the same key still running, with the form unchanged since: the same body goes again
+            // (its warnings accepted or not), so its key is the same and the API repeats its first answer instead of adding the version twice (07 §1.4; as
+            // the form of a new template).
             const last = sent.current;
             const retry =
               failure?.kind === 'problem' &&
-              mayHaveArrived(failure.problem) &&
+              (mayHaveArrived(failure.problem) || sameKeyConflict(failure.problem) === 'running') &&
               last?.values === JSON.stringify(form.getValues());
             send(retry ? last.draft : versionDraftOf(valid));
           })(event)
@@ -515,7 +530,8 @@ function VersionForm({
 /**
  * What the API refused, in words where the page knows the reason (07: only a scope over the whole tenant adds a version, 403; a template that is not
  * there, 404; a version that programs for a minor what art. 177 and 178 forbid, which is not a warning to accept, 422 of part 3i; no answer or a 5xx,
- * which may have saved it, so the same body goes again with the same key, 07 §1.4); otherwise the standard error.
+ * which may have saved it, so the same body goes again with the same key, 07 §1.4; the 409 `Conflict` of that key, still running or already done);
+ * otherwise the standard error.
  */
 function ProblemMessage({ problem }: { problem: ApiProblem }) {
   const { t } = useTranslation();
@@ -528,7 +544,7 @@ function ProblemMessage({ problem }: { problem: ApiProblem }) {
           ? 'minors'
           : mayHaveArrived(problem)
             ? 'unknown'
-            : null;
+            : sameKeyConflict(problem);
   return known === null ? (
     <ErrorState supportCode={problem.supportCode} />
   ) : (
