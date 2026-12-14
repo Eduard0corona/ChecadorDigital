@@ -100,3 +100,16 @@ RF-ADM-014 BLK-F1-020
 RF-AUT-002 BLK-F1-029
 RF-AUT-005 BLK-F1-029
 RF-AUT-006 BLK-F1-029
+
+# BLK-F1-032 (registrado en el cierre, 32h; cierre parcial por D54): los reportes básicos. Se registran los RF cuyos CA tienen todos prueba, como
+# RF-ADM-006 y RF-ADM-002: lo que su descripción agrega y no es CA llega con sus bloques. RF-REP-003: la matriz de una quincena con la leyenda y los
+# totales de cada trabajador (CA1, 32d-1b y la web de 32g-3); los estados de F2 (retardo, ausencias justificadas, vacaciones) llegan con BLK-F2-005 y
+# BLK-F2-010, y mientras un día programado sin marcaje es "Sin registro", nunca "Falta" (D63). RF-REP-010: el centro con 12 % sin convenio aceptado,
+# destacado con su lista (CA1, 32d-2); el porcentaje de resúmenes semanales confirmados es de BLK-F1-028 (D54 DD-4). RF-REP-011: RH de la razón social
+# A ve solo a A en el servidor (CA1, 32c-1, 32c-2 y 32d-1) y el filtro guardado "Planta — turno noche" se reutiliza (CA2, 32g-3, en este navegador).
+# No se registran (D54): RF-REP-001 (su CA1, el retardo avisado, se acredita con BLK-F2-005), RF-REP-006 (su CA1, la hora extra autorizada, con
+# BLK-F2-011) ni RF-REP-012 (su CA1, la exportación asíncrona de 50,000 filas con aviso web, es la parte pendiente del bloque, después de BLK-F1-021);
+# sus pruebas provisionales no llevan el nombre del CA para no acreditarlo.
+RF-REP-003 BLK-F1-032
+RF-REP-010 BLK-F1-032
+RF-REP-011 BLK-F1-032

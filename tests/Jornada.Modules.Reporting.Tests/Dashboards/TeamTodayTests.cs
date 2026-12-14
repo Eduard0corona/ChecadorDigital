@@ -58,9 +58,9 @@ public sealed class TeamTodayTests
     }
 
     [Fact]
-    public void RF_REP_001_CA1_adapted_the_shift_of_22_00_with_40_scheduled_at_22_15_has_35_present_and_5_not_registered()
+    public void RF_REP_001_D54_interim_the_shift_of_22_00_with_40_scheduled_at_22_15_has_35_present_and_5_not_registered()
     {
-        // DD-3: without the notices of BLK-F2-005 there is no "2 con retardo avisado"; late and lateNotified stay null.
+        // D54 (DD-3): CA1 is not credited until BLK-F2-005; without its notices there is no "2 con retardo avisado", late and lateNotified stay null.
         var now = At(2027, 3, 10, 22, 15);
         var tenPm = At(2027, 3, 10, 22);
         var night = Enumerable.Range(0, 40).Select(worker => Fact(worker, start: tenPm, shift: TenPm)).ToList();

@@ -12,7 +12,11 @@ códigos de recuperación y vuelve a entrar con el código de la app. Desde BLK-
 termina en su página de inicio, el tablero de RH (UX-070 básico); como el job no corre `Jornada.Worker`, no hay hechos
 diarios y la página muestra el camino al asistente. Desde la parte 32g-2 abre después "Mi equipo hoy" (UX-050), que por
 lo mismo muestra su estado vacío, y exporta la lista en CSV: dentro de la autenticación reciente del segundo inicio se
-descarga con su BOM y el nombre que da la API; pasada, la página pide confirmar la identidad.
+descarga con su BOM y el nombre que da la API; pasada, la página pide confirmar la identidad. Desde BLK-F1-021 (parte
+21d) la siembra deja al trabajador tres notificaciones sin leer, escritas en `notif.Notification` como las escribirán
+los productores de la parte 21e, y `specs/web-notifications.spec.ts` sigue la campana del encabezado hasta la bandeja
+(UX-040): abre dos (cada una se marca leída y lleva a su pantalla), marca todo como leído y filtra las sin leer, con axe
+y capturas a 360 y 1280 px.
 
 `pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
 porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.

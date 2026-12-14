@@ -105,7 +105,8 @@ Todas las respuestas 4xx/5xx usan `application/problem+json`:
 | `ScheduleViolatesLaw` | 422 | Horario que viola regla `block` de RN-047 (menores) |
 | `ExportReasonRequired` | 422 | Exportación para la autoridad sin motivo o referencia (RF-AUT-005) |
 | `SensitiveExportJustificationRequired` | 422 | Incluir coordenadas o selfies sin justificación (RF-AUT-002 CA2) |
-| `ReportTooLarge` | 422 | Consulta en pantalla > 10,000 filas: usar exportación (RNF-011) |
+| `ReportTooLarge` | 422 | Consulta en pantalla o exportación síncrona (`GET …/export`) > 10,000 filas: usar `POST /exports/reports` (RNF-011) |
+| `ReportOptionNotAvailable` | 422 | Opción válida de un reporte que todavía no se ofrece: `mode=asClosed`, granularidad `year` o `payPeriod` mientras no existan los periodos de nómina, o `format=xlsx\|pdf` en la exportación síncrona |
 | `LegalHoldActive` | 409 | Operación de supresión o purga bloqueada por legal hold (D28) |
 | `ExportFileExpired` | 409 | Pedir enlace de un archivo de exportación ya vencido (7 días): hay que generar la exportación otra vez |
 | `DownloadLinkExpired` | 410 | Token de descarga vencido (≤ 24 h, D39): pedir uno nuevo con `/download-links` |
@@ -256,6 +257,7 @@ Un token lleva **un solo** `tenant_id` (05 §8.1); `TenantResolutionMiddleware` 
 | API-Requests, API-Vacations, API-Overtime | S | T | O | A | O R | O R | — | — | — | — | R |
 | API-Approvals (bandeja, decisiones y delegaciones) | — | T | O (reasignar) | A | — | — | — | — | — | — | — |
 | API-Team (mi equipo hoy) | — | T | O | A | — | — | — | — | — | — | R |
+| API-Team (exportación CSV de la lista) | — | T | O | A | — | — | — | — | — | — | — |
 | API-Admin-Organization (razones sociales, centros, estructura, equipos, trabajadores, importación, invitaciones) | — | — | O | A | — | O R | — | — | — | — | R |
 | API-Kiosks (administración de kioscos y credenciales) | — | — | O R (credenciales: O) | A | — | — | O | — | — | — | R |
 | API-Geofences (geocercas y simulación; reautenticación) | — | — | O | A | — | O R (historial) | O R | — | — | — | R |
@@ -267,6 +269,7 @@ Un token lleva **un solo** `tenant_id` (05 §8.1); `TenantResolutionMiddleware` 
 | API-Privacy-Admin (ARCO) | S (crear y consultar propias) | — | O | A | — | O R | — | — | — | — | — |
 | API-PayPeriods | — | — | O | A | O | O R | — | — | — | — | R |
 | API-Reports, API-Metrics | S (propios) | T | O | A | O | O | — | G | — | — | R |
+| API-Reports (exportación síncrona) y API-Exports (reportes) | — | T | O | A | O | O | — | — | — | — | — |
 | API-Exports (autoridad) | S (constancia propia) | — | O | A | — | O (si se otorga) | — | — | — | — | — |
 | API-Exports (nómina) | — | — | O | A | O | — | — | — | — | — | — |
 | API-Integrity | — | — | O R | A R | — | O R | — | — | — | — | R |
@@ -288,7 +291,7 @@ La matriz fina (permiso por endpoint) vive en `PermissionMatrix` y se publica en
 
 ## 3. Catálogo de endpoints
 
-Rutas relativas a `/api/v1` salvo indicación. Columna **Idem.**: `K` = `Idempotency-Key` obligatoria · `N` = clave natural (`clientPunchId`/`clientNoticeId`) · `E` = `If-Match` · `—` = no aplica. Roles con las abreviaturas de §2.3; el alcance se aplica siempre. Las respuestas de lista usan la envoltura de §1.5.
+Rutas relativas a `/api/v1` salvo indicación. Columna **Idem.**: `K` = `Idempotency-Key` obligatoria · `N` = clave natural (`clientPunchId`/`clientNoticeId`) · `E` = `If-Match` · `—` = no aplica. Roles con las abreviaturas de §2.3; el alcance se aplica siempre. Las respuestas de lista usan la envoltura de §1.5. Columna **Traza**: los requisitos que la ruta cumple o alimenta, completos. Cuando otros bloques implementan uno de esos RF sin construir la ruta (consumen su dato o cumplen el RF de forma transversal), el propósito nombra al bloque **dueño** de la ruta (`dueño: BLK-…`): la traza no cambia y `tools/build_matrix.py` asigna el grupo de la ruta solo a ese bloque en 10 §3.7.
 
 ### API-System — tiempo, salud, versión
 
@@ -558,7 +561,7 @@ La aprobación de una corrección **solicitada por el trabajador** se hace desde
 | GET | `/me/timesheets/{timesheetId}` | Contenido por día, `contentSha256`, versión y plazo (`responseDueAt` = entrega + 5 días naturales, D37) | EMP | — | RN-169 |
 | POST | `/me/timesheets/{timesheetId}/acknowledge` | "Estoy de acuerdo" `{contentSha256}` | EMP | K | RN-188, D21 |
 | POST | `/me/timesheets/{timesheetId}/object` | Objeción por días → **un solo caso** para RH con los días objetados (no crea correcciones; RH las propone después) | EMP | K | D29, D37, RN-169 |
-| GET | `/timesheets?weekStart=&status=&workSiteId=` | Avance de conformidad | MGR (R), HR, ADM, PAY (R), AUD (R) | — | RF-REP-010 |
+| GET | `/timesheets?weekStart=&status=&workSiteId=` | Avance de conformidad (dueño: BLK-F1-028, D54 DD-4); alimenta el porcentaje de resúmenes confirmados, objetados y sin respuesta del reporte de calidad del registro | MGR (R), HR, ADM, PAY (R), AUD (R) | — | RF-COR-009, RF-REP-010, NRM-016 |
 | GET | `/timesheet-objection-cases?status=` · GET `/{caseId}` | Casos de objeción (D29) | HR, ADM | — | D29 |
 | POST | `/timesheet-objection-cases/{caseId}/assign` · `/resolve` | Asignar y cerrar el caso; se resuelve con correcciones creadas con `POST /corrections` y `objectionCaseId` (el trabajador las acepta o rechaza, D14) o con `resolutionCode = NoChangeNeeded` y explicación | HR, ADM | K | D29 |
 
@@ -678,6 +681,7 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
 | Método | Ruta | Propósito | Roles | Idem. | Traza |
 |---|---|---|---|---|---|
 | GET | `/team/today?scope=direct\|chain&shift=&date=` | Contadores y lista ordenada por urgencia; `If-None-Match` (sondeo de 30 s) | MGR, HR, ADM | — | RF-REP-001, UX-050, D31 |
+| GET | `/team/today/export?scope=direct\|chain&shift=&date=&separator=comma\|semicolon\|tab` | CSV síncrono de la lista de `GET /team/today` (REP-003, UX-050 "Exportar lista"): todas las personas en el orden de la pantalla y con el mismo alcance; en un día pasado, la lista y el CSV deben mostrar la intersección del alcance actual y el de esa fecha (D54 DD-1, reglas en D63). Brecha pendiente: hoy `main` filtra `date` = ayer solo con el alcance de hoy, y la corrección va en un PR de código de BLK-F1-032. UTF-8 con BOM, `no-store`, entrada `ReportExported` en la bitácora sin nombres; más de 10,000 personas → `422 ReportTooLarge` (dueño: BLK-F1-032) | MGR, HR, ADM — reauth | — | RF-REP-001, RF-REP-011, RF-REP-012, UX-050 |
 | GET | `/employees/{employeeId}/workdays?from=&to=` · `/{workdayDate}` | Jornada de un trabajador (vista jefe/RH) | MGR, HR, ADM, PAY, AUD | — | UX-055 |
 
 `GET /team/today` → `{"asOf":"…","date":"2027-01-15","counters":{"scheduled":24,"present":18,"working":16,"onBreak":2,"late":3,"lateNotified":2,"notRegistered":2,"absentJustified":1,"traveling":1,"remote":3,"underReview":1,"alerts":1},"people":[{"employeeId":"…","displayName":"Diego Ruiz","initials":"DR","state":"NotRegistered","firstClockIn":null,"workMode":"OnSite","notice":{"type":"LateArrival","estimatedArrival":"09:30","reasonCode":"Transport"},"flags":["Late"]}]}`. Ausencias médicas aparecen como `AbsentJustified` sin tipo (RN-122).
@@ -762,6 +766,7 @@ La ratificación se resuelve en la bandeja (`subjectType = OvertimeRecord`; `cha
 | GET | `/dashboards/today?scope=&workSiteId=&departmentId=` | Tablero del día (presencia, retardos, faltantes, en revisión; MET-005, REP-003) | MGR, HR, ADM | — | RF-REP-001, RNF-011 |
 | GET | `/dashboards/period?role=&granularity=week\|month\|year\|payPeriod&from=&to=&groupBy=` | Tablero de periodo por rol (mosaicos de 04 §5) desde `rep.PeriodUnitFact` y hechos | MGR, HR, ADM, PAY, AUD, EXE (G) | — | RF-REP-002 |
 | GET | `/reports/{reportCode}?from=&to=&granularity=day\|week\|month\|year\|payPeriod&groupBy=employer\|workSite\|department\|team\|manager\|employee&mode=asClosed\|current&…` | Reporte en pantalla; `reportCode` = `REP-###` de 04 §4 con formato en pantalla, o su alias (tabla siguiente); `mode` para periodos cerrados (04 §2.8) | MGR (T), HR, ADM, PAY, AUD; EXE (G, sin `groupBy=employee`) | — | RF-REP-003..011 |
+| GET | `/reports/{reportCode}/export?…&format=csv&separator=comma\|semicolon\|tab` | Exportación síncrona del reporte en pantalla con sus mismos filtros (sin `limit` ni `cursor`) y su mismo alcance (en días pasados, la intersección del alcance actual y el de cada fecha, D54 DD-1): CSV UTF-8 con BOM, `no-store`, entrada `ReportExported` en la bitácora sin datos personales; más de 10,000 líneas → `422 ReportTooLarge` (para eso, `POST /exports/reports`); `format=xlsx\|pdf` → `422 ReportOptionNotAvailable` | MGR (T), HR, ADM, PAY, AUD — reauth; REP-019 solo HR, ADM, AUD (al jefe y a nómina, 404, como al leerlo) | — | RF-REP-011, RF-REP-012 |
 | GET | `/metrics/{metricCode}/series?from=&to=&granularity=&groupBy=` | Serie temporal de una métrica `MET-###` de 04 §3 (`met/v1`), con `n_prov` y `n_disp` | MGR, HR, ADM, PAY, AUD, EXE (G) | — | RF-REP-002 |
 | GET | `/reports/punch-map?from=&to=&workSiteId=` | Mapa de marcajes REP-023 (web; reautenticación + grant de ubicación; coordenadas solo dentro de su retención de 90 días, D34) | HR, ADM | — | RF-REP-014, D31 |
 | GET | `/me/reports/summary?granularity=&from=&to=` | Resumen propio (alias de `/me/summary`) | EMP | — | RF-MAR-013 |
@@ -785,7 +790,7 @@ Los reportes en pantalla leen `rep.DailyEmployeeFact`/`rep.WeeklyEmployeeFact`/`
 |---|---|---|---|---|---|
 | POST | `/exports/authority` | Paquete probatorio para inspección o juicio (ZIP + manifiesto JWS) | HR, ADM, AUD (si se otorga) — reauth | K | RF-AUT-001..006, SEC-054 |
 | POST | `/exports/payroll` | Exportación de nómina con layout (incluye ajustes y marcas de disputa) | PAY, HR | K | RF-INT-002/003 |
-| POST | `/exports/reports` | Reporte en CSV (UTF-8 con BOM), XLSX o PDF | MGR, HR, ADM, PAY, AUD | K | RF-REP-012 |
+| POST | `/exports/reports` | Reporte en CSV (UTF-8 con BOM), XLSX o PDF. Asíncrono (D54): `202` con `Location`, cola `exports`, archivo en Blob privado y aviso web al terminar; el alcance se revalida al generar y al descargar | MGR, HR, ADM, PAY, AUD | K | RF-REP-012, D54 |
 | POST | `/employees/{employeeId}/certificates` | Constancia para un (ex)trabajador | HR | K | RF-MAR-014 |
 | GET | `/exports?kind=&status=` · GET `/exports/{exportId}` | Estado, progreso, archivos con SHA-256, manifiesto, código de verificación, corte | Solicitante, ADM | — | RF-AUT-005 |
 | POST | `/exports/{exportId}/files/{fileId}/download-links` | Emite (o regenera) el enlace de descarga: `{downloadUrl, expiresAt}` con `expiresAt` ≤ 24 h (D39); `409` si el archivo ya venció (7 días) | Solicitante, ADM (reauth para autoridad) | — | D39, SEC-054 |

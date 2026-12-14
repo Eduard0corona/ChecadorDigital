@@ -1,3 +1,6 @@
+using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Notifications.Center;
+using Jornada.Modules.Notifications.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,22 +18,38 @@ public static class NotificationsModule
     /// </summary>
     internal const string Schema = "notif";
 
-    /// <summary>Registers the module in the container: the command and query handlers and validators of this assembly (none yet).</summary>
+    /// <summary>
+    /// Registers the module in the container: the context of the <c>notif</c> schema (BLK-F1-021 part 21b) and the command and query handlers and validators
+    /// of this assembly (the in-app center, part 21c).
+    /// </summary>
     public static IServiceCollection AddNotificationsModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddTenantDbContext<NotificationsDbContext>(Schema);
         return services.AddJornadaApplication(typeof(NotificationsModule).Assembly);
     }
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// Applies the migrations of the <c>notif</c> schema (06 §3.9: today the notifications and their deliveries). Only <c>Jornada.DbMigrator</c> calls it
+    /// (06 §9.1).
+    /// </summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="cancellationToken">Cancels the migration.</param>
+    public static Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        return NotificationsDatabase.MigrateAsync(connectionString, cancellationToken);
+    }
+
+    /// <summary>
+    /// Maps the module endpoints under their own <c>MapGroup</c> (05 §3.3): today the in-app center of the person (07 API-Notifications, BLK-F1-021 part
+    /// 21c). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapNotificationsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapMyNotificationEndpoints();
     }
 }

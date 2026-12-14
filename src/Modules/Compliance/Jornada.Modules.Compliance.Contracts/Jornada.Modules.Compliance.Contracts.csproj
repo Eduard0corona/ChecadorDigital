@@ -5,6 +5,8 @@
     síncronas, comandos publicados y eventos de integración versionados; solo IDs y enumeraciones, nunca datos personales).
     Desde BLK-F1-020: los eventos del convenio y, desde la parte 20h, la consulta de las versiones aceptadas por un trabajador (IComplianceQueries),
     con la que Attendance liga cada jornada a la versión vigente o la marca NoAgreement (RN-168, RN-031). Referencia SharedKernel por EmployeeId.
+    Desde BLK-F1-033 (parte 33a-1), la parte de retención (espacio Retention, consumible por todos los módulos, 05 §3.4): las categorías de datos
+    personales de 06 (DataCategory), con las que cada módulo declara lo que guarda (D56).
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.Compliance.Contracts</RootNamespace>

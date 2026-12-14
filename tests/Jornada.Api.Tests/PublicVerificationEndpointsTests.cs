@@ -432,14 +432,14 @@ public sealed class PublicVerificationEndpointsTests(PublicVerificationApiFactor
         new AuthSensitiveLimits { Requests = 100_001 }.IsValid.ShouldBeFalse();
         new AuthSensitiveLimits { WindowMinutes = 0 }.IsValid.ShouldBeFalse();
         new AuthSensitiveLimits { WindowMinutes = 1_441 }.IsValid.ShouldBeFalse();
-        factory.Services.GetRequiredService<IOptions<AuthSensitiveLimits>>().Value.Requests.ShouldBe(10, "the host reads its configuration");
+        factory.Services.GetRequiredService<IOptions<AuthSensitiveLimits>>().Value.Requests.ShouldBe(10, "without its section the host keeps the limit of 07");
     }
 
     [Fact]
     public void A_wrong_limit_stops_the_host()
     {
-        using var wrong = new WrongLimitsApiFactory();
-        Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:AuthSensitive");
+        Should.Throw<OptionsValidationException>(() => StartupValidation.OfRateLimiting((AuthSensitiveLimits.Section + ":Requests", "0")))
+            .Message.ShouldContain("RateLimiting:AuthSensitive");
     }
 
     [Theory]
@@ -631,15 +631,6 @@ public sealed class PublicVerificationEndpointsTests(PublicVerificationApiFactor
         }
 
         return await client.SendAsync(request, Token);
-    }
-
-    private sealed class WrongLimitsApiFactory : ApiFactory
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            base.ConfigureWebHost(builder);
-            builder.UseSetting(AuthSensitiveLimits.Section + ":Requests", "0");
-        }
     }
 }
 

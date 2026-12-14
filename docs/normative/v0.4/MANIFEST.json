@@ -28,8 +28,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 12097,
-      "sha256": "355134a8857e55cd7ad7d8dd7a8d4b7998ea0350b6df2a7e8fefa7981e3b1841"
+      "bytes": 15466,
+      "sha256": "fe8bed2003685178ddeea1d3ae5e887336fa899eb34b7fa77a84054ae835b36a"
     },
     {
       "path": "README.md",
@@ -39,12 +39,12 @@
     {
       "path": "VALIDATION_RESULTS.txt",
       "bytes": 679,
-      "sha256": "fc8495b5822dc66d900c9e8c5dd4c68bd83766b738de987ac1666e8972a00119"
+      "sha256": "cdf17c80a3a5ae5769d6f9b6b423dcfd51bbccd217aae64e7dd4db4a5f8aaff9"
     },
     {
       "path": "contracts/07-api.md",
-      "bytes": 152125,
-      "sha256": "1edb76161cbd21e64925f027b782c1950526d2ec2d1147870612ca7c50e27d5b"
+      "bytes": 154762,
+      "sha256": "4d414c5895664d35dc3583db30cd0f6f905b78f4a6252680fd7005296c185dbe"
     },
     {
       "path": "database/06-modelo-de-datos.md",
@@ -163,8 +163,8 @@
     },
     {
       "path": "registro-de-aprobaciones.md",
-      "bytes": 16147,
-      "sha256": "e569c621277ac8d920ff319ec333959155e490d0ec80feb7bf2b7e4300085c1d"
+      "bytes": 16184,
+      "sha256": "074cb9d251f3a4a6bbe7707c5fbba8ef9ebb07db73bcb530f80263e024a7d0d8"
     },
     {
       "path": "specs/01-marco-normativo.md",
@@ -203,23 +203,23 @@
     },
     {
       "path": "specs/10-plan-de-implementacion.md",
-      "bytes": 163357,
-      "sha256": "4881d77a1b6abdc71965373a1189eba3ac3b07de8bfd1d4c8123ca9faf28c0f3"
+      "bytes": 177117,
+      "sha256": "fe02d8580310c2e0f53eb6a939009b8d3b83ea63054396cac7768fcdf447b420"
     },
     {
       "path": "specs/12-matriz-de-trazabilidad.md",
-      "bytes": 29674,
-      "sha256": "12c3b7b3cd4c83e5ff9fcf7dc8cd1e4e9c6112595c83cfcc4248f3dc6d0956d3"
+      "bytes": 29686,
+      "sha256": "ad88d9ff7d525dd406258a50d0580b35e3bb4eb32da9f13d30575fec9906a7e8"
     },
     {
       "path": "tests/11-estrategia-de-pruebas.md",
-      "bytes": 84910,
-      "sha256": "43dff2e7e154ab20141a11119b100b5ade3b150bf83b8b780b3bebc2196e76dd"
+      "bytes": 84934,
+      "sha256": "7bbd820038667d275557e0138d8dc86808cc1cda980c4f42037c6ddb7e46dc6c"
     },
     {
       "path": "tools/build_matrix.py",
-      "bytes": 19206,
-      "sha256": "7a5943dc9cd97a63ac453c230b095946131624e40bbbde95d648cd06810f9a01"
+      "bytes": 20223,
+      "sha256": "d8a6708beec023185d5b0ff3dd94c50f8836c51440615bb7facc405beb0796db"
     },
     {
       "path": "tools/check_doc_version.py",

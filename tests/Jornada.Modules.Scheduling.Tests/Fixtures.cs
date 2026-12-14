@@ -33,6 +33,14 @@ internal static class Fixtures
         return reading.Definition!;
     }
 
+    /// <summary>A flexible schedule that must be valid, from the object of its <c>flex</c> (RN-043; <see cref="FlexibleScheduleJson"/>).</summary>
+    public static FlexibleSchedule Flex(string flex)
+    {
+        var reading = FlexibleScheduleJson.Parse("""{"flex":""" + flex + "}");
+        reading.Errors.ShouldBeEmpty(string.Join("; ", reading.Errors.Select(static error => $"{error.Path}: {error.Message}")));
+        return reading.Schedule!;
+    }
+
     /// <summary>A day of one segment, with optional breaks, as a definition of Monday.</summary>
     public static DayDefinition Day(string start, string end, string breaks = "", bool continuous = false) =>
         Definition("""{"days":{"Mon":{"segments":[{"start":""" + $"\"{start}\",\"end\":\"{end}\"}}],\"breaks\":[{breaks}],\"continuous\":{(continuous ? "true" : "false")}}}}}}}")
