@@ -26,7 +26,22 @@ interface Sent {
   credentials: RequestCredentials | undefined;
 }
 
-type Answer = Response | 'offline';
+/** An answer of the API: now, no connection, or later (a promise the test settles). */
+type Answer = Response | 'offline' | Promise<Response>;
+
+/** An answer the test gives when it wants: the request waits until then. */
+function later() {
+  let give: (answer: Response) => void = () => undefined;
+  const answer = new Promise<Response>((resolve) => {
+    give = resolve;
+  });
+  return {
+    answer,
+    give: (response: Response) => {
+      give(response);
+    },
+  };
+}
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
@@ -294,6 +309,34 @@ describe('the page UX-132 (/verificar)', () => {
       expect(within(codeRegion()).getByText('Código: 4BF9-2F35')).toBeInTheDocument();
       expect(sent).toHaveLength(2);
     });
+
+    it('takes a verdict away when another code is typed, also one still on its way, so it never stands next to a code it is not of (review of #433)', async () => {
+      const slow = later();
+      api(json(AUTHENTIC), slow.answer);
+      renderPage();
+      const field = screen.getByLabelText('Folio o código de verificación');
+      await userEvent.type(field, 'V7Q2-K9M4-XP3D');
+      await userEvent.click(screen.getByRole('button', { name: 'Verificar código' }));
+      expect(await within(codeRegion()).findByText(/^Auténtico/)).toBeInTheDocument();
+
+      // Another code: the verdict of the first one goes.
+      await userEvent.clear(field);
+      await userEvent.type(field, 'ABCD-EFGH-JKMN');
+      expect(within(codeRegion()).queryByText(/^Auténtico/)).not.toBeInTheDocument();
+
+      // Its verification is on its way when the text changes again: its answer is not shown next to the new text.
+      await userEvent.click(screen.getByRole('button', { name: 'Verificar código' }));
+      expect(within(codeRegion()).getByText('Consultando el código…')).toBeInTheDocument();
+      await userEvent.type(field, 'X');
+      expect(within(codeRegion()).queryByText('Consultando el código…')).not.toBeInTheDocument();
+      slow.give(json(AUTHENTIC));
+      await waitFor(() => {
+        expect(sent).toHaveLength(2);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(within(codeRegion()).queryByText(/^Auténtico/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Verificar código' })).toBeEnabled();
+    });
   });
 
   describe('with the package', () => {
@@ -520,6 +563,48 @@ describe('the page UX-132 (/verificar)', () => {
       ).toBeInTheDocument();
       expect(within(packageRegion()).queryByRole('listitem')).not.toBeInTheDocument();
       expect(sent).toEqual([]);
+    });
+
+    it('takes a verdict away when other files are chosen, also one still running, so it never stands next to files it did not compare (review of #433)', async () => {
+      const slow = later();
+      api(json(AUTHENTIC), slow.answer);
+      const { container } = renderPage();
+      await userEvent.upload(fileInput(container), new File([tramos], 'a.zip'));
+      await userEvent.click(screen.getByRole('button', { name: 'Verificar el paquete' }));
+      expect(
+        await within(packageRegion()).findByText(/^Auténtico/, {}, { timeout: 5000 }),
+      ).toBeInTheDocument();
+
+      // Other files: the verdict of a.zip goes.
+      await userEvent.upload(fileInput(container), new File([utf8('no soy un zip')], 'b.zip'));
+      expect(screen.getByText('Elegiste: b.zip')).toBeInTheDocument();
+      expect(within(packageRegion()).queryByText(/^Auténtico/)).not.toBeInTheDocument();
+
+      // a.zip again, and b.zip chosen while its manifest is being asked about: the answer for a.zip is not shown next to b.zip.
+      await userEvent.upload(fileInput(container), new File([tramos], 'a.zip'));
+      await userEvent.click(screen.getByRole('button', { name: 'Verificar el paquete' }));
+      expect(
+        await within(packageRegion()).findByText(
+          'Consultando el manifiesto y su firma…',
+          {},
+          { timeout: 5000 },
+        ),
+      ).toBeInTheDocument();
+      await userEvent.upload(fileInput(container), new File([utf8('no soy un zip')], 'b.zip'));
+      expect(
+        within(packageRegion()).queryByText('Consultando el manifiesto y su firma…'),
+      ).not.toBeInTheDocument();
+      slow.give(json(AUTHENTIC));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.getByText('Elegiste: b.zip')).toBeInTheDocument();
+      expect(within(packageRegion()).queryByText(/^Auténtico/)).not.toBeInTheDocument();
+      expect(sent).toHaveLength(2);
+
+      // b.zip is verified on its own.
+      await userEvent.click(screen.getByRole('button', { name: 'Verificar el paquete' }));
+      expect(
+        await within(packageRegion()).findByText('Este archivo no es un paquete que podamos leer'),
+      ).toBeInTheDocument();
     });
 
     it('takes the files dropped on its zone', async () => {

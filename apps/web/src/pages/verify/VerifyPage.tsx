@@ -148,6 +148,10 @@ function CodeVerification() {
               maxLength={MAX_TYPED_LENGTH}
               onChange={(event) => {
                 setTyped(event.target.value);
+                // A verdict is of the code that was sent: another text takes it away, and an answer still on its way for the code before is not shown
+                // next to this one (review of #433).
+                run.current++;
+                setState({ kind: 'idle' });
               }}
               spellCheck={false}
               type="text"
@@ -190,9 +194,13 @@ function PackageVerification() {
   const [state, setState] = useState<PackageState>({ kind: 'idle' });
   const run = useRef(0);
 
+  // A verdict is of the files that were compared: other files take it away, and a verification still running for the files before is not shown next
+  // to these, which were never compared (review of #433).
   const choose = (chosen: File[]) => {
+    run.current++;
     setFiles(chosen);
     setError(undefined);
+    setState({ kind: 'idle' });
   };
 
   const verify = () => {

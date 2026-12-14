@@ -1447,6 +1447,26 @@ El resultado se anuncia en una región `aria-live`, con el enlace "Cómo verific
 
   La suite completa de E2E pasa: 7 pruebas en 1.1 min.
 
+### Corrección de la revisión de #433
+
+**MAJOR 4918831563: un veredicto quedaba junto a lo que no se verificó.** Elegir otros archivos (con "Elegir archivo" o soltándolos) cambiaba solo la lista de "Elegiste:". El veredicto anterior se quedaba en la región. Una verificación en curso también terminaba con el veredicto de los archivos de antes, aunque en pantalla ya estuvieran los nuevos. El campo del código hacía lo mismo: otro texto dejaba el veredicto del código anterior. Ahora, en `VerifyPage.tsx`:
+
+- **Paquete:** `choose` incrementa `run` y deja la región vacía (`idle`). Así se descarta el resultado de una verificación en curso, cuya guarda `current === run.current` ya no se cumple. El botón "Verificar el paquete" vuelve a estar disponible para los archivos nuevos.
+- **Código:** el `onChange` del campo hace lo mismo con el código.
+
+Pruebas nuevas en `VerifyPage.test.tsx` (de 17 a 19). La API falsa acepta ahora una respuesta que la prueba entrega cuando quiere (`later`):
+
+- "takes a verdict away when another code is typed…": prueba "Auténtico", luego otro código sin el veredicto anterior, y luego una consulta en curso cuando cambia el texto. Su respuesta llega después y no se muestra.
+- "takes a verdict away when other files are chosen…": prueba "Auténtico" de `a.zip`, luego `b.zip` sin ese veredicto, y luego `b.zip` elegido mientras se consulta el manifiesto de `a.zip`. Comprueba que la respuesta de `a.zip` no se muestra y que `b.zip` se verifica por su cuenta.
+
+Mutaciones, una a la vez y revertidas:
+
+- Sin ninguno de los dos cambios: fallan las dos pruebas.
+- `choose` sin incrementar `run`: falla la del paquete.
+- El campo sin incrementar `run`: falla la del código.
+
+Con `main` en `deb2374`, la suite de la web tiene 74 archivos y 1,589 pruebas. Con Node 22 pasan 1,588 y falla, como se espera, el caso de los bytes después del Deflate. Typecheck, lint y Prettier quedan sin errores.
+
 ### `SUPUESTO:` y `PREGUNTA ABIERTA` de esta parte
 
 Se suman a los de §4 y §7 a §16. Siguen abiertos, y esta parte los usa:
@@ -1509,6 +1529,7 @@ El 19 de §4 queda así: la página no verifica la firma, la envía con el manif
 | TST-111 (11) | axe sin violaciones *serious* ni *critical*, en claro y oscuro, a 360 y 1280 px | `web-verify.spec.ts` |
 | 07 API-PublicVerify | El GET como JSON y el POST con los dos archivos, sin otro contenido del paquete | `verification.test.ts`, `VerifyPage.test.tsx`, `web-verify.spec.ts` |
 | SEC-009 (08) | La verificación por un tercero sin cuenta, sin datos personales en la consola (sin registrar: 31j) | `VerifyPage.test.tsx` |
+| Revisión de #433 (MAJOR 4918831563); UX-132 y RF-AUT-004 | Un veredicto solo junto al código o a los archivos que se verificaron; otra elección lo quita, y una respuesta en curso de lo anterior no se muestra | `VerifyPage.test.tsx` (los dos casos de la corrección) |
 
 ### Comandos y resultados
 
