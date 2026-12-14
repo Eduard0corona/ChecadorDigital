@@ -44,6 +44,29 @@
 
 > **D57, resolución delegada del 12-dic-2026 (PR #336; no es una decisión `D##` nueva):** el dueño aprobó (1) retirar `POST /imports/{id}/complete`: `POST /imports` recibe el CSV completo, persiste el job y responde `202` con `Location`, y los adjuntos conservan la SAS; (2) documentar la excepción WAF por ruta en ADR-009, sin ADR nuevo, sin relajar controles globales ni desactivar la inspección, con el contenido completo validado en la API y el Worker; (3) 20 MB de archivo y 25 MB de cuerpo, en bytes, con `413` también en *chunked*, *multipart* inválido y durante la lectura; (4) idempotencia por `kind` + `FileSha256` con serialización inequívoca y reserva transaccional; (5) `409 ImportAlreadyExists` con `existingImportId` solo para quien puede ver la importación; (6) deduplicación de `Committed` independiente de la vida del job (recibo mínimo sin datos personales e identidad de negocio duradera de los movimientos), sin retención indefinida de datos personales ni cambios a 08; (7) 24 h para llegar a `Committing`, limpieza idempotente, retención legal y borrado verificable; (8) reanudación de `Committing` sin volver a `Failed` tras efectos parciales; (9) los límites iniciales de la política `imports` (S-09), efectivos entre instancias. Ver 05, 06, 07, 10 y ADR-009; las pruebas de RF-ADM-007 CA2 de BLK-F1-009 se conservan y amplían. La verificación del WAF y de los límites en staging sigue pendiente.
 
+> **D57, resolución del dueño del 14-dic-2026 (PR #336; no es una decisión `D##` nueva):** por comentario en el PR #336 ([resolución](https://github.com/Eduard0corona/ChecadorDigital/pull/336#issuecomment-7689909588) y [hilo de limpieza](https://github.com/Eduard0corona/ChecadorDigital/pull/336#discussion_r4909149457)), el dueño resolvió la recuperación de importaciones y la limpieza del CSV:
+>
+> - **Plazos operativos desde la detención en `Committing`:**
+>   - se registran el motivo, el instante y el último avance, con alerta inmediata y recurrente;
+>   - a las **24 h** la alerta escala a operación;
+>   - a las **72 h** se exige intervención y una revisión documentada, con responsable y seguimiento hasta resolver;
+>   - los plazos son configurables, no expiran el job y son independientes de las 24 h previas a `Committing`.
+> - **`Failed`, en ambos modos:** solo tras comprobar en la misma transacción que `AppliedRows = 0` y que no hay efectos con el `SourceId` del job. En ese caso no hay `ImportReceipt` y el archivo se puede volver a subir.
+> - **Efectos parciales o inciertos:**
+>   - se conservan el archivo y la evidencia;
+>   - se reanuda de forma idempotente con el mismo modo, revalidando permisos, versión y hash;
+>   - se registran el solicitante original y quien reanuda;
+>   - los efectos se reconcilian antes de cerrar;
+>   - agotar los reintentos no acredita `Committed`.
+> - **Limpieza al llegar al estado terminal:** empieza ahí, sujeta a D28, D56 y a la verificación del borrado del blob. Ninguna purga borra la última referencia persistente al blob:
+>   - la reserva `Completed` se purga solo si su job ya conserva la referencia y la responsabilidad de limpieza;
+>   - las reservas abortadas o vencidas sin job se borran de forma idempotente, se verifica el borrado y se registra `ImportFileDeleted` sin datos personales;
+>   - si Storage falla, se conserva la referencia, se reintenta y se alerta;
+>   - con retención legal se respeta `HeldSkipped`, y si no se puede evaluar, se pospone y se alerta.
+> - **Alineación:** 05, 06, 07 y BLK-F1-009; la evidencia del WAF de ADR-009 punto 6 sigue pendiente para staging.
+>
+> El dueño dejó la fusión pendiente de verificar estas correcciones y el CI del nuevo commit. Las correcciones posteriores de la revisión automática del PR (*compare-and-set* de las transiciones y de la reanudación, el plazo del `commit`, la limpieza de un job sin filas y `api.IdempotencyRecord`) **no** forman parte de esta resolución: las verifica el dueño al revisar y fusionar el PR.
+
 ## 2. Decisiones del coordinador (no aprobadas por el dueño todavía)
 
 D7 (cliente de API generado desde OpenAPI), D9 (idioma: documentación en español, código en inglés), D15–D21, D25–D41, D45, D46, D49 y D50. Son la mejor propuesta vigente y se siguen, pero pueden reabrirse. Para aprobarlas, el dueño agrega una fila a la tabla 1 con su alcance.
