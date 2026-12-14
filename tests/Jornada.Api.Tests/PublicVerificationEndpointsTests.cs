@@ -432,7 +432,7 @@ public sealed class PublicVerificationEndpointsTests(PublicVerificationApiFactor
         new AuthSensitiveLimits { Requests = 100_001 }.IsValid.ShouldBeFalse();
         new AuthSensitiveLimits { WindowMinutes = 0 }.IsValid.ShouldBeFalse();
         new AuthSensitiveLimits { WindowMinutes = 1_441 }.IsValid.ShouldBeFalse();
-        factory.Services.GetRequiredService<IOptions<AuthSensitiveLimits>>().Value.Requests.ShouldBe(10, "the host reads its configuration");
+        factory.Services.GetRequiredService<IOptions<AuthSensitiveLimits>>().Value.Requests.ShouldBe(10, "without its section the host keeps the limit of 07");
     }
 
     [Fact]

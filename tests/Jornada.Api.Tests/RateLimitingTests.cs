@@ -15,7 +15,8 @@ namespace Jornada.Api.Tests;
 /// <summary>
 /// The quotas of 07 §1.7 that the host counts: the online punches (<c>punch-online</c>; BLK-F1-006 part 6g-2), a token bucket for each person in each
 /// tenant, and the requests of exports (<c>exports</c>; BLK-F1-029 part 29e-3), one for each tenant; past them, a 429 <c>RateLimited</c> that says how long
-/// to wait. The real host with two punches a minute and a burst of two, and two requests of exports an hour (<see cref="RateLimitedApiFactory"/>).
+/// to wait. The real host with two punches a minute and a burst of two, two requests of exports an hour, and three requests of <c>auth-sensitive</c> every
+/// five minutes, whose endpoints are tested in <see cref="PublicVerificationEndpointsTests"/> (<see cref="RateLimitedApiFactory"/>).
 /// </summary>
 public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFixture<RateLimitedApiFactory>
 {
@@ -202,6 +203,18 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
     public void The_host_reads_the_limit_of_the_exports_from_its_configuration()
     {
         factory.Services.GetRequiredService<IOptions<ExportsLimits>>().Value.RequestsPerHour.ShouldBe(2);
+    }
+
+    [Fact]
+    public void The_host_reads_the_limits_of_auth_sensitive_from_its_configuration()
+    {
+        // Values other than those of 07 (10 every 15 minutes), so a section the host did not read would fail here: a bucket of 3 that gets one back
+        // every 100 seconds.
+        var limits = factory.Services.GetRequiredService<IOptions<AuthSensitiveLimits>>().Value;
+        (limits.Requests, limits.WindowMinutes).ShouldBe((3, 5));
+        var bucket = limits.ToTokenBucket();
+        bucket.TokenLimit.ShouldBe(3);
+        bucket.ReplenishmentPeriod.ShouldBe(TimeSpan.FromSeconds(100));
     }
 
     [Fact]
