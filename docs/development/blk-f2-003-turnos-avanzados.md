@@ -1,6 +1,6 @@
 # BLK-F2-003 — Turnos avanzados y validación de horarios (Scheduling)
 
-> **Estado (13-dic-2026):** en curso. La parte 3a (núcleo puro de rotaciones, §2) se fusionó en #375. La parte 3b (RN-047 completa y menores, pura, §3) va en este PR. Las demás están planeadas en §1.
+> **Estado (14-dic-2026):** en curso. La parte 3a (núcleo puro de rotaciones, §2) se fusionó en #375 y la 3b (RN-047 completa y menores, pura, §3) en #386. La parte 3c (núcleo puro del horario flexible, §4) va en este PR. Las demás están planeadas en §1.
 >
 > **Por qué ahora:** el bloque depende de BLK-F1-004 y BLK-F1-016 (10 BLK-F2-003), y los dos están en `main`. La 4e-3 de BLK-F1-004 (domicilio de teletrabajo) no toca horarios. La reorganización del plan de #334 pone este bloque primero en el motor laboral, con "prioridad preferente, no barrera". Ese PR está **propuesto, pendiente del dueño**: este plan no depende de que se apruebe, y la autoridad sigue siendo `main` con README §1.3 (D54 a D63). Por D60, ninguna parte espera a la app: todo lo de este bloque es de backend y web.
 >
@@ -13,7 +13,7 @@
 > - Las banderas de RN-049 y RN-050 (domingo, descanso y 7.º día).
 > - UX-095 completo.
 >
-> **Terminado cuando:** TST-015, TST-016 y TST-019 (sus partes de programación) y los CA de RF-TUR-003, 004 y 007 pasan. Ver §6 para los CA que dependen de otro bloque.
+> **Terminado cuando:** TST-015, TST-016 y TST-019 (sus partes de programación) y los CA de RF-TUR-003, 004 y 007 pasan. Ver §7 para los CA que dependen de otro bloque.
 
 ## 0. Punto de partida
 
@@ -36,12 +36,12 @@ Cada parte es un PR que se puede fusionar por sí solo. El orden es núcleo puro
 1. **3a — núcleo puro de rotaciones (#375, §2).**
    - Implementa: la posición de RN-042 con el desfase de la cuadrilla y la lectura de `PositionsJson` con su forma canónica. También el tipo de día de RN-041 en una rotación y la fila del art. 69 de RN-047 sobre el ciclo.
    - Bloqueo: ninguno.
-2. **3b — RN-047 completa, pura (este PR, §3).**
+2. **3b — RN-047 completa, pura (#386, §3).**
    - Implementa: los art. 61, 63 y 59 de una rotación, leídos de los turnos de sus versiones (por posición, y el semanal por cada 7 días seguidos). Las reglas de menores como funciones puras: `IsUnder16` e `IsUnder18` con `Age16Date` y `MajorityDate`; para < 18, domingo, festivo o `S_d > L_d` programados; para < 16, `L_d ≤ 360`, periodos ≤ 180 min y reposo ≥ 60 min. Los límites salen de `minors_*` del catálogo. También la decisión `warn`/`block`: `block` siempre en menores (nivel F); en lo demás, `schedule_excess_action`.
    - Bloqueo: ninguno. Ver `PA-F2-003-6` y `PA-F2-003-10`, que se siguen con su elección conservadora.
-3. **3c — núcleo puro del horario flexible (RN-043).**
-   - Implementa: la forma de `flex`, `LateRef = CoreStart ?? BandEnd`, `ExpectedStart`, y `S_d` con objetivo diario (`T_d`) o semanal (`L_d`). También `HoursShortfall = max(0, T_d − W_d)` y la clasificación del art. 60 de un día flexible.
-   - Bloqueo: ninguno, con el `SUPUESTO` de la forma (§4). Ver `PA-F2-003-3`.
+3. **3c — núcleo puro del horario flexible (RN-043; este PR, §4).**
+   - Implementa: la forma de `flex` (con los nombres del ejemplo de 06), `LateRef = CoreStart ?? BandEnd`, `ExpectedStart`, y `S_d` con objetivo diario (`T_d`) o semanal (`L_d`). También `HoursShortfall = max(0, T_d − W_d)`, la clasificación del art. 60 de un día flexible y sus tipos de día (RN-041).
+   - Bloqueo: ninguno, con los `SUPUESTO` 10 y 22 a 27 (§5). Ver `PA-F2-003-3` y `PA-F2-003-12`.
 4. **3d — esquema.**
    - Implementa: `sched.ShiftRotation`, `sched.ShiftRotationCrew`, `sched.ShiftOverride` y `sched.WorkWeekDistribution`, con RLS, auditoría, sus restricciones y la migración.
    - Bloqueo: `PA-F2-003-4` (si la rotación se versiona) decide si hacen falta columnas de vigencia. Mientras, se toma la opción conservadora de `SUPUESTO` 9.
@@ -52,17 +52,17 @@ Cada parte es un PR que se puede fusionar por sí solo. El orden es núcleo puro
    - Implementa: `GET/POST /employees/{employeeId}/shift-overrides` (jefe y RH en su alcance), RN-040 paso 1, `DesignatedToWork` (art. 75) y la auditoría, con RF-TUR-003 CA2.
    - Bloqueo: depende de 3d. Ver `PA-F2-003-5` (cómo se deshace o reemplaza).
 7. **3g — plantillas flexibles.**
-   - Implementa: `Flexible` en `/work-schedules` y su día efectivo, incluido lo que el cálculo lee: `S_d` y `ExpectedStart`.
+   - Implementa: `Flexible` en `/work-schedules` y su día efectivo, incluido lo que el cálculo lee: `S_d` y `ExpectedStart`. Lee `flex` con `FlexibleScheduleJson` y resuelve el día con `FlexibleSchedule.Resolve` (3c). También RN-047 de una plantilla flexible y RF-TUR-004 CA1 de punta a punta.
    - Bloqueo: depende de 3c.
 8. **3h — distribuciones acordadas.**
    - Implementa: `GET/POST · PUT /work-week-distributions`, asignarlas, y la advertencia de riesgo del art. 61 (NRM-021, ZG-06) con `LegalRiskAcknowledgedByUserId`.
    - Bloqueo: el documento (`DocumentAttachmentId`) apunta a `compl.Attachment`, que llega con BLK-F2-010. Es la misma situación que `PA-019-2` de BLK-F1-019, así que hace falta una decisión del dueño (`PA-F2-003-7`).
 9. **3i — menores al programar y en el cálculo.**
-   - Implementa: una consulta de `Age16Date` y `MajorityDate` por fecha en `Organization.Contracts`. Con ella, el bloqueo al asignar, sobrescribir o versionar cuando alcanza a un menor (TST-015, parte de programación). También `UnderSixteen` y `UnderEighteen` reales en `WorkdayInputsReader`.
+   - Implementa: una consulta de `Age16Date` y `MajorityDate` por fecha en `Organization.Contracts`. Con ella, el bloqueo al asignar, sobrescribir o versionar cuando alcanza a un menor (TST-015, parte de programación). También `UnderSixteen` y `UnderEighteen` reales en `WorkdayInputsReader`, y `minors_u16_daily_max_hours` en el `S_d` de un horario flexible semanal (`under16DailyMax` de 3c).
    - Bloqueo: depende de 3b, 3e y 3f. Ver `PA-F2-003-6`. La alerta alta y `MinorOvertime` son de BLK-F2-011.
 10. **3j — banderas de RN-049 y RN-050 en la jornada.**
     - Implementa: `IsSundayWork`, `RestDayWorkMinutes = min(W_d, L_d)` en `RestDay`, `HolidayWorkMinutes` en `Holiday`, y el 7.º día consecutivo (TST-019, las partes que no son alertas).
-    - Bloqueo: guardar `SeventhConsecutiveDay` y `HolidayWorkWithoutDesignation` necesita `att.ComplianceAlert`, que es de BLK-F2-011. `WorkedWithoutWeeklyRest` no tiene columna en 06 (§7).
+    - Bloqueo: guardar `SeventhConsecutiveDay` y `HolidayWorkWithoutDesignation` necesita `att.ComplianceAlert`, que es de BLK-F2-011. `WorkedWithoutWeeklyRest` no tiene columna en 06 (§8).
 11. **3k — tolerancias.**
     - Implementa: lo que falte de RF-TUR-007 en la configuración: la ventana de marcaje anticipado y, si el dueño la pide, la tolerancia por plantilla.
     - Bloqueo: `PA-F2-003-8`. RF-TUR-007 CA1 (el retardo) se acredita con BLK-F2-005.
@@ -71,7 +71,7 @@ Cada parte es un PR que se puede fusionar por sí solo. El orden es núcleo puro
     - Bloqueo: `PA-F2-003-9` (si va en este bloque o en el tablero de BLK-F2-011 y BLK-F3).
 13. **3m en adelante — UX-095 completo, en varios PR.**
     - Implementa: turnos partidos y pausas por día, plantillas flexibles y sin horario, rotaciones con su vista previa de 4 semanas y sus cuadrillas, sobrescrituras, distribuciones con documento, validación en vivo y la pestaña de impacto.
-    - Bloqueo: cada pantalla espera a su API. La validación en vivo necesita un endpoint de vista previa que 07 no tiene (§7).
+    - Bloqueo: cada pantalla espera a su API. La validación en vivo necesita un endpoint de vista previa que 07 no tiene (§8).
 
 **Fuera del bloque:** la asignación masiva por filtro o CSV de RF-TUR-010 CA1 (`ImportJob`), el bloqueo en periodo cerrado de RF-TUR-010 CA2 (BLK-F3-001) y el planificador de RF-TUR-011 (Fase 2).
 
@@ -106,7 +106,7 @@ Cada parte es un PR que se puede fusionar por sí solo. El orden es núcleo puro
 
 ## 3. RN-047 completa y menores, pura (parte 3b)
 
-Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquetes nuevos. Las llamarán 3e (guardar y asignar una rotación) y 3i (los menores que alcanza una asignación). Sus `SUPUESTO` son del 12 al 21 (§4).
+Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquetes nuevos. Las llamarán 3e (guardar y asignar una rotación) y 3i (los menores que alcanza una asignación). Sus `SUPUESTO` son del 12 al 21 (§5).
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -121,7 +121,7 @@ Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquete
 | Valores del catálogo (AI-01 §4, invariante 7) | `LegalParameterKeys` (`Platform.Contracts`), `LegalValues.Minors` y `MinorKeys` | Agrega las cuatro claves `minors_*` que faltaban, con los nombres del seed `LFT-2026-05`. `MinorLimits` junta los valores de horarios (`ScheduleLimits`), `week_start_day` y los cinco `minors_*`. No hay valor por defecto: una clave que falta o de otro tipo es un error. Cada día usa la versión vigente en su fecha. |
 | Acción `warn` / `block` (RN-047; `PA-F2-003-6` y `PA-F2-003-10`) | `ScheduleActions`, `Scheduling/Domain/ScheduleActions.cs` | `Decide(hallazgos, alcanzados)` separa lo que bloquea de lo que advierte, en su orden. Un hallazgo de menores bloquea siempre (nivel F). Los demás bloquean si `schedule_excess_action` dice `block` en algún nivel que alcanza la asignación. Sin niveles (una plantilla o rotación guardada sola) advierten. `Parse` acepta solo `warn` y `block`; otro valor es un catálogo mal cargado. |
 
-**Cómo se siguen `PA-F2-003-6` y `PA-F2-003-10`:** con su elección conservadora (§5). Los hallazgos de menores solo salen de `MinorScheduleRules.Of`, que necesita las fechas de un trabajador, así que una plantilla o rotación sola nunca bloquea por menores. Se bloquea domingo, festivo, `S_d > L_d` y la semana sobre el máximo (menor de 18), y más de 6 h al día o de 3 h seguidas sin reposo de 1 h (menor de 16). A quién alcanza una asignación (equipo, centro, razón social u organización) lo decide 3i.
+**Cómo se siguen `PA-F2-003-6` y `PA-F2-003-10`:** con su elección conservadora (§6). Los hallazgos de menores solo salen de `MinorScheduleRules.Of`, que necesita las fechas de un trabajador, así que una plantilla o rotación sola nunca bloquea por menores. Se bloquea domingo, festivo, `S_d > L_d` y la semana sobre el máximo (menor de 18), y más de 6 h al día o de 3 h seguidas sin reposo de 1 h (menor de 16). A quién alcanza una asignación (equipo, centro, razón social u organización) lo decide 3i.
 
 **Pruebas** (75 casos nuevos; el proyecto pasa de 349 a 424):
 
@@ -172,11 +172,94 @@ Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquete
 | `pnpm exec prettier --check docs/development/blk-f2-003-turnos-avanzados.md` | Sin cambios. |
 | `python3 tools/check_rf_tests.py`, `tools/check_sec_tests.py`, `tools/check_banned_packages.py` y `.github/scripts/check-pins.py` | Pasan: TST-090 y TST-093 se cumplen, sin paquetes prohibidos. |
 | `python3 tools/check_expand_contract.py --base origin/main --head HEAD` | Pasa: no hay migraciones. |
-| `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F2-003] RN-047 completa de una rotación y menores, pura (3b)"` | Pasa: un commit `feat(BLK-F2-003)`. |
+| `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F2-003] RN-047 completa de una rotación y menores, pura (3b)"` | Pasa: un commit `feat(BLK-F2-003)` y uno `fix(BLK-F2-003)`. |
 
 No se corre integración: 3b no toca SQL.
 
-## 4. `SUPUESTO`
+## 4. Núcleo puro del horario flexible (parte 3c)
+
+Son funciones puras: sin tablas, migraciones, endpoints, EF, trabajos ni paquetes nuevos, y sin cambios en `openapi/v1.json` ni en el cliente generado. `/work-schedules` sigue rechazando `Flexible` con 400 hasta 3g, que llamará a estas funciones al guardar una plantilla flexible y al resolver su día efectivo. Sus `SUPUESTO` son el 10 (corregido) y del 22 al 27 (§5).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Forma de `flex` (06 ENT-WorkScheduleVersion; `SUPUESTO` 10, 22 y 23) | `FlexibleScheduleJson`, `Scheduling/Domain/FlexibleScheduleJson.cs` | Lee `{"flex":{"bandStart","bandEnd","coreStart","coreEnd","targetDailyMinutes" o "targetWeeklyMinutes","days":[…],"breaks":[…]}}`, con los nombres del ejemplo de 06. Exige exactamente un objetivo. Las horas núcleo van las dos o ninguna, y empiezan dentro de la banda. `days` no repite días, y las pausas tienen la forma de las de una plantilla. Da todos los errores juntos, cada uno con su ruta (`flex.days[1]`), en español, con las mismas piezas de `ScheduleDefinitionJson` (campos, horas y pausas). Rechaza `days` con tramos, que es de un horario fijo, y un horario fijo sigue rechazando `flex`. `Canonical` escribe la forma guardada. |
+| El horario flexible (RN-043) | `FlexibleSchedule`, `Scheduling/Domain/FlexibleSchedule.cs` | La banda y las horas núcleo en hora de reloj (pueden cruzar la medianoche), un objetivo `T_d` o `T_w` en minutos enteros, los días trabajados y sus pausas. El constructor repite las reglas de la lectura para quien lo construya sin texto. |
+| `LateRef` y `ExpectedStart` (RN-043, RN-060) | `FlexibleSchedule.LateRef`, `FlexibleDay.ExpectedStart` | `LateRef = CoreStart ?? BandEnd`. `ExpectedStart` es `LateRef` en la fecha y la zona del día, con la regla de RN-003 para una hora que no existe o que se repite. No hay `ExpectedEndOrdinary`: un día flexible no tiene salida anticipada. El retardo (RN-061) lo mide BLK-F2-005. |
+| Clasificación del art. 60 (RN-045; `SUPUESTO` 10, 24 y 26) | `FlexibleSchedule.Resolve`, `DayDefinition.ResolveSegments` | El intervalo empieza en `bandStart` y es el más corto que, en tiempo real y sin lo que descuentan las pausas que no computan, contiene `T_d`. Esas pausas se descuentan de sus ventanas como en RN-026, con el mismo código que una plantilla (`ResolveSegments`, que ahora comparten). Una pausa solo descuenta la parte de su ventana que cae dentro del intervalo; por eso una pausa cuya ventana queda después de cumplirse el objetivo, toda o en parte, alarga el intervalo solo por lo que descuenta (`EndOf`). Con objetivo semanal, el intervalo dura el mayor `daily_max_hours.*` de la versión legal. Se clasifica con `WorkdayClassifier`, con la ventana nocturna y el umbral del catálogo. |
+| `S_d` (RN-043, RN-046) | `FlexibleDay.Scheduled` | Con objetivo diario, `S_d = T_d`, sea cual sea el tipo del día. Si pasa de `L_d`, RN-047 lo advertirá al guardar (3g). Con objetivo semanal, `S_d = L_d`: el `daily_max_hours` del tipo del día y, para un menor de 16, a lo más `minors_u16_daily_max_hours`, que pasa 3i. |
+| Faltante de horas (RN-043; RF-TUR-004; `SUPUESTO` 25) | `FlexibleDay.HoursShortfall`, `FlexibleSchedule.WeeklyShortfall` | `HoursShortfall = max(0, T_d − W_d)`. Con objetivo semanal es nulo por día, y por semana es `max(0, T_w − W_w)`. Solo es la cifra: si es informativa o una incidencia lo decide quien la use (`PA-F2-003-12`). |
+| Tipos de día (RN-041; `SUPUESTO` 27) | `FlexibleSchedule.KindOf` y `RestDays`, `WeeklyRest.OfWeek` | Un día de `days` es `Workday`. Los demás son libres y se designan como en una plantilla semanal: primero el domingo. La regla está ahora en `WeeklyRest.OfWeek`, y la usan `ScheduleDefinition` y `FlexibleSchedule`. |
+| Valores del catálogo (AI-01 §4, invariante 7) | `ScheduleLimits` | La ventana nocturna, el umbral de mixta y los tres máximos diarios llegan en `ScheduleLimits`, de la versión legal del día. No hay constantes legales: los únicos números fijos son los minutos de un día y de una semana, que limitan la forma. |
+
+**Cómo se sigue `PA-F2-003-3`:** con su elección conservadora (§6), que 3c fija así:
+
+- **Los nombres son los de 06.** El ejemplo de 06 ya nombra `bandStart`, `bandEnd`, `coreStart` y `targetDailyMinutes`. Por eso `SUPUESTO` 10 se corrige: decía `targetMinutes` y `weeklyTargetMinutes`, y que 06 no nombraba campos. El objetivo semanal se llama `targetWeeklyMinutes`, por simetría.
+- **Las horas núcleo van completas y dentro de la banda.** Así `LateRef` nunca queda después del fin de la banda, como dice RF-TUR-004.
+- **El día se clasifica desde el primer minuto de la banda** (`SUPUESTO` 10). Es fijo y se conoce antes de la hora real, como pide RN-045 para el horario programado. Su límite: una entrada más tardía puede dar un tipo más estricto. Por ejemplo, con banda de 13:00 a 16:00 y 8 h, desde las 13:00 el día es mixto (máximo 7.5 h), pero quien entra a las 16:00 trabaja hasta las 24:00, con 4 h nocturnas. La clasificación real se sigue guardando como `ActualWorkdayType` (RN-045). Si el dueño prefiere el tipo más estricto de toda la banda, cambia una línea de `Resolve`.
+- **Con objetivo semanal**, el intervalo dura el mayor máximo diario (`SUPUESTO` 24), así que el tipo no depende del `L_d` que decide.
+
+**Pruebas** (92 casos nuevos; el proyecto pasa de 424 a 516):
+
+- `Flexible/FlexibleScheduleJsonTests` (47 casos):
+  - La lectura y su forma canónica, con los campos del ejemplo de 06 y sus `null`, un objetivo semanal, y banda, horas núcleo y pausa que cruzan la medianoche.
+  - Cada rechazo con su ruta (42 casos): JSON inválido o demasiado anidado, falta `flex`, la banda, las horas núcleo (incompletas, fuera de la banda por un minuto, sin duración), los dos objetivos o ninguno, los rangos y tipos de cada objetivo, los días (faltan, vacíos, de más, desconocidos, repetidos), las pausas (de otro tipo, más largas que su ventana, lactancia que no computa, más de 24 h con el objetivo), campos desconocidos o repetidos y `days` con tramos.
+  - Todos los errores juntos, y que un horario fijo no se lee como flexible ni al revés.
+- `Flexible/FlexibleScheduleTests` (45 casos):
+  - `LateRef` con y sin horas núcleo, en sus bordes y cruzando la medianoche. `ExpectedStart` en la Ciudad de México.
+  - El ejemplo de RN-043 y RF-TUR-004 (banda de 07 a 10, 8 h; entra 09:45 y sale 17:50).
+  - `HoursShortfall` en el borde y sin negativos. El faltante semanal, y el tiempo trabajado negativo.
+  - `S_d` con objetivo diario (también nocturno) y semanal (por tipo), con máximos del catálogo distintos del seed, con el máximo mixto como el mayor, y con el tope de menor de 16.
+  - Los cinco ejemplos de RN-045 como bandas, la clasificación desde el inicio de la banda y no desde su fin, y las pausas que no computan (alargan el intervalo) o que sí computan (no lo alargan).
+  - Una pausa que no computa y cae después de cumplirse el objetivo, toda o en parte (23:00–00:00, 20:30–21:30, 20:00–21:00 con 6 h desde las 14:00), no alarga el intervalo: el día queda de 14:00 a 20:00, diurno. Una que el objetivo sí alcanza lo alarga solo por lo que descuenta, también con una ventana más larga que la pausa. Con objetivo semanal, una pausa después del mayor máximo no vuelve mixto el día (`S_d` = 8 h y no 7.5 h). Y un barrido de la ventana de una pausa de 60 minutos, de una y dos horas, en cada cuarto de hora de las 24 h desde la banda: lo clasificado siempre suma el objetivo.
+  - El cambio de horario de Ciudad Juárez: 8 h reales desde las 22:00 y una banda dentro de la hora que no existe.
+  - Los tipos de día de RN-041: su ejemplo, y las 127 combinaciones de días × 7 inicios de semana × 1 a 3 descansos contra la plantilla semanal equivalente.
+  - El día que no se trabaja y las reglas del constructor.
+
+**Mutaciones:** 32 cambios a mano en las reglas nuevas, uno a la vez. Todos hacen fallar al menos una prueba, menos uno equivalente:
+
+- `LateRef`: desde `BandStart`, o sin mirar las horas núcleo. `ExpectedStart` en `BandStart`.
+- Faltante: sin el `max(0, …)`, y el semanal también con objetivo diario.
+- `S_d`: siempre `L_d`, el mayor máximo con objetivo semanal, o sin el tope de menor de 16.
+- Clasificación: el intervalo desde `BandEnd` o desde `LateRef`, sin alargarlo por las pausas, alargándolo por todas las pausas que no computan aunque caigan fuera (la forma anterior a la revisión), con el máximo diurno en vez del mayor (objetivo semanal), en hora de reloj, o sin descontar las pausas.
+- Forma: el constructor sin exigir un solo objetivo o con horas núcleo fuera de la banda. En la lectura, los dos objetivos o ninguno, campos desconocidos en `flex` o en la raíz, `days` con tramos, horas núcleo incompletas o fuera de la banda, banda sin duración, días repetidos o vacíos, objetivos de 0 o sobre el máximo, y más de 24 h con las pausas.
+- Tipos de día: los descansos sin mirar los días trabajados.
+
+Siete no compilaban como cambio directo (CS0162, código inalcanzable, y CA1822) y se escribieron con una condición falsa en tiempo de ejecución. El que sobrevive es quitar `Order()` de `Canonical`: un `FrozenSet` de pocos días ya se recorre en orden, pero eso no está garantizado, así que se deja.
+
+**Sin RF en `tools/gates/implemented-rf.txt`:** ningún CA queda cubierto de punta a punta. RF-TUR-004 CA1 se cumple con marcajes reales, con la plantilla guardada y el día efectivo de 3g y el cálculo de la jornada. CA2 es un retardo, que mide BLK-F2-005 (§7). Por eso las pruebas se nombran por su regla (`RN_043_…`, `RN_045_…`) o `RF_TUR_004_…` sin `CA`.
+
+**Trazabilidad de 3c:**
+
+| Origen | Código | Pruebas |
+|---|---|---|
+| RN-043 (forma); 06 ENT-WorkScheduleVersion `flex`; `PA-F2-003-3` | `FlexibleScheduleJson.Parse`, `Canonical`; constructor de `FlexibleSchedule` | `FlexibleScheduleJsonTests.RN_043_a_flexible_definition_is_read_and_stored_in_one_form`, `The_fields_of_the_example_of_06_…`, `A_band_core_hours_and_a_break_that_cross_midnight_…`, `A_flexible_definition_is_refused_with_the_path_of_its_field`, `Every_reason_comes_at_once`, `A_fixed_definition_is_not_a_flexible_one_…`; `FlexibleScheduleTests.A_flexible_schedule_keeps_its_rules_…` |
+| RN-043 (`LateRef`); RN-060 (`ExpectedStart`); RF-TUR-004 | `FlexibleSchedule.LateRef`, `FlexibleDay.ExpectedStart` | `FlexibleScheduleTests.RN_043_the_late_reference_is_the_start_of_the_core_hours_or_else_the_end_of_the_band`, `RN_060_the_expected_start_of_a_flexible_day_…`, `RF_TUR_004_a_band_of_07_to_10_with_a_target_of_8_hours_…` |
+| RN-043 (`S_d`); RN-046; NRM-020 | `FlexibleSchedule.Resolve`, `FlexibleDay.Scheduled` | `FlexibleScheduleTests.RN_043_with_a_daily_target_the_scheduled_minutes_are_the_target_…`, `RN_043_with_a_weekly_target_the_scheduled_minutes_are_the_daily_maximum_…`, `The_scheduled_minutes_of_a_weekly_target_…_legal_values`, `RN_046_with_a_weekly_target_a_worker_under_16_…` |
+| RN-043 (`HoursShortfall`); RF-TUR-004 | `FlexibleDay.HoursShortfall`, `FlexibleSchedule.WeeklyShortfall` | `FlexibleScheduleTests.RN_043_the_shortfall_of_a_day_…_never_negative`, `RF_TUR_004_with_a_weekly_target_the_shortfall_is_of_the_week_…`, `A_negative_time_worked_…`, `RF_TUR_004_a_band_of_07_to_10_…` |
+| RN-045 (art. 60 de un día flexible); RN-003; RN-026; NRM-019 | `FlexibleSchedule.Resolve`, `DayDefinition.ResolveSegments` | `FlexibleScheduleTests.RN_045_a_flexible_day_is_classified_on_the_target_from_the_start_of_the_band`, `RN_045_…_from_the_first_minute_of_its_band_and_not_from_its_end`, `RN_045_the_breaks_that_do_not_count_lengthen_…`, `RN_045_a_break_that_does_not_count_and_falls_after_the_target_…`, `RN_045_a_break_that_the_target_reaches_lengthens_the_interval_only_by_what_it_deducts`, `RN_045_the_time_classified_is_the_target_wherever_the_window_…`, `RN_046_with_a_weekly_target_a_break_after_the_longest_maximum_…`, `RN_003_in_Ciudad_Juarez_the_target_of_a_night_…_is_real_time` |
+| RN-041 (tipos de día) | `FlexibleSchedule.KindOf`, `RestDays`, `WeeklyRest.OfWeek` | `FlexibleScheduleTests.RN_041_the_days_of_a_flexible_schedule_have_the_kinds_of_a_weekly_template_…`, `A_day_the_flexible_schedule_does_not_work_…`; las de plantillas y rotaciones que ya existían (`DayKindTests`, `ShiftRotationCycleTests`) |
+| AI-01 §4 (invariante 7) | `ScheduleLimits` en `Resolve` | `FlexibleScheduleTests.The_scheduled_minutes_of_a_weekly_target_…_legal_values` |
+
+**Comandos y resultados (14-dic-2026):**
+
+| Comando | Resultado |
+|---|---|
+| `dotnet restore --locked-mode Jornada.slnx` | Restaura sin cambios en los `packages.lock.json`. |
+| `dotnet build Jornada.slnx -c Release -warnaserror` | Compila: 0 advertencias y 0 errores. `openapi/v1.json` no cambia. |
+| `dotnet test --project tests/Jornada.Modules.Scheduling.Tests -c Release --no-build` | 516 de 516 (0 fallidas, 0 omitidas). |
+| `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build` | 225 de 225. |
+| `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build` | 42 de 42. |
+| `dotnet format whitespace Jornada.slnx --verify-no-changes --include` con los 9 `.cs` cambiados | Sin cambios. |
+| `pnpm exec prettier --check docs/development/blk-f2-003-turnos-avanzados.md` | Sin cambios. |
+| `python3 tools/check_rf_tests.py`, `tools/check_sec_tests.py`, `tools/check_banned_packages.py` y `.github/scripts/check-pins.py` | Pasan: TST-090 y TST-093 se cumplen, sin paquetes prohibidos. |
+| `python3 tools/check_expand_contract.py --base origin/main --head HEAD` | Pasa: no hay migraciones. |
+| `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F2-003] Núcleo puro del horario flexible (3c)"` | Pasa: un commit `feat(BLK-F2-003)`. |
+
+No se corre integración: 3c no toca SQL.
+
+**MAJOR de la revisión de #393:** `Resolve` alargaba el intervalo con todos los minutos esperados de las pausas que no computan, aunque `ResolveSegments` solo descuenta la parte de cada ventana que cae dentro. Con banda de 14:00, 6 h y una comida de 23:00 a 00:00, clasificaba de 14:00 a 21:00 (mixta, 60 minutos nocturnos) cuando 6 h desde las 14:00 son diurnas (RN-045), y con objetivo semanal daba `S_d` mixto (RN-046). Ahora el intervalo termina cuando el tiempo sin lo descontado llega al objetivo (`EndOf`): cada pausa toma los primeros minutos de lo que queda de su ventana, así que en un intervalo más corto toma los mismos minutos recortados en su fin, y basta buscar ese instante dentro de `objetivo + pausas que no computan`. Con pausas dentro del intervalo el resultado no cambia (las pruebas anteriores siguen igual). Volver a la forma anterior hace fallar 4 pruebas nuevas.
+
+## 5. `SUPUESTO`
 
 1. `SUPUESTO:` **`PositionsJson` es un arreglo** con una entrada por posición desde la posición 0, así que `CycleLengthDays` es su longitud (06 solo dice "posición → `WorkScheduleVersionId` + día o `Rest`"). Una entrada es `"Rest"` o `{"workScheduleVersionId","day"}`: el turno de ese día de esa versión, con sus tramos, pausas y clasificación.
 2. `SUPUESTO:` **un ciclo tiene de 2 a 366 días** y al menos un turno. El tope cabe en `smallint` y cubre un ciclo anual. Un ciclo de 1 día es una plantilla diaria, y uno sin turnos no programa nada.
@@ -187,7 +270,7 @@ No se corre integración: 3b no toca SQL.
 7. `SUPUESTO:` **los límites legales salen del catálogo versionado** (`weekly_rest_days_per_6_worked`, `week_start_day` y, en 3b, `daily_max_hours.*`, `weekly_max_ordinary_hours` y `minors_*`), nunca de constantes (invariante 7). El único 7 del código es el número de días de una semana.
 8. `SUPUESTO:` **ninguna regla legal se acepta en silencio.** Lo que advierte (art. 61, 59, 63 y 69) se guarda solo con `acceptWarnings` y queda en `ValidationResultJson`, como en 4b-2; con `schedule_excess_action = block` en un nivel alcanzado, bloquea al asignar (`SUPUESTO` 20). Lo de menores bloquea siempre, sin `acceptWarnings` (RN-047, nivel F; RN-051; NRM-024).
 9. `SUPUESTO:` **una rotación con asignaciones no cambia sus posiciones, su ancla, su longitud ni sus desfases en la misma fila** (3d y 3e, hasta `PA-F2-003-4`). Hacerlo reescribiría días pasados, y con ellos las jornadas ya calculadas. `PUT` solo cambia el nombre y el estado, y agrega cuadrillas nuevas. Un cambio de ciclo es una rotación nueva con su asignación desde una fecha.
-10. `SUPUESTO:` **la forma de `flex`** (3c): `{"bandStart","bandEnd","coreStart"?,"coreEnd"?,"targetMinutes"?, "weeklyTargetMinutes"?,"days":[…]}`. Lleva exactamente uno de los dos objetivos y los días de la semana que se trabajan. La clasificación del art. 60 de un día flexible usa el intervalo `[bandStart, bandStart + T_d]` más las pausas no computables. 06 solo nombra `flex`, sin campos.
+10. `SUPUESTO:` **la forma de `flex`** (3c; corregido al implementarla): `{"flex":{"bandStart","bandEnd","coreStart"?,"coreEnd"?,"targetDailyMinutes"?,"targetWeeklyMinutes"?,"days":[…],"breaks"?:[…]}}`. `bandStart`, `bandEnd`, `coreStart` y `targetDailyMinutes` son los nombres del ejemplo de 06; `coreEnd`, `targetWeeklyMinutes`, `days` y `breaks` no salen en él. Lleva exactamente uno de los dos objetivos y los días de la semana que se trabajan. La clasificación del art. 60 de un día flexible usa el intervalo `[bandStart, bandStart + T_d]` más las pausas no computables (`SUPUESTO` 24 y 26). Este `SUPUESTO` decía antes `targetMinutes` y `weeklyTargetMinutes`, y que 06 solo nombraba `flex`, sin campos: el ejemplo de 06 sí los nombra (§8).
 11. `SUPUESTO:` **los días evaluados de una rotación son los de 4b-2:** desde el primer día de su asignación (o desde hoy, al guardarla sin asignar) hasta 60 días después del más tardío entre hoy (UTC) y ese día, partiendo en cada cambio de versión legal (3b y 3e).
 12. `SUPUESTO:` **los turnos de una rotación se leen en hora de reloj, en UTC,** en el primer día de cada versión legal, igual que los días de una plantilla en 4b-2. Una rotación no tiene zona. La zona real del trabajador entra con sus días (3i) y en el cálculo de la jornada.
 13. `SUPUESTO:` **el art. 61 de una rotación junta las posiciones con las mismas horas y el mismo tipo** en una advertencia. Así un ciclo largo no repite la misma frase por cada día.
@@ -199,12 +282,28 @@ No se corre integración: 3b no toca SQL.
 19. `SUPUESTO:` **la semana de un menor es la semana de calendario** desde `week_start_day` (RN-006), con el `weekly_max_ordinary_hours` más bajo vigente en sus días, como `most_favorable` de `week_crossing_rule`. Se revisa si el trabajador es menor de 18 en algún día de ella y `minors_overtime_allowed` es falso en alguno. 3i pasa semanas completas.
 20. `SUPUESTO:` **`schedule_excess_action` gobierna las cuatro filas que no son de menores** (61, 59, 63 y 69). La columna de RN-047 se titula "Acción por defecto (`P.Attendance.schedule_excess_action`: `warn` / `block`)", y lo que dice cada fila es su valor por defecto, `warn`. Con `block`, toda advertencia bloquea al asignar. La "justificación" que pide el art. 61 sin acuerdo es la aceptación con `acceptWarnings` de 4b-2. Hasta 3h ninguna rotación tiene distribución acordada, así que el art. 61 sigue la política; con acuerdo documentado (VL-02, ZG-06) advertirá siempre, con su marca de riesgo.
 21. `SUPUESTO:` **un hallazgo de menores tiene la forma de una advertencia** (`ScheduleWarning`, con su día y su fecha), pero no se guarda: un bloqueo se rechaza (`ScheduleViolatesLaw`, 422 en 07), en 3e y 3i. `ValidationResultJson` no cambia de forma.
+22. `SUPUESTO:` **cómo se lee `flex`** (3c):
+    - `flex` reemplaza a `days` con tramos: en un horario flexible, `days` de la raíz falta, es `null` o `{}`. Un horario fijo o semanal sigue rechazando `flex`.
+    - `flex.days` lista los días trabajados (`Mon` a `Sun`, de 1 a 7, sin repetir), con cualquiera de los dos objetivos.
+    - `breaks` es opcional. Son las pausas de un día de plantilla (RN-026), iguales todos los días trabajados, y cada ventana se lee en su ocurrencia que toca las 24 h desde `bandStart`.
+    - Las horas son `HH:mm`, cada una en su primera ocurrencia después de la anterior. La banda dura menos de 24 h y puede cruzar la medianoche.
+    - `targetDailyMinutes` va de 1 a 1,440 minutos enteros y `targetWeeklyMinutes` de 1 a 10,080. Son un día y una semana del reloj, no valores legales: lo legal lo advierte RN-047 al guardar (3g). `null` es no dado.
+    - El objetivo diario más las pausas que no computan dura a lo más 24 h.
+    - Se rechazan los campos desconocidos o repetidos, y todo valor de otro tipo. Todos los errores salen juntos, con su ruta.
+    - Se guarda en una forma canónica: todos los campos, con `null` en los que no se dan, y los días de lunes a domingo.
+23. `SUPUESTO:` **las horas núcleo van las dos o ninguna, y empiezan dentro de la banda** (`bandStart ≤ coreStart ≤ bandEnd`; `coreEnd` después de `coreStart`, a menos de 24 h). RN-043 las escribe como el intervalo `[CoreStart, CoreEnd]`. RF-TUR-004 dice "retardo solo si entra después del fin de la banda o de las horas núcleo": con un `coreStart` después de la banda, quien entra entre los dos no tendría retardo. Así `LateRef ≤ BandEnd` siempre.
+24. `SUPUESTO:` **con objetivo semanal, el día se clasifica sobre el mayor `daily_max_hours.*`** de la versión legal del día, más las pausas que no computan, desde `bandStart`. Después, `S_d = L_d` del tipo que sale, con el tope de menor de 16 (`minors_u16_daily_max_hours`, RN-046), que pasa 3i. RN-043 dice `S_d = L_d`, pero `L_d` depende del tipo, y el tipo de las horas programadas. Un intervalo más largo desde el mismo inicio solo agrega minutos nocturnos, así que ningún día de `L_d` o menos desde ahí es de un tipo más estricto, y el tipo no depende del `L_d` que decide. El exceso de la semana sobre `T_w` es de RN-081, en el cálculo.
+25. `SUPUESTO:` **el faltante de horas.** Con objetivo diario es por día: `HoursShortfall = max(0, T_d − W_d)` (RN-043). Con objetivo semanal no hay faltante por día (es nulo), y por semana es `max(0, T_w − W_w)` (RF-TUR-004: "faltante de horas = objetivo − trabajadas"). 3c solo da la cifra. Qué semana se mide (la de `week_start_day`, RN-006) y si es informativo o una incidencia lo decide quien lo use; hasta que haya una clave de política, es informativo (`PA-F2-003-12`).
+26. `SUPUESTO:` **el intervalo clasificado se mide en tiempo real** desde `bandStart` en la zona del día, convertido como dice RN-003 (una hora que no existe pasa al primer instante válido después; una que se repite toma la primera). `T_d` es tiempo trabajado: en Ciudad Juárez, la noche en que se adelanta el reloj, 8 h desde las 22:00 terminan a las 07:00 de reloj. Las pausas que no computan se descuentan desde el inicio de su ventana, por `min(esperado, tiempo dentro de la ventana)`, como en una plantilla (RN-026), y alargan el intervalo solo por lo que descuentan: termina en el primer instante en que el tiempo sin ellas llega al objetivo, así que una pausa que cae después no lo alarga.
+27. `SUPUESTO:` **los tipos de día de un horario flexible son los de una plantilla semanal con los mismos días** (RN-041). Un día de `flex.days` es `Workday`. De los libres se designan `weekly_rest_days_per_6_worked` como `RestDay`: primero el domingo y luego en el orden de la semana desde `week_start_day`. Los demás son `NonWorkingDay`. Los "días de descanso declarados" de RN-044 son de quien no tiene horario, no de un horario flexible.
 
-## 5. `PREGUNTA ABIERTA`
+## 6. `PREGUNTA ABIERTA`
 
 1. `PREGUNTA ABIERTA (PA-F2-003-1):` **¿Toda posición de descanso de una rotación es `RestDay`?** Para un ciclo 4×4 (cuatro días de trabajo y cuatro de descanso), ¿son descanso semanal los cuatro días, o solo los que se designan (y los demás `NonWorkingDay`, donde trabajar es tiempo extra y no "descanso laborado")? RN-041 habla de "días libres de la semana" de un horario, y RF-TUR-008 dice que los descansos "se derivan del horario o la rotación". Elección conservadora (3a): solo los designados por semana de calendario, igual que en una plantilla. Así no se inflan `RestDayWorkMinutes` ni la prima del art. 73. El 7.º día de RN-050 sigue protegiendo.
 2. `PREGUNTA ABIERTA (PA-F2-003-2):` **¿Quién declara los días de descanso de quien no tiene horario** (RN-044, RF-TUR-013) y dónde se guardan? Viene abierta desde BLK-F1-004 (el campo `restDays`). Mientras, sin horario no hay `RestDay`.
-3. `PREGUNTA ABIERTA (PA-F2-003-3):` **¿Cómo es `flex`?** Falta definir los campos, si las horas núcleo pueden ser solo un inicio, qué días se trabajan con objetivo semanal y cómo se clasifica el día (art. 60) antes de conocer la hora real. Elección conservadora: `SUPUESTO` 10.
+3. `PREGUNTA ABIERTA (PA-F2-003-3):` **¿Cómo es `flex`?** Falta definir los campos que el ejemplo de 06 no tiene (`coreEnd`, el objetivo semanal, los días y las pausas), si las horas núcleo pueden ser solo un inicio, qué días se trabajan con objetivo semanal y cómo se clasifica el día (art. 60) antes de conocer la hora real. Elección conservadora: `SUPUESTO` 10 y 22 a 27, que 3c implementa (§4).
+   - La alternativa para la clasificación es el tipo más estricto de cualquier entrada dentro de la banda (desde `LateRef`). Protege más a quien entra tarde cuando la banda llega a la noche, pero programa un `L_d` más bajo a quien entra temprano. Cambia una línea de `FlexibleSchedule.Resolve`.
+   - Con objetivo semanal, la alternativa a `SUPUESTO` 24 es repartir `T_w` entre los días trabajados como `S_d`, en vez de `L_d`.
 4. `PREGUNTA ABIERTA (PA-F2-003-4):` **¿Se versiona una rotación?** 06 no le da vigencia y 07 permite `PUT /shift-rotations`. Elección conservadora: `SUPUESTO` 9.
 5. `PREGUNTA ABIERTA (PA-F2-003-5):` **¿Cómo se deshace o reemplaza una sobrescritura?** 07 solo tiene `GET/POST /employees/{employeeId}/shift-overrides`, y 06 la hace única por día. Elección conservadora: un segundo `POST` del mismo día es 409. Deshacerla espera la respuesta; mientras, se corrige con otra sobrescritura en otro día o con una corrección de la jornada.
 6. `PREGUNTA ABIERTA (PA-F2-003-6):` **¿Qué se bloquea para un menor al programar?** RN-047 dice "< 18: domingo o festivo programado". 10 dice "domingo o con extra". 07 dice "`block` en menores" en `/work-schedules`, pero una plantilla no tiene trabajador. Elección conservadora:
@@ -218,18 +317,19 @@ No se corre integración: 3b no toca SQL.
 9. `PREGUNTA ABIERTA (PA-F2-003-9):` **¿Dónde va la lista "Impacto 2027"** de RF-TUR-012 CA1: en este bloque (UX-095), en el tablero de cumplimiento (BLK-F2-011) o en ambos?
 10. `PREGUNTA ABIERTA (PA-F2-003-10):` **¿En qué nivel se lee `schedule_excess_action`** cuando la plantilla o la rotación no tiene trabajador? Elección conservadora: al guardar una plantilla o rotación se advierte siempre. Se bloquea al asignar, si la política vigente en algún nivel alcanzado dice `block`. 3b lo implementa en `ScheduleActions.Decide`: sin niveles alcanzados, advierte; con `block` en alguno, bloquea (§3).
 11. `PREGUNTA ABIERTA (PA-F2-003-11):` **¿A qué fecha se atribuye la prima dominical** de una jornada que cruza la medianoche (VL-04, README §4.1)? RN-049 usa `premium_day_attribution = workday_date`, y el reparto calendario ya se exporta. 3j sigue RN-049 tal cual.
+12. `PREGUNTA ABIERTA (PA-F2-003-12):` **¿Qué política decide si el faltante de horas es informativo o una incidencia?** RN-043 dice "informativo o incidencia según política", pero 03 §12.3 no tiene esa clave. Tampoco dice qué semana se mide con objetivo semanal. Elección conservadora: 3c solo da la cifra (`SUPUESTO` 25) y, hasta que haya clave, es informativa: no genera incidencia ni descuento. Lo decide el dueño antes de que BLK-F2-005 (o quien la use) la muestre.
 
-## 6. Trazabilidad por parte
+## 7. Trazabilidad por parte
 
 | Parte | RF y CA | RN, NRM | Entidades y API | Pruebas |
 |---|---|---|---|---|
 | 3a | RF-TUR-003 CA1 (el cálculo; se acredita en 3e), RF-TUR-008 CA1 (el mensaje; se acredita en 3e) | RN-042, RN-041, RN-047 (art. 69); NRM-033 | — (forma de `PositionsJson` de ENT-ShiftRotation) | TST-019 (b), parte de programación |
 | 3b | RF-TUR-002 CA1 y CA2, RF-TUR-005 y RF-TUR-006 CA2 en rotaciones (el mensaje; RF-TUR-002 y 006 ya están registrados por BLK-F1-004 con las plantillas) | RN-047 (las cinco filas y la acción), RN-045, RN-046, RN-051, RN-006; NRM-020, NRM-022, NRM-024, NRM-033 | — (claves `minors_*` en `Platform.Contracts`) | TST-015 y TST-016, partes puras (§3) |
-| 3c | RF-TUR-004 (cálculo de CA1 y CA2) | RN-043, RN-045; NRM-020 | — | — |
+| 3c | RF-TUR-004 (el cálculo de CA1; se acredita en 3g; CA2 con BLK-F2-005) | RN-043, RN-045, RN-046, RN-060, RN-041; NRM-020 | — (forma de `flex` de ENT-WorkScheduleVersion) | — (unitarias, §4) |
 | 3d | — | RN-040, RN-042 | ENT-ShiftRotation, ENT-ShiftOverride, ENT-WorkWeekDistribution | Integración: RLS y restricciones |
 | 3e | RF-TUR-003 CA1, RF-TUR-008 CA1, RF-TUR-010 (rotaciones) | RN-040, RN-042, RN-047 | `/shift-rotations`, `/schedule-assignments` (API-Admin-Policies) | — |
 | 3f | RF-TUR-003 CA2 | RN-040 (1), RN-041 (`DesignatedToWork`); NRM-036 | ENT-ShiftOverride, `/employees/{employeeId}/shift-overrides` | — |
-| 3g | RF-TUR-004 (la plantilla) | RN-043 | ENT-WorkScheduleVersion, `/work-schedules` | — |
+| 3g | RF-TUR-004 CA1 (de punta a punta, con la plantilla y su día efectivo) | RN-043, RN-047 (plantilla flexible) | ENT-WorkScheduleVersion, `/work-schedules` | — |
 | 3h | RF-TUR-002 (con documento) | RN-047 (art. 61 con acuerdo); NRM-021 | ENT-WorkWeekDistribution, `/work-week-distributions` | — |
 | 3i | — | RN-051, RN-046; NRM-024 | consulta de edades en `Organization.Contracts` | TST-015 (programación) |
 | 3j | RF-TUR-008 CA2 (la marca), RF-HEX-007 (insumo) | RN-049, RN-050; NRM-034, NRM-036 | `att.WorkdayRecord` | TST-019 |
@@ -242,15 +342,15 @@ No se corre integración: 3b no toca SQL.
 - RF-TUR-004 CA2 y RF-TUR-007 CA1 miden el retardo (RN-061), que es de BLK-F2-005 ("RF-TUR-007 (uso)"). Este bloque da `LateRef`, `ExpectedStart` y las tolerancias; los CA se acreditan cuando BLK-F2-005 calcule el retardo.
 - RF-TUR-007 CA2 (RN-071) ya lo calcula BLK-F1-016. Se acredita junto con CA1.
 
-## 7. Conflictos y huecos en los documentos
+## 8. Conflictos y huecos en los documentos
 
-Ninguno hace incompatibles las partes 3a y 3b. Los que tocan partes futuras llevan su `SUPUESTO` o su `PREGUNTA ABIERTA`.
+Ninguno hace incompatibles las partes 3a, 3b y 3c. Los que tocan partes futuras llevan su `SUPUESTO` o su `PREGUNTA ABIERTA`.
 
 1. **Nombres de las edades:** 03 RN-051 dice `Turns16On` y `Turns18On`; 06 y el código dicen `Age16Date` y `MajorityDate` (D36).
-2. **"Terminado cuando" incluye CA de otro bloque:** RF-TUR-004 CA2 y RF-TUR-007 CA1 son retardos de BLK-F2-005, que depende de este bloque (§6).
+2. **"Terminado cuando" incluye CA de otro bloque:** RF-TUR-004 CA2 y RF-TUR-007 CA1 son retardos de BLK-F2-005, que depende de este bloque (§7).
 3. **Menores al programar:** RN-047 ("domingo o festivo"), 10 ("domingo o con extra") y 07 ("`block` en menores" en plantillas) no dicen lo mismo (`PA-F2-003-6`).
 4. **Tolerancias:** RF-TUR-001 y UX-095 las ponen por plantilla, pero 03 §12.3 y 06 no tienen dónde guardarlas. Además, la ventana de marcaje anticipado no tiene clave (`PA-F2-003-8`).
-5. **Forma de `flex` y de `PositionsJson`:** 06 no la define (`SUPUESTO` 1 y 10).
+5. **Forma de `flex` y de `PositionsJson`:** 06 no define `PositionsJson`, y de `flex` solo da un ejemplo (`SUPUESTO` 1, 10 y 22).
 6. **Vigencia de la rotación:** `PUT /shift-rotations` puede reescribir el pasado (`PA-F2-003-4`).
 7. **Deshacer una sobrescritura:** no existe en 07 (`PA-F2-003-5`).
 8. **`WorkedWithoutWeeklyRest`:** RN-050 la marca como *(nuevo)*, pero no tiene columna en 06 `att.WorkdayRecord`. La alerta necesita `att.ComplianceAlert` (BLK-F2-011).
@@ -260,14 +360,19 @@ Ninguno hace incompatibles las partes 3a y 3b. Los que tocan partes futuras llev
 12. **Domingo de un menor:** RN-047 dice "domingo o festivo programado" sin decir qué pasa con un turno que cruza la medianoche hacia el domingo (`SUPUESTO` 16).
 13. **Semana de una rotación:** RN-047 dice "Σ S_d de la semana" sin decir qué semana de un ciclo (`SUPUESTO` 14).
 14. **Alcance de `schedule_excess_action`:** la columna de RN-047 la nombra para todas las filas, pero cada fila da su propia acción ("según política" solo en el art. 59) (`SUPUESTO` 20).
+15. **El ejemplo de `flex` en 06** lo pone junto a `days` con tramos, y no tiene objetivo semanal, `coreEnd`, días ni pausas. Un horario flexible no tiene tramos fijos, y RN-043 sí tiene objetivo semanal y horas núcleo como intervalo (`SUPUESTO` 10, 22 y 23).
+16. **Clasificación de un día flexible:** RN-045 clasifica el horario programado, pero un día flexible no tiene hora de entrada fija (`SUPUESTO` 10 y 24; `PA-F2-003-3`).
+17. **`S_d = L_d` con objetivo semanal es circular:** `L_d` depende del tipo del día, y el tipo de las horas programadas (`SUPUESTO` 24).
+18. **Faltante semanal y su política:** RN-043 escribe solo `max(0, T_d − W_d)`, RF-TUR-004 dice "objetivo − trabajadas" con objetivo diario o semanal, y "según política" no tiene clave en 03 §12.3 (`SUPUESTO` 25; `PA-F2-003-12`).
+19. **`SUPUESTO` 10 contradecía a 06:** decía `targetMinutes` y `weeklyTargetMinutes`, y que 06 no nombraba campos. 3c lo corrige con los nombres del ejemplo de 06.
 
-## 8. Cambios a docs propuestos
+## 9. Cambios a docs propuestos
 
 Solo son propuestas. Van en un PR de documentación aparte, con `validate_contracts.py --update-manifest`, y no forman parte de este PR.
 
 - 03 RN-051: usar `Age16Date` y `MajorityDate` (los nombres de 06 y D36), o que 06 adopte `Turns16On` y `Turns18On`.
 - 06 ENT-ShiftRotation: describir `PositionsJson` como en `SUPUESTO` 1 y decidir su vigencia (`PA-F2-003-4`).
-- 06 ENT-WorkScheduleVersion: definir los campos de `flex` (`SUPUESTO` 10).
+- 06 ENT-WorkScheduleVersion: definir los campos de `flex` como en `SUPUESTO` 10, 22 y 23 (también `targetWeeklyMinutes`, `coreEnd`, `days` y `breaks`), y separar el ejemplo de un horario flexible del de uno fijo.
 - 06 `att.WorkdayRecord`: agregar `WorkedWithoutWeeklyRest bit` (RN-050).
 - 07 API-Admin-Policies:
   - Agregar cómo se deshace una sobrescritura (`PA-F2-003-5`).
@@ -283,8 +388,10 @@ Solo son propuestas. Van en un PR de documentación aparte, con `validate_contra
   - Decir que en una rotación la semana es cada 7 días seguidos del ciclo (`SUPUESTO` 14).
   - Decir si `schedule_excess_action` gobierna las cuatro filas que no son de menores (`SUPUESTO` 20).
 - 07 API-Admin-Policies: poner `ScheduleViolatesLaw` también en `/schedule-assignments` y en las sobrescrituras, que es donde bloquea un menor (`PA-F2-003-6`).
+- 03 RN-043 y RN-045 (3c): decir sobre qué intervalo se clasifica un día flexible, con objetivo diario y semanal, y escribir el faltante semanal (`SUPUESTO` 10, 24 y 25; `PA-F2-003-3`).
+- 03 §12.3: una clave para el faltante de horas de RN-043, informativo o incidencia (`PA-F2-003-12`).
 
-## 9. Cómo se valida
+## 10. Cómo se valida
 
 ```bash
 dotnet restore Jornada.slnx --locked-mode
@@ -295,4 +402,4 @@ dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build
 python3 tools/check_rf_tests.py && python3 tools/check_sec_tests.py && python3 tools/check_banned_packages.py
 ```
 
-Las partes 3a y 3b no tienen integración: no tocan SQL.
+Las partes 3a, 3b y 3c no tienen integración: no tocan SQL.

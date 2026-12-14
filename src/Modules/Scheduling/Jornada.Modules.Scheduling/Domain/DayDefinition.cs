@@ -34,27 +34,42 @@ internal sealed record DayDefinition(IReadOnlyList<WallSpan> Segments, IReadOnly
     public ScheduledDay Resolve(LocalDate date, DateTimeZone zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
-        var midnight = date.AtMidnight();
-        Instant At(int minute) => ReferenceTime.InZone(midnight.PlusMinutes(minute), zone).ToInstant();
+        List<Interval> segments = [.. Segments.Select(segment => new Interval(At(date, zone, segment.Start), At(date, zone, segment.End)))];
+        return ResolveSegments(date, zone, segments, Breaks, Continuous);
+    }
 
-        List<Interval> segments = [.. Segments.Select(segment => new Interval(At(segment.Start), At(segment.End)))];
+    /// <summary>
+    /// A day whose segments are already instants (<see cref="Resolve"/>; the interval of a flexible day, <see cref="FlexibleSchedule.Resolve"/>): the windows of
+    /// <paramref name="breaks"/> become instants on <paramref name="date"/> in <paramref name="zone"/> (RN-003), and each break that does not count takes, from
+    /// the start of its window, <c>min(expectedMinutes, |segments ∩ window|)</c> of real time (RN-026) out of what the earlier breaks left.
+    /// </summary>
+    internal static ScheduledDay ResolveSegments(
+        LocalDate date, DateTimeZone zone, IReadOnlyList<Interval> segments, IReadOnlyList<ScheduledBreak> breaks, bool continuous)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        ArgumentNullException.ThrowIfNull(segments);
+        ArgumentNullException.ThrowIfNull(breaks);
         var effective = segments.Where(static segment => segment.Duration > Duration.Zero).ToList();
         List<Interval> deducted = [];
-        foreach (var scheduledBreak in Breaks.Where(static scheduledBreak => !scheduledBreak.Computable))
+        foreach (var scheduledBreak in breaks.Where(static scheduledBreak => !scheduledBreak.Computable))
         {
-            var window = new Interval(At(scheduledBreak.Window.Start), At(scheduledBreak.Window.End));
+            var window = new Interval(At(date, zone, scheduledBreak.Window.Start), At(date, zone, scheduledBreak.Window.End));
             var taken = IntervalSets.TakeFirst(IntervalSets.Intersect(effective, window), Duration.FromMinutes(scheduledBreak.ExpectedMinutes));
             deducted.AddRange(taken);
             effective = IntervalSets.Subtract(effective, taken);
         }
 
-        List<ScheduledBreakOfDay> breaks = [.. Breaks.Select(scheduledBreak => new ScheduledBreakOfDay(
+        List<ScheduledBreakOfDay> breaksOfDay = [.. breaks.Select(scheduledBreak => new ScheduledBreakOfDay(
             scheduledBreak.Type.ToCode(),
-            new Interval(At(scheduledBreak.Window.Start), At(scheduledBreak.Window.End)),
+            new Interval(At(date, zone, scheduledBreak.Window.Start), At(date, zone, scheduledBreak.Window.End)),
             Duration.FromMinutes(scheduledBreak.ExpectedMinutes),
             scheduledBreak.PunchRequired,
             scheduledBreak.Computable))];
         var scheduled = effective.Aggregate(Duration.Zero, static (sum, interval) => sum + interval.Duration);
-        return new ScheduledDay(date, zone, segments, breaks, [.. deducted.OrderBy(static interval => interval.Start)], effective, scheduled, Continuous);
+        return new ScheduledDay(
+            date, zone, [.. segments], breaksOfDay, [.. deducted.OrderBy(static interval => interval.Start)], effective, scheduled, continuous);
     }
+
+    /// <summary>A wall-clock minute from the midnight of <paramref name="date"/> as an instant in <paramref name="zone"/> (RN-003, <see cref="ReferenceTime"/>).</summary>
+    internal static Instant At(LocalDate date, DateTimeZone zone, int minute) => ReferenceTime.InZone(date.AtMidnight().PlusMinutes(minute), zone).ToInstant();
 }

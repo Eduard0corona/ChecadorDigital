@@ -28,6 +28,26 @@ internal static class WeeklyRest
         return [.. designated.Take(restDaysPerWeek)];
     }
 
+    /// <summary>
+    /// The designated rest days of a week whose days worked are those for which <paramref name="worked"/> is true (<see cref="Designate{T}"/> over the
+    /// free days in the order of the week from <paramref name="weekStart"/>): the same rule for a weekly template (<see cref="ScheduleDefinition.RestDays"/>)
+    /// and a flexible one (<see cref="FlexibleSchedule.RestDays"/>).
+    /// </summary>
+    /// <param name="weekStart">The first day of the week (<c>week_start_day</c>, RN-006).</param>
+    /// <param name="restDaysPerWeek">The designated rest days a week needs (<c>weekly_rest_days_per_6_worked</c>), at least one.</param>
+    /// <param name="worked">Whether a day of the week is worked.</param>
+    public static IReadOnlyList<IsoDayOfWeek> OfWeek(IsoDayOfWeek weekStart, int restDaysPerWeek, Func<IsoDayOfWeek, bool> worked)
+    {
+        CheckWeekStart(weekStart);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(restDaysPerWeek);
+        ArgumentNullException.ThrowIfNull(worked);
+        var free = Enumerable.Range(0, 7)
+            .Select(day => (IsoDayOfWeek)((((int)weekStart - 1 + day) % 7) + 1))
+            .Where(day => !worked(day))
+            .ToList();
+        return Designate(free, static day => day, restDaysPerWeek);
+    }
+
     /// <summary>Refuses a first day of the week that is not a day of the week (<see cref="IsoDayOfWeek.None"/> or out of range).</summary>
     public static void CheckWeekStart(IsoDayOfWeek weekStart)
     {
