@@ -32,6 +32,12 @@ internal static class ScheduleVocabulary
     /// <summary>A version with warnings of RN-047 saved without <c>acceptWarnings</c> (400): the warnings go in <c>errors.acceptWarnings</c>.</summary>
     public const string ScheduleWarningsNotAccepted = "ScheduleWarningsNotAccepted";
 
+    /// <summary>
+    /// A change of schedule that programs for a worker under 18 what art. 177 and 178 forbid (422, 07 §1.3; RN-047, last row; BLK-F2-003 part 3i): never
+    /// saved, with or without <c>acceptWarnings</c>.
+    /// </summary>
+    public const string ScheduleViolatesLaw = "ScheduleViolatesLaw";
+
     /// <summary>The kinds of 06 (<c>CK_WorkSchedule_Kind</c>).</summary>
     public static readonly string[] Kinds = [Fixed, WeeklyVariable, Flexible, Unscheduled];
 

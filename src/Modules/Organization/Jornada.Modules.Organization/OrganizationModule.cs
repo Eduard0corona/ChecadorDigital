@@ -53,6 +53,7 @@ public static class OrganizationModule
         services.AddScoped<IManagerReachPolicy, DirectReportsPolicy>();
         services.AddScoped<IOrganizationQueries, OrganizationQueries>();
         services.AddScoped<IReportStructure, ReportStructureQueries>();
+        services.AddScoped<IMinorWorkers, MinorWorkerQueries>();
 
         // The recipients of a notification (05 §3.4, BLK-F1-021 part 21e-1): the account of the worker comes from identity.TenantMembership, which the API
         // and the worker may read (db/security/050_identity.sql), so every host that adds the module has it.

@@ -46,6 +46,7 @@ internal static class Calculations
         shift is null ? null : VersionId,
         DayMode.OnSite,
         UnderSixteen: false,
+        UnderEighteen: false,
         Exempt: false,
         Agreed,
         PreauthorizedOvertime: []);

@@ -16,7 +16,11 @@ namespace Jornada.Modules.Attendance.Domain.Workdays;
 /// <param name="DesignatedToWork">Whether the worker is designated to work on that holiday (art. 75).</param>
 /// <param name="ScheduleVersionId">The version of the template that governs the day (<c>ScheduleVersionId</c>); null without one.</param>
 /// <param name="WorkMode">Its work mode (RN-140).</param>
-/// <param name="UnderSixteen">Whether the worker is under 16 on that date (RN-046).</param>
+/// <param name="UnderSixteen">Whether the worker is under 16 on that date (RN-046, RN-051): <c>L_d</c> is at most <c>minors_u16_daily_max_hours</c>.</param>
+/// <param name="UnderEighteen">
+/// Whether the worker is under 18 on that date (RN-051; every worker under 16 is): known to the engine for the overtime of a minor (RN-084,
+/// <c>MinorOvertime</c>), which BLK-F2-011 classifies.
+/// </param>
 /// <param name="Exempt">Whether a total exemption from the register applies to the worker on that date (RN-241).</param>
 /// <param name="Agreement">
 /// The acceptances by the worker of the agreement of register of the employer of their labour relation in force on that date (RN-168): a workday of the
@@ -34,6 +38,7 @@ internal sealed record WorkdayDay(
     Guid? ScheduleVersionId,
     DayMode WorkMode,
     bool UnderSixteen,
+    bool UnderEighteen,
     bool Exempt,
     AgreementAcceptanceHistory Agreement,
     IReadOnlyList<Interval> PreauthorizedOvertime);

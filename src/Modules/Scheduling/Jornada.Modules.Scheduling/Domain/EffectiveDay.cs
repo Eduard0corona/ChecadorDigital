@@ -301,8 +301,8 @@ internal static class EffectiveDays
     /// <summary>
     /// The effective day of a flexible schedule (RN-043; BLK-F2-003 part 3g), with the rules of a weekly template: the kind of its day of the week
     /// (<see cref="FlexibleSchedule.KindOf"/>, <c>SUPUESTO</c> 27) with the holidays of RN-048 over it, and only a <see cref="DayKind.Workday"/> resolved in
-    /// the zone (<see cref="FlexibleSchedule.Resolve"/>) with the legal values in force on the day (<c>SUPUESTO</c> 42). <c>SUPUESTO</c> 46: no worker is
-    /// under 16 until part 3i passes their age, so <c>S_d</c> of a weekly target has no cap of a minor.
+    /// the zone (<see cref="FlexibleSchedule.Resolve"/>) with the legal values in force on the day (<c>SUPUESTO</c> 42). <c>S_d</c> of a weekly target is
+    /// at most <paramref name="under16DailyMax"/> while the worker is under 16 (RN-043, RN-046; part 3i, which replaces <c>SUPUESTO</c> 46).
     /// </summary>
     /// <param name="date">The day.</param>
     /// <param name="zone">The reference zone.</param>
@@ -311,6 +311,7 @@ internal static class EffectiveDays
     /// <param name="holidays">The mandatory rest days that apply to the worker on the day.</param>
     /// <param name="rules">The legal values of the kinds of day in force on the day.</param>
     /// <param name="limits">The legal values that classify the day and give its daily maximum, in force on the day.</param>
+    /// <param name="under16DailyMax"><c>minors_u16_daily_max_hours</c> in force on the day when the worker is under 16 that day; null otherwise.</param>
     public static EffectiveDay Resolve(
         LocalDate date,
         DateTimeZone zone,
@@ -318,7 +319,8 @@ internal static class EffectiveDays
         FlexibleSchedule flexible,
         IReadOnlyList<DayHoliday> holidays,
         DayRules rules,
-        ScheduleLimits limits)
+        ScheduleLimits limits,
+        Duration? under16DailyMax = null)
     {
         ArgumentNullException.ThrowIfNull(zone);
         ArgumentNullException.ThrowIfNull(schedule);
@@ -333,7 +335,7 @@ internal static class EffectiveDays
 
         var isHoliday = holidays.Count > 0;
         var kind = WithHolidays(flexible.KindOf(date.DayOfWeek, rules.WeekStart, rules.RestDaysPerWeek), isHoliday);
-        var day = kind == DayKind.Workday ? flexible.Resolve(date, zone, limits) : null;
+        var day = kind == DayKind.Workday ? flexible.Resolve(date, zone, limits, under16DailyMax) : null;
         return new EffectiveDay(date, zone, schedule, kind, isHoliday, false, holidays, null, day?.Classification, day);
     }
 
