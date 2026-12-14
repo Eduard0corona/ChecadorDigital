@@ -132,7 +132,8 @@ interface Api {
   /** The answer to a new rotation; `store` keeps it as the API would (saved, its answer lost). Without an answer, a 201 with the rotation stored. */
   create?: (draft: ShiftRotationDraft, store: () => void) => Reply | undefined;
   update?: (id: string, edit: ShiftRotationEdit) => Reply | undefined;
-  assign?: (draft: ScheduleAssignmentDraft) => Reply | undefined;
+  /** The answer to a new assignment; `store` keeps it as the API would (saved, its answer lost). Without an answer, a 201 with it stored. */
+  assign?: (draft: ScheduleAssignmentDraft, store: () => void) => Reply | undefined;
 }
 
 const problem = (status: number, code: string, errors?: Record<string, string[]>): Reply => ({
@@ -142,7 +143,8 @@ const problem = (status: number, code: string, errors?: Record<string, string[]>
 
 /**
  * The app at a path against a fake API: the lists answer by pages (the cursor is the index of the next item) and the rotations filter by `status`; a new
- * rotation or a change to one change what the API answers next, and a change needs the ETag of the rotation as it is (else 412).
+ * rotation or a change to one change what the API answers next, and a change needs the ETag of the rotation as it is (else 412). A new rotation or
+ * assignment sent again with the key of one already saved gets the answer of that key without saving anything, as `IdempotencyKeyMiddleware` (07 §1.4).
  */
 function renderRotations(
   entry: InitialEntry,
@@ -152,6 +154,8 @@ function renderRotations(
   const sent: Sent[] = [];
   const stored = [...(api.rotations ?? [])];
   const assignments: ScheduleAssignmentView[] = [];
+  /** The answer of each key whose operation was saved. */
+  const replays = new Map<string, Reply>();
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
     const parsed = new URL(url, 'https://web.test');
@@ -193,6 +197,12 @@ function renderRotations(
       return reply(failure);
     }
 
+    const key = method === 'POST' ? headers.get('Idempotency-Key') : null;
+    const replay = key === null ? undefined : replays.get(key);
+    if (replay !== undefined) {
+      return reply(replay);
+    }
+
     switch (`${method} ${parsed.pathname}`) {
       case 'GET /api/v1/bff/session':
         return reply({ status: 200, body: session });
@@ -219,12 +229,16 @@ function renderRotations(
           })),
           warnings: draft.acceptWarnings === true ? [] : null,
         });
-        const answer = api.create?.(draft, () => stored.push(saved)) ?? {
+        const answer = api.create?.(draft, () => {
+          stored.push(saved);
+          replays.set(key ?? '', { status: 201, body: saved });
+        }) ?? {
           status: 201,
           body: saved,
         };
         if (answer.status === 201) {
           stored.push(answer.body as ShiftRotationView);
+          replays.set(key ?? '', answer);
         }
 
         return reply(answer);
@@ -233,21 +247,23 @@ function renderRotations(
         return page(assignments, undefined);
       case 'POST /api/v1/schedule-assignments': {
         const draft = body as ScheduleAssignmentDraft;
-        const answer = api.assign?.(draft) ?? {
-          status: 201,
-          body: {
-            id: `a-${String(assignments.length)}`,
-            targetType: draft.targetType ?? '',
-            targetId: draft.targetId,
-            workScheduleId: draft.workScheduleId,
-            shiftRotationId: draft.shiftRotationId ?? null,
-            crewCode: draft.crewCode ?? null,
-            validFrom: draft.validFrom ?? '',
-            validTo: draft.validTo ?? null,
-          } satisfies ScheduleAssignmentView,
+        const saved: ScheduleAssignmentView = {
+          id: `a-${String(assignments.length)}`,
+          targetType: draft.targetType ?? '',
+          targetId: draft.targetId,
+          workScheduleId: draft.workScheduleId,
+          shiftRotationId: draft.shiftRotationId ?? null,
+          crewCode: draft.crewCode ?? null,
+          validFrom: draft.validFrom ?? '',
+          validTo: draft.validTo ?? null,
         };
+        const answer = api.assign?.(draft, () => {
+          assignments.push(saved);
+          replays.set(key ?? '', { status: 201, body: saved });
+        }) ?? { status: 201, body: saved };
         if (answer.status === 201) {
           assignments.push(answer.body as ScheduleAssignmentView);
+          replays.set(key ?? '', answer);
         }
 
         return reply(answer);
@@ -773,6 +789,91 @@ describe('a new rotation (RF-TUR-003)', () => {
 
     expect(await screen.findByRole('link', { name: 'Planta 2x2' })).toBeInTheDocument();
   });
+
+  it('says it does not know whether the rotation was saved after an answer that never arrived, reads the list again, and saving again sends the same body with the same key', async () => {
+    const user = userEvent.setup();
+    let saves = 0;
+    const { sent, queryClient } = renderRotations(LIST, manager, {
+      schedules: [morning],
+      rotations: [plant],
+      create: (_draft, store) => {
+        // The API saved it, and a gateway lost its answer.
+        saves += 1;
+        store();
+        return problem(502, 'BadGateway');
+      },
+    });
+
+    await user.click(await screen.findByRole('link', { name: 'Nueva rotación' }));
+    await fillRotation(user, 'Planta 2x2');
+    await user.click(screen.getByRole('button', { name: 'Guardar rotación' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No sabemos si se guardó la rotación');
+    expect(alert).toHaveTextContent(
+      'Se perdió la respuesta del servidor. Vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+    );
+    expect(alert).toHaveTextContent('Código: 7F3K-2QXA');
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    // The list, where the person would look for it, will be read again.
+    const lists = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: getShiftRotationsListQueryKey() });
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.every((query) => query.state.isInvalidated)).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Guardar rotación' }));
+
+    expect(await screen.findByText(/^Guardaste la rotación Planta 2x2/)).toBeInTheDocument();
+    const [lost, again] = requests(sent, 'POST', '/api/v1/shift-rotations');
+    expect(again?.body).toEqual(lost?.body);
+    expect(again?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+    // The API answered the key again without saving it twice.
+    expect(saves).toBe(1);
+    await user.click(screen.getByRole('link', { name: 'Volver a las rotaciones' }));
+    expect(await screen.findAllByRole('link', { name: 'Planta 2x2' })).toHaveLength(1);
+  });
+
+  it.each(['Guardar con estas advertencias', 'Guardar rotación'])(
+    'after accepting the warnings with an answer that never arrived, keeps them and "%s" sends the same body with the same key, so the rotation is saved once',
+    async (button) => {
+      const user = userEvent.setup();
+      const warning = 'La semana del 04/01/2027 programa 54 h; el máximo es de 48 h.';
+      let saves = 0;
+      const { sent } = renderRotations(NEW, manager, {
+        schedules: [morning],
+        create: (draft, store) => {
+          if (draft.acceptWarnings !== true) {
+            return problem(400, 'ScheduleWarningsNotAccepted', { acceptWarnings: [warning] });
+          }
+
+          // The API saved it, and a gateway lost its answer.
+          saves += 1;
+          store();
+          return problem(504, 'GatewayTimeout');
+        },
+      });
+
+      await fillRotation(user, 'Planta 2x2');
+      await user.click(screen.getByRole('button', { name: 'Guardar rotación' }));
+      await user.click(
+        await screen.findByRole('button', { name: 'Guardar con estas advertencias' }),
+      );
+      expect(await screen.findByText('No sabemos si se guardó la rotación')).toBeInTheDocument();
+      // The API may have saved it: what the person accepted is still on the page, to send it again as it was.
+      expect(screen.getByText(warning)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: button }));
+
+      expect(await screen.findByText(/^Guardaste la rotación Planta 2x2/)).toBeInTheDocument();
+      const [, accepted, again] = requests(sent, 'POST', '/api/v1/shift-rotations');
+      expect(accepted?.body).toMatchObject({ acceptWarnings: true });
+      expect(again?.body).toEqual(accepted?.body);
+      expect(again?.headers.get('Idempotency-Key')).toBe(accepted?.headers.get('Idempotency-Key'));
+      expect(saves).toBe(1);
+      await user.click(screen.getByRole('link', { name: 'Volver a las rotaciones' }));
+      expect(await screen.findAllByRole('link', { name: 'Planta 2x2' })).toHaveLength(1);
+    },
+  );
 });
 
 describe('the changes of a rotation', () => {
@@ -1003,4 +1104,61 @@ describe('the assignment of a crew of a rotation', () => {
       ),
     ).toEqual([undefined, true]);
   });
+
+  it.each(['Asignar con estas advertencias', 'Asignar horario'])(
+    'after accepting the warnings with an answer that never arrived, keeps them and "%s" sends the same body with the same key, so the crew is assigned once',
+    async (button) => {
+      const user = userEvent.setup();
+      const warning = 'Siete días seguidos sin descanso desde el 04/01/2027.';
+      let saves = 0;
+      const { sent } = renderRotations(
+        '/configuracion/horarios/asignaciones/nueva?rotacion=r-single&cuadrilla=X',
+        manager,
+        {
+          schedules: [morning],
+          rotations: [single],
+          assign: (draft, store) => {
+            if (draft.acceptWarnings !== true) {
+              return problem(400, 'ScheduleWarningsNotAccepted', { acceptWarnings: [warning] });
+            }
+
+            // The API saved it, and a gateway lost its answer.
+            saves += 1;
+            store();
+            return problem(503, 'ServiceUnavailable');
+          },
+        },
+      );
+
+      await waitFor(() => {
+        expect(screen.getByLabelText(/^Cuadrilla/)).toHaveValue('X');
+      });
+      fireEvent.change(screen.getByLabelText(/^Vigente desde/), {
+        target: { value: '2027-01-04' },
+      });
+      await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+      await user.click(
+        await screen.findByRole('button', { name: 'Asignar con estas advertencias' }),
+      );
+      expect(await screen.findByText('No sabemos si se guardó la asignación')).toBeInTheDocument();
+      expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+      // The API may have saved it: what the person accepted is still on the page, to send it again as it was.
+      expect(screen.getByText(warning)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: button }));
+
+      expect(
+        await screen.findByText(
+          'Asignaste la rotación Guardia, cuadrilla X, a toda la organización.',
+        ),
+      ).toBeInTheDocument();
+      const [, accepted, again] = requests(sent, 'POST', '/api/v1/schedule-assignments');
+      expect(accepted?.body).toMatchObject({ acceptWarnings: true });
+      expect(again?.body).toEqual(accepted?.body);
+      expect(again?.headers.get('Idempotency-Key')).toBe(accepted?.headers.get('Idempotency-Key'));
+      expect(saves).toBe(1);
+      // The list of assignments, where the page went, has it once.
+      expect(await screen.findAllByRole('row', { name: /cuadrilla X/ })).toHaveLength(1);
+    },
+  );
 });

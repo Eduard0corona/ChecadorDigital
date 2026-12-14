@@ -22,7 +22,12 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
-import { sameKeyConflict, useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import {
+  mayHaveArrived,
+  sameKeyConflict,
+  useIdempotencyKey,
+  withIdempotencyKey,
+} from '../../app/idempotency';
 import { lastDayOf, type AssignmentsState } from './AssignmentsPage';
 import { AppliedNotice } from './NewSchedulePage';
 import { LoadingRows } from './SchedulesPage';
@@ -51,6 +56,7 @@ export function EndAssignmentPage() {
       </h1>
       {assignment.isPending && <LoadingRows />}
       {assignment.isError &&
+        assignment.data === undefined &&
         (assignment.error.status === 404 ? (
           <p className="rounded-card border border-border p-4" role="alert">
             {t(($) => $.page.schedules.assignments.end.notFound)}
@@ -61,8 +67,9 @@ export function EndAssignmentPage() {
             supportCode={assignment.error.supportCode}
           />
         ))}
-      {assignment.isSuccess && <EndForm assignment={assignment.data} />}
-      {!assignment.isSuccess && (
+      {/* Read once, the form stays while reading it again fails (after a lost answer, part 3m-7). */}
+      {assignment.data !== undefined && <EndForm assignment={assignment.data} />}
+      {assignment.data === undefined && (
         <div>
           <Button asChild variant="outline">
             <Link to="/configuracion/horarios/asignaciones">
@@ -143,9 +150,10 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
       await navigate('/configuracion/horarios/asignaciones', { state });
     },
     onError: (error) => {
-      if (sameKeyConflict(error) === 'applied') {
-        // The API says the end was done and its answer lost (07 §1.4): the assignment is read again, so the page shows its new end, and so is the list
-        // (part 3m-6). Ending it again with the same day would only get the same answer.
+      if (mayHaveArrived(error) || sameKeyConflict(error) === 'applied') {
+        // The API may have ended it before its answer was lost, or says it did (07 §1.4): the assignment is read again, so the page shows the end it has
+        // now, and so is the list (parts 3m-6 and 3m-7). The same last day goes again with the same body, so with the same key, and the API repeats its
+        // first answer instead of ending it twice.
         void queryClient.invalidateQueries({
           queryKey: getScheduleAssignmentsGetQueryKey(assignment.id),
         });
@@ -250,6 +258,13 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
               body={t(($) => $.page.schedules.assignments.end.running.body)}
               supportCode={failure.supportCode}
               title={t(($) => $.page.schedules.assignments.end.running.title)}
+            />
+          ) : mayHaveArrived(failure) ? (
+            // No answer or a 5xx, which may have ended it (07 §1.4; part 3m-7): the same last day goes again with the same key.
+            <ErrorState
+              body={t(($) => $.page.schedules.assignments.end.unknown.body)}
+              supportCode={failure.supportCode}
+              title={t(($) => $.page.schedules.assignments.end.unknown.title)}
             />
           ) : failure.code === 'ScheduleAssignmentsBusy' ? (
             <ErrorState

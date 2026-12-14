@@ -23,7 +23,12 @@ import { useFieldArray, useForm, useWatch, type UseFormRegisterReturn } from 're
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
-import { sameKeyConflict, useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import {
+  mayHaveArrived,
+  sameKeyConflict,
+  useIdempotencyKey,
+  withIdempotencyKey,
+} from '../../app/idempotency';
 import { AppliedNotice, Messages } from './NewSchedulePage';
 import {
   CREW_CODE,
@@ -151,13 +156,15 @@ const crewSchema = z.object({
 
 /**
  * What the API answered to a save that the form shows in its place. `running` and `applied` are the 409 `Conflict` of the key of a new rotation (07
- * §1.4, part 3m-6): its first save still running, or already done with its answer lost; a change has no key.
+ * §1.4, part 3m-6): its first save still running, or already done with its answer lost; `unknown` is no answer or a 5xx to a new rotation, which may
+ * have saved it (part 3m-7). A change has no key.
  */
 type Failure =
   | { kind: 'changed' }
   | { kind: 'notFound' }
   | { kind: 'running'; problem: ApiProblem }
   | { kind: 'applied' }
+  | { kind: 'unknown'; problem: ApiProblem }
   | { kind: 'shiftGone'; problem: ApiProblem }
   | { kind: 'other'; problem: ApiProblem };
 
@@ -354,12 +361,22 @@ function NewRotation() {
       await navigate(rotationPath(rotation.id), { state });
     },
     onError: (error) => {
-      setWarned(null);
       const sameKey = sameKeyConflict(error);
-      if (sameKey === 'applied') {
-        // The API says the rotation was saved and its answer lost (07 §1.4): the list is read again, where the page sends the person, since it does not
-        // know the rotation to open. Another save would only get the same answer (part 3m-6).
+      const lost = mayHaveArrived(error);
+      if (lost || sameKey === 'applied') {
+        // The API may have saved the rotation before its answer was lost, or says it did (07 §1.4): the list is read again, where the person finds it,
+        // since the page does not know the rotation to open (parts 3m-6 and 3m-7).
         void queryClient.invalidateQueries({ queryKey: getShiftRotationsListQueryKey() });
+      }
+
+      // After "guardar con estas advertencias" whose answer may not have arrived, or whose first save is still running, the warnings stay: the person may
+      // still be retrying what they accepted, and that retry is the same body with the same key (07 §1.4; as a new template, part 3m-7).
+      if (!((lost || sameKey === 'running') && sent.current?.draft.acceptWarnings === true)) {
+        setWarned(null);
+      }
+
+      if (sameKey === 'applied') {
+        // Another save would only get the same answer (part 3m-6).
         setFailure({ kind: 'applied' });
         return;
       }
@@ -367,6 +384,12 @@ function NewRotation() {
       if (sameKey === 'running') {
         // Its first save is still running: the form stays as it is, so saving again in a moment sends the same body with the same key (part 3m-6).
         setFailure({ kind: 'running', problem: error });
+        return;
+      }
+
+      if (lost) {
+        // No answer or a 5xx, which may have saved it: the form stays as it is, so saving again sends the same body with the same key (part 3m-7).
+        setFailure({ kind: 'unknown', problem: error });
         return;
       }
 
@@ -468,6 +491,18 @@ function NewRotation() {
         noValidate
         onSubmit={(event) =>
           void form.handleSubmit((values) => {
+            // An answer that may not have arrived, or a first save of the same key still running, with the form unchanged since: the same body goes again
+            // (its warnings accepted or not), so its key is the same and the API repeats its first answer instead of saving the rotation twice, since its
+            // name is not unique (07 §1.4; as a new template, part 3m-7).
+            const last = sent.current;
+            const retry =
+              (failure?.kind === 'unknown' || failure?.kind === 'running') &&
+              last?.values === JSON.stringify(form.getValues());
+            if (retry) {
+              send(last.draft);
+              return;
+            }
+
             send({
               name: values.name,
               anchorDate: values.anchorDate,
@@ -1199,7 +1234,10 @@ export function WarningsPanel({
   );
 }
 
-/** What the API refused, in words where the page knows the reason; otherwise the standard error. */
+/**
+ * What the API refused, in words where the page knows the reason (no answer or a 5xx to a new rotation, which may have saved it, 07 §1.4; the 409
+ * `Conflict` of its key, still running or already saved); otherwise the standard error.
+ */
 function FailureMessage({ failure }: { failure: Exclude<Failure, { kind: 'changed' }> }) {
   const { t } = useTranslation();
   if (failure.kind === 'applied') {
@@ -1212,12 +1250,13 @@ function FailureMessage({ failure }: { failure: Exclude<Failure, { kind: 'change
     );
   }
 
-  if (failure.kind === 'running') {
+  if (failure.kind === 'running' || failure.kind === 'unknown') {
+    // Still running (part 3m-6), or no answer or a 5xx, which may have saved it (part 3m-7): the same body goes again with the same key.
     return (
       <ErrorState
-        body={t(($) => $.page.schedules.rotations.form.running.body)}
+        body={t(($) => $.page.schedules.rotations.form[failure.kind].body)}
         supportCode={failure.problem.supportCode}
-        title={t(($) => $.page.schedules.rotations.form.running.title)}
+        title={t(($) => $.page.schedules.rotations.form[failure.kind].title)}
       />
     );
   }

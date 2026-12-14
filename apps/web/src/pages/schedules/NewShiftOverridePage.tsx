@@ -169,11 +169,19 @@ export function NewShiftOverridePage() {
       await navigate(OVERRIDES, { state: overrideState(saved, override.workdayDate) });
     },
     onError: (error, { draft, worker: sentTo }) => {
-      setWarned(null);
-      if (sameKeyConflict(error) === 'applied') {
-        // The API says the change was saved and its answer lost (07 §1.4): the list of the changes of that worker is read again, where the page sends the
-        // person (part 3m-6).
+      const sameKey = sameKeyConflict(error);
+      const lost = mayHaveArrived(error);
+      if (lost || sameKey === 'applied') {
+        // The API may have saved the change before its answer was lost, or says it did (07 §1.4): the list of the changes of that worker is read again,
+        // where the person finds it (parts 3m-6 and 3m-7).
         void queryClient.invalidateQueries({ queryKey: getShiftOverridesListQueryKey(sentTo.id) });
+      }
+
+      // After "guardar con estas advertencias" whose answer may not have arrived, or whose first save is still running, the warnings stay: the person may
+      // still be retrying what they accepted, and that retry is the same body with the same key, never a second change of the day that the API refuses
+      // (409 `DuplicateShiftOverride`; 07 §1.4; as a new template, part 3m-7).
+      if (!((lost || sameKey === 'running') && draft.acceptWarnings === true)) {
+        setWarned(null);
       }
 
       if (error.status === 409 && error.code === 'DuplicateShiftOverride') {
@@ -256,6 +264,19 @@ export function NewShiftOverridePage() {
             const chosen = worker;
             const position = positionOfChoice(values.shift);
             if (chosen?.id !== values.employeeId || position === null) {
+              return;
+            }
+
+            // An answer that may not have arrived, or a first save of the same key still running, with the form unchanged since: the same body goes again
+            // for the same worker (its warnings accepted or not), so its key is the same and the API repeats its first answer (07 §1.4; as a new template,
+            // part 3m-7).
+            const last = sent.current;
+            const retry =
+              failure !== null &&
+              (mayHaveArrived(failure) || sameKeyConflict(failure) === 'running') &&
+              last?.values === JSON.stringify(form.getValues());
+            if (retry) {
+              send(last.draft, last.worker, last.values);
               return;
             }
 

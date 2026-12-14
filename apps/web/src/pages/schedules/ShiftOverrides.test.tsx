@@ -165,7 +165,8 @@ const OVERRIDES_PATH = /^\/api\/v1\/employees\/([^/]+)\/shift-overrides$/;
 
 /**
  * The app at a path against a fake API: the changes of a worker answer by pages (the cursor is the index of the next item) and by `from` and `to`; the
- * workers are searched by the start of their name or their whole number; a new change is added to what the list answers next.
+ * workers are searched by the start of their name or their whole number; a new change is added to what the list answers next. A new change sent again
+ * with the key of one already saved gets the answer of that key without saving anything, as `IdempotencyKeyMiddleware` (07 §1.4).
  */
 function renderOverrides(
   entry: InitialEntry,
@@ -176,6 +177,8 @@ function renderOverrides(
   const stored: Record<string, ShiftOverrideView[]> = Object.fromEntries(
     Object.entries(api.overrides ?? {}).map(([id, items]) => [id, [...items]]),
   );
+  /** The answer of each key whose change was saved. */
+  const replays = new Map<string, Reply>();
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
     const parsed = new URL(url, 'https://web.test');
@@ -260,6 +263,12 @@ function renderOverrides(
     }
 
     if (employeeId !== undefined && method === 'POST') {
+      const key = new Headers(init.headers).get('Idempotency-Key') ?? '';
+      const replay = replays.get(key);
+      if (replay !== undefined) {
+        return reply(replay);
+      }
+
       const draft = body as ShiftOverrideDraft;
       const saved = change(`new-${String(sent.length)}`, draft.workdayDate ?? '', {
         employeeId,
@@ -270,6 +279,7 @@ function renderOverrides(
       });
       const answer = api.create?.(employeeId, draft, () => {
         (stored[employeeId] ??= []).push(saved);
+        replays.set(key, { status: 201, body: saved });
       }) ?? { status: 201, body: saved };
       if (answer === LOST) {
         return Promise.reject(new TypeError('Failed to fetch'));
@@ -277,6 +287,7 @@ function renderOverrides(
 
       if (answer.status === 201) {
         (stored[employeeId] ??= []).push(answer.body as ShiftOverrideView);
+        replays.set(key, answer);
       }
 
       return reply(answer);
@@ -995,6 +1006,90 @@ describe('a new change of shift (RN-040, RN-041)', () => {
     expect(await screen.findByText('OFICINA · Lunes, 09:00 a 18:00')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: ANA })).toBeChecked();
   });
+
+  it('says it does not know whether the change was saved after an answer that never arrived, reads the list of the worker again, and saving again sends the same body with the same key', async () => {
+    const user = userEvent.setup();
+    let saves = 0;
+    const { sent, queryClient } = renderOverrides(LIST, hr, {
+      schedules: [office],
+      create: (_employeeId, _draft, store) => {
+        // The API saved it, and its answer never arrived.
+        saves += 1;
+        store();
+        return LOST;
+      },
+    });
+
+    await choose(user, 'Ana', ANA);
+    expect(await screen.findByText('Sin cambios de turno')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Nuevo cambio de turno' }));
+    await fillChange(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar cambio de turno' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('No sabemos si se guardó el cambio');
+    // The list of the changes of the worker, where the person would look for it, will be read again.
+    const lists = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: getShiftOverridesListQueryKey(ana.id) });
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.every((query) => query.state.isInvalidated)).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Guardar cambio de turno' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      `Guardaste el cambio de turno de ${ANA} del 06/01/2027.`,
+    );
+    const [lost, again] = requests(sent, 'POST', ANA_PATH);
+    expect(again?.body).toEqual(lost?.body);
+    expect(again?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+    // The API answered the key again without saving it twice: the list of the worker has it once.
+    expect(saves).toBe(1);
+    expect(await screen.findAllByText('OFICINA · Lunes, 09:00 a 18:00')).toHaveLength(1);
+  });
+
+  it.each(['Guardar con estas advertencias', 'Guardar cambio de turno'])(
+    'after accepting the warnings with an answer that never arrived, keeps them and "%s" sends the same body with the same key, so the change is saved once',
+    async (button) => {
+      const user = userEvent.setup();
+      const warning = 'El miércoles 06/01/2027 programa 10 h; la jornada máxima es de 8 h.';
+      let saves = 0;
+      const { sent } = renderOverrides(NEW, hr, {
+        schedules: [office],
+        create: (_employeeId, draft, store) => {
+          if (draft.acceptWarnings !== true) {
+            return problem(400, 'ScheduleWarningsNotAccepted', { acceptWarnings: [warning] });
+          }
+
+          // The API saved it, and its answer never arrived.
+          saves += 1;
+          store();
+          return LOST;
+        },
+      });
+
+      await choose(user, 'Ana', ANA);
+      await fillChange(user, { reason: 'Inventario' });
+      await user.click(screen.getByRole('button', { name: 'Guardar cambio de turno' }));
+      await user.click(
+        await screen.findByRole('button', { name: 'Guardar con estas advertencias' }),
+      );
+      expect(await screen.findByText('No sabemos si se guardó el cambio')).toBeInTheDocument();
+      // The API may have saved it: what the person accepted is still on the page, to send it again as it was.
+      expect(screen.getByText(warning)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: button }));
+
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        `Guardaste el cambio de turno de ${ANA} del 06/01/2027.`,
+      );
+      const [, accepted, again] = requests(sent, 'POST', ANA_PATH);
+      expect(accepted?.body).toMatchObject({ acceptWarnings: true });
+      expect(again?.body).toEqual(accepted?.body);
+      expect(again?.headers.get('Idempotency-Key')).toBe(accepted?.headers.get('Idempotency-Key'));
+      // Never a second change of the day, which the API refuses (409 `DuplicateShiftOverride`): the list of the worker has it once.
+      expect(saves).toBe(1);
+      expect(await screen.findAllByText('OFICINA · Lunes, 09:00 a 18:00')).toHaveLength(1);
+    },
+  );
 });
 
 /** A text as a regular expression that finds it as it is. */
