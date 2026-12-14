@@ -487,7 +487,12 @@ export function NewSchedulePage() {
       await navigate('/configuracion/horarios', { state });
     },
     onError: (error) => {
-      setWarned(null);
+      // After "guardar con estas advertencias" whose answer may not have arrived, the warnings stay: the person may still be retrying what they accepted, and
+      // that retry is the same body with the same key (07 §1.4; review of #428).
+      if (!(mayHaveArrived(error) && sent.current?.draft.acceptWarnings === true)) {
+        setWarned(null);
+      }
+
       if (error.status === 409 && error.code === 'DuplicateWorkScheduleCode') {
         form.setError(
           'code',
@@ -623,7 +628,14 @@ export function NewSchedulePage() {
         noValidate
         onSubmit={(event) =>
           void form.handleSubmit((valid) => {
-            send(draftOf(valid));
+            // An answer that may not have arrived, with the form unchanged since: the same body goes again (its warnings accepted or not), so its key is
+            // the same and the API repeats its first answer instead of creating the template twice (07 §1.4; review of #428).
+            const last = sent.current;
+            const retry =
+              failure !== null &&
+              mayHaveArrived(failure) &&
+              last?.values === JSON.stringify(form.getValues());
+            send(retry ? last.draft : draftOf(valid));
           })(event)
         }
       >

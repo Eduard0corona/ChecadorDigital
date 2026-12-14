@@ -1156,6 +1156,46 @@ describe('UX-095, what the API answers to a new template', () => {
     expect(again?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
   });
 
+  it.each(['Guardar con estas advertencias', 'Guardar horario'])(
+    'after accepting the warnings with an answer that never arrived, keeps them and "%s" sends the same body with the same key (07 §1.4)',
+    async (button) => {
+      const user = userEvent.setup();
+      const answers: (Reply | typeof LOST)[] = [
+        {
+          status: 400,
+          body: {
+            status: 400,
+            code: 'ScheduleWarningsNotAccepted',
+            errors: { acceptWarnings: ['La semana de 45 h excede la máxima de 42 h.'] },
+          },
+        },
+        LOST,
+      ];
+      const { sent } = renderSchedules('/configuracion/horarios/nuevo', manager, [], {
+        create: (draft) => answers.shift() ?? created(draft),
+      });
+
+      await fillHeader(user);
+      await save(user);
+      await user.click(
+        await screen.findByRole('button', { name: 'Guardar con estas advertencias' }),
+      );
+      expect(await screen.findByText('No sabemos si se guardó la plantilla')).toBeInTheDocument();
+      // The API may have saved it: what the person accepted is still on the page, to send it again as it was.
+      expect(screen.getByText('El horario excede lo que permite la LFT')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: button }));
+
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Guardaste el horario OFICINA-9-18.',
+      );
+      const [, accepted, again] = posts(sent);
+      expect(accepted?.body).toMatchObject({ acceptWarnings: true });
+      expect(again?.body).toEqual(accepted?.body);
+      expect(again?.headers.get('Idempotency-Key')).toBe(accepted?.headers.get('Idempotency-Key'));
+    },
+  );
+
   it('keeps the form and gives the support code when the server fails', async () => {
     const user = userEvent.setup();
     renderSchedules('/configuracion/horarios/nuevo', manager, [], {
