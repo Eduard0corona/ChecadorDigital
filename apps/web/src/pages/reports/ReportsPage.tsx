@@ -542,6 +542,8 @@ function ExportReport({ choice, range }: { choice: ReportChoice; range: ReportRa
   const [failure, setFailure] = useState<ExportFailure | null>(null);
   // The key of the request in the background lives with the choice (this block is keyed by it), not with the block that shows the 422.
   const keyFor = useIdempotencyKey();
+  // While the request in the background has no answer, "Exportar CSV" waits: it would replace that block and let the same report be asked for twice.
+  const [backgroundPending, setBackgroundPending] = useState(false);
   const exporting = useMutation<
     ApiFile,
     ApiProblem,
@@ -575,7 +577,7 @@ function ExportReport({ choice, range }: { choice: ReportChoice; range: ReportRa
       <Button
         aria-busy={exporting.isPending}
         aria-describedby={helpId}
-        disabled={exporting.isPending}
+        disabled={exporting.isPending || backgroundPending}
         onClick={start}
         type="button"
         variant="outline"
@@ -594,7 +596,14 @@ function ExportReport({ choice, range }: { choice: ReportChoice; range: ReportRa
       </p>
       {failure !== null && (
         <ExportFailureView
-          background={<BackgroundExport choice={choice} keyFor={keyFor} range={range} />}
+          background={
+            <BackgroundExport
+              choice={choice}
+              keyFor={keyFor}
+              onPending={setBackgroundPending}
+              range={range}
+            />
+          }
           failure={failure}
           onRetry={start}
         />

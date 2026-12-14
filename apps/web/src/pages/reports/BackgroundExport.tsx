@@ -30,16 +30,21 @@ import {
  * does not say who asked for the export (PREGUNTA ABIERTA 9 of the note of BLK-F1-032). Until it does, the page sends the person to the downloads center.
  *
  * The key is the one of the export block (`keyFor`), not of this block: after an answer that was lost, the same report asked for again (here or from
- * "Exportar CSV" and its 422) keeps its `Idempotency-Key`, so it is never queued twice (07 §1.4).
+ * "Exportar CSV" and its 422) keeps its `Idempotency-Key`, so it is never queued twice (07 §1.4). While the request has no answer, the export block
+ * keeps "Exportar CSV" disabled (`onPending`): its click would replace this block, and the answer, which still forgets the key, would leave a new 422
+ * offering the same report with another key (review of #430).
  */
 export function BackgroundExport({
   choice,
   range,
   keyFor,
+  onPending,
 }: {
   choice: ReportChoice;
   range: ReportRange;
   keyFor: IdempotencyKeys;
+  /** Whether the request in the background is waiting for its answer. */
+  onPending: (pending: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [accepted, setAccepted] = useState<ExportAccepted | null>(null);
@@ -50,6 +55,7 @@ export function BackgroundExport({
       mutationFn: ({ data }) => exportsRequestReports(data, withIdempotencyKey(keyFor(data))),
       onMutate: () => {
         setFailure(null);
+        onPending(true);
       },
       onSuccess: (result) => {
         // Another request of the same report is another export, with its own key.
@@ -62,6 +68,9 @@ export function BackgroundExport({
       },
       onError: (error) => {
         setFailure(backgroundFailure(error));
+      },
+      onSettled: () => {
+        onPending(false);
       },
     },
   });
