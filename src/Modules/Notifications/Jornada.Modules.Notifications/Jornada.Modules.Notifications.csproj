@@ -2,10 +2,14 @@
 
   <!--
     Módulo Notifications (05 §3.2, §3.3, BLK-F0-003): esquema SQL "notif". Cubre notificaciones in-app, push, correo, preferencias, desconexión y escalamientos.
-    Un proyecto con tipos internal; lo único público es NotificationsModule. Esqueleto: sin endpoints ni handlers todavía.
-    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application y proyectos .Contracts (el propio; ninguno ajeno hoy).
+    Un proyecto con tipos internal; lo único público es NotificationsModule. Desde BLK-F1-021 parte 21a, el núcleo puro en Domain/ (plantillas con
+    variables tipadas y clasificadas, su intérprete y la caída de canal) y el catálogo es-MX de los eventos de F1 en Templates/ (11 §3.3); desde la
+    parte 21b, el esquema notif en Persistence/ (notificaciones y sus entregas); desde la parte 21c, el centro in-app de la persona en Center/
+    (07 API-Notifications: sus endpoints y handlers).
+    Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 21b) y proyectos
+    .Contracts (el propio; ninguno ajeno hoy).
     Nunca el proyecto interno de otro módulo.
-    FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (NotificationsModule.MapNotificationsEndpoints); Domain/ no lo usa (regla 2).
+    FrameworkReference de ASP.NET Core para los endpoints (NotificationsModule.MapNotificationsEndpoints, Center/); Domain/ no lo usa (regla 2).
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.Notifications</RootNamespace>
@@ -19,7 +23,15 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Notifications.Contracts\Jornada.Modules.Notifications.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The pure core (Domain/ and the catalog of Templates/, BLK-F1-021 part 21a) is tested without SQL, including the contract test of TST-075. -->
+    <InternalsVisibleTo Include="Jornada.Modules.Notifications.Tests" />
+    <!-- The integration tests write and read the schema notif over SQL Server, in a tenant scope (BLK-F1-021 part 21b). -->
+    <InternalsVisibleTo Include="Jornada.IntegrationTests" />
   </ItemGroup>
 
 </Project>

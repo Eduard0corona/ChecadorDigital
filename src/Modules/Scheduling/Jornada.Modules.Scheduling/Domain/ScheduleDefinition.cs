@@ -26,21 +26,5 @@ internal sealed record ScheduleDefinition(FrozenDictionary<IsoDayOfWeek, DayDefi
     /// (<c>week_start_day</c>, RN-006), as many as <c>weekly_rest_days_per_6_worked</c> asks, or fewer when the week has fewer free days (RN-047 warns of
     /// that week).
     /// </summary>
-    public IReadOnlyList<IsoDayOfWeek> RestDays(IsoDayOfWeek weekStart, int restDaysPerWeek)
-    {
-        if (weekStart is < IsoDayOfWeek.Monday or > IsoDayOfWeek.Sunday)
-        {
-            throw new ArgumentOutOfRangeException(nameof(weekStart), weekStart, "The week starts on a day of the week.");
-        }
-
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(restDaysPerWeek);
-        var free = Enumerable.Range(0, 7)
-            .Select(day => (IsoDayOfWeek)((((int)weekStart - 1 + day) % 7) + 1))
-            .Where(day => !Days.ContainsKey(day))
-            .ToList();
-        IEnumerable<IsoDayOfWeek> designated = free.Contains(IsoDayOfWeek.Sunday)
-            ? [IsoDayOfWeek.Sunday, .. free.Where(static day => day != IsoDayOfWeek.Sunday)]
-            : free;
-        return [.. designated.Take(restDaysPerWeek)];
-    }
+    public IReadOnlyList<IsoDayOfWeek> RestDays(IsoDayOfWeek weekStart, int restDaysPerWeek) => WeeklyRest.OfWeek(weekStart, restDaysPerWeek, Days.ContainsKey);
 }

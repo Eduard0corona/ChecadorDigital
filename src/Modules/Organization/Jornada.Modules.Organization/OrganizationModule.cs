@@ -9,6 +9,7 @@ using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Geofences;
 using Jornada.Modules.Organization.Invitations;
+using Jornada.Modules.Organization.Kiosks;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Network;
 using Jornada.Modules.Organization.Policies;
@@ -70,6 +71,9 @@ public static class OrganizationModule
         // Whether the tenant accepted the data processing agreement (PRV-001, BLK-F1-020 part 20c) comes from Compliance, which replaces this answer.
         // Without it nobody registers, rehires or invites workers: it fails closed, and the container still resolves the handlers of the module.
         services.TryAddScoped<IDpaStatus, NoDpaStatus>();
+
+        // The candidate short codes of a new kiosk (BLK-F1-024 part 24b), random from a cryptographic source; a test replaces them to draw a taken one.
+        services.TryAddSingleton<IKioskShortCodeSource, RandomKioskShortCodeSource>();
 
         // An activation revokes the codes of the worker still open (a sheet printed after the redemption, before the worker delivered it): no pepper needed.
         services.AddActivationCodeRevoking();

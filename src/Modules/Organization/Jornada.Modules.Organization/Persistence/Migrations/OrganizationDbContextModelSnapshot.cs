@@ -19,7 +19,7 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("org")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -977,6 +977,261 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Kiosk", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("IdentificationMethods")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("KeyStorage")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("OidcClientId")
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime?>("PairedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("PublicKeyJwk")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<byte[]>("PublicKeyThumbprint")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<byte[]>("QrSecretCipher")
+                        .HasMaxLength(256)
+                        .HasColumnType("varbinary(256)");
+
+                    b.Property<DateTime?>("QrSecretRotatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("QrSecretVersion")
+                        .HasColumnType("int");
+
+                    b.Property<short>("QrStepSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)30);
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("RevokedReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("ShortCode")
+                        .IsRequired()
+                        .HasMaxLength(6)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(6)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Pending")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("WorkSiteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_Kiosk_TenantId_Id");
+
+                    b.HasIndex("WorkSiteId");
+
+                    b.HasIndex("TenantId", "ShortCode")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_Kiosk_TenantId_ShortCode");
+
+                    b.HasIndex("TenantId", "WorkSiteId")
+                        .HasDatabaseName("IX_Kiosk_TenantId_WorkSiteId");
+
+                    b.ToTable("Kiosk", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_Kiosk_IdentificationMethods", "[IdentificationMethods] IN ('', 'Pin', 'Card', 'Pin,Card', 'EmployeeQr', 'Pin,EmployeeQr', 'Card,EmployeeQr', 'Pin,Card,EmployeeQr')");
+
+                            t.HasCheckConstraint("CK_Kiosk_KeyStorage", "[KeyStorage] IS NULL OR [KeyStorage] IN ('StrongBox', 'TEE', 'SecureEnclave', 'Software')");
+
+                            t.HasCheckConstraint("CK_Kiosk_Lifecycle", "([Status] <> 'Pending' OR ([PairedAtUtc] IS NULL AND [RevokedAtUtc] IS NULL)) AND ([Status] <> 'Active' OR ([PairedAtUtc] IS NOT NULL AND [RevokedAtUtc] IS NULL)) AND ([Status] <> 'Revoked' OR [RevokedAtUtc] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Kiosk_Mode", "[Mode] IN ('RotatingQr', 'PunchStation', 'Both')");
+
+                            t.HasCheckConstraint("CK_Kiosk_OidcClientId", "[OidcClientId] IS NULL OR [OidcClientId] = CONCAT('kiosk:', LOWER(CONVERT(char(36), [Id])))");
+
+                            t.HasCheckConstraint("CK_Kiosk_Paired", "([PairedAtUtc] IS NULL AND [PublicKeyJwk] IS NULL AND [PublicKeyThumbprint] IS NULL AND [KeyStorage] IS NULL AND [QrSecretCipher] IS NULL AND [QrSecretVersion] IS NULL AND [QrSecretRotatedAtUtc] IS NULL AND [OidcClientId] IS NULL) OR ([PairedAtUtc] IS NOT NULL AND [PublicKeyJwk] IS NOT NULL AND [PublicKeyThumbprint] IS NOT NULL AND [KeyStorage] IS NOT NULL AND [QrSecretCipher] IS NOT NULL AND [QrSecretVersion] IS NOT NULL AND [QrSecretRotatedAtUtc] IS NOT NULL AND [OidcClientId] IS NOT NULL AND [QrSecretRotatedAtUtc] >= [PairedAtUtc])");
+
+                            t.HasCheckConstraint("CK_Kiosk_PublicKeyJwk", "[PublicKeyJwk] IS NULL OR ISJSON([PublicKeyJwk], OBJECT) = 1");
+
+                            t.HasCheckConstraint("CK_Kiosk_QrSecretVersion", "[QrSecretVersion] IS NULL OR [QrSecretVersion] >= 1");
+
+                            t.HasCheckConstraint("CK_Kiosk_QrStepSeconds", "[QrStepSeconds] BETWEEN 15 AND 120");
+
+                            t.HasCheckConstraint("CK_Kiosk_RevokedAtUtc", "[RevokedAtUtc] IS NULL OR [PairedAtUtc] IS NULL OR [RevokedAtUtc] >= [PairedAtUtc]");
+
+                            t.HasCheckConstraint("CK_Kiosk_RevokedReason", "[RevokedReason] IS NULL OR [RevokedAtUtc] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_Kiosk_ShortCode", "DATALENGTH([ShortCode]) = 4 AND [ShortCode] NOT LIKE '%[^0123456789ABCDEFGHJKMNPQRSTVWXYZ]%'");
+
+                            t.HasCheckConstraint("CK_Kiosk_Status", "[Status] IN ('Pending', 'Active', 'Revoked')");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.KioskPairingCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("KioskId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UsedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CodeHash")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_KioskPairingCode_TenantId_CodeHash");
+
+                    b.HasIndex("TenantId", "KioskId")
+                        .HasDatabaseName("IX_KioskPairingCode_TenantId_KioskId");
+
+                    b.ToTable("KioskPairingCode", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_KioskPairingCode_ExpiresAtUtc", "[ExpiresAtUtc] > [CreatedAtUtc] AND [ExpiresAtUtc] <= DATEADD(MINUTE, 10, [CreatedAtUtc])");
+
+                            t.HasCheckConstraint("CK_KioskPairingCode_UsedAtUtc", "[UsedAtUtc] IS NULL OR ([UsedAtUtc] >= [CreatedAtUtc] AND [UsedAtUtc] <= [ExpiresAtUtc])");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.KioskStatus", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("KioskId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AppVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<byte?>("BatteryPct")
+                        .HasColumnType("tinyint");
+
+                    b.Property<bool>("DedicatedMode")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("LastHeartbeatAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime?>("LastSyncAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("QueueLength")
+                        .HasColumnType("int");
+
+                    b.HasKey("TenantId", "KioskId");
+
+                    b.ToTable("KioskStatus", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_KioskStatus_BatteryPct", "[BatteryPct] IS NULL OR [BatteryPct] <= 100");
+
+                            t.HasCheckConstraint("CK_KioskStatus_QueueLength", "[QueueLength] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ManagerAssignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1860,6 +2115,38 @@ namespace Jornada.Modules.Organization.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_Invitation_Employee");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.Kiosk", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.WorkSite", null)
+                        .WithMany()
+                        .HasForeignKey("WorkSiteId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Kiosk_WorkSite");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.KioskPairingCode", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Kiosk", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "KioskId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_KioskPairingCode_Kiosk");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Organization.Persistence.KioskStatus", b =>
+                {
+                    b.HasOne("Jornada.Modules.Organization.Persistence.Kiosk", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "KioskId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_KioskStatus_Kiosk");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Organization.Persistence.ManagerAssignment", b =>

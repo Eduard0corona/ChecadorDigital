@@ -23,8 +23,8 @@ internal sealed record ScheduleDefinitionReading(ScheduleDefinition? Definition,
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item>The days are <c>Mon</c> to <c>Sun</c>, at least one; a day left out is free. <c>flex</c> is for the flexible schedules of BLK-F2-003: here it
-/// is left out, null or empty.</item>
+/// <item>The days are <c>Mon</c> to <c>Sun</c>, at least one; a day left out is free. <c>flex</c> is for the flexible schedules of BLK-F2-003
+/// (<see cref="FlexibleScheduleJson"/>): here it is left out, null or empty.</item>
 /// <item>Hours are <c>HH:mm</c>. Each hour of a day comes at its first occurrence after the one before it, so a segment that ends at an earlier hour ends the
 /// next day (22:00 to 06:00) and a later segment can start after midnight. The segments of a day last at most 24 hours from the start of the first one.</item>
 /// <item>The days do not overlap one another, Sunday to Monday included: a day that crosses midnight ends before the first segment of the next one starts
@@ -43,13 +43,15 @@ internal static class ScheduleDefinitionJson
     /// <summary>The most breaks of a day.</summary>
     public const int MaxBreaksPerDay = 6;
 
-    private const int MinutesPerDay = 1_440;
+    /// <summary>The minutes of a day of the wall clock.</summary>
+    internal const int MinutesPerDay = 1_440;
 
     private const int MinutesPerWeek = 7 * MinutesPerDay;
 
     private static readonly LocalTimePattern Hour = LocalTimePattern.Create("HH':'mm", CultureInfo.InvariantCulture);
 
-    private static readonly FrozenDictionary<string, IsoDayOfWeek> DayNames = new Dictionary<string, IsoDayOfWeek>(StringComparer.Ordinal)
+    /// <summary>The days of the week by their code (<c>Mon</c> to <c>Sun</c>).</summary>
+    internal static readonly FrozenDictionary<string, IsoDayOfWeek> DayNames = new Dictionary<string, IsoDayOfWeek>(StringComparer.Ordinal)
     {
         ["Mon"] = IsoDayOfWeek.Monday,
         ["Tue"] = IsoDayOfWeek.Tuesday,
@@ -283,7 +285,11 @@ internal static class ScheduleDefinitionJson
         return segments;
     }
 
-    private static ScheduledBreak? ReadBreak(JsonElement element, string path, WallSpan span, List<DefinitionError> errors)
+    /// <summary>
+    /// A break (<c>{"type","window","expectedMinutes","punchRequired","computable"}</c>), its window at its occurrence (the evening before, the same day or
+    /// the next one) that overlaps <paramref name="span"/>; null, with its reasons in <paramref name="errors"/>, when it is refused.
+    /// </summary>
+    internal static ScheduledBreak? ReadBreak(JsonElement element, string path, WallSpan span, List<DefinitionError> errors)
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
@@ -376,7 +382,7 @@ internal static class ScheduleDefinitionJson
     }
 
     /// <summary>The fields of an object by name; a repeated one is refused (JSON allows it, but its meaning would be ambiguous).</summary>
-    private static Dictionary<string, JsonElement> Fields(JsonElement element, string path, List<DefinitionError> errors)
+    internal static Dictionary<string, JsonElement> Fields(JsonElement element, string path, List<DefinitionError> errors)
     {
         Dictionary<string, JsonElement> fields = new(StringComparer.Ordinal);
         foreach (var property in element.EnumerateObject())
@@ -390,7 +396,8 @@ internal static class ScheduleDefinitionJson
         return fields;
     }
 
-    private static int? Minute(JsonElement element, string path, List<DefinitionError> errors)
+    /// <summary>An hour <c>HH:mm</c> as minutes from midnight; null, with its reason in <paramref name="errors"/>, when it is not one.</summary>
+    internal static int? Minute(JsonElement element, string path, List<DefinitionError> errors)
     {
         if (element.ValueKind == JsonValueKind.String && Hour.Parse(element.GetString()!) is { Success: true } parsed && parsed.Value.Second == 0)
         {
@@ -413,14 +420,14 @@ internal static class ScheduleDefinitionJson
     }
 
     /// <summary>The first minute at or after <paramref name="cursor"/> with the hour of <paramref name="minuteOfDay"/>.</summary>
-    private static int AtOrAfter(int minuteOfDay, int cursor)
+    internal static int AtOrAfter(int minuteOfDay, int cursor)
     {
         var candidate = (cursor - Modulo(cursor)) + minuteOfDay;
         return candidate >= cursor ? candidate : candidate + MinutesPerDay;
     }
 
     /// <summary>The first minute strictly after <paramref name="start"/> with the hour of <paramref name="minuteOfDay"/>.</summary>
-    private static int After(int minuteOfDay, int start) => AtOrAfter(minuteOfDay, start + 1);
+    internal static int After(int minuteOfDay, int start) => AtOrAfter(minuteOfDay, start + 1);
 
     private static int Modulo(int minute) => ((minute % MinutesPerDay) + MinutesPerDay) % MinutesPerDay;
 

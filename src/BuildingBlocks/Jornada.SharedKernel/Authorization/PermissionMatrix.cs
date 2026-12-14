@@ -175,7 +175,8 @@ public static class PermissionMatrix
         Reads(PayPeriodView, "API-PayPeriods", O(HrGeneralist), A(TenantAdmin), O(Payroll), O(Auditor), Support()),
         Writes(PayPeriodClose, "API-PayPeriods", O(HrGeneralist), A(TenantAdmin), O(Payroll)),
 
-        // API-Reports, API-Metrics: S (propios) · T · O · A · O · O · G (direction) · R.
+        // API-Reports, API-Metrics: S (propios) · T · O · A · O · O · G (direction) · R. S is the summary of the worker (GET /me/summary of API-Me and its
+        // alias GET /me/reports/summary, RF-MAR-013; BLK-F1-027 part 27b-2): their own record only, read from the session.
         Reads(
             ReportView,
             "API-Reports",

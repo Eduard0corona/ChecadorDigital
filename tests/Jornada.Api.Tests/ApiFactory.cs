@@ -217,5 +217,7 @@ public class RateLimitedApiFactory : ApiFactory
         builder.UseSetting("RateLimiting:Exports:RequestsPerHour", "2");
         builder.UseSetting("RateLimiting:Reports:RequestsPerMinute", "2");
         builder.UseSetting("RateLimiting:Read:RequestsPerMinute", "2");
+        builder.UseSetting("RateLimiting:AuthSensitive:Requests", "3");
+        builder.UseSetting("RateLimiting:AuthSensitive:WindowMinutes", "5");
     }
 }
