@@ -1091,7 +1091,7 @@ Es la tercera parte de UX-095 completo (3m): la pestaña "Plantillas" con todos 
 | `prettier --check` de los 9 archivos tocados en `apps/` y `packages/` | Sin cambios. La nota está fuera de la lista de Prettier (`.prettierignore`; `prettier --file-info` da `"ignored": true`). |
 | `python3 tools/check_rf_tests.py` y `tools/check_sec_tests.py` | Pasan: TST-090 para 25 RF y TST-093 para 24 requisitos, sin cambios en las listas. |
 | `python3 tools/check_expand_contract.py --base origin/main --head HEAD` | Pasa: 0 migraciones, 0 hallazgos. |
-| `python3 tools/check_banned_packages.py` | Pasa: sin paquetes prohibidos (186 archivos de dependencias). |
+| `python3 tools/check_banned_packages.py` | Pasa: sin paquetes prohibidos (276 archivos de dependencias). |
 | `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F2-003] Plantillas partidas, flexibles y sin horario en la web (3m-3)"` | Pasa: un commit `feat(BLK-F2-003)` y el título. |
 | `DateTime.Now`, `DateTime.UtcNow`, `console.*` y `ILogger` en las líneas agregadas | Ninguno. |
 
@@ -1194,7 +1194,7 @@ Es la cuarta parte de UX-095 completo (3m): "editar una plantilla en uso pide fe
 | `prettier --check` de los 8 archivos tocados en `apps/` y `packages/` | Sin cambios. La nota está fuera de la lista de Prettier (`.prettierignore`). |
 | `python3 tools/check_rf_tests.py` y `tools/check_sec_tests.py` | Pasan: TST-090 para 25 RF y TST-093 para 24 requisitos, sin cambios en las listas. |
 | `python3 tools/check_expand_contract.py --base origin/main --head HEAD` | Pasa: 0 migraciones, 0 hallazgos. |
-| `python3 tools/check_banned_packages.py` | Pasa: sin paquetes prohibidos (186 archivos de dependencias). |
+| `python3 tools/check_banned_packages.py` | Pasa: sin paquetes prohibidos (276 archivos de dependencias, con el `obj/` de la compilación). |
 | `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F2-003] Nueva versión de una plantilla en la web (3m-4)"` | Pasa: el commit `feat(BLK-F2-003)`, el de las correcciones de la revisión, la fusión de `main` y el título. |
 | `DateTime.Now`, `DateTime.UtcNow`, `console.*` y `ILogger` en las líneas agregadas | Ninguno. |
 
