@@ -1,6 +1,6 @@
 # BLK-F1-030 — Paquete probatorio para la autoridad
 
-> **Estado (14-dic-2026):** 30a-1 (§1, [#351](https://github.com/Eduard0corona/ChecadorDigital/pull/351)), 30a-2 (§2, [#352](https://github.com/Eduard0corona/ChecadorDigital/pull/352)), 30b (§3, [#353](https://github.com/Eduard0corona/ChecadorDigital/pull/353)), 30c (§4, [#354](https://github.com/Eduard0corona/ChecadorDigital/pull/354)), 30d-1 (§5, [#355](https://github.com/Eduard0corona/ChecadorDigital/pull/355)), 30d-2 (§6, [#356](https://github.com/Eduard0corona/ChecadorDigital/pull/356)), 30e (§7, [#357](https://github.com/Eduard0corona/ChecadorDigital/pull/357)) y los MINOR de la revisión de #357 (§8, [#359](https://github.com/Eduard0corona/ChecadorDigital/pull/359)) fusionadas; 30f (§9) en su PR.
+> **Estado (14-dic-2026):** 30a-1 (§1, [#351](https://github.com/Eduard0corona/ChecadorDigital/pull/351)), 30a-2 (§2, [#352](https://github.com/Eduard0corona/ChecadorDigital/pull/352)), 30b (§3, [#353](https://github.com/Eduard0corona/ChecadorDigital/pull/353)), 30c (§4, [#354](https://github.com/Eduard0corona/ChecadorDigital/pull/354)), 30d-1 (§5, [#355](https://github.com/Eduard0corona/ChecadorDigital/pull/355)), 30d-2 (§6, [#356](https://github.com/Eduard0corona/ChecadorDigital/pull/356)), 30e (§7, [#357](https://github.com/Eduard0corona/ChecadorDigital/pull/357)), los MINOR de la revisión de #357 (§8, [#359](https://github.com/Eduard0corona/ChecadorDigital/pull/359)) y 30f (§9, [#435](https://github.com/Eduard0corona/ChecadorDigital/pull/435)) fusionadas; la corrección de la revisión de #435 (30f-2, §9) en su PR.
 >
 > **Qué es:** el ZIP de 05 §5.7 y 04 REP-028 que un perito verifica sin acceso a nuestra base: los archivos de la plantilla, la cadena canónica de cada trabajador, los anclajes diarios y las pruebas de inclusión, la plantilla usada y un manifiesto firmado con una llave de Key Vault (RF-AUT-002, RF-AUT-003, SEC-054, NRM-012, NRM-057). Depende de BLK-F1-029 (el motor de exportación y sus CSV) y de BLK-F1-015 (los anclajes y las pruebas), los dos en `main`.
 >
@@ -951,7 +951,7 @@ Este PR también corrige, en la nota de BLK-F1-031 §17, el MINOR 4919380664 de 
   - `AgreementsDouble` en `ExportSources`: el doble del contrato, que valida el límite de 200 y registra cada lectura.
   - `EvidencePackageContentTests`: "Contenido", el paso 5 con `convenios.csv` y la sección "Convenios de registro".
 - **`AgreementEvidenceTests`** (3 casos, nuevos), sobre SQL Server real, con los actos encadenados con el cuerpo que escribe Compliance (`AnswerAgreementHandler.Body`):
-  - los actos del patrón hasta el corte de cada cadena, con su entrada tal como la registra la cadena (`entryHash`, `recordedAt`, id, versión, acción, canal y hash del texto); ni los de otro patrón, ni los de Dora (con actos, pero fuera de la página), ni uno después del corte de su cadena aunque otra cadena de la página tenga un corte mayor; una página vacía no lee nada;
+  - los actos del patrón hasta el corte de cada cadena, con su entrada tal como la registra la cadena (`entryHash`, `recordedAt`, id, versión, acción, canal y hash del texto); ni los de otro patrón, ni los de Dora (con actos, pero fuera de la página), ni uno después del corte de su cadena aunque otra cadena de la página tenga un corte mayor (probado desde 30f-2, ver abajo); una página vacía no lee nada;
   - el tenant B, con un trabajador con el id de Ana y su propio acto, solo ve el suyo; sin tenant es `InvalidOperationException`; 201 trabajadores o un corte en `seq` 0 son `ArgumentException`;
   - una entrada reescrita por el dueño de la base (el disparador *append-only* desactivado en la instrucción: un `Declined` que dice `Accepted`) es `EvidenceIntegrityException` con su trabajador, `seq` y día, sin el id en el mensaje; un acto anterior se sigue leyendo; un cuerpo con un hash de 16 bytes también la lanza.
 - **`EvidencePackageTests`** (2 casos nuevos), con la cadena real anclada por `AnchorDailyRootsJob`:
@@ -1015,6 +1015,39 @@ No hay proyecto de pruebas unitarias de Integrity: su código se prueba en `Jorn
 | M2: sin la regla del rechazo (la última aceptación anterior) | `When_the_last_act_before_the_period_is_a_decline_…` y la del paquete | Fallan las dos: falta la fila de la aceptación (`seq` 4 en la unitaria, `seq` 1 de Ana en el paquete) |
 | M3: la consulta sin el filtro `EmployerId == employer` | `The_acts_on_the_agreement_of_the_employer_come_up_to_the_cut_…` y la del paquete | Fallan las dos: la comprobación de cada entrada contra el patrón pedido lanza `EvidenceIntegrityException` por el acto del otro patrón (`seq` 5 y 8) |
 | M4: el escritor no compara el hash del acto con el recalculado de `ledger/` | `An_act_whose_hash_is_not_the_one_the_ledger_of_the_package_recomputes_stops_the_package` | Falla: "should throw `InvalidOperationException` but did not"; la del paquete sigue correcta |
+
+### Corrección de la revisión de #435 (30f-2)
+
+**MINOR 4919974476: el corte de cada cadena no se probaba.** La aserción "un acto después del corte de su cadena no se da, aunque otra cadena de la página tenga un corte mayor" pedía a Ana cortada en 3 con Beto en su cabeza, pero Beto tenía una sola entrada: su corte (1) era menor que el de Ana. La consulta filtra por el `seq` máximo de la página (`entry.Seq <= last`, aquí 3), así que el acto 6 de Ana no salía de SQL y el filtro en memoria de cada cadena (`rows.Where(row => row.Seq <= chains[row.EmployeeId].LastSeq)`) no se ejercía. En el tenant A ninguna cadena, salvo la de Ana, pasaba del `seq` 1. Solo cambia `AgreementEvidenceTests`; el código no cambia.
+
+- **El mundo:** Beto suma cuatro marcajes (D2 y D3) y, como su `seq` 6, v2 aceptada en la app (D3) sobre E1. Ana y Beto tienen un acto en el `seq` 6. Ninguna otra clase usa este mundo.
+- **Las aserciones del corte**, las dos con 6 como `seq` máximo de la página:
+  - Ana cortada en 3 y Beto en su cabeza: `(Ana, 2)`, `(Ana, 3)`, `(Beto, 1)`, `(Beto, 6)`. El 6 de Ana no llega y el de Beto sí;
+  - nueva, al revés: Ana en su cabeza y Beto cortado en 5: `(Ana, 2)`, `(Ana, 3)`, `(Ana, 6)`, `(Beto, 1)`.
+- **Lo que el mundo obliga a cambiar:** la página completa de E1 lleva también `(Beto, 6)`, y cada acto se compara con el recibo y el acto de su propia cadena (antes, Beto siempre con su `seq` 1). El cuerpo malformado de la tercera prueba es ahora el `seq` 7 de Beto (antes 2). Las demás aserciones no cambian.
+- **Mutación a mano** (`rows.Where(...)` → `rows` en `AgreementEvidence.cs`, compilada, corrida y revertida):
+  - con la prueba de 30f: pasan las 3 de `AgreementEvidenceTests`. Es el hueco del hallazgo;
+  - con esta prueba: falla `The_acts_on_the_agreement_of_the_employer_come_up_to_the_cut_of_each_chain_with_their_entry_as_the_chain_records_it` en la aserción de Ana cortada en 3: "should be `[(…a1, 2), (…a1, 3), (…a2, 1), (…a2, 6)]` but was `[(…a1, 2), (…a1, 3), (…a1, 6), (…a2, 1), (…a2, 6)]`";
+  - con solo la aserción al revés: falla la misma prueba, con `(…a2, 6)` de más.
+
+Sobre `main` en `4ed054c` con este cambio (rama `blk/f1-030-corte-por-cadena`), el 14-dic-2026:
+
+```text
+dotnet build Jornada.slnx -c Release -warnaserror                       0 advertencias, 0 errores
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter …
+  "FullyQualifiedName~AgreementEvidenceTests"                           3 correctas
+  "FullyQualifiedName~EvidencePackageTests|FullyQualifiedName~ExportGenerationTests"
+                                                                        47 correctas (28 + 19, como en 30f; no usan este mundo)
+python3 tools/check_rf_tests.py                                         OK (TST-090, 25 RF)
+python3 tools/check_sec_tests.py                                        OK (TST-093, 24 requisitos)
+python3 tools/check_banned_packages.py                                  OK (276 archivos)
+python3 tools/check_expand_contract.py --base origin/main --head HEAD   OK (0 migraciones)
+python3 tools/check_conventional_commits.py --base origin/main --head HEAD \
+  --pr-title "[BLK-F1-030] El corte de cada cadena en la prueba de los actos (30f-2)"
+                                                                        OK (1 commit)
+dotnet format whitespace Jornada.slnx --verify-no-changes \
+  --include tests/Jornada.IntegrationTests/AgreementEvidenceTests.cs    sin cambios
+```
 
 ### Lo que queda
 

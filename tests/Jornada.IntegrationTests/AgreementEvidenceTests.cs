@@ -25,7 +25,7 @@ namespace Jornada.IntegrationTests;
 /// <list type="bullet">
 /// <item>Ana: 1 punch (D0), 2 v1 accepted on the app (D0), 3 v2 declined on the web (D1), 4 punch (D2), 5 an act on the agreement of E2 (D2), 6 v2
 /// accepted on paper before HR (D3);</item>
-/// <item>Beto: 1 v1 accepted by the collective contract (D1);</item>
+/// <item>Beto: 1 v1 accepted by the collective contract (D1), 2 to 5 punches (D2, D3), 6 v2 accepted on the app (D3);</item>
 /// <item>Carla: 1 punch (D0), no act;</item>
 /// <item>Dora: 1 v1 accepted on the app (D1), never asked;</item>
 /// <item>tenant B: a worker with the id of Ana, 1 and 2 punches (D0, D1), 3 an act on its own agreement (D2), 4 to 6 punches (D3).</item>
@@ -60,10 +60,12 @@ public sealed class AgreementEvidenceTests(SqlServerFixture sql, TzdbBlobStoreTe
         // The page of an export, in any order: the acts of E1 by worker in the order of the manifest and then by seq; none of Carla, who has none, nor of
         // Dora, who was not asked, nor the act of Ana on the agreement of E2.
         var acts = await ActsAsync(world, TestDatabase.TenantA, EmployerOne, Cut(chains, Carla), Cut(chains, Beto), Cut(chains, Ana));
-        acts.Select(static act => (act.Employee, act.Seq)).ShouldBe([(Ana, 2L), (Ana, 3L), (Ana, 6L), (Beto, 1L)]);
+        acts.Select(static act => (act.Employee, act.Seq)).ShouldBe([(Ana, 2L), (Ana, 3L), (Ana, 6L), (Beto, 1L), (Beto, 6L)]);
         foreach (var act in acts)
         {
-            var (receipt, chained) = act.Employee == Ana ? (ana.Receipts[(int)act.Seq - 1], ana.Acts[act.Seq]) : (beto.Receipts[0], beto.Acts[1]);
+            var chain = act.Employee == Ana ? ana : beto;
+            var receipt = chain.Receipts[(int)act.Seq - 1];
+            var chained = chain.Acts[act.Seq];
             act.EntryHash.ToArray().ShouldBe(receipt.EntryHash.ToArray());
             act.RecordedAt.ShouldBe(receipt.RecordedAt);
             (act.ActId, act.AgreementVersionId, act.Action, act.Channel).ShouldBe((chained.Id, chained.AgreementVersionId, chained.Action, chained.Channel));
@@ -74,9 +76,12 @@ public sealed class AgreementEvidenceTests(SqlServerFixture sql, TzdbBlobStoreTe
         (await ActsAsync(world, TestDatabase.TenantA, EmployerTwo, Cut(chains, Ana), Cut(chains, Beto))).Select(static act => (act.Employee, act.Seq))
             .ShouldBe([(Ana, 5L)]);
 
-        // An act after the cut of its chain is not given, even under the cut of another chain of the page.
+        // An act after the cut of its chain is not given, even under the cut of another chain of the page: both chains have an act at seq 6, and only the
+        // one of the chain cut at 6 or later comes.
         (await ActsAsync(world, TestDatabase.TenantA, EmployerOne, Cut(chains, Ana, 3), Cut(chains, Beto))).Select(static act => (act.Employee, act.Seq))
-            .ShouldBe([(Ana, 2L), (Ana, 3L), (Beto, 1L)]);
+            .ShouldBe([(Ana, 2L), (Ana, 3L), (Beto, 1L), (Beto, 6L)]);
+        (await ActsAsync(world, TestDatabase.TenantA, EmployerOne, Cut(chains, Ana), Cut(chains, Beto, 5))).Select(static act => (act.Employee, act.Seq))
+            .ShouldBe([(Ana, 2L), (Ana, 3L), (Ana, 6L), (Beto, 1L)]);
         (await ActsAsync(world, TestDatabase.TenantA, EmployerOne)).ShouldBeEmpty();
     }
 
@@ -141,7 +146,7 @@ public sealed class AgreementEvidenceTests(SqlServerFixture sql, TzdbBlobStoreTe
         var receipt = await AppendAsync(world, TestDatabase.TenantA, Beto, EmployerOne, LedgerEntryTypes.AgreementAccepted, act.Id, body);
         var malformed = await Should.ThrowAsync<EvidenceIntegrityException>(
             () => ActsAsync(world, TestDatabase.TenantA, EmployerOne, (Beto, new ChainCut(receipt.Seq, receipt.EntryHash))));
-        (malformed.Employee, malformed.Seq).ShouldBe(((EmployeeId?)Beto, (long?)2));
+        (malformed.Employee, malformed.Seq).ShouldBe(((EmployeeId?)Beto, (long?)7));
         malformed.Message.ShouldNotContain(Beto.Value.ToString());
     }
 
@@ -189,6 +194,11 @@ public sealed class AgreementEvidenceTests(SqlServerFixture sql, TzdbBlobStoreTe
         await PunchAsync(b, Ana, 3, 8);
         await PunchAsync(b, Ana, 3, 13);
         await PunchAsync(b, Ana, 3, 17);
+        await PunchAsync(a, Beto, 2, 8);
+        await PunchAsync(a, Beto, 2, 17);
+        await PunchAsync(a, Beto, 3, 8);
+        await PunchAsync(a, Beto, 3, 13);
+        await AnswerAsync(a, Beto, EmployerOne, 3, 14, Act(Beto, "Accepted", "App", 2));
         return (world, chains);
     }
 
