@@ -1754,6 +1754,15 @@ export const esMX = {
           title: 'Esta versión no se puede guardar',
           body: 'Le programaría a un trabajador menor de edad al que se asigna la plantilla lo que prohíben los artículos 177 y 178 de la LFT, como trabajar en domingo o en un día de descanso obligatorio, horas extra o una jornada más larga que la de su edad. No es una advertencia que se pueda aceptar: cambia el horario o la fecha.',
         },
+        // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After its first save is still running; without it, it was done and its answer lost.
+        running: {
+          title: 'La versión todavía se está guardando',
+          body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+        },
+        applied: {
+          title: 'La versión ya se había guardado',
+          body: 'Se guardó, pero se perdió su respuesta, así que volvemos a leer la plantilla: el formulario empieza desde su última versión, ya en el historial.',
+        },
         unknown: {
           title: 'No sabemos si se guardó la versión',
           body: 'Se perdió la respuesta del servidor. Vuelve a guardarla: con los mismos datos no se guarda dos veces.',

@@ -81,6 +81,7 @@ interface Sent {
 interface Reply {
   status: number;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 /** An answer that never arrives (no connection), as `fetch` fails then. */
@@ -116,13 +117,15 @@ function renderVersions(
       return Promise.resolve(
         new Response(json, {
           status: answer.status,
-          headers:
-            json === null
+          headers: {
+            ...(json === null
               ? {}
               : {
                   'content-type':
                     answer.status < 400 ? 'application/json' : 'application/problem+json',
-                },
+                }),
+            ...answer.headers,
+          },
         }),
       );
     };
@@ -234,6 +237,14 @@ const warned: Reply = {
     errors: { acceptWarnings: ['La semana de 45 h excede la máxima de 42 h.'] },
   },
 };
+
+/** The 409 `Conflict` of `IdempotencyKeyMiddleware` to the same key (07 §1.4): still running, with `Retry-After`; or done and its answer lost. */
+const sameKeyRunning: Reply = {
+  status: 409,
+  body: { status: 409, code: 'Conflict' },
+  headers: { 'Retry-After': '1' },
+};
+const sameKeyApplied: Reply = { status: 409, body: { status: 409, code: 'Conflict' } };
 
 beforeEach(() => {
   // jsdom lays nothing out: the area of the list measures what a browser would.
@@ -878,4 +889,101 @@ describe('UX-095, what the API answers to a new version', () => {
       expect(again?.headers.get('Idempotency-Key')).toBe(accepted?.headers.get('Idempotency-Key'));
     },
   );
+
+  it('says the version is still being saved when its key is still running, keeps the warnings accepted and sends the same body with the same key (07 §1.4)', async () => {
+    const user = userEvent.setup();
+    const answers: (Reply | typeof LOST)[] = [warned, LOST, sameKeyRunning];
+    const { sent } = renderVersions(
+      pathOf(OFFICE_ID),
+      manager,
+      [officeTemplate()],
+      (draft, store) => answers.shift() ?? added(officeTemplate())(draft, store),
+    );
+
+    await openWith('2027-06-01');
+    await save(user);
+    await user.click(await screen.findByRole('button', { name: 'Guardar con estas advertencias' }));
+    expect(await screen.findByText('No sabemos si se guardó la versión')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar con estas advertencias' }));
+
+    expect(await screen.findByText('La versión todavía se está guardando')).toBeInTheDocument();
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    // What the person accepted is still on the page: the first save of the key may still add it.
+    expect(screen.getByText('El horario excede lo que permite la LFT')).toBeInTheDocument();
+    await save(user);
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Guardaste la versión 3 del horario OFICINA, vigente desde el 01/06/2027.',
+    );
+    const [, accepted, running, again] = posts(sent);
+    expect(accepted?.body).toMatchObject({ acceptWarnings: true });
+    for (const request of [running, again]) {
+      expect(request?.body).toEqual(accepted?.body);
+      expect(request?.headers.get('Idempotency-Key')).toBe(
+        accepted?.headers.get('Idempotency-Key'),
+      );
+    }
+  });
+
+  it('reads the template again when its key was already applied, and starts again from the version saved, so another body never adds a second one (07 §1.4)', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const { sent } = renderVersions(
+      pathOf(OFFICE_ID),
+      manager,
+      [officeTemplate()],
+      (draft, store) => {
+        calls += 1;
+        if (calls === 1) {
+          // The answer is lost before the API saves the version: the template read again has none yet.
+          return LOST;
+        }
+
+        // Then the API saved it, and its answer was not kept: the same key gets the 409 without `Retry-After`.
+        store(withVersion(officeTemplate(), draft.validFrom ?? '', draft.definition));
+        return sameKeyApplied;
+      },
+    );
+
+    await openWith('2027-06-01');
+    await save(user);
+    expect(await screen.findByText('No sabemos si se guardó la versión')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(templateReads(sent)).toHaveLength(2);
+    });
+    await save(user);
+
+    expect(
+      await screen.findByText(
+        'La plantilla tiene una versión más reciente que la que leíste: la versión 3, desde el 01/06/2027. Si es la que guardaste, ya está en el historial. El formulario empieza ahora desde ella.',
+      ),
+    ).toHaveAttribute('role', 'status');
+    expect(screen.getByText('Versión 3, desde el 01/06/2027')).toBeInTheDocument();
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^Vigente desde/)).toHaveValue('');
+    expect(screen.getByLabelText(/^Vigente desde/)).toHaveAttribute('min', '2027-06-02');
+    expect(templateReads(sent)).toHaveLength(3);
+    const [lost, applied] = posts(sent);
+    expect(applied?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+    expect(posts(sent)).toHaveLength(2);
+  });
+
+  it('says the version was already saved, never the standard error, when its key was applied', async () => {
+    const user = userEvent.setup();
+    const answers: (Reply | typeof LOST)[] = [LOST, sameKeyApplied];
+    renderVersions(
+      pathOf(OFFICE_ID),
+      manager,
+      [officeTemplate()],
+      (draft, store) => answers.shift() ?? added(officeTemplate())(draft, store),
+    );
+
+    await openWith('2027-06-01');
+    await save(user);
+    expect(await screen.findByText('No sabemos si se guardó la versión')).toBeInTheDocument();
+    await save(user);
+
+    expect(await screen.findByText('La versión ya se había guardado')).toBeInTheDocument();
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+  });
 });
