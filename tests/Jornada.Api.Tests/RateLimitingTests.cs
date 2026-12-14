@@ -137,8 +137,7 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
     [Fact]
     public void Wrong_limits_stop_the_host_before_the_first_punch()
     {
-        using var wrong = new WrongLimitsApiFactory();
-        Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:PunchOnline");
+        Should.Throw<OptionsValidationException>(() => StartupValidation.OfRateLimiting((PunchOnlineLimits.Section + ":Burst", "0"))).Message.ShouldContain("RateLimiting:PunchOnline");
     }
 
     [Fact]
@@ -208,8 +207,7 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
     [Fact]
     public void A_wrong_limit_of_the_exports_stops_the_host()
     {
-        using var wrong = new WrongExportsLimitsApiFactory();
-        Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:Exports");
+        Should.Throw<OptionsValidationException>(() => StartupValidation.OfRateLimiting((ExportsLimits.Section + ":RequestsPerHour", "0"))).Message.ShouldContain("RateLimiting:Exports");
     }
 
     [Fact]
@@ -260,8 +258,7 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
     {
         factory.Services.GetRequiredService<IOptions<ReportsLimits>>().Value.RequestsPerMinute.ShouldBe(2);
 
-        using var wrong = new WrongReportsLimitsApiFactory();
-        Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:Reports");
+        Should.Throw<OptionsValidationException>(() => StartupValidation.OfRateLimiting((ReportsLimits.Section + ":RequestsPerMinute", "0"))).Message.ShouldContain("RateLimiting:Reports");
     }
 
     [Fact]
@@ -311,8 +308,7 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
     {
         factory.Services.GetRequiredService<IOptions<ReadLimits>>().Value.RequestsPerMinute.ShouldBe(2);
 
-        using var wrong = new WrongReadLimitsApiFactory();
-        Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:Read");
+        Should.Throw<OptionsValidationException>(() => StartupValidation.OfRateLimiting((ReadLimits.Section + ":RequestsPerMinute", "0"))).Message.ShouldContain("RateLimiting:Read");
     }
 
     private static async Task<HttpResponseMessage> GetAsync(HttpClient client, string? person, string path = Path)
@@ -347,42 +343,6 @@ public sealed class RateLimitingTests(RateLimitedApiFactory factory) : IClassFix
         {
             metadata = retryAfter;
             return retryAfter is not null && metadataName == MetadataName.RetryAfter.Name;
-        }
-    }
-
-    private sealed class WrongLimitsApiFactory : RateLimitedApiFactory
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            base.ConfigureWebHost(builder);
-            builder.UseSetting(PunchOnlineLimits.Section + ":Burst", "0");
-        }
-    }
-
-    private sealed class WrongExportsLimitsApiFactory : RateLimitedApiFactory
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            base.ConfigureWebHost(builder);
-            builder.UseSetting(ExportsLimits.Section + ":RequestsPerHour", "0");
-        }
-    }
-
-    private sealed class WrongReportsLimitsApiFactory : RateLimitedApiFactory
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            base.ConfigureWebHost(builder);
-            builder.UseSetting(ReportsLimits.Section + ":RequestsPerMinute", "0");
-        }
-    }
-
-    private sealed class WrongReadLimitsApiFactory : RateLimitedApiFactory
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            base.ConfigureWebHost(builder);
-            builder.UseSetting(ReadLimits.Section + ":RequestsPerMinute", "0");
         }
     }
 }

@@ -438,8 +438,8 @@ public sealed class PublicVerificationEndpointsTests(PublicVerificationApiFactor
     [Fact]
     public void A_wrong_limit_stops_the_host()
     {
-        using var wrong = new WrongLimitsApiFactory();
-        Should.Throw<OptionsValidationException>(() => wrong.CreateClient()).Message.ShouldContain("RateLimiting:AuthSensitive");
+        Should.Throw<OptionsValidationException>(() => StartupValidation.OfRateLimiting((AuthSensitiveLimits.Section + ":Requests", "0")))
+            .Message.ShouldContain("RateLimiting:AuthSensitive");
     }
 
     [Theory]
@@ -631,15 +631,6 @@ public sealed class PublicVerificationEndpointsTests(PublicVerificationApiFactor
         }
 
         return await client.SendAsync(request, Token);
-    }
-
-    private sealed class WrongLimitsApiFactory : ApiFactory
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            base.ConfigureWebHost(builder);
-            builder.UseSetting(AuthSensitiveLimits.Section + ":Requests", "0");
-        }
     }
 }
 
