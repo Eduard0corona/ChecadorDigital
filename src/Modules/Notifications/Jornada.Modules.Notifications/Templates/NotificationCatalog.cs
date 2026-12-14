@@ -4,9 +4,9 @@ using Jornada.Modules.Notifications.Domain.Templating;
 namespace Jornada.Modules.Notifications.Templates;
 
 /// <summary>
-/// The es-MX catalog of the notifiable events of F1 (BLK-F1-021: corrección propuesta y resuelta, resultado de revisión, faltante, convenio pendiente), with
-/// their default channels, whether they are mandatory and critical, their classified variables and their templates (RF-NOT-003 in its subset, 09 §7.2,
-/// 05 §10.3). Versioned in the repository (05 §10.3); TST-075 checks every template of <see cref="All"/>.
+/// The es-MX catalog of the notifiable events of F1 (BLK-F1-021: corrección propuesta y resuelta, resultado de revisión, faltante, convenio pendiente;
+/// BLK-F1-032: exportación lista), with their default channels, whether they are mandatory and critical, their classified variables and their templates
+/// (RF-NOT-003 in its subset, 09 §7.2, 05 §10.3). Versioned in the repository (05 §10.3); TST-075 checks every template of <see cref="All"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -22,7 +22,12 @@ namespace Jornada.Modules.Notifications.Templates;
 /// notification opens (its deep link). A date is written with its day of the week ("del mié 12/11"), never as "hoy": the text is read days later.
 /// </para>
 /// <para>
-/// <c>SUPUESTO:</c> no F1 event is critical: 09 §7.2 marks N-07, N-08, N-09, N-10, N-12, N-14 and N-25 "Diferible".
+/// <c>SUPUESTO:</c> no F1 event is critical: 09 §7.2 marks N-07, N-08, N-09, N-10, N-12, N-14, N-25 and N-29 "Diferible".
+/// </para>
+/// <para>
+/// N-29 (BLK-F1-032 part 32i-2) is in the catalog, and so in the vocabulary of <c>notif</c>, but nothing writes it yet: <c>ExportCompletedV1</c> does not
+/// carry the requester and 05 §3.4 lets Notifications ask only Organization for recipients (PREGUNTA ABIERTA 9 of the note of BLK-F1-032, with
+/// <c>PA-021-3</c>).
 /// </para>
 /// </remarks>
 internal static class NotificationCatalog
@@ -58,6 +63,23 @@ internal static class NotificationCatalog
             ["ClockOut"] = "salida",
             ["BreakStart"] = "inicio de pausa",
             ["BreakEnd"] = "regreso de pausa",
+        });
+
+    /// <summary>
+    /// What an export whose file is ready is (<c>ExportJobKind</c> of <c>ExportCompletedV1</c>); the keys are the names of its members. Only the two kinds
+    /// that complete today (BLK-F1-029 and BLK-F1-032 part 32i-1): a kind without a label writes no notice, and each one gets its label with its block.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO:</c> <c>Personal</c>, although the kind of a file is not personal data: "para la autoridad" says that an inspection or a lawsuit is under
+    /// way, so it stays in-app like the rest of the detail (D26), and the contract test of TST-075 keeps it out of the e-mail.
+    /// </remarks>
+    private static readonly TemplateVariable ExportKind = TemplateVariable.Choice(
+        "tipo_archivo",
+        VariableClassification.Personal,
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Authority"] = "tu exportación para la autoridad",
+            ["Report"] = "tu reporte",
         });
 
     /// <summary>N-07 · Corrección propuesta → trabajador · push, in-app, correo · obligatoria (RF-COR-002 CA1).</summary>
@@ -160,6 +182,32 @@ internal static class NotificationCatalog
         push: Push("Tu empresa tiene un documento para ti"),
         email: Email("Tu empresa tiene un documento para ti"));
 
+    /// <summary>N-29 · Exportación o constancia lista → solicitante · in-app, correo (RF-REP-012 CA1, D39, D54).</summary>
+    /// <remarks>
+    /// <para>
+    /// <c>SUPUESTO:</c> "Exportación o constancia lista" covers every export whose file a requester waits for; today the two kinds that complete, an export
+    /// for the authority and a report (<see cref="ExportKind"/>). Only a completed export notifies: 09 §7.2 has no event for a failed one, which the
+    /// downloads center shows with its code (UX-113: "Falló").
+    /// </para>
+    /// <para>
+    /// <c>SUPUESTO:</c> the in-app text names the kind and not the folio of 09's example ("J-EXP-0042"): the API has no short folio (the folio is the
+    /// <c>exportId</c>, a UUID, BLK-F1-029 part 29j), a report has none, and the templates have no conditions; the page the notification opens (the export
+    /// in the downloads center, UX-113) shows it with a button to copy it.
+    /// </para>
+    /// </remarks>
+    public static NotificationEventDefinition ExportReady { get; } = new(
+        NotificationEventCode.ExportReady,
+        "N-29",
+        isMandatory: false,
+        isCritical: false,
+        [NotificationChannel.InApp, NotificationChannel.Email],
+        [ExportKind, Link],
+        inApp: ChannelTemplate.Of(
+            "Archivo listo",
+            "Ya puedes descargar {{ tipo_archivo }}. El enlace de descarga caduca en 24 h; puedes generar otro mientras el archivo exista."),
+        push: null,
+        email: Email("Tu archivo está listo"));
+
     /// <summary>Every event of the catalog, in the order of 09 §7.2.</summary>
     public static IReadOnlyList<NotificationEventDefinition> All { get; } =
     [
@@ -170,6 +218,7 @@ internal static class NotificationCatalog
         PunchReviewed,
         MissingPunchDetected,
         AgreementPending,
+        ExportReady,
     ];
 
     /// <summary>The definition of <paramref name="code"/>.</summary>

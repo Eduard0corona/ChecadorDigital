@@ -29,6 +29,9 @@ public sealed class TelemetrySchemaTests
     private static readonly string[] Whitelist =
     [
         "tenant.id", "command.type", "query.type", "outcome", "error.code", "channel", "method", "status", "risk.code",
+
+        // BLK-F1-021 part 21f: the event of the catalog of a notification (notification.delivery.latency, 05 §10.2 step 6, RNF-021), a stable code of 09 §7.2.
+        "notification.event",
     ];
 
     // Tags a careless emitter could add and that the pipeline must never export.

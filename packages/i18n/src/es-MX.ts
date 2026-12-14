@@ -1217,7 +1217,7 @@ export const esMX = {
       export: {
         button: 'Exportar CSV',
         busy: 'Exportando…',
-        help: 'El reporte con el periodo y los filtros elegidos, con todas sus filas, en un archivo CSV que abre una hoja de cálculo. Hasta 10,000 filas.',
+        help: 'El reporte con el periodo y los filtros elegidos, con todas sus filas, en un archivo CSV que abre una hoja de cálculo. Hasta 10,000 filas aquí; uno más grande se genera en segundo plano.',
         done: 'Descargamos {{name}}.',
         // 05 §8.3, 07 §2.2 (x-reauth): the CSV of a report needs a recent authentication; the sign-in comes back here with the same filters.
         reauth: {
@@ -1226,9 +1226,61 @@ export const esMX = {
           expired:
             'Exportar un reporte pide que hayas iniciado sesión hace poco, así que no se descargó nada. Confirma tu identidad y vuelve a esta página, con los mismos filtros, para exportarlo.',
         },
-        tooLarge: {
-          title: 'El reporte es demasiado grande para exportarlo',
-          body: 'Pasa de 10,000 filas y no cabe en un solo archivo. Acota el periodo, los filtros o la agrupación y vuelve a exportar.',
+        // 09 UX-111 "> 10,000 filas → segundo plano" (RF-REP-012, D54; 07 POST /exports/reports, BLK-F1-032 part 32i-2): the same report with every row in
+        // the queue of exports, once the person asks for it. No notice is promised: N-29 is not connected yet (PREGUNTA ABIERTA 9 of the note of 32).
+        background: {
+          title: 'El reporte es demasiado grande para descargarlo aquí',
+          body: 'Pasa de 10,000 filas. Podemos generarlo en segundo plano, con todas sus filas, y dejarlo en el centro de descargas. También puedes acotar el periodo, los filtros o la agrupación y volver a exportar.',
+          button: 'Generar en segundo plano',
+          busy: 'Pidiendo el reporte…',
+          done: {
+            title: 'Pedimos tu reporte',
+            body: 'Se genera en segundo plano con el periodo y los filtros elegidos. Búscalo en el centro de descargas: ahí verás cuándo está listo y lo descargarás. El archivo se conserva 7 días.',
+            status: 'Estado',
+            link: 'Seguirlo en el centro de descargas',
+          },
+          // 05 §8.3, 07 §2.2: asking for it needs a recent authentication too; the sign-in comes back here with the same filters.
+          reauth: {
+            title: 'Confirma tu identidad para generarlo',
+            body: 'Generar un reporte en segundo plano pide que hayas iniciado sesión hace poco. Confirma tu identidad y vuelve a esta página.',
+            expired:
+              'Generar un reporte en segundo plano pide que hayas iniciado sesión hace poco, así que no se pidió nada. Confirma tu identidad y vuelve a esta página, con los mismos filtros, para pedirlo.',
+          },
+          optionNotAvailable: {
+            title: 'Este reporte todavía no se genera en segundo plano',
+            body: 'Una de sus opciones aún no está disponible para los archivos en segundo plano. No se pidió nada: cambia la vista o acota el reporte para descargarlo aquí.',
+          },
+          forbidden: {
+            title: 'Sin permiso para exportar',
+            body: 'No tienes permiso para generar este reporte en segundo plano. No se pidió nada. Si crees que es un error, habla con RH.',
+          },
+          notFound: {
+            title: 'No encontramos el reporte o uno de sus filtros',
+            body: 'El reporte o una de las unidades del filtro ya no está disponible para ti. No se pidió nada: revisa los filtros y vuelve a intentarlo.',
+          },
+          conflict: {
+            title: 'Esta solicitud ya está en camino',
+            body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a intentarlo: no se pide dos veces.',
+          },
+          applied: {
+            title: 'Tu reporte quizá ya quedó pedido',
+            body: 'Recibimos esta solicitud, pero se perdió su respuesta. Búscalo en el centro de descargas antes de pedirlo otra vez.',
+            link: 'Ir al centro de descargas',
+          },
+          rateLimited: {
+            title: 'Llegaste al límite de exportaciones',
+            body: 'Tu organización pidió muchas exportaciones en la última hora o ya tiene varias en curso. No se pidió nada: vuelve a intentarlo en {{seconds}} segundos.',
+            bodyNoTime:
+              'Tu organización pidió muchas exportaciones en la última hora o ya tiene varias en curso. No se pidió nada: espera unos minutos y vuelve a intentarlo.',
+          },
+          offline: {
+            title: 'Sin conexión',
+            body: 'No sabemos si la solicitud llegó. Vuelve a intentarlo cuando tengas conexión: si ya había llegado, no se pide dos veces.',
+          },
+          failed: {
+            title: 'No pudimos pedir el reporte',
+            body: 'Vuelve a intentarlo: si la solicitud ya había llegado, no se pide dos veces.',
+          },
         },
         rateLimited: {
           title: 'Espera un momento',
@@ -5082,6 +5134,8 @@ export const esMX = {
         copyFolio: 'Copiar el folio de la exportación pedida el {{date}} a las {{time}}',
         packageHash: 'Hash del paquete',
         copyHash: 'Copiar el hash del paquete de la exportación pedida el {{date}} a las {{time}}',
+        // A report has no folio, signed manifest nor verification code (BLK-F1-032 part 32i-2): only the SHA-256 of its file, on its page.
+        noFolio: 'Sin folio',
         more: 'Cargar más',
       },
       copy: {
@@ -5110,6 +5164,25 @@ export const esMX = {
         packageHash: 'Hash del paquete',
         copyPackageHash: 'Copiar el hash del paquete',
         signingKey: 'Llave de firma',
+        // A report in the background (BLK-F1-032 part 32i-2): its id instead of a folio, no signed manifest, and no notice promised while N-29 is not
+        // connected (PREGUNTA ABIERTA 9 of the note of 32).
+        identifier: 'Identificador',
+        copyIdentifier: 'Copiar el identificador',
+        reportNote:
+          'Un reporte no lleva folio, manifiesto firmado ni código de verificación. Para comprobar el archivo descargado, calcula su SHA-256 y compáralo con el de la lista de archivos.',
+        waitingReport:
+          'Todavía no tiene archivos. Esta página se actualiza sola mientras se genera; cuando esté listo, lo descargas aquí.',
+        failedReasons: {
+          ExportAccessRevoked:
+            'No se generó: al llegarle su turno, quien lo pidió ya no tenía permiso para exportar este reporte.',
+          ExportScopeEmpty:
+            'No se generó: al llegarle su turno, el alcance de quien lo pidió ya no incluía a ningún trabajador.',
+          ExportReportRefused:
+            'No se generó: el reporte ya no admite el periodo o los filtros con los que se pidió. Pídelo otra vez desde Reportes.',
+          ExportReportTooLarge:
+            'No se generó: pasa de 1,048,575 filas, lo que cabe en una hoja de cálculo. Acota el periodo o los filtros y pídelo otra vez desde Reportes.',
+        },
+        failedCode: 'Código para soporte: {{code}}.',
         waiting:
           'Todavía no tiene archivos. Te avisaremos cuando esté lista; mientras tanto, esta página se actualiza sola.',
         failed:
@@ -5145,6 +5218,9 @@ export const esMX = {
           'El archivo ya no está disponible (se conserva 7 días). Para descargarlo, pide la exportación otra vez.',
         notReady: 'La exportación todavía no tiene archivos para descargar.',
         notFound: 'No encontramos ese archivo en la exportación.',
+        // D54, D63: the file of a report is downloaded only while the scope of the person reaches every worker in it; otherwise the API answers 404.
+        notFoundReport:
+          'No pudimos darte el enlace: el archivo ya no existe, o tu alcance de hoy ya no incluye a todas las personas que contiene. Si lo necesitas, pide el reporte otra vez desde Reportes.',
         offline: 'Sin conexión. Vuelve a intentarlo cuando tengas conexión.',
         unavailable: 'Ya no se puede descargar',
         // The size of a file, in units of 1,024.
@@ -5168,6 +5244,7 @@ export const esMX = {
         keep: 'No cancelar',
         close: 'Cerrar',
         done: 'Cancelamos la exportación pedida el {{date}} a las {{time}}. Folio: {{folio}}.',
+        doneReport: 'Cancelamos el reporte pedido el {{date}} a las {{time}}.',
         conflict:
           'La exportación ya no está en cola: empezó a generarse o terminó, así que no se canceló.',
         notFound:

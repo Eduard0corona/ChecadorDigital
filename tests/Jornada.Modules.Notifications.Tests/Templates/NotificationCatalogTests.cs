@@ -7,8 +7,8 @@ using NodaTime;
 namespace Jornada.Modules.Notifications.Tests.Templates;
 
 /// <summary>
-/// The es-MX catalog of the events of F1 (BLK-F1-021; 09 §7.2) and the contract test of TST-075 over every template: no push or e-mail template uses a
-/// <c>Personal</c> or <c>Sensitive</c> variable (D22, D26, PRV-029, ADR-013).
+/// The es-MX catalog of the events of F1 (BLK-F1-021 and N-29 of BLK-F1-032; 09 §7.2) and the contract test of TST-075 over every template: no push or
+/// e-mail template uses a <c>Personal</c> or <c>Sensitive</c> variable (D22, D26, PRV-029, ADR-013).
 /// </summary>
 public sealed partial class NotificationCatalogTests
 {
@@ -45,8 +45,8 @@ public sealed partial class NotificationCatalogTests
             }
         }
 
-        // N-07, N-08, N-10, N-12, N-14 and N-25 have push and e-mail (fallback); N-09 has e-mail only.
-        checkedTemplates.ShouldBe(13);
+        // N-07, N-08, N-10, N-12, N-14 and N-25 have push and e-mail (fallback); N-09 and N-29 have e-mail only.
+        checkedTemplates.ShouldBe(14);
     }
 
     [Theory]
@@ -99,6 +99,7 @@ public sealed partial class NotificationCatalogTests
     [InlineData(nameof(NotificationEventCode.PunchReviewed), "N-12", false, "Push, InApp", "Tu registro fue revisado")]
     [InlineData(nameof(NotificationEventCode.MissingPunchDetected), "N-14", false, "Push, InApp", "Te falta un registro")]
     [InlineData(nameof(NotificationEventCode.AgreementPending), "N-25", true, "Push, InApp", "Tu empresa tiene un documento para ti")]
+    [InlineData(nameof(NotificationEventCode.ExportReady), "N-29", false, "InApp, Email", "Tu archivo está listo")]
     public void Each_event_has_the_channels_the_mandatory_flag_and_the_generic_text_of_09(
         string eventCode, string catalogId, bool mandatory, string channels, string genericText)
     {
@@ -127,7 +128,7 @@ public sealed partial class NotificationCatalogTests
     public void The_catalog_has_each_event_of_F1_once_in_the_order_of_09()
     {
         NotificationCatalog.All.Select(static definition => definition.Code).ShouldBe(Enum.GetValues<NotificationEventCode>());
-        NotificationCatalog.All.Select(static definition => definition.CatalogId).ShouldBe(["N-07", "N-08", "N-09", "N-10", "N-12", "N-14", "N-25"]);
+        NotificationCatalog.All.Select(static definition => definition.CatalogId).ShouldBe(["N-07", "N-08", "N-09", "N-10", "N-12", "N-14", "N-25", "N-29"]);
     }
 
     [Fact]
@@ -178,6 +179,38 @@ public sealed partial class NotificationCatalogTests
             .ShouldBe(["ClockIn", "ClockOut", "BreakStart", "BreakEnd"], ignoreOrder: true);
         NotificationCatalog.CorrectionResponded.Variables.Single(static v => v.Name == "respuesta").Choices.Keys
             .ShouldBe(["Accepted", "Rejected", "NoResponse"], ignoreOrder: true);
+
+        // ExportJobKind of ExportCompletedV1: only the two kinds whose generation exists (BLK-F1-029, BLK-F1-032 part 32i-1); the others get their label
+        // with their block.
+        NotificationCatalog.ExportReady.Variables.Single(static v => v.Name == "tipo_archivo").Choices.Keys.ShouldBe(["Authority", "Report"], ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData("Authority", "Ya puedes descargar tu exportación para la autoridad. El enlace de descarga caduca en 24 h; puedes generar otro mientras el archivo exista.")]
+    [InlineData("Report", "Ya puedes descargar tu reporte. El enlace de descarga caduca en 24 h; puedes generar otro mientras el archivo exista.")]
+    public void N29_a_ready_file_names_its_kind_only_in_app_and_the_email_is_generic(string kind, string expected)
+    {
+        var definition = NotificationCatalog.ExportReady;
+        var values = definition.NewValues().Choice("tipo_archivo", kind).Url("enlace", NotificationLink);
+
+        definition.Render(NotificationChannel.InApp, values).ShouldBe(new RenderedMessage("Archivo listo", expected));
+        definition.TemplateFor(NotificationChannel.Push).ShouldBeNull("09 §7.2 N-29: in-app and e-mail, no push");
+        var email = definition.Render(NotificationChannel.Email, values);
+        email.Title.ShouldBe("Tu archivo está listo");
+        email.Body.ShouldNotContain("autoridad", Case.Insensitive);
+        email.Body.ShouldNotContain("reporte", Case.Insensitive);
+        definition.Variables.Single(static v => v.Name == "tipo_archivo").Classification.ShouldBe(VariableClassification.Personal);
+    }
+
+    [Theory]
+    [InlineData("Payroll")]
+    [InlineData("EmployeeCertificate")]
+    [InlineData("ArcoAccess")]
+    [InlineData("TenantOffboarding")]
+    public void N29_a_kind_of_export_without_a_label_writes_nothing(string kind)
+    {
+        // A kind whose generation does not exist yet has no text: the values refuse it instead of writing a notice the catalog cannot say.
+        Should.Throw<ArgumentException>(() => NotificationCatalog.ExportReady.NewValues().Choice("tipo_archivo", kind));
     }
 
     private static RenderedMessage Render(NotificationEventDefinition definition, Action<TemplateValues> set)

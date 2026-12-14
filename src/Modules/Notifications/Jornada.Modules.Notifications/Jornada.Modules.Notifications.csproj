@@ -9,10 +9,13 @@
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 21b) y proyectos
     .Contracts (el propio; desde la parte 21e-1, los de Organization (Recipients), TimeTracking (IntegrationEvents de las correcciones) y Compliance
     (Retention); desde la parte 21e-2, el de Attendance (IntegrationEvents de los faltantes), además de los eventos de marcajes de TimeTracking y de
-    convenios de Compliance; cada uno solo por los espacios de nombres que la regla 6 le deja).
+    convenios de Compliance; desde la parte 21f, el de Platform (Tenants: los tenants en operación del job de correo); cada uno solo por los espacios de
+    nombres que la regla 6 le deja).
     Nunca el proyecto interno de otro módulo. Desde la parte 21e-1, los consumidores de los eventos de F1 en Events/ y los handlers de la categoría
-    Notifications (D56) en Retention/.
-    FrameworkReference de ASP.NET Core para los endpoints (NotificationsModule.MapNotificationsEndpoints, Center/); Domain/ no lo usa (regla 2).
+    Notifications (D56) en Retention/. Desde la parte 21f, el correo en Email/: el puerto IEmailSender, su adaptador de Azure Communication Services
+    (con la identidad administrada de la app) y el job que envía las entregas pendientes, apagado por bandera (D58).
+    FrameworkReference de ASP.NET Core para los endpoints (NotificationsModule.MapNotificationsEndpoints, Center/); Domain/ no lo usa (regla 2), ni el
+    SDK de Azure.
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.Notifications</RootNamespace>
@@ -24,6 +27,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- El adaptador de ACS de IEmailSender (Email/AcsEmailSender.cs, BLK-F1-021 parte 21f; D42, D58). MIT. -->
+    <PackageReference Include="Azure.Communication.Email" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.SharedKernel\Jornada.SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
@@ -32,6 +40,7 @@
     <ProjectReference Include="..\..\TimeTracking\Jornada.Modules.TimeTracking.Contracts\Jornada.Modules.TimeTracking.Contracts.csproj" />
     <ProjectReference Include="..\..\Compliance\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
     <ProjectReference Include="..\..\Attendance\Jornada.Modules.Attendance.Contracts\Jornada.Modules.Attendance.Contracts.csproj" />
+    <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -73,7 +73,7 @@ internal sealed class ReportExportGenerator(
         }
 
         var (report, employees) = answered.Value!;
-        if (ReportCsv.Lines(report) > ReportExportRequest.MaxLines)
+        if (!ReportExportRequest.FitsASheet(report))
         {
             throw new ExportGenerationException(ExportGenerationErrors.ReportTooLarge, "The file of the report would pass the lines a spreadsheet opens.");
         }
