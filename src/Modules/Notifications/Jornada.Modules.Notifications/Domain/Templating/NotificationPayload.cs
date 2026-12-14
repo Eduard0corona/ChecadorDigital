@@ -1,4 +1,5 @@
 using System.Text.Json;
+using NodaTime;
 using NodaTime.Text;
 
 namespace Jornada.Modules.Notifications.Domain.Templating;
@@ -132,5 +133,77 @@ internal static class NotificationPayload
             // The value breaks the rule of its variable (a negative count, a key that is not a choice, a line break in a text): not read, and not logged.
             return false;
         }
+    }
+}
+
+/// <summary>
+/// Writes the <c>PayloadJson</c> of a new notification (06 ENT-Notification) in the format <see cref="NotificationPayload"/> reads (BLK-F1-021 part 21e-1):
+/// one member per variable of the in-app template of its event, by its name, with its raw value. What a writer of the domain cannot set it refuses, and what
+/// it writes is read back before it is returned, so a payload that the in-app center could not read is never stored.
+/// </summary>
+/// <remarks>
+/// <c>SUPUESTO</c> (part 21e-1): exactly the variables the in-app template inserts, and no other. The <c>enlace</c> of an e-mail is public and is not a value
+/// of the record of anyone: the sender writes it from the id of the notification when e-mail is turned on (part 21f; D58), so it is not stored. Today only
+/// dates, the kind the consumers of 21e-1 write; part 21e-2 adds the choices of N-14.
+/// </remarks>
+internal sealed class NotificationPayloadBuilder
+{
+    private readonly NotificationEventDefinition _definition;
+    private readonly IReadOnlyList<string> _inAppNames;
+    private readonly SortedDictionary<string, string> _values = new(StringComparer.Ordinal);
+
+    /// <summary>A builder for a notification of <paramref name="definition"/>.</summary>
+    /// <param name="definition">The event, and version of its template, that the notification names.</param>
+    public NotificationPayloadBuilder(NotificationEventDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        _definition = definition;
+        _inAppNames = (definition.TemplateFor(NotificationChannel.InApp)
+            ?? throw new InvalidOperationException($"{definition.Code} has no in-app template, and every event of the catalog has one.")).VariableNames;
+    }
+
+    /// <summary>Sets a <see cref="VariableKind.Date"/> variable of the in-app template, as <c>YYYY-MM-DD</c>.</summary>
+    /// <param name="name">Its name.</param>
+    /// <param name="value">The date, already in the zone that gives it meaning.</param>
+    /// <exception cref="ArgumentException">The in-app template does not insert the variable, or it is not a date.</exception>
+    /// <exception cref="InvalidOperationException">The variable already has a value.</exception>
+    public NotificationPayloadBuilder Date(string name, LocalDate value)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (!_inAppNames.Contains(name, StringComparer.Ordinal))
+        {
+            throw new ArgumentException($"The in-app template of {_definition.Code} inserts no variable '{name}'.", nameof(name));
+        }
+
+        if (_definition.Variables.Single(variable => variable.Name == name).Kind != VariableKind.Date)
+        {
+            throw new ArgumentException($"The variable '{name}' of {_definition.Code} is not a date.", nameof(name));
+        }
+
+        if (!_values.TryAdd(name, LocalDatePattern.Iso.Format(value)))
+        {
+            throw new InvalidOperationException($"The variable '{name}' already has a value.");
+        }
+
+        return this;
+    }
+
+    /// <summary>The JSON object, its members in ordinal order.</summary>
+    /// <exception cref="InvalidOperationException">A variable the in-app template inserts has no value.</exception>
+    public string ToJson()
+    {
+        var missing = _inAppNames.Where(name => !_values.ContainsKey(name)).ToList();
+        if (missing.Count > 0)
+        {
+            throw new InvalidOperationException($"The in-app template of {_definition.Code} inserts {string.Join(", ", missing)}, without a value.");
+        }
+
+        var json = JsonSerializer.Serialize(_values);
+        if (!NotificationPayload.TryRead(_definition, json, out _, out var problem))
+        {
+            throw new InvalidOperationException($"The payload written for {_definition.Code} is not read back: {problem}.");
+        }
+
+        return json;
     }
 }

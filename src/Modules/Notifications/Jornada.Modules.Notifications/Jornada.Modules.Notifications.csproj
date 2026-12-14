@@ -7,8 +7,10 @@
     parte 21b, el esquema notif en Persistence/ (notificaciones y sus entregas); desde la parte 21c, el centro in-app de la persona en Center/
     (07 API-Notifications: sus endpoints y handlers).
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 21b) y proyectos
-    .Contracts (el propio; ninguno ajeno hoy).
-    Nunca el proyecto interno de otro módulo.
+    .Contracts (el propio; desde la parte 21e-1, los de Organization (Recipients), TimeTracking (IntegrationEvents de las correcciones) y Compliance
+    (Retention), cada uno solo por los espacios de nombres que la regla 6 le deja).
+    Nunca el proyecto interno de otro módulo. Desde la parte 21e-1, los consumidores de los eventos de F1 en Events/ y los handlers de la categoría
+    Notifications (D56) en Retention/.
     FrameworkReference de ASP.NET Core para los endpoints (NotificationsModule.MapNotificationsEndpoints, Center/); Domain/ no lo usa (regla 2).
   -->
   <PropertyGroup>
@@ -25,6 +27,9 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Application\Jornada.Application.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Jornada.Infrastructure\Jornada.Infrastructure.csproj" />
     <ProjectReference Include="..\Jornada.Modules.Notifications.Contracts\Jornada.Modules.Notifications.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organization\Jornada.Modules.Organization.Contracts\Jornada.Modules.Organization.Contracts.csproj" />
+    <ProjectReference Include="..\..\TimeTracking\Jornada.Modules.TimeTracking.Contracts\Jornada.Modules.TimeTracking.Contracts.csproj" />
+    <ProjectReference Include="..\..\Compliance\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
