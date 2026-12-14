@@ -65,6 +65,26 @@ public sealed record PersonalDataOutcome
         ItemsSha256 = itemsSha256.ToArray();
     }
 
+    /// <summary>An outcome of the items <paramref name="ids"/>: their distinct count and the SHA-256 of their canonical form (<see cref="PersonalDataItems"/>).</summary>
+    /// <param name="action">What was done.</param>
+    /// <param name="subjectRef">The pseudonym of whom the items are about, or null for a set of several people.</param>
+    /// <param name="ids">The ids of the items.</param>
+    public static PersonalDataOutcome Of(PersonalDataAction action, Guid? subjectRef, IEnumerable<Guid> ids)
+    {
+        var texts = PersonalDataItems.Texts(ids);
+        return new PersonalDataOutcome(action, subjectRef, texts.Count, PersonalDataItems.Digest(texts));
+    }
+
+    /// <summary>An outcome of the items with the integer keys <paramref name="ids"/> (the <c>bigint</c> identities of SQL).</summary>
+    /// <param name="action">What was done.</param>
+    /// <param name="subjectRef">The pseudonym of whom the items are about, or null for a set of several people.</param>
+    /// <param name="ids">The keys of the items.</param>
+    public static PersonalDataOutcome Of(PersonalDataAction action, Guid? subjectRef, IEnumerable<long> ids)
+    {
+        var texts = PersonalDataItems.Texts(ids);
+        return new PersonalDataOutcome(action, subjectRef, texts.Count, PersonalDataItems.Digest(texts));
+    }
+
     /// <summary>What was done.</summary>
     public PersonalDataAction Action { get; }
 

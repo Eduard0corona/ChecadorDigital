@@ -31,10 +31,12 @@ internal sealed partial class LegalHoldQueries(
     TimeProvider timeProvider,
     ILogger<LegalHoldQueries> logger) : ILegalHoldQueries
 {
-    private static readonly Counter<long> FailedClosed = JornadaTelemetry.Meter.CreateCounter<long>(
+    /// <summary>The counter of what was held because it could not be read as it should; the filter of the pipeline adds <c>evaluation_failed</c>.</summary>
+    internal static readonly Counter<long> FailedClosed = JornadaTelemetry.Meter.CreateCounter<long>(
         "legal_hold.failed_closed",
         description: "Answers of IsHeld() that held a datum because something could not be read as it should, by status (subject_unresolved, "
-            + "hold_without_categories, category_unknown, scope_type_unknown, status_unknown); 0 expected but for people who are not workers (D28).");
+            + "hold_without_categories, category_unknown, scope_type_unknown, status_unknown, evaluation_failed); 0 expected but for people who are not "
+            + "workers (D28).");
 
     /// <inheritdoc />
     public async ValueTask<LegalHoldVerdict> IsHeldAsync(

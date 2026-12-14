@@ -140,7 +140,7 @@ public sealed class LegalHoldQueriesTests(SqlServerFixture sql)
     });
 
     // Employer Alfa with Mérida and Cancún; the first worker at Mérida since 2026, the second at Cancún since 2026, both at Alfa.
-    private static async Task<Structure> StructureAsync(TestDatabase database, TenantId tenant, Guid atMerida, Guid atCancun)
+    internal static async Task<Structure> StructureAsync(TestDatabase database, TenantId tenant, Guid atMerida, Guid atCancun)
     {
         var structure = new Structure(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         await using var connection = await database.OpenAsync(tenant);
@@ -176,7 +176,7 @@ public sealed class LegalHoldQueriesTests(SqlServerFixture sql)
     }
 
     // Each statement as the owner of the tenant, through its row-level security (@tenant is the tenant of the connection).
-    private static async Task ExecuteAsync(TestDatabase database, TenantId tenant, params string[] statements)
+    internal static async Task ExecuteAsync(TestDatabase database, TenantId tenant, params string[] statements)
     {
         await using var connection = await database.OpenAsync(tenant);
         foreach (var statement in statements)
@@ -189,7 +189,7 @@ public sealed class LegalHoldQueriesTests(SqlServerFixture sql)
     }
 
     // An active hold of the tenant on a worker, without a period, placed by human resources on December 1, 2026 at 16:00 UTC.
-    private static string HoldOf(Guid id, params Pair[] overrides) => RetentionSchemaTests.Insert(
+    internal static string HoldOf(Guid id, params Pair[] overrides) => RetentionSchemaTests.Insert(
         "LegalHold",
         [
             ("Id", $"'{id}'"), ("TenantId", "@tenant"), ("ScopeType", "'Employee'"), ("ScopeId", $"'{Guid.CreateVersion7()}'"), ("PeriodFrom", "NULL"),
@@ -199,7 +199,7 @@ public sealed class LegalHoldQueriesTests(SqlServerFixture sql)
         ],
         overrides);
 
-    private static string CategoryOf(Guid hold, string category) =>
+    internal static string CategoryOf(Guid hold, string category) =>
         RetentionSchemaTests.Insert("LegalHoldCategory", [("TenantId", "@tenant"), ("LegalHoldId", $"'{hold}'"), ("DataCategory", $"'{category}'")], []);
 
     private sealed class World
@@ -211,7 +211,7 @@ public sealed class LegalHoldQueriesTests(SqlServerFixture sql)
         public Guid Carla { get; } = Guid.CreateVersion7();
     }
 
-    private sealed record Structure(Guid Alfa, Guid Merida, Guid Cancun);
+    internal sealed record Structure(Guid Alfa, Guid Merida, Guid Cancun);
 
     /// <summary>The members of the tenant this test knows: a user and their worker, or a user who is not one.</summary>
     private sealed class Members(IReadOnlyDictionary<UserId, EmployeeId?> users) : ITenantMembers
