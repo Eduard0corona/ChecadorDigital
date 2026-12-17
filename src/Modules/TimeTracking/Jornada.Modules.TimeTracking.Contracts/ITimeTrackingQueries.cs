@@ -97,8 +97,9 @@ public interface ITimeTrackingQueries
 /// <summary>What a punch recorded about how certain its time is, with its marks in force (06 ENT-Punch and ENT-PunchView).</summary>
 /// <param name="PunchId">The punch.</param>
 /// <param name="TimeEvidenceStatus">
-/// How certain its official time is (06 <c>TimeEvidenceStatus</c>: <c>ServerObserved</c>, <c>AnchoredEstimate</c> or <c>UnanchoredEstimate</c>): anything
-/// but <c>ServerObserved</c> is an estimate and is shown as one (RN-007; a punch added by a correction is <c>UnanchoredEstimate</c>).
+/// How certain its time in force is (06 <c>TimeEvidenceStatus</c>: <c>ServerObserved</c>, <c>AnchoredEstimate</c> or <c>UnanchoredEstimate</c>): anything
+/// but <c>ServerObserved</c> is an estimate and is shown as one (RN-007). A punch added by a correction, and one whose time a correction changed, are
+/// <c>UnanchoredEstimate</c>: that time was declared, never observed.
 /// </param>
 /// <param name="Corrected">Whether a correction changed or added it (06 ENT-PunchView <c>IsCorrected</c>, RN-162).</param>
 /// <param name="Disputed">Whether an <c>EmployerResolved</c> correction affects it (06 ENT-PunchView <c>IsDisputed</c>, RN-162).</param>

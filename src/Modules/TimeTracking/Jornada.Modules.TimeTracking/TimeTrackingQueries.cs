@@ -173,8 +173,20 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database, IField
         }
 
         var rows = await EvidenceOf(employee, ids).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return [.. rows.Select(static row => new PunchEvidence(row.PunchId, row.TimeEvidenceStatus, row.IsCorrected, row.IsDisputed)).OrderBy(static row => row.PunchId)];
+        return [.. rows.Select(static row => new PunchEvidence(row.PunchId, EvidenceInForce(row), row.IsCorrected, row.IsDisputed)).OrderBy(static row => row.PunchId)];
     }
+
+    /// <summary>
+    /// How certain the time in force of a punch is: that of the punch while its time is the one recorded; once a correction changed it, the time was declared
+    /// in the correction and never observed, so it is an estimate without an anchor (RN-007, 07 §4.7), like the time of a punch a correction adds.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO:</c> 06 has no evidence of its own for a time changed by a correction; <c>UnanchoredEstimate</c> keeps <c>isEstimated</c> true exactly
+    /// when the evidence is not <c>ServerObserved</c> (TST-096 h) and never shows the corrected time as certified. The original time keeps its evidence in
+    /// <c>time.Punch</c> and in <c>/me/punches</c>.
+    /// </remarks>
+    private static string EvidenceInForce(EvidenceColumns row) =>
+        row.EffectiveOccurredAtUtc == row.OriginalOccurredAtUtc ? row.TimeEvidenceStatus : PunchVocabulary.UnanchoredEstimate;
 
     /// <summary>
     /// The punches of <paramref name="employee"/> among <paramref name="ids"/> with how certain their time is (from the punch) and their marks in force
@@ -188,6 +200,8 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database, IField
         {
             PunchId = view.PunchId,
             TimeEvidenceStatus = punch.TimeEvidenceStatus,
+            OriginalOccurredAtUtc = view.OriginalOccurredAtUtc,
+            EffectiveOccurredAtUtc = view.EffectiveOccurredAtUtc,
             IsCorrected = view.IsCorrected,
             IsDisputed = view.IsDisputed,
         };
@@ -397,6 +411,10 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database, IField
         public required Guid PunchId { get; init; }
 
         public required string TimeEvidenceStatus { get; init; }
+
+        public required DateTime OriginalOccurredAtUtc { get; init; }
+
+        public required DateTime EffectiveOccurredAtUtc { get; init; }
 
         public required bool IsCorrected { get; init; }
 

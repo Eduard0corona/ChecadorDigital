@@ -157,17 +157,24 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
         var (ana, anaClient) = await WorkerAsync(identity, api);
         var (_, otherClient) = await WorkerAsync(identity, api);
         var entry = await RecordAsync(anaClient, clock, Nine, "ClockIn");
+        var meal = await RecordAsync(anaClient, clock, At(4, 0), "BreakStart", "Meal");
         var exit = await RecordAsync(anaClient, clock, At(9, 0), "ClockOut");
-        var theirs = await RecordAsync(otherClient, clock, At(0, 30), "ClockIn");
+        var theirs = await RecordAsync(otherClient, clock, At(9, 30), "ClockIn");
         await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
         {
             await PunchViewAsync(connection, exit, "EffectiveOccurredAtUtc = '2031-09-09T23:30:00', IsCorrected = 1, IsDisputed = 1");
+            await PunchViewAsync(connection, meal, "EffectivePunchType = 'BreakEnd', IsCorrected = 1");
         }
 
-        // Online punches are observed by the server; the marks come from the view. A punch of another worker, or that does not exist, is not listed; an
-        // id repeated counts once.
-        (await EvidenceAsync(api, TestDatabase.TenantA, ana, [exit, theirs, Guid.CreateVersion7(), entry, entry])).ShouldBe(
-            [new PunchEvidence(entry, "ServerObserved", false, false), new PunchEvidence(exit, "ServerObserved", true, true)],
+        // Online punches are observed by the server; the marks come from the view. A correction that changed the time of one (the exit) leaves a time that
+        // was declared, not observed: an estimate, never certified (RN-007); one that changed only its type (the meal) keeps the time it observed. A punch of
+        // another worker, or that does not exist, is not listed; an id repeated counts once.
+        (await EvidenceAsync(api, TestDatabase.TenantA, ana, [exit, theirs, Guid.CreateVersion7(), entry, entry, meal])).ShouldBe(
+            [
+                new PunchEvidence(entry, "ServerObserved", false, false),
+                new PunchEvidence(exit, "UnanchoredEstimate", true, true),
+                new PunchEvidence(meal, "ServerObserved", true, false),
+            ],
             ignoreOrder: true);
         (await EvidenceAsync(api, TestDatabase.TenantA, ana, [])).ShouldBeEmpty();
         (await EvidenceAsync(api, TestDatabase.TenantB, ana, [entry, exit])).ShouldBeEmpty("tenant B does not see the punches of Ana");

@@ -93,7 +93,8 @@ public sealed class WorkdayReadEndpointsTests(SqlServerFixture sql)
         var wednesday = items[2]!;
         Flags(wednesday).ShouldBe(["Corrected", "Disputed"]);
         var disputed = wednesday["segments"]![0]!["start"]!;
-        (disputed["isCorrected"]!.GetValue<bool>(), disputed["isDisputed"]!.GetValue<bool>(), disputed["isEstimated"]!.GetValue<bool>()).ShouldBe((true, true, false));
+        (disputed["isCorrected"]!.GetValue<bool>(), disputed["isDisputed"]!.GetValue<bool>(), disputed["isEstimated"]!.GetValue<bool>()).ShouldBe(
+            (true, true, false), "a correction that kept its time keeps the evidence of the time observed; one that changed it is an estimate (TimeTrackingQueriesTests)");
         ((string?)disputed["referenceTime"]).ShouldBe("2026-11-11T08:30:00.000-06:00", "the value in force");
         wednesday["totals"]!["disputedMinutes"]!.GetValue<int>().ShouldBe(510);
         page.ToJsonString().ShouldNotContain(ana, Case.Insensitive, "the caller is the worker: no id of theirs in the answer");

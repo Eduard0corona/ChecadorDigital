@@ -166,6 +166,8 @@ public sealed class WorkdayViewsTests
         var all = Enum.GetValues<WorkdayStates>().Aggregate(WorkdayStates.None, static (flags, flag) => flags | flag);
 
         WorkdayViews.Flags(all).ShouldBe(["Open", "Incomplete", "Provisional", "Corrected", "Disputed", "PostClose", "NoAgreement", "Exempt"]);
+        WorkdayViews.Flags(all).ShouldBe(Enum.GetNames<WorkdayStates>().Where(static name => name != nameof(WorkdayStates.None)), ignoreOrder: true,
+            "a flag added to the states and not to the order of RN-031 would not be shown");
         WorkdayViews.Flags(WorkdayStates.None).ShouldBeEmpty();
         WorkdayViews.Flags(WorkdayStates.Exempt | WorkdayStates.Open).ShouldBe(["Open", "Exempt"]);
     }
