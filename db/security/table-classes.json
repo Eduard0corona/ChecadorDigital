@@ -149,6 +149,21 @@
         "UpdatedByUserId"
       ]
     },
+    "notif.MissingPunchReconciliation": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "InitialCheckpointJson",
+        "InitialCompletedAtUtc",
+        "PeriodicCheckpointJson",
+        "BackupCheckpointJson",
+        "BackupPassCompletedAtUtc",
+        "LastRunAtUtc",
+        "Attempts",
+        "LastErrorCode",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
     "notif.Notification": {
       "class": "Suppressible",
       "appUpdateColumns": [

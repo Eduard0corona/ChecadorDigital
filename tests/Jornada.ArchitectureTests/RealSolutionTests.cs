@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ArchUnitNET.Domain;
+using ArchUnitNET.Domain.Dependencies;
 using Jornada.ArchitectureTests.Rules;
 using Jornada.ArchitectureTests.Support;
 using Shouldly;
@@ -295,6 +296,28 @@ public class RealSolutionTests
         }
 
         table.All.Count(e => e.Provider == "Notifications").ShouldBe(7, "every business module (not Platform nor Integrity, which consume nothing)");
+    }
+
+    [Fact]
+    [Trait("TST", "TST-089")]
+    public void R6_of_the_queries_of_attendance_notifications_calls_only_the_two_of_the_escalated_occurrences()
+    {
+        // Review of #442 (thread 4958576360): the port names IAttendanceQueries whole, so the check of its types alone would let Notifications call the
+        // attendance days or the workdays of an export. The port narrows the interface to two methods (R6_the_contract_graph_matches_the_table_… checks
+        // every call against it); here, the calls of Notifications themselves, from the bodies of its async methods too.
+        ContractWhitelist.Official.Find("Notifications", "Attendance")!.PortMethods.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            narrowed => narrowed.Key.ShouldBe("IAttendanceQueries"),
+            narrowed => narrowed.Value.ShouldBe(["GetEscalatedOccurrenceAsync", "ListEscalatedOccurrencesAsync"]));
+
+        const string Queries = "Jornada.Modules.Attendance.Contracts.IAttendanceQueries";
+        var called = RealSolution.Subject.TypesOf("Jornada.Modules.Notifications")
+            .SelectMany(static type => type.Dependencies.OfType<MethodCallDependency>())
+            .Where(static call => call.TargetMember.DeclaringType.FullName == Queries)
+            .Select(static call => call.TargetMember.Name[..call.TargetMember.Name.IndexOf('(', StringComparison.Ordinal)])
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        called.ShouldBe(ContractWhitelist.AttendanceQueriesOfNotifications, "the revalidation of a notice (21g-1) and the reconciliation (21g-2)");
     }
 
     [Fact]

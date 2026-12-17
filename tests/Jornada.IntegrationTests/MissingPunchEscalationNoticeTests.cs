@@ -499,7 +499,7 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
         return (row, occurrence);
     }
 
-    private static async Task<List<NoticeRow>> NoticesAsync(TestDatabase database, TenantId tenant)
+    internal static async Task<List<NoticeRow>> NoticesAsync(TestDatabase database, TenantId tenant)
     {
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
@@ -522,13 +522,13 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
     }
 
     /// <summary>The users notified of <paramref name="occurrence"/> in <paramref name="tenant"/> (A unless given).</summary>
-    private static async Task<List<Guid>> RecipientsAsync(TestDatabase database, Guid occurrence, TenantId? tenant = null) =>
+    internal static async Task<List<Guid>> RecipientsAsync(TestDatabase database, Guid occurrence, TenantId? tenant = null) =>
         [.. (await NotificationsAsync(database, tenant ?? TestDatabase.TenantA))
             .Where(row => row.SubjectId == occurrence && row.EventCode == "MissingPunchEscalated")
             .Select(static row => row.RecipientUserId)];
 
     /// <summary>Waits until a request of this database waits on a lock (as <c>LedgerTests</c>): the insert of the second delivery, in the gap of the race.</summary>
-    private static async Task WaitUntilBlockedAsync(TestDatabase database, Task racer)
+    internal static async Task WaitUntilBlockedAsync(TestDatabase database, Task racer)
     {
         await using var observer = await database.OpenAsync();
         await using var command = observer.CreateCommand();
@@ -552,7 +552,7 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
     /// on 16 November, Nora since), Ciro (Mario, until he left on 20 November) and Dina (Mateo, until Mateo left on 20 November); HR of Norte (Hugo), of
     /// Sur (Sara), of the tenant (Elena) and of Alfa (Eva); an administrator of the tenant without HR (Adán). Every account active, the former workers' too.
     /// </summary>
-    private static async Task<WorldA> TenantAWorldAsync(TestDatabase database)
+    internal static async Task<WorldA> TenantAWorldAsync(TestDatabase database)
     {
         var world = new WorldA();
         var tenant = TestDatabase.TenantA;
@@ -633,7 +633,7 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
     }
 
     /// <summary>Tenant B: Zoe, a worker with an active account and neither a manager nor anyone of HR.</summary>
-    private static async Task<Person> TenantBWorldAsync(TestDatabase database)
+    internal static async Task<Person> TenantBWorldAsync(TestDatabase database)
     {
         var zoe = Person.New();
         var suffix = Guid.NewGuid().ToString("N").ToUpperInvariant();
@@ -667,7 +667,7 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
     }
 
     /// <summary>A person of HR of the whole tenant, with an active account.</summary>
-    private static async Task<Person> AddTenantHrAsync(TestDatabase database, TenantId tenant)
+    internal static async Task<Person> AddTenantHrAsync(TestDatabase database, TenantId tenant)
     {
         var uma = Person.New();
         await using (var connection = await database.OpenAsync(tenant))
@@ -691,7 +691,7 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
         return uma;
     }
 
-    private sealed record NoticeRow(
+    internal sealed record NoticeRow(
         Guid OccurrenceId,
         string Channel,
         Guid MissingPunchId,
@@ -706,12 +706,12 @@ public sealed class MissingPunchEscalationNoticeTests(SqlServerFixture sql)
         string? ClosedReason);
 
     /// <summary>A person: their employee record and their user.</summary>
-    private sealed record Person(Guid Employee, Guid User)
+    internal sealed record Person(Guid Employee, Guid User)
     {
         public static Person New() => new(Guid.CreateVersion7(), Guid.CreateVersion7());
     }
 
-    private sealed class WorldA
+    internal sealed class WorldA
     {
         public Guid Alfa { get; } = Guid.CreateVersion7();
 
