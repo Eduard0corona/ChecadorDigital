@@ -1989,10 +1989,6 @@ internal static class OperationFixtures
     }
 
     /// <summary>
-    /// A worker of the tenant for the kiosk only, hired on 1-jan-2026 by an employer that operates at an active work site where they are adscribed, and an
-    /// active department; with the version of the worker. The ids go by the names of the path, the query and the bodies that take them.
-    /// </summary>
-    /// <summary>
     /// A worker (<see cref="EmployeeAsync"/>) with one calculated workday of <see cref="WorkdayDate"/> in <c>att.WorkdayRecord</c>, as the recalculation
     /// writes it, without punches; the ids and the date.
     /// </summary>
@@ -2022,6 +2018,10 @@ internal static class OperationFixtures
         return ids;
     }
 
+    /// <summary>
+    /// A worker of the tenant for the kiosk only, hired on 1-jan-2026 by an employer that operates at an active work site where they are adscribed, and an
+    /// active department; with the version of the worker. The ids go by the names of the path, the query and the bodies that take them.
+    /// </summary>
     private static async Task<IReadOnlyDictionary<string, string>> EmployeeAsync(TestDatabase database, TenantId tenant)
     {
         var site = await WorkSiteAsync(database, tenant);
