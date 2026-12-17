@@ -5004,7 +5004,9 @@ export const esMX = {
         dayKind: 'Tipo de día',
         dayKinds: {
           Workday: 'Laboral',
+          NonWorkingDay: 'No laborable',
           RestDay: 'Descanso',
+          Holiday: 'Festivo',
           unknown: 'Otro',
         },
         holiday: '{{kind}}, festivo',
