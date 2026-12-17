@@ -9,6 +9,7 @@ using Jornada.Modules.Reporting.Dashboards;
 using Jornada.Modules.Reporting.Exports;
 using Jornada.Modules.Reporting.Persistence;
 using Jornada.Modules.Reporting.Reports;
+using Jornada.Modules.Reporting.Retention;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,7 +32,8 @@ public static class ReportingModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>rep</c> schema (BLK-F1-017 part 17f-1), the command and query handlers and
-    /// validators of this assembly (the exports of part 29e) and the limit of the exports in progress of a tenant (part 29e-3).
+    /// validators of this assembly (the exports of part 29e), the limit of the exports in progress of a tenant (part 29e-3) and the handler of the personal
+    /// data of the daily facts (BLK-F1-033 part 33i-1d-1).
     /// </summary>
     public static IServiceCollection AddReportingModule(this IServiceCollection services)
     {
@@ -65,6 +67,10 @@ public static class ReportingModule
         // The package of the access of an ARCO request is Compliance's (BLK-F1-033 part 33i-1a): without it, an export of that kind fails instead of being
         // written without its data; the registration of Compliance replaces this one, whatever the order of the modules.
         services.TryAddScoped<IArcoAccessPackages, UnconfiguredArcoAccessPackages>();
+
+        // The personal data of rep.DailyEmployeeFact (BLK-F1-033 part 33i-1d-1, D56): the handler of the pair category–store of the inventory of
+        // Compliance, which the pipeline and the package of the access resolve. It reads only through the context of the module.
+        services.AddScoped<IPersonalDataHandler, DailyEmployeeFactHandler>();
         return services.AddJornadaApplication(typeof(ReportingModule).Assembly);
     }
 

@@ -1,12 +1,15 @@
+using System.Data.Common;
 using Jornada.Application;
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure.Encryption;
 using Jornada.Infrastructure.Identity.Accounts;
+using Jornada.Infrastructure.Tenancy;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Retention;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NodaTime;
 using Shouldly;
 
@@ -15,12 +18,15 @@ namespace Jornada.Modules.Organization.Tests.Retention;
 /// <summary>
 /// The stores of <c>org</c> against the contract of BLK-F1-033 (part 33i-1c-1), in what is decided before any row is read: the thirteen pairs
 /// category–store of the inventory, how each is rectified, what a block, a suppression and each measure of retention do with them, and that a subject who
-/// is no worker finds nothing. The context never connects: a handler that read where it must not would fail. What they read and delete in SQL Server,
+/// is no worker finds nothing. The context never connects: it stops where it would open its connection and says under which tenant (<see cref="TenantProbe"/>).
+/// What they read and delete in SQL Server,
 /// under the row-level security and the legal holds, is in <c>tests/Jornada.IntegrationTests/ArcoAccessExportTests.Organization.cs</c>.
 /// </summary>
 public sealed class OrganizationHandlersTests
 {
     private static readonly TenantId Tenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000a001"));
+
+    private static readonly TenantId OtherTenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000b001"));
 
     // The pseudonymous relations of the record of the workday that the dissociation of 06 §8 keeps (§2).
     private static readonly string[] KeptRelations =
@@ -64,13 +70,15 @@ public sealed class OrganizationHandlersTests
     [MemberData(nameof(Pairs))]
     public async Task PRV_018_a_subject_who_is_no_worker_has_nothing_in_org_and_nothing_is_read(string pair)
     {
-        using var context = Context();
+        var probe = new TenantProbe();
+        using var context = Context(probe);
         var handler = Handler(context, pair);
         var nobody = PersonalDataSubject.Of(UserId.From(Guid.CreateVersion7()));
         if (pair == "TimeRecord org.RoleAssignment")
         {
-            // A user names their roles: it reads them, with the context that never connects.
-            await Should.ThrowAsync<Exception>(() => handler.AccessAsync(Personal(nobody, new Holds()), Token));
+            // A user names their roles: it reads them, under the tenant of the request.
+            await Should.ThrowAsync<TenantProbe.Reached>(() => handler.AccessAsync(Personal(nobody, new Holds()), Token));
+            probe.Seen.ShouldBe([Tenant]);
             return;
         }
 
@@ -78,6 +86,57 @@ public sealed class OrganizationHandlersTests
         (await handler.AccessAsync(Personal(nobody, new Holds()), Token)).Outcomes.ShouldBeEmpty();
         (await handler.DeliverAsync(Personal(nobody, new Holds()), delivery, Token)).Outcomes.ShouldBeEmpty();
         delivery.Records.ShouldBeEmpty();
+        probe.Seen.ShouldBeEmpty("nothing is read for a subject who is no worker");
+    }
+
+    [Theory]
+    [MemberData(nameof(Pairs))]
+    public async Task PRV_018_a_worker_is_read_from_the_store_under_the_tenant_of_the_request(string pair)
+    {
+        // The read of a titular reaches the database (and its row-level security) under the tenant of the request, the scope the handler opens: it is never
+        // answered from memory, nor read under the tenant of the flow. With a scope of another tenant open, it refuses before anything is read. The worker
+        // has a user too, so that the roles are read by it (no worker has an account here).
+        var probe = new TenantProbe();
+        using var context = Context(probe);
+        var handler = Handler(context, pair);
+        var titular = new PersonalDataSubject(EmployeeId.From(Guid.CreateVersion7()), UserId.From(Guid.CreateVersion7()));
+
+        await Should.ThrowAsync<TenantProbe.Reached>(() => handler.AccessAsync(Personal(titular, new Holds()), Token));
+        await Should.ThrowAsync<TenantProbe.Reached>(() => handler.DeliverAsync(Personal(titular, new Holds()), new Delivery(), Token));
+        probe.Seen.ShouldBe([Tenant, Tenant]);
+
+        using (TenantScope.Begin(OtherTenant))
+        {
+            (await Should.ThrowAsync<InvalidOperationException>(() => handler.AccessAsync(Personal(titular, new Holds()), Token))).Message.ShouldContain("another tenant");
+            (await Should.ThrowAsync<InvalidOperationException>(() => handler.DeliverAsync(Personal(titular, new Holds()), new Delivery(), Token)))
+                .Message.ShouldContain("another tenant");
+        }
+
+        probe.Seen.Count.ShouldBe(2, "nothing is read with another tenant open in the flow");
+    }
+
+    [Fact]
+    public async Task D28_the_invitations_of_a_worker_are_read_before_their_erasure_under_the_tenant_of_the_operation()
+    {
+        var probe = new TenantProbe();
+        using var context = Context(probe);
+        var handler = Handler(context, "Account org.Invitation");
+        var worker = PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7()));
+        var holds = new Holds();
+        Task<PersonalDataResult> Suppress() => handler.SuppressAsync(Personal(worker, holds), Token);
+        Task<PersonalDataResult> Expire() => handler.ExpireAsync(Retention(RetentionMeasure.Delete, new RetentionSelection.OfSubjects(worker), holds), Token);
+
+        await Should.ThrowAsync<TenantProbe.Reached>(Suppress);
+        await Should.ThrowAsync<TenantProbe.Reached>(Expire);
+        probe.Seen.ShouldBe([Tenant, Tenant]);
+
+        using (TenantScope.Begin(OtherTenant))
+        {
+            (await Should.ThrowAsync<InvalidOperationException>(Suppress)).Message.ShouldContain("another tenant");
+            (await Should.ThrowAsync<InvalidOperationException>(Expire)).Message.ShouldContain("another tenant");
+        }
+
+        (probe.Seen.Count, holds.Asked).ShouldBe((2, 0), "nothing is read, asked or erased with another tenant open in the flow");
     }
 
     [Fact]
@@ -171,12 +230,35 @@ public sealed class OrganizationHandlersTests
     private static RetentionContext Retention(RetentionMeasure measure, RetentionSelection selection, ILegalHoldFilter? holds = null) =>
         new(Tenant, Guid.CreateVersion7(), measure, selection, false, holds ?? new Holds());
 
-    private static OrganizationDbContext Context() =>
-        new(new DbContextOptionsBuilder<OrganizationDbContext>().UseSqlServer("Server=unreachable.invalid;Connect Timeout=1").Options, new NoTenant());
+    private static OrganizationDbContext Context(TenantProbe? probe = null) => new(
+        new DbContextOptionsBuilder<OrganizationDbContext>().UseSqlServer("Server=unreachable.invalid;Connect Timeout=1").AddInterceptors(probe ?? new TenantProbe()).Options,
+        new FlowTenant());
 
-    private sealed class NoTenant : ITenantContext
+    /// <summary>The tenant of the flow, as the hosts give it to a context (<c>AmbientTenantContext</c>).</summary>
+    private sealed class FlowTenant : ITenantContext
     {
-        public TenantId? TenantId => null;
+        public TenantId? TenantId => TenantScope.Current;
+    }
+
+    /// <summary>Records the tenant of the flow where the context would open its connection, and stops there: no read reaches a server.</summary>
+    private sealed class TenantProbe : DbConnectionInterceptor
+    {
+        public List<TenantId?> Seen { get; } = [];
+
+        public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData, InterceptionResult result)
+        {
+            Seen.Add(TenantScope.Current);
+            throw new Reached();
+        }
+
+        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(
+            DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            Seen.Add(TenantScope.Current);
+            throw new Reached();
+        }
+
+        public sealed class Reached() : Exception("The read reached the connection.");
     }
 
     /// <summary>Never asked: a subject who is no worker has no identifiers to reveal.</summary>

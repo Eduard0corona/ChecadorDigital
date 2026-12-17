@@ -17,6 +17,8 @@ public sealed class PersonalDataInventoryTests
 
     private static readonly string[] SchedulingTimeRecord = ["sched.ScheduleAssignment", "sched.HybridPattern", "sched.WorkModeAssignment", "sched.ShiftOverride"];
 
+    private static readonly string[] DerivedTimeRecord = ["att.WorkdayRecord", "att.MissingPunch", "rep.DailyEmployeeFact"];
+
     [Fact]
     public void D56_every_category_has_its_stores_each_pair_once_and_nothing_is_handled_before_a_module_registers_a_handler()
     {
@@ -28,15 +30,20 @@ public sealed class PersonalDataInventoryTests
                 "Notifications Sql:notif.NotificationDelivery Handled",
                 .. OrganizationTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
+                .. DerivedTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 "Account Sql:org.Invitation Handled",
                 "Account Sql:org.Employee Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1) and Scheduling (part 33i-1c-2) register their handlers yet; the rest in 33i-1 and 33g-1");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1) register their handlers yet; the rest in 33i-1 and 33g-1");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [.. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
             ignoreOrder: true,
             "the four stores of Scheduling with a person, each once and only in TimeRecord (part 33i-1c-2)");
+        PersonalDataInventory.Entries.Where(entry => DerivedTimeRecord.Contains(entry.Store.Name)).Select(entry => entry.ToString()).ShouldBe(
+            [.. DerivedTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
+            ignoreOrder: true,
+            "what derives from the record, each once and only in TimeRecord, the category of its origin (part 33i-1d-1)");
 
         // Only the identification and the contact of a person live in one table under two categories (§2).
         PersonalDataInventory.Entries.GroupBy(entry => entry.Store).Where(group => group.Count() > 1).Select(group => group.Key.Name)
