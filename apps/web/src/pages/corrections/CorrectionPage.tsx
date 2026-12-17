@@ -15,6 +15,7 @@ import { Link, useParams } from 'react-router';
 import { isEstimatedTime } from '../../app/punch';
 import { useHoldsOverOthers } from '../../app/session';
 import { LoadingRows } from '../schedules/SchedulesPage';
+import { employeeDayPath } from '../workdays/workdays';
 import { CorrectionActionsPanel } from './CorrectionActions';
 import {
   CORRECTIONS_PATH,
@@ -116,6 +117,15 @@ function Correction({ correction, back }: { correction: CorrectionDetail; back: 
         </h1>
         <StatusBadge label={look.label} status={look.status} />
       </div>
+      {readsPunches && (
+        // The day of UX-055 (BLK-F1-022 part 22b) reads with Punch.View over others, as the punch of this page.
+        <Link
+          className="inline-flex min-h-touch items-center self-start text-primary underline underline-offset-4"
+          to={employeeDayPath(correction.employeeId, correction.workdayDate)}
+        >
+          {t(($) => $.page.corrections.detail.workday, { date: workday })}
+        </Link>
+      )}
       {correction.isExtemporaneous && (
         <p className="max-w-prose font-medium">
           {t(($) => $.page.corrections.detail.extemporaneous)}

@@ -489,6 +489,10 @@ describe('a correction (07 GET /corrections/{correctionId})', () => {
         name: 'Corrección de Ana López, jornada del 10/12/2026',
       }),
     ).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Ver la jornada del 10/12/2026' })).toHaveAttribute(
+      'href',
+      `/personas/${ANA}/jornada/2026-12-10`,
+    );
     const values = screen.getByRole('region', { name: 'Valores' });
     await waitFor(() => {
       expect(
@@ -524,6 +528,8 @@ describe('a correction (07 GET /corrections/{correctionId})', () => {
       screen.queryByRole('button', { name: /Retirar|Aplicar sin acuerdo/ }),
     ).not.toBeInTheDocument();
     expect(sent.some((request) => request.path.startsWith('/api/v1/punches'))).toBe(false);
+    // The day of UX-055 asks for Punch.View too: no link to it.
+    expect(screen.queryByRole('link', { name: /Ver la jornada/ })).not.toBeInTheDocument();
   });
 
   it('answers a correction out of scope as not found', async () => {

@@ -1067,6 +1067,7 @@ export const esMX = {
         back: 'Volver a Correcciones y disputas',
         title: 'Corrección de {{name}}, jornada del {{date}}',
         titleNoName: 'Corrección de la jornada del {{date}}',
+        workday: 'Ver la jornada del {{date}}',
         extemporaneous: 'Corrige un periodo cerrado: se registra como ajuste extemporáneo.',
         kind: 'Qué cambia',
         origin: 'Origen',
