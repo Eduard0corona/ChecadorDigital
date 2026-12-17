@@ -95,6 +95,9 @@ internal static class OperationFixtures
     private static readonly IReadOnlyDictionary<string, string> MySummaryQuery =
         new Dictionary<string, string>(StringComparer.Ordinal) { ["granularity"] = "week", ["from"] = "2026-11-02", ["to"] = "2026-11-29" };
 
+    /// <summary>A day of that November (<c>GET /me/workdays/{workdayDate}</c> and <c>GET /employees/{employeeId}/workdays/{workdayDate}</c>).</summary>
+    private const string WorkdayDate = "2026-11-10";
+
     /// <summary>The workdays of a past November (<c>GET /me/workdays</c> and <c>GET /employees/{employeeId}/workdays</c>).</summary>
     private static readonly IReadOnlyDictionary<string, string> WorkdaysQuery =
         new Dictionary<string, string>(StringComparer.Ordinal) { ["from"] = "2026-11-01", ["to"] = "2026-11-30" };
@@ -343,6 +346,15 @@ internal static class OperationFixtures
         // record gets an empty list) and the view of a worker of the tenant, over a past November.
         ["Me_ListWorkdays"] = new() { Query = static _ => WorkdaysQuery },
         ["Employees_ListWorkdays"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant), Query = static _ => WorkdaysQuery },
+
+        // And the detail of one day (part 22a-2): of the caller, a date of that November (a person without an employee record, or without a workday that
+        // day, gets a 404); of a worker of the tenant, a date with one calculated workday, so the caller of the tenant reaches it.
+        ["Me_GetWorkday"] = new()
+        {
+            Seed = static (_, _) => Task.FromResult<IReadOnlyDictionary<string, string>>(
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["workdayDate"] = WorkdayDate }),
+        },
+        ["Employees_GetWorkday"] = new() { Seed = static (database, tenant) => EmployeeWorkdayAsync(database, tenant) },
 
         // API-Exports, the authority export (BLK-F1-029 part 29e-1): its employer, a work site where it operates and one of its workers, ids of the body;
         // a November already past, so the period ends before today. Each call takes a fresh key: each request is a new export in the queue.
@@ -1980,6 +1992,36 @@ internal static class OperationFixtures
     /// A worker of the tenant for the kiosk only, hired on 1-jan-2026 by an employer that operates at an active work site where they are adscribed, and an
     /// active department; with the version of the worker. The ids go by the names of the path, the query and the bodies that take them.
     /// </summary>
+    /// <summary>
+    /// A worker (<see cref="EmployeeAsync"/>) with one calculated workday of <see cref="WorkdayDate"/> in <c>att.WorkdayRecord</c>, as the recalculation
+    /// writes it, without punches; the ids and the date.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> EmployeeWorkdayAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await EmployeeAsync(database, tenant), StringComparer.Ordinal) { ["workdayDate"] = WorkdayDate };
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO att.WorkdayRecord (TenantId, EmployeeId, WorkdayDate, Ordinal, EmployerId, WorkSiteId, ReferenceTimeZone, WorkMode, DayKind, IsHoliday,
+                IsDesignatedToWork, WorkdayType, ActualWorkdayType, ScheduledMinutes, GrossMinutes, ComputableBreakMinutes, NonComputableBreakMinutes,
+                EarlyArrivalExcludedMinutes, EffectiveMinutes, ProvisionalMinutes, DisputedMinutes, IsSundayWork, IsOpen, IsIncomplete, IsProvisional,
+                IsCorrected, IsDisputed, IsPostClose, HasNoAgreement, IsExempt, SegmentsJson, CalendarSplitJson, PolicyVersionsJson, CalculationVersion,
+                RuleSetVersion, Revision, LastRecalcReason, CalculatedAtUtc)
+            VALUES (@tenant, @employee, @date, 1, @employer, @site, 'America/Mexico_City', 'OnSite', 'Workday', 0,
+                0, 'Day', 'Day', 480, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 1, 0, N'{"segments":[],"deductedBreaks":[],"alerts":[],"anomalies":[],"punches":[],"invalidated":[],"nightMinutes":0}', N'[]', N'{}', 3,
+                'tst050', 1, 'PunchRecorded', '2026-11-11T06:00:00');
+            """;
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", Guid.Parse(ids["employeeId"]));
+        command.Parameters.AddWithValue("@date", new DateTime(2026, 11, 10));
+        command.Parameters.AddWithValue("@employer", Guid.Parse(ids["employment.employerId"]));
+        command.Parameters.AddWithValue("@site", Guid.Parse(ids["workSiteId"]));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return ids;
+    }
+
     private static async Task<IReadOnlyDictionary<string, string>> EmployeeAsync(TestDatabase database, TenantId tenant)
     {
         var site = await WorkSiteAsync(database, tenant);
