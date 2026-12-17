@@ -22,6 +22,8 @@ public sealed class PersonalDataInventoryTests
     private static readonly string[] PunchTimeRecord =
         ["time.Punch", "time.PunchAttempt", "time.PunchAnnotation", "time.PunchStatusChange", "time.EmployeePunchState", "time.PunchView"];
 
+    private static readonly string[] CorrectionTimeRecord = ["time.PunchCorrection", "time.PunchCorrectionEvent", "time.PunchNote"];
+
     [Fact]
     public void D56_every_category_has_its_stores_each_pair_once_and_nothing_is_handled_before_a_module_registers_a_handler()
     {
@@ -35,11 +37,13 @@ public sealed class PersonalDataInventoryTests
                 .. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. DerivedTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. PunchTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
+                .. CorrectionTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
+                "RiskSignals Sql:time.RiskSignal Handled",
                 "Account Sql:org.Invitation Handled",
                 "Account Sql:org.Employee Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1) and the punch of TimeTracking (part 33i-1b-1) register their handlers yet; the rest in 33i-1 and 33g-1");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1) and TimeTracking (parts 33i-1b-1 and 33i-1b-2) register their handlers yet; the rest in 33i-1 and 33g-1");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [.. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
             ignoreOrder: true,
@@ -51,17 +55,17 @@ public sealed class PersonalDataInventoryTests
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("time.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [
                 .. PunchTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
-                "TimeRecord Sql:time.PunchCorrection HandlerPending 33i-1",
-                "TimeRecord Sql:time.PunchCorrectionEvent HandlerPending 33i-1",
-                "TimeRecord Sql:time.PunchNote HandlerPending 33i-1",
+                .. CorrectionTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 "Location Sql:time.PunchLocation HandlerPending 33g-1",
                 "Selfie Sql:time.PunchEvidence StorePending BLK-F1-023",
                 "Network Sql:time.PunchNetwork HandlerPending 33g-1",
                 "Network Sql:time.RejectedSubmission HandlerPending 33g-1",
-                "RiskSignals Sql:time.RiskSignal HandlerPending 33i-1",
+                "RiskSignals Sql:time.RiskSignal Handled",
             ],
             ignoreOrder: true,
-            "the punch and what surrounds it handled (part 33i-1b-1); the corrections, the notes and the signals of part 33i-1b-2; location and network of 33g-1");
+            "the punch and what surrounds it (part 33i-1b-1), the corrections, the notes and the signals (part 33i-1b-2) handled; location and network of 33g-1");
+        PersonalDataInventory.Of(DataCategory.RiskSignals).Select(entry => entry.ToString())
+            .ShouldBe(["RiskSignals Sql:time.RiskSignal Handled"], "the one store of the category, handled by TimeTracking (part 33i-1b-2)");
 
         // Only the identification and the contact of a person live in one table under two categories (§2).
         PersonalDataInventory.Entries.GroupBy(entry => entry.Store).Where(group => group.Count() > 1).Select(group => group.Key.Name)
