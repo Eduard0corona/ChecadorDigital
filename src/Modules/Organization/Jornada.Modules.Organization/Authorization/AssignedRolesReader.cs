@@ -61,22 +61,36 @@ internal sealed class AssignedRolesReader(IServiceScopeFactory scopes, ITenantCo
                 // Its own scope of DI, so its own context and connection: the callers that join this factory (protection against a stampede) must not
                 // depend on the request that started it, which may end or be cancelled first.
                 await using var services = state.Scopes.CreateAsyncScope();
-                var db = services.ServiceProvider.GetRequiredService<OrganizationDbContext>();
-                var assignments = await db.RoleAssignments
-                    .AsNoTracking()
-                    .Where(assignment => assignment.UserId == state.User && assignment.RevokedAtUtc == null)
-                    .Select(static assignment => new CachedAssignment(assignment.Role, assignment.ScopeType, assignment.ScopeId, assignment.ValidFrom, assignment.ValidTo))
-                    .ToListAsync(token)
-                    .ConfigureAwait(false);
                 var employee = await services.ServiceProvider.GetRequiredService<ITenantMembers>().GetEmployeeAsync(state.User, token).ConfigureAwait(false);
-                var id = employee?.Value;
-                var leadsTeam = id is not null
-                    && await db.ManagerClosures.AsNoTracking().AnyAsync(link => link.AncestorEmployeeId == id && link.Depth == 1, token).ConfigureAwait(false);
-                return new CachedAssignments(assignments, leadsTeam);
+                return await ReadAsync(services.ServiceProvider.GetRequiredService<OrganizationDbContext>(), state.User, employee, token).ConfigureAwait(false);
             },
             EntryOptions,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
+        return Valid(rows, clock);
+    }
+
+    /// <summary>
+    /// The assignments of <paramref name="user"/> that are not revoked, as the table has them, and whether <paramref name="employee"/> (their employee
+    /// record) has a direct report in <c>org.ManagerClosure</c>, which holds only the assignments in force.
+    /// </summary>
+    internal static async Task<CachedAssignments> ReadAsync(OrganizationDbContext db, UserId user, EmployeeId? employee, CancellationToken cancellationToken)
+    {
+        var assignments = await db.RoleAssignments
+            .AsNoTracking()
+            .Where(assignment => assignment.UserId == user && assignment.RevokedAtUtc == null)
+            .Select(static assignment => new CachedAssignment(assignment.Role, assignment.ScopeType, assignment.ScopeId, assignment.ValidFrom, assignment.ValidTo))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var id = employee?.Value;
+        var leadsTeam = id is not null
+            && await db.ManagerClosures.AsNoTracking().AnyAsync(link => link.AncestorEmployeeId == id && link.Depth == 1, cancellationToken).ConfigureAwait(false);
+        return new CachedAssignments(assignments, leadsTeam);
+    }
+
+    /// <summary>The roles of <paramref name="rows"/> valid today (in <see cref="ValidityZone"/>), and <see cref="DirectManager"/> when they lead a team.</summary>
+    internal static List<AssignedRole> Valid(CachedAssignments rows, IClock clock)
+    {
         var today = clock.GetCurrentInstant().InZone(ValidityZone).Date.ToDateOnly();
         var valid = new List<AssignedRole>();
         foreach (var row in rows.Items.Where(row => row.ValidFrom <= today && (row.ValidTo is null || row.ValidTo >= today)))

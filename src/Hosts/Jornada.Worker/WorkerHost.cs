@@ -103,6 +103,10 @@ public static class WorkerHost
         builder.Services.AddJornadaExportFiles(builder.Configuration);
         builder.Services.AddReportingWorker();
 
+        // And the notifications of the events of F1 to the worker (05 §10.2, BLK-F1-021 part 21e-1): the consumers of the corrections, in-app only while
+        // push and e-mail are off (D58, D60).
+        builder.Services.AddNotificationsWorker();
+
         // And the signature of the manifest of the evidence packages with the active key export-signing-v{n} of Key Vault (Exports:Signing; 05 §5.7,
         // ADR-IMP-011), local keys only in Development: the job of the queue exports signs with it (BLK-F1-030 parts 30b and 30d).
         builder.Services.AddJornadaManifestSigning(builder.Configuration, builder.Environment);

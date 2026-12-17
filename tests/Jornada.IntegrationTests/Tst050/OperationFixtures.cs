@@ -26,6 +26,13 @@ internal sealed record OperationFixture
     public Func<Guid, IReadOnlyDictionary<string, string>, object?>? Body { get; init; }
 
     /// <summary>
+    /// For an operation whose body takes ids that exclude one another (an assignment names a template or a rotation, never both: 06
+    /// <c>CK_ScheduleAssignment_Schedule</c>, BLK-F2-003 part 3e): the other bodies, each with the ids of its own case. The isolation suite sends
+    /// <see cref="Body"/> and each of these, and an id of the body is carried when one of them carries it; the matrix of roles sends <see cref="Body"/>.
+    /// </summary>
+    public IReadOnlyList<Func<Guid, IReadOnlyDictionary<string, string>, object?>> OtherBodies { get; init; } = [];
+
+    /// <summary>
     /// The headers of each call, from the ids that <see cref="Seed"/> created (and the other values it returned, such as the <c>etag</c> of a resource for
     /// <c>If-Match</c>); none by default. Called once per request, so a key of idempotency is fresh every time.
     /// </summary>
@@ -342,6 +349,26 @@ internal static class OperationFixtures
                 to = "2026-11-30",
                 reasonCode = "Inspection",
                 reference = "TST-050",
+            },
+            Headers = static _ => Idempotent(),
+        },
+
+        // API-Exports, the export of a report in the background (BLK-F1-032 part 32i-1): the report and the filters of Reports_Export, ids of the body; the
+        // roles of Report.Export with a recent sign-in. Each call takes a fresh key: each request is a new export in the queue.
+        ["Exports_RequestReports"] = new()
+        {
+            Seed = static (database, tenant) => ReportFiltersAsync(database, tenant),
+            Body = static (_, ids) => new
+            {
+                reportCode = "attendance",
+                from = "2026-11-01",
+                to = "2026-11-30",
+                employerId = ids["employerId"],
+                workSiteId = ids["workSiteId"],
+                departmentId = ids["departmentId"],
+                teamId = ids["teamId"],
+                managerId = ids["managerId"],
+                employeeId = ids["employeeId"],
             },
             Headers = static _ => Idempotent(),
         },
@@ -707,6 +734,28 @@ internal static class OperationFixtures
             Headers = static ids => IfMatchSameKey("PrivacyNotices_Publish", ids),
         },
 
+        // API-Privacy-Admin (BLK-F1-033 part 33d): the legal holds. The list filters by a work site of the tenant (an id of the query, with its kind); each
+        // placement takes a fresh key and places a new hold on the work site of its body; a release applies once, so it repeats the same key for the same
+        // ids and the second credential gets the first answer again (07 §1.4). A role that holds LegalHold.Manage only with a condition reaches nothing
+        // and gets 404, past the authorization.
+        ["LegalHolds_List"] = new()
+        {
+            Seed = static async (database, tenant) => new Dictionary<string, string>(StringComparer.Ordinal) { ["scopeId"] = (await WorkSiteAsync(database, tenant))["workSiteId"] },
+            Query = static _ => new Dictionary<string, string>(StringComparer.Ordinal) { ["scopeType"] = "WorkSite" },
+        },
+        ["LegalHolds_Create"] = new()
+        {
+            Seed = static async (database, tenant) => new Dictionary<string, string>(StringComparer.Ordinal) { ["scopeId"] = (await WorkSiteAsync(database, tenant))["workSiteId"] },
+            Body = static (_, ids) => new { scopeType = "WorkSite", scopeId = ids["scopeId"], categories = new[] { "Location" }, caseReference = "TST-050", reason = "TST-050" },
+            Headers = static _ => Idempotent(),
+        },
+        ["LegalHolds_Release"] = new()
+        {
+            Seed = static (database, tenant) => LegalHoldAsync(database, tenant),
+            Body = static (_, _) => new { reason = "TST-050" },
+            Headers = static ids => IfMatchSameKey("LegalHolds_Release", ids),
+        },
+
         // API-Privacy (part 20f-2): the notice and the consents of the person, of the employer of the worker the caller is; anyone else gets 404. The notice
         // has its full and simplified versions 1 in force: the acknowledgement reads the simplified one, the grant the full one. The consents take the purpose of
         // the path, which is not an id.
@@ -798,12 +847,14 @@ internal static class OperationFixtures
         ["Holidays_List"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant) },
 
         // API-Admin-Policies (BLK-F1-004 part 4d-1): the assignments of schedule of a work site. Each new assignment takes a day of its own, so no call
-        // overlaps another; each end comes one day earlier than the one before, so every call shortens the assignment.
+        // overlaps another; each end comes one day earlier than the one before, so every call shortens the assignment. An assignment names a template or a
+        // rotation with its crew (BLK-F2-003 part 3e), never both, so the isolation suite sends one body of each.
         ["ScheduleAssignments_List"] = new() { Seed = static (database, tenant) => ScheduleAssignmentAsync(database, tenant) },
         ["ScheduleAssignments_Create"] = new()
         {
             Seed = static (database, tenant) => AssignableAsync(database, tenant),
-            Body = static (_, ids) => NewScheduleAssignment(ids),
+            Body = static (_, ids) => NewScheduleAssignment(ids, rotation: false),
+            OtherBodies = [static (_, ids) => NewScheduleAssignment(ids, rotation: true)],
             Headers = static _ => Idempotent(),
         },
         ["ScheduleAssignments_Get"] = new() { Seed = static (database, tenant) => ScheduleAssignmentAsync(database, tenant) },
@@ -811,6 +862,41 @@ internal static class OperationFixtures
         {
             Seed = static (database, tenant) => ScheduleAssignmentAsync(database, tenant),
             Body = static (_, _) => new { validTo = NextScheduleAssignmentEnd() },
+            Headers = static _ => Idempotent(),
+        },
+
+        // API-Admin-Policies (BLK-F2-003 part 3e): the rotations and their crews. A new rotation names a version of a template of the tenant in its positions,
+        // which are free JSON for the contract, so the suite sees no id in its body (ShiftRotationEndpointsTests covers the version of another tenant); the
+        // PUT repeats what the seed wrote, so neither the row nor the ETag moves.
+        ["ShiftRotations_List"] = new(),
+        ["ShiftRotations_Create"] = new()
+        {
+            Seed = static (database, tenant) => WorkScheduleAsync(database, tenant),
+            Body = static (_, ids) => new
+            {
+                name = "TST-050",
+                anchorDate = "2027-01-04",
+                positions = new object[] { new { workScheduleVersionId = ids["workScheduleVersionId"], day = "Mon" }, "Rest" },
+                crews = new[] { new { crewCode = "A", offsetDays = 0 } },
+            },
+            Headers = static _ => Idempotent(),
+        },
+        ["ShiftRotations_Get"] = new() { Seed = static (database, tenant) => ShiftRotationAsync(database, tenant) },
+        ["ShiftRotations_Update"] = new()
+        {
+            Seed = static (database, tenant) => ShiftRotationAsync(database, tenant),
+            Body = static (_, _) => new { name = "TST-050", status = "Active", crews = new[] { new { crewCode = "A", offsetDays = 0 } } },
+            Headers = static ids => IfMatch(ids),
+        },
+
+        // API-Admin-Policies (BLK-F2-003 part 3f): the changes of shift of a worker by date. Each new change takes a day of its own, rest so that no warning of
+        // RN-047 asks for acceptWarnings, since a second change of the same day is a 409; a version in its definition is free JSON for the contract, so the
+        // suite sees no id in its body (ShiftOverrideEndpointsTests covers the version of another tenant).
+        ["ShiftOverrides_List"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant) },
+        ["ShiftOverrides_Create"] = new()
+        {
+            Seed = static (database, tenant) => EmployeeAsync(database, tenant),
+            Body = static (_, _) => new { workdayDate = Day(new DateOnly(2027, 3, 1).AddDays(Interlocked.Increment(ref shiftOverrideDays))), definition = "Rest" },
             Headers = static _ => Idempotent(),
         },
 
@@ -1005,6 +1091,9 @@ internal static class OperationFixtures
     /// <summary>The first day of the next work mode of the fixture: each call one day later, so each one starts after the last mode of the worker.</summary>
     private static int workModeDays;
 
+    /// <summary>The day of the next change of shift of the fixture: each call one day later, so none is a second change of the same day (409).</summary>
+    private static int shiftOverrideDays;
+
     /// <summary>The day of the next anchored chain of the fixture: each call one day later, so each one has its own anchor and only its own leaf.</summary>
     private static int anchoredDays;
 
@@ -1053,30 +1142,63 @@ internal static class OperationFixtures
     /// <summary>The end of the next call to end an assignment: each call one day earlier, so each one shortens it.</summary>
     private static int scheduleAssignmentEnds;
 
-    /// <summary>A new assignment of one day to the work site of the seed, with its template.</summary>
-    private static object NewScheduleAssignment(IReadOnlyDictionary<string, string> ids)
+    /// <summary>A new assignment of one day to the work site of the seed, with its template or with its rotation and the crew of the seed.</summary>
+    private static object NewScheduleAssignment(IReadOnlyDictionary<string, string> ids, bool rotation)
     {
         var day = new DateOnly(2028, 1, 1).AddDays(Interlocked.Increment(ref scheduleAssignmentDays));
-        return new
-        {
-            targetType = "WorkSite",
-            targetId = ids["targetId"],
-            workScheduleId = ids["workScheduleId"],
-            validFrom = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-            validTo = day.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-        };
+        var validFrom = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var validTo = day.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        return rotation
+            ? new { targetType = "WorkSite", targetId = ids["targetId"], shiftRotationId = ids["shiftRotationId"], crewCode = "A", validFrom, validTo }
+            : new { targetType = "WorkSite", targetId = ids["targetId"], workScheduleId = ids["workScheduleId"], validFrom, validTo };
     }
 
     private static string NextScheduleAssignmentEnd() =>
         new DateOnly(2099, 12, 31).AddDays(-Interlocked.Increment(ref scheduleAssignmentEnds)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>A work site and a template of the tenant (from 2027-01-04), by the names of the body and the query of the assignments.</summary>
-    private static async Task<IReadOnlyDictionary<string, string>> AssignableAsync(TestDatabase database, TenantId tenant) =>
-        new Dictionary<string, string>(StringComparer.Ordinal)
+    /// <summary>
+    /// A work site, a template of the tenant (from 2027-01-04) and a rotation of its version, by the names of the body and the query of the assignments.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> AssignableAsync(TestDatabase database, TenantId tenant)
+    {
+        var schedule = await WorkScheduleAsync(database, tenant);
+        return new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["targetId"] = (await WorkSiteAsync(database, tenant))["workSiteId"],
-            ["workScheduleId"] = (await WorkScheduleAsync(database, tenant))["workScheduleId"],
+            ["workScheduleId"] = schedule["workScheduleId"],
+            ["shiftRotationId"] = (await ShiftRotationAsync(database, tenant, schedule["workScheduleVersionId"]))["shiftRotationId"],
         };
+    }
+
+    /// <summary>
+    /// An active rotation of the tenant with crew <c>A</c> (offset 0) of two days, the Monday of a version of a template and rest (as the owner, through RLS;
+    /// the canonical form of <c>ShiftRotationJson</c>), with the ETag of its row; it names the version given, or that of a new template.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ShiftRotationAsync(TestDatabase database, TenantId tenant, string? version = null)
+    {
+        version ??= (await WorkScheduleAsync(database, tenant))["workScheduleVersionId"];
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @version TABLE (RowVersion binary(8));
+            INSERT INTO sched.ShiftRotation (Id, TenantId, Name, CycleLengthDays, AnchorDate, PositionsJson, Status)
+            OUTPUT inserted.RowVersion INTO @version
+            VALUES (@id, @tenant, N'TST-050', 2, '2027-01-04', @positions, 'Active');
+            INSERT INTO sched.ShiftRotationCrew (TenantId, ShiftRotationId, CrewCode, OffsetDays) VALUES (@tenant, @id, 'A', 0);
+            SELECT RowVersion FROM @version;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@positions", $$"""[{"workScheduleVersionId":"{{Guid.Parse(version)}}","day":"Mon"},"Rest"]""");
+        var row = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["shiftRotationId"] = id.ToString(),
+            ["workScheduleVersionId"] = version,
+            [Etag] = EntityTags.Format(row),
+        };
+    }
 
     /// <summary>An assignment without end of a template to a work site of the tenant from 2027-01-04 (as the owner, through RLS).</summary>
     private static async Task<IReadOnlyDictionary<string, string>> ScheduleAssignmentAsync(TestDatabase database, TenantId tenant)
@@ -1125,6 +1247,36 @@ internal static class OperationFixtures
         {
             ["holidayCalendarId"] = id.ToString(),
             ["scopeId"] = workSite,
+            [Etag] = EntityTags.Format(version),
+        };
+    }
+
+    /// <summary>
+    /// An active legal hold on a new work site of the tenant for the coordinates (as the owner, through RLS), placed long before the calls, with its
+    /// version.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> LegalHoldAsync(TestDatabase database, TenantId tenant)
+    {
+        var workSite = (await WorkSiteAsync(database, tenant))["workSiteId"];
+        var id = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @version TABLE (RowVersion binary(8));
+            INSERT INTO compl.LegalHold (Id, TenantId, ScopeType, ScopeId, CaseReference, Reason, Status, PlacedByUserId, PlacedAtUtc)
+            OUTPUT inserted.RowVersion INTO @version
+            VALUES (@id, @tenant, 'WorkSite', @site, N'TST-050', N'TST-050', 'Active', @user, '2026-06-01T12:00:00');
+            INSERT INTO compl.LegalHoldCategory (TenantId, LegalHoldId, DataCategory) VALUES (@tenant, @id, 'Location');
+            SELECT RowVersion FROM @version;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@site", Guid.Parse(workSite));
+        command.Parameters.AddWithValue("@user", Guid.CreateVersion7());
+        var version = (byte[])(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["legalHoldId"] = id.ToString(),
             [Etag] = EntityTags.Format(version),
         };
     }
@@ -1722,10 +1874,11 @@ internal static class OperationFixtures
     private static string NextVersionDay() =>
         new DateOnly(2028, 1, 1).AddDays(Interlocked.Increment(ref versionDays)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>A template of the tenant with its first version from 2027-01-04 (as the owner, through RLS).</summary>
+    /// <summary>A template of the tenant with its first version from 2027-01-04 (as the owner, through RLS), with the id of that version.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> WorkScheduleAsync(TestDatabase database, TenantId tenant)
     {
         var id = Guid.CreateVersion7();
+        var version = Guid.CreateVersion7();
         await using var connection = await database.OpenAsync(tenant);
         await using var command = connection.CreateCommand();
         command.CommandText = """
@@ -1734,12 +1887,12 @@ internal static class OperationFixtures
             VALUES (@version, @tenant, @id, 1, '2027-01-04', @definition, 'Day', 2400);
             """;
         command.Parameters.AddWithValue("@id", id);
-        command.Parameters.AddWithValue("@version", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("@version", version);
         command.Parameters.AddWithValue("@tenant", tenant.Value);
         command.Parameters.AddWithValue("@code", StructureCode());
         command.Parameters.AddWithValue("@definition", WeekdaysJson);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        return new Dictionary<string, string>(StringComparer.Ordinal) { ["workScheduleId"] = id.ToString() };
+        return new Dictionary<string, string>(StringComparer.Ordinal) { ["workScheduleId"] = id.ToString(), ["workScheduleVersionId"] = version.ToString() };
     }
 
     /// <summary>The first day of the next change of adscription of the fixture: each call one day later, so every change closes the one before it.</summary>

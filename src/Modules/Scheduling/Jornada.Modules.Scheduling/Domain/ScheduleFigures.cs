@@ -52,6 +52,52 @@ internal static class ScheduleFigures
     }
 
     /// <summary>
+    /// The figures of a version of a flexible schedule (RN-043; BLK-F2-003 part 3g), read in UTC on the week that starts on <paramref name="validFrom"/>, as
+    /// those of a template:
+    /// <list type="bullet">
+    /// <item>Its type is the most restrictive of its days classified by <see cref="FlexibleSchedule.Resolve"/> (from <c>bandStart</c>, <c>SUPUESTO</c> 10 and
+    /// 24) with the legal values in force on <paramref name="validFrom"/> (<c>SUPUESTO</c> 39).</item>
+    /// <item>Its weekly minutes are what it schedules in a week: <c>T_d</c> × its days with a daily target, <c>T_w</c> with a weekly one (<c>SUPUESTO</c> 37:
+    /// RN-081 takes <c>T_w</c> as the ordinary week, and <c>S_d = L_d</c> is the daily cap of RN-080).</item>
+    /// <item>Its minutes of each day are <see cref="DailyMinutes(FlexibleSchedule)"/>.</item>
+    /// </list>
+    /// </summary>
+    /// <param name="schedule">The flexible schedule of the version.</param>
+    /// <param name="validFrom">The first day of the version.</param>
+    /// <param name="limits">The legal values in force on <paramref name="validFrom"/>.</param>
+    public static VersionFigures Of(FlexibleSchedule schedule, LocalDate validFrom, ScheduleLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        ArgumentNullException.ThrowIfNull(limits);
+        var type = WorkdayType.Day;
+        foreach (var weekday in schedule.Days)
+        {
+            type = Restrictive(type, schedule.Resolve(OnOrAfter(validFrom, weekday), DateTimeZone.Utc, limits).Classification.Type);
+        }
+
+        return new VersionFigures(type, (int)Weekly(schedule).TotalMinutes, DailyMinutes(schedule));
+    }
+
+    /// <summary>
+    /// <c>S_d</c> of each day worked of a flexible schedule, in minutes, with no parameter: <c>T_d</c> with a daily target. With a weekly target there is
+    /// none, because <c>S_d = L_d</c> is a legal value of the date and of the type of the day (RN-043, RN-046; <c>SUPUESTO</c> 38).
+    /// </summary>
+    public static FrozenDictionary<IsoDayOfWeek, int> DailyMinutes(FlexibleSchedule schedule)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        return schedule.DailyTarget is { } target
+            ? schedule.Days.ToFrozenDictionary(static weekday => weekday, _ => (int)target.TotalMinutes)
+            : FrozenDictionary<IsoDayOfWeek, int>.Empty;
+    }
+
+    /// <summary>What a flexible schedule programs in a week: <c>T_d</c> × its days, or <c>T_w</c> (<c>SUPUESTO</c> 37).</summary>
+    public static Duration Weekly(FlexibleSchedule schedule)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        return schedule.WeeklyTarget ?? schedule.DailyTarget!.Value * schedule.Days.Count;
+    }
+
+    /// <summary>
     /// Whether every day worked has the same segments, breaks and continuity: a <c>Fixed</c> template (SUPUESTO, PREGUNTA ABIERTA of the block: fixed is
     /// the same hours each day worked; days that differ are <c>WeeklyVariable</c>).
     /// </summary>
@@ -68,7 +114,7 @@ internal static class ScheduleFigures
         definition.Days.Select(pair => pair.Value.Resolve(OnOrAfter(validFrom, pair.Key), DateTimeZone.Utc));
 
     /// <summary>The first date on or after <paramref name="date"/> that falls on <paramref name="weekday"/>.</summary>
-    private static LocalDate OnOrAfter(LocalDate date, IsoDayOfWeek weekday) => date.PlusDays(((int)weekday - (int)date.DayOfWeek + 7) % 7);
+    internal static LocalDate OnOrAfter(LocalDate date, IsoDayOfWeek weekday) => date.PlusDays(((int)weekday - (int)date.DayOfWeek + 7) % 7);
 
     private static WorkdayType Restrictive(WorkdayType current, WorkdayType day) => (current, day) switch
     {

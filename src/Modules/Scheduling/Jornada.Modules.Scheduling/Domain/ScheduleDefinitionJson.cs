@@ -102,7 +102,7 @@ internal static class ScheduleDefinitionJson
 
                 if (fields.TryGetValue("flex", out var flex) && !(flex.ValueKind == JsonValueKind.Null || (flex.ValueKind == JsonValueKind.Object && !flex.EnumerateObject().Any())))
                 {
-                    errors.Add(new DefinitionError("flex", "Un horario fijo o semanal no lleva \"flex\": los horarios flexibles llegan en BLK-F2-003."));
+                    errors.Add(new DefinitionError("flex", "Un horario fijo o semanal no lleva \"flex\": un horario flexible es una plantilla de tipo Flexible."));
                 }
 
                 foreach (var name in fields.Keys.Where(static name => name is not "days" and not "flex"))

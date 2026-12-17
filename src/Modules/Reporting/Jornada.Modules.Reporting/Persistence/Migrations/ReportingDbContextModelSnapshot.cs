@@ -18,7 +18,7 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("rep")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -251,6 +251,24 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Reporting.Persistence.ExportEmployee", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ExportJobId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TenantId", "ExportJobId", "EmployeeId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId", "ExportJobId", "EmployeeId"));
+
+                    b.ToTable("ExportEmployee", "rep");
+                });
+
             modelBuilder.Entity("Jornada.Modules.Reporting.Persistence.ExportFile", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -478,6 +496,17 @@ namespace Jornada.Modules.Reporting.Persistence.Migrations
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Reporting.Persistence.ExportEmployee", b =>
+                {
+                    b.HasOne("Jornada.Modules.Reporting.Persistence.ExportJob", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ExportJobId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ExportEmployee_ExportJob");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Reporting.Persistence.ExportFile", b =>

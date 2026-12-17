@@ -1,7 +1,14 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
+using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Organization;
+using Jornada.Modules.Organization.Kiosks;
+using Jornada.Modules.Organization.Persistence;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -10,10 +17,11 @@ namespace Jornada.IntegrationTests;
 /// The kiosks of <c>org</c> as the migrator leaves them (06 ENT-Kiosk, ENT-KioskStatus, ENT-KioskPairingCode; BLK-F1-024 part 24b): a kiosk is created
 /// pending, its pairing writes its key, its encrypted secret and its client all at once, and its revocation says when; its short code is 4 symbols of
 /// Crockford's base32, unique in its tenant; its step goes from 15 to 120 seconds. Its heartbeat is one row updated in place, apart from its
-/// <c>RowVersion</c>. A pairing code is kept only as its hash, for at most 10 minutes from its creation, and redeemed inside them. The three tables are
-/// isolated by tenant (06 §4.1), and the heartbeat and the codes hang from their kiosk by a key with the tenant; the application writes of a pairing code
-/// only its redemption, and only the retention role deletes it (class <c>Suppressible</c>). The secret, the key and the hashes here are test bytes, never
-/// a real key.
+/// <c>RowVersion</c>. A pairing code is kept only as its hash, for at most 10 minutes from its creation, and redeemed once inside them: once written, its
+/// moment never changes (<c>TR_KioskPairingCode_SingleUse</c>). The three tables are isolated by tenant (06 §4.1), and the heartbeat and the codes hang
+/// from their kiosk by a key with the tenant; the application writes of a pairing code only its redemption, and only the retention role deletes it (class
+/// <c>Suppressible</c>). The free short code is looked for with the allocator of the module. The secret, the key and the hashes here are test bytes,
+/// never a real key.
 /// </summary>
 public sealed class KioskSchemaTests(SqlServerFixture sql)
 {
@@ -142,18 +150,62 @@ public sealed class KioskSchemaTests(SqlServerFixture sql)
             var duplicate = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, KioskOf(Guid.CreateVersion7(), ("ShortCode", "'K7Q3'"))));
             duplicate.Number.ShouldBe(2601, "one kiosk per short code in the tenant: the QR names it");
             duplicate.Message.ShouldContain("UQ_Kiosk_TenantId_ShortCode", Case.Sensitive);
-
-            // The statement of KioskShortCodeAllocator.FreeAsync (part 24b), with the same locks: it holds the range of the code until the transaction ends.
-            (await TakenAsync(connection, TestDatabase.TenantA, "K7Q3")).ShouldBe(1, "taken in tenant A");
-            (await TakenAsync(connection, TestDatabase.TenantA, "8H2M")).ShouldBe(0, "free in tenant A");
         }
 
         await using var other = await database.OpenAsync(TestDatabase.TenantB);
         await AddSiteAsync(other, SiteOfB, TestDatabase.TenantB);
-        (await TakenAsync(other, TestDatabase.TenantB, "K7Q3")).ShouldBe(0, "free in tenant B");
-        (await TakenAsync(other, TestDatabase.TenantA, "K7Q3")).ShouldBe(0, "row-level security hides the kiosks of A even from a query that names A");
         (await AppendOnlyTests.ExecuteAsync(other, KioskOf(
             Guid.CreateVersion7(), ("TenantId", Literal(TestDatabase.TenantB)), ("WorkSiteId", $"'{SiteOfB}'"), ("ShortCode", "'K7Q3'")))).ShouldBe(1, "another tenant repeats it");
+    }
+
+    [Fact]
+    public async Task The_allocator_skips_a_short_code_taken_in_its_tenant_and_holds_the_free_one_it_returns_until_the_transaction_of_the_creation_ends()
+    {
+        // KioskShortCodeAllocator.FreeAsync itself (part 24b), on the context of the module in the scope of a tenant, under READ COMMITTED SNAPSHOT as in
+        // Azure SQL Database (05 §11.3). The race of two creations through their handler comes with POST /kiosks (part 24c).
+        await using var database = await TestDatabase.CreateAsync(
+            sql, withRoles: true, readCommittedSnapshot: true,
+            configure: static services => services.AddTenantDbContext<OrganizationDbContext>(OrganizationModule.Schema));
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await AddSiteAsync(connection, Site);
+            (await AppendOnlyTests.ExecuteAsync(connection, KioskOf(Guid.CreateVersion7(), ("ShortCode", "'K7Q3'")))).ShouldBe(1, "control: K7Q3 is taken in tenant A");
+        }
+
+        await using var competitor = await database.OpenAsync(TestDatabase.TenantA);
+        using (TenantScope.Begin(TestDatabase.TenantA))
+        {
+            await using var scope = database.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<OrganizationDbContext>();
+            await using var creation = await context.Database.BeginTransactionAsync(Token);
+            var source = new ScriptedShortCodes("K7Q3", "8H2M");
+
+            (await KioskShortCodeAllocator.FreeAsync(context, source, TestDatabase.TenantA, Token)).ShouldBe("8H2M", "K7Q3 is taken in the tenant");
+            source.Drawn.ShouldBe(2, "the taken candidate and the free one");
+
+            // UPDLOCK, HOLDLOCK keep the range of 8H2M in UQ_Kiosk_TenantId_ShortCode until the creation ends: another creation of the tenant that
+            // would save it waits (here at most 1 s) instead of racing for it. Without the hints, row versions would let it through at once.
+            var waited = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                competitor, "SET LOCK_TIMEOUT 1000; " + KioskOf(Guid.CreateVersion7(), ("ShortCode", "'8H2M'"))));
+            waited.Number.ShouldBe(1222, $"the lock of the allocator holds the code; SQL Server said: {waited.Message}");
+
+            await creation.RollbackAsync(Token);
+        }
+
+        (await AppendOnlyTests.ExecuteAsync(competitor, KioskOf(Guid.CreateVersion7(), ("ShortCode", "'8H2M'"))))
+            .ShouldBe(1, "once the creation ends, the other one goes on");
+        (await FreeShortCodeAsync(database, TestDatabase.TenantA, "K7Q3", "8H2M", "ZZZZ")).ShouldBe("ZZZZ", "8H2M is taken now too");
+        (await FreeShortCodeAsync(database, TestDatabase.TenantB, "K7Q3", "ZZZZ")).ShouldBe("K7Q3", "another tenant may repeat a code of tenant A");
+
+        // The tenant filter of EF (05 §4.3) does not reach a SqlQuery of a scalar, so the count names its tenant itself: with row-level security (05 §4.2)
+        // switched off, the kiosks of tenant A still do not count in tenant B.
+        await using (var owner = await database.OpenAsync())
+        {
+            await AppendOnlyTests.ExecuteAsync(owner, "ALTER SECURITY POLICY Security.TenantIsolation WITH (STATE = OFF);");
+            (await IntAsync(owner, "SELECT COUNT(*) FROM org.Kiosk WHERE ShortCode = 'K7Q3';")).ShouldBe(1, "control: without the policy, K7Q3 of tenant A is visible");
+        }
+
+        (await FreeShortCodeAsync(database, TestDatabase.TenantB, "K7Q3", "ZZZZ")).ShouldBe("K7Q3", "the query filters by the tenant it is given");
     }
 
     [Fact]
@@ -204,7 +256,7 @@ public sealed class KioskSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task A_pairing_code_is_kept_as_its_hash_for_at_most_10_minutes_and_redeemed_once_inside_them()
+    public async Task A_pairing_code_is_kept_as_its_hash_for_at_most_10_minutes_and_its_redemption_falls_inside_them_up_to_their_last_instant()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
@@ -242,16 +294,84 @@ public sealed class KioskSchemaTests(SqlServerFixture sql)
         var duplicate = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, PairingCodeOf(kiosk, ("CodeHash", hash))));
         duplicate.Number.ShouldBe(2601, "the redemption finds one code by its hash in the tenant");
         duplicate.Message.ShouldContain("UQ_KioskPairingCode_TenantId_CodeHash", Case.Sensitive);
+    }
 
-        // One use: the redemption (part 24c) writes the moment only on a code still unused and alive; the second one finds nothing to write.
-        var code = Guid.CreateVersion7();
-        (await AppendOnlyTests.ExecuteAsync(connection, PairingCodeOf(kiosk, ("Id", $"'{code}'")))).ShouldBe(1, "control");
-        var redemption = $"""
-            UPDATE org.KioskPairingCode SET UsedAtUtc = '2027-01-15T15:03:00'
-            WHERE Id = '{code}' AND UsedAtUtc IS NULL AND ExpiresAtUtc > '2027-01-15T15:03:00';
-            """;
-        (await AppendOnlyTests.ExecuteAsync(connection, redemption)).ShouldBe(1, "redeemed");
-        (await AppendOnlyTests.ExecuteAsync(connection, redemption)).ShouldBe(0, "never twice");
+    [Fact]
+    public async Task A_pairing_code_is_redeemed_once_and_then_the_database_refuses_to_change_its_moment_or_set_it_back_to_null()
+    {
+        // 06 ENT-KioskPairingCode: "un uso". The application may update only UsedAtUtc (class Suppressible), and a grant of a column does not tell the first
+        // redemption from a rewrite: TR_KioskPairingCode_SingleUse (db/security/070_org_kiosk.sql) refuses the rewrite (51006) for everyone, the owner of the
+        // database included, and watches no DELETE, so the retention role still removes the codes.
+        await using var database = await TestDatabase.CreateAsync(sql, withRoles: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await AddSiteAsync(connection, Site);
+        var kiosk = Guid.CreateVersion7();
+        (await AppendOnlyTests.ExecuteAsync(connection, KioskOf(kiosk))).ShouldBe(1, "control");
+
+        using (var design = new OrganizationDesignTimeFactory().CreateDbContext([]))
+        {
+            var declared = design.Model.FindEntityType(typeof(KioskPairingCode)).ShouldNotBeNull().GetDeclaredTriggers()
+                .Select(static trigger => trigger.GetDatabaseName()).ShouldHaveSingleItem();
+            (await TextAsync(connection, """
+                SELECT COALESCE(STRING_AGG(name, ','), '') FROM sys.triggers WHERE parent_id = OBJECT_ID('org.KioskPairingCode') AND is_disabled = 0;
+                """)).ShouldBe(declared, "the trigger of db/security/070_org_kiosk.sql, the one the EF configuration declares (so EF saves without OUTPUT)");
+        }
+
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_api", "jornada_app_role");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_worker", "jornada_worker_role");
+        foreach (var (user, who) in new[] { ("test_api", "jornada_app_role"), ("test_worker", "jornada_worker_role"), (null, "the owner of the database") })
+        {
+            var code = Guid.CreateVersion7();
+            var atExpiry = Guid.CreateVersion7();
+            var open = Guid.CreateVersion7();
+            foreach (var id in new[] { code, atExpiry, open })
+            {
+                (await AppendOnlyTests.ExecuteAsync(connection, PairingCodeOf(kiosk, ("Id", $"'{id}'")))).ShouldBe(1, $"control: a code for {who}");
+            }
+
+            await using (user is null ? null : DatabasePermissionsTests.ImpersonateAsync(connection, user))
+            {
+                // The redemption (part 24c): a code still unused, alive at that moment up to its expiry inclusive, as CK_KioskPairingCode_UsedAtUtc.
+                (await AppendOnlyTests.ExecuteAsync(connection, Redemption(code, "2027-01-15T15:03:00"))).ShouldBe(1, $"{who}: the first redemption");
+                (await AppendOnlyTests.ExecuteAsync(connection, Redemption(code, "2027-01-15T15:04:00"))).ShouldBe(0, $"{who}: the redemption finds it used");
+                (await AppendOnlyTests.ExecuteAsync(connection, Redemption(atExpiry, "2027-01-15T15:10:00"))).ShouldBe(1, $"{who}: at the last instant of its life");
+
+                // Not the WHERE of the redemption, but the database: a direct UPDATE of a used code, with a value the CHECK accepts, is refused.
+                foreach (var (value, reason) in new[]
+                {
+                    ("'2027-01-15T15:09:00'", "a later moment"),
+                    ("'2027-01-15T15:00:00'", "an earlier moment"),
+                    ("NULL", "back to unused, to be redeemed again"),
+                })
+                {
+                    var refused = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                        connection, $"UPDATE org.KioskPairingCode SET UsedAtUtc = {value} WHERE Id = '{code}';"));
+                    refused.Number.ShouldBe(51006, $"{who}: {reason}");
+                    refused.Message.ShouldContain("se canjea una sola vez", Case.Sensitive, $"{who}: {reason}");
+                }
+
+                // One statement that would redeem an open code and rewrite a used one is refused whole: the open one stays unused.
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                    connection, $"UPDATE org.KioskPairingCode SET UsedAtUtc = '2027-01-15T15:05:00' WHERE Id IN ('{open}', '{atExpiry}');"))).Number
+                    .ShouldBe(51006, $"{who}: two rows, one of them used");
+
+                // Writing the same moment changes nothing, and passes.
+                (await AppendOnlyTests.ExecuteAsync(connection, $"UPDATE org.KioskPairingCode SET UsedAtUtc = UsedAtUtc WHERE Id = '{code}';"))
+                    .ShouldBe(1, $"control: {who} writes the same moment");
+            }
+
+            foreach (var (id, moment) in new[] { (code, "2027-01-15T15:03:00"), (atExpiry, "2027-01-15T15:10:00"), (open, "unused") })
+            {
+                (await TextAsync(connection, $"SELECT COALESCE(CONVERT(varchar(19), UsedAtUtc, 126), 'unused') FROM org.KioskPairingCode WHERE Id = '{id}';"))
+                    .ShouldBe(moment, $"{who}: each code keeps the moment of its only redemption");
+            }
+        }
+
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM org.KioskPairingCode;")).ShouldBe(9, "the retention role deletes the codes, used or not");
+        }
     }
 
     [Fact]
@@ -429,6 +549,10 @@ public sealed class KioskSchemaTests(SqlServerFixture sql)
         ["CreatedAtUtc"] = "'2027-01-15T15:00:00'",
     });
 
+    // The redemption of a pairing code at a moment (part 24c): only a code still unused and alive at that moment, up to its expiry inclusive, as the CHECK.
+    private static string Redemption(Guid code, string moment) =>
+        $"UPDATE org.KioskPairingCode SET UsedAtUtc = '{moment}' WHERE Id = '{code}' AND UsedAtUtc IS NULL AND ExpiresAtUtc >= '{moment}';";
+
     private static string Insert(string table, (string Column, string Value)[] overrides, Dictionary<string, string> values)
     {
         foreach (var (column, value) in overrides)
@@ -457,18 +581,14 @@ public sealed class KioskSchemaTests(SqlServerFixture sql)
             + $"VALUES ('{site}', {owner}, 'MTY-01', N'Planta Monterrey', 'Plant', N'{{}}', 'America/Monterrey', 'Active');")).ShouldBe(1, "control: the work site");
     }
 
-    // The count of KioskShortCodeAllocator.FreeAsync, in a transaction of its own that is rolled back.
-    private static async Task<int> TakenAsync(SqlConnection connection, TenantId tenant, string code)
+    // KioskShortCodeAllocator.FreeAsync in the scope of a tenant, inside a transaction of its own that ends without saving anything.
+    private static async Task<string> FreeShortCodeAsync(TestDatabase database, TenantId tenant, params string[] candidates)
     {
-        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(Token);
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "SELECT COUNT(*) AS [Value] FROM org.Kiosk WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @tenant AND ShortCode = @code;";
-        command.Parameters.AddWithValue("@tenant", tenant.Value);
-        command.Parameters.AddWithValue("@code", code);
-        var taken = (int)(await command.ExecuteScalarAsync(Token))!;
-        await transaction.RollbackAsync(Token);
-        return taken;
+        using var tenantScope = TenantScope.Begin(tenant);
+        await using var scope = database.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<OrganizationDbContext>();
+        await using var transaction = await context.Database.BeginTransactionAsync(Token);
+        return await KioskShortCodeAllocator.FreeAsync(context, new ScriptedShortCodes(candidates), tenant, Token);
     }
 
     private static string Literal(TenantId tenant) => $"'{tenant.Value}'";
@@ -484,5 +604,15 @@ public sealed class KioskSchemaTests(SqlServerFixture sql)
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         return await command.ExecuteScalarAsync(Token);
+    }
+
+    /// <summary>A source of short codes that draws the given candidates in order and counts them; it fails after the last one.</summary>
+    private sealed class ScriptedShortCodes(params string[] codes) : IKioskShortCodeSource
+    {
+        public int Drawn { get; private set; }
+
+        public string Next() => Drawn < codes.Length
+            ? codes[Drawn++]
+            : throw new UnreachableException($"The scripted source drew all its {codes.Length} candidates and was asked for one more.");
     }
 }

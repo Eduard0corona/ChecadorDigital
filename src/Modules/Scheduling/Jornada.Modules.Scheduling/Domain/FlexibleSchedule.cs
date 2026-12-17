@@ -144,6 +144,11 @@ internal sealed record FlexibleSchedule
     /// <param name="under16DailyMax">
     /// <c>minors_u16_daily_max_hours</c> in force on the day when the worker is under 16 then (RN-046, part 3i); null otherwise. Only a weekly target reads it.
     /// </param>
+    /// <remarks>
+    /// Since part 3g it also gives what the effective day passes to the calculation of the workday (<c>SUPUESTO</c> 43): the band as instants and
+    /// <see cref="FlexibleDay.LatestEnd"/>, the end of the day of whoever enters at the last minute of the band and works the target (with a weekly target,
+    /// the longest daily maximum, as the classification), the breaks that do not count deducted as RN-026 does.
+    /// </remarks>
     /// <exception cref="ArgumentException">The schedule does not work the day of the week of <paramref name="date"/>.</exception>
     public FlexibleDay Resolve(LocalDate date, DateTimeZone zone, ScheduleLimits limits, Duration? under16DailyMax = null)
     {
@@ -164,7 +169,19 @@ internal sealed record FlexibleSchedule
             date, zone, [new Interval(start, EndOf(date, zone, start, DailyTarget ?? Longest(limits)))], Breaks, continuous: false);
         var classification = reference.Classify(limits.Night, limits.MixedNightThreshold);
         var scheduled = DailyTarget ?? Shortest(limits.DailyMax(classification.Type), under16DailyMax);
-        return new FlexibleDay(date, zone, DayDefinition.At(date, zone, LateRef), scheduled, classification, reference.Effective, reference.Breaks, DailyTarget);
+        var bandEnd = DayDefinition.At(date, zone, Band.End);
+        return new FlexibleDay(
+            date,
+            zone,
+            DayDefinition.At(date, zone, LateRef),
+            scheduled,
+            classification,
+            reference.Effective,
+            reference.Breaks,
+            DailyTarget,
+            new Interval(start, bandEnd),
+            EndOf(date, zone, bandEnd, DailyTarget ?? Longest(limits)),
+            reference.DeductedBreaks);
     }
 
     /// <summary>
@@ -223,6 +240,12 @@ internal sealed record FlexibleSchedule
 /// <param name="Classified">The intervals classified: from <c>BandStart</c>, without the breaks that do not count.</param>
 /// <param name="Breaks">The breaks of the day, each with its window as instants (RN-003, RN-026).</param>
 /// <param name="DailyTarget"><c>T_d</c>; null with a weekly target.</param>
+/// <param name="Band">The band of entry <c>[BandStart, BandEnd]</c> as instants (RN-003).</param>
+/// <param name="LatestEnd">
+/// The end of the day of whoever enters at <c>BandEnd</c> and works <c>T_d</c> (the longest daily maximum with a weekly target), without the breaks that do not
+/// count (RN-026): the latest end the schedule expects, which bounds the association of RN-004 and the open workday of RN-005 (<c>SUPUESTO</c> 43).
+/// </param>
+/// <param name="Deducted">The parts of the interval classified that the breaks that do not count take, in order.</param>
 internal sealed record FlexibleDay(
     LocalDate Date,
     DateTimeZone Zone,
@@ -231,7 +254,10 @@ internal sealed record FlexibleDay(
     WorkdayClassification Classification,
     IReadOnlyList<Interval> Classified,
     IReadOnlyList<ScheduledBreakOfDay> Breaks,
-    Duration? DailyTarget)
+    Duration? DailyTarget,
+    Interval Band,
+    Instant LatestEnd,
+    IReadOnlyList<Interval> Deducted)
 {
     /// <summary>
     /// RN-043: <c>HoursShortfall = max(0, T_d − W_d)</c>, the hours short of the daily target; null with a weekly target

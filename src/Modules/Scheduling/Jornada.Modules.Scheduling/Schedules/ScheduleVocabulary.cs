@@ -14,7 +14,7 @@ internal static class ScheduleVocabulary
     /// <summary>A template whose days worked have different hours.</summary>
     public const string WeeklyVariable = "WeeklyVariable";
 
-    /// <summary>A template of flexible hours (a band and a daily target); BLK-F2-003.</summary>
+    /// <summary>A template of flexible hours (RN-043): a band of entry, optional core hours and a daily or weekly target (<c>flex</c>; BLK-F2-003 part 3g).</summary>
     public const string Flexible = "Flexible";
 
     /// <summary>A template with no hours (RN-044): it is assigned to whoever works without a schedule.</summary>
@@ -32,11 +32,17 @@ internal static class ScheduleVocabulary
     /// <summary>A version with warnings of RN-047 saved without <c>acceptWarnings</c> (400): the warnings go in <c>errors.acceptWarnings</c>.</summary>
     public const string ScheduleWarningsNotAccepted = "ScheduleWarningsNotAccepted";
 
+    /// <summary>
+    /// A change of schedule that programs for a worker under 18 what art. 177 and 178 forbid (422, 07 §1.3; RN-047, last row; BLK-F2-003 part 3i): never
+    /// saved, with or without <c>acceptWarnings</c>.
+    /// </summary>
+    public const string ScheduleViolatesLaw = "ScheduleViolatesLaw";
+
     /// <summary>The kinds of 06 (<c>CK_WorkSchedule_Kind</c>).</summary>
     public static readonly string[] Kinds = [Fixed, WeeklyVariable, Flexible, Unscheduled];
 
-    /// <summary>The kinds a template takes in BLK-F1-004: the flexible ones come with BLK-F2-003.</summary>
-    public static readonly string[] WritableKinds = [Fixed, WeeklyVariable, Unscheduled];
+    /// <summary>The kinds a template takes: all of 06 since BLK-F2-003 part 3g, which adds the flexible one.</summary>
+    public static readonly string[] WritableKinds = [Fixed, WeeklyVariable, Flexible, Unscheduled];
 
     /// <summary>The statuses of 06 (<c>CK_WorkSchedule_Status</c>).</summary>
     public static readonly string[] Statuses = [Active, "Inactive"];

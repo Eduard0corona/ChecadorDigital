@@ -4,6 +4,7 @@ using Jornada.Infrastructure.Http;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Reporting.Persistence;
+using Jornada.Modules.Reporting.Reports;
 using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -162,10 +163,18 @@ internal sealed class TeamTodayBoards(ITenantMembers members, ITenantContext ten
 
 /// <summary>
 /// Computes the board of "Mi equipo hoy" without names: who the scope reaches (and the team, when narrowed), their rows of the daily fact of the date (or
-/// around today), the row of each one, and their presence live from TimeTracking, with the reads of <see cref="DashboardRows"/>.
+/// around today), the row of each one, and their presence live from TimeTracking, with the reads of <see cref="DashboardRows"/>. A row of a past date (the
+/// <c>date</c> of yesterday) is seen only on the structure of its date too (D54 DD-1, <see cref="DashboardRows.OnTheirDateAsync"/>).
 /// </summary>
-/// <remarks>SUPUESTO: as on the board of the day, a worker within reach without a row of the date does not appear (S8).</remarks>
-internal sealed class TeamTodayReader(ReportingDbContext context, IEmployeeScopeFilter filter, ITimeTrackingQueries timeTracking)
+/// <remarks>
+/// <para>SUPUESTO: as on the board of the day, a worker within reach without a row of the date does not appear (S8).</para>
+/// <para>
+/// SUPUESTO (S6 for today): without <c>date</c> every row is of today in its reference zone (<see cref="TodayBoard.Today"/>), the today the scope of
+/// today reads at the work site of each worker, so the scope alone decides, as on the board of the day. With <c>date</c>, a row of a date before today in
+/// its zone is of the past: the worker must be in the scope of today and their structure of that date in the scope too.
+/// </para>
+/// </remarks>
+internal sealed class TeamTodayReader(ReportingDbContext context, IEmployeeScopeFilter filter, ReportReaches reaches, ITimeTrackingQueries timeTracking)
 {
     public async Task<TeamTodayBoard> ReadAsync(TeamTodayRequest request, Instant now, CancellationToken cancellationToken)
     {
@@ -179,7 +188,9 @@ internal sealed class TeamTodayReader(ReportingDbContext context, IEmployeeScope
 
         var (from, to) = request.Date is { } date ? (date, date) : (anchor.PlusDays(-1), anchor.PlusDays(1));
         var read = await DashboardRows.Between(context, from, to, within).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var rows = request.Date is null ? TodayBoard.Today(read, now) : read;
+        var rows = request.Date is null
+            ? TodayBoard.Today(read, now)
+            : await DashboardRows.OnTheirDateAsync(read, request.Scope, request.Team, within, now, reaches, cancellationToken).ConfigureAwait(false);
         var presence = await DashboardRows.PresenceAsync(timeTracking, rows, now, cancellationToken).ConfigureAwait(false);
         return TeamToday.Board(rows, presence, now, request.Date ?? TodayBoard.SharedDate(rows, anchor), request.Shift);
     }

@@ -304,7 +304,7 @@ namespace Jornada.Modules.Compliance.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ArcoRequestEvent_ActedAs", "[ActedAs] IN ('Subject', 'EmployerResponsible', 'JornadaProcessor')");
 
-                            t.HasCheckConstraint("CK_ArcoRequestEvent_Actor", "[ActorKind] NOT IN ('User', 'System', 'Kiosk', 'Support') OR ([ActorKind] IN ('User', 'Support') AND [ActorUserId] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_ArcoRequestEvent_Actor", "[ActorKind] NOT IN ('User', 'System', 'Kiosk', 'Support') OR ([ActorKind] = 'User' AND [ActorUserId] IS NOT NULL AND [OnBehalfOfUserId] IS NULL) OR ([ActorKind] = 'Support' AND [ActorUserId] IS NOT NULL AND [OnBehalfOfUserId] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_ArcoRequestEvent_ActorKind", "[ActorKind] IN ('User', 'System', 'Kiosk', 'Support')");
 

@@ -21,6 +21,9 @@ namespace Jornada.ServiceDefaults.Tests;
 /// </remarks>
 public sealed class TelemetrySchemaTests
 {
+    // The instrument of Jornada.Modules.Notifications (NotificationDeliveryMetrics.LatencyName, 05 §16), which this assembly does not reference.
+    private const string NotificationLatency = "notification.delivery.latency";
+
     /// <summary>
     /// The whitelist, fixed here on purpose. Widening it is a privacy review item: change this list and
     /// <see cref="JornadaTelemetry.AllowedTagNames"/> (Jornada.SharedKernel.Telemetry) together (never only the latter) and explain why
@@ -29,6 +32,9 @@ public sealed class TelemetrySchemaTests
     private static readonly string[] Whitelist =
     [
         "tenant.id", "command.type", "query.type", "outcome", "error.code", "channel", "method", "status", "risk.code",
+
+        // BLK-F1-021 part 21f: the event of the catalog of a notification (notification.delivery.latency, 05 §10.2 step 6, RNF-021), a stable code of 09 §7.2.
+        "notification.event",
     ];
 
     // Tags a careless emitter could add and that the pipeline must never export.
@@ -70,6 +76,22 @@ public sealed class TelemetrySchemaTests
         exportedSpanKeys.ShouldNotBeEmpty();
         exportedMetricKeys.Except(Whitelist).ShouldBeEmpty("exported metric tag outside the whitelist");
         exportedSpanKeys.Except(Whitelist).ShouldBeEmpty("exported span tag outside the whitelist");
+
+        // 4. Positive control of the dimension by event of RNF-021 (BLK-F1-021 part 21f; review of #423): the latency of a notification leaves the real
+        // pipeline with exactly its channel and its event, names and values. The view keeps or drops NAMES only: the value of notification.event is kept
+        // because the emitter writes a code of the closed catalog of 09 §7.2, not because the pipeline checks it (residue declared in JornadaTelemetry).
+        var latency = ExportedHistogramPoints(capture, NotificationLatency);
+        latency.ShouldNotBeEmpty("the latency of the notifications must reach the exporter");
+        foreach (var (tags, count, sum) in latency)
+        {
+            tags.OrderBy(static tag => tag.Key, StringComparer.Ordinal).ShouldBe(
+            [
+                new KeyValuePair<string, string?>(JornadaTelemetry.Tags.Channel, "email"),
+                new KeyValuePair<string, string?>(JornadaTelemetry.Tags.NotificationEvent, "CorrectionProposed"),
+            ]);
+            count.ShouldBe(1L);
+            sum.ShouldBe(3_000d);
+        }
     }
 
     [Fact]
@@ -276,7 +298,8 @@ public sealed class TelemetrySchemaTests
         var keys = new List<string>();
         foreach (var metric in capture.Metrics.Where(metric => metric.Name.StartsWith("punch.", StringComparison.Ordinal) ||
                                                         metric.Name.StartsWith("verification.", StringComparison.Ordinal) ||
-                                                        metric.Name.StartsWith("risk.", StringComparison.Ordinal)))
+                                                        metric.Name.StartsWith("risk.", StringComparison.Ordinal) ||
+                                                        metric.Name.StartsWith("notification.", StringComparison.Ordinal)))
         {
             foreach (var point in metric.MetricPoints)
             {
@@ -288,6 +311,27 @@ public sealed class TelemetrySchemaTests
         }
 
         return [.. keys.Distinct()];
+    }
+
+    /// <summary>The exported points of the histogram <paramref name="name"/>: their tags (name to text), count and sum.</summary>
+    private static List<(List<KeyValuePair<string, string?>> Tags, long Count, double Sum)> ExportedHistogramPoints(TelemetryCapture capture, string name)
+    {
+        var points = new List<(List<KeyValuePair<string, string?>> Tags, long Count, double Sum)>();
+        foreach (var metric in capture.Metrics.Where(metric => metric.Name == name))
+        {
+            foreach (var point in metric.MetricPoints)
+            {
+                var tags = new List<KeyValuePair<string, string?>>();
+                foreach (var tag in point.Tags)
+                {
+                    tags.Add(new(tag.Key, Convert.ToString(tag.Value, CultureInfo.InvariantCulture)));
+                }
+
+                points.Add((tags, point.GetHistogramCount(), point.GetHistogramSum()));
+            }
+        }
+
+        return points;
     }
 
     private static List<string> ExportedPlatformSpanKeys(TelemetryCapture capture) =>
@@ -322,6 +366,20 @@ public sealed class TelemetrySchemaTests
         received.Add(1, tags);
         lag.Record(1.5, tags);
         failures.Add(1, tags);
+
+        // The latency of a notification with the tags of NotificationDeliveryMetrics.RecordEmail (BLK-F1-021 part 21f): its channel and its event.
+        var latency = JornadaTelemetry.Meter.CreateHistogram<double>(NotificationLatency, unit: "ms");
+        var notificationTags = new TagList
+        {
+            { JornadaTelemetry.Tags.Channel, "email" },
+            { JornadaTelemetry.Tags.NotificationEvent, "CorrectionProposed" },
+        };
+        foreach (var extra in extraTags)
+        {
+            notificationTags.Add(extra, "personal-value");
+        }
+
+        latency.Record(3_000, notificationTags);
 
         using var activity = JornadaSpans.Start("punch.record");
         activity?.RawSetTag(JornadaTelemetry.Tags.TenantId, Guid.NewGuid().ToString());

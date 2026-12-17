@@ -19,6 +19,9 @@ internal enum NotificationSubjectType
 
     /// <summary>06 ENT-TimeRecordingAgreementVersion: the <c>AgreementVersionId</c> of <c>AgreementVersionPublishedV1</c>.</summary>
     TimeRecordingAgreementVersion,
+
+    /// <summary>06 ENT-ExportJob: the <c>ExportId</c> of <c>ExportCompletedV1</c>.</summary>
+    ExportJob,
 }
 
 /// <summary>The subject of each notifiable event (BLK-F1-021 part 21b): a notification of an event is always about the same kind of thing.</summary>
@@ -40,6 +43,7 @@ internal static class NotificationSubjects
         NotificationEventCode.PunchReviewed => NotificationSubjectType.Punch,
         NotificationEventCode.MissingPunchDetected => NotificationSubjectType.MissingPunch,
         NotificationEventCode.AgreementPending => NotificationSubjectType.TimeRecordingAgreementVersion,
+        NotificationEventCode.ExportReady => NotificationSubjectType.ExportJob,
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unknown event code."),
     };
 }

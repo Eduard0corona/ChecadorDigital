@@ -35,6 +35,8 @@
     <!-- Desde la parte 20c: las pruebas de integración y la siembra E2E aceptan el DPA vigente (DpaDocument) en los tenants de prueba. -->
     <InternalsVisibleTo Include="Jornada.IntegrationTests" />
     <InternalsVisibleTo Include="Jornada.E2E.Seed" />
+    <!-- Desde BLK-F1-033 (parte 33c-2b): el gate de D56 compara el inventario de categorías por almacén con los handlers que registran los hosts. -->
+    <InternalsVisibleTo Include="Jornada.Api.Tests" />
   </ItemGroup>
 
 </Project>

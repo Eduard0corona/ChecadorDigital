@@ -1,17 +1,26 @@
 using System.Globalization;
 using Jornada.Application.Auditing;
 using Jornada.Infrastructure.Auditing;
+using Jornada.Modules.Scheduling.Domain;
 using Jornada.Modules.Scheduling.Persistence;
+using Jornada.Modules.Scheduling.Schedules;
+using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using NodaTime;
 
 namespace Jornada.Modules.Scheduling.Auditing;
 
 /// <summary>
 /// The audited actions of <c>sched</c> (06 ENT-AuditEntry, RF-ADM-017, 05 §5.2): the name of each action and of each kind of entity, and the columns of
 /// each row that reach the audit log. A command records its entry as its last step, after it saves, in its own transaction (ADR-IMP-004). Nothing of a
-/// template, a calendar of holidays, an assignment of schedule, a work mode or a hybrid calendar is personal: they name their worker, team, work site or
-/// employer by id only, and the reference of an agreement of remote work is not personal data in 06.
+/// template, a calendar of holidays, an assignment of schedule, a work mode, a hybrid calendar, a rotation or an agreement of distribution is personal:
+/// they name their worker, team, work site or employer by id only, and the reference of an agreement of remote work is not personal data in 06. The one
+/// exception is the reason of an override (<see cref="ShiftOverride"/>).
 /// </summary>
+/// <remarks>
+/// BLK-F2-003 part 3d decides the columns of the rotations, their crews, the overrides and the distributions; their actions come with the commands that
+/// write them (part 3e the rotations; parts 3f and 3h the others).
+/// </remarks>
 internal static class SchedulingAudit
 {
     /// <summary>The kinds of entity (<c>EntityType</c>): the name of the row.</summary>
@@ -31,6 +40,15 @@ internal static class SchedulingAudit
 
         /// <summary>A hybrid calendar of a worker or a team (RF-MOD-002).</summary>
         public const string HybridPattern = nameof(Persistence.HybridPattern);
+
+        /// <summary>A rotation (RF-TUR-003): its crews are rows of it, as the days of a calendar are.</summary>
+        public const string ShiftRotation = nameof(Persistence.ShiftRotation);
+
+        /// <summary>A change of shift of a worker for one date (RN-040 step 1).</summary>
+        public const string ShiftOverride = nameof(Persistence.ShiftOverride);
+
+        /// <summary>An agreement of weekly distribution (RF-TUR-002).</summary>
+        public const string WorkWeekDistribution = nameof(Persistence.WorkWeekDistribution);
     }
 
     /// <summary>The actions (<c>Action</c>): the entity and what happened to it, in the past.</summary>
@@ -65,6 +83,15 @@ internal static class SchedulingAudit
 
         /// <summary>The pattern or the period of a hybrid calendar.</summary>
         public const string HybridPatternUpdated = nameof(HybridPatternUpdated);
+
+        /// <summary>A rotation with its crews and the validation of RN-047 it was saved with (RF-TUR-003; BLK-F2-003 part 3e).</summary>
+        public const string ShiftRotationCreated = nameof(ShiftRotationCreated);
+
+        /// <summary>The name or the status of a rotation, and the crews added to it.</summary>
+        public const string ShiftRotationUpdated = nameof(ShiftRotationUpdated);
+
+        /// <summary>A change of shift of a worker on one date and the validation of RN-047 it was saved with (RF-TUR-003 CA2; BLK-F2-003 part 3f).</summary>
+        public const string ShiftOverrideCreated = nameof(ShiftOverrideCreated);
     }
 
     /// <summary>The columns every audited row of <c>sched</c> keeps out of the audit log: the key, the tenant, the stamps and the version (06 §1.4 <c>[C]</c>).</summary>
@@ -144,6 +171,46 @@ internal static class SchedulingAudit
         .Plain(nameof(Persistence.HybridPattern.ValidTo))
         .Unaudited(Common);
 
+    /// <summary>A rotation (06 ENT-ShiftRotation), with its positions as an object.</summary>
+    public static AuditedFields<ShiftRotation> ShiftRotation { get; } = new AuditedFields<ShiftRotation>()
+        .Plain(nameof(Persistence.ShiftRotation.Name))
+        .Plain(nameof(Persistence.ShiftRotation.CycleLengthDays))
+        .Plain(nameof(Persistence.ShiftRotation.AnchorDate))
+        .Plain(nameof(Persistence.ShiftRotation.PositionsJson), json: true)
+        .Plain(nameof(Persistence.ShiftRotation.Status))
+        .Unaudited(Common);
+
+    /// <summary>A crew of a rotation; the rotation is the entity of the entry.</summary>
+    public static AuditedFields<ShiftRotationCrew> ShiftRotationCrew { get; } = new AuditedFields<ShiftRotationCrew>()
+        .Plain(nameof(Persistence.ShiftRotationCrew.CrewCode))
+        .Plain(nameof(Persistence.ShiftRotationCrew.OffsetDays))
+        .Unaudited("TenantId", nameof(Persistence.ShiftRotationCrew.ShiftRotationId));
+
+    /// <summary>
+    /// An override (06 ENT-ShiftOverride): its worker by id, its day, what it schedules as an object, the designation of a holiday and who approved it.
+    /// <c>SUPUESTO:</c> its reason is personal (only whether it changed and its digest): 06 does not mark it, but it is free text about the day of one worker,
+    /// and the audit log keeps no personal value in clear (SUPUESTO 35 of BLK-F2-003; <c>PA-F2-003-13</c>).
+    /// </summary>
+    public static AuditedFields<ShiftOverride> ShiftOverride { get; } = new AuditedFields<ShiftOverride>()
+        .Plain(nameof(Persistence.ShiftOverride.EmployeeId))
+        .Plain(nameof(Persistence.ShiftOverride.WorkdayDate))
+        .Plain(nameof(Persistence.ShiftOverride.DefinitionJson), json: true)
+        .Plain(nameof(Persistence.ShiftOverride.IsHolidayWorkDesignation))
+        .Personal(nameof(Persistence.ShiftOverride.Reason))
+        .Plain(nameof(Persistence.ShiftOverride.ApprovedByUserId))
+        .Unaudited(Common);
+
+    /// <summary>An agreement of weekly distribution (06 ENT-WorkWeekDistribution), with its minutes as an object.</summary>
+    public static AuditedFields<WorkWeekDistribution> WorkWeekDistribution { get; } = new AuditedFields<WorkWeekDistribution>()
+        .Plain(nameof(Persistence.WorkWeekDistribution.EmployerId))
+        .Plain(nameof(Persistence.WorkWeekDistribution.Name))
+        .Plain(nameof(Persistence.WorkWeekDistribution.DailyMinutesJson), json: true)
+        .Plain(nameof(Persistence.WorkWeekDistribution.DocumentAttachmentId))
+        .Plain(nameof(Persistence.WorkWeekDistribution.LegalRiskAcknowledgedByUserId))
+        .Plain(nameof(Persistence.WorkWeekDistribution.ValidFrom))
+        .Plain(nameof(Persistence.WorkWeekDistribution.ValidTo))
+        .Unaudited(Common);
+
     /// <summary>
     /// What the command did to a day of a calendar, as the field <c>entry.{yyyyMMdd}</c> of the entry of the calendar: the basic form of ISO 8601, because
     /// the name of a field of the audit log takes letters, digits, <c>_</c> and <c>.</c> only.
@@ -152,6 +219,30 @@ internal static class SchedulingAudit
     {
         ArgumentNullException.ThrowIfNull(entry);
         return HolidayCalendarEntry.Row(entry, "entry." + entry.Entity.HolidayDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>What the command did to a crew, as the field <c>crew.{code}</c> of the entry of its rotation (a code is letters, digits and <c>_</c>).</summary>
+    public static List<AuditChange> Crew(EntityEntry<ShiftRotationCrew> entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return ShiftRotationCrew.Row(entry, "crew." + entry.Entity.CrewCode);
+    }
+
+    /// <summary>
+    /// The validation of RN-047 a rotation, an assignment of one or a change of shift (part 3f) was saved with, as fields of its entry: <c>validationResult</c> (the days evaluated and
+    /// each warning, as a version keeps them in <c>ValidationResultJson</c>) and, with warnings, <c>acceptedWarningsByUserId</c>, the person who accepted
+    /// them. <c>SUPUESTO</c> of BLK-F2-003 part 3e: 06 gives neither a column for them, so the audit log is their record (D14: an acceptance is never tacit).
+    /// </summary>
+    public static List<AuditChange> Validation(LocalDate from, LocalDate to, IReadOnlyList<ScheduleWarning> warnings, UserId author)
+    {
+        ArgumentNullException.ThrowIfNull(warnings);
+        List<AuditChange> changes = [AuditChange.Plain("validationResult", null, ScheduleRules.ValidationJson(from, to, warnings))];
+        if (warnings.Count > 0)
+        {
+            changes.Add(AuditChange.Plain("acceptedWarningsByUserId", null, AuditValues.Node(author)));
+        }
+
+        return changes;
     }
 
     /// <summary>What the command did to a version, as the field <c>version.{n}</c> of the entry of its template.</summary>

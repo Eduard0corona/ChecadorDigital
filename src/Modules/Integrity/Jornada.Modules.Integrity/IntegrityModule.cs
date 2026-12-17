@@ -31,7 +31,8 @@ public static class IntegrityModule
     /// (<see cref="IAuditChain"/>, 05 §5.2), which Compliance calls in the transaction of the audited command, and its canonical JSON
     /// (<see cref="ICanonicalJson"/>), with which a module hashes what it chains (the envelope of a punch), and the evidence of the package of an
     /// authority export (<see cref="IIntegrityEvidence"/>, BLK-F1-030 part 30c), which reads the <c>anchor.json</c> of WORM where the host registered the
-    /// store (<c>AddJornadaAnchorStore</c>). The host provides the persistence (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>).
+    /// store (<c>AddJornadaAnchorStore</c>), with the acts on the agreement of its workers as their chains record them (<see cref="IAgreementEvidence"/>,
+    /// part 30f). The host provides the persistence (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>).
     /// </summary>
     /// <remarks>
     /// <see cref="DailyAnchorCreatedV1"/> and <see cref="IntegrityMismatchDetectedV1"/> are declared without consumer (ADR-IMP-008): no module of this
@@ -46,6 +47,7 @@ public static class IntegrityModule
         services.TryAddScoped<IIntegrityLedger, IntegrityLedger>();
         services.TryAddScoped<IAuditChain, AuditChain>();
         services.TryAddScoped<IIntegrityEvidence, IntegrityEvidence>();
+        services.TryAddScoped<IAgreementEvidence, AgreementEvidence>();
         services.TryAddSingleton<ICanonicalJson, CanonicalJson>();
         services.AddIntegrationEventWithoutConsumer<DailyAnchorCreatedV1>();
         services.AddIntegrationEventWithoutConsumer<IntegrityMismatchDetectedV1>();

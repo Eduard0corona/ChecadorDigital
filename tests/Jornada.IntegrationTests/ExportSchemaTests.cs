@@ -186,6 +186,38 @@ public sealed class ExportSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task SEC_002_the_workers_of_the_file_of_an_exported_report_hang_from_its_export_once_are_closed_to_another_tenant_and_leave_with_its_expiry()
+    {
+        // rep.ExportEmployee (BLK-F1-032 part 32i-1): the workers a file of a report holds, which its download checks against the scope of who downloads it.
+        await using var database = await TestDatabase.CreateAsync(sql, withReporting: true);
+        var job = Guid.CreateVersion7();
+        var worker = Guid.Parse("0199c000-0000-7000-8000-0000000000f4");
+        await using (var connection = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, JobOf(job, Completed))).ShouldBe(1, "control");
+            (await AppendOnlyTests.ExecuteAsync(connection, WorkerOf(job, worker))).ShouldBe(1, "control");
+            (await KeyColumnsAsync(connection, "rep.ExportEmployee", "PK_ExportEmployee")).ShouldBe("CLUSTERED,1:TenantId,ExportJobId,EmployeeId");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, WorkerOf(job, worker)))).Number
+                .ShouldBe(2627, "PK_ExportEmployee: a worker once per export");
+            var orphan = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, WorkerOf(Guid.CreateVersion7(), worker)));
+            orphan.Number.ShouldBe(547, "a worker of no export");
+            orphan.Message.ShouldContain("\"FK_ExportEmployee_ExportJob\"", Case.Sensitive);
+        }
+
+        await using (var other = await database.OpenAsync(TestDatabase.TenantB))
+        {
+            (await ScalarAsync(other, "SELECT COUNT(*) FROM rep.ExportEmployee;")).ShouldBe(0, "the filter predicate of TenantIsolation");
+            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(other, WorkerOf(job, Guid.CreateVersion7())))).Number
+                .ShouldBe(33504, "the block predicate: a worker of tenant A written from tenant B");
+            (await AppendOnlyTests.ExecuteAsync(other, "DELETE FROM rep.ExportEmployee;")).ShouldBe(0, "a delete from tenant B");
+        }
+
+        // The application deletes them when the files of their export expire (mutable in db/security).
+        await using var owner = await database.OpenAsync(TestDatabase.TenantA);
+        (await AppendOnlyTests.ExecuteAsync(owner, $"DELETE FROM rep.ExportEmployee WHERE ExportJobId = '{job}';")).ShouldBe(1);
+    }
+
+    [Fact]
     [Trait("TST", "TST-046")]
     public async Task SEC_005_of_an_export_only_its_status_and_what_its_generation_writes_change_and_its_files_are_append_only()
     {
@@ -312,6 +344,10 @@ public sealed class ExportSchemaTests(SqlServerFixture sql)
 
         return $"INSERT INTO rep.ExportJob ({string.Join(", ", values.Keys.Select(static column => $"[{column}]"))}) VALUES ({string.Join(", ", values.Values)});";
     }
+
+    // A worker of tenant A in the file of the export.
+    private static string WorkerOf(Guid job, Guid employee) =>
+        $"INSERT INTO rep.ExportEmployee ([TenantId], [ExportJobId], [EmployeeId]) VALUES (@tenant, '{job}', '{employee}');";
 
     // A CSV of 1 KiB of the export, under the prefix of tenant A and the export.
     private static string FileOf(Guid job, string fileName, params (string Column, string Value)[] overrides)

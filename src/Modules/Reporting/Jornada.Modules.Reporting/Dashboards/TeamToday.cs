@@ -76,7 +76,7 @@ internal sealed record TeamTodayShift(string Start, int People);
 /// <param name="Initials">The initials of the name, for the avatar of UX-050; null without a name.</param>
 /// <param name="State">NotRegistered, Pending, Working, OnBreak, Finished or NotScheduled ("Sin registrar", never "Falta": S3).</param>
 /// <param name="FirstClockIn">The first entry in force of the date (RFC 3339, UTC); null without one.</param>
-/// <param name="ExpectedStart">The expected start (RFC 3339, UTC); null without a fixed start.</param>
+/// <param name="ExpectedStart">The expected start (RFC 3339, UTC; for a flexible day, <c>LateRef</c>: RN-060); null without a schedule.</param>
 /// <param name="WorkMode">The work mode of the date (RN-140): OnSite, Remote or Field.</param>
 /// <param name="Flags">UnderReview (a punch "en revisión"), MissingPunch (a missing punch open) and WithoutAgreement, in that order.</param>
 /// <param name="Local">The hours in the reference zone of the person (07 §1.8).</param>
@@ -321,7 +321,7 @@ internal static class TeamToday
     /// <summary>
     /// The key of the cache of a board (05 §11.2): the tenant, the permission, what the scope reaches (never a name), the team, the shift, and the date
     /// asked for or the date of the anchor. Two people with the same scope share it; two tenants never do. The page is not in it: every page of a board
-    /// reads the same entry.
+    /// reads the same entry. What the scope and the team reach on the date of a past row (D54 DD-1) depends only on them and on the date, already in it.
     /// </summary>
     public static string CacheKey(TenantId tenant, TeamTodayRequest request, Instant now)
     {

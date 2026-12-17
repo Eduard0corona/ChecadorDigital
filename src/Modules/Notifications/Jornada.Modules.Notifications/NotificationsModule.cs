@@ -1,8 +1,20 @@
+using Azure.Identity;
 using Jornada.Infrastructure.Persistence;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
+using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Notifications.Center;
+using Jornada.Modules.Notifications.Email;
+using Jornada.Modules.Notifications.Events;
 using Jornada.Modules.Notifications.Persistence;
+using Jornada.Modules.Notifications.Retention;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Jornada.Modules.Notifications;
 
@@ -19,15 +31,73 @@ public static class NotificationsModule
     internal const string Schema = "notif";
 
     /// <summary>
-    /// Registers the module in the container: the context of the <c>notif</c> schema (BLK-F1-021 part 21b) and the command and query handlers and validators
-    /// of this assembly (the in-app center, part 21c).
+    /// Registers the module in the container: the context of the <c>notif</c> schema (BLK-F1-021 part 21b), the command and query handlers and validators
+    /// of this assembly (the in-app center, part 21c) and the handlers of the category <c>Notifications</c> for the pipeline of retention and ARCO of
+    /// Compliance (D56; part 21e-1), one per table.
     /// </summary>
     public static IServiceCollection AddNotificationsModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddTenantDbContext<NotificationsDbContext>(Schema);
+
+        // Registered, never called yet: the pipeline of BLK-F1-033 (part 33c-2) is their only entry, and no job deletes the notifications past their 90
+        // days until it exists (D28; 06 §8).
+        services.AddScoped<IPersonalDataHandler, NotificationDeliveriesHandler>();
+        services.AddScoped<IPersonalDataHandler, NotificationRecordsHandler>();
         return services.AddJornadaApplication(typeof(NotificationsModule).Assembly);
+    }
+
+    /// <summary>
+    /// Registers what only the worker runs of the module (after <see cref="AddNotificationsModule"/> and <c>AddOutboxDispatcher</c>): the consumers of the
+    /// events of F1 that notify a worker, each in the tenant of its event and once per event: <c>CorrectionProposedV1</c> (N-07),
+    /// <c>CorrectionReminderDueV1</c> (N-08) and <c>CorrectionResolvedV1</c> (N-10) since BLK-F1-021 part 21e-1; <c>PunchStatusChangedV1</c> (N-12),
+    /// <c>MissingPunchDetectedV1</c> (N-14) and <c>AgreementVersionPublishedV1</c> (N-25) since part 21e-2. Their recipients come from Organization
+    /// (<c>Recipients</c>). Since part 21f, the e-mail of the notifications (D58): its settings (<see cref="EmailDeliveryOptions.Section"/>, off by default
+    /// and checked when the worker starts), its sender (Azure Communication Services with the managed identity of the worker, only with e-mail on), the
+    /// reader of the addresses of the accounts, and the job that sends the pending e-mails every minute, which the worker registers only with e-mail on.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddNotificationsWorker(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddOptions<EmailDeliveryOptions>().ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<EmailDeliveryOptions>, EmailDeliveryOptionsSetup>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<EmailDeliveryOptions>, EmailDeliveryOptionsValidator>());
+        services.TryAddSingleton<IEmailSender>(static provider => CreateEmailSender(provider));
+        services.AddAccountEmailAddresses();
+        services.TryAddScoped<EmailDeliveryJob>();
+        services.TryAddScoped<EmailDeliveryFanOut>();
+        services.AddHostedService<EmailDeliverySchedule>();
+
+        services.TryAddScoped<INotificationWriter, NotificationWriter>();
+        services.AddIntegrationEventConsumer<CorrectionProposedV1, CorrectionProposedConsumer>();
+        services.AddIntegrationEventConsumer<CorrectionReminderDueV1, CorrectionReminderConsumer>();
+        services.AddIntegrationEventConsumer<CorrectionResolvedV1, CorrectionResolvedConsumer>();
+        services.AddIntegrationEventConsumer<PunchStatusChangedV1, PunchReviewedConsumer>();
+        services.AddIntegrationEventConsumer<MissingPunchDetectedV1, MissingPunchDetectedConsumer>();
+        services.AddIntegrationEventConsumer<AgreementVersionPublishedV1, AgreementPublishedConsumer>();
+        return services;
+    }
+
+    /// <summary>
+    /// The sender of e-mail of the environment: <see cref="DisabledEmailSender"/> with e-mail off (D58), which refuses to send; with e-mail on, the one of ACS,
+    /// entering with the managed identity of the worker (<c>AZURE_CLIENT_ID</c> for a user-assigned one; SEC-037), never with a key.
+    /// </summary>
+    private static IEmailSender CreateEmailSender(IServiceProvider provider)
+    {
+        var options = provider.GetRequiredService<IOptions<EmailDeliveryOptions>>().Value;
+        if (!options.Enabled)
+        {
+            return DisabledEmailSender.Instance;
+        }
+
+        var identity = provider.GetRequiredService<IConfiguration>()[EncryptionServiceCollectionExtensions.ManagedIdentityClientIdKey] is { Length: > 0 } clientId
+            ? ManagedIdentityId.FromUserAssignedClientId(clientId)
+            : ManagedIdentityId.SystemAssigned;
+        return AcsEmailSender.Create(options, new ManagedIdentityCredential(identity), provider.GetRequiredService<ILogger<AcsEmailSender>>());
     }
 
     /// <summary>
