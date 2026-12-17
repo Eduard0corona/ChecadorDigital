@@ -24,6 +24,10 @@ public sealed class PersonalDataInventoryTests
 
     private static readonly string[] CorrectionTimeRecord = ["time.PunchCorrection", "time.PunchCorrectionEvent", "time.PunchNote"];
 
+    private static readonly string[] ComplianceTimeRecord = ["compl.AgreementAcceptance", "compl.ConsentEvent", "compl.EmployeeAgreementStatus"];
+
+    private static readonly string[] ArcoRequests = ["compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun"];
+
     [Fact]
     public void D56_every_category_has_its_stores_each_pair_once_and_nothing_is_handled_before_a_module_registers_a_handler()
     {
@@ -39,11 +43,22 @@ public sealed class PersonalDataInventoryTests
                 .. PunchTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 .. CorrectionTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 "RiskSignals Sql:time.RiskSignal Handled",
+                .. ComplianceTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
+                .. ArcoRequests.Select(static table => $"Requests Sql:{table} Handled"),
                 "Account Sql:org.Invitation Handled",
                 "Account Sql:org.Employee Handled",
+                "Account Sql:compl.DpaAcceptance Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1) and TimeTracking (parts 33i-1b-1 and 33i-1b-2) register their handlers yet; the rest in 33i-1 and 33g-1");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2) and Compliance (part 33i-1e-1) register their handlers yet; the rest in 33i-1 and 33g-1");
+        PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("compl.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
+            .Select(entry => entry.ToString()).ShouldBe(
+            [
+                "Network Sql:compl.AuditEntryNetwork HandlerPending 33i-1", "Audit Sql:compl.AuditEntry HandlerPending 33i-1", "Audit Sql:compl.LegalHold HandlerPending 33i-1",
+                "Audit Sql:compl.PurgeLogEntry HandlerPending 33i-1",
+            ],
+            ignoreOrder: true,
+            "the audit log, its network data, the legal holds and the purge log wait for part 33i-1e-2, with the approvals and notes of req");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [.. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
             ignoreOrder: true,
