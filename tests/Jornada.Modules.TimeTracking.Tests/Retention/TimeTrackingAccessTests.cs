@@ -28,8 +28,8 @@ public sealed class TimeTrackingAccessTests
     [
         "allowedIpRangeId", "appVersion", "breakType", "captureTimeZone", "capturedOffline", "channel", "clientPunchId", "clockSkewSeconds",
         "commentCommitment", "correctionId", "deviceWallClock", "employerId", "envelopeSha256", "folio", "geofenceDistanceM", "geofenceResult",
-        "geofenceVersionId", "initialRiskScore", "initialStatus", "ipCommitment", "isCaptureTimeZoneInferred", "justificationRequired", "ledgerSeq",
-        "locationCommitment", "methodResults", "municipalityCode", "punchType", "receivedAt", "recordedAt", "referenceTimeZone", "syncDelaySeconds",
+        "geofenceVersionId", "initialStatus", "ipCommitment", "isCaptureTimeZoneInferred", "justificationRequired", "ledgerSeq",
+        "locationCommitment", "methodResults", "municipalityCode", "punchType", "receivedAt", "recordedAt", "referenceTimeZone", "riskWithheld", "syncDelaySeconds",
         "timeEvidenceStatus", "trustedOccurredAt", "trustedTimeSource", "verificationOutcome", "workMode", "workSiteId",
     ];
 
@@ -97,9 +97,11 @@ public sealed class TimeTrackingAccessTests
         (Text(record, "captureTimeZone"), record.Fields["isCaptureTimeZoneInferred"].Written, Text(record, "referenceTimeZone"), Text(record, "recordedAt"))
             .ShouldBe(("America/Mexico_City", (object)false, "America/Merida", "2027-01-15T15:02:30.128Z"));
 
-        // Its verification, initial status and score, its place in the chain with its hashes, and what the location left: never a coordinate.
-        (Text(record, "verificationOutcome"), Text(record, "methodResults"), Text(record, "initialStatus"), Number(record, "initialRiskScore"))
-            .ShouldBe(("Fail", methods, "UnderReview", 30L));
+        // Its verification and initial status, its score withheld (08 §4.6: no detail of the heuristic), its place in the chain with its hashes, and what
+        // the location left: never a coordinate.
+        (Text(record, "verificationOutcome"), Text(record, "methodResults"), Text(record, "initialStatus"), record.Fields["riskWithheld"].Written)
+            .ShouldBe(("Fail", methods, "UnderReview", (object)true));
+        Values(record).ShouldNotContain("30", "the score of the punch is withheld (08 §4.6)");
         (record.Fields["justificationRequired"].Written, Number(record, "ledgerSeq"), Text(record, "envelopeSha256"))
             .ShouldBe(((object)true, 12L, Convert.ToHexStringLower(Sha)));
         (Text(record, "commentCommitment"), Text(record, "ipCommitment"), Text(record, "locationCommitment"))
@@ -134,6 +136,7 @@ public sealed class TimeTrackingAccessTests
         (Text(record, "trustedOccurredAt"), Text(record, "trustedTimeSource"), Text(record, "timeEvidenceStatus"), Text(record, "correctionId"))
             .ShouldBe(("2027-01-15T23:00:00.000Z", "Unverifiable", "UnanchoredEstimate", correction.ToString("D")), "the agreed time, with what it is");
         Names(record).ShouldBe(PunchFields, ignoreOrder: false, "every field, null where the row has none");
+        record.Fields["riskWithheld"].Written.ShouldBe(false, "a punch with no score has nothing withheld");
         (Text(record, "deviceWallClock"), Number(record, "clockSkewSeconds"), Text(record, "envelopeSha256"), record.Fields["isCaptureTimeZoneInferred"].Written)
             .ShouldBe((null, null, null, null));
         record.Fields.Keys.ShouldNotContain(static name => name.Contains("certif", StringComparison.OrdinalIgnoreCase), "nothing presents the time as certified");
@@ -281,14 +284,18 @@ public sealed class TimeTrackingAccessTests
         record.Id.ShouldBe(PunchId.ToString("D"), "the punch it projects");
         Names(record).ShouldBe(
         [
-            "currentStatus", "effectiveOccurredAt", "effectivePunchType", "hasEvidence", "isCorrected", "isDisputed", "maxSeverity", "openCorrectionId",
-            "originalOccurredAt", "riskScore", "statusReasonCode", "updatedAt", "workdayDate",
+            "currentStatus", "effectiveOccurredAt", "effectivePunchType", "hasEvidence", "isCorrected", "isDisputed", "openCorrectionId",
+            "originalOccurredAt", "riskWithheld", "statusReasonCode", "updatedAt", "workdayDate",
         ]);
-        record.Fields.Count.ShouldBe(typeof(PunchView).GetProperties().Length - 4, "every column but the punch (its id), the tenant, the titular and the version");
+        record.Fields.Count.ShouldBe(
+            typeof(PunchView).GetProperties().Length - 5,
+            "every column but the punch (its id), the tenant, the titular and the version, with one mark for the score and the severity");
         (Text(record, "originalOccurredAt"), Text(record, "effectiveOccurredAt"), Text(record, "effectivePunchType"), Text(record, "workdayDate"))
             .ShouldBe(("2027-01-15T15:02:30.125Z", "2027-01-15T14:57:30.125Z", "ClockIn", "2027-01-15"));
-        (Text(record, "currentStatus"), Text(record, "statusReasonCode"), Number(record, "riskScore"), Text(record, "maxSeverity"))
-            .ShouldBe(("UnderReview", "LocationUnverifiable", 30L, "Medium"));
+        (Text(record, "currentStatus"), Text(record, "statusReasonCode"), record.Fields["riskWithheld"].Written)
+            .ShouldBe(("UnderReview", "LocationUnverifiable", (object)true), "the category of its reason, never the detail of the heuristic (08 §4.6)");
+        Values(record).ShouldNotContain("Medium", "the greatest severity is withheld");
+        Values(record).ShouldNotContain("30", "and so is the score");
         (record.Fields["isCorrected"].Written, record.Fields["isDisputed"].Written, Text(record, "openCorrectionId"), record.Fields["hasEvidence"].Written)
             .ShouldBe(((object)true, (object)true, correction.ToString("D"), (object)false));
         Values(record).ShouldNotContain("0102030405060708", "the version of the row");
@@ -303,8 +310,8 @@ public sealed class TimeTrackingAccessTests
             EffectivePunchType = "ClockIn",
             CurrentStatus = "Invalidated",
         });
-        (Text(invalidated, "currentStatus"), Text(invalidated, "workdayDate"), Text(invalidated, "maxSeverity"), Number(invalidated, "riskScore"))
-            .ShouldBe(("Invalidated", null, null, 0L), "an invalidated punch is delivered as any other (D18)");
+        (Text(invalidated, "currentStatus"), Text(invalidated, "workdayDate"), invalidated.Fields["riskWithheld"].Written)
+            .ShouldBe(("Invalidated", null, (object)true), "an invalidated punch is delivered as any other (D18)");
     }
 
     private static void NeverTheActors(PersonalDataRecord record)

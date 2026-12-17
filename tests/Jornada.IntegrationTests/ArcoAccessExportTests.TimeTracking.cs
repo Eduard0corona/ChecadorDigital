@@ -93,8 +93,11 @@ public sealed partial class ArcoAccessExportTests
         var views = Store(timeRecord, "Sql:time.PunchView");
         punches.Select(id => (string?)Record(views, Guid.Parse(id))["currentStatus"]).ShouldBe(["Valid", "UnderReview", "Invalidated", "Valid"]);
         var underReview = Record(views, time.AnaReview);
-        ((string?)underReview["statusReasonCode"], (long?)underReview["riskScore"], (string?)underReview["maxSeverity"], (string?)underReview["workdayDate"])
-            .ShouldBe(("LocationUnverifiable", 30L, "Medium", "2026-09-16"));
+        ((string?)underReview["statusReasonCode"], (bool?)underReview["riskWithheld"], (string?)underReview["workdayDate"])
+            .ShouldBe(("LocationUnverifiable", true, "2026-09-16"), "the category of its reason, never the detail of the heuristic (08 §4.6)");
+        underReview.ContainsKey("riskScore").ShouldBeFalse("its score is withheld");
+        underReview.ContainsKey("maxSeverity").ShouldBeFalse("and so is its greatest severity");
+        ((bool?)review["riskWithheld"]).ShouldBe(true, "the initial score of the punch too");
         ((bool?)Record(views, time.AnaCorrected)["isCorrected"]).ShouldBe(true);
 
         // The attempt, the annotation and the changes of status: by id, with the kind of their actor, never the user; the notes by id, never their text.

@@ -18,6 +18,12 @@ namespace Jornada.Modules.TimeTracking.Retention;
 /// addresses, version of a geofence) goes by its id only, as in part 33i-1c-1.
 /// </para>
 /// <para>
+/// The score of a punch and the greatest severity of its signals (RN-143: <c>InitialRiskScore</c>, <c>RiskScore</c>, <c>MaxSeverity</c>) are withheld, and
+/// the record says so (<c>riskWithheld</c>, on a punch true only when it has a score): 08 §4.6 lets the worker see that a punch is under review and the category of its reason, "sin detalles de la
+/// heurística", and the score of each punch, read over many, gives away the weights. Its status and the category of its reason are delivered. Whether the
+/// access delivers them is the open question 50 of the note; withholding them can be undone, delivering them cannot.
+/// </para>
+/// <para>
 /// Each value is the stored one: the instants in UTC to the millisecond, the clock of the device as the client sent it, with its offset (RFC 3339, as the
 /// receipt and the chain write it), the whole numbers as whole numbers, the ids as ids, the hashes and commitments as their lower-case hexadecimal text,
 /// and the results of the methods as their JSON text, which holds no coordinate (06 ENT-Punch). The time of a punch is never delivered alone: its source
@@ -29,7 +35,7 @@ internal static class TimeTrackingAccess
 {
     /// <summary>
     /// A punch of the titular (06 ENT-Punch), by its id, whatever its status (D18): its type, channel and time with the evidence of that time (RN-007), its
-    /// folio, the context of the day, its verification, its initial status and score (RN-143, RN-144), its place in the chain with the hash of its envelope
+    /// folio, the context of the day, its verification, its initial status (RN-144) with its score withheld (RN-143, 08 §4.6), its place in the chain with the hash of its envelope
     /// and its commitments, what the location left (municipality, result and distance of the geofence) and the correction that created it, if any.
     /// </summary>
     public static PersonalDataRecord Record(Punch row)
@@ -60,7 +66,7 @@ internal static class TimeTrackingAccess
             ("verificationOutcome", PersonalDataValue.Text(row.VerificationOutcome)),
             ("methodResults", PersonalDataValue.Text(row.MethodResultsJson)),
             ("initialStatus", PersonalDataValue.Text(row.InitialStatus)),
-            ("initialRiskScore", Number(row.InitialRiskScore)),
+            ("riskWithheld", PersonalDataValue.Boolean(row.InitialRiskScore is not null)),
             ("justificationRequired", Flag(row.JustificationRequired)),
             ("ledgerSeq", Number(row.LedgerSeq)),
             ("envelopeSha256", Hex(row.EnvelopeSha256)),
@@ -148,8 +154,8 @@ internal static class TimeTrackingAccess
 
     /// <summary>
     /// The status in force of a punch of the titular (06 ENT-PunchView), by the id of the punch: its original and effective time and type, its workday, its
-    /// status with the category of its reason (08 §4.6), its score and highest severity (RN-143), whether it was corrected or is disputed, the correction
-    /// open on it and whether it has evidence.
+    /// status with the category of its reason (08 §4.6) with its score and highest severity withheld (RN-143, <c>riskWithheld</c>), whether it was
+    /// corrected or is disputed, the correction open on it and whether it has evidence.
     /// </summary>
     public static PersonalDataRecord Record(PunchView row)
     {
@@ -161,8 +167,7 @@ internal static class TimeTrackingAccess
             ("workdayDate", PersonalDataValue.Date(row.WorkdayDate is { } day ? LocalDate.FromDateOnly(day) : null)),
             ("currentStatus", PersonalDataValue.Text(row.CurrentStatus)),
             ("statusReasonCode", PersonalDataValue.Text(row.StatusReasonCode)),
-            ("riskScore", PersonalDataValue.WholeNumber(row.RiskScore)),
-            ("maxSeverity", PersonalDataValue.Text(row.MaxSeverity)),
+            ("riskWithheld", PersonalDataValue.Boolean(true)),
             ("isCorrected", PersonalDataValue.Boolean(row.IsCorrected)),
             ("isDisputed", PersonalDataValue.Boolean(row.IsDisputed)),
             ("openCorrectionId", PersonalDataValue.Id(row.OpenCorrectionId)),
