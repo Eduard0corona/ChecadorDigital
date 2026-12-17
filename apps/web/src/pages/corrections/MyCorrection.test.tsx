@@ -112,7 +112,8 @@ interface Reply {
 
 interface Api {
   detail?: Reply;
-  day?: Reply;
+  /** `GET /me/workdays/{date}`; `'hang'` never answers, as a read that is still loading or being retried. */
+  day?: Reply | 'hang';
   accept?: (attempt: number) => Reply | undefined;
   reject?: (attempt: number) => Reply | undefined;
 }
@@ -154,6 +155,9 @@ function renderChange(session: ReturnType<typeof sessionOf>, api: Api = {}) {
       case `GET /api/v1/corrections/${ID}`:
         return reply(api.detail ?? { status: 200, body: change({ status }) });
       case `GET /api/v1/me/workdays/${DAY}`:
+        if (api.day === 'hang') {
+          return new Promise<Response>(() => undefined);
+        }
         return reply(api.day ?? { status: 200, body: detail() });
       case 'GET /api/v1/me/corrections':
         return reply({
@@ -418,6 +422,20 @@ describe('UX-023 in the web: a change proposed to the worker (09 F-10, D14)', ()
     expect(
       await screen.findByRole('heading', { name: 'No encontramos este cambio' }),
     ).toBeVisible();
+  });
+
+  it('shows no time and offers no answer while the zone of the workday is still read (RN-007, D14)', async () => {
+    const { sent } = renderChange(worker, { day: 'hang' });
+
+    // The day is asked for once the change is read and shown: from then on, the page waits for its zone.
+    await waitFor(() => {
+      expect(sent.some((each) => each.path === `/api/v1/me/workdays/${DAY}`)).toBe(true);
+    });
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Valores' })).toBeNull();
+    expect(screen.queryByText(/no pudimos leer la zona/)).toBeNull();
+    expect(answers()).toEqual([]);
   });
 
   it('offers no answer without Correction.RespondOwn, and says it does not know the evidence of the time recorded without the day', async () => {

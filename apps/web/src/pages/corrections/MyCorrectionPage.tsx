@@ -134,14 +134,23 @@ function MyCorrection({ correction, back }: { correction: CorrectionDetail; back
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // Answered here: the buttons leave at once, before the change is read again, so a second press answers nothing.
   const [answered, setAnswered] = useState(false);
+  // Until the day is read, its zone is not known: no date or time of the change is shown, nor can it be answered, so no time is read in one zone and
+  // then moves to another under the answer (RN-007, D14). If the day cannot be read, the reference zone is used and the page says so.
+  if (day.isLoading) {
+    return (
+      <section aria-busy="true" className="flex flex-col gap-4">
+        {back}
+        <LoadingRows />
+      </section>
+    );
+  }
   const zone = day.isSuccess ? zoneOf(day.data) : REFERENCE_ZONE;
   const recorded = correction.punch;
   const own =
     recorded === null || !day.isSuccess
       ? undefined
       : day.data.punches.find((punch) => punch.punchId === recorded.punchId);
-  const evidence: Evidence =
-    recorded === null || own !== undefined ? 'known' : day.isLoading ? 'checking' : 'unknown';
+  const evidence: Evidence = recorded === null || own !== undefined ? 'known' : 'unknown';
   const waits = correction.status === 'PendingEmployee';
   const left =
     correction.responseDueAt === null
