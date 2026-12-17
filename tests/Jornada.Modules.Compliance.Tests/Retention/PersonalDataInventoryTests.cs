@@ -15,6 +15,8 @@ public sealed class PersonalDataInventoryTests
         "org.RoleAssignment", "org.PolicyGroupMembership", "org.PolicyValue",
     ];
 
+    private static readonly string[] SchedulingTimeRecord = ["sched.ScheduleAssignment", "sched.HybridPattern", "sched.WorkModeAssignment", "sched.ShiftOverride"];
+
     [Fact]
     public void D56_every_category_has_its_stores_each_pair_once_and_nothing_is_handled_before_a_module_registers_a_handler()
     {
@@ -25,13 +27,16 @@ public sealed class PersonalDataInventoryTests
                 "Notifications Sql:notif.Notification Handled",
                 "Notifications Sql:notif.NotificationDelivery Handled",
                 .. OrganizationTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
+                .. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
                 "Account Sql:org.Invitation Handled",
                 "Account Sql:org.Employee Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1) and Organization (part 33i-1c-1) register their handlers yet; the rest in 33i-1 and 33g-1");
-        PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).ShouldAllBe(
-            entry => entry.Status == PersonalDataStoreStatus.HandlerPending && entry.PendingIn == "33i-1", "Scheduling is part 33i-1c-2");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1) and Scheduling (part 33i-1c-2) register their handlers yet; the rest in 33i-1 and 33g-1");
+        PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
+            [.. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
+            ignoreOrder: true,
+            "the four stores of Scheduling with a person, each once and only in TimeRecord (part 33i-1c-2)");
 
         // Only the identification and the contact of a person live in one table under two categories (§2).
         PersonalDataInventory.Entries.GroupBy(entry => entry.Store).Where(group => group.Count() > 1).Select(group => group.Key.Name)

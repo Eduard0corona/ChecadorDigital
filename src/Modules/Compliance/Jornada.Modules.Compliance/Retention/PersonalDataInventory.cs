@@ -226,11 +226,7 @@ internal static class PersonalDataInventory
             "compl.AgreementAcceptance",
             "compl.ConsentEvent",
             "compl.EmployeeAgreementStatus",
-            "rep.DailyEmployeeFact",
-            "sched.ScheduleAssignment",
-            "sched.HybridPattern",
-            "sched.WorkModeAssignment",
-            "sched.ShiftOverride");
+            "rep.DailyEmployeeFact");
         Future(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
 
         // The identification of the worker and the relations of org, with their handlers (part 33i-1c-1), registered by the module.
@@ -247,6 +243,9 @@ internal static class PersonalDataInventory
             "org.RoleAssignment",
             "org.PolicyGroupMembership",
             "org.PolicyValue");
+
+        // The assignments of schedule and of work mode of a person and their changes of shift, with their handlers (part 33i-1c-2), registered by the module.
+        Handled(DataCategory.TimeRecord, "sched.ScheduleAssignment", "sched.HybridPattern", "sched.WorkModeAssignment", "sched.ShiftOverride");
 
         // Requests: the approvals and notes that exist, the ARCO requests (SUPUESTO above), and the requests and incidents of phase 2 (06 §8: req.*,
         // att.Incident, att.*Notice, Justification).

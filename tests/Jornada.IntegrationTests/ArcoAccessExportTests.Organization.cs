@@ -56,12 +56,13 @@ public sealed partial class ArcoAccessExportTests
         ((bool?)package["complete"], (int?)package["items"]).ShouldBe((false, 16), "the stores of the other modules are still to be written");
         Categories(package).ShouldBe(["Account", "TimeRecord"]);
 
-        // TimeRecord: every store of org delivered with the records of Ana; the stores of the other modules named, never "no data".
+        // TimeRecord: every store of org delivered with the records of Ana, and those of sched (part 33i-1c-2), empty here; the stores of the other
+        // modules named, never "no data".
         var timeRecord = Category(package, "TimeRecord")["stores"]!.AsArray();
         foreach (var store in timeRecord)
         {
             var name = (string)store!["store"]!;
-            if (name.StartsWith("Sql:org.", StringComparison.Ordinal))
+            if (name.StartsWith("Sql:org.", StringComparison.Ordinal) || name.StartsWith("Sql:sched.", StringComparison.Ordinal))
             {
                 ((string?)store["status"]).ShouldBe("Delivered", name);
             }
