@@ -24,6 +24,7 @@ export { ConfirmDialog, type ConfirmDialogProps } from './compounds/ConfirmDialo
 export {
   ConfirmWithReasonDialog,
   type ConfirmWithReasonDialogProps,
+  type ReasonOption,
 } from './compounds/ConfirmWithReasonDialog';
 export { DataTable, type DataTableProps } from './compounds/DataTable';
 export {

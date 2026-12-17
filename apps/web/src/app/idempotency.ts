@@ -45,3 +45,16 @@ export function withIdempotencyKey(key: string): RequestInit {
  * changed is read again rather than taken as not done. Only a 4xx is an answer of the API that did nothing (or, a 409, that says what happened).
  */
 export const mayHaveArrived = (error: ApiProblem) => error.isNetworkError || error.status >= 500;
+
+/**
+ * The 409 `Conflict` that `IdempotencyKeyMiddleware` answers to a key it already knows (07 §1.4). With `Retry-After`, the first request of that key is
+ * still running (`running`): the same body goes again with the same key in a few seconds, so it is never done twice. Without it, that request was
+ * already done and its answer was not kept (`applied`): what it changed is read again, and it is never retried, because a retry would get the same 409
+ * forever. Any other answer is `null`. As `reports.ts`, `batch.ts` and `CancelExport.tsx` (BLK-F2-003 parts 3m-5 and 3m-6).
+ */
+export const sameKeyConflict = (problem: ApiProblem): 'running' | 'applied' | null =>
+  problem.status === 409 && problem.code === 'Conflict'
+    ? problem.retryAfter !== null
+      ? 'running'
+      : 'applied'
+    : null;

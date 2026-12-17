@@ -897,6 +897,10 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
                     + $"AND [ExpiresAtUtc] <= DATEADD(MINUTE, {KioskVocabulary.PairingCodeLifetimeMinutes}, [CreatedAtUtc])");
                 table.HasCheckConstraint(
                     "CK_KioskPairingCode_UsedAtUtc", "[UsedAtUtc] IS NULL OR ([UsedAtUtc] >= [CreatedAtUtc] AND [UsedAtUtc] <= [ExpiresAtUtc])");
+
+                // One use (db/security/070_org_kiosk.sql): once written, UsedAtUtc never changes nor goes back to NULL (51006). Declared so that EF saves
+                // without OUTPUT, which SQL Server refuses on a table with triggers.
+                table.HasTrigger("TR_KioskPairingCode_SingleUse");
             });
             entity.HasKey(static code => code.Id);
             entity.Property(static code => code.CodeHash).HasMaxLength(Sha256Length).IsFixedLength();

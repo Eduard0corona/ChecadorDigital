@@ -478,6 +478,80 @@ export const AgreementAcceptancesRecordResponse = zod.object({
 })
 
 /**
+ * from y to (AAAA-MM-DD, incluyentes) acotan los días. Un trabajador fuera del alcance responde 404, como uno que no existe.
+ * @summary Sobrescrituras de turno de un trabajador, por fecha
+ */
+export const ShiftOverridesListParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const shiftOverridesListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ShiftOverridesListQueryParams = zod.object({
+  "from": zod.string().optional(),
+  "to": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', shiftOverridesListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const ShiftOverridesListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "employeeId": zod.uuid(),
+  "workdayDate": zod.string(),
+  "definition": zod.unknown(),
+  "isHolidayWorkDesignation": zod.boolean(),
+  "reason": zod.string().nullable(),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})).nullable()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * definition es "Rest" o el turno de un día de una versión de plantilla fija o semanal variable ({"workScheduleVersionId":"…","day":"Mon"}); prevalece sobre la asignación de ese día y solo de ese día (RN-040). isHolidayWorkDesignation designa un festivo para laborarlo (art. 75): va con un turno en un día de descanso obligatorio del trabajador, y un turno en ese día la necesita. Con advertencias de RN-047 se guarda solo con acceptWarnings. Una segunda sobrescritura del mismo día responde 409 DuplicateShiftOverride. Si programa a un trabajador menor de edad lo que prohíben los arts. 177 y 178, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.
+ * @summary Cambiar el turno de un trabajador en una fecha o designar un festivo para laborarlo
+ */
+export const ShiftOverridesCreateParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const ShiftOverridesCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const ShiftOverridesCreateBody = zod.object({
+  "workdayDate": zod.string().nullable(),
+  "definition": zod.union([zod.null(),zod.unknown()]),
+  "isHolidayWorkDesignation": zod.boolean().nullish(),
+  "reason": zod.string().nullish(),
+  "acceptWarnings": zod.boolean().nullish()
+})
+
+export const ShiftOverridesCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "employeeId": zod.uuid(),
+  "workdayDate": zod.string(),
+  "definition": zod.unknown(),
+  "isHolidayWorkDesignation": zod.boolean(),
+  "reason": zod.string().nullable(),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})).nullable()
+})
+
+/**
  * Con activeOn, solo la que rige ese día. Un trabajador sin modalidades trabaja de forma presencial.
  * @summary Modalidades base de un trabajador, por fecha de inicio
  */
@@ -1335,7 +1409,7 @@ export const RoleAssignmentsRevokeResponse = zod.object({
 })
 
 /**
- * Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.
+ * Filtros opcionales: el nivel y su destino, la plantilla, la rotación y el día que cubren (activeOn). Un destino, una plantilla o una rotación que no existen responden 404.
  * @summary Asignaciones de horario de la organización, por fecha de inicio
  */
 export const scheduleAssignmentsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
@@ -1345,6 +1419,7 @@ export const ScheduleAssignmentsListQueryParams = zod.object({
   "targetType": zod.string().optional(),
   "targetId": zod.uuid().optional(),
   "workScheduleId": zod.uuid().optional(),
+  "shiftRotationId": zod.uuid().optional(),
   "activeOn": zod.string().optional(),
   "limit": zod.union([zod.int(),zod.stringFormat('int32', scheduleAssignmentsListQueryLimitRegExpTwo)]).optional(),
   "cursor": zod.string().optional()
@@ -1355,7 +1430,9 @@ export const ScheduleAssignmentsListResponse = zod.object({
   "id": zod.uuid(),
   "targetType": zod.string(),
   "targetId": zod.uuid().nullable(),
-  "workScheduleId": zod.uuid(),
+  "workScheduleId": zod.uuid().nullable(),
+  "shiftRotationId": zod.uuid().nullable(),
+  "crewCode": zod.string().nullable(),
   "validFrom": zod.string(),
   "validTo": zod.string().nullable()
 })),
@@ -1363,8 +1440,8 @@ export const ScheduleAssignmentsListResponse = zod.object({
 })
 
 /**
- * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). La plantilla debe regir desde validFrom. Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).
- * @summary Asignar una plantilla de horario a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha
+ * La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). Lleva workScheduleId o shiftRotationId con su crewCode, no los dos. La plantilla debe regir desde validFrom. Una rotación activa se evalúa contra RN-047 desde validFrom: con advertencias, se asigna solo con acceptWarnings (400 ScheduleWarningsNotAccepted). Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040). Si programa a un menor de edad que alcanza lo que prohíben los arts. 177 y 178 (domingo, festivo, horas extra; jornada o periodos sin reposo de un menor de 16) en los días que gobierna, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.
+ * @summary Asignar una plantilla de horario o una rotación a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha
  */
 export const ScheduleAssignmentsCreateHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
@@ -1376,14 +1453,19 @@ export const ScheduleAssignmentsCreateBody = zod.object({
   "targetId": zod.uuid().nullable(),
   "workScheduleId": zod.uuid().nullable(),
   "validFrom": zod.string().nullable(),
-  "validTo": zod.string().nullish()
+  "validTo": zod.string().nullish(),
+  "shiftRotationId": zod.uuid().nullish(),
+  "crewCode": zod.string().nullish(),
+  "acceptWarnings": zod.boolean().nullish()
 })
 
 export const ScheduleAssignmentsCreateResponse = zod.object({
   "id": zod.uuid(),
   "targetType": zod.string(),
   "targetId": zod.uuid().nullable(),
-  "workScheduleId": zod.uuid(),
+  "workScheduleId": zod.uuid().nullable(),
+  "shiftRotationId": zod.uuid().nullable(),
+  "crewCode": zod.string().nullable(),
   "validFrom": zod.string(),
   "validTo": zod.string().nullable()
 })
@@ -1399,7 +1481,9 @@ export const ScheduleAssignmentsGetResponse = zod.object({
   "id": zod.uuid(),
   "targetType": zod.string(),
   "targetId": zod.uuid().nullable(),
-  "workScheduleId": zod.uuid(),
+  "workScheduleId": zod.uuid().nullable(),
+  "shiftRotationId": zod.uuid().nullable(),
+  "crewCode": zod.string().nullable(),
   "validFrom": zod.string(),
   "validTo": zod.string().nullable()
 })
@@ -1425,9 +1509,182 @@ export const ScheduleAssignmentsEndResponse = zod.object({
   "id": zod.uuid(),
   "targetType": zod.string(),
   "targetId": zod.uuid().nullable(),
-  "workScheduleId": zod.uuid(),
+  "workScheduleId": zod.uuid().nullable(),
+  "shiftRotationId": zod.uuid().nullable(),
+  "crewCode": zod.string().nullable(),
   "validFrom": zod.string(),
   "validTo": zod.string().nullable()
+})
+
+/**
+ * Filtro opcional: el estado (Active o Inactive).
+ * @summary Rotaciones de la organización, por nombre, con sus cuadrillas
+ */
+export const shiftRotationsListQueryLimitRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ShiftRotationsListQueryParams = zod.object({
+  "status": zod.string().optional(),
+  "limit": zod.union([zod.int(),zod.stringFormat('int32', shiftRotationsListQueryLimitRegExpTwo)]).optional(),
+  "cursor": zod.string().optional()
+})
+
+export const shiftRotationsListResponseItemsItemCycleLengthDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const shiftRotationsListResponseItemsItemCrewsItemOffsetDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ShiftRotationsListResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "cycleLengthDays": zod.union([zod.int(),zod.stringFormat('int32', shiftRotationsListResponseItemsItemCycleLengthDaysRegExpTwo)]),
+  "anchorDate": zod.string(),
+  "positions": zod.unknown(),
+  "status": zod.string(),
+  "crews": zod.array(zod.object({
+  "crewCode": zod.string(),
+  "offsetDays": zod.union([zod.int(),zod.stringFormat('int32', shiftRotationsListResponseItemsItemCrewsItemOffsetDaysRegExpTwo)])
+})),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})).nullable(),
+  "etag": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * positions lleva un día por posición del ciclo, desde la posición 0 en anchorDate: "Rest" o el turno de un día de una versión de plantilla fija o semanal variable ({"workScheduleVersionId","day"}); de 2 a 366 días. Cada cuadrilla sigue el ciclo con su desfase (RN-042: pos(d) = ((d − ancla) + desfase) mod N). Una versión que no existe responde 404, y una que no trabaja ese día, 400. Devuelve las advertencias de RN-047 de los próximos 60 días (art. 61, 63, 59 y 69): con alguna, se guarda solo con acceptWarnings (400 ScheduleWarningsNotAccepted).
+ * @summary Registrar una rotación de turnos con su ciclo y sus cuadrillas
+ */
+export const ShiftRotationsCreateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const shiftRotationsCreateBodyCrewsItemOffsetDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ShiftRotationsCreateBody = zod.object({
+  "name": zod.string().nullable(),
+  "anchorDate": zod.string().nullable(),
+  "positions": zod.union([zod.null(),zod.unknown()]),
+  "crews": zod.array(zod.object({
+  "crewCode": zod.string().nullable(),
+  "offsetDays": zod.union([zod.int(),zod.stringFormat('int32', shiftRotationsCreateBodyCrewsItemOffsetDaysRegExpTwo)]).nullable()
+})).nullable(),
+  "acceptWarnings": zod.boolean().nullish()
+})
+
+export const shiftRotationsCreateResponseCycleLengthDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const shiftRotationsCreateResponseCrewsItemOffsetDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ShiftRotationsCreateResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "cycleLengthDays": zod.union([zod.int(),zod.stringFormat('int32', shiftRotationsCreateResponseCycleLengthDaysRegExpTwo)]),
+  "anchorDate": zod.string(),
+  "positions": zod.unknown(),
+  "status": zod.string(),
+  "crews": zod.array(zod.object({
+  "crewCode": zod.string(),
+  "offsetDays": zod.union([zod.int(),zod.stringFormat('int32', shiftRotationsCreateResponseCrewsItemOffsetDaysRegExpTwo)])
+})),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})).nullable(),
+  "etag": zod.string()
+})
+
+/**
+ * @summary Una rotación con sus cuadrillas
+ */
+export const ShiftRotationsGetParams = zod.object({
+  "shiftRotationId": zod.uuid()
+})
+
+export const shiftRotationsGetResponseCycleLengthDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const shiftRotationsGetResponseCrewsItemOffsetDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ShiftRotationsGetResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "cycleLengthDays": zod.union([zod.int(),zod.stringFormat('int32', shiftRotationsGetResponseCycleLengthDaysRegExpTwo)]),
+  "anchorDate": zod.string(),
+  "positions": zod.unknown(),
+  "status": zod.string(),
+  "crews": zod.array(zod.object({
+  "crewCode": zod.string(),
+  "offsetDays": zod.union([zod.int(),zod.stringFormat('int32', shiftRotationsGetResponseCrewsItemOffsetDaysRegExpTwo)])
+})),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})).nullable(),
+  "etag": zod.string()
+})
+
+/**
+ * crews lleva todas las cuadrillas: las que ya tiene, con su mismo desfase, y las nuevas. Quitar una o cambiar su desfase responde 409 ShiftRotationCrewImmutable: un ciclo distinto es una rotación nueva. Una rotación inactiva no se asigna de nuevo; sus asignaciones siguen.
+ * @summary Cambiar el nombre o el estado de una rotación y agregarle cuadrillas (su ciclo no cambia)
+ */
+export const ShiftRotationsUpdateParams = zod.object({
+  "shiftRotationId": zod.uuid()
+})
+
+export const ShiftRotationsUpdateHeader = zod.object({
+  "If-Match": zod.string().describe('La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.'),
+  "X-CSRF": zod.literal("1").optional().describe('Obligatoria con la cookie BFF en métodos no seguros.')
+})
+
+export const shiftRotationsUpdateBodyCrewsItemOffsetDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ShiftRotationsUpdateBody = zod.object({
+  "name": zod.string().nullable(),
+  "status": zod.string().nullable(),
+  "crews": zod.array(zod.object({
+  "crewCode": zod.string().nullable(),
+  "offsetDays": zod.union([zod.int(),zod.stringFormat('int32', shiftRotationsUpdateBodyCrewsItemOffsetDaysRegExpTwo)]).nullable()
+})).nullable()
+})
+
+export const shiftRotationsUpdateResponseCycleLengthDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const shiftRotationsUpdateResponseCrewsItemOffsetDaysRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const ShiftRotationsUpdateResponse = zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "cycleLengthDays": zod.union([zod.int(),zod.stringFormat('int32', shiftRotationsUpdateResponseCycleLengthDaysRegExpTwo)]),
+  "anchorDate": zod.string(),
+  "positions": zod.unknown(),
+  "status": zod.string(),
+  "crews": zod.array(zod.object({
+  "crewCode": zod.string(),
+  "offsetDays": zod.union([zod.int(),zod.stringFormat('int32', shiftRotationsUpdateResponseCrewsItemOffsetDaysRegExpTwo)])
+})),
+  "warnings": zod.array(zod.object({
+  "code": zod.string(),
+  "legalBasis": zod.string(),
+  "day": zod.string().nullable(),
+  "from": zod.string(),
+  "message": zod.string()
+})).nullable(),
+  "etag": zod.string()
 })
 
 /**
@@ -1654,6 +1911,7 @@ export const WorkSchedulesListResponse = zod.object({
   "kind": zod.string(),
   "status": zod.string(),
   "lastVersion": zod.object({
+  "id": zod.uuid(),
   "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesListResponseItemsItemLastVersionVersionNumberRegExpTwo)]),
   "validFrom": zod.string(),
   "validTo": zod.string().nullable(),
@@ -1704,6 +1962,7 @@ export const WorkSchedulesCreateResponse = zod.object({
   "kind": zod.string(),
   "status": zod.string(),
   "versions": zod.array(zod.object({
+  "id": zod.uuid(),
   "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesCreateResponseVersionsItemVersionNumberRegExpTwo)]),
   "validFrom": zod.string(),
   "validTo": zod.string().nullable(),
@@ -1741,6 +2000,7 @@ export const WorkSchedulesGetResponse = zod.object({
   "kind": zod.string(),
   "status": zod.string(),
   "versions": zod.array(zod.object({
+  "id": zod.uuid(),
   "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', workSchedulesGetResponseVersionsItemVersionNumberRegExpTwo)]),
   "validFrom": zod.string(),
   "validTo": zod.string().nullable(),
@@ -1760,7 +2020,7 @@ export const WorkSchedulesGetResponse = zod.object({
 })
 
 /**
- * La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2).
+ * La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2). Si programa a un menor de edad al que se asigna la plantilla lo que prohíben los arts. 177 y 178 en los días que gobierna, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.
  * @summary Agregar una versión a una plantilla desde una fecha (el historial conserva la anterior)
  */
 export const WorkScheduleVersionsCreateParams = zod.object({
@@ -1790,6 +2050,7 @@ export const WorkScheduleVersionsCreateResponse = zod.object({
   "kind": zod.string(),
   "status": zod.string(),
   "versions": zod.array(zod.object({
+  "id": zod.uuid(),
   "versionNumber": zod.union([zod.int(),zod.stringFormat('int32', workScheduleVersionsCreateResponseVersionsItemVersionNumberRegExpTwo)]),
   "validFrom": zod.string(),
   "validTo": zod.string().nullable(),

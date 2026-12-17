@@ -183,6 +183,104 @@ describe('ConfirmWithReasonDialog (09 §2.4)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });
+
+  describe('with a catalogue of reasons, a bound and a reason to send again (09 §2.4: reasonCatalog)', () => {
+    const catalog = [
+      { value: 'NoSignal', label: 'No tenía señal' },
+      { value: 'Other', label: 'Otro' },
+    ];
+
+    function CatalogHarness({
+      onConfirm,
+      initialReason,
+    }: {
+      onConfirm: (reason: string, catalogValue?: string) => void | Promise<void>;
+      initialReason?: { text: string; catalogValue?: string };
+    }) {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button
+            onClick={() => {
+              setOpen(true);
+            }}
+            type="button"
+          >
+            Abrir
+          </button>
+          <ConfirmWithReasonDialog
+            confirmLabel="Proponer"
+            initialReason={initialReason}
+            maxChars={1000}
+            minChars={10}
+            onConfirm={onConfirm}
+            onOpenChange={setOpen}
+            open={open}
+            reasonCatalog={catalog}
+            title="Proponer la invalidación"
+          />
+        </>
+      );
+    }
+
+    it('asks for one reason of the catalogue before confirming and gives its value with the text', async () => {
+      const user = userEvent.setup();
+      const confirm = vi.fn();
+      renderWithI18n(<CatalogHarness onConfirm={confirm} />);
+      const dialog = screen.getByRole('dialog', { name: 'Proponer la invalidación' });
+      const kind = within(dialog).getByRole('combobox', { name: 'Tipo de motivo (obligatorio)' });
+      expect(kind).toBeRequired();
+      expect(kind).toHaveValue('');
+      expect(
+        within(kind)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual(['Elige uno', 'No tenía señal', 'Otro']);
+
+      await user.type(within(dialog).getByLabelText(/^Motivo/), 'Un motivo suficiente');
+      expect(within(dialog).getByRole('button', { name: 'Proponer' })).toBeDisabled();
+      await user.selectOptions(kind, 'NoSignal');
+      await user.click(within(dialog).getByRole('button', { name: 'Proponer' }));
+
+      expect(confirm).toHaveBeenCalledWith('Un motivo suficiente', 'NoSignal');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('bounds the text where its API does and says the bound in the counter', async () => {
+      const user = userEvent.setup();
+      renderWithI18n(<CatalogHarness onConfirm={vi.fn()} />);
+      const field = within(screen.getByRole('dialog')).getByLabelText(/^Motivo/);
+      expect(field).toHaveAttribute('maxLength', '1000');
+
+      await user.type(field, 'Corto');
+
+      expect(
+        within(screen.getByRole('dialog')).getByText('5 de al menos 10 caracteres y hasta 1,000'),
+      ).toBeInTheDocument();
+    });
+
+    it('opens each time with the reason given to send again, and empty without it', async () => {
+      const user = userEvent.setup();
+      const { unmount } = renderWithI18n(
+        <CatalogHarness
+          initialReason={{ text: 'La red se cayó', catalogValue: 'Other' }}
+          onConfirm={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole('combobox', { name: /Tipo de motivo/ })).toHaveValue('Other');
+      expect(screen.getByLabelText(/^Motivo/)).toHaveValue('La red se cayó');
+      await user.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Abrir' }));
+      expect(screen.getByLabelText(/^Motivo/)).toHaveValue('La red se cayó');
+      unmount();
+
+      renderWithI18n(<CatalogHarness onConfirm={vi.fn()} />);
+      expect(screen.getByRole('combobox', { name: /Tipo de motivo/ })).toHaveValue('');
+      expect(screen.getByLabelText(/^Motivo/)).toHaveValue('');
+    });
+  });
 });
 
 describe('ConfirmDialog (09 §2.5; UX-071 "con confirmación que muestra el conteo y los motivos incluidos")', () => {

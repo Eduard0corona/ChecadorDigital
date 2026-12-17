@@ -42,13 +42,17 @@ import {
   type Step,
   type ValidationFailure,
 } from './evidence';
+import { InvalidationDialog, InvalidationResult, type Invalidation } from './Invalidation';
 import { severityText, typeText, whenText } from './punchReviews';
 import { PunchStatusBadge, RiskLabel, SeverityIcon } from './ReviewLabels';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
-/** The keys of UX-071 ("Validar" (atajo V), "Siguiente" (J) / "Anterior" (K)): `shortcutOf` reads them, and the buttons show and announce them. */
-const KEYS = { validate: 'V', next: 'J', previous: 'K' } as const;
+/**
+ * The keys of UX-071 ("Validar" (atajo V), "Proponer invalidación" (atajo I), "Siguiente" (J) / "Anterior" (K)): `shortcutOf` reads them, and the
+ * buttons show and announce them.
+ */
+const KEYS = { validate: 'V', invalidate: 'I', next: 'J', previous: 'K' } as const;
 
 /** The longest comment of a validation (07 `PunchValidationRequest.comment`: up to 1,000 characters). */
 const COMMENT_LIMIT = 1000;
@@ -75,14 +79,18 @@ export interface EvidencePanelProps {
   onShortcutsChange: (enabled: boolean) => void;
   /** "Validar" and its result, from `useValidation` in the page: a validation on its way survives the panel unmounting. */
   validation: Validation;
+  /** "Proponer invalidación" and its result, from `useInvalidation` in the page: a proposal on its way survives the panel unmounting. */
+  invalidation: Invalidation;
 }
 
 /**
  * UX-071, its right side (09 §2.4 `EvidencePanel`; RF-VER-014; BLK-F1-026 part 26b): the punch open, with what the API gives whoever reviews it and
  * nothing else. Why it is under review in plain words (RF-VER-012), the result of each method, how it arrived and whether offline, from 07
  * `GET /punches/{punchId}`; the note of the worker (07 `GET /punches/{punchId}/annotations`, D30); their last 14 days (07 `GET /punches`); "Validar" over
- * 07 `POST /punches/{punchId}/validate` (RN-170: a change of state, not a correction); "Siguiente" and "Anterior" over the punches loaded. Its keys V, J
- * and K are said on the page and can be turned off (WCAG 2.1.4). No map, no distance, no point and no photo: the exact location and the selfie need the
+ * 07 `POST /punches/{punchId}/validate` (RN-170: a change of state, not a correction); "Proponer invalidación" over 07
+ * `POST /punches/{punchId}/request-invalidation` (part 26g; RN-170: a correction proposed to the worker, the punch stays under review); "Siguiente" and
+ * "Anterior" over the punches loaded. Its keys V, I, J and K are said on the page and can be turned off (WCAG 2.1.4). No map, no distance, no point and
+ * no photo: the exact location and the selfie need the
  * grant of PRV-032, which comes with parts 26c–26e and 26i; a manager sees the same as anyone else here (D31: maps and photos only in the web, and
  * only with that grant). The API decides who reads and who validates: the page only hides what the person cannot use.
  */
@@ -96,6 +104,7 @@ export function EvidencePanel({
   shortcuts,
   onShortcutsChange,
   validation,
+  invalidation,
 }: EvidencePanelProps) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -105,6 +114,11 @@ export function EvidencePanel({
   const [comment, setComment] = useState({ punchId: '', text: '' });
   const readsDetail = useHoldsOverOthers('Punch.View');
   const resolves = useHoldsOverOthers('PunchReview.Resolve');
+  // "Proponer invalidación" is a correction proposed by the employer (07 x-permission Correction.Propose, 19f-2), not a resolution of the review. A
+  // manager holds it with their team even when the policy of their company does not let them propose (RN-161): the API answers 404 then.
+  const proposes = useHoldsOverOthers('Correction.Propose');
+  // The punch the dialog of "Proponer invalidación" is open for, kept as it was when it opened.
+  const [proposing, setProposing] = useState<PunchReviewItem | null>(null);
   const position = items.findIndex((candidate) => candidate.punch.punchId === selectedId);
   const item = position === -1 ? null : (items[position] ?? null);
   const detail = usePunchDetail(item?.punch.punchId ?? null, readsDetail);
@@ -129,12 +143,14 @@ export function EvidencePanel({
   // the API refused to read again (gone, no access) does not count as read; one whose new read was lost on the way (no connection, a 5xx: after a
   // validation without an answer, for one) keeps the evidence and the state it last read, so "Validar" can be tried again with the same key.
   const refused = detail.isError && !mayHaveArrived(detail.error);
-  const canValidate =
+  const reviewable =
     item !== null &&
-    resolves &&
-    !validation.mutation.isPending &&
     statusOf(item) === 'UnderReview' &&
     (!readsDetail || (!refused && current?.status === 'UnderReview'));
+  const canValidate = reviewable && resolves && !validation.mutation.isPending;
+  // Proposing an invalidation needs the same (the evidence read, the punch still under review). It does not wait for a proposal on its way: the dialog
+  // is modal and busy meanwhile, and the button stays enabled so the focus can go back to it when the dialog closes (09 §8.2).
+  const canPropose = reviewable && proposes;
   const validate = () => {
     if (item === null || !canValidate) {
       return;
@@ -173,15 +189,27 @@ export function EvidencePanel({
     );
   };
 
+  const propose = () => {
+    if (item !== null && canPropose) {
+      setProposing(item);
+    }
+  };
+
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const action = shortcutOf(event);
-    if (action === null || (action === 'validate' && !canValidate)) {
+    if (
+      action === null ||
+      (action === 'validate' && !canValidate) ||
+      (action === 'invalidate' && !canPropose)
+    ) {
       return;
     }
 
     event.preventDefault();
     if (action === 'validate') {
       validate();
+    } else if (action === 'invalidate') {
+      propose();
     } else {
       move(action === 'next' ? 1 : -1);
     }
@@ -212,7 +240,7 @@ export function EvidencePanel({
       <h2 className="text-heading font-semibold" id={headingId}>
         {t(($) => $.page.punchReviews.evidence.heading)}
       </h2>
-      <ShortcutsSwitch enabled={shortcuts} onChange={onShortcutsChange} />
+      <ShortcutsSwitch enabled={shortcuts} onChange={onShortcutsChange} proposes={proposes} />
       <p
         aria-label={t(($) => $.page.punchReviews.evidence.movedLabel)}
         className="sr-only"
@@ -240,9 +268,9 @@ export function EvidencePanel({
             })}
           </p>
           <Evidence detail={detail} item={item} readsDetail={readsDetail} status={statusOf(item)} />
-          {resolves ? (
+          {resolves || proposes ? (
             <div className="flex flex-col gap-3 border-t border-border pt-4">
-              {canValidate || validation.mutation.isPending ? (
+              {resolves && (canValidate || validation.mutation.isPending) ? (
                 <FormField
                   description={t(($) => $.page.punchReviews.evidence.actions.commentHelp)}
                   id={commentId}
@@ -267,28 +295,47 @@ export function EvidencePanel({
                   </p>
                 )
               )}
-              <div>
-                <Button
-                  aria-busy={validation.mutation.isPending}
-                  aria-keyshortcuts={shortcuts ? KEYS.validate : undefined}
-                  disabled={!canValidate}
-                  onClick={validate}
-                  type="button"
-                >
-                  {validation.mutation.isPending ? (
-                    t(($) => $.page.punchReviews.evidence.actions.validating)
-                  ) : (
-                    <>
-                      {t(($) => $.page.punchReviews.evidence.actions.validate)}{' '}
-                      <span className="sr-only">
-                        {t(($) => $.page.punchReviews.evidence.actions.validateContext, {
-                          name: item.employee.displayName,
-                        })}
-                      </span>
-                      {shortcuts && <Key>{KEYS.validate}</Key>}
-                    </>
-                  )}
-                </Button>
+              <div className="flex flex-wrap gap-3">
+                {resolves && (
+                  <Button
+                    aria-busy={validation.mutation.isPending}
+                    aria-keyshortcuts={shortcuts ? KEYS.validate : undefined}
+                    disabled={!canValidate}
+                    onClick={validate}
+                    type="button"
+                  >
+                    {validation.mutation.isPending ? (
+                      t(($) => $.page.punchReviews.evidence.actions.validating)
+                    ) : (
+                      <>
+                        {t(($) => $.page.punchReviews.evidence.actions.validate)}{' '}
+                        <span className="sr-only">
+                          {t(($) => $.page.punchReviews.evidence.actions.validateContext, {
+                            name: item.employee.displayName,
+                          })}
+                        </span>
+                        {shortcuts && <Key>{KEYS.validate}</Key>}
+                      </>
+                    )}
+                  </Button>
+                )}
+                {proposes && (
+                  <Button
+                    aria-keyshortcuts={shortcuts ? KEYS.invalidate : undefined}
+                    disabled={!canPropose}
+                    onClick={propose}
+                    type="button"
+                    variant="outline"
+                  >
+                    {t(($) => $.page.punchReviews.invalidation.propose)}{' '}
+                    <span className="sr-only">
+                      {t(($) => $.page.punchReviews.invalidation.proposeContext, {
+                        name: item.employee.displayName,
+                      })}
+                    </span>
+                    {shortcuts && <Key>{KEYS.invalidate}</Key>}
+                  </Button>
+                )}
               </div>
             </div>
           ) : (
@@ -315,6 +362,15 @@ export function EvidencePanel({
           )}
         </p>
       )}
+      {proposes && <InvalidationResult invalidation={invalidation} />}
+      <InvalidationDialog
+        invalidation={invalidation}
+        item={proposing}
+        onClose={() => {
+          setProposing(null);
+        }}
+        openCorrection={(detail.data?.openCorrectionId ?? null) !== null}
+      />
       <div className="flex flex-wrap gap-3">
         <Button
           aria-keyshortcuts={shortcuts ? KEYS.previous : undefined}
@@ -364,9 +420,12 @@ function Key({ children }: { children: ReactNode }) {
 function ShortcutsSwitch({
   enabled,
   onChange,
+  proposes,
 }: {
   enabled: boolean;
   onChange: (enabled: boolean) => void;
+  /** Whether the person proposes corrections (Correction.Propose), so I and "Proponer invalidación" are said too. */
+  proposes: boolean;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -390,8 +449,12 @@ function ShortcutsSwitch({
       </div>
       <p className="text-note text-muted-foreground" id={helpId}>
         {enabled
-          ? t(($) => $.page.punchReviews.evidence.shortcuts.on)
-          : t(($) => $.page.punchReviews.evidence.shortcuts.off)}
+          ? proposes
+            ? t(($) => $.page.punchReviews.evidence.shortcuts.onWithInvalidation)
+            : t(($) => $.page.punchReviews.evidence.shortcuts.on)
+          : proposes
+            ? t(($) => $.page.punchReviews.evidence.shortcuts.offWithInvalidation)
+            : t(($) => $.page.punchReviews.evidence.shortcuts.off)}
       </p>
     </div>
   );

@@ -3,6 +3,8 @@ import { createI18n } from '@jornada/i18n';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_CHOICE,
+  backgroundDraft,
+  backgroundFailure,
   choiceFromSearch,
   exportFailure,
   exportFileName,
@@ -260,6 +262,68 @@ describe('the parameters of 07 and the name of the CSV', () => {
     });
   });
 
+  it('ask for the same report in the background (07 POST /exports/reports): its alias, every field written, null when not chosen, in CSV with comma', () => {
+    expect(backgroundDraft(DEFAULT_CHOICE, range)).toEqual({
+      reportCode: 'attendance',
+      from: '2026-12-01',
+      to: '2026-12-10',
+      granularity: null,
+      groupBy: null,
+      mode: null,
+      view: null,
+      employerId: null,
+      workSiteId: null,
+      departmentId: null,
+      teamId: null,
+      managerId: null,
+      managerReach: null,
+      employeeId: null,
+      workMode: null,
+      format: 'csv',
+      separator: 'comma',
+    });
+    expect(
+      backgroundDraft(
+        choice({
+          report: 'worked-vs-scheduled',
+          split: 'week',
+          groupBy: 'team',
+          departmentId: TEAM,
+          teamId: TEAM,
+          workMode: 'remote',
+        }),
+        range,
+      ),
+    ).toEqual({
+      reportCode: 'worked-vs-scheduled',
+      from: '2026-12-01',
+      to: '2026-12-10',
+      granularity: 'week',
+      groupBy: 'team',
+      mode: null,
+      view: null,
+      employerId: null,
+      workSiteId: null,
+      departmentId: TEAM,
+      teamId: TEAM,
+      managerId: null,
+      managerReach: null,
+      employeeId: null,
+      workMode: 'remote',
+      format: 'csv',
+      separator: 'comma',
+    });
+    // The matrix goes by its view, as on screen: the API keeps REP-004 as its code.
+    expect(backgroundDraft(choice({ matrix: true }), range)).toMatchObject({
+      reportCode: 'attendance',
+      view: 'matrix',
+    });
+    // The same choice is the same body (and keeps its Idempotency-Key).
+    expect(JSON.stringify(backgroundDraft(choice({ workSiteId: SITE }), range))).toBe(
+      JSON.stringify(backgroundDraft(choice({ workSiteId: SITE }), range)),
+    );
+  });
+
   it('names the CSV with the code of 04, as the API does', () => {
     expect(exportFileName(DEFAULT_CHOICE, range)).toBe('REP-005_2026-12-01_2026-12-10.csv');
     expect(exportFileName(choice({ matrix: true }), range)).toBe(
@@ -370,5 +434,32 @@ describe('the failures', () => {
       seconds: null,
     });
     expect(exportFailure(problem(403, 'Forbidden'))).toEqual({ kind: 'forbidden' });
+  });
+
+  it('of a report in the background: 401, no answer, 422 of an option, 403, 404, 409 running or done, 429 with its seconds, anything else', () => {
+    expect(backgroundFailure(problem(401, 'ReauthenticationRequired'))).toEqual({
+      kind: 'reauth',
+    });
+    expect(backgroundFailure(new ApiProblem(0, {}))).toEqual({ kind: 'offline' });
+    expect(backgroundFailure(problem(422, 'ReportOptionNotAvailable'))).toEqual({
+      kind: 'optionNotAvailable',
+    });
+    expect(backgroundFailure(problem(403, 'Forbidden'))).toEqual({ kind: 'forbidden' });
+    expect(backgroundFailure(problem(404, 'NotFound'))).toEqual({ kind: 'notFound' });
+    // 07 §1.4: the same key still running (Retry-After) or already done, its answer lost (without it).
+    expect(backgroundFailure(problem(409, 'Conflict', '2'))).toEqual({ kind: 'conflict' });
+    expect(backgroundFailure(problem(409, 'Conflict'))).toEqual({ kind: 'applied' });
+    expect(backgroundFailure(problem(429, 'RateLimited', '60'))).toEqual({
+      kind: 'rateLimited',
+      seconds: 60,
+    });
+    expect(backgroundFailure(problem(429, 'RateLimited'))).toEqual({
+      kind: 'rateLimited',
+      seconds: null,
+    });
+    const otherOption = problem(422, 'IdempotencyKeyReused');
+    expect(backgroundFailure(otherOption)).toEqual({ kind: 'other', problem: otherOption });
+    const gateway = problem(502, 'BadGateway');
+    expect(backgroundFailure(gateway)).toEqual({ kind: 'other', problem: gateway });
   });
 });

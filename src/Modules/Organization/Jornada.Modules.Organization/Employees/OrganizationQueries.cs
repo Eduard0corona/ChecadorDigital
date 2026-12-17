@@ -18,8 +18,11 @@ namespace Jornada.Modules.Organization.Employees;
 /// </summary>
 internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrganizationQueries
 {
-    /// <summary>The zone of reference of the country, for a value of the tenant without a work site to give its zone (as the normative catalogue reads it).</summary>
-    private static readonly DateTimeZone ReferenceZone = JornadaTzdb.Provider["America/Mexico_City"];
+    /// <summary>
+    /// The zone of reference of the country, for a value of the tenant without a work site to give its zone (as the normative catalogue reads it), and whose
+    /// date says which labour relations are in force (also for the recipients of a notification, BLK-F1-021 part 21e-2).
+    /// </summary>
+    internal static readonly DateTimeZone ReferenceZone = JornadaTzdb.Provider["America/Mexico_City"];
 
     /// <summary>The status of a registration with the IMSS that is in use (06 ENT-EmployerRegistration <c>Status</c>).</summary>
     private const string ActiveRegistration = "Active";

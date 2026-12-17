@@ -40,6 +40,25 @@ export type ExportStatus = (typeof EXPORT_STATUSES)[number];
 export const isExportKind = (value: string): value is ExportKind =>
   (EXPORT_KINDS as readonly string[]).includes(value);
 
+/**
+ * Whether an export is a report asked for in the background (`Report`, BLK-F1-032 part 32i-1): its file has no folio, signed manifest nor verification
+ * code, only its SHA-256, and its link is refused with 404 once the scope of the person no longer reaches every worker in it (D54, D63).
+ */
+export const isReport = (summary: Pick<ExportSummary, 'kind'>): boolean =>
+  summary.kind === 'Report';
+
+/** The codes of a report that failed to generate (part 32i-1, `ExportGenerationErrors`), each with what it means in words. */
+export const REPORT_FAILURE_CODES = [
+  'ExportAccessRevoked',
+  'ExportScopeEmpty',
+  'ExportReportRefused',
+  'ExportReportTooLarge',
+] as const;
+export type ReportFailureCode = (typeof REPORT_FAILURE_CODES)[number];
+
+export const isReportFailureCode = (value: string | null): value is ReportFailureCode =>
+  (REPORT_FAILURE_CODES as readonly (string | null)[]).includes(value);
+
 export const isExportStatus = (value: string): value is ExportStatus =>
   (EXPORT_STATUSES as readonly string[]).includes(value);
 

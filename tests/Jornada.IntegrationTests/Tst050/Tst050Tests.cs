@@ -149,7 +149,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "IntegrityLedger_List", "IntegrityProofs_Get", "AuditEntries_List", "WorkSchedules_Get", "WorkScheduleVersions_Create",
                 "HolidayCalendars_Create", "HolidayCalendars_Get", "HolidayCalendars_Update", "HolidayCalendarEntries_Replace", "Holidays_List",
                 "ScheduleAssignments_List", "ScheduleAssignments_Create", "ScheduleAssignments_Get", "ScheduleAssignments_End",
-                "WorkModes_List", "WorkModes_Create", "HybridPatterns_List", "HybridPatterns_Create", "HybridPatterns_Get", "HybridPatterns_Update",
+                "ShiftRotations_Get", "ShiftRotations_Update", "ShiftOverrides_List", "ShiftOverrides_Create", "WorkModes_List", "WorkModes_Create", "HybridPatterns_List", "HybridPatterns_Create", "HybridPatterns_Get", "HybridPatterns_Update",
                 "VerificationRules_Get", "VerificationRules_Update",
                 "PolicyGroups_Get", "PolicyGroups_Update", "PolicyGroups_Impact", "PolicyGroupMembers_List", "PolicyGroupMembers_Add", "PolicyGroupMembers_End",
                 "Policies_List", "Policies_Set", "Policies_Impact", "EffectivePolicy_Get",
@@ -159,8 +159,10 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "Agreements_Retire", "Agreements_AcceptanceProgress", "PrivacyNotices_List", "PrivacyNotices_Create", "PrivacyNotices_Get",
                 "PrivacyNoticeVersions_Get", "PrivacyNotices_Save", "PrivacyNotices_Publish", "MyAgreement_Accept", "MyAgreement_Decline",
                 "MyAgreement_GetDocument", "MyPrivacyNotice_Acknowledge", "MyPrivacyNotice_GetDocument", "MyConsents_Grant",
-                "AgreementAcceptances_Record", "Exports_RequestAuthority", "Exports_Get", "Exports_Cancel", "Exports_IssueDownloadLink", "Exports_DownloadFile",
+                "AgreementAcceptances_Record", "Exports_RequestAuthority", "Exports_RequestReports", "Exports_Get", "Exports_Cancel",
+                "Exports_IssueDownloadLink", "Exports_DownloadFile",
                 "Dashboards_Today", "Reports_Get", "Reports_Export", "MyNotifications_Get", "MyNotifications_MarkRead",
+                "LegalHolds_List", "LegalHolds_Create", "LegalHolds_Release",
             ],
             ignoreOrder: true);
 
@@ -204,29 +206,34 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             failures.AddRange(BodyIdsMissing(operation, fixture, foreignIds).Select(name => $"{operation.Id}: its body does not carry the {name} it was given"));
             foreach (var (credential, credentialClient) in caller.For(operation))
             {
-                var own = await SendAsync(credentialClient, operation, ownIds, TenantA);
-                var foreign = await SendAsync(credentialClient, operation, foreignIds, TenantA);
-                if ((int)own is < 200 or >= 300)
+                // Each body of the operation (OperationFixture.OtherBodies), with the ids it carries.
+                foreach (var body in Bodies(fixture))
                 {
-                    failures.Add($"{operation.Id} with the {credential}: the ids of its own tenant answer {(int)own}, so a 404 would prove nothing");
-                }
-
-                // A reference of another tenant does not exist here (404). A key of another tenant is free here: a new resource (201), or this one again on
-                // the second credential (200 with the resource the first one created here); a 409 would say the key exists elsewhere.
-                if (fixture.MintedIn is null ? foreign != HttpStatusCode.NotFound : foreign is not (HttpStatusCode.Created or HttpStatusCode.OK))
-                {
-                    failures.Add($"{operation.Id} with the {credential}: the ids of another tenant answer {(int)foreign}");
-                }
-
-                // With several ids, each one of another tenant among those of this one (the usual BOLA: the resource of the path is ours, the id of the
-                // body or the query is not, and a plain foreign key does not go through RLS).
-                foreach (var id in operation.Ids.Count > 1 ? operation.Ids : [])
-                {
-                    var mixed = new Dictionary<string, string>(ownIds, StringComparer.Ordinal) { [id.Name] = foreignIds[id.Name] };
-                    var status = await SendAsync(credentialClient, operation, mixed, TenantA);
-                    if (status != HttpStatusCode.NotFound)
+                    var own = await SendAsync(credentialClient, operation, ownIds, TenantA, body);
+                    var foreign = await SendAsync(credentialClient, operation, foreignIds, TenantA, body);
+                    if ((int)own is < 200 or >= 300)
                     {
-                        failures.Add($"{operation.Id} with the {credential}: only the {id.Name} of another tenant answers {(int)status}");
+                        failures.Add($"{operation.Id} with the {credential}: the ids of its own tenant answer {(int)own}, so a 404 would prove nothing");
+                    }
+
+                    // A reference of another tenant does not exist here (404). A key of another tenant is free here: a new resource (201), or this one again
+                    // on the second credential (200 with the resource the first one created here); a 409 would say the key exists elsewhere.
+                    if (fixture.MintedIn is null ? foreign != HttpStatusCode.NotFound : foreign is not (HttpStatusCode.Created or HttpStatusCode.OK))
+                    {
+                        failures.Add($"{operation.Id} with the {credential}: the ids of another tenant answer {(int)foreign}");
+                    }
+
+                    // With several ids, each one of another tenant among those of this one (the usual BOLA: the resource of the path is ours, the id of the
+                    // body or the query is not, and a plain foreign key does not go through RLS).
+                    var carried = Carried(operation, body, ownIds);
+                    foreach (var id in carried.Count > 1 ? carried : [])
+                    {
+                        var mixed = new Dictionary<string, string>(ownIds, StringComparer.Ordinal) { [id.Name] = foreignIds[id.Name] };
+                        var status = await SendAsync(credentialClient, operation, mixed, TenantA, body);
+                        if (status != HttpStatusCode.NotFound)
+                        {
+                            failures.Add($"{operation.Id} with the {credential}: only the {id.Name} of another tenant answers {(int)status}");
+                        }
                     }
                 }
             }
@@ -235,9 +242,33 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         failures.ShouldBeEmpty();
     }
 
-    /// <summary>The ids of the body that the body of the fixture does not carry with the values it was given (it would test nothing).</summary>
+    /// <summary>
+    /// The ids of the body that no body of the fixture carries with the values it was given (it would test nothing): with several bodies
+    /// (<see cref="OperationFixture.OtherBodies"/>), an id is carried when one of them carries it.
+    /// </summary>
     private static IEnumerable<string> BodyIdsMissing(ApiOperation operation, OperationFixture fixture, IReadOnlyDictionary<string, string> ids) =>
-        operation.MissingBodyIds(fixture.Body?.Invoke(TenantA, ids) is { } body ? JsonSerializer.SerializeToNode(body) : null, ids);
+        Bodies(fixture)
+            .Select(body => operation.MissingBodyIds(Node(body, ids), ids).ToHashSet(StringComparer.Ordinal))
+            .Aggregate(static (missing, next) =>
+            {
+                missing.IntersectWith(next);
+                return missing;
+            })
+            .Order(StringComparer.Ordinal);
+
+    /// <summary>The bodies the isolation suite sends: <see cref="OperationFixture.Body"/> (none for an operation without one) and its other bodies.</summary>
+    private static List<Func<Guid, IReadOnlyDictionary<string, string>, object?>?> Bodies(OperationFixture fixture) =>
+        [fixture.Body, .. fixture.OtherBodies];
+
+    /// <summary>The ids of the path and the query, and those of the body that <paramref name="body"/> carries.</summary>
+    private static List<ApiId> Carried(ApiOperation operation, Func<Guid, IReadOnlyDictionary<string, string>, object?>? body, IReadOnlyDictionary<string, string> ids)
+    {
+        var missing = operation.MissingBodyIds(Node(body, ids), ids).ToHashSet(StringComparer.Ordinal);
+        return [.. operation.Ids.Where(id => id.Location != ApiIdLocation.Body || !missing.Contains(id.Name))];
+    }
+
+    private static JsonNode? Node(Func<Guid, IReadOnlyDictionary<string, string>, object?>? body, IReadOnlyDictionary<string, string> ids) =>
+        body?.Invoke(TenantA, ids) is { } value ? JsonSerializer.SerializeToNode(value) : null;
 
     private static Task<ApiServer> StartAsync(IdentityServer identity) => ApiServer.StartAsync(identity, static services =>
     {
@@ -249,7 +280,9 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         services.Replace(ServiceDescriptor.Scoped<IExportBlobStore, OneByteExportStore>());
     });
 
-    private static async Task<HttpStatusCode> SendAsync(HttpClient client, ApiOperation operation, IReadOnlyDictionary<string, string> path, Guid tenant)
+    /// <summary>One call of <paramref name="operation"/> with the ids of <paramref name="path"/>; its body is <paramref name="body"/>, or that of its fixture.</summary>
+    private static async Task<HttpStatusCode> SendAsync(
+        HttpClient client, ApiOperation operation, IReadOnlyDictionary<string, string> path, Guid tenant, Func<Guid, IReadOnlyDictionary<string, string>, object?>? body = null)
     {
         var fixture = OperationFixtures.All[operation.Id];
         var uri = operation.PathWith(path);
@@ -265,9 +298,9 @@ public sealed class Tst050Tests(SqlServerFixture sql)
             request.Headers.Add("X-CSRF", "1");
         }
 
-        if (fixture.Body?.Invoke(tenant, path) is { } body)
+        if ((body ?? fixture.Body)?.Invoke(tenant, path) is { } content)
         {
-            request.Content = JsonContent.Create(body);
+            request.Content = JsonContent.Create(content);
         }
 
         foreach (var (name, value) in fixture.Headers?.Invoke(path) ?? new Dictionary<string, string>())

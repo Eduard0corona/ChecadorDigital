@@ -1,6 +1,6 @@
 # BLK-F1-030 — Paquete probatorio para la autoridad
 
-> **Estado (11-dic-2026):** 30a-1 (§1, [#351](https://github.com/Eduard0corona/ChecadorDigital/pull/351)), 30a-2 (§2, [#352](https://github.com/Eduard0corona/ChecadorDigital/pull/352)) y 30b (§3, [#353](https://github.com/Eduard0corona/ChecadorDigital/pull/353)) fusionadas; 30c (§4) en su PR.
+> **Estado (14-dic-2026):** 30a-1 (§1, [#351](https://github.com/Eduard0corona/ChecadorDigital/pull/351)), 30a-2 (§2, [#352](https://github.com/Eduard0corona/ChecadorDigital/pull/352)), 30b (§3, [#353](https://github.com/Eduard0corona/ChecadorDigital/pull/353)), 30c (§4, [#354](https://github.com/Eduard0corona/ChecadorDigital/pull/354)), 30d-1 (§5, [#355](https://github.com/Eduard0corona/ChecadorDigital/pull/355)), 30d-2 (§6, [#356](https://github.com/Eduard0corona/ChecadorDigital/pull/356)), 30e (§7, [#357](https://github.com/Eduard0corona/ChecadorDigital/pull/357)), los MINOR de la revisión de #357 (§8, [#359](https://github.com/Eduard0corona/ChecadorDigital/pull/359)) y 30f (§9, [#435](https://github.com/Eduard0corona/ChecadorDigital/pull/435)) fusionadas; la corrección de la revisión de #435 (30f-2, §9) en su PR.
 >
 > **Qué es:** el ZIP de 05 §5.7 y 04 REP-028 que un perito verifica sin acceso a nuestra base: los archivos de la plantilla, la cadena canónica de cada trabajador, los anclajes diarios y las pruebas de inclusión, la plantilla usada y un manifiesto firmado con una llave de Key Vault (RF-AUT-002, RF-AUT-003, SEC-054, NRM-012, NRM-057). Depende de BLK-F1-029 (el motor de exportación y sus CSV) y de BLK-F1-015 (los anclajes y las pruebas), los dos en `main`.
 >
@@ -16,7 +16,7 @@
 > 4. **30c**: el contrato de evidencia de Integrity: los segmentos de la cadena de un trabajador por días UTC hasta el corte, la prueba de cada día y los documentos `anchor.json` leídos de WORM. La arista Reporting → Integrity deja de ser transversal (05 §3.4, el `SUPUESTO` de `ContractWhitelist`).
 > 5. **30d**: el ZIP en el job de la cola `exports`: `datos/` con los archivos de la plantilla, `ledger/`, `anclajes/`, `pruebas/`, `plantilla/`, `LEEME.txt`, `manifest.json` y `manifest.jws`; un solo `rep.ExportFile` (el ZIP), y `ManifestSha256`, `ManifestKid` y `VerificationCode` en `rep.ExportJob`. Reproducible con el mismo corte (TST-080, parte) y RF-AUT-003 CA1/CA2 en C#.
 > 6. **30e**: `datos/correcciones.csv` con sus secciones, entre ellas las no aceptadas (RN-164, TST-026 en su parte de exportación), desde un contrato nuevo de TimeTracking.
-> 7. **30f**: `datos/convenios.csv` (RN-168, TST-040 en su parte de exportación). Su fuente está por decidir (ver `SUPUESTO` abajo).
+> 7. **30f** (§9): `datos/convenios.csv` (RN-168, TST-040 en su parte de exportación), desde las entradas `AgreementAccepted` de la cadena de cada trabajador, con un contrato nuevo de Integrity (`IAgreementEvidence`).
 > 8. **30g**: cierre: registros de los gates (RF-AUT-003, SEC-054), trazabilidad y lo que queda en espera.
 >
 > **En espera, fuera de este plan:**
@@ -32,7 +32,7 @@
 > - **Qué parte de la cadena va en el paquete.** Solo los días UTC del periodo (con un día de margen a cada lado por la zona de referencia) y los días de las entradas que referencian las filas del paquete fuera de ese rango (una corrección aceptada después del periodo, la aceptación del convenio), hasta el corte. La cadena completa desde la génesis entregaría a la autoridad marcajes de otros periodos (PRV-035). Cada tramo empieza en el primer `seq` de un día y se une con la prueba del día anterior con entradas: la hoja de esa prueba es la entrada previa del tramo (o la génesis si el tramo empieza en `seq` 1). Los anclajes van completos y contiguos del primer al último día del paquete (solo hashes), para que la cadena de anclajes se verifique en todo el rango.
 > - **Rutas.** Las de 04 REP-028, que amplía 05 §5.7: los archivos de la plantilla van en `datos/` (`datos/jornadas.csv`, no `jornadas.csv`).
 > - **`correcciones.csv` y `convenios.csv` son archivos del paquete, no conjuntos de la plantilla.** Son evidencia con columnas fijas (04 REP-028), como `ledger/`; la plantilla (RF-AUT-006) da el formato de los datos que pide la autoridad.
-> - **Fuente de `convenios.csv`.** 05 §3.4 solo deja a Reporting la parte `Retention` de `Compliance.Contracts`. Hay dos caminos: leer las aceptaciones de la cadena del trabajador (la aceptación tiene su entrada; desde 30c, Reporting llega a Integrity solo por los puertos `Ledger` y `Evidence`, ver §4) o proponer en un PR de documentación que Reporting consuma las consultas del convenio. Se decide en 30f.
+> - **Fuente de `convenios.csv`.** 05 §3.4 solo deja a Reporting la parte `Retention` de `Compliance.Contracts`. Hay dos caminos: leer las aceptaciones de la cadena del trabajador (la aceptación tiene su entrada; desde 30c, Reporting llega a Integrity solo por los puertos `Ledger` y `Evidence`, ver §4) o proponer en un PR de documentación que Reporting consuma las consultas del convenio. Se decide en 30f. **Decidido en 30f (§9):** la cadena del trabajador, con un contrato nuevo en el puerto `Evidence` (`IAgreementEvidence`); la cadena no da el número de la versión ni si después se publicó otra, que quedan como `PREGUNTA ABIERTA`.
 > - **Código de verificación.** 12 caracteres de Crockford base32 al azar en grupos de 4 (`V7Q2-K9M4-XP3D`, 07), no derivados del contenido: es la llave de búsqueda de `/verify` (BLK-F1-031), y el manifiesto lo declara junto con el folio.
 
 ## 1. Las especificaciones `jornada-proof/v1` y `jornada-manifest/v1` (parte 30a-1)
@@ -865,3 +865,218 @@ Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
 - **El patrón de un `AddPunch` sin aplicar es el de su entrada `CorrectionProposed`**, leído de la cadena, y no el que la estructura vigente da a la hora propuesta. Coinciden salvo un cambio con fecha pasada. `PREGUNTA ABIERTA`: ¿confirmas que el patrón registrado en la cadena decide, aunque la estructura se haya corregido después?
 - **La adscripción de un `AddPunch` sin aplicar es la última que empezó a más tardar en la fecha de la hora propuesta, en su zona, sin contar su fin.** La exportación solo ve las adscripciones dentro del periodo: la que sigue puede quedar fuera de vista, y un fin registrado después de la propuesta no debe dejarla sin lugar. `PREGUNTA ABIERTA`: ¿está bien usar esa adscripción, o la corrección debería quedar fuera cuando su adscripción terminó antes de la hora propuesta?
 - **El día de una corrección sigue siendo su jornada**, también para un `AddPunch` cuya hora propuesta cae en otra relación: la selección no se amplía. `PREGUNTA ABIERTA`: ¿debe la población de una exportación incluir a quien tiene registros bajo el patrón con una jornada anterior a su relación (por ejemplo, desde un día antes del alta), para marcajes, jornadas y correcciones por igual?
+
+## 9. `convenios.csv` (parte 30f)
+
+`datos/convenios.csv` lleva los actos de cada trabajador de la exportación sobre el convenio de registro del patrón (04 REP-028: "Aceptaciones (versión, hash del documento, fecha, canal, `entryHash`)"; RN-168, RN-189; TST-040 en su parte de exportación). La fuente es la cadena del trabajador: las entradas `AgreementAccepted` (06 §5.3), leídas de sus bytes canónicos. Cada fila lleva el `seq` y el `entryHash` de su entrada, y esa entrada viaja en `ledger/` aunque caiga fuera del periodo, como en 30e. No hay migración ni paquete nuevo, y `jornada-manifest/v1`, `jornada-proof/v1` y `jornada-signature/v1` no cambian: el archivo es uno más de `datos/` en `files[]`.
+
+### El contrato de Integrity
+
+- **`IAgreementEvidence.GetAgreementActsAsync(employer, chains)`**, en `Integrity.Contracts/Evidence`. Es un contrato aparte de `IIntegrityEvidence` para no romper sus dobles. Reporting ya llega a Integrity por el puerto `Ledger, Evidence` (§4): no cambia `ContractWhitelist` ni R6 de `RealSolutionTests`.
+- **Qué devuelve.** Las entradas `AgreementAccepted` de una página de hasta `MaxEmployees` = 200 trabajadores, cada uno con el corte de su cadena (`ChainCut`). Solo las del patrón de la exportación (`employerId` de la entrada) y con `seq` hasta el corte de su cadena. Por cada una (`ChainedAgreementAct`):
+  - `seq`, `recordedAt` y el `entryHash` guardado;
+  - el `source` de la entrada (el id del acto, 06 ENT-AgreementAcceptance);
+  - del cuerpo: `agreementVersionId`, `action`, `channel` y `contentSha256`.
+  
+  Nada del dispositivo ni de la dirección (`deviceId`, `ipCommitment`): siguen en las líneas de `ledger/` (PRV-035).
+- **Cómo lee.** Una sola consulta por página, sin rastreo: los trabajadores van en un solo parámetro de lista (`EF.Parameter(...).Contains`, un `OPENJSON`, como 30e), filtrados por tipo, patrón y el `seq` máximo de la página; el corte de cada cadena se aplica después en memoria. Bajo RLS y el filtro de EF del tenant, sin bloquear, dentro de la lectura `SNAPSHOT` del escritor. El orden es el del manifiesto (texto canónico del id del trabajador, `AnchorV1.CompareIds`) y luego `seq`.
+- **Lo que comprueba de cada entrada.** El hash guardado es el que dan sus bytes y su `prevHash` (`LedgerV1.EntryHash`). Sus bytes (`LedgerEntryV1.Parse`) dicen el tenant, el trabajador, el patrón, el `seq`, el tipo, el `source` y el `recordedAt` de su fila. Su cuerpo es el de un acto: un UUID en minúsculas, `action` y `channel` de 1 a 32 letras, y `contentSha256` en base64url de 32 bytes. Si algo falla, es `EvidenceIntegrityException` (SEC-006) con el día, el trabajador y el `seq` en sus propiedades, no en el mensaje. Un trabajador repetido no puede llegar (es un diccionario); más de 200 o un corte con `LastSeq` < 1 es `ArgumentException`; sin tenant, `InvalidOperationException`.
+- **Sin índice nuevo.** Los trabajadores y el tipo caen en la llave de la tabla (`TenantId, EmployeeId, Seq`) o en `UQ_LedgerEntry_TenantId_EntryType_SourceId`, y un trabajador tiene pocas de estas entradas. Si RNF-012 lo pide, el índice sería `(TenantId, EntryType, EmployeeId)` (`SUPUESTO`).
+- **Registro.** `IntegrityModule` lo registra como `Scoped`; `HostsSmokeTests` comprueba que el host de trabajos lo resuelve.
+
+### Columnas y secciones
+
+- **Las 12 columnas:** `seccion`, `trabajador_id`, `numero_trabajador`, `zona_referencia`, `acto_id`, `version_convenio_id`, `accion`, `canal`, `contenido_sha256`, `registrado_en`, `seq`, `entry_hash`.
+- **Secciones:**
+  - `anterior_al_periodo`: el último acto anterior al primer día del periodo. Si ese acto es un rechazo, también la última aceptación anterior: los registros del periodo siguen ligados a la última versión aceptada (RN-168).
+  - `en_el_periodo`: cada acto del periodo hasta el corte.
+  - `sin_convenio`: un trabajador de la exportación sin ningún acto antes del fin del periodo (o solo con actos después de él) lleva una sola fila, con su id y su número y las demás celdas vacías. Quien solo rechazó lleva las filas de sus rechazos, no una `sin_convenio`.
+  
+  Un acto después del periodo no cambia lo que estuvo vigente en él y queda fuera. Un acto es anterior, del periodo o posterior por la fecha de su instante en la zona de referencia del trabajador.
+- **Una fila por acto**, por trabajador en el orden de la población (el de `trabajadores.csv`) y luego por `seq`.
+- **Los códigos** son los que escribe el cuerpo de la entrada (`Accepted`, `Declined`; `App`, `Web`, `Paper`, `Cct`, `InternalRegulation`), sin traducir, como en 30e.
+- **Los hashes.** `contenido_sha256` (el SHA-256 del texto de la versión) y `entry_hash` en hexadecimal en minúsculas, como el manifiesto y `anchor.json`; en la cadena, `contentSha256` está en base64url.
+- **`registrado_en`** es el `recordedAt` de la entrada (la hora del servidor, al milisegundo) en ISO 8601 con el desplazamiento de `zona_referencia`.
+- **La zona y el número del trabajador.** La zona es la de la adscripción que la exportación ve y que había empezado a más tardar en la fecha del acto (en su propia zona), la última; si el acto es anterior a todas, la más antigua; si no ve ninguna, `America/Mexico_City`. El número es el de su relación en la fecha del acto (`NumberOn`). La fila `sin_convenio` lleva el número al fin del periodo y la zona vacía.
+- **Formato.** El de `CsvExportWriter`: UTF-8 con BOM, CR LF, RFC 4180 y separador `,`. Solo `numero_trabajador` es texto que escribió una persona y lleva la defensa contra fórmulas. Lo demás es un id, un código de letras, una fecha o hexadecimal, que no puede empezar una fórmula.
+- **El archivo se escribe siempre**, con una fila por trabajador como mínimo. Va después de `datos/correcciones.csv` y antes de `anclajes/`. Su entrada en `files[]` lleva `rows`, y `RowCount` de la exportación (y `RecordCount` del registro público de 31d) suma sus filas.
+- **Nombre reservado.** Una plantilla con un archivo llamado `convenios` se rechaza con `ExportTemplateFileReserved`, como `correcciones`.
+
+### Cómo llegan los `seq` y sus hashes al archivo
+
+El escritor de 30e cambia en cuatro puntos, dentro de la misma lectura `SNAPSHOT`:
+
+1. Después de leer las correcciones, lee los actos de los trabajadores de la población que tienen cadena en el corte, en páginas de 200, con el patrón de la exportación. Un acto de un trabajador que no pidió es `InvalidOperationException`. `AgreementsExportFile.Select` elige los de cada trabajador y los guarda en memoria con su sección y su zona.
+2. Sus `seq` se suman a los de las correcciones (`recomputed`, antes `corrected`) y van a `ChainEvidenceRequest.ReferencedSeqs`. Integrity agrega el día UTC completo de cada uno a los tramos, y el escritor comprueba, como en 30e, que cada uno quedó en un tramo y no pasa del corte.
+3. Al escribir `ledger/`, el escritor recalcula el `entryHash` de cada línea de esas cadenas, desde la génesis o desde la hoja del día base, y guarda los de los `seq` referenciados.
+4. Después de `datos/correcciones.csv` escribe `datos/convenios.csv`. Cada fila escribe el hash que Integrity leyó con el acto, solo si es igual al recalculado de `ledger/`. Si no, o si falta, es `InvalidOperationException` y lo escrito no abre como ZIP.
+
+Así, la aceptación de hace un año de una trabajadora queda en `ledger/` con su día completo y su base anclada (o desde la génesis), con su hash en la fila, y el verificador la recalcula hasta el corte.
+
+`LEEME.txt` cambia en tres partes:
+
+- **"Contenido":** `datos/` lleva también `convenios.csv`.
+- **El paso 5 de "Cómo verificar":** cada `seq` de `datos/convenios.csv` está en un tramo de `ledger/{trabajador_id}.jsonl`, su `entry_hash` es el de esa entrada, y la entrada es de `type` `AgreementAccepted`, tiene por `source` el `acto_id` y su `body` dice la `version_convenio_id`, la `accion`, el `canal` y el `contenido_sha256` (en base64url) de la fila. El paso 5 se hace con `datos/correcciones.csv`, `datos/convenios.csv` y `ledger/`.
+- **La sección nueva "Convenios de registro":** qué actos lleva cada sección, la fila `sin_convenio`, que `registrado_en` es la hora del servidor en la zona de referencia, que `contenido_sha256` es el del texto de la versión, y que el paquete no lleva el número de la versión, si después se publicó otra, ni la referencia que RH registró con un papel, porque la cadena no los registra.
+
+### Los vectores dorados de 31b-2
+
+`tramos.zip`, `sin-prueba.zip` y `segunda-razon-social.zip` (`tests/Jornada.Verifier.Tests/vectors/verify-v1/packages/`) los escribe el escritor real, así que ahora llevan `datos/convenios.csv`. El mundo dorado no tiene actos sobre el convenio: el archivo lleva una fila `sin_convenio` por trabajador. Se regeneraron con `JORNADA_WRITE_VECTORS=1` (la prueba de integración `TST_045` y luego `Jornada.Verifier.Tests` para `packages.json`):
+
+| Vector | Bytes antes | Bytes ahora | Entradas antes | Entradas ahora |
+|---|---:|---:|---:|---:|
+| `tramos.zip` | 15036 | 15885 | 22 | 23 |
+| `sin-prueba.zip` | 11971 | 12821 | 17 | 18 |
+| `segunda-razon-social.zip` | 11747 | 12597 | 17 | 18 |
+
+Los veredictos no cambian. Las guías de `docs/verificacion/` que citan los bytes de `tramos.zip` se actualizaron con los comandos corridos de nuevo sobre el vector nuevo: `como-verificar.md` (el SHA-256 del ZIP, `ee5e7748…3d66d82`, el del manifiesto, `8926b267…40b7295`, la línea `datos/convenios.csv: OK` y el paso 5), `jornada-manifest-v1.md` (4608 bytes) y `jornada-verify-report-v1.md` (`manifestSha256`). La nota de BLK-F1-031 (`blk-f1-031-verificador.md`, 31b-2) conserva los tamaños de entonces.
+
+La siembra de E2E de 31f (#433, `tests/Jornada.E2E.Seed/Program.cs`) registra el código `7KD2-M9QX-4HTV` de `tramos.zip` en `plat.PublicVerificationRecord` con el `ManifestSha256` de su manifiesto, como lo haría el job de exportación. Al ganar `datos/convenios.csv`, el manifiesto cambia de `6ac017cc…afed0b625` a `8926b267…40b7295`, y la siembra lleva ahora el nuevo. Su `RecordCount` sigue en 6: son las filas de `datos/marcajes.csv`, como lo decidió 31f.
+
+Este PR también corrige, en la nota de BLK-F1-031 §17, el MINOR 4919380664 de la segunda revisión de #433: las cifras de pruebas de 31f después de su corrección (200 nuevas, `VerifyPage.test.tsx` con 19, y 1,626 pruebas con Node 24 en CI).
+
+### Pruebas
+
+- **`Jornada.Modules.Reporting.Tests`:**
+  - `AgreementsExportFileTests` (9 casos, 13 ejecuciones, nuevos):
+    - las 12 columnas, únicas, sin `deviceId` ni `ipCommitment`, y solo `numero_trabajador` con defensa;
+    - el último acto anterior al periodo y cada acto del periodo, por `seq`, ninguno más antiguo ni posterior;
+    - un rechazo como último acto anterior lleva también la última aceptación anterior; solo rechazos, solo esos;
+    - sin actos, o solo después del periodo: una fila `sin_convenio` con el trabajador y su número;
+    - cada canal (`App`, `Web`, `Paper`, `Cct`, `InternalRegulation`) tal como lo registra la cadena, los hashes en hexadecimal en minúsculas y la hora con el desplazamiento de su zona;
+    - la frontera del periodo por la fecha en la zona de referencia: las 05:30 UTC del primer día son las 23:30 del día anterior en Monterrey (anterior al periodo), las 05:30 UTC del día siguiente al último son las 23:30 del último (del periodo) y las 06:30 UTC, las 00:30 del día siguiente (fuera);
+    - la zona y el número del acto, los de la relación y la adscripción a esa fecha (un trabajador que cambió de centro), la adscripción más antigua para un acto anterior a todas, y `America/Mexico_City` sin adscripción;
+    - un acto de otro trabajador es `ArgumentException`;
+    - el archivo con el escritor real: BOM, CR LF, un número `=1+1` con apóstrofo, un número con coma entrecomillado, y la lectura de vuelta sin mover columnas.
+  - `AgreementsDouble` en `ExportSources`: el doble del contrato, que valida el límite de 200 y registra cada lectura.
+  - `EvidencePackageContentTests`: "Contenido", el paso 5 con `convenios.csv` y la sección "Convenios de registro".
+- **`AgreementEvidenceTests`** (3 casos, nuevos), sobre SQL Server real, con los actos encadenados con el cuerpo que escribe Compliance (`AnswerAgreementHandler.Body`):
+  - los actos del patrón hasta el corte de cada cadena, con su entrada tal como la registra la cadena (`entryHash`, `recordedAt`, id, versión, acción, canal y hash del texto); ni los de otro patrón, ni los de Dora (con actos, pero fuera de la página), ni uno después del corte de su cadena aunque otra cadena de la página tenga un corte mayor (probado desde 30f-2, ver abajo); una página vacía no lee nada;
+  - el tenant B, con un trabajador con el id de Ana y su propio acto, solo ve el suyo; sin tenant es `InvalidOperationException`; 201 trabajadores o un corte en `seq` 0 son `ArgumentException`;
+  - una entrada reescrita por el dueño de la base (el disparador *append-only* desactivado en la instrucción: un `Declined` que dice `Accepted`) es `EvidenceIntegrityException` con su trabajador, `seq` y día, sin el id en el mensaje; un acto anterior se sigue leyendo; un cuerpo con un hash de 16 bytes también la lanza.
+- **`EvidencePackageTests`** (2 casos nuevos), con la cadena real anclada por `AnchorDailyRootsJob`:
+  - el paquete de D2 a D4 en Monterrey: Ana con v1 aceptada en la app y v2 rechazada en la web en D0 (antes del margen), un acto de otro patrón en D3, v2 aceptada en papel ante RH en D3, v3 rechazada en D4 y v3 aceptada en D7 (después del periodo); Beto con v1 en D0 y v2 en D1; Carla sin cadena. Las filas son Ana 1, 3, 9 y 12, Beto 3 y Carla `sin_convenio`. Los actos de D0 llevan el ledger de Ana a la génesis (`(1, 13, null)`) y el de Beto empieza en su `seq` 3 sobre la hoja de D0. Se verifica con `Jornada.Verifier` solo: el orden de las entradas, `rows` del manifiesto, `RowCount`, el paso 5 de `LEEME.txt` fila por fila contra la línea de `ledger/` (tipo, `source`, patrón, versión, acción, canal, hash del texto y `entry_hash` recalculado), nada de `deviceId` ni `ipCommitment` en el CSV, y un byte cambiado en `datos/convenios.csv` da `Sha256Mismatch` con su nombre;
+  - un acto cuyo hash no es el que recalcula el ledger del paquete (un doble que envuelve el contrato real y cambia un byte) detiene el paquete con `InvalidOperationException`, y lo escrito no abre como ZIP.
+  - Los casos existentes ahora esperan `datos/convenios.csv` después de `datos/correcciones.csv`, sus filas `sin_convenio` y `RowCount` con ellas (12 en el de 30d-1, `Entries` 20); el `RF_AUT_003_CA1` del job también altera `convenios.csv`; el caso del nombre reservado es una teoría con `correcciones` y `convenios`.
+- **`StructureEndpointsTests`** (1 caso nuevo): por la API real, una trabajadora rechaza y luego acepta v1 en la web, y RH registra su aceptación de v2 en papel. `IAgreementEvidence` lee del host de la API los tres actos con los ids, versiones, acciones, canales y `seq` que guardan Compliance y la cadena.
+- **`ExportGenerationTests`:** el paquete del job lleva las filas `sin_convenio` de sus dos trabajadores, leídas en una sola página de dos cadenas; `RowCount` y `RecordCount` son 8 (antes 6), y la medición de RNF-012 cuenta una fila más (la `sin_convenio` de su trabajador).
+- **`HostsSmokeTests`:** `IAgreementEvidence` se resuelve en el host de trabajos.
+
+### Comandos y evidencia
+
+Sobre `deb2374` (rama `blk/f1-030-convenios-csv`), el 14-dic-2026:
+
+```text
+dotnet build Jornada.slnx -c Release -warnaserror                       0 advertencias, 0 errores
+dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release  558 correctas (545 en main; +13 de AgreementsExportFileTests)
+dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release 438 correctas
+dotnet test --project tests/Jornada.ArchitectureTests -c Release        233 correctas
+dotnet test --project tests/Jornada.Verifier.Tests -c Release           122 correctas (con los vectores regenerados)
+dotnet test --project tests/Jornada.Verifier.Cli.Tests -c Release       178 correctas, 2 omitidas (permisos de Unix como root)
+dotnet test --project tests/Jornada.Api.Tests -c Release \
+  --filter-class Jornada.Api.Tests.HostsSmokeTests                      10 correctas
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter-class …
+  AgreementEvidenceTests                                                3 correctas (nuevas)
+  EvidencePackageTests                                                  28 correctas (25 en main; +2 casos y +1 ejecución de la teoría del nombre reservado)
+  ExportGenerationTests                                                 19 correctas
+  IntegrityEvidenceTests                                                6 correctas
+  StructureEndpointsTests (--filter-method: el caso nuevo y
+    RF_AUT_006_CA1, que genera el paquete con el host real)             2 correctas
+python3 -I tests/Jornada.Verifier.Tests/python/jornada_ledger_ref.py \
+  check-vectors tests/Jornada.Verifier.Tests/vectors/{v1,audit-v1,anchor-v1,package-v1,signature-v1,verify-v1,platform-anchor-v1}
+                                                                        OK los siete
+python3 tools/check_rf_tests.py                                         OK (TST-090, 25 RF)
+python3 tools/check_sec_tests.py                                        OK (TST-093, 24 requisitos)
+python3 tools/check_banned_packages.py                                  OK (276 archivos)
+python3 tools/check_expand_contract.py --base origin/main --head HEAD   OK (0 migraciones)
+python3 tools/check_conventional_commits.py --base origin/main --head HEAD \
+  --pr-title "[BLK-F1-030] convenios.csv en el paquete probatorio (30f)"
+                                                                        OK (1 commit)
+dotnet format whitespace Jornada.slnx --verify-no-changes \
+  --include <los 21 .cs tocados>                                        sin cambios
+```
+
+Después de fusionar `main` en `dde358f` (con 31f, #433) en la rama, con la siembra actualizada:
+
+```text
+dotnet build Jornada.slnx -c Release -warnaserror                       0 advertencias, 0 errores
+pnpm --filter @jornada/web exec vitest run src/pages/verify             199 de 200 con Node 22; falla el caso de los bytes después del
+                                                                        Deflate, como en 31f (con Node 24, el de CI, pasa)
+```
+
+No hay proyecto de pruebas unitarias de Integrity: su código se prueba en `Jornada.IntegrationTests` contra SQL Server real (`AgreementEvidenceTests`, `IntegrityEvidenceTests`).
+
+**Mutaciones a mano**, cada una compilada y corrida sola y luego revertida (con el archivo tocado de nuevo para que MSBuild lo recompile):
+
+| Mutación | Prueba | Resultado |
+|---|---|---|
+| M0: el escritor no escribe `datos/convenios.csv` | `The_package_has_the_acts_on_the_agreement_…` | Falla: después de `correcciones.csv` viene `anclajes/2027-03-01.json` |
+| M1: los `seq` de los actos no van a `ReferencedSeqs` ni a la captura de hashes | la misma | Falla: `InvalidOperationException` "The hash of an act on the agreement is not the one the ledger of the package gives for its entry." |
+| M2: sin la regla del rechazo (la última aceptación anterior) | `When_the_last_act_before_the_period_is_a_decline_…` y la del paquete | Fallan las dos: falta la fila de la aceptación (`seq` 4 en la unitaria, `seq` 1 de Ana en el paquete) |
+| M3: la consulta sin el filtro `EmployerId == employer` | `The_acts_on_the_agreement_of_the_employer_come_up_to_the_cut_…` y la del paquete | Fallan las dos: la comprobación de cada entrada contra el patrón pedido lanza `EvidenceIntegrityException` por el acto del otro patrón (`seq` 5 y 8) |
+| M4: el escritor no compara el hash del acto con el recalculado de `ledger/` | `An_act_whose_hash_is_not_the_one_the_ledger_of_the_package_recomputes_stops_the_package` | Falla: "should throw `InvalidOperationException` but did not"; la del paquete sigue correcta |
+
+### Corrección de la revisión de #435 (30f-2)
+
+**MINOR 4919974476: el corte de cada cadena no se probaba.** La aserción "un acto después del corte de su cadena no se da, aunque otra cadena de la página tenga un corte mayor" pedía a Ana cortada en 3 con Beto en su cabeza, pero Beto tenía una sola entrada: su corte (1) era menor que el de Ana. La consulta filtra por el `seq` máximo de la página (`entry.Seq <= last`, aquí 3), así que el acto 6 de Ana no salía de SQL y el filtro en memoria de cada cadena (`rows.Where(row => row.Seq <= chains[row.EmployeeId].LastSeq)`) no se ejercía. En el tenant A ninguna cadena, salvo la de Ana, pasaba del `seq` 1. Solo cambia `AgreementEvidenceTests`; el código no cambia.
+
+- **El mundo:** Beto suma cuatro marcajes (D2 y D3) y, como su `seq` 6, v2 aceptada en la app (D3) sobre E1. Ana y Beto tienen un acto en el `seq` 6. Ninguna otra clase usa este mundo.
+- **Las aserciones del corte**, las dos con 6 como `seq` máximo de la página:
+  - Ana cortada en 3 y Beto en su cabeza: `(Ana, 2)`, `(Ana, 3)`, `(Beto, 1)`, `(Beto, 6)`. El 6 de Ana no llega y el de Beto sí;
+  - nueva, al revés: Ana en su cabeza y Beto cortado en 5: `(Ana, 2)`, `(Ana, 3)`, `(Ana, 6)`, `(Beto, 1)`.
+- **Lo que el mundo obliga a cambiar:** la página completa de E1 lleva también `(Beto, 6)`, y cada acto se compara con el recibo y el acto de su propia cadena (antes, Beto siempre con su `seq` 1). El cuerpo malformado de la tercera prueba es ahora el `seq` 7 de Beto (antes 2). Las demás aserciones no cambian.
+- **Mutación a mano** (`rows.Where(...)` → `rows` en `AgreementEvidence.cs`, compilada, corrida y revertida):
+  - con la prueba de 30f: pasan las 3 de `AgreementEvidenceTests`. Es el hueco del hallazgo;
+  - con esta prueba: falla `The_acts_on_the_agreement_of_the_employer_come_up_to_the_cut_of_each_chain_with_their_entry_as_the_chain_records_it` en la aserción de Ana cortada en 3: "should be `[(…a1, 2), (…a1, 3), (…a2, 1), (…a2, 6)]` but was `[(…a1, 2), (…a1, 3), (…a1, 6), (…a2, 1), (…a2, 6)]`";
+  - con solo la aserción al revés: falla la misma prueba, con `(…a2, 6)` de más.
+
+Sobre `main` en `4ed054c` con este cambio (rama `blk/f1-030-corte-por-cadena`), el 14-dic-2026:
+
+```text
+dotnet build Jornada.slnx -c Release -warnaserror                       0 advertencias, 0 errores
+dotnet test --project tests/Jornada.IntegrationTests -c Release --filter …
+  "FullyQualifiedName~AgreementEvidenceTests"                           3 correctas
+  "FullyQualifiedName~EvidencePackageTests|FullyQualifiedName~ExportGenerationTests"
+                                                                        47 correctas (28 + 19, como en 30f; no usan este mundo)
+python3 tools/check_rf_tests.py                                         OK (TST-090, 25 RF)
+python3 tools/check_sec_tests.py                                        OK (TST-093, 24 requisitos)
+python3 tools/check_banned_packages.py                                  OK (276 archivos)
+python3 tools/check_expand_contract.py --base origin/main --head HEAD   OK (0 migraciones)
+python3 tools/check_conventional_commits.py --base origin/main --head HEAD \
+  --pr-title "[BLK-F1-030] El corte de cada cadena en la prueba de los actos (30f-2)"
+                                                                        OK (1 commit)
+dotnet format whitespace Jornada.slnx --verify-no-changes \
+  --include tests/Jornada.IntegrationTests/AgreementEvidenceTests.cs    sin cambios
+```
+
+### Lo que queda
+
+- **TST-040 y RF-AUT-003 no se acreditan aquí.** Ninguna prueba lleva `TST_040` ni `RF_…_CA…` en el nombre (solo el rasgo `TST-040`), y `tools/gates/implemented-rf.txt` e `implemented-sec.txt` no cambian: es de 30g.
+- **El número de la versión y `convenios/{id}-v{n}.pdf`.** La cadena no lleva el número de la versión, y el PDF espera además la revisión de QuestPDF (29h). Ver las preguntas abajo.
+- **Si al cierre del periodo había una versión posterior sin aceptar** (`PendingReacceptance`, `NewerVersionPending`): la cadena registra los actos, no las publicaciones.
+- **La referencia que RH registra con un papel** (texto libre) queda solo en Compliance.
+- **Un índice `(TenantId, EntryType, EmployeeId)`**, si la medición de RNF-012 lo pide (hoy no hay migración).
+- **Los invariantes nuevos del paquete** (un acto de un trabajador que no se pidió, un hash de un acto que no es el que recalcula `ledger/`) son `InvalidOperationException`, como los de 30e, y el job los reintenta tres veces antes de fallar. El tipo propio que propone §7 los cubriría también.
+
+### `SUPUESTO:` de esta parte
+
+Cada uno lleva su `PREGUNTA ABIERTA` en el PR.
+
+- **La fuente es la cadena del trabajador**, no `Compliance.Contracts`: 05 §3.4 solo deja a Reporting la parte `Retention`, y la entrada `AgreementAccepted` tiene todo lo que nombra REP-028 salvo el número de la versión (versión por su id, hash del texto, fecha, canal y `entryHash`). `PREGUNTA ABIERTA`: ¿confirmas la cadena como fuente, o prefieres un PR de documentación que deje a Reporting leer las consultas del convenio de Compliance (el número de la versión, la referencia de RH y las versiones posteriores)?
+- **La "versión" de REP-028 es el id de la versión** (`version_convenio_id`) con el SHA-256 de su texto (`contenido_sha256`), sin el número. `PREGUNTA ABIERTA`: ¿basta, o el número es requisito? Si lo es, se puede leer de Compliance (con la pregunta de arriba) o agregarlo al cuerpo de `AgreementAccepted` (un cambio de 06 que solo tendrían los actos nuevos).
+- **El archivo no dice si al cierre del periodo había una versión posterior sin aceptar.** `PREGUNTA ABIERTA`: ¿debe decirlo (por ejemplo, con una columna de estado al fin del periodo), aunque eso exija leer las publicaciones de Compliance?
+- **Qué actos entran (minimización, PRV-035):** el último acto anterior al periodo; la última aceptación anterior cuando ese acto es un rechazo (la regla del rechazo no estaba en el encargo: sin ella, el archivo de quien aceptó v1 y rechazó v2 no diría bajo qué versión empezó el periodo); cada acto del periodo hasta el corte; ninguno posterior al periodo, aunque sea anterior al corte. `PREGUNTA ABIERTA`: ¿confirmas esta selección, o la autoridad debe ver toda la historia de actos hasta el corte?
+- **La fila `sin_convenio`.** Un trabajador sin ningún acto antes del fin del periodo lleva una fila con su id y su número, sin zona. Quien solo rechazó lleva sus rechazos, sin esa fila: el rechazo ya dice que no aceptó. `PREGUNTA ABIERTA`: ¿están bien los nombres de las secciones (`anterior_al_periodo`, `en_el_periodo`, `sin_convenio`) y que un trabajador que solo rechazó no lleve también `sin_convenio`?
+- **La zona y el número de un acto** son los del trabajador en la fecha del acto: la adscripción que la exportación ve y que había empezado en esa fecha (la más antigua si el acto es anterior a todas; `America/Mexico_City` sin adscripción), y la relación de esa fecha. La exportación solo ve las relaciones que tocan el periodo y las adscripciones que lo tocan, así que un acto de hace un año toma la adscripción más antigua que ve; su número es el de la relación que lo cubre (la última, si ninguna). `PREGUNTA ABIERTA`: ¿aceptable, o la zona de un acto anterior al periodo debe ser siempre la de la adscripción vigente al inicio del periodo?
+- **Solo los actos del patrón de la exportación** (el `employerId` de la entrada); un acto del mismo trabajador sobre el convenio de otro patrón no tiene fila ni se referencia (su entrada solo viaja en `ledger/` si cae en los días del paquete, como cualquier otra).
+- **`RowCount` y `RecordCount` suman las filas de `convenios.csv`**, como las de `correcciones.csv`: el registro público (31d) muestra ese número en `/verify`. `PREGUNTA ABIERTA`: ¿debe ese número contar solo los archivos de la plantilla?
+- **Sin `deviceId` ni `ipCommitment`** en el CSV (decisión del encargo, minimización); siguen en `ledger/`.
+- **Los códigos sin traducir, los hashes en hexadecimal, el separador `,` y el archivo escrito siempre**, como `correcciones.csv`.
+- **El nombre reservado `convenios`**, con el código `ExportTemplateFileReserved` de 30e.
+- **Sin índice nuevo** (ver arriba).
+
+### Cambios a documentos normativos que se proponen (no se tocan en este PR)
+
+- **04 REP-028:** describir las columnas y las secciones de `datos/convenios.csv` como §7 lo hizo para `correcciones.csv`, y decir que la "versión" es el id de la versión con el hash de su texto (o el número, según la respuesta).
+- **05 §5.7:** que `convenios.csv` referencia entradas `AgreementAccepted` que viajan en `ledger/` aunque caigan fuera del periodo, como las de las correcciones.
+- **05 §3.4:** solo si el dueño prefiere leer el convenio de Compliance (primera pregunta).

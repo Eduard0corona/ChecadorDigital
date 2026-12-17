@@ -72,6 +72,9 @@ internal sealed class ContractWhitelist
     /// (a port for the three); a block that needs more of <c>Requests.Contracts</c> in Attendance proposes the change to 05 §3.4 first.
     /// SUPUESTO: the namespace of the retention part of <c>Compliance.Contracts</c> ("consumible por todos") is <c>Retention</c> and the
     /// one of the export request of <c>Reporting.Contracts</c> is <c>Exports</c> (05 §3.4 names the latter; the former is by analogy).
+    /// 05 §3.4 counts the events <c>LegalHoldPlacedV1</c> and <c>LegalHoldReleasedV1</c> in that retention part and 07 §5.2 puts them under
+    /// <c>IntegrationEvents</c>, so the port of the retention part names those two records besides <c>Retention</c> (BLK-F1-033 part 33c-2b): the other
+    /// events of Compliance stay out of reach.
     /// Notifications, as 05 §3.4 writes it: it consumes "Eventos de todos" and the recipient queries of Organization, and "nadie depende de él
     /// salvo por <c>INotificationRequests</c>". So Notifications reaches every module only through <c>IntegrationEvents</c> (plus <c>Recipients</c>
     /// of Organization, and Platform and the retention part of Compliance, which every module may consume), and every module reaches
@@ -91,12 +94,19 @@ internal sealed class ContractWhitelist
         const string Ledger = "Ledger";
         var table = new ContractWhitelist();
 
+        // The retention part of Compliance.Contracts, "consumible por todos" (05 §3.4): the namespace Retention, the two events of the legal hold, which
+        // 07 §5.2 puts under IntegrationEvents (BLK-F1-033 part 33c-2b), and LegalHoldScopeCode, the type of the scopeType of LegalHoldPlacedV1, which a
+        // consumer that reads the event names as soon as it keeps the value in a local or passes it on (part 33d). A port names a namespace or a type: the
+        // prefix is compared with the full name, as the namespace itself or followed by a dot.
+        string[] retentionPart =
+            ["Retention", "IntegrationEvents.LegalHoldPlacedV1", "IntegrationEvents.LegalHoldReleasedV1", "IntegrationEvents.LegalHoldScopeCode"];
+
         // Platform: no consumes. Integrity: only SharedKernel.
 
         table.Core("Organization", "Platform")
             .Transversal("Organization", "Integrity")
             .Port("Organization", "Notifications", NotificationRequests)
-            .Port("Organization", "Compliance", "Retention");
+            .Port("Organization", "Compliance", retentionPart);
 
         table.Core("Compliance", "Platform", "Organization")
             .Port("Compliance", "Integrity", Ledger)
@@ -106,18 +116,18 @@ internal sealed class ContractWhitelist
         table.Core("Scheduling", "Platform", "Organization")
             .Port("Scheduling", "Notifications", NotificationRequests)
             .Port("Scheduling", "Requests", "Approvals")
-            .Port("Scheduling", "Compliance", "Retention");
+            .Port("Scheduling", "Compliance", retentionPart);
 
         table.Core("TimeTracking", "Platform", "Organization", "Scheduling")
             .Port("TimeTracking", "Integrity", Ledger)
             .Port("TimeTracking", "Notifications", NotificationRequests)
             .Port("TimeTracking", "Requests", "Approvals")
-            .Port("TimeTracking", "Compliance", "Retention")
+            .Port("TimeTracking", "Compliance", retentionPart)
             .Port("TimeTracking", "Reporting", "Exports");
 
         table.Core("Requests", "Platform", "Organization", "Scheduling")
             .Port("Requests", "Notifications", NotificationRequests)
-            .Port("Requests", "Compliance", "Retention");
+            .Port("Requests", "Compliance", retentionPart);
 
         table.Core("Attendance", "Platform", "Organization", "Scheduling", "TimeTracking", "Compliance")
             .Port("Attendance", "Integrity", Ledger)
@@ -127,7 +137,7 @@ internal sealed class ContractWhitelist
         table.Core("Reporting", "Platform", "Organization", "TimeTracking", "Requests", "Attendance")
             .Port("Reporting", "Integrity", Ledger, "Evidence")
             .Port("Reporting", "Notifications", NotificationRequests)
-            .Port("Reporting", "Compliance", "Retention");
+            .Port("Reporting", "Compliance", retentionPart);
 
         // Notifications consumes the events of every module ("Eventos de todos") and asks Organization for recipients; Platform and the retention part
         // of Compliance are consumable by every module.

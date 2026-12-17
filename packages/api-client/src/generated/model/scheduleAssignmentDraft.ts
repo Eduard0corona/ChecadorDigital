@@ -17,4 +17,10 @@ export interface ScheduleAssignmentDraft {
   validFrom: string | null;
   /** @nullable */
   validTo?: string | null;
+  /** @nullable */
+  shiftRotationId?: string | null;
+  /** @nullable */
+  crewCode?: string | null;
+  /** @nullable */
+  acceptWarnings?: boolean | null;
 }

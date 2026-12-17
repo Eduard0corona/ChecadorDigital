@@ -2,7 +2,8 @@
 
   <!--
     Fixture de arquitectura (BLK-F0-003), regla 6 (05 §3.4): FxR6CycleA consume los contratos de FxR6CycleB, y FxR6CycleB los de FxR6CycleA:
-    un ciclo. Además FxR6CycleA usa un tipo de FxR6CycleB.Contracts que está fuera del puerto "Approvals".
+    un ciclo. Además FxR6CycleA usa un tipo de FxR6CycleB.Contracts que está fuera del puerto "Approvals", y los tipos de Holds de
+    FxR6CycleB.Contracts (HoldConsumer): el evento, la enumeración de su alcance como parámetro y como variable local, su hermano y FxR6HoldPlacedV10.
   -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>

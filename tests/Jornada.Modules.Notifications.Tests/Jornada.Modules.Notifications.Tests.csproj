@@ -4,7 +4,8 @@
     Pruebas unitarias del módulo Notifications (05 §3.3: tests/Jornada.Modules.<X>.Tests; xUnit v3 sobre Microsoft.Testing.Platform, con Shouldly). Desde
     BLK-F1-021 (parte 21a): el núcleo puro de Domain/ (variables tipadas y clasificadas, el intérprete de plantillas y la caída de canal) y el catálogo es-MX
     de Templates/, con la prueba de contrato de TST-075 (ninguna plantilla de push ni de correo usa variables Personal o Sensitive). Lo que toque SQL
-    vivirá en tests/Jornada.IntegrationTests.
+    vivirá en tests/Jornada.IntegrationTests. Desde la parte 21f, el correo de Email/ sin SQL: la política de reintentos, el correo escrito, la
+    configuración, el adaptador de ACS sobre un transporte que nunca sale del proceso, los registros y la métrica.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -15,6 +16,8 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Shouldly" />
+    <!-- FakeLogger y MetricCollector: qué registra y qué mide el correo (parte 21f; SEC-047, TST-115). Solo pruebas. MIT. -->
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
   </ItemGroup>
 
   <ItemGroup>

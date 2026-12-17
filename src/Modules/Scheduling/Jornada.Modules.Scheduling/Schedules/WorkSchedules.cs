@@ -45,11 +45,26 @@ internal sealed record GetWorkScheduleQuery(Guid WorkScheduleId) : IQuery<WorkSc
 internal sealed record ListWorkSchedulesQuery(string? Kind, int? Limit, string? Cursor) : IQuery<WorkSchedulePage>;
 
 /// <summary>What a version gets when it is saved: its figures and its warnings of RN-047 over the days evaluated.</summary>
-/// <param name="Figures">Its type of workday and its minutes (<see cref="ScheduleFigures.Of"/>).</param>
-/// <param name="Warnings">What it exceeds of the law (<see cref="ScheduleWarnings.Of"/>).</param>
+/// <param name="Figures">Its type of workday and its minutes (<see cref="ScheduleFigures"/>).</param>
+/// <param name="Warnings">What it exceeds of the law (<see cref="ScheduleWarnings.Of"/>, <see cref="ScheduleWarnings.OfFlexible"/>).</param>
 /// <param name="From">The first day evaluated: its first day.</param>
 /// <param name="To">The last day evaluated: 60 days after the later of today and its first day.</param>
 internal sealed record Evaluation(VersionFigures Figures, IReadOnlyList<ScheduleWarning> Warnings, LocalDate From, LocalDate To);
+
+/// <summary>
+/// The definition of a version already validated, as its kind reads it, and the text the version stores (06 ENT-WorkScheduleVersion <c>DefinitionJson</c>).
+/// </summary>
+/// <param name="Days">The days of a <c>Fixed</c>, <c>WeeklyVariable</c> or <c>Unscheduled</c> template (none worked); null for a <c>Flexible</c> one.</param>
+/// <param name="Flexible">The flexible schedule of a <c>Flexible</c> template (RN-043); null for the other kinds.</param>
+/// <param name="Json">
+/// The text stored: the definition as it came for days with segments, <c>{"days":{}}</c> without hours and, for a flexible schedule, its canonical form
+/// (<see cref="FlexibleScheduleJson.Canonical"/>; <c>SUPUESTO</c> 22 of BLK-F2-003).
+/// </param>
+internal sealed record VersionDefinition(ScheduleDefinition? Days, FlexibleSchedule? Flexible, string Json)
+{
+    /// <summary>Whether the version works no day (<c>Unscheduled</c>, RN-044): it reads no legal value and stores no validation.</summary>
+    public bool WorksNoDay => Flexible is null && Days!.Days.Count == 0;
+}
 
 /// <summary>The shape of a template and of a version; never the values in the messages.</summary>
 internal static partial class ScheduleRules
@@ -80,13 +95,9 @@ internal static partial class ScheduleRules
             errors.Add(Invalid("name", $"El nombre lleva de 1 a {NameMaxLength} caracteres, sin espacios al inicio ni al final."));
         }
 
-        if (draft.Kind == Flexible)
+        if (draft.Kind is null || !WritableKinds.Contains(draft.Kind, StringComparer.Ordinal))
         {
-            errors.Add(Invalid("kind", "Los horarios flexibles todavía no se pueden capturar: usa Fixed, WeeklyVariable o Unscheduled."));
-        }
-        else if (draft.Kind is null || !WritableKinds.Contains(draft.Kind, StringComparer.Ordinal))
-        {
-            errors.Add(Invalid("kind", "El tipo es Fixed, WeeklyVariable o Unscheduled."));
+            errors.Add(Invalid("kind", "El tipo es Fixed, WeeklyVariable, Flexible o Unscheduled."));
         }
 
         DateErrors(errors, draft.ValidFrom);
@@ -108,18 +119,20 @@ internal static partial class ScheduleRules
         List<Error> errors = [];
         DateErrors(errors, draft.ValidFrom);
 
-        // Whether the template takes a definition at all depends on its kind, which the handler reads (DefinitionErrors).
+        // Whether the template takes a definition at all, and of which shape, depends on its kind, which the handler reads (DefinitionErrors): here the
+        // definition is read by its own shape, flexible when it has "flex".
         if (draft.Definition is { ValueKind: not JsonValueKind.Null } definition)
         {
-            errors.AddRange(Read(definition).Errors);
+            errors.AddRange(HasFlex(definition) ? ReadFlexible(definition).Errors : Read(definition).Errors);
         }
 
         return errors;
     }
 
     /// <summary>
-    /// What is wrong with the definition of a template of <paramref name="kind"/>: an <c>Unscheduled</c> one takes none; the others take one that
-    /// <see cref="ScheduleDefinitionJson"/> reads, and a <c>Fixed</c> one has the same hours every day worked.
+    /// What is wrong with the definition of a template of <paramref name="kind"/>: an <c>Unscheduled</c> one takes none; a <c>Flexible</c> one takes one that
+    /// <see cref="FlexibleScheduleJson"/> reads (<c>flex</c>, RN-043); the others take one that <see cref="ScheduleDefinitionJson"/> reads, and a
+    /// <c>Fixed</c> one has the same hours every day worked.
     /// </summary>
     public static List<Error> DefinitionErrors(string kind, JsonElement? definition)
     {
@@ -134,6 +147,11 @@ internal static partial class ScheduleRules
             return [Invalid("definition", "Falta la definición de los días de la plantilla.")];
         }
 
+        if (kind == Flexible)
+        {
+            return ReadFlexible(definition!.Value).Errors;
+        }
+
         var reading = Read(definition!.Value);
         if (reading.Definition is { } read && kind == Fixed && !ScheduleFigures.SameEveryDay(read))
         {
@@ -143,11 +161,22 @@ internal static partial class ScheduleRules
         return reading.Errors;
     }
 
-    /// <summary>The definition of a draft already validated (null for an <c>Unscheduled</c> template), and the text the version stores.</summary>
-    public static (ScheduleDefinition Definition, string Json) Definition(string kind, JsonElement? definition) =>
-        kind == Unscheduled
-            ? (ScheduleFigures.Unscheduled, UnscheduledJson)
-            : (ScheduleDefinitionJson.Parse(definition!.Value.GetRawText()).Definition!, JsonSerializer.Serialize(definition.Value));
+    /// <summary>The definition of a draft of a template of <paramref name="kind"/> already validated (<see cref="DefinitionErrors"/>), and the text the version stores.</summary>
+    public static VersionDefinition Definition(string kind, JsonElement? definition)
+    {
+        if (kind == Unscheduled)
+        {
+            return new VersionDefinition(ScheduleFigures.Unscheduled, null, UnscheduledJson);
+        }
+
+        if (kind == Flexible)
+        {
+            var flexible = FlexibleScheduleJson.Parse(definition!.Value.GetRawText()).Schedule!;
+            return new VersionDefinition(null, flexible, FlexibleScheduleJson.Canonical(flexible));
+        }
+
+        return new VersionDefinition(ScheduleDefinitionJson.Parse(definition!.Value.GetRawText()).Definition!, null, JsonSerializer.Serialize(definition.Value));
+    }
 
     /// <summary>A date written exactly as ISO 8601 (<c>yyyy-MM-dd</c>), between 1900 and 9998; null otherwise.</summary>
     public static LocalDate? Date(string? text) =>
@@ -177,10 +206,25 @@ internal static partial class ScheduleRules
     /// <summary>Whether a save failed on a unique key (another request took the same value between the check and the insert).</summary>
     public static bool IsDuplicateKey(DbUpdateException exception) => exception.InnerException is SqlException { Number: 2601 or 2627 };
 
+    /// <summary>The figures and the warnings of RN-047 of a version of any kind (<see cref="EvaluateAsync(ILegalParameters, ScheduleDefinition, LocalDate, LocalDate, CancellationToken)"/>).</summary>
+    /// <param name="legal">The catalogue.</param>
+    /// <param name="definition">The definition of the version.</param>
+    /// <param name="validFrom">Its first day.</param>
+    /// <param name="today">Today.</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    public static Task<Result<Evaluation>> EvaluateAsync(
+        ILegalParameters legal, VersionDefinition definition, LocalDate validFrom, LocalDate today, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        return definition.Flexible is { } flexible
+            ? EvaluateAsync(legal, flexible, validFrom, today, cancellationToken)
+            : EvaluateAsync(legal, definition.Days!, validFrom, today, cancellationToken);
+    }
+
     /// <summary>
-    /// The figures of a version (<see cref="ScheduleFigures.Of"/>) and its warnings of RN-047 (<see cref="ScheduleWarnings.Of"/>), with the legal values
-    /// in force over the days evaluated (AI-01 §4, invariant 7: never constants); a 400 on <c>validFrom</c> when the catalogue lacks one of them. A template
-    /// with no day worked needs none and has no warning.
+    /// The figures of a version (<see cref="ScheduleFigures.Of(ScheduleDefinition, LocalDate, NightWindow, Duration)"/>) and its warnings of RN-047
+    /// (<see cref="ScheduleWarnings.Of"/>), with the legal values in force over the days evaluated (AI-01 §4, invariant 7: never constants); a 400 on
+    /// <c>validFrom</c> when the catalogue lacks one of them. A template with no day worked needs none and has no warning.
     /// </summary>
     /// <param name="legal">The catalogue.</param>
     /// <param name="definition">The definition of the version.</param>
@@ -196,24 +240,86 @@ internal static partial class ScheduleRules
             return new Evaluation(ScheduleFigures.Of(definition, validFrom, NoNight, Duration.Zero), [], validFrom, validFrom);
         }
 
-        var until = LocalDate.Max(validFrom, today).PlusDays(WarningHorizonDays);
-        List<ScheduleLimits> periods = [];
-        for (var day = validFrom; day <= until;)
+        var until = Horizon(validFrom, today);
+        if (await PeriodsAsync(legal, validFrom, until, cancellationToken).ConfigureAwait(false) is not { } periods)
         {
-            var values = new Dictionary<string, LegalParameterValue>(StringComparer.Ordinal);
-            foreach (var key in LimitKeys)
-            {
-                if (await legal.GetAsync(key, day, cancellationToken).ConfigureAwait(false) is not { } value)
-                {
-                    return Invalid(
-                        "validFrom",
-                        "El catálogo normativo no tiene vigentes en esa fecha los parámetros que clasifican y validan la jornada (RN-045, RN-047): elige una fecha posterior.");
-                }
+            return CatalogueGap("validFrom");
+        }
 
-                values[key] = value;
+        var first = periods[0];
+        return new Evaluation(
+            ScheduleFigures.Of(definition, validFrom, first.Night, first.MixedNightThreshold), ScheduleWarnings.Of(definition, periods), validFrom, until);
+    }
+
+    /// <summary>
+    /// The figures of a version of a flexible schedule (<see cref="ScheduleFigures.Of(FlexibleSchedule, LocalDate, ScheduleLimits)"/>) and its warnings
+    /// of RN-047 (<see cref="ScheduleWarnings.OfFlexible"/>), with the legal values in force over the same days as a template (BLK-F2-003 part 3g).
+    /// </summary>
+    /// <param name="legal">The catalogue.</param>
+    /// <param name="flexible">The flexible schedule of the version.</param>
+    /// <param name="validFrom">Its first day.</param>
+    /// <param name="today">Today.</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    public static async Task<Result<Evaluation>> EvaluateAsync(
+        ILegalParameters legal, FlexibleSchedule flexible, LocalDate validFrom, LocalDate today, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(flexible);
+        var until = Horizon(validFrom, today);
+        if (await PeriodsAsync(legal, validFrom, until, cancellationToken).ConfigureAwait(false) is not { } periods)
+        {
+            return CatalogueGap("validFrom");
+        }
+
+        return new Evaluation(ScheduleFigures.Of(flexible, validFrom, periods[0]), ScheduleWarnings.OfFlexible(flexible, periods), validFrom, until);
+    }
+
+    /// <summary>
+    /// The legal values that validate a schedule (<see cref="ScheduleLimits"/>) in force on <paramref name="day"/>; null when the catalogue lacks one of
+    /// them. The effective day of a flexible schedule reads them too (<see cref="EffectiveSchedules"/>).
+    /// </summary>
+    internal static async Task<ScheduleLimits?> LimitsAsync(ILegalParameters legal, LocalDate day, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(legal);
+        var values = new Dictionary<string, LegalParameterValue>(StringComparer.Ordinal);
+        foreach (var key in LimitKeys)
+        {
+            if (await legal.GetAsync(key, day, cancellationToken).ConfigureAwait(false) is not { } value)
+            {
+                return null;
             }
 
-            periods.Add(Limits(day, values));
+            values[key] = value;
+        }
+
+        return Limits(day, values);
+    }
+
+    /// <summary>The last day the validation of RN-047 reaches from <paramref name="from"/>: 60 days after the later of today and that day ("los próximos 60 días").</summary>
+    /// <param name="from">The first day evaluated.</param>
+    /// <param name="today">Today.</param>
+    public static LocalDate Horizon(LocalDate from, LocalDate today) => LocalDate.Max(from, today).PlusDays(WarningHorizonDays);
+
+    /// <summary>
+    /// The legal values a schedule is validated with (<see cref="ScheduleLimits"/>), one set per version of the catalogue in force from
+    /// <paramref name="from"/> to <paramref name="until"/>, each from its first day (RN-047: "por cada versión legal vigente"); null when the catalogue lacks
+    /// one of them on some day. Shared by the templates (part 4b-2 of BLK-F1-004) and the rotations (part 3e of BLK-F2-003).
+    /// </summary>
+    /// <param name="legal">The catalogue.</param>
+    /// <param name="from">The first day evaluated.</param>
+    /// <param name="until">The last day evaluated.</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    public static async Task<IReadOnlyList<ScheduleLimits>?> PeriodsAsync(ILegalParameters legal, LocalDate from, LocalDate until, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(legal);
+        List<ScheduleLimits> periods = [];
+        for (var day = from; day <= until;)
+        {
+            if (await LimitsAsync(legal, day, cancellationToken).ConfigureAwait(false) is not { } limits)
+            {
+                return null;
+            }
+
+            periods.Add(limits);
 
             // Not the ValidTo of the values in force: a set published later that opens inside them wins from its first day (RN-222, MAJOR of #126).
             LocalDate? next = null;
@@ -233,10 +339,13 @@ internal static partial class ScheduleRules
             day = following;
         }
 
-        var first = periods[0];
-        return new Evaluation(
-            ScheduleFigures.Of(definition, validFrom, first.Night, first.MixedNightThreshold), ScheduleWarnings.Of(definition, periods), validFrom, until);
+        return periods;
     }
+
+    /// <summary>The 400 of a schedule evaluated on days the catalogue lacks the values of RN-045 and RN-047 for: on <paramref name="field"/>.</summary>
+    public static Error CatalogueGap(string field) => Invalid(
+        field,
+        "El catálogo normativo no tiene vigentes en esa fecha los parámetros que clasifican y validan la jornada (RN-045, RN-047): elige una fecha posterior.");
 
     /// <summary>The 400 of a version with warnings saved without <c>acceptWarnings</c>: each warning, so that the person reads them before accepting.</summary>
     public static Error WarningsNotAccepted(IReadOnlyList<ScheduleWarning> warnings) => Error.Validation(
@@ -248,8 +357,18 @@ internal static partial class ScheduleRules
     public static string ValidationJson(Evaluation evaluation)
     {
         ArgumentNullException.ThrowIfNull(evaluation);
-        var warnings = new JsonArray();
-        foreach (var warning in evaluation.Warnings)
+        return ValidationJson(evaluation.From, evaluation.To, evaluation.Warnings).ToJsonString();
+    }
+
+    /// <summary>
+    /// The validation of a schedule as JSON: the days evaluated and each warning, as a version stores it (06 <c>ValidationResultJson</c>) and as the audit
+    /// entry of a rotation or of an assignment of one keeps it (part 3e of BLK-F2-003).
+    /// </summary>
+    public static JsonObject ValidationJson(LocalDate from, LocalDate to, IReadOnlyList<ScheduleWarning> warnings)
+    {
+        ArgumentNullException.ThrowIfNull(warnings);
+        var items = new JsonArray();
+        foreach (var warning in warnings)
         {
             var item = new JsonObject { ["code"] = warning.Code, ["legalBasis"] = warning.LegalBasis };
             if (warning.Day is { } day)
@@ -259,25 +378,41 @@ internal static partial class ScheduleRules
 
             item["from"] = Text(warning.From);
             item["message"] = warning.Message;
-            warnings.Add(item);
+            items.Add(item);
         }
 
-        return new JsonObject { ["evaluatedFrom"] = Text(evaluation.From), ["evaluatedTo"] = Text(evaluation.To), ["warnings"] = warnings }.ToJsonString();
+        return new JsonObject { ["evaluatedFrom"] = Text(from), ["evaluatedTo"] = Text(to), ["warnings"] = items };
+    }
+
+    /// <summary>A warning of RN-047 as the API shows it.</summary>
+    public static ScheduleWarningView View(ScheduleWarning warning)
+    {
+        ArgumentNullException.ThrowIfNull(warning);
+        return new ScheduleWarningView(warning.Code, warning.LegalBasis, warning.Day, Text(warning.From), warning.Message);
     }
 
     /// <summary>The view of a template with its versions in order.</summary>
     public static WorkScheduleView View(WorkSchedule schedule, IEnumerable<WorkScheduleVersion> versions) =>
         new(schedule.Id, schedule.Code, schedule.Name, schedule.Kind, schedule.Status, [.. versions.OrderBy(static version => version.VersionNumber).Select(version => View(schedule, version))]);
 
-    /// <summary>The view of a version: its stored definition and figures, and S_d of each day computed again from the definition (no parameter needed).</summary>
+    /// <summary>
+    /// The view of a version: its stored definition and figures, and S_d of each day computed again from the definition (no parameter needed; none for a
+    /// flexible schedule with a weekly target, whose S_d is a legal value, <see cref="ScheduleFigures.DailyMinutes(FlexibleSchedule)"/>).
+    /// </summary>
     public static WorkScheduleVersionView View(WorkSchedule schedule, WorkScheduleVersion version)
     {
         using var document = JsonDocument.Parse(version.DefinitionJson);
-        var definition = schedule.Kind == Unscheduled ? ScheduleFigures.Unscheduled : ScheduleDefinitionJson.Parse(version.DefinitionJson).Definition!;
-        var daily = ScheduleFigures.DailyMinutes(definition, LocalDate.FromDateOnly(version.ValidFrom));
+        var validFrom = LocalDate.FromDateOnly(version.ValidFrom);
+        var daily = schedule.Kind switch
+        {
+            Unscheduled => ScheduleFigures.DailyMinutes(ScheduleFigures.Unscheduled, validFrom),
+            Flexible => ScheduleFigures.DailyMinutes(FlexibleScheduleJson.Parse(version.DefinitionJson).Schedule!),
+            _ => ScheduleFigures.DailyMinutes(ScheduleDefinitionJson.Parse(version.DefinitionJson).Definition!, validFrom),
+        };
         return new WorkScheduleVersionView(
+            version.Id,
             version.VersionNumber,
-            Text(LocalDate.FromDateOnly(version.ValidFrom)),
+            Text(validFrom),
             version.ValidTo is { } validTo ? Text(LocalDate.FromDateOnly(validTo)) : null,
             document.RootElement.Clone(),
             version.ScheduledWorkdayType,
@@ -313,21 +448,22 @@ internal static partial class ScheduleRules
     /// A new version row with what was computed from its definition and its validation: a template with no day worked has none, and a version with
     /// warnings records who accepted them.
     /// </summary>
-    public static WorkScheduleVersion Version(Guid id, Guid scheduleId, int number, LocalDate validFrom, string json, Evaluation evaluation, UserId author) => new()
+    public static WorkScheduleVersion Version(
+        Guid id, Guid scheduleId, int number, LocalDate validFrom, VersionDefinition definition, Evaluation evaluation, UserId author) => new()
     {
         Id = id,
         WorkScheduleId = scheduleId,
         VersionNumber = number,
         ValidFrom = validFrom.ToDateOnly(),
-        DefinitionJson = json,
+        DefinitionJson = definition.Json,
         ScheduledWorkdayType = evaluation.Figures.ScheduledWorkdayType.ToString(),
         WeeklyScheduledMinutes = evaluation.Figures.WeeklyScheduledMinutes,
-        ValidationResultJson = evaluation.Figures.DailyScheduledMinutes.Count == 0 ? null : ValidationJson(evaluation),
+        ValidationResultJson = definition.WorksNoDay ? null : ValidationJson(evaluation),
         AcceptedWarningsByUserId = evaluation.Warnings.Count == 0 ? null : author,
     };
 
-    /// <summary>The values of the catalogue a version is validated with (<see cref="ScheduleLimits"/>).</summary>
-    private static readonly string[] LimitKeys =
+    /// <summary>The values of the catalogue a version is validated with (<see cref="ScheduleLimits"/>); also read by the rules of minors (part 3i).</summary>
+    internal static readonly string[] LimitKeys =
     [
         LegalParameterKeys.ShiftWindowNight, LegalParameterKeys.MixedNightThresholdHours, LegalParameterKeys.DailyMaxHoursDay,
         LegalParameterKeys.DailyMaxHoursNight, LegalParameterKeys.DailyMaxHoursMixed, LegalParameterKeys.WeeklyMaxOrdinaryHours,
@@ -373,8 +509,27 @@ internal static partial class ScheduleRules
     private static (ScheduleDefinition? Definition, List<Error> Errors) Read(JsonElement definition)
     {
         var reading = ScheduleDefinitionJson.Parse(definition.GetRawText());
-        return (reading.Definition, [.. reading.Errors.Select(static error => Invalid(error.Path.Length == 0 ? "definition" : "definition." + error.Path, error.Message))]);
+        return (reading.Definition, FieldErrors(reading.Errors));
     }
+
+    /// <summary>The flexible schedule read by <see cref="FlexibleScheduleJson"/>, with its errors on <c>definition.{path}</c> (<c>definition.flex.days[1]</c>).</summary>
+    private static (FlexibleSchedule? Schedule, List<Error> Errors) ReadFlexible(JsonElement definition)
+    {
+        var reading = FlexibleScheduleJson.Parse(definition.GetRawText());
+        return (reading.Schedule, FieldErrors(reading.Errors));
+    }
+
+    private static List<Error> FieldErrors(IEnumerable<DefinitionError> errors) =>
+        [.. errors.Select(static error => Invalid(error.Path.Length == 0 ? "definition" : "definition." + error.Path, error.Message))];
+
+    /// <summary>
+    /// Whether a definition has the shape of a flexible schedule: an object with a <c>flex</c> that is not null nor an empty object, the same tolerance
+    /// as <see cref="ScheduleDefinitionJson"/>, so a version of a template of days takes the definition its template took (MINOR of #405).
+    /// </summary>
+    private static bool HasFlex(JsonElement definition) =>
+        definition.ValueKind == JsonValueKind.Object
+        && definition.TryGetProperty("flex", out var flex)
+        && !(flex.ValueKind == JsonValueKind.Null || (flex.ValueKind == JsonValueKind.Object && !flex.EnumerateObject().Any()));
 
     [GeneratedRegex(@"^[A-Z0-9][A-Z0-9_-]{0,31}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex Code();
@@ -440,7 +595,7 @@ internal sealed class CreateWorkScheduleHandler(SchedulingDbContext context, ILe
 
         var draft = command.Draft;
         var validFrom = ScheduleRules.Date(draft.ValidFrom)!.Value;
-        var (definition, json) = ScheduleRules.Definition(draft.Kind!, draft.Definition);
+        var definition = ScheduleRules.Definition(draft.Kind!, draft.Definition);
         var evaluation = await ScheduleRules.EvaluateAsync(legal, definition, validFrom, ScheduleRules.Today(clock), cancellationToken).ConfigureAwait(false);
         if (evaluation.IsFailure)
         {
@@ -468,7 +623,7 @@ internal sealed class CreateWorkScheduleHandler(SchedulingDbContext context, ILe
             CreatedAtUtc = now.UtcDateTime,
             CreatedByUserId = command.Author,
         };
-        var version = ScheduleRules.Version(Guid.CreateVersion7(now), schedule.Id, 1, validFrom, json, evaluation.Value, command.Author);
+        var version = ScheduleRules.Version(Guid.CreateVersion7(now), schedule.Id, 1, validFrom, definition, evaluation.Value, command.Author);
         context.WorkSchedules.Add(schedule);
         context.WorkScheduleVersions.Add(version);
         var changes = SchedulingAudit.WorkSchedule.Changes(context.Entry(schedule));
@@ -494,7 +649,8 @@ internal sealed class CreateWorkScheduleHandler(SchedulingDbContext context, ILe
 /// number of the version). SUPUESTO: the first day may be in the past (RN-223 recalculates from the start of a change of schedule; the closed periods of
 /// RN-224 come with BLK-F2).
 /// </summary>
-internal sealed class AddWorkScheduleVersionHandler(SchedulingDbContext context, ILegalParameters legal, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
+internal sealed class AddWorkScheduleVersionHandler(
+    SchedulingDbContext context, ILegalParameters legal, MinorChecks minorChecks, IAuditTrail audit, TimeProvider timeProvider, IClock clock)
     : ICommandHandler<AddWorkScheduleVersionCommand, WorkScheduleView>
 {
     public async Task<Result<WorkScheduleView>> Handle(AddWorkScheduleVersionCommand command, CancellationToken cancellationToken)
@@ -525,7 +681,7 @@ internal sealed class AddWorkScheduleVersionHandler(SchedulingDbContext context,
             return Error.Conflict(EffectiveDateConflict, "La versión nueva empieza después del primer día de la última versión: el historial no se reescribe.");
         }
 
-        var (definition, json) = ScheduleRules.Definition(schedule.Kind, draft.Definition);
+        var definition = ScheduleRules.Definition(schedule.Kind, draft.Definition);
         var evaluation = await ScheduleRules.EvaluateAsync(legal, definition, validFrom, ScheduleRules.Today(clock), cancellationToken).ConfigureAwait(false);
         if (evaluation.IsFailure)
         {
@@ -539,7 +695,7 @@ internal sealed class AddWorkScheduleVersionHandler(SchedulingDbContext context,
 
         var now = timeProvider.GetUtcNow();
         last.ValidTo = validFrom.ToDateOnly();
-        var version = ScheduleRules.Version(Guid.CreateVersion7(now), schedule.Id, last.VersionNumber + 1, validFrom, json, evaluation.Value, command.Author);
+        var version = ScheduleRules.Version(Guid.CreateVersion7(now), schedule.Id, last.VersionNumber + 1, validFrom, definition, evaluation.Value, command.Author);
         context.WorkScheduleVersions.Add(version);
         schedule.UpdatedAtUtc = now.UtcDateTime;
         schedule.UpdatedByUserId = command.Author;
@@ -556,6 +712,12 @@ internal sealed class AddWorkScheduleVersionHandler(SchedulingDbContext context,
         catch (DbUpdateException exception) when (ScheduleRules.IsDuplicateKey(exception))
         {
             return ScheduleRules.Busy();
+        }
+
+        // Part 3i: written first, so that the effective schedule of each minor its template reaches reads it; a refusal rolls the transaction back.
+        if (await minorChecks.VersionAsync(schedule.Id, version.Id, validFrom, ScheduleRules.Today(clock), cancellationToken).ConfigureAwait(false) is { } forbidden)
+        {
+            return forbidden;
         }
 
         await audit.RecordAsync(SchedulingAudit.Actions.WorkScheduleVersionAdded, SchedulingAudit.Entities.WorkSchedule, schedule.Id, changes, cancellationToken)

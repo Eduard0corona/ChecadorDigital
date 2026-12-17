@@ -1,8 +1,9 @@
-import type {
-  ScheduleAssignmentDraft,
-  ScheduleAssignmentEnd,
-  ScheduleAssignmentView,
-  WorkScheduleSummary,
+import {
+  getScheduleAssignmentsListQueryKey,
+  type ScheduleAssignmentDraft,
+  type ScheduleAssignmentEnd,
+  type ScheduleAssignmentView,
+  type WorkScheduleSummary,
 } from '@jornada/api-client';
 import { createI18n } from '@jornada/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -40,6 +41,7 @@ const schedule = (id: string, code: string, status = 'Active'): WorkScheduleSumm
   kind: 'Fixed',
   status,
   lastVersion: {
+    id: `${id}-v1`,
     versionNumber: 1,
     validFrom: '2027-01-04',
     validTo: null,
@@ -60,6 +62,8 @@ const assignment = (
   targetType: 'Tenant',
   targetId: null,
   workScheduleId: 's-office',
+  shiftRotationId: null,
+  crewCode: null,
   validFrom: '2027-01-04',
   validTo: null,
   ...overrides,
@@ -85,6 +89,7 @@ interface Sent {
 interface Reply {
   status: number;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 /** An answer that never arrives (no connection), as `fetch` fails then. */
@@ -108,8 +113,14 @@ interface Api {
   schedulePageSize?: number;
   /** An answer in place of a page of a list (its path and its cursor), as a failure on a page after the first. */
   fail?: (path: string, cursor: string | null) => Reply | undefined;
-  create?: (draft: ScheduleAssignmentDraft) => Reply | typeof LOST;
-  end?: (id: string, body: ScheduleAssignmentEnd) => Reply;
+  /** The answer to a new assignment; `store` keeps it as the API would (saved, its answer lost). Without an answer, a 201 with it stored. */
+  create?: (draft: ScheduleAssignmentDraft, store: () => void) => Reply | typeof LOST | undefined;
+  /** The answer to an end; `apply` ends it as the API would (done, its answer lost). Without an answer, a 200 with it ended. */
+  end?: (
+    id: string,
+    body: ScheduleAssignmentEnd,
+    apply: () => void,
+  ) => Reply | typeof LOST | undefined;
 }
 
 const problem = (status: number, code: string, errors?: Record<string, string[]>): Reply => ({
@@ -119,7 +130,8 @@ const problem = (status: number, code: string, errors?: Record<string, string[]>
 
 /**
  * The app at a path against a fake API: the lists answer by pages (the cursor is the index of the next item) and filter by `status`; the workers are
- * searched by the start of their name or their whole number; a new assignment or an end change what the list answers next.
+ * searched by the start of their name or their whole number; a new assignment or an end change what the list answers next. One sent again with the key
+ * of one already done gets the answer of that key without doing anything, as `IdempotencyKeyMiddleware` (07 §1.4).
  */
 function renderAssignments(
   entry: InitialEntry,
@@ -128,29 +140,34 @@ function renderAssignments(
 ) {
   const sent: Sent[] = [];
   const stored = [...(api.assignments ?? [])];
+  /** The answer of each key whose operation was done. */
+  const replays = new Map<string, Reply>();
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
     const parsed = new URL(url, 'https://web.test');
     const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null;
+    const headers = new Headers(init.headers);
     sent.push({
       method,
       path: parsed.pathname,
       search: parsed.searchParams,
       body,
-      headers: new Headers(init.headers),
+      headers,
     });
     const reply = (answer: Reply) => {
       const json = answer.body === undefined ? null : JSON.stringify(answer.body);
       return Promise.resolve(
         new Response(json, {
           status: answer.status,
-          headers:
-            json === null
+          headers: {
+            ...(json === null
               ? {}
               : {
                   'content-type':
                     answer.status < 400 ? 'application/json' : 'application/problem+json',
-                },
+                }),
+            ...answer.headers,
+          },
         }),
       );
     };
@@ -175,6 +192,12 @@ function renderAssignments(
       method === 'GET' ? api.fail?.(parsed.pathname, parsed.searchParams.get('cursor')) : undefined;
     if (failure !== undefined) {
       return reply(failure);
+    }
+
+    const key = method === 'POST' ? (headers.get('Idempotency-Key') ?? '') : '';
+    const replay = replays.get(key);
+    if (replay !== undefined) {
+      return reply(replay);
     }
 
     switch (`${method} ${parsed.pathname}`) {
@@ -206,22 +229,24 @@ function renderAssignments(
       }
       case 'POST /api/v1/schedule-assignments': {
         const draft = body as ScheduleAssignmentDraft;
-        const answer = api.create?.(draft) ?? {
-          status: 201,
-          body: assignment(`new-${String(stored.length)}`, {
-            targetType: draft.targetType ?? '',
-            targetId: draft.targetId,
-            workScheduleId: draft.workScheduleId ?? '',
-            validFrom: draft.validFrom ?? '',
-            validTo: draft.validTo ?? null,
-          }),
-        };
+        const saved = assignment(`new-${String(stored.length)}`, {
+          targetType: draft.targetType ?? '',
+          targetId: draft.targetId,
+          workScheduleId: draft.workScheduleId ?? '',
+          validFrom: draft.validFrom ?? '',
+          validTo: draft.validTo ?? null,
+        });
+        const answer = api.create?.(draft, () => {
+          stored.push(saved);
+          replays.set(key, { status: 201, body: saved });
+        }) ?? { status: 201, body: saved };
         if (answer === LOST) {
           return Promise.reject(new TypeError('Failed to fetch'));
         }
 
         if (answer.status === 201) {
           stored.push(answer.body as ScheduleAssignmentView);
+          replays.set(key, answer);
         }
 
         return reply(answer);
@@ -236,12 +261,18 @@ function renderAssignments(
 
     if (one !== null && method === 'POST' && one[2] === '/end' && found !== undefined) {
       const end = body as ScheduleAssignmentEnd;
-      const answer = api.end?.(found.id, end) ?? {
-        status: 200,
-        body: { ...found, validTo: end.validTo },
-      };
+      const ended = { ...found, validTo: end.validTo };
+      const answer = api.end?.(found.id, end, () => {
+        stored.splice(stored.indexOf(found), 1, ended);
+        replays.set(key, { status: 200, body: ended });
+      }) ?? { status: 200, body: ended };
+      if (answer === LOST) {
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+
       if (answer.status === 200) {
         stored.splice(stored.indexOf(found), 1, answer.body as ScheduleAssignmentView);
+        replays.set(key, answer);
       }
 
       return reply(answer);
@@ -250,9 +281,26 @@ function renderAssignments(
     return reply(problem(404, 'NotFound'));
   });
   const router = createMemoryRouter(routes, { initialEntries: [entry] });
-  render(<App i18n={createI18n()} queryClient={createQueryClient()} router={router} />);
-  return { sent, router };
+  const queryClient = createQueryClient();
+  render(<App i18n={createI18n()} queryClient={queryClient} router={router} />);
+  return { sent, router, queryClient };
 }
+
+/** The 409 `Conflict` of `IdempotencyKeyMiddleware` to the same key (07 §1.4): still running, with `Retry-After`; or done and its answer lost. */
+const sameKeyRunning: Reply = {
+  status: 409,
+  body: { status: 409, code: 'Conflict' },
+  headers: { 'Retry-After': '1' },
+};
+const sameKeyApplied: Reply = { status: 409, body: { status: 409, code: 'Conflict' } };
+
+/** Whether every list of assignments in the cache is marked to be read again (none is shown while they are). */
+const listsInvalidated = (queryClient: ReturnType<typeof createQueryClient>) => {
+  const lists = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: getScheduleAssignmentsListQueryKey() });
+  return lists.length > 0 && lists.every((query) => query.state.isInvalidated);
+};
 
 /** Lets the pending effects and answers run: a page asked for again by itself would show up meanwhile. */
 const settle = () =>
@@ -428,6 +476,19 @@ describe('the list of assignments (RF-TUR-010)', () => {
       ),
     ).toEqual([null, '1']);
     expect(screen.queryByRole('button', { name: 'Ver más asignaciones' })).not.toBeInTheDocument();
+  });
+
+  it('names the crew of an assignment of a rotation, which has no template (BLK-F2-003)', async () => {
+    renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office],
+      assignments: [
+        assignment('a-1', { workScheduleId: null, shiftRotationId: 'r-plant', crewCode: 'B' }),
+      ],
+    });
+
+    const row = await screen.findByRole('row', { name: /04\/01\/2027/ });
+    expect(within(row).getByText('Rotación, cuadrilla B')).toBeInTheDocument();
+    expect(within(row).queryByText('Plantilla no disponible')).not.toBeInTheDocument();
   });
 
   it('says when there is nothing assigned yet', async () => {
@@ -677,6 +738,8 @@ describe('a new assignment (RF-TUR-010)', () => {
     [problem(409, 'ScheduleAssignmentsBusy'), 'Otro cambio está en curso'],
     [problem(403, 'Forbidden'), 'No puedes asignar horarios'],
     [problem(404, 'NotFound'), 'El destino o la plantilla ya no existen'],
+    // BLK-F2-003 part 3i: a schedule that programs for a minor what art. 177 and 178 forbid is never saved, warnings accepted or not.
+    [problem(422, 'ScheduleViolatesLaw'), 'Este horario no se puede asignar a ese destino'],
   ])('explains a refusal of the API (%#)', async (answer, title) => {
     const user = userEvent.setup();
     renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
@@ -715,33 +778,127 @@ describe('a new assignment (RF-TUR-010)', () => {
     );
   });
 
-  it('sends the same key again after an answer that was lost', async () => {
+  it('says it does not know whether the assignment was saved after an answer that never arrived, reads the list again, and assigning again sends the same body with the same key', async () => {
     const user = userEvent.setup();
-    let calls = 0;
+    let saves = 0;
+    const { sent, queryClient } = renderAssignments(
+      '/configuracion/horarios/asignaciones',
+      manager,
+      {
+        schedules: [office],
+        create: (_draft, store) => {
+          // The API saved it, and its answer never arrived.
+          saves += 1;
+          store();
+          return LOST;
+        },
+      },
+    );
+
+    expect(await screen.findByText('Todavía no hay horarios asignados')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Nueva asignación' }));
+    await fillSchedule(user);
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No sabemos si se guardó la asignación');
+    expect(alert).toHaveTextContent(
+      'Se perdió la respuesta del servidor. Vuelve a asignarla: con los mismos datos no se guarda dos veces.',
+    );
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    // The list, where the person would look for it, will be read again.
+    expect(listsInvalidated(queryClient)).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Asignaste el horario OFICINA a toda la organización.',
+    );
+    const [lost, again] = requests(sent, 'POST', '/api/v1/schedule-assignments');
+    expect(again?.body).toEqual(lost?.body);
+    expect(again?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+    // The API answered the key again without saving it twice: the list has it once.
+    expect(saves).toBe(1);
+    expect(await screen.findAllByRole('row', { name: /01\/02\/2027/ })).toHaveLength(1);
+  });
+
+  it('says the assignment is still being saved when its key is still running, and assigning again sends the same body with the same key (07 §1.4)', async () => {
+    const user = userEvent.setup();
+    const answers: (Reply | typeof LOST)[] = [LOST, sameKeyRunning];
     const { sent } = renderAssignments('/configuracion/horarios/asignaciones/nueva', manager, {
       schedules: [office],
-      create: (draft) => {
-        calls += 1;
-        return calls === 1
-          ? LOST
-          : {
-              status: 201,
-              body: assignment('a-new', {
-                workScheduleId: draft.workScheduleId ?? '',
-                validFrom: draft.validFrom ?? '',
-              }),
-            };
-      },
+      create: () => answers.shift(),
     });
 
     await fillSchedule(user);
     await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Algo salió mal');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No sabemos si se guardó la asignación',
+    );
     await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Asignaste el horario OFICINA');
-    const [lost, again] = requests(sent, 'POST', '/api/v1/schedule-assignments');
-    expect(again?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+    expect(await screen.findByText('La asignación todavía se está guardando')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Espera unos segundos y vuelve a asignarla: con los mismos datos no se guarda dos veces.',
+    );
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Asignaste el horario OFICINA a toda la organización.',
+    );
+    const [lost, running, again] = requests(sent, 'POST', '/api/v1/schedule-assignments');
+    for (const request of [running, again]) {
+      expect(request?.body).toEqual(lost?.body);
+      expect(request?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+    }
+  });
+
+  it('says the assignment was already saved when its key was applied, reads the list again and links to it, never the standard error', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const { sent, router, queryClient } = renderAssignments(
+      '/configuracion/horarios/asignaciones',
+      manager,
+      {
+        schedules: [office],
+        create: (_draft, store) => {
+          calls += 1;
+          if (calls === 1) {
+            return LOST;
+          }
+
+          // The API saved it, and its answer was not kept: the same key gets the 409 without `Retry-After`.
+          store();
+          return sameKeyApplied;
+        },
+      },
+    );
+
+    expect(await screen.findByText('Todavía no hay horarios asignados')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Nueva asignación' }));
+    await fillSchedule(user);
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No sabemos si se guardó la asignación',
+    );
+    await user.click(screen.getByRole('button', { name: 'Asignar horario' }));
+
+    const notice = await screen.findByRole('status');
+    expect(notice).toHaveTextContent(
+      'La asignación ya se había guardado, pero se perdió su respuesta. Está en la lista de asignaciones.',
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    // The page opens nothing it does not know: it stays, and the list it links to will be read again.
+    expect(router.state.location.pathname).toBe('/configuracion/horarios/asignaciones/nueva');
+    expect(listsInvalidated(queryClient)).toBe(true);
+    const [lost, applied] = requests(sent, 'POST', '/api/v1/schedule-assignments');
+    expect(applied?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+    expect(requests(sent, 'POST', '/api/v1/schedule-assignments')).toHaveLength(2);
+
+    await user.click(within(notice).getByRole('link', { name: 'Ir a las asignaciones' }));
+
+    expect(await screen.findByRole('row', { name: /01\/02\/2027/ })).toHaveTextContent('Sin fin');
   });
 });
 
@@ -787,6 +944,66 @@ describe('the end of an assignment', () => {
     await waitFor(() => {
       expect(screen.getByRole('row', { name: /Ventas/ })).toHaveTextContent('31/03/2027');
     });
+  });
+
+  it('names the crew of an assignment of a rotation in its confirmation (MINOR of #406)', async () => {
+    const user = userEvent.setup();
+    renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office],
+      assignments: [
+        {
+          ...teamAssignment,
+          workScheduleId: null,
+          shiftRotationId: 'r-plant',
+          crewCode: 'B',
+        },
+      ],
+      teams: [sales],
+    });
+
+    await user.click(
+      await screen.findByRole('link', {
+        name: 'Terminar la asignación de Rotación, cuadrilla B a Ventas',
+      }),
+    );
+
+    expect(
+      await screen.findByText('Asignación de Rotación, cuadrilla B a Ventas, desde el 04/01/2027.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Plantilla no disponible/)).not.toBeInTheDocument();
+  });
+
+  it('names the crew of an ended assignment of a rotation in the message of the list (MINOR of #408)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderAssignments('/configuracion/horarios/asignaciones', manager, {
+      schedules: [office],
+      assignments: [
+        {
+          ...teamAssignment,
+          workScheduleId: null,
+          shiftRotationId: 'r-plant',
+          crewCode: 'B',
+        },
+      ],
+      teams: [sales],
+    });
+
+    await user.click(
+      await screen.findByRole('link', {
+        name: 'Terminar la asignación de Rotación, cuadrilla B a Ventas',
+      }),
+    );
+    fireEvent.change(await screen.findByLabelText(/^Último día con este horario/), {
+      target: { value: '2027-03-31' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Terminaste la asignación de la rotación, cuadrilla B. Su último día es el 31/03/2027.',
+    );
+    expect(screen.getByRole('status')).not.toHaveTextContent('del horario .');
+    const [post] = requests(sent, 'POST', '/api/v1/schedule-assignments/a-team/end');
+    expect(post?.body).toEqual({ validTo: '2027-04-01' });
   });
 
   it('opens "Terminar" again with the end it was just given, not the one it had before', async () => {
@@ -885,6 +1102,188 @@ describe('the end of an assignment', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Esa asignación no existe.');
   });
+
+  it('says the end is still running when its key is still running, and ending it again sends the same body with the same key (07 §1.4)', async () => {
+    const user = userEvent.setup();
+    const answers: Reply[] = [sameKeyRunning];
+    const { sent } = renderAssignments(
+      '/configuracion/horarios/asignaciones/a-team/terminar',
+      manager,
+      {
+        schedules: [office],
+        assignments: [teamAssignment],
+        teams: [sales],
+        end: () => answers.shift(),
+      },
+    );
+
+    fireEvent.change(await screen.findByLabelText(/^Último día con este horario/), {
+      target: { value: '2027-03-31' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('La asignación todavía se está terminando');
+    expect(alert).toHaveTextContent(
+      'Espera unos segundos y vuelve a terminarla: con el mismo último día no se termina dos veces.',
+    );
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Terminaste la asignación del horario OFICINA. Su último día es el 31/03/2027.',
+    );
+    const [running, again] = requests(sent, 'POST', '/api/v1/schedule-assignments/a-team/end');
+    expect(running?.body).toEqual({ validTo: '2027-04-01' });
+    expect(again?.body).toEqual(running?.body);
+    expect(again?.headers.get('Idempotency-Key')).toBe(running?.headers.get('Idempotency-Key'));
+  });
+
+  it('says the assignment was already ended when its key was applied, reads it and the list again, never the standard error', async () => {
+    const user = userEvent.setup();
+    const { sent, router, queryClient } = renderAssignments(
+      '/configuracion/horarios/asignaciones',
+      manager,
+      {
+        schedules: [office],
+        assignments: [teamAssignment],
+        teams: [sales],
+        end: (_id, _body, apply) => {
+          // The API ended it, and its answer was not kept: the same key gets the 409 without `Retry-After`.
+          apply();
+          return sameKeyApplied;
+        },
+      },
+    );
+
+    await user.click(
+      await screen.findByRole('link', {
+        name: 'Terminar la asignación de OFICINA · Horario OFICINA a Ventas',
+      }),
+    );
+    expect(await screen.findByText('Hoy termina el 30/06/2027.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Último día con este horario/), {
+      target: { value: '2027-03-31' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+
+    const notice = await screen.findByRole('status');
+    expect(notice).toHaveTextContent(
+      'La asignación ya se había terminado, pero se perdió su respuesta. Volvimos a leerla: arriba está el día en que termina.',
+    );
+    // The assignment is read again, so the page shows the end the API kept.
+    expect(await screen.findByText('Hoy termina el 31/03/2027.')).toBeInTheDocument();
+    expect(requests(sent, 'GET', '/api/v1/schedule-assignments/a-team')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(
+      '/configuracion/horarios/asignaciones/a-team/terminar',
+    );
+    expect(listsInvalidated(queryClient)).toBe(true);
+    expect(requests(sent, 'POST', '/api/v1/schedule-assignments/a-team/end')).toHaveLength(1);
+
+    await user.click(within(notice).getByRole('link', { name: 'Ir a las asignaciones' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('row', { name: /Ventas/ })).toHaveTextContent('31/03/2027');
+    });
+  });
+
+  it('says it does not know whether the assignment was ended after an answer that never arrived, reads it and the list again, and the same last day sends the same body with the same key', async () => {
+    const user = userEvent.setup();
+    let ends = 0;
+    const { sent, queryClient } = renderAssignments(
+      '/configuracion/horarios/asignaciones',
+      manager,
+      {
+        schedules: [office],
+        assignments: [teamAssignment],
+        teams: [sales],
+        end: (_id, _body, apply) => {
+          // The API ended it, and its answer never arrived.
+          ends += 1;
+          apply();
+          return LOST;
+        },
+      },
+    );
+
+    await user.click(
+      await screen.findByRole('link', {
+        name: 'Terminar la asignación de OFICINA · Horario OFICINA a Ventas',
+      }),
+    );
+    expect(await screen.findByText('Hoy termina el 30/06/2027.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Último día con este horario/), {
+      target: { value: '2027-03-31' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No sabemos si se terminó la asignación');
+    expect(alert).toHaveTextContent(
+      'Se perdió la respuesta del servidor. Vuelve a terminarla: con el mismo último día no se termina dos veces.',
+    );
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+    // The assignment is read again, so the page shows the end the API kept, and so will be the list.
+    expect(await screen.findByText('Hoy termina el 31/03/2027.')).toBeInTheDocument();
+    expect(requests(sent, 'GET', '/api/v1/schedule-assignments/a-team')).toHaveLength(2);
+    expect(listsInvalidated(queryClient)).toBe(true);
+    expect(screen.getByLabelText(/^Último día con este horario/)).toHaveValue('2027-03-31');
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Terminaste la asignación del horario OFICINA. Su último día es el 31/03/2027.',
+    );
+    const [lost, again] = requests(sent, 'POST', '/api/v1/schedule-assignments/a-team/end');
+    expect(lost?.body).toEqual({ validTo: '2027-04-01' });
+    expect(again?.body).toEqual(lost?.body);
+    expect(again?.headers.get('Idempotency-Key')).toBe(lost?.headers.get('Idempotency-Key'));
+    // The API answered the key again without ending it twice.
+    expect(ends).toBe(1);
+  });
+
+  it('keeps the form and what it says when reading the assignment again fails after an answer that never arrived', async () => {
+    const user = userEvent.setup();
+    let lost = false;
+    const { sent } = renderAssignments(
+      '/configuracion/horarios/asignaciones/a-team/terminar',
+      manager,
+      {
+        schedules: [office],
+        assignments: [teamAssignment],
+        teams: [sales],
+        // The server is still out of reach after the answer that was lost: reading the assignment again fails too, with its retries.
+        fail: (path) =>
+          lost && path === '/api/v1/schedule-assignments/a-team'
+            ? problem(503, 'ServiceUnavailable')
+            : undefined,
+        end: () => {
+          lost = true;
+          return LOST;
+        },
+      },
+    );
+
+    const field = await screen.findByLabelText(/^Último día con este horario/);
+    fireEvent.change(field, { target: { value: '2027-03-31' } });
+    await user.click(screen.getByRole('button', { name: 'Terminar asignación' }));
+    expect(await screen.findByText('No sabemos si se terminó la asignación')).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(requests(sent, 'GET', '/api/v1/schedule-assignments/a-team')).toHaveLength(4);
+      },
+      { timeout: 6000 },
+    );
+    await settle();
+
+    // The assignment read stays on the page with its form: the person can still end it on the same day, with the same key.
+    expect(screen.getByText('No sabemos si se terminó la asignación')).toBeInTheDocument();
+    expect(screen.getByText('Hoy termina el 30/06/2027.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Último día con este horario/)).toHaveValue('2027-03-31');
+    expect(screen.getByRole('button', { name: 'Terminar asignación' })).toBeEnabled();
+    expect(screen.queryByText('Algo salió mal')).not.toBeInTheDocument();
+  }, 15_000);
 });
 
 describe('lastDayOf', () => {

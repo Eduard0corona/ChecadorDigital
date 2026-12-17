@@ -260,9 +260,9 @@ public sealed class OutboxTests(SqlServerFixture sql)
     [Fact]
     public async Task An_event_a_module_publishes_without_consumer_is_marked_processed_at_the_first_dispatch_without_a_scope_a_transaction_an_inbox_record_or_reading_its_payload()
     {
-        // CorrectionResolvedV1 is written by TimeTracking (19h) and 07 §5.2 gives it to Notifications and Attendance, which do not consume it yet: the module
-        // declares it without consumer (ADR-IMP-008), as the worker does here. The transport counts the scopes it opens: each handler runs in a scope of
-        // its own, with the transaction of its unit of work.
+        // CorrectionResolvedV1 is written by TimeTracking (19h) and 07 §5.2 gives it to Notifications (since BLK-F1-021 part 21e-1) and Attendance: a worker
+        // without their consumers declares it without consumer (ADR-IMP-008), as the worker does here. The transport counts the scopes it opens: each
+        // handler runs in a scope of its own, with the transaction of its unit of work.
         await using var database = await CreateAsync(
             configure: services =>
             {

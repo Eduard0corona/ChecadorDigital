@@ -60,7 +60,7 @@ El manifiesto `minimal` de [`vectors/package-v1/manifest.json`](../../tests/Jorn
 - `LEEME.txt` es un solo byte `0x00`: su SHA-256 es `6e340b9c…a01d`. La plantilla está vacía: `e3b0c442…b855`, el SHA-256 de cero bytes.
 - El SHA-256 de los 1035 bytes es `c64bb50b0d41b75b62f1f2df5dbcbc606cd9edd8eb084af9957be865b5dccbde`. Es lo que el reporte llama `manifestSha256`; la firma de este manifiesto está en el ejemplo de [`jornada-signature/v1`](jornada-signature-v1.md#3-ejemplo-resuelto).
 
-Un manifiesto real, el del paquete dorado `tramos.zip`, tiene 4480 bytes y SHA-256 `6ac017ccd885f4c5b985ad6f097b35c0e869ce3a2a101bc7b756f48afed0b625`; por ejemplo, su entrada `{"bytes":2265,"path":"datos/marcajes.csv","rows":6,"sha256":"490914538e100dd1b8a01e3055b2a0bc16f82c32e6a7a33d2b5a01d4858e639f"}`.
+Un manifiesto real, el del paquete dorado `tramos.zip`, tiene 4608 bytes y SHA-256 `8926b2672d9a140fa6de761f54d55c1e85ee3735ce5284583f0a223b540b7295`; por ejemplo, su entrada `{"bytes":2265,"path":"datos/marcajes.csv","rows":6,"sha256":"490914538e100dd1b8a01e3055b2a0bc16f82c32e6a7a33d2b5a01d4858e639f"}`.
 
 ## Vectores
 

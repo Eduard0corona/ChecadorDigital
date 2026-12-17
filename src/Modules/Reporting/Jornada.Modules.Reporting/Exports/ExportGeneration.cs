@@ -87,9 +87,9 @@ internal static class ExportGenerations
     /// employer only when it is a persona moral. The tenant travels in the envelope of the outbox.
     /// </summary>
     /// <remarks>
-    /// Only an export for the authority completes today (<see cref="GenerateExportJob"/> refuses the other kinds): its kind is
-    /// <see cref="PublicVerificationKind.AuthorityExport"/>. A kind without its kind of public verification is a fault of the deployment, never a package
-    /// whose code does not verify.
+    /// Only an export for the authority completes with a manifest (a report completes without one, <see cref="CompleteReportExportHandler"/>; the
+    /// other kinds are refused by <see cref="GenerateExportJob"/>): its kind is <see cref="PublicVerificationKind.AuthorityExport"/>. A kind without
+    /// its kind of public verification is a fault of the deployment, never a package whose code does not verify.
     /// </remarks>
     public static RegisterPublicVerificationV1 Registered(ExportJob job, CompleteExportGenerationCommand completion) => new(
         completion.VerificationCode,
@@ -210,7 +210,8 @@ internal sealed class CompleteExportGenerationHandler(ReportingDbContext context
         }));
         job.Status = nameof(ExportJobStatus.Completed);
         job.CompletedAtUtc = completed;
-        job.ExpiresAtUtc = ExportJobs.ExpiresAt(Instant.FromDateTimeUtc(completed)).ToDateTimeUtc();
+        // completed may be the start read from SQL, whose kind is not Utc: a clock behind the request (the start is then the request).
+        job.ExpiresAtUtc = ExportJobs.ExpiresAt(ExportReads.Moment(completed)).ToDateTimeUtc();
         job.RowCount = command.RowCount;
         job.CutoffJson = command.CutoffJson;
         job.ManifestSha256 = command.ManifestSha256;

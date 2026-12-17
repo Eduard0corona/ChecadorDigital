@@ -15,6 +15,8 @@ import { Link, useLocation } from 'react-router';
 import { useHoldsOverOthers } from '../../app/session';
 import { pageParams, PAGE_SIZE } from './paging';
 import { SchedulesTabs } from './SchedulesTabs';
+import { describeSchedule, readSchedule } from './summary';
+import { modeOfKind, newVersionPath, versionSavedOf } from './version';
 
 /** The permission of the writes on the templates (07: POST /work-schedules); reading needs Policy.View, which the route asks for. */
 export const MANAGE_PERMISSION = 'Policy.Manage';
@@ -64,15 +66,18 @@ function useAllWorkSchedules() {
 }
 
 /**
- * UX-095, minimal (10 BLK-F1-004: "crear un horario fijo y asignarlo"): the templates of schedule of the tenant with the figures of their last version,
- * computed by the API with the legal parameters in force (RN-045, RN-047), and the way to a new one. The assignments of the templates are the other
- * section of Horarios.
+ * UX-095 (10 BLK-F1-004: "crear un horario fijo y asignarlo"; BLK-F2-003 parts 3m-3 and 3m-4): the templates of schedule of the tenant with their kind,
+ * their schedule in words and the figures of their last version, computed by the API with the legal parameters in force (RN-045, RN-047), the way to a
+ * new one and, for each template with a schedule, to a new version of it from a day ("editar una plantilla en uso pide fecha efectiva y crea versión").
+ * The assignments of the templates are another section of Horarios.
  */
 export function SchedulesPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const canManage = useHoldsOverOthers(MANAGE_PERMISSION);
-  const created = createdOf(useLocation().state);
+  const location = useLocation();
+  const created = createdOf(location.state);
+  const savedVersion = versionSavedOf(location.state);
   const list = useAllWorkSchedules();
   const schedules = list.data?.pages.flatMap((page) => page.items) ?? [];
   const columns = useMemo<ColumnDef<WorkScheduleSummary>[]>(
@@ -87,6 +92,12 @@ export function SchedulesPage() {
         header: t(($) => $.page.schedules.list.kind),
         id: 'kind',
         cell: ({ row }) => kindLabel(t, row.original.kind),
+      },
+      {
+        // The schedule as the definition of the last version says it (the days and their segments, the band and the target of a flexible one).
+        header: t(($) => $.page.schedules.list.schedule),
+        id: 'schedule',
+        cell: ({ row }) => describeSchedule(t, readSchedule(row.original.lastVersion.definition)),
       },
       {
         header: t(($) => $.page.schedules.list.workdayType),
@@ -119,8 +130,30 @@ export function SchedulesPage() {
           </span>
         ),
       },
+      // A new version is a write of the templates (07: POST /work-schedules/{workScheduleId}/versions): the way to it is shown to whom may write them,
+      // and the API decides. A template without a schedule has nothing to change, and a kind this web does not know is not written here.
+      ...(canManage
+        ? [
+            {
+              header: t(($) => $.page.schedules.list.actions),
+              id: 'actions',
+              cell: ({ row }) =>
+                modeOfKind(row.original.kind) === null ? null : (
+                  <Link
+                    aria-label={t(($) => $.page.schedules.list.newVersionLabel, {
+                      code: row.original.code,
+                    })}
+                    className="whitespace-nowrap text-primary underline underline-offset-4"
+                    to={newVersionPath(row.original.id)}
+                  >
+                    {t(($) => $.page.schedules.list.newVersion)}
+                  </Link>
+                ),
+            } satisfies ColumnDef<WorkScheduleSummary>,
+          ]
+        : []),
     ],
-    [t],
+    [t, canManage],
   );
 
   return (
@@ -155,6 +188,15 @@ export function SchedulesPage() {
             </Link>
           )}
         </div>
+      )}
+      {savedVersion !== null && (
+        <p className="rounded-card border border-border p-4" role="status">
+          {t(($) => $.page.schedules.versioned, {
+            number: savedVersion.number,
+            code: savedVersion.code,
+            date: formatLocalDate(savedVersion.validFrom),
+          })}
+        </p>
       )}
       {list.isPending && <LoadingRows />}
       {list.isError && (

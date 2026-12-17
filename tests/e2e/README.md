@@ -16,7 +16,14 @@ descarga con su BOM y el nombre que da la API; pasada, la página pide confirmar
 21d) la siembra deja al trabajador tres notificaciones sin leer, escritas en `notif.Notification` como las escribirán
 los productores de la parte 21e, y `specs/web-notifications.spec.ts` sigue la campana del encabezado hasta la bandeja
 (UX-040): abre dos (cada una se marca leída y lleva a su pantalla), marca todo como leído y filtra las sin leer, con axe
-y capturas a 360 y 1280 px.
+y capturas a 360 y 1280 px. Desde BLK-F1-031 (parte 31f) la siembra registra además en `plat.PublicVerificationRecord` el
+código del paquete dorado `tramos.zip` de `jornada-verify`, y `specs/web-verify.spec.ts` recorre sin sesión la página
+pública de verificación (UX-132, `/verificar`): vacía, con axe y capturas en claro y oscuro a 360 y 1280 px; un código
+que no existe ("No coincide") y el del paquete ("Auténtico — generado el 09-mar-2027 por …"); el paquete con un byte
+cambiado en `datos/marcajes.csv` ("No coincide · datos/marcajes.csv", sin ninguna petición) y el íntegro, del que solo
+salen `manifest.json` y `manifest.jws`. Las llaves de desarrollo de la API no firmaron el paquete dorado, así que la
+plataforma responde "No coincide" a ese POST. Son tres consultas a `/verify`, dentro de la cuota de 10 cada 15 minutos
+por dirección; varias corridas seguidas en local pueden recibir 429.
 
 `pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
 porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.

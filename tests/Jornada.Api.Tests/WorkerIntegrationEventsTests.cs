@@ -1,10 +1,10 @@
-extern alias Identity;
 extern alias Worker;
 
-using System.Reflection;
 using System.Text.RegularExpressions;
 using Jornada.Application;
 using Jornada.Infrastructure.Outbox;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.Organization.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,7 +26,7 @@ public sealed partial class WorkerIntegrationEventsTests
     public void Every_event_the_hosts_publish_is_consumed_by_the_worker_or_declared_without_consumer()
     {
         var registry = WorkerRegistry();
-        var published = PublishedIntegrationEvents.Of(HostAssemblies());
+        var published = PublishedIntegrationEvents.Of(HostAssemblies.All());
 
         published.Problems.ShouldBeEmpty();
         published.Types.ShouldContain(typeof(PunchRecordedV1), "control: the scan finds the events of a module (TimeTracking, inside an async handler)");
@@ -42,13 +42,29 @@ public sealed partial class WorkerIntegrationEventsTests
     public void Every_event_declared_without_consumer_is_published_and_still_has_no_consumer()
     {
         var registry = WorkerRegistry();
-        var published = PublishedIntegrationEvents.Of(HostAssemblies()).Types;
+        var published = PublishedIntegrationEvents.Of(HostAssemblies.All()).Types;
 
         var consumed = registry.DeclaredWithoutConsumer.Where(type => registry.HandlersOf(type).Count > 0).Select(static type => type.FullName).Order(StringComparer.Ordinal);
         consumed.ShouldBeEmpty("its consumer arrived: remove its AddIntegrationEventWithoutConsumer, which the worker now ignores");
 
         var unpublished = registry.DeclaredWithoutConsumer.Where(type => !published.Contains(type)).Select(static type => type.FullName).Order(StringComparer.Ordinal);
         unpublished.ShouldBeEmpty("no code of the hosts publishes it any more: remove its AddIntegrationEventWithoutConsumer");
+    }
+
+    [Fact]
+    public void The_worker_notifies_a_punch_validated_a_missing_punch_and_a_version_of_the_agreement_to_accept()
+    {
+        // BLK-F1-021 part 21e-2: N-12, N-14 and N-25 have their consumer in Notifications, and none of their events is declared without consumer any more.
+        var registry = WorkerRegistry();
+
+        foreach (var type in new[] { typeof(PunchStatusChangedV1), typeof(MissingPunchDetectedV1), typeof(AgreementVersionPublishedV1) })
+        {
+            registry.HandlersOf(type).Select(static handler => handler.Assembly.GetName().Name)
+                .ShouldContain("Jornada.Modules.Notifications", $"{type.Name}: its notification is written by the worker");
+            registry.DeclaredWithoutConsumer.ShouldNotContain(type);
+        }
+
+        registry.HandlersOf(typeof(AgreementVersionPublishedV1)).Count.ShouldBe(2, "and Compliance still rebuilds the standings of the workers of the employer");
     }
 
     [Fact]
@@ -113,28 +129,6 @@ public sealed partial class WorkerIntegrationEventsTests
 
     private static bool Knows(IntegrationEventRegistry registry, Type eventType) =>
         registry.TryResolve(IntegrationEventRegistry.NameOf(eventType), out var known) && known == eventType;
-
-    /// <summary>The assemblies of this solution that the three hosts load: each host and every <c>Jornada.*</c> assembly it references, transitively.</summary>
-    private static List<Assembly> HostAssemblies()
-    {
-        var seen = new Dictionary<string, Assembly>(StringComparer.Ordinal);
-        var pending = new Stack<Assembly>([typeof(WorkerHost).Assembly, typeof(ModuleRegistration).Assembly, typeof(Identity::Program).Assembly]);
-        while (pending.TryPop(out var assembly))
-        {
-            if (!seen.TryAdd(assembly.GetName().Name!, assembly))
-            {
-                continue;
-            }
-
-            foreach (var reference in assembly.GetReferencedAssemblies().Where(static r => r.Name!.StartsWith("Jornada.", StringComparison.Ordinal)))
-            {
-                pending.Push(Assembly.Load(reference));
-            }
-        }
-
-        seen.Keys.ShouldContain("Jornada.Modules.Compliance", "control: the modules are reached through the hosts");
-        return [.. seen.Values];
-    }
 
     /// <summary>
     /// The names of events in a script that names the table of the outbox, in any form: whatever writes it (INSERT, MERGE, OUTPUT INTO) names it. A literal

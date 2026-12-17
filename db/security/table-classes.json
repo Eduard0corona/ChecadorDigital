@@ -244,6 +244,9 @@
     "rep.DailyEmployeeFact": {
       "class": "Projection"
     },
+    "rep.ExportEmployee": {
+      "class": "Mutable"
+    },
     "rep.ExportFile": {
       "class": "AppendOnly",
       "retentionDelete": true
@@ -288,6 +291,21 @@
         "UpdatedByUserId"
       ]
     },
+    "sched.ShiftOverride": {
+      "class": "Mutable"
+    },
+    "sched.ShiftRotation": {
+      "class": "ContentImmutable",
+      "mutableColumns": [
+        "Name",
+        "Status",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
+    "sched.ShiftRotationCrew": {
+      "class": "Mutable"
+    },
     "sched.WorkModeAssignment": {
       "class": "ContentImmutable",
       "mutableColumns": [
@@ -304,6 +322,9 @@
       "mutableColumns": [
         "ValidTo"
       ]
+    },
+    "sched.WorkWeekDistribution": {
+      "class": "Mutable"
     },
     "time.EmployeePunchState": {
       "class": "Suppressible",

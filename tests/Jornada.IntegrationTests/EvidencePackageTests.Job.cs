@@ -56,7 +56,9 @@ public sealed partial class EvidencePackageTests
         // One file, the package, under the prefix of its tenant and export, with exactly the bytes its row describes.
         var (export, file, zip) = await StoredAsync(world, job);
         (export.Status, export.StartedAtUtc, export.CompletedAtUtc, export.ExpiresAtUtc, export.RowCount, export.ErrorCode)
-            .ShouldBe((nameof(ExportJobStatus.Completed), NowInRow, NowInRow, NowInRow.AddDays(7), 9, null), "two workdays, four punches and three workers");
+            .ShouldBe(
+                (nameof(ExportJobStatus.Completed), NowInRow, NowInRow, NowInRow.AddDays(7), 12, null),
+                "two workdays, four punches, three workers and a row without agreement per worker");
         (file.FileName, file.ContentType).ShouldBe(($"paquete-probatorio-{job:D}.zip", "application/zip"));
         file.BlobPath.ShouldStartWith($"{TestDatabase.TenantA.Value:D}/{job:D}/");
         (Convert.ToHexString(SHA256.HashData(zip)), (long)zip.Length).ShouldBe((Convert.ToHexString(file.Sha256), file.SizeBytes));
@@ -76,6 +78,7 @@ public sealed partial class EvidencePackageTests
             $"pruebas/2027-03-05/{Ana.Value:D}.json",
             $"ledger/{Ana.Value:D}.jsonl",
             "datos/correcciones.csv",
+            "datos/convenios.csv",
             "anclajes/2027-03-01.json", "anclajes/2027-03-02.json", "anclajes/2027-03-03.json", "anclajes/2027-03-04.json", "anclajes/2027-03-05.json",
             "anclajes/2027-03-06.json",
             "manifest.json", "manifest.jws",
@@ -112,7 +115,7 @@ public sealed partial class EvidencePackageTests
         var published = await PublishedAsync(world.Keys);
 
         // A byte of each CSV changed and the package zipped again: the verification of the files names that CSV, and the manifest still verifies.
-        foreach (var path in new[] { "datos/jornadas.csv", "datos/marcajes.csv", "datos/trabajadores.csv", "datos/correcciones.csv" })
+        foreach (var path in new[] { "datos/jornadas.csv", "datos/marcajes.csv", "datos/trabajadores.csv", "datos/correcciones.csv", "datos/convenios.csv" })
         {
             var tampered = Entries(Rezip(package, path, static bytes => Flip(bytes, bytes.Length / 2)));
             var verdict = Files(manifest, tampered);
@@ -290,7 +293,7 @@ public sealed partial class EvidencePackageTests
         await RunJobAsync(world, second);
         var (secondExport, _, secondZip) = await StoredAsync(world, second);
         var secondRecord = await RegisteredAsync(world, second);
-        (secondRecord.Code, secondRecord.EmployerLegalName, secondRecord.RecordCount).ShouldBe((secondExport.VerificationCode, null, 9));
+        (secondRecord.Code, secondRecord.EmployerLegalName, secondRecord.RecordCount).ShouldBe((secondExport.VerificationCode, null, 12));
         var employer = VerifyWithTheVerifierAlone(secondZip, await PublishedAsync(world.Keys)).Manifest.Employer;
         (employer.LegalName, employer.Rfc).ShouldBe(("Ana Torres López", "TOLA800101AB1"));
         (await PunchPipelineTests.EventsAsync(world.Anchors.Database))
