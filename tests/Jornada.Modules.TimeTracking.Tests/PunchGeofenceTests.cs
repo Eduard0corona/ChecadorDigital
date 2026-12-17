@@ -165,6 +165,10 @@ public sealed class PunchGeofenceTests
         public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public ValueTask<EscalationRecipient> GetEscalationRecipientAsync(
+            EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public ValueTask<PunchPolicies> GetTenantPunchPoliciesAsync(Instant instant, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public ValueTask<WorkSiteEmployers?> GetWorkSiteEmployersAsync(Guid workSite, CancellationToken cancellationToken) => throw new NotSupportedException();

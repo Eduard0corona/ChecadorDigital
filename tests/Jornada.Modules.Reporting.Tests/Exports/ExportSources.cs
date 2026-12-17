@@ -317,6 +317,10 @@ internal sealed class OrganizationDouble(EmployerProfile? profile) : IOrganizati
     public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public ValueTask<EscalationRecipient> GetEscalationRecipientAsync(
+        EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 

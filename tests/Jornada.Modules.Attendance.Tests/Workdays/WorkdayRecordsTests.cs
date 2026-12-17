@@ -34,7 +34,7 @@ public sealed class WorkdayRecordsTests
 
     private static readonly WorkdayPolicies Policies = new(
         Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.FromMinutes(5), true,
-        null, Duration.FromMinutes(10));
+        null, Duration.FromMinutes(10), Duration.FromDays(2));
 
     private static readonly WorkdayRuleSetSources Sources = new(
         Policies,

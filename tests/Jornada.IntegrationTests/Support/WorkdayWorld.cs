@@ -46,11 +46,15 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
 
     public static readonly Guid ClockOut = Guid.Parse("0199c000-0000-7000-8000-000000000102");
 
-    private static readonly WorkdayPolicies Policies = new(
-        Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false,
-        Duration.FromMinutes(7), Duration.FromMinutes(10));
-
     public Instant Now { get; set; }
+
+    /// <summary>Her <c>missing_punch_escalation_days</c> (RN-025): the default of 03 §12.3, 2 days, unless the test says otherwise (BLK-F1-017 part 17d-3b).</summary>
+    public int EscalationDays { get; set; } = 2;
+
+    /// <summary>Her policies on every date while she is placed.</summary>
+    public WorkdayPolicies Policies => new(
+        Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false,
+        Duration.FromMinutes(7), Duration.FromMinutes(10), Duration.FromDays(EscalationDays));
 
     public IReadOnlyList<PunchInForce> Punches { get; set; } = [];
 
@@ -246,13 +250,23 @@ internal sealed class WorkdayWorld : IClock, ISchedulingQueries, ITimeTrackingQu
     private sealed class Organization(WorkdayWorld world) : IOrganizationQueries
     {
         public ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(employee == Ana && world.Placed ? Policies : null);
+            ValueTask.FromResult(employee == Ana && world.Placed ? world.Policies : null);
 
         public ValueTask<CorrectionPolicies?> GetCorrectionPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        /// <summary>Her direct manager of <see cref="Managers"/> on the date of <paramref name="instant"/> in Mexico City, as Organization reads it.</summary>
         public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            ValueTask.FromResult(employee == Ana && world.Placed
+                ? world.Managers.LastOrDefault(period => period.Covers(instant.InZone(DateTimeZoneProviders.Tzdb["America/Mexico_City"]).Date))?.Manager
+                : null);
+
+        /// <summary>Her direct manager now and the one of the date from <see cref="Managers"/>, with the rule of Organization (D63).</summary>
+        public async ValueTask<EscalationRecipient> GetEscalationRecipientAsync(
+            EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken) =>
+            Jornada.Modules.Organization.Employees.EscalationRecipients.Of(
+                await GetDirectManagerAsync(employee, instant, cancellationToken),
+                employee == Ana ? world.Managers.LastOrDefault(period => period.Covers(workdayDate))?.Manager : null);
 
         public ValueTask<EmployeePlacements?> GetEmployeePlacementsAsync(EmployeeId employee, CancellationToken cancellationToken) =>
             ValueTask.FromResult<EmployeePlacements?>(employee != Ana

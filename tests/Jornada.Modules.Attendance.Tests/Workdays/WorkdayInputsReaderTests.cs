@@ -34,7 +34,7 @@ public sealed class WorkdayInputsReaderTests
     private static readonly Guid Department = Guid.CreateVersion7();
     private static readonly WorkdayPolicies Policies = new(
         Duration.FromMinutes(120), Duration.FromHours(3), Duration.FromHours(2), Duration.FromHours(14), Duration.FromSeconds(45), Duration.FromMinutes(5), false,
-        null, Duration.FromMinutes(10));
+        null, Duration.FromMinutes(10), Duration.FromDays(2));
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -454,6 +454,10 @@ public sealed class WorkdayInputsReaderTests
             throw new NotSupportedException();
 
         public ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public ValueTask<EscalationRecipient> GetEscalationRecipientAsync(
+            EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public ValueTask<PunchContext?> GetPunchContextAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken) =>

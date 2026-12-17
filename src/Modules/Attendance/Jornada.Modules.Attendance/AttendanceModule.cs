@@ -9,6 +9,7 @@ using Jornada.SharedKernel;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Jornada.Modules.Attendance;
 
@@ -38,6 +39,9 @@ public static class AttendanceModule
         services.AddScoped<IAttendanceQueries, AttendanceQueries>();
 
         // MissingPunchDetectedV1 is consumed by Notifications (N-14, BLK-F1-021 part 21e-2), which removed its declaration without consumer (ADR-IMP-008).
+        // MissingPunchEscalatedV1 (RN-025, D59; BLK-F1-017 part 17d-3b) has no consumer yet: the worker marks its messages processed, and the reconciliation
+        // of Notifications recovers what they did not deliver. 07 §5.2 gives it to Notifications, whose part 21g removes this line.
+        services.AddIntegrationEventWithoutConsumer<MissingPunchEscalatedV1>();
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
     }
 
@@ -46,8 +50,9 @@ public static class AttendanceModule
     /// consumer of <c>WorkdayInputsChangedV1</c> that queues the dates to recalculate in <c>att.RecalcQueue</c>, the one of <c>AgreementAcceptedV1</c> that
     /// queues those an acceptance of the agreement of register can tie (BLK-F1-020 part 20h), the job of the tenant that recalculates
     /// them, in the queue <c>recalc</c> (05 §9.2, §11.2; BLK-F1-017 part 17c-2), and the recurring <c>MissingPunchDetectionJob</c> that queues the open
-    /// workdays whose deadline passed, every 5 minutes and per tenant, in the queue <c>default</c> (05 §9.2, RN-025 a; part 17d-2). It needs the
-    /// <c>ITenantDirectory</c> of the Platform module.
+    /// workdays whose deadline passed, every 5 minutes and per tenant, in the queue <c>default</c> (05 §9.2, RN-025 a; part 17d-2), and since part 17d-3b
+    /// escalates the missing punches whose deadline passed behind the switch of the platform <c>Attendance:MissingPunchEscalation:Enabled</c>, off by
+    /// default (<see cref="MissingPunchEscalationOptions"/>; RN-025, D59). It needs the <c>ITenantDirectory</c> of the Platform module.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection.</returns>
@@ -61,6 +66,9 @@ public static class AttendanceModule
         services.TryAddScoped<IWorkdayRecalculationJobs, HangfireWorkdayRecalculationJobs>();
         services.TryAddScoped<RecalculateWorkdaysJob>();
         services.TryAddScoped<MissingPunchDetectionFanOut>();
+        services.AddOptions<MissingPunchEscalationOptions>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<MissingPunchEscalationOptions>, MissingPunchEscalationOptionsSetup>());
+        services.TryAddScoped<MissingPunchEscalator>();
         services.TryAddScoped<MissingPunchDetectionJob>();
         services.AddHostedService<MissingPunchDetectionSchedule>();
         return services;
