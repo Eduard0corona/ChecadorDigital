@@ -76,8 +76,11 @@ internal sealed record WorkdayBreakView(WorkdayPunchView? Start, WorkdayPunchVie
 /// when a correction declared it (<see cref="WorkdayViews.EvidenceOf"/>); null when TimeTracking does not answer for the punch.
 /// </param>
 /// <param name="IsEstimated">Whether the time is an estimate: true unless <see cref="TimeEvidenceStatus"/> is <c>ServerObserved</c> (07 §4.7).</param>
-/// <param name="IsCorrected">Whether a correction changed or added it (RN-162): the time is then the corrected one, not the original.</param>
-/// <param name="IsDisputed">Whether a correction resolved by the employer affects it (RN-162).</param>
+/// <param name="IsCorrected">
+/// Whether a correction changed or added it (RN-162) when the workday was calculated, as its time and its status: the time is then the corrected one, not
+/// the original (<see cref="WorkdayViews.MarksOf"/>).
+/// </param>
+/// <param name="IsDisputed">Whether a correction resolved by the employer affected it (RN-162) when the workday was calculated.</param>
 internal sealed record WorkdayPunchView(
     Guid PunchId,
     string Type,
@@ -141,7 +144,8 @@ internal static class WorkdayViews
     /// <summary>Instants of 07 §1.8: RFC 3339 in UTC with milliseconds.</summary>
     public static readonly InstantPattern InstantText = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
 
-    private static readonly OffsetDateTimePattern OffsetText = OffsetDateTimePattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fffo<+HH:mm>");
+    /// <summary>07 <c>OffsetDateTime</c> as the server writes it: <c>2026-11-09T09:02:11.482-06:00</c>.</summary>
+    public static readonly OffsetDateTimePattern OffsetText = OffsetDateTimePattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fffo<+HH:mm>");
 
     private static readonly InstantPattern StoredInstant = InstantPattern.ExtendedIso;
 
@@ -165,6 +169,26 @@ internal static class WorkdayViews
             {
                 AddId(ids, taken, "start");
                 AddId(ids, taken, "end");
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>
+    /// The ids of every punch of <paramref name="record"/>, each once: those its segments show, those the calculation linked to it (P-4) and those it left
+    /// out as invalidated (<see cref="WorkdayRecords"/>).
+    /// </summary>
+    public static IReadOnlyCollection<Guid> AllPunchesOf(WorkdayRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        HashSet<Guid> ids = [.. PunchesOf(record)];
+        using var document = JsonDocument.Parse(record.SegmentsJson);
+        foreach (var name in (ReadOnlySpan<string>)["punches", "invalidated"])
+        {
+            if (document.RootElement.TryGetProperty(name, out var punches))
+            {
+                ids.UnionWith(punches.EnumerateArray().Select(static punch => punch.GetGuid()));
             }
         }
 
@@ -260,6 +284,7 @@ internal static class WorkdayViews
         var at = StoredInstant.Parse(punch.GetProperty("at").GetString()!).GetValueOrThrow();
         var found = evidence.GetValueOrDefault(id);
         var status = EvidenceOf(found, at);
+        var (corrected, disputed) = MarksOf(punch, found);
         return new WorkdayPunchView(
             id,
             punch.GetProperty("type").GetString()!,
@@ -269,9 +294,23 @@ internal static class WorkdayViews
             punch.GetProperty("status").GetString()!,
             status,
             IsEstimated(status),
-            found?.Corrected ?? false,
-            found?.Disputed ?? false);
+            corrected,
+            disputed);
     }
+
+    /// <summary>
+    /// The marks <c>Corrected</c> and <c>Disputed</c> of a punch of <c>SegmentsJson</c> (RN-162): those the calculation stored with its time and its status
+    /// (<see cref="WorkdayRecords"/>, since BLK-F1-022 part 22a-2), so a punch never contradicts the workday while a recalculation is pending; for a row
+    /// calculated before, which lacks them, those of TimeTracking now (<paramref name="evidence"/>), or none when it does not answer for the punch.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (BLK-F1-022 part 22a-2): the window of a row calculated before the marks were stored, and changed by a correction applied after its
+    /// calculation, closes with the recalculation that the correction asks for (RN-162); until then its punch answers the marks in force.
+    /// </remarks>
+    internal static (bool Corrected, bool Disputed) MarksOf(JsonElement punch, PunchEvidence? evidence) =>
+        punch.TryGetProperty("corrected", out var corrected) && punch.TryGetProperty("disputed", out var disputed)
+            ? (corrected.GetBoolean(), disputed.GetBoolean())
+            : (evidence?.Corrected ?? false, evidence?.Disputed ?? false);
 
     private static WorkdayIncidentView Anomaly(JsonElement anomaly)
     {

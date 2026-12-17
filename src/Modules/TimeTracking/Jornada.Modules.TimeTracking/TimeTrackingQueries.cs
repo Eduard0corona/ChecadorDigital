@@ -186,6 +186,112 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database, IField
         ];
     }
 
+    /// <inheritdoc />
+    public async ValueTask<DayRecord> GetDayRecordAsync(
+        EmployeeId employee,
+        LocalDate workdayDate,
+        IReadOnlyCollection<Guid> punchIds,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(punchIds);
+        List<Guid> ids = [.. punchIds.Distinct()];
+        var punches = ids.Count == 0 ? [] : await PunchesOfDay(employee, ids).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var corrections = await CorrectionsOfDay(employee, workdayDate, ids).ToListAsync(cancellationToken).ConfigureAwait(false);
+        List<Guid> correctionIds = [.. corrections.Select(static row => row.Id)];
+        var steps = correctionIds.Count == 0
+            ? []
+            : await StepsOf(employee, correctionIds).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var annotations = ids.Count == 0 ? [] : await AnnotationsOf(employee, ids).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var stepsByCorrection = steps.ToLookup(static step => step.CorrectionId);
+        return new DayRecord(
+            [.. punches.Select(static row => row.ToPunch())],
+            [.. corrections.Select(row => CorrectionOf(row, stepsByCorrection[row.Id]))],
+            [.. annotations.Select(static row => new AnnotationOfDay(row.AnnotationId, row.PunchId, row.Text, Utc(row.RecordedAtUtc)))]);
+    }
+
+    /// <summary>
+    /// The punches of <paramref name="employee"/> among <paramref name="ids"/> as they were recorded (the punch, and the original time of its view) and as
+    /// they are in force (the view), in the order of RN-021. The ids go as one parameter (<c>OPENJSON</c>), whatever their number.
+    /// </summary>
+    internal IQueryable<DayPunchRecordColumns> PunchesOfDay(EmployeeId employee, List<Guid> ids) =>
+        from view in database.PunchViews.AsNoTracking()
+        join punch in database.Punches.AsNoTracking() on view.PunchId equals punch.Id
+        where view.EmployeeId == employee && punch.EmployeeId == employee && EF.Parameter(ids).Contains(view.PunchId)
+        orderby view.EffectiveOccurredAtUtc, punch.ReceivedAtUtc, view.PunchId
+        select new DayPunchRecordColumns
+        {
+            InForce = new InForceColumns
+            {
+                PunchId = view.PunchId,
+                EffectivePunchType = view.EffectivePunchType,
+                EffectiveOccurredAtUtc = view.EffectiveOccurredAtUtc,
+                ReceivedAtUtc = punch.ReceivedAtUtc,
+                CurrentStatus = view.CurrentStatus,
+                IsCorrected = view.IsCorrected,
+                IsDisputed = view.IsDisputed,
+                BreakType = punch.BreakType,
+                WorkdayDate = view.WorkdayDate,
+            },
+            PunchType = punch.PunchType,
+            OriginalOccurredAtUtc = view.OriginalOccurredAtUtc,
+            TimeEvidenceStatus = punch.TimeEvidenceStatus,
+            TrustedTimeSource = punch.TrustedTimeSource,
+            Folio = punch.Folio,
+            Channel = punch.Channel,
+            CaptureTimeZone = punch.CaptureTimeZone,
+            ReferenceTimeZone = punch.ReferenceTimeZone,
+        };
+
+    /// <summary>
+    /// The corrections of <paramref name="employee"/> that touch <paramref name="date"/>: their workday or their proposed workday is that date, or the punch
+    /// they correct or created is one of <paramref name="ids"/>; by when they were proposed and their id. Without their texts.
+    /// </summary>
+    internal IQueryable<PunchCorrection> CorrectionsOfDay(EmployeeId employee, LocalDate date, List<Guid> ids)
+    {
+        var day = date.ToDateOnly();
+        return database.PunchCorrections.AsNoTracking()
+            .Where(row => row.EmployeeId == employee
+                && (row.WorkdayDate == day
+                    || row.ProposedWorkdayDate == day
+                    || (row.TargetPunchId != null && EF.Parameter(ids).Contains(row.TargetPunchId.Value))
+                    || (row.CreatedPunchId != null && EF.Parameter(ids).Contains(row.CreatedPunchId.Value))))
+            .OrderBy(static row => row.ProposedAtUtc)
+            .ThenBy(static row => row.Id);
+    }
+
+    /// <summary>The steps of the corrections <paramref name="ids"/> of <paramref name="employee"/>, by their <c>seq</c>; without their notes.</summary>
+    internal IQueryable<StepColumns> StepsOf(EmployeeId employee, List<Guid> ids) =>
+        database.PunchCorrectionEvents.AsNoTracking()
+            .Where(row => row.EmployeeId == employee && EF.Parameter(ids).Contains(row.CorrectionId))
+            .OrderBy(static row => row.LedgerSeq)
+            .Select(static row => new StepColumns
+            {
+                EventId = row.Id,
+                CorrectionId = row.CorrectionId,
+                EventType = row.EventType,
+                FromStatus = row.FromStatus,
+                ToStatus = row.ToStatus,
+                ActorRole = row.ActorRole,
+                ActorKind = row.ActorKind,
+                ActorUserId = row.ActorUserId,
+                RecordedAtUtc = row.RecordedAtUtc,
+            });
+
+    /// <summary>The notes of <paramref name="employee"/> about the punches <paramref name="ids"/> (D30), oldest first.</summary>
+    internal IQueryable<AnnotationColumns> AnnotationsOf(EmployeeId employee, List<Guid> ids) =>
+        from annotation in database.PunchAnnotations.AsNoTracking()
+        join note in database.PunchNotes.AsNoTracking() on annotation.NoteId equals note.Id
+        where annotation.EmployeeId == employee && note.EmployeeId == employee && EF.Parameter(ids).Contains(annotation.PunchId)
+        orderby annotation.RecordedAtUtc, annotation.Id
+        select new AnnotationColumns
+        {
+            AnnotationId = annotation.Id,
+            PunchId = annotation.PunchId,
+            Text = note.Text,
+            RecordedAtUtc = annotation.RecordedAtUtc,
+        };
+
     /// <summary>
     /// The punches of <paramref name="employee"/> among <paramref name="ids"/> with the time they recorded and their marks in force (from the view) and how
     /// certain that time is (from the punch). The ids go as one parameter (<c>OPENJSON</c>), whatever their number.
@@ -296,6 +402,26 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database, IField
         return new PunchCoordinates(reading.Latitude, reading.Longitude, reading.AccuracyM, stored.Mocked, stored.Approximate);
     }
 
+    // A correction without its texts (its reason, its answers): the detail of the correction shows them under Correction.View.
+    private static CorrectionOfDay CorrectionOf(PunchCorrection row, IEnumerable<StepColumns> steps) => new(
+        row.Id,
+        LocalDate.FromDateOnly(row.WorkdayDate),
+        row.Kind,
+        row.Origin,
+        row.Status,
+        row.TargetPunchId,
+        row.CreatedPunchId,
+        row.ParentCorrectionId,
+        row.ProposedPunchType is { } type ? PunchCodes.CodeOf(PunchCodes.TypeOf(type)) : null,
+        row.ProposedOccurredAtUtc is { } at ? Utc(at) : null,
+        row.ProposedWorkdayDate is { } date ? LocalDate.FromDateOnly(date) : null,
+        row.ProposedByUserId,
+        Utc(row.ProposedAtUtc),
+        Utc(row.StatusChangedAtUtc),
+        row.ResponseDueAtUtc is { } due ? Utc(due) : null,
+        row.AppliedAtUtc is { } applied ? Utc(applied) : null,
+        [.. steps.Select(static step => step.ToStep())]);
+
     private static (DateTime Start, DateTime End) Bounds(Interval interval) =>
         interval.HasStart && interval.HasEnd
             ? (interval.Start.ToDateTimeUtc(), interval.End.ToDateTimeUtc())
@@ -315,7 +441,8 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database, IField
         public required Punch Punch { get; init; }
     }
 
-    private sealed class InForceColumns
+    /// <summary>The columns of a punch in force the calculation, the export and the detail of the day read.</summary>
+    internal sealed class InForceColumns
     {
         public required Guid PunchId { get; init; }
 
@@ -414,6 +541,85 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database, IField
         public required bool IsCorrected { get; init; }
 
         public required bool IsDisputed { get; init; }
+    }
+
+    /// <summary>The columns of a punch the detail of the day reads: as it was recorded and as it is in force.</summary>
+    internal sealed class DayPunchRecordColumns
+    {
+        public required InForceColumns InForce { get; init; }
+
+        public required string PunchType { get; init; }
+
+        public required DateTime OriginalOccurredAtUtc { get; init; }
+
+        public required string TimeEvidenceStatus { get; init; }
+
+        public required string TrustedTimeSource { get; init; }
+
+        public required string? Folio { get; init; }
+
+        public required string Channel { get; init; }
+
+        public required string CaptureTimeZone { get; init; }
+
+        public required string? ReferenceTimeZone { get; init; }
+
+        // A punch with a view is canonical (CK_Punch_Canonical): its folio and its reference zone are filled. Its break type as recorded goes only with a
+        // BreakStart as recorded.
+        public PunchOfDay ToPunch()
+        {
+            var recordedType = PunchCodes.CodeOf(PunchCodes.TypeOf(PunchType));
+            var receivedAt = Utc(InForce.ReceivedAtUtc);
+            return new PunchOfDay(
+                InForce.ToPunch(),
+                recordedType,
+                recordedType == PunchTypeCode.BreakStart && InForce.BreakType is not null ? PunchCodes.BreakCodeOf(InForce.BreakType) : null,
+                Utc(OriginalOccurredAtUtc),
+                TimeEvidenceStatus,
+                TrustedTimeSource,
+                PunchViews.NotBefore(TimeEvidenceStatus, receivedAt),
+                Canonical(Folio),
+                Channel,
+                CaptureTimeZone,
+                Canonical(ReferenceTimeZone));
+        }
+    }
+
+    /// <summary>The columns of a step of a correction the detail of the day reads.</summary>
+    internal sealed class StepColumns
+    {
+        public required Guid EventId { get; init; }
+
+        public required Guid CorrectionId { get; init; }
+
+        public required string EventType { get; init; }
+
+        public required string? FromStatus { get; init; }
+
+        public required string ToStatus { get; init; }
+
+        public required string ActorRole { get; init; }
+
+        public required string ActorKind { get; init; }
+
+        public required UserId? ActorUserId { get; init; }
+
+        public required DateTime RecordedAtUtc { get; init; }
+
+        public CorrectionStepOfDay ToStep() =>
+            new(EventId, EventType, FromStatus, ToStatus, ActorRole, ActorKind, ActorUserId, Utc(RecordedAtUtc));
+    }
+
+    /// <summary>The columns of a note of the worker the detail of the day reads.</summary>
+    internal sealed class AnnotationColumns
+    {
+        public required Guid AnnotationId { get; init; }
+
+        public required Guid PunchId { get; init; }
+
+        public required string? Text { get; init; }
+
+        public required DateTime RecordedAtUtc { get; init; }
     }
 
     /// <summary>The columns of a stored state of work.</summary>

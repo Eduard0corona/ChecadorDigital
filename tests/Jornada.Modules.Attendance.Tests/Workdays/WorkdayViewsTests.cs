@@ -101,7 +101,7 @@ public sealed class WorkdayViewsTests
         var entry = In($"{Monday}T09:00");
         var meal = BreakStart($"{Monday}T13:00");
         var back = BreakEnd($"{Monday}T13:30");
-        var exit = Out($"{Monday}T18:00");
+        var exit = Punch(PunchTypeCode.ClockOut, $"{Monday}T18:00", corrected: true);
         var record = Record(Calculate(Week(Monday, Monday), Later, entry, meal, back, exit).ShouldHaveSingleItem());
         Dictionary<Guid, PunchEvidence> evidence = new()
         {
@@ -172,6 +172,60 @@ public sealed class WorkdayViewsTests
     }
 
     [Fact]
+    public void RN_162_a_punch_answers_the_marks_it_was_calculated_with_while_a_recalculation_is_pending()
+    {
+        // The entry was calculated as observed; a correction accepted and then resolved by the employer moved it later (RN-164), and the workday is not
+        // calculated again yet. The exit was calculated as corrected; that correction was then withdrawn by another one.
+        var entry = In($"{Monday}T09:00");
+        var exit = Punch(PunchTypeCode.ClockOut, $"{Monday}T18:30", corrected: true);
+        var record = Record(Calculate(Week(Monday, Monday), Later, entry, exit).ShouldHaveSingleItem());
+        Dictionary<Guid, PunchEvidence> evidence = new()
+        {
+            [entry.PunchId] = new(entry.PunchId, entry.At, "ServerObserved", true, true),
+            [exit.PunchId] = new(exit.PunchId, exit.At - Duration.FromMinutes(30), "ServerObserved", false, false),
+        };
+
+        var view = WorkdayViews.Of(record, evidence);
+
+        var segment = view.Segments.ShouldHaveSingleItem();
+        (segment.Start!.OccurredAt, segment.Start.IsCorrected, segment.Start.IsDisputed)
+            .ShouldBe(("2027-03-08T15:00:00.000Z", false, false), "the time shown is the one calculated, and so are its marks");
+        (segment.End!.OccurredAt, segment.End.IsCorrected, segment.End.IsDisputed, segment.End.TimeEvidenceStatus)
+            .ShouldBe(("2027-03-09T00:30:00.000Z", true, false, "UnanchoredEstimate"));
+        view.Flags.ShouldBe(["Corrected"], "the flags of the workday and the marks of its punches say the same");
+    }
+
+    [Fact]
+    public void RN_162_a_row_calculated_before_the_marks_were_stored_answers_the_marks_of_TimeTracking()
+    {
+        var entry = In($"{Monday}T09:00");
+        var exit = Out($"{Monday}T18:00");
+        var record = Record(Calculate(Week(Monday, Monday), Later, entry, exit).ShouldHaveSingleItem());
+        record.SegmentsJson = Unmarked(record.SegmentsJson);
+        Dictionary<Guid, PunchEvidence> evidence = new()
+        {
+            [entry.PunchId] = new(entry.PunchId, entry.At, "ServerObserved", true, true),
+        };
+
+        var segment = WorkdayViews.Of(record, evidence).Segments.ShouldHaveSingleItem();
+
+        (segment.Start!.IsCorrected, segment.Start.IsDisputed).ShouldBe((true, true), "the window of a row written before part 22a-2 (SUPUESTO)");
+        (segment.End!.IsCorrected, segment.End.IsDisputed).ShouldBe((false, false), "TimeTracking does not answer for it");
+    }
+
+    [Fact]
+    public void Every_punch_of_a_row_is_found_the_linked_and_the_invalidated_too()
+    {
+        var entry = In($"{Monday}T09:00");
+        var voided = Out($"{Monday}T12:00", PunchStatusCode.Invalidated);
+        var exit = Out($"{Monday}T18:00");
+        var record = Record(Calculate(Week(Monday, Monday), Later, entry, voided, exit).ShouldHaveSingleItem());
+
+        WorkdayViews.PunchesOf(record).ShouldBe([entry.PunchId, exit.PunchId], ignoreOrder: true);
+        WorkdayViews.AllPunchesOf(record).ShouldBe([entry.PunchId, voided.PunchId, exit.PunchId], ignoreOrder: true);
+    }
+
+    [Fact]
     public void RN_026_the_breaks_deducted_and_the_alerts_of_the_breaks_are_shown()
     {
         var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
@@ -215,6 +269,25 @@ public sealed class WorkdayViewsTests
     }
 
     private static WorkdayRecord Record(WorkdayResult workday) => WorkdayRecords.New(Ana, workday, Placement, Sources);
+
+    // The segments as a row calculated before part 22a-2 kept them: its punches without the marks corrected and disputed.
+    private static string Unmarked(string segmentsJson)
+    {
+        var root = System.Text.Json.Nodes.JsonNode.Parse(segmentsJson)!;
+        foreach (var segment in root["segments"]!.AsArray())
+        {
+            foreach (var punch in new[] { segment!["start"], segment["end"] }.Concat(segment["breaks"]!.AsArray().SelectMany(static taken => new[] { taken!["start"], taken["end"] })))
+            {
+                if (punch is System.Text.Json.Nodes.JsonObject marked)
+                {
+                    marked.Remove("corrected").ShouldBeTrue();
+                    marked.Remove("disputed").ShouldBeTrue();
+                }
+            }
+        }
+
+        return root.ToJsonString();
+    }
 
     private static Dictionary<Guid, PunchEvidence> Observed(params WorkdayPunch[] punches) =>
         punches.ToDictionary(static punch => punch.PunchId, static punch => new PunchEvidence(punch.PunchId, punch.At, "ServerObserved", false, false));

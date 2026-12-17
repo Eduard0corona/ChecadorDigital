@@ -60,6 +60,20 @@ internal static class WorkdayRange
         return errors;
     }
 
+    /// <summary>
+    /// What is wrong with the date of the detail of a day (07 <c>/{workdayDate}</c>, BLK-F1-022 part 22a-2): <c>yyyy-MM-dd</c> of 2000–2099, as a range;
+    /// empty when nothing.
+    /// </summary>
+    public static IReadOnlyList<Error> CheckDate(string? workdayDate) =>
+        !TryParse(workdayDate, out var date) ? [Invalid("workdayDate", "La fecha de la jornada va en formato aaaa-mm-dd.")]
+        : !InCalendar(date) ? [Invalid("workdayDate", OutOfCalendar)]
+        : [];
+
+    /// <summary>The date of a request <see cref="CheckDate"/> found right.</summary>
+    /// <exception cref="InvalidOperationException">The date does not parse: the validator did not run.</exception>
+    public static LocalDate DateOf(string? workdayDate) =>
+        TryParse(workdayDate, out var date) ? date : throw new InvalidOperationException("A read of a workday ran without its validator.");
+
     /// <summary>The range of a request <see cref="Check"/> found right.</summary>
     /// <exception cref="InvalidOperationException">A date does not parse: the validator did not run.</exception>
     public static DateInterval Of(string? from, string? to) =>

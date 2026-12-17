@@ -102,12 +102,32 @@ public sealed class WorkdayRecordsTests
         taken.GetProperty("start").GetProperty("breakType").GetString().ShouldBe("Meal");
         taken.GetProperty("end").GetProperty("punchId").GetGuid().ShouldBe(back.PunchId);
         taken.GetProperty("closedByClockOut").GetBoolean().ShouldBeFalse();
+        (segment.GetProperty("start").GetProperty("corrected").GetBoolean(), segment.GetProperty("start").GetProperty("disputed").GetBoolean())
+            .ShouldBe((false, false), "the marks are written with the time and the status the calculation read");
         segments.RootElement.GetProperty("punches").EnumerateArray().Select(static id => id.GetGuid())
             .ShouldBe([entry.PunchId, meal.PunchId, back.PunchId, exit.PunchId]);
         segments.RootElement.GetProperty("anomalies").GetArrayLength().ShouldBe(0);
         segments.RootElement.GetProperty("invalidated").GetArrayLength().ShouldBe(0);
         segments.RootElement.GetProperty("nightMinutes").GetInt32().ShouldBe(0);
         record.CalendarSplitJson.ShouldBe($$"""[{"date":"2027-03-08","minutes":{{record.EffectiveMinutes}}}]""");
+    }
+
+    [Fact]
+    public void RN_162_the_segments_keep_the_marks_corrected_and_disputed_each_punch_was_calculated_with()
+    {
+        var entry = Punch(PunchTypeCode.ClockIn, $"{Monday}T08:40", corrected: true, disputed: true);
+        var exit = Punch(PunchTypeCode.ClockOut, $"{Monday}T18:00", corrected: true);
+        var workday = Calculate(Week(Monday, Monday), Later, entry, exit).ShouldHaveSingleItem();
+
+        var record = WorkdayRecords.New(Ana, workday, Placement, Sources);
+
+        using var segments = JsonDocument.Parse(record.SegmentsJson);
+        var segment = segments.RootElement.GetProperty("segments").EnumerateArray().ShouldHaveSingleItem();
+        (segment.GetProperty("start").GetProperty("corrected").GetBoolean(), segment.GetProperty("start").GetProperty("disputed").GetBoolean())
+            .ShouldBe((true, true));
+        (segment.GetProperty("end").GetProperty("corrected").GetBoolean(), segment.GetProperty("end").GetProperty("disputed").GetBoolean())
+            .ShouldBe((true, false));
+        record.CalculationVersion.ShouldBe(3, "the engine calculates the same from the same inputs: the marks are written, not calculated");
     }
 
     [Fact]

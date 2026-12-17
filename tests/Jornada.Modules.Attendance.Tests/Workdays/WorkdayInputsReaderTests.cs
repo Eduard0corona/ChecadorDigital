@@ -394,6 +394,10 @@ public sealed class WorkdayInputsReaderTests
 
         public ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
             EmployeeId employee, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<DayRecord> GetDayRecordAsync(
+            EmployeeId employee, LocalDate workdayDate, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     /// <summary>The legal values of <c>LFT-2026-05</c> the calculation reads, on any day; the keys and days it was asked.</summary>
