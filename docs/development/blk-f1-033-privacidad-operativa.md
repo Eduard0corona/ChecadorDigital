@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (17-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15). En este PR: la parte **33i-1a** (la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16).
+> **Estado (17-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16). En este PR: la parte **33i-1c-1** (los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17); Scheduling queda como 33i-1c-2.
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -26,9 +26,10 @@
 > 12. **33h-1 — herramienta administrativa:** `jornada-admin` como **contenedor privado en Azure** con identidad administrada y permisos mínimos, sin acceso SQL general (D56); `arco suprimir|bloquear` con tenant, alcance, folio, resolución autorizada, `dry-run`, `IsHeld()`, control de concurrencia, idempotencia, `AuditEntry` y resultado verificable (salida canónica con su SHA-256); Bicep del contenedor. **[#48]** **[espera 8c-2b]** (acceso a la red privada, decisión del dueño en BLK-F0-008).
 > 13. **33h-2 — `rectificar` y `oponer`:** la propuesta de corrección de BLK-F1-019 y el cambio del método o la regla de verificación asignada. **[#48]** para staging.
 > 14. **33i-1 — acceso, JSON:** el acceso de cada `IPersonalDataHandler` y el paquete `ArcoAccess` del motor de exportación (BLK-F1-029), en rebanadas por módulo (§16):
->     - **33i-1a** (§16, este PR): el miembro `DeliverAsync` del contrato, la forma canónica `jornada-arco-access/v1`, el paquete `ArcoAccess` en el motor y la entrega de Notifications;
+>     - **33i-1a** (§16, PR #449): el miembro `DeliverAsync` del contrato, la forma canónica `jornada-arco-access/v1`, el paquete `ArcoAccess` en el motor y la entrega de Notifications;
 >     - **33i-1b:** TimeTracking (el registro de jornada y las señales de riesgo); **[#48]** para la supresión de lo suprimible en staging;
->     - **33i-1c:** Organization y Scheduling;
+>     - **33i-1c-1** (§17, este PR): Organization, con los tres MINOR de la revisión de #449;
+>     - **33i-1c-2:** Scheduling;
 >     - **33i-1d:** Attendance, Reporting, Integrity y el aviso escalado de Notifications;
 >     - **33i-1e:** Compliance y Requests; **[#48]** como 33i-1b;
 >     - **33i-1f:** Identity.
@@ -1072,9 +1073,10 @@ Cada rebanada pasa sus líneas del inventario de `HandlerPending 33i-1` a `Handl
 
 | Rebanada | Almacenes | Notas |
 |---|---|---|
-| **33i-1a** (este PR) | `notif.Notification`, `notif.NotificationDelivery` (ya `Handled`) | El contrato, la forma, el paquete en el motor y la entrega de Notifications. |
+| **33i-1a** (PR #449) | `notif.Notification`, `notif.NotificationDelivery` (ya `Handled`) | El contrato, la forma, el paquete en el motor y la entrega de Notifications. |
 | **33i-1b — TimeTracking** | `time.Punch`, `PunchAttempt`, `PunchAnnotation`, `PunchStatusChange`, `PunchCorrection`, `PunchCorrectionEvent`, `PunchNote`, `EmployeePunchState`, `PunchView` (`TimeRecord`) y `time.RiskSignal` (`RiskSignals`) | El centro del acceso (08 §4.10: "extracto JSON"). Tiene correcciones que propone otra persona y notas de terceros. La supresión de `PunchNote` y `EmployeePunchState` (Suppressible) sigue el camino privilegiado de 33g-1. **[#48]** para staging. |
-| **33i-1c — Organization y Scheduling** | `org.Employee` (`TimeRecord` y `Account`), `Employment`, `EmployeeAssignment`, `ManagerAssignment`, `ManagerClosure`, `TeamMembership`, `Team`, `WorkSite`, `RoleAssignment`, `PolicyGroupMembership`, `PolicyValue`, `Invitation`; `sched.ScheduleAssignment`, `HybridPattern`, `WorkModeAssignment`, `ShiftOverride` | La relación laboral, las adscripciones y las asignaciones. |
+| **33i-1c-1 — Organization** (§17) | `org.Employee` (`TimeRecord` y `Account`), `Employment`, `EmployeeAssignment`, `ManagerAssignment`, `ManagerClosure`, `TeamMembership`, `Team`, `WorkSite`, `RoleAssignment`, `PolicyGroupMembership`, `PolicyValue`, `Invitation` | La relación laboral y las adscripciones. Se partió de 33i-1c porque Organization con Scheduling pasaba de 1 500 líneas. |
+| **33i-1c-2 — Scheduling** | `sched.ScheduleAssignment`, `HybridPattern`, `WorkModeAssignment`, `ShiftOverride` | Las asignaciones de horario y de modalidad. Siguen `HandlerPending 33i-1`. |
 | **33i-1d — Attendance, Reporting e Integrity** | `att.WorkdayRecord`, `att.MissingPunch`, `rep.DailyEmployeeFact`, `integ.LedgerEntry`, `integ.ChainHead` y `notif.MissingPunchEscalationNotice` (`Requests`) | Lo derivado del registro (08: los agregados "como parte del acceso") y las entradas de la cadena que nombran al titular. |
 | **33i-1e — Compliance y Requests** | `compl.AgreementAcceptance`, `ConsentEvent`, `EmployeeAgreementStatus`, `DpaAcceptance`, `ArcoRequest`, `ArcoRequestEvent`, `ArcoResolution`, `ArcoCommandRun`, `AuditEntry`, `AuditEntryNetwork`, `LegalHold`, `PurgeLogEntry`; `req.ApprovalStep`, `req.RequestNote` | De la bitácora, 08 §4.10 da "la parte que identifica al titular". **[#48]** para la supresión de `AuditEntryNetwork` y `RequestNote`. |
 | **33i-1f — Identity** | `identity.User`, `TenantMembership`, `ActivationCode`, `UserClaim`, `UserLogin`, `UserPasskey`, `UserToken`, `OpenIddictAuthorizations`, `OpenIddictTokens` | Viven en `Jornada.Infrastructure`, no en un módulo; la rebanada decide dónde se registra su handler. Entrega qué existe y cuándo, nunca un secreto (hash, token o llave). |
@@ -1275,3 +1277,167 @@ Revertir el commit. Sin migraciones, no queda nada en el esquema.
 - Las ejecuciones `Deliver` y la bitácora son append-only y se quedan.
 - Ningún endpoint envía `RequestExportV1` todavía, así que fuera de las pruebas no hay ninguno. Uno pendiente en una base local sería un tipo que el worker ya no conoce: se reintenta hasta quedar como veneno.
 - Notifications vuelve a su `AccessAsync` sin entrega.
+
+## 17. Acceso ARCO de Organization (parte 33i-1c-1)
+
+Es la rebanada 33i-1c del punto 14 del plan, partida en dos: Organization con Scheduling pasaba claramente de las 1 500 líneas por PR. Esta parte es **33i-1c-1**, Organization. Scheduling (`sched.ScheduleAssignment`, `HybridPattern`, `WorkModeAssignment` y `ShiftOverride`) queda como **33i-1c-2**, y sus cuatro líneas siguen `HandlerPending 33i-1`. Trae además los tres MINOR de la revisión de #449.
+
+Construye dos cosas:
+
+- los trece handlers completos de los doce almacenes de Organization (`org.Employee` tiene dos: la identificación en `TimeRecord` y el contacto en `Account`), cada uno con su acceso (`AccessAsync` y `DeliverAsync`) y todas las operaciones de `IRetentionHandler`;
+- sus trece líneas del inventario, de `HandlerPending 33i-1` a `Handled`.
+
+No tiene migraciones, endpoints, cambios al OpenAPI, tablas ni paquetes nuevos. `db/security/table-classes.json` no cambia. Organization referencia ahora `Compliance.Contracts`, solo su parte `Retention`, que la lista blanca de 05 §3.4 ya permitía.
+
+### Qué se construyó
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Base de los almacenes | `Organization/Retention/OrganizationStoreHandler.cs` | Lo común: el acceso del titular en el ámbito del tenant de la operación, la rectificación por edición auditada (`ByAuditedEdit`), el bloqueo ARCO que solo registra la resolución y, por omisión, la retención de una relación seudónima de `TimeRecord` (abajo). |
+| Qué se entrega de cada fila | `Organization/Retention/OrganizationAccess.cs` | Un `PersonalDataRecord` por fila del titular, campo por campo (abajo). |
+| Los trece handlers | `Organization/Retention/OrganizationHandlers.cs` | Uno por categoría y almacén. Se registran como `IPersonalDataHandler` en `OrganizationModule`. |
+| Inventario | `Compliance/Retention/PersonalDataInventory.cs` | Once líneas de `TimeRecord` y dos de `Account` pasan a `Handled`. |
+| MINOR de #449 | `Compliance/Retention/ArcoAccessPackages.cs`, `PersonalDataPipeline.cs`, `ArcoAccessExportTests.cs` | Abajo. |
+
+### Qué entrega cada almacén
+
+El titular es el trabajador de la solicitud (`SubjectEmployeeId`). Cada almacén entrega las filas que son suyas, con el id que entra a `ItemsSha256`. En ninguno se entrega:
+
+- quién creó, cambió, otorgó o revocó la fila (`CreatedByUserId`, `UpdatedByUserId`, `GrantedByUserId`, `RevokedByUserId`, `LegalWarningAcceptedByUserId`): es `Audit` (§2) y llega con 33i-1e;
+- el tenant ni el id del titular, que nombra el paquete;
+- `RowVersion`;
+- los cifrados ni los índices ciegos: CURP, RFC y NSS van en claro;
+- lo que es de otra persona o de la estructura del tenant.
+
+Los días van como fecha, los instantes en UTC al milisegundo y los ids como id.
+
+| Almacén (categoría) | Filas del titular | Id del registro | Campos | Lo que no se entrega |
+|---|---|---|---|---|
+| `org.Employee` (`TimeRecord`) | La suya | Su id | `givenNames`, `familyName`, `secondFamilyName`, `displayName`, `curp`, `rfc`, `nss` (descifrados), `age16Date`, `majorityDate`, `overtimeRestricted`, `dataLifecycleState`, `blockedAt`, `dissociatedAt`, `createdAt`, `updatedAt` | Los cifrados, los índices ciegos y el contacto (que es `Account`). |
+| `org.Employee` (`Account`) | La suya | Su id | `email`, `phone`, `usesKioskOnly` | — |
+| `org.Employment` | Sus relaciones laborales | Id de la fila | `employerId`, `employeeNumber`, `hireDate`, `seniorityDate`, `terminationDate`, `terminationReasonCode`, `isTrustedPosition`, `payPeriodFrequency`, `createdAt`, `updatedAt` | — |
+| `org.EmployeeAssignment` | Sus adscripciones | Id de la fila | `workSiteId`, `departmentId`, `position`, `validFrom`, `validTo`, `createdAt`, `updatedAt` | — |
+| `org.ManagerAssignment` | Donde ella es la subordinada (`EmployeeId`) | Id de la fila | `managerEmployeeId` (solo el id del jefe), `validFrom`, `validTo`, `createdAt`, `updatedAt` | Las filas donde ella es la jefa: son la adscripción de sus subordinados (`PREGUNTA ABIERTA` 39). |
+| `org.ManagerClosure` | Donde ella es la descendiente | `{ancestorEmployeeId}` | `ancestorEmployeeId`, `depth` | Las filas donde ella es la ancestra (pregunta 39). |
+| `org.TeamMembership` | Sus pertenencias | `{teamId}/{validFrom}` | `teamId`, `validFrom`, `validTo`, `createdAt`, `updatedAt` | Las pertenencias de los demás. |
+| `org.Team` | Los equipos que lidera (`LeaderEmployeeId`) | Id del equipo | `role` (`Leader`) y `status` | El nombre del equipo (`PREGUNTA ABIERTA` 41). |
+| `org.WorkSite` | Los centros a su cargo (`ResponsibleEmployeeId`) | Id del centro | `role` (`Responsible`) y `status` | El nombre, el código, la dirección y las coordenadas del centro (pregunta 41). |
+| `org.RoleAssignment` | Las del usuario de su cuenta en el tenant (cualquier estado de la membresía) y las del usuario que traiga el sujeto | Id de la fila | `role`, `scopeType`, `scopeId`, `validFrom`, `validTo`, `revokedAt`, `createdAt`, `updatedAt` | Quién otorgó o revocó. |
+| `org.PolicyGroupMembership` | Sus grupos de políticas | `{policyGroupId}/{validFrom}` | `policyGroupId`, `validFrom`, `validTo`, `source`, `createdAt`, `updatedAt` | El nombre del grupo. |
+| `org.PolicyValue` | Los valores fijados solo para ella (`ScopeType = 'Employee'`) | Id de la fila | `policy`, `key`, `value` (el texto JSON tal cual), `validFrom`, `validTo`, `changeReasonWithheld` (siempre `true`), `createdAt`, `updatedAt` | `ChangeReason`, texto libre de quien configuró el valor (`PREGUNTA ABIERTA` 40). Los valores de los demás niveles son la configuración del tenant. |
+| `org.Invitation` (`Account`) | Sus invitaciones | Id de la fila | `channel`, `status`, `sentAt`, `expiresAt`, `activatedAt`, `reminderCount`, `createdAt`, `updatedAt` | El código de activación, ni siquiera su id (`ActivationCodeId`). |
+
+### Retención, supresión y bloqueo: cómo falla cerrado
+
+06 §8 da a `org` la política R-LAB (disociar al terminar la relación laboral más 5 años; la disociación borra solo los datos personales de `org.Employee`) y a la cuenta R-CTA (borrar 90 días después de que termina). La matriz ARCO de 08 §4.10 nunca ordena suprimir `TimeRecord` ni `Account` por resolución: la cancelación es improcedente y se bloquea. Por eso:
+
+| Almacén | `SuppressAsync` (resolución) | `ExpireAsync` (plazo) | `BlockAsync` (resolución) |
+|---|---|---|---|
+| Relaciones seudónimas de `TimeRecord`: `EmployeeAssignment`, `ManagerAssignment`, `ManagerClosure`, `TeamMembership`, `Team`, `WorkSite`, `RoleAssignment`, `PolicyGroupMembership` | `NotApplicable(LegalObligation)` | `Dissociate`: no toca nada (la fila se conserva); `Block`: falla cerrado (BLK-F2-001); `Delete`: falla cerrado (R-LAB nunca borra) | Solo se registra la resolución |
+| `org.Employee` (`TimeRecord`), `org.Employment`, `org.PolicyValue` | `NotApplicable(LegalObligation)` | `Dissociate`: falla cerrado, va por el camino privilegiado (33g-1, PR #48); `Block` y `Delete`: como arriba | Solo se registra la resolución |
+| `org.Employee` (`Account`, el contacto) | Falla cerrado (camino privilegiado) | Falla cerrado: `Block` por BLK-F2-001 y lo demás por el camino privilegiado | Solo se registra la resolución |
+| `org.Invitation` (`Account`) | Borra las del titular, salvo lo retenido | `Delete` de las personas que elige el job (`OfSubjects`): el mismo código que la supresión; `RecordedBefore`, `Block` y `Dissociate`: fallan cerrado | Solo se registra la resolución |
+
+- **Falla cerrado** es lanzar una excepción con el motivo (la parte que lo cierra, sin datos personales). La tubería revierte toda la operación de la categoría y no escribe ni la bitácora de purga ni la auditoría.
+- **`IsHeld()` antes de borrar (D28).** El handler de las invitaciones pregunta al filtro una vez por trabajador con invitaciones, sin días propios (una invitación no tiene días: cualquier periodo de un hold la cubre). Lo retenido sale como `HeldSkipped` y no se toca; lo demás se borra en lotes de 500 dentro de la transacción de la tubería, y un conteo distinto revierte todo.
+- **Ninguna tabla append-only o probatoria se suprime por aquí.** `org.PolicyValue` es `ContentImmutable` y solo el camino privilegiado podría disociarla.
+- **Consecuencia:** la retención por plazo de `Account` falla entera mientras el contacto de `org.Employee` necesite la disociación (`CK_Employee_Channel` exige quiosco o `Dissociated` sin contacto). Hoy la supresión de las invitaciones solo se alcanza llamando a su handler; la tubería la alcanzará cuando 33g-1 cierre el contacto (`PREGUNTA ABIERTA` 42).
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El titular de `org` es el trabajador.** Una solicitud ARCO siempre nombra uno (`SubjectEmployeeId`). Un sujeto dado solo por usuario no encuentra nada en los almacenes del trabajador: una persona sin trabajador no tiene nada ahí. Solo `org.RoleAssignment`, cuyas filas nombran a un usuario, busca además el usuario de la cuenta del trabajador en el tenant, sea cual sea su estado.
+- `SUPUESTO:` **Las relaciones de `org` son seudónimas y se conservan** (R-LAB). La disociación borra los datos personales de `org.Employee`; las relaciones quedan con sus ids, así que para ellas `Dissociate` no toca nada y nunca se borran.
+- `SUPUESTO:` **El número de empleado identifica al trabajador** (08 §3 D01), así que la disociación de `org.Employment` va por el camino privilegiado con la de `org.Employee` en vez de conservar la fila tal cual (`PREGUNTA ABIERTA` 38).
+- `SUPUESTO:` **Bloqueo** (§4, `SUPUESTO` 11). El bloqueo de una resolución ARCO solo registra la resolución (`compl.ArcoCommandRun`, `Block`, 0 elementos); el estado `Blocked` del trabajador lo pone el job de retención de BLK-F2-001 pasada la fase activa, que es un parámetro legal del catálogo. Un bloqueo por plazo falla cerrado hasta entonces (`PREGUNTA ABIERTA` 37).
+- `SUPUESTO:` **El contacto va con la cuenta** (R-CTA) y nunca se suprime por resolución. Borrarlo por plazo exige disociar al trabajador, que solo hace el camino privilegiado: falla cerrado.
+- `SUPUESTO:` **Las invitaciones se borran por personas, no por antigüedad.** R-CTA cuenta desde que termina la cuenta, no desde la invitación; el job de BLK-F2-001 elige a las personas (`OfSubjects`).
+- `SUPUESTO:` **Sin datos de terceros.** Del jefe y del equipo, solo el id; del equipo que lidera y del centro a su cargo, solo el id, su papel y el estado. Las filas de sus subordinados no son suyas. El motivo de un valor de política es texto libre de otra persona y se retiene, y el registro lo dice.
+- **Sin registros** en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`: PRV-018 y TST-098 esperan las rebanadas que faltan y 33l-1. No se citan ids de criterios de aceptación.
+
+### MINOR de la revisión de #449
+
+1. **La prueba de otro tenant contaba solo en A** (`ArcoAccessExportTests`, `PRV_018_the_request_of_another_tenant_is_neither_asked_for_nor_read_nor_recorded`). `RowsAsync` recibe ahora el tenant y la prueba cuenta, en A y en B, cada uno bajo su RLS:
+   - `compl.ArcoCommandRun`;
+   - las entradas `ArcoAccessRequested` y `PersonalDataProcessed` de `compl.AuditEntry`;
+   - los mensajes `RequestExport` de `outbox.OutboxMessage`, que no tiene RLS, por su `TenantId`.
+
+   Además, B intenta registrar directamente la entrega de la solicitud de A (`RecordDeliveredAsync` en el ámbito de B, con dos categorías) y recibe `ArcoRequestNotFound`. La bitácora de B solo trae `ExportRequested`, el de su exportación forjada. La mutación que deja a `RecordDeliveredAsync` seguir sin la solicitud (como si corriera en B) se detecta: B intenta escribir las ejecuciones y la llave foránea compuesta a `ArcoResolution` (tenant, solicitud, SHA-256) lo impide con una `DbUpdateException` en vez de la negativa. Ninguna fila de B puede persistir: la RLS, el filtro de EF y esa llave lo impiden por separado.
+2. **La "carrera" era secuencial.** El comentario de la prueba 1 y de `RecordAgainAsync` dice ahora que registra después de la primera entrega (y la detiene la lectura previa de las ejecuciones). Una prueba nueva, `PRV_018_two_completions_of_one_access_at_the_same_time_deliver_it_once_and_the_loser_ends_refused`, corre dos `CompleteArcoAccessExportCommand` de la misma generación en paralelo, con `READ_COMMITTED_SNAPSHOT` como Azure SQL (05 §11.3). Es determinista: la prueba toma un candado `TABLOCKX` sobre `compl.ArcoCommandRun`, espera a que las dos completaciones esperen ese candado (`sys.dm_exec_requests`) y lo suelta.
+   - Antes, la perdedora terminaba en la `DbUpdateException` de `UQ_ArcoCommandRun_Execution`. El job la reintentaba, y el reintento encontraba la exportación completa.
+   - Ahora `RecordDeliveredAsync` traduce la violación de esa UQ (2601 o 2627) a `ArcoAccessAlreadyDelivered`, el mismo código que da la lectura previa (§16). La perdedora falla con ese código, su transacción se revierte, el job borra sus propios archivos y el intento de fallar la exportación no toca nada, porque ya la completó la ganadora.
+   - La prueba exige una ejecución por categoría, un `rep.ExportFile`, la exportación `Completed` y dos `PersonalDataProcessed` (las de la ganadora).
+3. **`ExecuteArcoMeasureCommand` con `Access` en modo real** escribía una ejecución `Deliver` sin paquete (`AccessAsync` solo cuenta), y la solicitud ya no podía pedir el suyo (`ArcoAccessAlreadyDelivered`). Ahora se rechaza antes de leer nada con 403 `ArcoAccessOnlyByPackage`: el acceso se entrega solo con `RequestArcoAccessCommand` y su exportación. La simulación (`DryRun`) sigue permitida y se registra como tal. La prueba `PRV_018_an_access_is_delivered_only_with_its_package_and_the_pipeline_only_simulates_it` lo comprueba, y después entrega el paquete una vez.
+
+### `PREGUNTA ABIERTA` (continúan las de §16)
+
+37. **El bloqueo ARCO pasada la fase activa.** El `SUPUESTO` 11 de §4 dice que pasada la fase activa se marca `DataLifecycleState = 'Blocked'`. ¿Lo marca la resolución en cuanto se ejecuta, o el job de plazo de BLK-F2-001? (Así: solo se registra la resolución, y un bloqueo por plazo falla cerrado hasta BLK-F2-001. Recomendación: que lo marque BLK-F2-001, que conoce la fase activa por el catálogo legal.)
+38. **El número de empleado al disociar.** ¿`retention.usp_DissociateEmployee` borra o sustituye `org.Employment.EmployeeNumber`, o lo conserva como dato laboral? (Así: la disociación de `org.Employment` falla cerrado hasta 33g-1. Recomendación: sustituirlo por un seudónimo dentro del procedimiento firmado.)
+39. **Los subordinados del titular.** ¿El acceso de un jefe entrega a quién supervisa (las filas de `ManagerAssignment` y `ManagerClosure` donde es jefe o ancestro)? (Así: no, son la adscripción de otras personas. Recomendación: mantenerlo así; si se quiere, entregar solo cuántos tiene a su cargo.)
+40. **El motivo de un valor de política.** ¿Se entrega `PolicyValue.ChangeReason`? (Así: no, `changeReasonWithheld`. Recomendación: mantenerlo así: lo escribió otra persona y puede nombrar a terceros.)
+41. **Los nombres del equipo y del centro.** ¿Se entregan el nombre del equipo que lidera y del centro a su cargo, o de su grupo de políticas? (Así: solo el id, el papel y el estado. Recomendación: entregarlos en el PDF de 33i-2 con los catálogos del tenant, no en el registro del titular.)
+42. **El contacto al vencer la cuenta.** R-CTA borra la cuenta 90 días después de que termina, pero `CK_Employee_Channel` no deja un trabajador sin contacto fuera del quiosco salvo disociado. ¿Se borra el contacto con R-CTA (y el trabajador pasa a quiosco) o espera la disociación de R-LAB? (Así: falla cerrado, y con él toda la retención por plazo de `Account`. Recomendación: que 33g-1 lo decida con #48.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| PRV-018 y 08 §4.10 (acceso al registro de jornada y a la cuenta: "Procede"), D56 (un almacén `Handled` entrega por el mismo contrato) | Los trece handlers, `OrganizationAccess`, `PersonalDataInventory` | `ArcoAccessExportTests.PRV_018_the_access_delivers_what_org_holds_of_the_worker_and_nothing_of_their_managers_subordinates_teams_or_tenant_B`; `PRV_018_a_worker_without_anything_in_org_gets_each_of_its_stores_delivered_empty`; `OrganizationAccessTests` (7) |
+| Protección de datos de terceros | `OrganizationAccess`, los filtros de cada handler | La prueba de integración 1 (el jefe y el equipo cambiaron; la subordinada, los nombres, el motivo y el código no salen); `OrganizationHandlersTests` (30) |
+| 07 §1.3, SEC-003, RLS (nada de otro tenant) | Los filtros de EF y la RLS de `org` | La prueba de integración 1 (un rol del usuario y un valor con el id del titular en B no salen); `OrganizationRetentionTests` (la invitación de B no se toca) |
+| D28 (`IsHeld()` antes de suprimir) | `InvitationHandler.EraseAsync`, `LegalHoldFilter` real | `OrganizationRetentionTests.D28_a_legal_hold_keeps_the_invitations_of_its_worker_and_the_deletion_by_term_or_by_resolution_takes_only_the_free_ones` |
+| 06 §8 (R-LAB, R-CTA), §4 `SUPUESTO` 11, D56 (falla cerrado lo que no se puede hacer) | `OrganizationStoreHandler`, `BlockByTermPending`, `PrivilegedPathPending` | `OrganizationRetentionTests.What_needs_the_privileged_path_or_the_job_of_BLK_F2_001_fails_closed_through_the_pipeline_and_the_block_of_a_resolution_records_only_it`; `OrganizationHandlersTests` |
+| Invariante 9, PRV-002 (sin datos personales en logs) | Los handlers no registran nada | La prueba de integración 1 (los logs, con EF en `Trace`, no traen ids, CURP, NSS, contacto ni nombres) |
+| D56 (el gate: un almacén `Handled` exige su handler) | `PersonalDataInventory`, `OrganizationModule` | `PersonalDataInventoryTests`, `PersonalDataInventoryGateTests` (Api.Tests) |
+| MINOR de #449 | `ArcoAccessPackages.RecordDeliveredAsync`, `PersonalDataPipeline` | Las tres pruebas de la sección anterior |
+
+### Pruebas
+
+- `tests/Jornada.Modules.Organization.Tests/Retention/OrganizationAccessTests.cs` (7): los campos exactos de cada registro y lo que nunca sale (ids de atribución, el código, el motivo, los cifrados).
+- `tests/Jornada.Modules.Organization.Tests/Retention/OrganizationHandlersTests.cs` (30), sin SQL: los trece pares y su rectificación, el bloqueo que no toca nada, un sujeto sin trabajador que no encuentra nada, la supresión `NotApplicable(LegalObligation)` de `TimeRecord` y la matriz de `ExpireAsync` con sus motivos.
+- `tests/Jornada.IntegrationTests/ArcoAccessExportTests.Organization.cs` (2), con SQL Server en Testcontainers y el motor real:
+  - **Ana con datos en los doce almacenes**: CURP y NSS cifrados como los escribe Organization, contacto, cuenta, su jefe cambió, su equipo cambió (y lidera uno), un centro a su cargo, un rol revocado, un grupo y un valor de política con motivo, su invitación con código. Alrededor: Bruno, sus dos jefes, Eva (a quien supervisa) y lo de cada uno; en B, un rol de su usuario y un valor con su id. El paquete trae 16 elementos (14 de `TimeRecord` y 2 de `Account`), con `complete` falso y los almacenes de los otros módulos pendientes.
+  - **Un trabajador sin nada en `org`**: cada almacén de Organization `Delivered` vacío con el digest de `[]`.
+- `tests/Jornada.IntegrationTests/OrganizationRetentionTests.cs` (2): el hold real sobre Ana (categoría `Account`) retiene sus invitaciones en la supresión y en el plazo, Bruno pierde las suyas y Carla, en B, no se toca; la retención por plazo de `Account` y la disociación y el bloqueo por plazo de `TimeRecord` fallan cerrado por la tubería sin escribir nada, y el bloqueo de una resolución registra solo la ejecución.
+- `tests/Jornada.IntegrationTests/ArcoAccessExportTests.cs`: los tres MINOR (arriba). La clase tiene ahora 8 pruebas.
+- `PersonalDataInventoryTests` y `PersonalDataInventoryGateTests` reflejan las líneas nuevas. En el inventario falso del gate, lo `Handled` fuera de Notifications pasa a pendiente, porque ese host no registra sus handlers.
+
+**Mutaciones**, seis, cada una detectada y revertida (con el md5 del archivo comprobado):
+
+1. `ManagerAssignmentHandler` entrega también las filas donde el titular es el jefe: falla la prueba de integración 1 (17 elementos en vez de 16).
+2. `InvitationHandler` ignora el veredicto del hold: falla la prueba de D28 de `OrganizationRetentionTests`.
+3. El registro de la invitación lleva `activationCodeId`: falla la prueba de integración 1.
+4. Sin el rechazo del acceso real en la tubería: falla la prueba del MINOR 3.
+5. Sin la traducción de la UQ en `RecordDeliveredAsync`: falla la prueba de las dos completaciones (la perdedora termina en `DbUpdateException`).
+6. `RecordDeliveredAsync` sigue sin la solicitud: falla la prueba de otro tenant (la llave foránea compuesta lo detiene con una `DbUpdateException`).
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias. `openapi/v1.json` sin cambios.
+- `dotnet test --project tests/Jornada.Modules.Organization.Tests -c Release --no-build`: 733.
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 454.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 235.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 312, con el gate del inventario.
+- `tests/Jornada.IntegrationTests`, por clase (`--filter-class`), con SQL Server en Testcontainers:
+  - `ArcoAccessExportTests` (8) y `OrganizationRetentionTests` (2): tres corridas seguidas en verde.
+  - Las clases que registran Organization o Compliance, cuyas composiciones se validan con `ValidateOnBuild` (los handlers nuevos solo piden servicios que Organization ya usaba: su contexto, `IFieldEncryptor` e `IEmployeeAccounts`): con las dos de arriba, 17 clases y 281 pruebas en verde en una corrida (`AuditTrailTests`, `CorrectionNotificationsTests`, `DailyFactReconciliationTests`, `LegalHoldEndpointsTests`, `LegalHoldQueriesTests`, `MissingPunchEscalationNoticeTests`, `NotificationRetentionTests`, `PersonalDataPipelineTests`, `RiskSignalAdditionTests`, `RoleAssignmentEndpointsTests`, `RoleAssignmentTests`, `ScheduleAssignmentEndpointsTests`, `StructureEndpointsTests`, `TenantDataKeyStoreTests` y `WorkdayEndToEndTests`).
+- `dotnet format whitespace --verify-no-changes` sobre los archivos C# tocados, y prettier sobre esta nota.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-033] Acceso ARCO de Organization (33i-1c-1)"`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_expand_contract.py --base origin/main --head HEAD` y `python3 tools/check_banned_packages.py`.
+
+La suite completa de integración no se corrió aquí: necesita más disco del que tiene este entorno. La corre CI.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **08 §4.10:** qué entrega el acceso de la relación laboral y de la cuenta, campo por campo (arriba), y lo que retiene de terceros (preguntas 39 a 41).
+- **06 §8:** que R-LAB conserva las relaciones seudónimas de `org` y que la disociación de `org.Employment` y `org.PolicyValue` va por `retention.usp_DissociateEmployee` (pregunta 38); cómo convive R-CTA con `CK_Employee_Channel` (pregunta 42).
+- **07 API-Privacy-Admin:** el error 403 `ArcoAccessOnlyByPackage` en el catálogo, y que `ArcoAccessAlreadyDelivered` también responde a dos completaciones simultáneas.
+- **§4 `SUPUESTO` 11:** quién marca `Blocked` pasada la fase activa (pregunta 37).
+
+### Rollback
+
+Revertir el commit. Sin migraciones, no queda nada en el esquema.
+
+- Las trece líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
+- Ningún handler de Organization borró nada fuera de las pruebas: la tubería solo alcanza las invitaciones cuando 33g-1 cierre el contacto, y ningún job de retención corre en producción.
+- Sin el MINOR 3, una ejecución real de `Access` por la tubería vuelve a ser posible; sin el MINOR 2, la perdedora de dos completaciones vuelve a reintentarse hasta encontrar la exportación completa.
