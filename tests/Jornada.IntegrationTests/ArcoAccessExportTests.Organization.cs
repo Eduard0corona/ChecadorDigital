@@ -56,13 +56,14 @@ public sealed partial class ArcoAccessExportTests
         ((bool?)package["complete"], (int?)package["items"]).ShouldBe((false, 16), "the stores of the other modules are still to be written");
         Categories(package).ShouldBe(["Account", "TimeRecord"]);
 
-        // TimeRecord: every store of org delivered with the records of Ana, and those of sched, att and rep (parts 33i-1c-2 and 33i-1d-1), empty here; the
-        // stores of the other modules named, never "no data".
+        // TimeRecord: every store of org delivered with the records of Ana, and those of sched, att, rep and compl (parts 33i-1c-2, 33i-1d-1 and 33i-1e-1),
+        // empty here; the stores of the other modules named, never "no data".
         var timeRecord = Category(package, "TimeRecord")["stores"]!.AsArray();
         foreach (var store in timeRecord)
         {
             var name = (string)store!["store"]!;
-            if (name.StartsWith("Sql:org.", StringComparison.Ordinal) || name.StartsWith("Sql:sched.", StringComparison.Ordinal) || DerivedStores.Contains(name))
+            if (name.StartsWith("Sql:org.", StringComparison.Ordinal) || name.StartsWith("Sql:sched.", StringComparison.Ordinal) || DerivedStores.Contains(name)
+                || name.StartsWith("Sql:compl.", StringComparison.Ordinal))
             {
                 ((string?)store["status"]).ShouldBe("Delivered", name);
             }
@@ -126,7 +127,8 @@ public sealed partial class ArcoAccessExportTests
 
         // Account: her contact and her invitation, never its activation code.
         var account = Category(package, "Account")["stores"]!.AsArray();
-        account.Where(static store => (string?)store!["status"] == "Delivered").Select(static store => (string?)store!["store"]).ShouldBe(OrganizationAccountStores);
+        account.Where(static store => (string?)store!["status"] == "Delivered").Select(static store => (string?)store!["store"])
+            .ShouldBe(["Sql:compl.DpaAcceptance", .. OrganizationAccountStores], "the DPA her user accepted, none here (part 33i-1e-1)");
         ((string?)Store(account, "Sql:org.KioskCredential")["status"]).ShouldBe("StorePending", "the credential of a kiosk comes with BLK-F2-002");
         var contact = Record(Store(account, "Sql:org.Employee"), org.Ana);
         ((string?)contact["email"], (string?)contact["phone"], (bool?)contact["usesKioskOnly"]).ShouldBe(("ana.perez@example.com", "+529991234567", false));
