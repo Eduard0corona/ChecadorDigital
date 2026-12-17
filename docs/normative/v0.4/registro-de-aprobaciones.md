@@ -65,7 +65,20 @@
 >   - con retención legal se respeta `HeldSkipped`, y si no se puede evaluar, se pospone y se alerta.
 > - **Alineación:** 05, 06, 07 y BLK-F1-009; la evidencia del WAF de ADR-009 punto 6 sigue pendiente para staging.
 >
-> El dueño dejó la fusión pendiente de verificar estas correcciones y el CI del nuevo commit. Las correcciones posteriores de la revisión automática del PR (*compare-and-set* de las transiciones y de la reanudación, el plazo del `commit`, la limpieza de un job sin filas, `api.IdempotencyRecord`, la validación interrumpida, el turno por tenant, este último con la `PREGUNTA ABIERTA P-04` de 06 §11 sobre si un job detenido impide las demás importaciones del tenant, las retomas acotadas (`RetakeCount`, su límite inicial de 3, el paso a `Failed` de una validación o de una confirmación sin efectos que las agota y la detención con `RetriesExhausted` de una confirmación con efectos), la liberación del turno al expirar y el `409` de una reanudación con otro `mode`) **no** forman parte de esta resolución: las verifica el dueño al revisar y fusionar el PR.
+> El dueño dejó la fusión pendiente de verificar estas correcciones y el CI del nuevo commit. Las correcciones posteriores de la revisión automática del PR (*compare-and-set* de las transiciones y de la reanudación, el plazo del `commit`, la limpieza de un job sin filas, `api.IdempotencyRecord`, la validación interrumpida, el turno por tenant, este último con la `PREGUNTA ABIERTA P-04` de 06 §11 sobre si un job detenido impide las demás importaciones del tenant, que el dueño resolvió el 17-dic-2026 (nota siguiente), las retomas acotadas (`RetakeCount`, su límite inicial de 3, el paso a `Failed` de una validación o de una confirmación sin efectos que las agota y la detención con `RetriesExhausted` de una confirmación con efectos), la liberación del turno al expirar y el `409` de una reanudación con otro `mode`) **no** forman parte de esta resolución: las verifica el dueño al revisar y fusionar el PR.
+
+> **D57, decisión del dueño del 17-dic-2026 sobre la P-04 de 06 §11 (PR #336; no es una decisión `D##` nueva):** por [comentario en el PR #336](https://github.com/Eduard0corona/ChecadorDigital/pull/336#issuecomment-7791813557), el dueño resolvió la `PREGUNTA ABIERTA P-04`:
+>
+> - **Turno de ejecución del tenant:**
+>   - un job detenido en `Committing` libera el turno, y un `commit` en cola tampoco lo ocupa;
+>   - solo lo adquiere un Worker, mediante una toma atómica y exclusiva;
+>   - la reanudación vuelve a competir por el turno con el mismo modo y revalida permisos, archivo, filas, versiones y efectos ya aplicados.
+> - **Duplicados y efectos:** liberar el turno no libera el bloqueo de duplicados ni permite repetir efectos. Si otro archivo afecta las mismas claves de negocio y no es posible descartar el conflicto con efectos parciales o inciertos, las operaciones afectadas se aíslan hasta reconciliarlas.
+> - **Pruebas de BLK-F1-009:** dos `commit` en cola, un job detenido y una carga independiente, conflicto sobre las mismas claves, reanudación concurrente y caída del Worker.
+> - **Lo que se mantiene:** las resoluciones del 12 y del 14-dic-2026; el recibo conserva el bloqueo durante su retención de cinco años, sin bloqueo perpetuo; los límites iniciales de la política `imports` (10 subidas por hora, 2 y 4 en *streaming* según sus ámbitos, y un turno de validación o confirmación por tenant); y la revisión de capacidad en staging.
+> - **Alineación:** 05, 06, los criterios de BLK-F1-009 y este registro; 07 §1.7 y la ruta `commit` remiten a 06.
+>
+> La evidencia WAF de ADR-009 punto 6 sigue pendiente para staging y es aparte de esta aprobación documental. La forma concreta en 06 ENT-ImportJob de cómo se detecta y se aísla el conflicto (la precedencia por `CommitRequestedAtUtc`, `BusinessKeySha256`, el estado de fila `Isolated` y la detención con `KeyConflict`, también en `AllOrNothing` sin efectos) es del agente y no forma parte de esta decisión: la verifica el dueño al revisar y fusionar el PR.
 
 ## 2. Decisiones del coordinador (no aprobadas por el dueño todavía)
 
