@@ -926,3 +926,48 @@ Prueba: `ExportGenerationTests.A_worker_whose_clock_is_behind_the_request_comple
 La revisión de #427 (MINOR) notó que la caducidad esperada coincidía con la que siembra la prueba (`RequestedAt` + 7 días), así que la aserción no probaba que la completación la escribiera. Desde BLK-F1-032 parte 32i-2, la prueba siembra otra caducidad (`RequestAsync(…, expires: RequestedAt.AddDays(1))`), y los 7 días desde la solicitud solo están si la completación los escribe.
 
 **Rollback:** revertir el commit. No hay migración ni contrato.
+
+## 24. RF-ADM-015 CA2: el traslado entre razones sociales en la exportación
+
+02 RF-ADM-015 CA2 dice: "Dado una transferencia de la razón social A a la B desde el 1-dic, entonces las jornadas de noviembre aparecen bajo A y las de diciembre bajo B en las exportaciones". BLK-F1-002 (parte 2d-2) probó el traslado y la relación vigente de cada día, y dejó para este bloque la prueba en la exportación (10 BLK-F1-002, "Terminado cuando"; 11 TST-080, "cada periodo bajo su patrón").
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| RF-ADM-015 CA2 de punta a punta | `tests/Jornada.IntegrationTests/StructureEndpointsTests.EmployerTransferExport.cs` | El tenant tiene dos razones sociales: A (`CPR990101AB1`, con el centro `CDMX-A`) y B (`XYZ010101AAA`, con el centro `CDMX-B`). RH contrata al trabajador en A el 5-oct-2026 con el número `A-001` y lo traslada a B desde el 1-dic con `POST /employees/{id}/transfer`, con el número `B-001`. El trabajador marca por la API, de 09:00 a 18:00 en la Ciudad de México, el 27 y el 30-nov y el 1 y el 2-dic. El worker entrega los cambios y recalcula las jornadas con los módulos reales, como en `WorkdayEndToEndTests` (BLK-F1-017, 17d-4). RH pide una exportación de A y otra de B por el mismo periodo, del 1-nov al 15-dic. El job de la cola `exports` (29g-3) las genera dentro del tenant, sobre SQL Server y Azurite. La prueba abre el paquete de cada exportación en el contenedor y lee `jornadas.csv`, `marcajes.csv` y `trabajadores.csv`. El de A tiene solo las jornadas de noviembre, el 30 incluido, con la razón social, el RFC, el centro y el número en A. El de B tiene solo las de diciembre, el 1 incluido, con los datos de B. Los marcajes van con sus jornadas. Cada paquete tiene una sola fila de trabajador: en el de A, la relación del 5-oct al 30-nov; en el de B, la que empieza el 1-dic y sigue abierta. |
+| El arnés del recálculo, sin copiarlo | `tests/Jornada.IntegrationTests/WorkdayEndToEndTests.cs` | `NineToSix`, `WorkerAsync`, `PunchAsync`, `DeliverAsync`, `RecalculateAsync` y `RecordingJobs` pasan de `private` a `internal` sin cambiar su lógica, para que la prueba nueva use el mismo camino del marcaje al recálculo. |
+
+No cambian el código de producción, el esquema, los contratos ni `docs/normative/**`. La prueba pasó desde la primera corrida y no encontró defectos.
+
+Las pruebas:
+
+- De integración (en el job `backend` de CI, con SQL Server y Azurite): `StructureEndpointsTests.RF_ADM_015_CA2_after_a_transfer_from_employer_A_to_B_from_1_december_the_workdays_of_november_are_exported_under_A_and_those_of_december_under_B`. En local pasó cuatro veces, tres de ellas seguidas (de 39 a 43 s cada una), filtrada por método; la suite completa de integración no se corrió.
+- Mutaciones: cada una se aplicó sola y se revirtió, y la prueba falló con las tres.
+  - `AuthorityExportGenerator` filtra las jornadas por la razón social del plan en lugar de la de cada jornada. El paquete de A recibe también las del 1 y el 2-dic.
+  - `WorkdayInputsReader` pone cada jornada bajo la última relación del trabajador en lugar de la vigente en su fecha. El paquete de A queda sin jornadas.
+  - `OrganizationQueries.ListEmployerEmploymentsAsync` deja de filtrar las relaciones por la razón social. El paquete de A recibe también la relación `B-001`.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Las fechas son de 2026 y el periodo va del 1-nov al 15-dic.** El catálogo regulatorio sembrado (`LFT-2026-05`) rige desde el 1-ene-2026, así que el recálculo necesita jornadas de 2026. Los marcajes llevan el reloj de la prueba en noviembre y diciembre. Antes de pedir las exportaciones, el reloj vuelve a la hora real, por dos razones de 07: el periodo debe terminar hoy a más tardar, y la reautenticación reciente se compara, con el reloj de la API, contra el `auth_time` del token, que es real. El 15-dic-2026 ya había pasado cuando se escribió esta parte.
+- `SUPUESTO:` **La prueba vive con las de estructura**, como otro archivo parcial de `StructureEndpointsTests`. Ahí ya están el traslado, la solicitud de exportación y la lectura del contenedor, y el arnés del recálculo se toma de `WorkdayEndToEndTests`. Como la prueba de RF-AUT-006 CA1 (29l), corre el job junto a la API de prueba, con el mismo contenedor de Azurite.
+- `SUPUESTO:` **Se prueba que cada jornada está bajo su patrón, no que la exportación sea reproducible.** TST-080 pide también que dos exportaciones con el mismo corte de `seq` den el mismo contenido canónico. Esa parte es del paquete con manifiesto (BLK-F1-030).
+
+### Trazabilidad de la parte
+
+| Origen | Código | Prueba |
+|---|---|---|
+| RF-ADM-015 CA2 (traslado de A a B desde el 1-dic: noviembre bajo A y diciembre bajo B en las exportaciones), TST-080 ("cada periodo bajo su patrón"), O-1 | `WorkdayInputsReader` (cada jornada bajo la relación vigente en su fecha, `EmployeePlacements.EmploymentOn`), `AuthorityExportPlan.Holds` (solo las filas de la razón social pedida), `OrganizationQueries.ListEmployerEmploymentsAsync` (solo las relaciones con esa razón social), `AuthorityExportGenerator.ExportWorker.NumberOn` (el número de la relación de ese día) | `StructureEndpointsTests.RF_ADM_015_CA2_after_a_transfer_from_employer_A_to_B_from_1_december_the_workdays_of_november_are_exported_under_A_and_those_of_december_under_B` |
+
+### Por qué RF-ADM-015 sigue sin registrarse
+
+Con esta parte, los dos CA de RF-ADM-015 tienen prueba: `RF_ADM_015_CA1_…` (BLK-F1-002, 2e-4) y `RF_ADM_015_CA2_…`. El gate TST-090 ya lo aceptaría. Aun así, RF-ADM-015 no entra a `tools/gates/implemented-rf.txt`, porque su descripción en 02 pide más que sus CA y todavía falta esto:
+
+- **Revocar los accesos y desvincular los dispositivos desde el día siguiente a la baja.** Hoy la baja bloquea el marcaje (CA1), y un trabajador dado de baja no recibe código de activación (BLK-F1-009). Pero no revoca la sesión de la app ni las credenciales, y no desvincula el celular (`TerminateEmployeeHandler` lo deja a los bloques dueños). La vinculación del dispositivo y su revocación son de BLK-F1-011 (RF-VER-013). El kiosco es de BLK-F1-024 (RF-ADM-016) y BLK-F2-002. Los tres esperan la app (D60).
+- **Cancelar las solicitudes futuras:** es del módulo de solicitudes, BLK-F2-004.
+- **Calcular las vacaciones proporcionales:** es de BLK-F2-008 (RF-VAC-009; 10 lo nombra como "RF-ADM-015 (proporcionales en bajas)").
+- **Ofrecer la constancia de jornada:** es de BLK-F1-027. La constancia que RH genera para un trabajador dado de baja es la parte 27e-2, y el PDF es 27f, que depende de la licencia de QuestPDF (D62). La oferta en el diálogo de baja de UX-078 llega con la web de RH.
+- **Conservar los datos según la retención:** es de RF-ADM-018 (BLK-F1-033 y BLK-F2-001). Hoy la baja no borra nada, pero la retención todavía no existe.
+
+RF-ADM-015 entra al registro con el último de esos bloques, o antes si el dueño decide registrarlo solo por sus CA.
+
+**Rollback:** revertir el commit. No hay migración ni contrato.
