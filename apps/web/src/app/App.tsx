@@ -88,6 +88,17 @@ import { TeamsPage } from '../pages/structure/TeamsPage';
 import { WorkSiteFormPage } from '../pages/sites/WorkSiteFormPage';
 import { WorkSitesPage } from '../pages/sites/WorkSitesPage';
 import { TeamTodayPage } from '../pages/team/TeamTodayPage';
+import {
+  EmployeeWorkdayPage,
+  EmployeeWorkdaysPage,
+  WorkdayLinkRedirect,
+} from '../pages/workdays/EmployeeWorkdayPages';
+import { MyHistoryPage, MyWorkdayPage } from '../pages/workdays/MyWorkdayPages';
+import {
+  NEUTRAL_DAY_ROUTE,
+  OWN_WORKDAYS_PERMISSION,
+  WORKDAYS_PERMISSION,
+} from '../pages/workdays/workdays';
 import { VERIFY_PATH } from '../pages/verify/verification';
 import { VerifyPage } from '../pages/verify/VerifyPage';
 import { LoadingRows } from '../pages/schedules/SchedulesPage';
@@ -129,6 +140,8 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   // UX-050 "Mi equipo hoy" (BLK-F1-032 part 32g-2): the start page of a manager, and a section for whoever reads the team over others.
   [TEAM_TODAY_PATH]: <TeamTodayPage />,
   '/mi': <MyDayPage />,
+  // The minimum of UX-020 (BLK-F1-022 part 22b): the calculated workdays of the worker by month, each leading to its day (UX-021).
+  '/mi/historial': <MyHistoryPage />,
   '/mi/documentos': <MyDocumentsPage />,
   '/personas': <PeoplePage />,
   // UX-071 "Revisión de marcajes" (BLK-F1-026 part 26a): the section "Asistencia" opens on the review inbox, its list with its filters.
@@ -210,6 +223,37 @@ export const routes: RouteObject[] = [
           </RequireOwnPermission>
         ),
       },
+      // UX-021, a day of the worker (BLK-F1-022 part 22b): with the permission the API reads it with (07 GET /me/workdays/{workdayDate}, Punch.ViewOwn).
+      {
+        path: 'mi/historial/:workdayDate',
+        element: (
+          <RequireOwnPermission permission={OWN_WORKDAYS_PERMISSION}>
+            <MyWorkdayPage />
+          </RequireOwnPermission>
+        ),
+      },
+      // UX-055, the workdays of a worker by week and each day (BLK-F1-022 part 22b): with the permission the API reads them with over others (07 GET
+      // /employees/{employeeId}/workdays and …/{workdayDate}, Punch.View); the API keeps to the scope and answers 404 out of it. SUPUESTO: 09 §3 gives
+      // UX-055 no route, so it hangs from the person ("Personas → Ficha → Jornada", 09 §3.5).
+      {
+        path: 'personas/:employeeId/jornada',
+        element: (
+          <RequirePermission permission={WORKDAYS_PERMISSION}>
+            <EmployeeWorkdaysPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'personas/:employeeId/jornada/:workdayDate',
+        element: (
+          <RequirePermission permission={WORKDAYS_PERMISSION}>
+            <EmployeeWorkdayPage />
+          </RequirePermission>
+        ),
+      },
+      // The neutral link of N-14 escalated (`PA-021-27`, the path of the resource of 07 that the notification carries): to the day of UX-055, which
+      // checks the permission.
+      { path: NEUTRAL_DAY_ROUTE, element: <WorkdayLinkRedirect /> },
       // A new worker (UX-077): registering asks for the permission of the list of workers (07: POST /employees, "HR, ADM").
       {
         path: 'personas/nuevo',

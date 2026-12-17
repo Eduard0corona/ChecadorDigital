@@ -3,7 +3,9 @@ import { ArrowLeft } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation, useParams } from 'react-router';
+import { useHoldsOverOthers } from '../../app/session';
 import { LoadingRows } from '../schedules/SchedulesPage';
+import { WORKDAYS_PERMISSION, employeeWeekPath } from '../workdays/workdays';
 import { PersonDataForm } from './PersonDataForm';
 import { PersonMoves } from './PersonMoves';
 import { PersonWork } from './PersonWork';
@@ -43,14 +45,17 @@ function BackToPeople() {
 
 /**
  * UX-078, the record of a worker: their name, number and status, and the tabs that exist so far, "Datos" (the personal data, which the person may
- * change), "Laboral" (the labour relation, the adscriptions and the direct manager) and "Movimientos" (the termination). Reading it asks for Organization.Manage (07: GET
- * /employees/{employeeId}, "HR, ADM"), and the API keeps to the scope of the person. The other tabs of UX-078 arrive with the blocks that give them.
+ * change), "Laboral" (the labour relation, the adscriptions and the direct manager), "Movimientos" (the termination) and, for whoever reads the
+ * workdays of others (Punch.View), "Jornada", which opens UX-055 (BLK-F1-022 part 22b; its own page, out of the record). Reading it asks for
+ * Organization.Manage (07: GET /employees/{employeeId}, "HR, ADM"), and the API keeps to the scope of the person. The other tabs of UX-078 arrive with
+ * the blocks that give them.
  */
 export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' }) {
   const { t } = useTranslation();
   const { employeeId = '' } = useParams();
   const headingId = useId();
   const employee = useEmployee(employeeId);
+  const canViewWorkdays = useHoldsOverOthers(WORKDAYS_PERMISSION);
   const [saved, setSaved] = useState<string | null>(null);
   // The change of an adscription comes back to "Laboral" with its first day, a termination to "Movimientos" with its last day worked, and a rehire
   // or a transfer to "Movimientos" with the first day of the new relation.
@@ -123,6 +128,11 @@ export function PersonPage({ tab }: { tab: 'data' | 'work' | 'moves' }) {
         <NavLink className={tabClasses} to={movesPath(person.id)}>
           {t(($) => $.page.people.record.tabs.moves)}
         </NavLink>
+        {canViewWorkdays && (
+          <Link className={tabClasses({ isActive: false })} to={employeeWeekPath(person.id, null)}>
+            {t(($) => $.page.people.record.tabs.workdays)}
+          </Link>
+        )}
       </nav>
       {saved !== null && (
         <p className="rounded-card border border-border p-4" role="status">
