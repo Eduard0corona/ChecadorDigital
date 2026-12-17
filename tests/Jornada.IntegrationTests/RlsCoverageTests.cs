@@ -22,11 +22,12 @@ public sealed class RlsCoverageTests(SqlServerFixture sql)
         (await PredicatesOfAsync(connection, "sample.SampleRecord")).ShouldBe(["BLOCK AFTER INSERT", "BLOCK AFTER UPDATE", "BLOCK BEFORE UPDATE", "FILTER"], ignoreOrder: true);
 
         // The chains of integ, the heads of the audit logs and the audit log of compl (BLK-F1-003), the daily anchors with their roots (BLK-F1-015), and the
-        // notifications with their deliveries (BLK-F1-021 part 21b), are covered by introspection like any module: no SQL lists them.
+        // notifications with their deliveries (BLK-F1-021 part 21b), and the state of the reconciliation of the escalated notices (part 21g-2), are covered by
+        // introspection like any module: no SQL lists them.
         foreach (var table in new[]
         {
             "integ.ChainHead", "integ.LedgerEntry", "integ.AuditChainHead", "integ.DailyAnchor", "integ.DailyMerkleRoot", "compl.AuditEntry", "compl.AuditEntryNetwork",
-            "notif.Notification", "notif.NotificationDelivery",
+            "notif.Notification", "notif.NotificationDelivery", "notif.MissingPunchReconciliation",
         })
         {
             (await PredicatesOfAsync(connection, table)).ShouldBe(["BLOCK AFTER INSERT", "BLOCK AFTER UPDATE", "BLOCK BEFORE UPDATE", "FILTER"], ignoreOrder: true, table);

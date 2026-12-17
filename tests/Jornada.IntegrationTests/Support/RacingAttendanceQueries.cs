@@ -28,9 +28,21 @@ internal sealed class RacingAttendanceQueries(IAttendanceQueries inner, RacingAt
     public ValueTask<IReadOnlyList<WorkdayForExport>> GetWorkdaysForExportAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken) =>
         inner.GetWorkdaysForExportAsync(employee, dates, cancellationToken);
 
-    public ValueTask<EscalatedOccurrencePage> ListEscalatedOccurrencesAsync(
-        Interval escalated, EscalatedOccurrenceCursor? after, int limit, CancellationToken cancellationToken) =>
-        inner.ListEscalatedOccurrencesAsync(escalated, after, limit, cancellationToken);
+    /// <summary>
+    /// A page of escalated occurrences; once it has read, the next action armed for a page (<see cref="Race.ArmPage"/>) runs before it returns, as an
+    /// occurrence committed behind the page, or one resolved between the page and its delivery, would (BLK-F1-021 part 21g-2).
+    /// </summary>
+    public async ValueTask<EscalatedOccurrencePage> ListEscalatedOccurrencesAsync(
+        Interval escalated, EscalatedOccurrenceCursor? after, int limit, CancellationToken cancellationToken)
+    {
+        var page = await inner.ListEscalatedOccurrencesAsync(escalated, after, limit, cancellationToken);
+        if (race.TakePage() is { } next)
+        {
+            await next();
+        }
+
+        return page;
+    }
 
     /// <summary>
     /// The state of the occurrence; once it has read, the next armed action runs before it returns, as a second delivery of its notice that starts or
@@ -62,13 +74,18 @@ internal sealed class RacingAttendanceQueries(IAttendanceQueries inner, RacingAt
         return race;
     }
 
-    /// <summary>What the next read runs, once.</summary>
+    /// <summary>What the next read runs, once; a page of escalated occurrences has its own slot.</summary>
     internal sealed class Race
     {
         private Func<Task>? next;
+        private Func<Task>? nextPage;
 
         public void Arm(Func<Task> action) => next = action;
 
         public Func<Task>? Take() => Interlocked.Exchange(ref next, null);
+
+        public void ArmPage(Func<Task> action) => nextPage = action;
+
+        public Func<Task>? TakePage() => Interlocked.Exchange(ref nextPage, null);
     }
 }

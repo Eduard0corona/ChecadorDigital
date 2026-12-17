@@ -102,18 +102,64 @@ internal static partial class EscalationNoticeAlerts
     /// <param name="logger">The logger.</param>
     /// <param name="tenant">The tenant.</param>
     /// <param name="reference">The opaque reference of the notice (<see cref="EscalationNoticeReference"/>).</param>
-    public static void Unroutable(ILogger logger, TenantId tenant, string reference)
+    public static void Unroutable(ILogger logger, TenantId tenant, string reference) => Unroutable(logger, tenant, 1, reference);
+
+    /// <summary>
+    /// <paramref name="count"/> notices of the tenant are left without a recipient in one run of the reconciliation (part 21g-2): the counter grows by the
+    /// count and one warning names the count and the reference of the first of them, so a notice retried every hour does not raise a warning each time.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="tenant">The tenant.</param>
+    /// <param name="count">How many notices, at least one.</param>
+    /// <param name="reference">The opaque reference of the first of them (<see cref="EscalationNoticeReference"/>).</param>
+    public static void Unroutable(ILogger logger, TenantId tenant, int count, string reference)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
         UnroutableNotices.Add(
-            1,
+            count,
             new KeyValuePair<string, object?>(JornadaTelemetry.Tags.TenantId, tenant.Value.ToString("D", CultureInfo.InvariantCulture)),
             new KeyValuePair<string, object?>(JornadaTelemetry.Tags.NotificationEvent, nameof(NotificationEventCode.MissingPunchEscalated)));
-        LogUnroutable(logger, tenant, 1, reference);
+        LogUnroutable(logger, tenant, count, reference);
     }
 
     [LoggerMessage(EventId = UnroutableEventId, Level = LogLevel.Warning,
         Message = "Notices of an escalated missing punch without an authorized recipient in tenant {Tenant}: {Count}; reference {Reference}.")]
     private static partial void LogUnroutable(ILogger logger, TenantId tenant, int count, string reference);
+
+    /// <summary>The name of the counter of deliveries of the reconciliation that failed.</summary>
+    public const string ReconciliationFailedName = "notification.escalation.reconciliation_failed";
+
+    /// <summary>The event id of the warning of the deliveries of a run of the reconciliation that failed.</summary>
+    public const int ReconciliationFailedEventId = 2121;
+
+    /// <summary>The counter of deliveries of the reconciliation that failed, by tenant and event.</summary>
+    public static readonly Counter<long> ReconciliationFailures = JornadaTelemetry.Meter.CreateCounter<long>(
+        ReconciliationFailedName,
+        unit: "{delivery}",
+        description: "Deliveries of the reconciliation of the notices of an escalated missing punch that failed, rolled back on their own (RN-025, 05 §16).");
+
+    /// <summary>
+    /// <paramref name="count"/> deliveries of one run of the reconciliation of the tenant failed and were rolled back on their own (part 21g-2): the counter
+    /// grows by the count and one warning names the count and the code of the first failure (the name of the type of its exception), never its message, the
+    /// occurrence nor the worker. A later run attempts them again.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="tenant">The tenant.</param>
+    /// <param name="count">How many deliveries, at least one.</param>
+    /// <param name="errorCode">The code of the first failure (<see cref="MissingPunchNoticeReconciliationJob.ErrorCode"/>).</param>
+    public static void ReconciliationFailed(ILogger logger, TenantId tenant, int count, string errorCode)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        ReconciliationFailures.Add(
+            count,
+            new KeyValuePair<string, object?>(JornadaTelemetry.Tags.TenantId, tenant.Value.ToString("D", CultureInfo.InvariantCulture)),
+            new KeyValuePair<string, object?>(JornadaTelemetry.Tags.NotificationEvent, nameof(NotificationEventCode.MissingPunchEscalated)));
+        LogReconciliationFailed(logger, tenant, count, errorCode);
+    }
+
+    [LoggerMessage(EventId = ReconciliationFailedEventId, Level = LogLevel.Warning,
+        Message = "Deliveries of the reconciliation of escalated notices that failed in tenant {Tenant}: {Count}; the first one {ErrorCode}; a later run retries them.")]
+    private static partial void LogReconciliationFailed(ILogger logger, TenantId tenant, int count, string errorCode);
 
     /// <summary>What a delivery did, by its code only.</summary>
     [LoggerMessage(EventId = 2115, Level = LogLevel.Information, Message = "Delivery of a notice of an escalated missing punch: {Outcome}.")]

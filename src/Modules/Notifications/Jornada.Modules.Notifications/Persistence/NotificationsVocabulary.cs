@@ -192,6 +192,31 @@ internal static class NotificationsVocabulary
     public static string NoticeRetryFilter { get; } =
         $"[Status] IN ('{EscalationNoticeStatus.Pending}', '{EscalationNoticeStatus.Unroutable}')";
 
+    /// <summary>The longest checkpoint of 06 ENT-MissingPunchReconciliation: its two properties take 96 characters (<c>ReconciliationCheckpoint</c>).</summary>
+    public const int CheckpointMaxLength = 128;
+
+    /// <summary>
+    /// <c>CK_MissingPunchReconciliation_{column}</c>: none, or exactly what <c>ReconciliationCheckpoint.Write</c> writes (06
+    /// ENT-MissingPunchReconciliation: "solo <c>{escalatedAt, occurrenceId}</c>"): an object of 128 characters at most with an instant of ISO 8601 in
+    /// <c>escalatedAt</c> and an id in <c>occurrenceId</c>, that is character by character <c>{"escalatedAt":"…","occurrenceId":"…"}</c> with those two
+    /// values, so no other key, order or space fits (a check cannot count the keys: it admits no subquery, so no <c>OPENJSON</c>). The equality of SQL
+    /// Server ignores the spaces at the end, so the last character is the brace.
+    /// </summary>
+    /// <param name="column">The column of the checkpoint.</param>
+    public static string CheckpointCheck(string column) =>
+        $"[{column}] IS NULL OR (LEN([{column}]) <= {CheckpointMaxLength} AND ISJSON([{column}], OBJECT) = 1 "
+        + $"AND TRY_CONVERT(datetimeoffset(7), JSON_VALUE([{column}], '$.escalatedAt'), 127) IS NOT NULL "
+        + $"AND TRY_CONVERT(uniqueidentifier, JSON_VALUE([{column}], '$.occurrenceId')) IS NOT NULL "
+        + $"AND [{column}] = CONCAT(N'{{\"escalatedAt\":\"', JSON_VALUE([{column}], '$.escalatedAt'), N'\",\"occurrenceId\":\"', "
+        + $"JSON_VALUE([{column}], '$.occurrenceId'), N'\"}}') AND RIGHT([{column}], 1) = N'}}')";
+
+    /// <summary><c>CK_MissingPunchReconciliation_InitialCompleted</c>: a completed initial part keeps no checkpoint.</summary>
+    public static string InitialCompletedCheck { get; } = "[InitialCompletedAtUtc] IS NULL OR [InitialCheckpointJson] IS NULL";
+
+    /// <summary><c>CK_MissingPunchReconciliation_Attempts</c>: the failed runs in a row, and a code of error exactly while there is one.</summary>
+    public static string ReconciliationAttemptsCheck { get; } =
+        "[Attempts] >= 0 AND (([Attempts] = 0 AND [LastErrorCode] IS NULL) OR ([Attempts] > 0 AND [LastErrorCode] IS NOT NULL))";
+
     private static string CriticalOfItsEvent()
     {
         var critical = NotificationCatalog.All.Where(static definition => definition.IsCritical).Select(static definition => definition.EventCode).ToList();

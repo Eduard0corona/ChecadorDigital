@@ -98,6 +98,15 @@ public static class NotificationsModule
         // the occurrence with Attendance (IAttendanceQueries), so the worker that consumes it also adds the module Attendance.
         services.TryAddScoped<IEscalationNoticeDelivery, EscalationNoticeDelivery>();
         services.AddIntegrationEventConsumer<MissingPunchEscalatedV1, MissingPunchEscalatedConsumer>();
+
+        // Its reconciliation (RN-025, D59; part 21g-2): hourly per tenant while its switch is on (off by default), from the open escalated occurrences of
+        // Attendance, never from the outbox. Its options are validated when the worker starts, on or off.
+        services.AddOptions<MissingPunchReconciliationOptions>().ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<MissingPunchReconciliationOptions>, MissingPunchReconciliationOptionsSetup>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<MissingPunchReconciliationOptions>, MissingPunchReconciliationOptionsValidator>());
+        services.TryAddScoped<MissingPunchNoticeReconciliationJob>();
+        services.TryAddScoped<MissingPunchNoticeReconciliationFanOut>();
+        services.AddHostedService<MissingPunchNoticeReconciliationSchedule>();
         return services;
     }
 
