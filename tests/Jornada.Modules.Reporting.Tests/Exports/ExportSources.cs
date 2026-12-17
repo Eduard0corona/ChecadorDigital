@@ -379,6 +379,13 @@ internal sealed class AttendanceDouble : IAttendanceQueries
     public ValueTask<IReadOnlyList<AttendanceDay>> GetAttendanceDaysAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public ValueTask<EscalatedOccurrencePage> ListEscalatedOccurrencesAsync(
+        Interval escalated, EscalatedOccurrenceCursor? after, int limit, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public ValueTask<EscalatedOccurrenceState> GetEscalatedOccurrenceAsync(Guid occurrence, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public void Add(EmployeeId employee, WorkdayForExport workday)
     {
         if (!Workdays.TryGetValue(employee, out var workdays))
