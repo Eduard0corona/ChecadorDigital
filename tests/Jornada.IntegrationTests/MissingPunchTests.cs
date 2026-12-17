@@ -321,6 +321,7 @@ public sealed class MissingPunchTests(SqlServerFixture sql)
         services.AddLogging();
         services.AddMetrics();
         services.AddAttendanceModule();
+        services.AddUnusedWorkdayReadServices();
         world.Register(services);
     });
 

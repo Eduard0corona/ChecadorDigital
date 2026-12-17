@@ -22,9 +22,11 @@ import type {
 
 import type {
   MeGetSummaryParams,
+  MeListWorkdaysParams,
   MyPunchContext,
   MySummaryView,
-  ProblemDetails
+  ProblemDetails,
+  WorkdayPage
 } from '../../model';
 
 import { apiFetch } from '../../../mutator/fetch';
@@ -272,6 +274,126 @@ export function useMeGetSummary<TData = Awaited<ReturnType<typeof meGetSummary>>
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getMeGetSummaryQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getMeListWorkdaysUrl = (params?: MeListWorkdaysParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/me/workdays?${stringifiedParams}` : `/api/v1/me/workdays`
+}
+
+/**
+ * Tus jornadas: las de tu expediente en esta empresa; sin expediente vinculado, la lista viene vacía. Cada jornada calculada de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099, en orden y 31 días a lo más), por fecha y luego por su lugar en la fecha (ordinal 2 o más: doble turno), con su zona de referencia, el tipo de día, la modalidad y el tipo de jornada. segments trae cada tramo con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Tus jornadas calculadas por día: tramos, pausas, totales, incidencias y banderas
+ */
+export const meListWorkdays = async (params?: MeListWorkdaysParams, options?: Parameters<typeof apiFetch>[1]): Promise<WorkdayPage> => {
+
+  return apiFetch<WorkdayPage>(getMeListWorkdaysUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getMeListWorkdaysQueryKey = (params?: MeListWorkdaysParams,) => {
+    return [
+    `/api/v1/me/workdays`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getMeListWorkdaysQueryOptions = <TData = Awaited<ReturnType<typeof meListWorkdays>>, TError = ErrorType<ProblemDetails>>(params?: MeListWorkdaysParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meListWorkdays>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getMeListWorkdaysQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof meListWorkdays>>> = ({ signal }) => meListWorkdays(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof meListWorkdays>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MeListWorkdaysQueryResult = NonNullable<Awaited<ReturnType<typeof meListWorkdays>>>
+export type MeListWorkdaysQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Tus jornadas: las de tu expediente en esta empresa; sin expediente vinculado, la lista viene vacía. Cada jornada calculada de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099, en orden y 31 días a lo más), por fecha y luego por su lugar en la fecha (ordinal 2 o más: doble turno), con su zona de referencia, el tipo de día, la modalidad y el tipo de jornada. segments trae cada tramo con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Tus jornadas calculadas por día: tramos, pausas, totales, incidencias y banderas
+ */
+export function useMeListWorkdays<TData = Awaited<ReturnType<typeof meListWorkdays>>, TError = ErrorType<ProblemDetails>>(
+ params: undefined |  MeListWorkdaysParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof meListWorkdays>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof meListWorkdays>>,
+          TError,
+          Awaited<ReturnType<typeof meListWorkdays>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Tus jornadas: las de tu expediente en esta empresa; sin expediente vinculado, la lista viene vacía. Cada jornada calculada de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099, en orden y 31 días a lo más), por fecha y luego por su lugar en la fecha (ordinal 2 o más: doble turno), con su zona de referencia, el tipo de día, la modalidad y el tipo de jornada. segments trae cada tramo con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Tus jornadas calculadas por día: tramos, pausas, totales, incidencias y banderas
+ */
+export function useMeListWorkdays<TData = Awaited<ReturnType<typeof meListWorkdays>>, TError = ErrorType<ProblemDetails>>(
+ params?: MeListWorkdaysParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meListWorkdays>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof meListWorkdays>>,
+          TError,
+          Awaited<ReturnType<typeof meListWorkdays>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Tus jornadas: las de tu expediente en esta empresa; sin expediente vinculado, la lista viene vacía. Cada jornada calculada de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099, en orden y 31 días a lo más), por fecha y luego por su lugar en la fecha (ordinal 2 o más: doble turno), con su zona de referencia, el tipo de día, la modalidad y el tipo de jornada. segments trae cada tramo con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Tus jornadas calculadas por día: tramos, pausas, totales, incidencias y banderas
+ */
+export function useMeListWorkdays<TData = Awaited<ReturnType<typeof meListWorkdays>>, TError = ErrorType<ProblemDetails>>(
+ params?: MeListWorkdaysParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meListWorkdays>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Tus jornadas: las de tu expediente en esta empresa; sin expediente vinculado, la lista viene vacía. Cada jornada calculada de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099, en orden y 31 días a lo más), por fecha y luego por su lugar en la fecha (ordinal 2 o más: doble turno), con su zona de referencia, el tipo de día, la modalidad y el tipo de jornada. segments trae cada tramo con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Tus jornadas calculadas por día: tramos, pausas, totales, incidencias y banderas
+ */
+export function useMeListWorkdays<TData = Awaited<ReturnType<typeof meListWorkdays>>, TError = ErrorType<ProblemDetails>>(
+ params?: MeListWorkdaysParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof meListWorkdays>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getMeListWorkdaysQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

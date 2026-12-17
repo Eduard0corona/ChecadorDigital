@@ -21,7 +21,8 @@ namespace Jornada.IntegrationTests;
 /// The punches in force of a worker for other modules (BLK-F1-017 part 17a-2; <see cref="ITimeTrackingQueries.GetPunchesInForceAsync"/>): the values in
 /// force of 06 ENT-PunchView with when the server received each punch and its type of break, in an interval, read through the public contract in a tenant
 /// scope, as the calculation of the workday reads them; and the same punches as the export for the authority writes them (BLK-F1-029 part 29f-2;
-/// <see cref="ITimeTrackingQueries.GetPunchesForExportAsync"/>).
+/// <see cref="ITimeTrackingQueries.GetPunchesForExportAsync"/>); and how certain the time of each one is, for the reads of the workday (BLK-F1-022 part 22a;
+/// <see cref="ITimeTrackingQueries.GetPunchEvidenceAsync"/>).
 /// </summary>
 public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
 {
@@ -147,7 +148,48 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
         await Should.ThrowAsync<ArgumentException>(async () => await ExportAsync(api, TestDatabase.TenantA, ana, new Interval(Nine, null), withCoordinates: true));
     }
 
+    [Fact]
+    public async Task The_evidence_of_some_punches_says_the_time_they_recorded_how_certain_it_is_and_their_marks_only_for_the_punches_of_the_worker_in_his_tenant()
+    {
+        var clock = new FieldEncryptionTests.MutableClock(Nine);
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await ApiServer.StartAsync(identity, services => services.Replace(ServiceDescriptor.Singleton<IClock>(clock)));
+        var (ana, anaClient) = await WorkerAsync(identity, api);
+        var (_, otherClient) = await WorkerAsync(identity, api);
+        var entry = await RecordAsync(anaClient, clock, Nine, "ClockIn");
+        var meal = await RecordAsync(anaClient, clock, At(4, 0), "BreakStart", "Meal");
+        var exit = await RecordAsync(anaClient, clock, At(9, 0), "ClockOut");
+        var theirs = await RecordAsync(otherClient, clock, At(9, 30), "ClockIn");
+        await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await PunchViewAsync(connection, exit, "EffectiveOccurredAtUtc = '2031-09-09T23:30:00', IsCorrected = 1, IsDisputed = 1");
+            await PunchViewAsync(connection, meal, "EffectivePunchType = 'BreakEnd', IsCorrected = 1");
+        }
+
+        // Online punches are observed by the server. The time each recorded and how certain it is come from the punch, whatever a correction did to the
+        // time in force (the exit) or to the type (the meal): whoever shows a time decides its evidence against the time recorded (RN-007; Attendance,
+        // WorkdayViews.EvidenceOf). The marks come from the view. A punch of another worker, or that does not exist, is not listed; an id repeated counts
+        // once.
+        (await EvidenceAsync(api, TestDatabase.TenantA, ana, [exit, theirs, Guid.CreateVersion7(), entry, entry, meal])).ShouldBe(
+            [
+                new PunchEvidence(entry, Nine, "ServerObserved", false, false),
+                new PunchEvidence(exit, At(9, 0), "ServerObserved", true, true),
+                new PunchEvidence(meal, At(4, 0), "ServerObserved", true, false),
+            ],
+            ignoreOrder: true);
+        (await EvidenceAsync(api, TestDatabase.TenantA, ana, [])).ShouldBeEmpty();
+        (await EvidenceAsync(api, TestDatabase.TenantB, ana, [entry, exit])).ShouldBeEmpty("tenant B does not see the punches of Ana");
+    }
+
     private static Instant At(int hours, int minutes) => Nine + Duration.FromHours(hours) + Duration.FromMinutes(minutes);
+
+    /// <summary>The evidence of some punches through the public contract, in a tenant scope as the reads of the workday ask for it.</summary>
+    private static async Task<IReadOnlyList<PunchEvidence>> EvidenceAsync(ApiServer api, TenantId tenant, Guid employee, IReadOnlyCollection<Guid> punches)
+    {
+        await using var scope = api.Factory.Services.CreateAsyncScope();
+        using var tenantScope = TenantScope.Begin(tenant);
+        return await scope.ServiceProvider.GetRequiredService<ITimeTrackingQueries>().GetPunchEvidenceAsync(EmployeeId.From(employee), punches, Token);
+    }
 
     /// <summary>A worker of tenant A in Mexico City, remote (the default rule lets the web through).</summary>
     private static async Task<(Guid Employee, HttpClient Client)> WorkerAsync(IdentityServer identity, ApiServer api)

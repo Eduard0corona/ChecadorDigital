@@ -385,6 +385,7 @@ public sealed class MissingPunchEscalationTests(SqlServerFixture sql)
             services.AddUnusedHangfire();
             services.AddSingleton<IWorkdayRecalculationJobs>(new RecordingJobs());
             services.AddAttendanceModule();
+            services.AddUnusedWorkdayReadServices();
             services.AddAttendanceWorker();
             services.AddOutboxDispatcher();
             services.AddSingleton<ITenantDirectory>(new FixedTenantDirectory(TestDatabase.TenantA, TestDatabase.TenantB));

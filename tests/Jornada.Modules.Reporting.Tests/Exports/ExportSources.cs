@@ -450,6 +450,9 @@ internal sealed class TimeTrackingDouble : ITimeTrackingQueries
         Instant asOf,
         CancellationToken cancellationToken) => throw new NotSupportedException();
 
+    public ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
+        EmployeeId employee, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) => throw new NotSupportedException();
+
     public void Add(EmployeeId employee, PunchForExport punch)
     {
         if (!Punches.TryGetValue(employee, out var punches))

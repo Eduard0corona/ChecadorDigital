@@ -199,5 +199,8 @@ public sealed class DailyFactProjectionTests
             LocalDate day,
             Instant asOf,
             CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
+            EmployeeId employee, IReadOnlyCollection<Guid> punchIds, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

@@ -347,6 +347,7 @@ public sealed class RecalcQueueTests(SqlServerFixture sql)
             }
 
             services.AddAttendanceModule();
+            services.AddUnusedWorkdayReadServices();
             services.AddAttendanceWorker();
             services.AddOutboxDispatcher();
             services.AddSingleton<ITenantDirectory>(new FixedTenantDirectory());

@@ -21,11 +21,13 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  EmployeesListWorkdaysParams,
   ProblemDetails,
   Stream,
   TeamTodayExportParams,
   TeamTodayParams,
-  TeamTodayView
+  TeamTodayView,
+  WorkdayPage
 } from '../../model';
 
 import { apiFetch } from '../../../mutator/fetch';
@@ -50,6 +52,134 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getEmployeesListWorkdaysUrl = (employeeId: string,
+    params?: EmployeesListWorkdaysParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/employees/${employeeId}/workdays?${stringifiedParams}` : `/api/v1/employees/${employeeId}/workdays`
+}
+
+/**
+ * Las jornadas de un trabajador que alcanzas, cada una vista con la estructura de su fecha: el jefe ve las de su equipo desde que el trabajador llegó a él, y deja de ver las de quien se fue (D63); RH, el administrador, nómina y el auditor, según su alcance. Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cada jornada calculada de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099, en orden y 31 días a lo más), por fecha y luego por su lugar en la fecha (ordinal 2 o más: doble turno), con su zona de referencia, el tipo de día, la modalidad y el tipo de jornada. segments trae cada tramo con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Jornadas calculadas de un trabajador a tu alcance (vista de jefe y RH)
+ */
+export const employeesListWorkdays = async (employeeId: string,
+    params?: EmployeesListWorkdaysParams, options?: Parameters<typeof apiFetch>[1]): Promise<WorkdayPage> => {
+
+  return apiFetch<WorkdayPage>(getEmployeesListWorkdaysUrl(employeeId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getEmployeesListWorkdaysQueryKey = (employeeId: string,
+    params?: EmployeesListWorkdaysParams,) => {
+    return [
+    `/api/v1/employees/${employeeId}/workdays`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getEmployeesListWorkdaysQueryOptions = <TData = Awaited<ReturnType<typeof employeesListWorkdays>>, TError = ErrorType<ProblemDetails>>(employeeId: string,
+    params?: EmployeesListWorkdaysParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesListWorkdays>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getEmployeesListWorkdaysQueryKey(employeeId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof employeesListWorkdays>>> = ({ signal }) => employeesListWorkdays(employeeId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: employeeId !== null && employeeId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof employeesListWorkdays>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type EmployeesListWorkdaysQueryResult = NonNullable<Awaited<ReturnType<typeof employeesListWorkdays>>>
+export type EmployeesListWorkdaysQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Las jornadas de un trabajador que alcanzas, cada una vista con la estructura de su fecha: el jefe ve las de su equipo desde que el trabajador llegó a él, y deja de ver las de quien se fue (D63); RH, el administrador, nómina y el auditor, según su alcance. Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cada jornada calculada de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099, en orden y 31 días a lo más), por fecha y luego por su lugar en la fecha (ordinal 2 o más: doble turno), con su zona de referencia, el tipo de día, la modalidad y el tipo de jornada. segments trae cada tramo con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Jornadas calculadas de un trabajador a tu alcance (vista de jefe y RH)
+ */
+export function useEmployeesListWorkdays<TData = Awaited<ReturnType<typeof employeesListWorkdays>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params: undefined |  EmployeesListWorkdaysParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesListWorkdays>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeesListWorkdays>>,
+          TError,
+          Awaited<ReturnType<typeof employeesListWorkdays>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las jornadas de un trabajador que alcanzas, cada una vista con la estructura de su fecha: el jefe ve las de su equipo desde que el trabajador llegó a él, y deja de ver las de quien se fue (D63); RH, el administrador, nómina y el auditor, según su alcance. Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cada jornada calculada de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099, en orden y 31 días a lo más), por fecha y luego por su lugar en la fecha (ordinal 2 o más: doble turno), con su zona de referencia, el tipo de día, la modalidad y el tipo de jornada. segments trae cada tramo con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Jornadas calculadas de un trabajador a tu alcance (vista de jefe y RH)
+ */
+export function useEmployeesListWorkdays<TData = Awaited<ReturnType<typeof employeesListWorkdays>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: EmployeesListWorkdaysParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesListWorkdays>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeesListWorkdays>>,
+          TError,
+          Awaited<ReturnType<typeof employeesListWorkdays>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las jornadas de un trabajador que alcanzas, cada una vista con la estructura de su fecha: el jefe ve las de su equipo desde que el trabajador llegó a él, y deja de ver las de quien se fue (D63); RH, el administrador, nómina y el auditor, según su alcance. Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cada jornada calculada de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099, en orden y 31 días a lo más), por fecha y luego por su lugar en la fecha (ordinal 2 o más: doble turno), con su zona de referencia, el tipo de día, la modalidad y el tipo de jornada. segments trae cada tramo con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Jornadas calculadas de un trabajador a tu alcance (vista de jefe y RH)
+ */
+export function useEmployeesListWorkdays<TData = Awaited<ReturnType<typeof employeesListWorkdays>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: EmployeesListWorkdaysParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesListWorkdays>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Las jornadas de un trabajador que alcanzas, cada una vista con la estructura de su fecha: el jefe ve las de su equipo desde que el trabajador llegó a él, y deja de ver las de quien se fue (D63); RH, el administrador, nómina y el auditor, según su alcance. Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cada jornada calculada de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099, en orden y 31 días a lo más), por fecha y luego por su lugar en la fecha (ordinal 2 o más: doble turno), con su zona de referencia, el tipo de día, la modalidad y el tipo de jornada. segments trae cada tramo con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Jornadas calculadas de un trabajador a tu alcance (vista de jefe y RH)
+ */
+export function useEmployeesListWorkdays<TData = Awaited<ReturnType<typeof employeesListWorkdays>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    params?: EmployeesListWorkdaysParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesListWorkdays>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getEmployeesListWorkdaysQueryOptions(employeeId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export const getTeamTodayUrl = (params?: TeamTodayParams,) => {
   const normalizedParams = new URLSearchParams();
