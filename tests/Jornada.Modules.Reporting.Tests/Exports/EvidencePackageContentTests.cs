@@ -95,6 +95,13 @@ public sealed class EvidencePackageContentTests
         text.ShouldContain("La sal de los compromisos no va en el paquete", Case.Sensitive);
         text.ShouldContain("apóstrofo (') para que una hoja de cálculo no lo ejecute como fórmula. En datos/correcciones.csv también lo lleva un valor en base64url", Case.Sensitive);
         text.ShouldContain("Ese apóstrofo no es parte del\r\nvalor: para comparar un compromiso con la cadena, se quita el apóstrofo inicial.", Case.Sensitive);
+        text.ShouldContain("y convenios.csv, los actos de cada persona trabajadora sobre el convenio de", Case.Sensitive);
+        text.ShouldContain("Igual, cada seq de datos/convenios.csv\r\n   está en un tramo de ledger/{trabajador_id}.jsonl, su entry_hash es el de esa entrada", Case.Sensitive);
+        text.ShouldContain("el paso 5 se hace con los archivos de\r\ndatos/correcciones.csv, datos/convenios.csv y ledger/.", Case.Sensitive);
+        text.ShouldContain("CONVENIOS DE REGISTRO");
+        text.ShouldContain("en la sección anterior_al_periodo, su último acto anterior al primer día del periodo", Case.Sensitive);
+        text.ShouldContain("lleva una sola fila en la sección sin_convenio", Case.Sensitive);
+        text.ShouldContain("El paquete no lleva el número de la versión, si después se publicó otra, ni la\r\nreferencia que RH registró con un papel", Case.Sensitive);
 
         // The same request, the same bytes.
         EvidencePackageContent.Readme(

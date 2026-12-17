@@ -34,23 +34,34 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 /** The longest comment of a batch (07 `PunchValidationBatchRequest.comment`, as the single validation: up to 1,000 characters). */
 const COMMENT_LIMIT = 1000;
 
-/** What the last batch answered, for the punches it was about. */
+/**
+ * What the last batch answered, for the punches it was about, and whether their states were read again (`readsDetail`: only for whoever reads the
+ * punches of others), so no text says "te mostramos su estado" when nothing was read.
+ */
 export type BatchOutcome =
   | {
       kind: 'results';
       total: number;
       validated: number;
       failures: { item: PunchReviewItem; failure: ItemFailure }[];
+      readsDetail: boolean;
     }
-  | { kind: 'failure'; failure: BatchFailure; count: number; supportCode: string | null };
+  | {
+      kind: 'failure';
+      failure: BatchFailure;
+      count: number;
+      supportCode: string | null;
+      readsDetail: boolean;
+    };
 
 /**
  * "Validar seleccionados" (07 `POST /punch-reviews/validate-batch`, PunchReview.Resolve; RN-206: "permitidas en … validación de marcajes en
  * revisión"): each punch of the batch is validated as by "Validar" (RN-170: a change of state, not a correction), and one that cannot be does not stop
  * the others. One `Idempotency-Key` per batch (07 §1.4): the same punches and comment sent again after a lost answer keep it, and any final answer
  * drops it. A lost answer (no connection, a 5xx) may hide a batch the API did validate, so it is never said as "not validated": the punches are read
- * again and their rows say what the API holds. After the results, only the punches worth sending again (`PunchBusy`) stay marked. Used by the page,
- * which owns the marks.
+ * again and their rows say what the API holds. After the results, only the punches worth sending again (`PunchBusy`) stay marked. A batch already
+ * applied whose answer was lost (409 without `Retry-After`) is read again too; for a role that cannot read the punches (no Punch.View) its marks go
+ * instead, and the text asks to apply the filters again (MINOR 4908542219 of #388). Used by the page, which owns the marks.
  */
 export function useBatchValidation({
   onStatus,
@@ -111,6 +122,7 @@ export function useBatchValidation({
         total: items.length,
         validated: items.length - failures.length,
         failures,
+        readsDetail,
       });
       if (readsDetail && settled.length > 0) {
         void readStatuses(queryClient, settled, onStatus);
@@ -124,6 +136,10 @@ export function useBatchValidation({
 
       if (failure === 'applied') {
         setComment('');
+        if (!readsDetail) {
+          // Done, and nothing can tell which of them were validated: their rows would stay marked "En revisión" with nothing to send again.
+          onKeep(new Set());
+        }
       }
 
       setOutcome({
@@ -134,6 +150,7 @@ export function useBatchValidation({
           failure === 'serverError' || failure === 'invalid' || failure === 'failed'
             ? error.supportCode
             : null,
+        readsDetail,
       });
       if (readsDetail && readsAgain(failure)) {
         void readStatuses(queryClient, items, onStatus);
@@ -258,14 +275,21 @@ export function RowBox({
   );
 }
 
-/** The text of each failure of a punch of the batch, by its folio (09 §2.5). */
-function itemText(t: Translate, item: PunchReviewItem, failure: ItemFailure): string {
+/** The text of each failure of a punch of the batch, by its folio (09 §2.5); its state is said only when it was read again (`readsDetail`). */
+function itemText(
+  t: Translate,
+  item: PunchReviewItem,
+  failure: ItemFailure,
+  readsDetail: boolean,
+): string {
   const values = { folio: item.punch.folio, name: item.employee.displayName };
   switch (failure) {
     case 'ownPunch':
       return t(($) => $.page.punchReviews.batch.result.item.ownPunch, values);
     case 'notUnderReview':
-      return t(($) => $.page.punchReviews.batch.result.item.notUnderReview, values);
+      return readsDetail
+        ? t(($) => $.page.punchReviews.batch.result.item.notUnderReview, values)
+        : t(($) => $.page.punchReviews.batch.result.item.notUnderReviewUnread, values);
     case 'busy':
       return t(($) => $.page.punchReviews.batch.result.item.busy, values);
     case 'failed':
@@ -273,8 +297,13 @@ function itemText(t: Translate, item: PunchReviewItem, failure: ItemFailure): st
   }
 }
 
-/** The text of a batch that got no results. */
-function failureText(t: Translate, failure: BatchFailure, count: number): string {
+/** The text of a batch that got no results; the states are said only when they were read again (`readsDetail`). */
+function failureText(
+  t: Translate,
+  failure: BatchFailure,
+  count: number,
+  readsDetail: boolean,
+): string {
   switch (failure) {
     case 'offline':
       return t(($) => $.page.punchReviews.batch.result.offline, { count });
@@ -283,7 +312,9 @@ function failureText(t: Translate, failure: BatchFailure, count: number): string
     case 'running':
       return t(($) => $.page.punchReviews.batch.result.running);
     case 'applied':
-      return t(($) => $.page.punchReviews.batch.result.applied);
+      return readsDetail
+        ? t(($) => $.page.punchReviews.batch.result.applied)
+        : t(($) => $.page.punchReviews.batch.result.appliedUnread);
     case 'gone':
       return t(($) => $.page.punchReviews.batch.result.gone);
     case 'forbidden':
@@ -378,14 +409,14 @@ export function BatchBar({
           </p>
           <ul className="mt-1 flex list-disc flex-col gap-1 pl-6">
             {outcome.failures.map(({ item, failure }) => (
-              <li key={item.punch.punchId}>{itemText(t, item, failure)}</li>
+              <li key={item.punch.punchId}>{itemText(t, item, failure, outcome.readsDetail)}</li>
             ))}
           </ul>
         </div>
       )}
       {outcome?.kind === 'failure' && (
         <p className="text-status-danger" role="alert">
-          {failureText(t, outcome.failure, outcome.count)}
+          {failureText(t, outcome.failure, outcome.count, outcome.readsDetail)}
           {outcome.supportCode !== null && (
             <span className="block text-note tabular-nums">
               {t(($) => $.state.error.supportCode, { code: outcome.supportCode })}

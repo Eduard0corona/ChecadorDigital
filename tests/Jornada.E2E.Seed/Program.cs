@@ -17,7 +17,8 @@ using Microsoft.Extensions.Logging;
 // worker: what the assisted onboarding leaves (RF-PLT-001, BLK-F1-002 part 2f), so the test enrols its app. A third account, without a password nor roles,
 // is the person to whom the administrator assigns one; it never signs in, so the worker stays only a worker. The tenant has accepted the data processing
 // agreement in force (BLK-F1-020 part 20c), so the administrator may create and invite workers. The worker has three unread notifications, for the bell
-// and the inbox of the web (BLK-F1-021 part 21d). Configuration: ConnectionStrings:Sql,
+// and the inbox of the web (BLK-F1-021 part 21d). The code of the golden package tramos.zip is registered for the public verification page (BLK-F1-031
+// part 31f). Configuration: ConnectionStrings:Sql,
 // E2E:Email, E2E:Password, E2E:AdminEmail, E2E:AdminPassword, E2E:TargetEmail, E2E:Tenant and E2E:EmployeeNumber (environment variables E2E__Email and so
 // on). Nothing it receives is written to the output.
 var builder = Host.CreateApplicationBuilder(args);
@@ -182,6 +183,19 @@ await ExecuteInTenantAsync(connectionString, tenant, """
             ActorUserId, ActorKind)
         VALUES (NEWID(), @tenant, @version, @content, @user, N'Administración E2E', N'Administración', SYSUTCDATETIME(), @user, 'User');
     """, ("@user", admin), ("@version", DpaDocument.Version), ("@content", DpaDocument.ContentSha256.ToArray())).ConfigureAwait(false);
+
+// The public verification of the golden package tramos.zip of jornada-verify (tests/Jornada.Verifier.Tests/vectors/verify-v1), as the export job registers
+// one (06 ENT-PublicVerificationRecord; BLK-F1-031 parts 31d and 31f): the code, folio, kind, legal name of the employer and date of generation of its
+// manifest, the SHA-256 of that manifest and the rows of its datos/marcajes.csv. web-verify.spec.ts verifies that code on the page UX-132 ("Auténtico —
+// generado el 09-mar-2027 por …"). plat has no row-level security (06 §4.2). Once: the code is its key, so it stays from an earlier run.
+await ExecuteInTenantAsync(connectionString, tenant, """
+    IF NOT EXISTS (SELECT 1 FROM plat.PublicVerificationRecord WHERE Code = '7KD2-M9QX-4HTV')
+        INSERT INTO plat.PublicVerificationRecord (Code, TenantId, ExportJobId, Kind, ManifestSha256, EmployerLegalName, RecordCount, GeneratedAtUtc,
+            ExpiresAtUtc, RevokedAtUtc)
+        VALUES ('7KD2-M9QX-4HTV', @tenant, '0199e000-0000-7000-8000-0000000e0d01', 'AuthorityExport',
+            0x8926B2672D9A140FA6DE761F54D55C1E85EE3735CE5284583F0A223B540B7295, N'Comercial del Norte, S.A. de C.V.', 6, '2027-03-09T18:00:06.123',
+            NULL, NULL);
+    """).ConfigureAwait(false);
 Console.WriteLine("E2E accounts ready.");
 return 0;
 

@@ -907,3 +907,231 @@ describe('the cancellation (07: POST /exports/{exportId}/cancel, only the reques
     expect(screen.queryByRole('button', { name: /^Cancelar/ })).not.toBeInTheDocument();
   });
 });
+
+describe('a report asked for in the background (BLK-F1-032 part 32i-2; D54, D63)', () => {
+  const REPORT = '0190a000-0000-7000-8000-0000000000a1';
+  const REPORT_QUEUED = '0190a000-0000-7000-8000-0000000000a2';
+  const REPORT_HASH = 'e'.repeat(64);
+  const reportSummary = (exportId: string, overrides: Partial<ExportSummary> = {}) =>
+    summary(exportId, {
+      kind: 'Report',
+      reportCode: 'REP-005',
+      reasonCode: null,
+      from: '2026-08-01',
+      to: '2026-10-31',
+      ...overrides,
+    });
+  const reportDone = reportSummary(REPORT, {
+    status: 'Completed',
+    filesAvailable: true,
+    rowCount: 50048,
+  });
+  const reportFiles: ExportFileView[] = [
+    {
+      fileId: 'rep-005_2026-08-01_2026-10-31.csv',
+      name: 'rep-005_2026-08-01_2026-10-31.csv',
+      sha256: REPORT_HASH,
+      sizeBytes: 4_500_000,
+      contentType: 'text/csv',
+    },
+  ];
+  /** The page of a report as the API answers it (part 32i-1): no scope of the authority, no manifest, its cutoff `ReportAsOf`. */
+  const reportView = (exportSummary: ExportSummary, exportFiles: ExportFileView[] = []) =>
+    view(exportSummary, exportFiles, {
+      authority: null,
+      cutoff:
+        exportSummary.status === 'Completed'
+          ? { basis: 'ReportAsOf', takenAt: '2026-12-09T16:06:00Z' }
+          : null,
+    });
+
+  it('lists it by its report, "Sin folio" and nothing to copy, next to the folio of an authority export', async () => {
+    renderDownloads(hr, { list: () => page([reportDone, completed]) });
+
+    const exports = await table();
+    const row = within(exports).getByText('Reporte REP-005').closest('tr');
+    if (row === null) {
+      throw new Error('No row for the report');
+    }
+
+    expect(within(row).getByRole('rowheader')).toHaveTextContent(
+      'Reporte REP-005Del 01/08/2026 al 31/10/2026',
+    );
+    expect(row).toHaveTextContent('Lista');
+    expect(row).toHaveTextContent('Sin folio');
+    expect(row).not.toHaveTextContent(REPORT);
+    expect(within(row).queryByRole('button', { name: /^Copiar/ })).not.toBeInTheDocument();
+    expect(row).not.toHaveTextContent('Hash del paquete');
+    expect(
+      within(row).getByRole('link', {
+        name: 'Ver detalle de la exportación pedida el 09/12/2026 a las 10:05',
+      }),
+    ).toHaveAttribute('href', `/reportes/descargas/${REPORT}`);
+
+    // The authority export keeps its folio and its hash.
+    expect(rowOf(COMPLETED)).toHaveTextContent(PACKAGE_HASH);
+    expect(
+      within(rowOf(COMPLETED)).getByRole('button', {
+        name: 'Copiar el folio de la exportación pedida el 09/12/2026 a las 10:05',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows its page with its id, no folio, manifest nor verification code, says how to check its file, and downloads it', async () => {
+    const user = userEvent.setup();
+    const download = vi.spyOn(browser, 'download').mockImplementation(() => undefined);
+    renderDownloads(
+      hr,
+      { exports: { [REPORT]: reportView(reportDone, reportFiles) } },
+      `/reportes/descargas/${REPORT}`,
+    );
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Reporte REP-005' }),
+    ).toBeInTheDocument();
+    const terms = screen.getAllByRole('term').map((term) => term.textContent);
+    expect(terms).toEqual([
+      'Identificador',
+      'Pedida por',
+      'Pedida el',
+      'Periodo',
+      'Generada el',
+      'Registros hasta el',
+      'Archivos disponibles hasta el',
+    ]);
+    expect(screen.getByText(REPORT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copiar el identificador' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copiar el folio' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Un reporte no lleva folio, manifiesto firmado ni código de verificación. Para comprobar el archivo descargado, calcula su SHA-256 y compáralo con el de la lista de archivos.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('09/12/2026 a las 10:06')).toBeInTheDocument();
+
+    const csv = screen.getByRole('row', { name: /rep-005_2026-08-01_2026-10-31\.csv/ });
+    expect(csv).toHaveTextContent(REPORT_HASH);
+    await user.click(
+      within(csv).getByRole('button', { name: 'Descargar rep-005_2026-08-01_2026-10-31.csv' }),
+    );
+    await waitFor(() => {
+      expect(download).toHaveBeenCalledWith(
+        `/api/v1/exports/${REPORT}/files/rep-005_2026-08-01_2026-10-31.csv/content?token=opaco-1`,
+      );
+    });
+  });
+
+  it('says why there is no link when the scope of the person no longer reaches everyone in the file (404), and reads the export again', async () => {
+    const user = userEvent.setup();
+    const download = vi.spyOn(browser, 'download').mockImplementation(() => undefined);
+    const { sent } = renderDownloads(
+      hr,
+      {
+        exports: { [REPORT]: reportView(reportDone, reportFiles) },
+        link: () => ({ status: 404, body: { status: 404, code: 'NotFound' } }),
+      },
+      `/reportes/descargas/${REPORT}`,
+    );
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Descargar rep-005_2026-08-01_2026-10-31.csv' }),
+    );
+
+    const csv = screen.getByRole('row', { name: /rep-005_2026-08-01_2026-10-31\.csv/ });
+    expect(await within(csv).findByRole('alert')).toHaveTextContent(
+      'No pudimos darte el enlace: el archivo ya no existe, o tu alcance de hoy ya no incluye a todas las personas que contiene. Si lo necesitas, pide el reporte otra vez desde Reportes.',
+    );
+    await waitFor(() => {
+      expect(sent.filter((request) => request.path === `/api/v1/exports/${REPORT}`)).toHaveLength(
+        2,
+      );
+    });
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('while it waits, promises no notice (N-29 is not connected yet), and its cancellation names no folio', async () => {
+    const user = userEvent.setup();
+    let status = 'Queued';
+    renderDownloads(
+      hr,
+      {
+        exports: {
+          get [REPORT_QUEUED]() {
+            return reportView(reportSummary(REPORT_QUEUED, { status }));
+          },
+        },
+        cancel: () => {
+          status = 'Cancelled';
+          return { status: 200, body: reportView(reportSummary(REPORT_QUEUED, { status })) };
+        },
+      },
+      `/reportes/descargas/${REPORT_QUEUED}`,
+    );
+
+    expect(
+      await screen.findByText(
+        'Todavía no tiene archivos. Esta página se actualiza sola mientras se genera; cuando esté listo, lo descargas aquí.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/avisaremos/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Cancelar la exportación' }));
+    await user.click(await screen.findByRole('button', { name: 'Sí, cancelar la exportación' }));
+
+    expect(
+      await screen.findByText('Cancelamos el reporte pedido el 09/12/2026 a las 10:05.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Folio:/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'ExportAccessRevoked',
+      'No se generó: al llegarle su turno, quien lo pidió ya no tenía permiso para exportar este reporte.',
+    ],
+    [
+      'ExportScopeEmpty',
+      'No se generó: al llegarle su turno, el alcance de quien lo pidió ya no incluía a ningún trabajador.',
+    ],
+    [
+      'ExportReportRefused',
+      'No se generó: el reporte ya no admite el periodo o los filtros con los que se pidió. Pídelo otra vez desde Reportes.',
+    ],
+    [
+      'ExportReportTooLarge',
+      'No se generó: pasa de 1,048,575 filas, lo que cabe en una hoja de cálculo. Acota el periodo o los filtros y pídelo otra vez desde Reportes.',
+    ],
+  ])('says in words why it failed with %s, with the code for support', async (code, words) => {
+    renderDownloads(
+      hr,
+      {
+        exports: {
+          [REPORT]: reportView(reportSummary(REPORT, { status: 'Failed', errorCode: code })),
+        },
+      },
+      `/reportes/descargas/${REPORT}`,
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(words);
+    expect(alert).toHaveTextContent(`Código para soporte: ${code}.`);
+  });
+
+  it('says that any other failure failed, with its code', async () => {
+    renderDownloads(
+      hr,
+      {
+        exports: {
+          [REPORT]: reportView(
+            reportSummary(REPORT, { status: 'Failed', errorCode: 'ExportGenerationFailed' }),
+          ),
+        },
+      },
+      `/reportes/descargas/${REPORT}`,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No se pudo generar esta exportación. Pídela otra vez; si vuelve a fallar, habla con soporte y dales este código: ExportGenerationFailed.',
+    );
+  });
+});

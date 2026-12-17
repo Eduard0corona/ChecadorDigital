@@ -43,6 +43,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Jornada.IntegrationTests" />
+    <!-- The gate of D56 (PersonalDataInventoryGateTests) reads the exempt schemas of RlsCoverageReader, so its list cannot drift (BLK-F1-033 part 33d). -->
+    <InternalsVisibleTo Include="Jornada.Api.Tests" />
   </ItemGroup>
 
 </Project>

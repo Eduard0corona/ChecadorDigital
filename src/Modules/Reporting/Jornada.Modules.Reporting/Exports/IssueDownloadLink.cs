@@ -19,7 +19,9 @@ namespace Jornada.Modules.Reporting.Exports;
 /// <param name="ExportId">The export.</param>
 /// <param name="FileId">The file within the export: its name (<see cref="ExportFileView.FileId"/>).</param>
 /// <param name="AuthenticatedAt">When the person last authenticated (<c>auth_time</c>); null when the session does not say.</param>
-internal sealed record IssueDownloadLinkCommand(UserId Viewer, Guid ExportId, string FileId, Instant? AuthenticatedAt) : ICommand<ExportDownloadLink>;
+/// <param name="ReportScope">The scope of <c>Report.Export</c> of the session, for the file of a report (<see cref="ReportExportAccess"/>).</param>
+internal sealed record IssueDownloadLinkCommand(UserId Viewer, Guid ExportId, string FileId, Instant? AuthenticatedAt, ReportExportScope ReportScope)
+    : ICommand<ExportDownloadLink>;
 
 /// <summary>A download link (07: <c>{downloadUrl, expiresAt}</c>).</summary>
 /// <param name="DownloadUrl">
@@ -36,7 +38,8 @@ internal sealed record ExportDownloadLink(string DownloadUrl, string ExpiresAt);
 /// </summary>
 /// <remarks>
 /// <para>
-/// The order of the answers: an export the caller does not see is the 404 of one that does not exist; then its state (409 <c>ExportFileExpired</c> once
+/// The order of the answers: an export the caller does not see is the 404 of one that does not exist, and so is the file of a report whose workers the
+/// scope of the session no longer reaches all (<see cref="ReportExportAccess"/>, D54, D63; BLK-F1-032 part 32i-1); then its state (409 <c>ExportFileExpired</c> once
 /// its files expired, 409 <c>InvalidStateTransition</c> while it has none); then the file (404); last, for an authority export, the recent authentication
 /// (401 <see cref="ReauthenticationRequired"/>), so nobody authenticates again for a link that cannot be issued.
 /// </para>
@@ -52,6 +55,7 @@ internal sealed record ExportDownloadLink(string DownloadUrl, string ExpiresAt);
 internal sealed class IssueDownloadLinkHandler(
     ReportingDbContext context,
     IAssignedRoles roles,
+    IEmployeeScopeFilter scopeFilter,
     ITenantContext tenantContext,
     IAuditTrail audit,
     IOptions<ExportDownloadOptions> options,
@@ -71,7 +75,9 @@ internal sealed class IssueDownloadLinkHandler(
     {
         ArgumentNullException.ThrowIfNull(command);
         var job = await context.ExportJobs.AsNoTracking().SingleOrDefaultAsync(job => job.Id == command.ExportId, cancellationToken).ConfigureAwait(false);
-        if (job is null || !ExportJobs.CanSee(await ExportReads.ViewerAsync(job, command.Viewer, roles, cancellationToken).ConfigureAwait(false)))
+        if (job is null
+            || !ExportJobs.CanSee(await ExportReads.ViewerAsync(job, command.Viewer, roles, cancellationToken).ConfigureAwait(false))
+            || !await ReportExportAccess.AllowsAsync(job, command.ReportScope, context, scopeFilter, cancellationToken).ConfigureAwait(false))
         {
             return ExportReads.NotFound();
         }

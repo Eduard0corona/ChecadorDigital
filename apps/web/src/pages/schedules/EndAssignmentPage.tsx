@@ -22,8 +22,14 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
-import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
+import {
+  mayHaveArrived,
+  sameKeyConflict,
+  useIdempotencyKey,
+  withIdempotencyKey,
+} from '../../app/idempotency';
 import { lastDayOf, type AssignmentsState } from './AssignmentsPage';
+import { AppliedNotice } from './NewSchedulePage';
 import { LoadingRows } from './SchedulesPage';
 import { useEveryWorkSchedule, useTargetNames } from './targets';
 
@@ -50,6 +56,7 @@ export function EndAssignmentPage() {
       </h1>
       {assignment.isPending && <LoadingRows />}
       {assignment.isError &&
+        assignment.data === undefined &&
         (assignment.error.status === 404 ? (
           <p className="rounded-card border border-border p-4" role="alert">
             {t(($) => $.page.schedules.assignments.end.notFound)}
@@ -60,8 +67,9 @@ export function EndAssignmentPage() {
             supportCode={assignment.error.supportCode}
           />
         ))}
-      {assignment.isSuccess && <EndForm assignment={assignment.data} />}
-      {!assignment.isSuccess && (
+      {/* Read once, the form stays while reading it again fails (after a lost answer, part 3m-7). */}
+      {assignment.data !== undefined && <EndForm assignment={assignment.data} />}
+      {assignment.data === undefined && (
         <div>
           <Button asChild variant="outline">
             <Link to="/configuracion/horarios/asignaciones">
@@ -84,11 +92,16 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
   const schedules = useEveryWorkSchedule();
   const schedule = schedules.items.find((item) => item.id === assignment.workScheduleId);
   const scheduleName =
-    schedule !== undefined
-      ? `${schedule.code} · ${schedule.name}`
-      : !schedules.query.isError && (schedules.query.isPending || schedules.query.hasNextPage)
-        ? t(($) => $.state.loading)
-        : t(($) => $.page.schedules.assignments.list.unknownSchedule);
+    // An assignment of a rotation (BLK-F2-003 part 3e) has no template: it names its crew, as the list of assignments does.
+    assignment.workScheduleId === null
+      ? t(($) => $.page.schedules.assignments.list.rotation, {
+          crew: assignment.crewCode ?? '',
+        })
+      : schedule !== undefined
+        ? `${schedule.code} · ${schedule.name}`
+        : !schedules.query.isError && (schedules.query.isPending || schedules.query.hasNextPage)
+          ? t(($) => $.state.loading)
+          : t(($) => $.page.schedules.assignments.list.unknownSchedule);
   const name = assignment.targetType === 'Tenant' ? null : nameOf(assignment);
   const target =
     assignment.targetType === 'Tenant'
@@ -128,15 +141,25 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
       // The assignment as the server answered it, so "Terminar" opened again shows its new end and not the one kept from before.
       queryClient.setQueryData(getScheduleAssignmentsGetQueryKey(assignment.id), ended);
       await queryClient.invalidateQueries({ queryKey: getScheduleAssignmentsListQueryKey() });
-      const state: AssignmentsState = {
-        ended: {
-          code: schedule?.code ?? '',
-          lastDay: ended.validTo === null ? form.getValues('lastDay') : lastDayOf(ended.validTo),
-        },
-      };
+      const lastDay = ended.validTo === null ? form.getValues('lastDay') : lastDayOf(ended.validTo);
+      // An assignment of a rotation has no template: the list names its crew, as the confirmation does (MINOR of #408).
+      const state: AssignmentsState =
+        assignment.workScheduleId === null
+          ? { ended: { crew: assignment.crewCode ?? '', lastDay } }
+          : { ended: { code: schedule?.code ?? '', lastDay } };
       await navigate('/configuracion/horarios/asignaciones', { state });
     },
     onError: (error) => {
+      if (mayHaveArrived(error) || sameKeyConflict(error) === 'applied') {
+        // The API may have ended it before its answer was lost, or says it did (07 §1.4): the assignment is read again, so the page shows the end it has
+        // now, and so is the list (parts 3m-6 and 3m-7). The same last day goes again with the same body, so with the same key, and the API repeats its
+        // first answer instead of ending it twice.
+        void queryClient.invalidateQueries({
+          queryKey: getScheduleAssignmentsGetQueryKey(assignment.id),
+        });
+        void queryClient.invalidateQueries({ queryKey: getScheduleAssignmentsListQueryKey() });
+      }
+
       if (error.code === 'EffectiveDateConflict') {
         form.setError(
           'lastDay',
@@ -221,6 +244,27 @@ function EndForm({ assignment }: { assignment: ScheduleAssignmentView }) {
               body={t(($) => $.page.schedules.assignments.end.forbidden.body)}
               supportCode={failure.supportCode}
               title={t(($) => $.page.schedules.assignments.end.forbidden.title)}
+            />
+          ) : sameKeyConflict(failure) === 'applied' ? (
+            // Already ended, its answer lost (07 §1.4; part 3m-6): not an error. The assignment read again shows its new end above.
+            <AppliedNotice
+              link={t(($) => $.page.schedules.assignments.end.applied.link)}
+              text={t(($) => $.page.schedules.assignments.end.applied.body)}
+              to="/configuracion/horarios/asignaciones"
+            />
+          ) : sameKeyConflict(failure) === 'running' ? (
+            // The first end of the same day is still running: ending it again in a moment sends the same body with the same key (part 3m-6).
+            <ErrorState
+              body={t(($) => $.page.schedules.assignments.end.running.body)}
+              supportCode={failure.supportCode}
+              title={t(($) => $.page.schedules.assignments.end.running.title)}
+            />
+          ) : mayHaveArrived(failure) ? (
+            // No answer or a 5xx, which may have ended it (07 §1.4; part 3m-7): the same last day goes again with the same key.
+            <ErrorState
+              body={t(($) => $.page.schedules.assignments.end.unknown.body)}
+              supportCode={failure.supportCode}
+              title={t(($) => $.page.schedules.assignments.end.unknown.title)}
             />
           ) : failure.code === 'ScheduleAssignmentsBusy' ? (
             <ErrorState

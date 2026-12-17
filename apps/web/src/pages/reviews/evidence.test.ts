@@ -199,7 +199,7 @@ describe('neighbourOf ("Siguiente" (J) / "Anterior" (K) over the punches loaded)
   });
 });
 
-describe('shortcutOf (09 UX-071: "Validar" (atajo V), "Siguiente" (J) / "Anterior" (K); WCAG 2.1.4)', () => {
+describe('shortcutOf (09 UX-071: "Validar" (atajo V), "Proponer invalidación" (atajo I), "Siguiente" (J) / "Anterior" (K); WCAG 2.1.4)', () => {
   const press = (
     key: string,
     target: EventTarget | null = document.body,
@@ -218,16 +218,18 @@ describe('shortcutOf (09 UX-071: "Validar" (atajo V), "Siguiente" (J) / "Anterio
       ...options,
     });
 
-  it('reads V, J and K in either case, and nothing else', () => {
-    expect(['v', 'V', 'j', 'J', 'k', 'K'].map((key) => press(key))).toEqual([
+  it('reads V, I, J and K in either case, and nothing else', () => {
+    expect(['v', 'V', 'i', 'I', 'j', 'J', 'k', 'K'].map((key) => press(key))).toEqual([
       'validate',
       'validate',
+      'invalidate',
+      'invalidate',
       'next',
       'next',
       'previous',
       'previous',
     ]);
-    expect(press('i')).toBeNull();
+    expect(press('x')).toBeNull();
     expect(press('Enter')).toBeNull();
     expect(press(' ')).toBeNull();
   });
@@ -262,6 +264,7 @@ describe('shortcutOf (09 UX-071: "Validar" (atajo V), "Siguiente" (J) / "Anterio
     dialog.setAttribute('open', '');
     expect(press('j', dialog.querySelector('[data-target]'))).toBeNull();
     expect(press('v', outside)).toBeNull();
+    expect(press('i', outside)).toBeNull();
     expect(press('k', document.body)).toBeNull();
 
     dialog.removeAttribute('open');
@@ -269,8 +272,9 @@ describe('shortcutOf (09 UX-071: "Validar" (atajo V), "Siguiente" (J) / "Anterio
     document.body.innerHTML = '';
   });
 
-  it('validates once while V is held down, and keeps moving while J or K are', () => {
+  it('validates once while V is held down, opens the proposal once while I is, and keeps moving while J or K are', () => {
     expect(press('v', document.body, { repeat: true })).toBeNull();
+    expect(press('i', document.body, { repeat: true })).toBeNull();
     expect(press('j', document.body, { repeat: true })).toBe('next');
     expect(press('k', document.body, { repeat: true })).toBe('previous');
   });

@@ -99,7 +99,7 @@ internal sealed class AttendanceQueries(AttendanceDbContext context, IOrganizati
                 missing.GetValueOrDefault(key),
                 placements.ManagerOn(date),
                 AttendanceDays.ScheduleKind(day.Schedule),
-                day.Schedule.Assignment?.WorkScheduleId,
+                day.Schedule.WorkScheduleId,
                 scheduled is null ? null : AttendanceDays.LocalMinute(scheduled.ExpectedStart, zone),
                 scheduled?.ExpectedStart,
                 grace,

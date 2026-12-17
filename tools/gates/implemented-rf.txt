@@ -113,3 +113,8 @@ RF-AUT-006 BLK-F1-029
 RF-REP-003 BLK-F1-032
 RF-REP-010 BLK-F1-032
 RF-REP-011 BLK-F1-032
+
+# BLK-F2-003 (partes 3e y 3f): la cuadrilla B de una rotación de 21 días anclada el 1-ene tiene el 8-ene el turno de la posición 15 del ciclo (CA1, 3e,
+# en el contexto del día) y una sobrescritura de turno aplica solo ese día y queda auditada (CA2, 3f). El autorizador distinto del autor
+# (ApprovedByUserId de 06) y deshacer o reemplazar una sobrescritura (PA-F2-003-5) quedan fuera; ver la nota del bloque.
+RF-TUR-003 BLK-F2-003

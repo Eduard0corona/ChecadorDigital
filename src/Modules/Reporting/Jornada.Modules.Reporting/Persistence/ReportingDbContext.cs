@@ -45,6 +45,8 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
 
     internal DbSet<ExportFile> ExportFiles => Set<ExportFile>();
 
+    internal DbSet<ExportEmployee> ExportEmployees => Set<ExportEmployee>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -53,6 +55,7 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
         ConfigureDailyEmployeeFact(modelBuilder);
         ConfigureExportJob(modelBuilder);
         ConfigureExportFile(modelBuilder);
+        ConfigureExportEmployee(modelBuilder);
     }
 
     // 06 ENT-DailyEmployeeFact: clustered by date (the reports read a period of the tenant), unique by worker and date (the upsert of each date reads it
@@ -230,6 +233,21 @@ internal sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> op
             entity.Property(static file => file.BlobPath).HasMaxLength(200).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static file => file.Sha256).HasMaxLength(HashLength).IsFixedLength();
             entity.Property(static file => file.ContentType).HasMaxLength(100).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // The workers of the file of an export of a report (BLK-F1-032 part 32i-1): clustered by its key, those of an export together, which its download reads
+    // and its expiry deletes. Mutable (db/security): deleted with the files.
+    private static void ConfigureExportEmployee(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<ExportEmployee>(entity =>
+        {
+            entity.ToTable("ExportEmployee");
+            entity.HasKey(static employee => new { employee.TenantId, employee.ExportJobId, employee.EmployeeId }).IsClustered();
+            entity.HasOne<ExportJob>()
+                .WithMany()
+                .HasForeignKey(static employee => new { employee.TenantId, employee.ExportJobId })
+                .HasPrincipalKey(static job => new { job.TenantId, job.Id })
+                .HasConstraintName("FK_ExportEmployee_ExportJob")
+                .OnDelete(DeleteBehavior.NoAction);
         });
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));

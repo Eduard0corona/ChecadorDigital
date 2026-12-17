@@ -13,9 +13,9 @@ namespace Jornada.IntegrationTests.Support;
 
 /// <summary>
 /// What the request and the reads of the exports (BLK-F1-029 parts 29e) and the reports (BLK-F1-032 part 32d-1: the structure and the legal
-/// parameters) take from Organization, Platform and Compliance, for a composition of Reporting whose tests are of its daily facts and leave those
-/// modules out: the container is validated when it is built, so every handler of the module must be constructible, and nothing of such a test reaches
-/// them, so any call fails. A service already registered is kept.
+/// parameters; part 32i-1: the access of the requester of an exported report) take from Organization, Platform and Compliance, for a composition of
+/// Reporting whose tests are of its daily facts and leave those modules out: the container is validated when it is built, so every handler of the
+/// module must be constructible, and nothing of such a test reaches them, so any call fails. A service already registered is kept.
 /// </summary>
 internal static class UnusedExportServices
 {
@@ -28,10 +28,16 @@ internal static class UnusedExportServices
         services.TryAddSingleton<IAuthorityExportTemplates>(Refusal.Instance);
         services.TryAddSingleton<IReportStructure>(Refusal.Instance);
         services.TryAddSingleton<ILegalParameters>(Refusal.Instance);
+
+        // What the generation of the export of a report reads of the requester (BLK-F1-032 part 32i-1).
+        services.TryAddSingleton<IPersonAccess>(Refusal.Instance);
+        services.TryAddSingleton<IManagerReachPolicy>(Refusal.Instance);
         return services;
     }
 
-    private sealed class Refusal : IEmployeeScopeFilter, IAssignedRoles, ITenantMembers, IAuditTrail, IAuthorityExportTemplates, IReportStructure, ILegalParameters
+    private sealed class Refusal
+        : IEmployeeScopeFilter, IAssignedRoles, ITenantMembers, IAuditTrail, IAuthorityExportTemplates, IReportStructure, ILegalParameters, IPersonAccess,
+            IManagerReachPolicy
     {
         public static readonly Refusal Instance = new();
 
@@ -78,6 +84,10 @@ internal static class UnusedExportServices
         public Task<WeeklyLegalValue> GetWeeklyAsync(string key, LocalDate weekStart, WeekCrossingRule rule, CancellationToken cancellationToken) => throw Unused();
 
         public Task<IReadOnlyList<StatutoryHoliday>> GetHolidaysAsync(int year, CancellationToken cancellationToken) => throw Unused();
+
+        public ValueTask<PersonAccess> ReadAsync(UserId user, CancellationToken cancellationToken) => throw Unused();
+
+        public ValueTask<ManagerReach> GetAsync(CancellationToken cancellationToken) => throw Unused();
 
         private static NotSupportedException Unused() => new("The test leaves the exports and the reports out: their requests and their reads are tested elsewhere.");
     }

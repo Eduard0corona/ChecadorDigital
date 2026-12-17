@@ -10,6 +10,7 @@ import type { ScheduleWarningView } from './scheduleWarningView';
 import type { WorkScheduleVersionViewDailyScheduledMinutes } from './workScheduleVersionViewDailyScheduledMinutes';
 
 export interface WorkScheduleVersionView {
+  id: string;
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   versionNumber: number | string;
   validFrom: string;

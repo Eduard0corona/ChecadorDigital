@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Jornada.Modules.Platform.Contracts.Regulatory;
+using Jornada.Modules.Scheduling.Contracts.Workdays;
 using Jornada.Modules.Scheduling.Domain;
 using Jornada.Modules.Scheduling.Schedules;
 using NodaTime;
@@ -79,6 +80,29 @@ public sealed class ScheduleEvaluationTests
 
         var unscheduled = await ScheduleRules.EvaluateAsync(new FakeCatalog([]), ScheduleFigures.Unscheduled, new LocalDate(2027, 1, 4), new LocalDate(2026, 12, 4), Token);
         unscheduled.Value.Warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RN_047_a_flexible_version_is_evaluated_over_the_same_days_with_the_values_of_each_period()
+    {
+        // BLK-F2-003 part 3g: 47 h a week in 5 days ask 9.4 h a day (art. 61 from the first day, SUPUESTO 40) and exceed the 46 h of 2027 (art. 59).
+        using var json = JsonDocument.Parse("""{"flex":{"bandStart":"07:00","bandEnd":"10:00","targetWeeklyMinutes":2820,"days":["Mon","Tue","Wed","Thu","Fri"]}}""");
+        var definition = ScheduleRules.Definition("Flexible", json.RootElement.Clone());
+
+        var evaluation = (await ScheduleRules.EvaluateAsync(new FakeCatalog(Seed()), definition, new LocalDate(2026, 12, 7), new LocalDate(2026, 12, 4), Token)).Value;
+
+        evaluation.To.ShouldBe(new LocalDate(2027, 2, 5));
+        evaluation.Warnings.Select(static warning => (warning.Code, warning.From)).ShouldBe(
+        [
+            (ScheduleWarnings.DailyMaxExceeded, new LocalDate(2026, 12, 7)),
+            (ScheduleWarnings.WeeklyMaxExceeded, new LocalDate(2027, 1, 1)),
+        ]);
+        evaluation.Figures.WeeklyScheduledMinutes.ShouldBe(2_820);
+        evaluation.Figures.DailyScheduledMinutes.ShouldBeEmpty();
+        evaluation.Figures.ScheduledWorkdayType.ShouldBe(WorkdayType.Day);
+
+        var beforeTheCatalogue = await ScheduleRules.EvaluateAsync(new FakeCatalog(Seed()), definition, new LocalDate(2025, 6, 2), new LocalDate(2025, 6, 1), Token);
+        beforeTheCatalogue.Error!.FieldErrors!.Keys.ShouldBe(["validFrom"]);
     }
 
     /// <summary>Monday to Friday 8 h and Saturday 7 h, day workdays: 47 h, Sunday free.</summary>

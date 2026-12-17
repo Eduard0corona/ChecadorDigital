@@ -45,7 +45,7 @@ internal enum PresenceState
 /// <summary>What the board knows of a person today (MET-005): the fact of today and the live state of TimeTracking. No name: the list adds it.</summary>
 /// <param name="Employee">The person.</param>
 /// <param name="Scheduled">Whether the day is in <c>PROG</c> (<see cref="MetricSets.InProg"/> of the row of today).</param>
-/// <param name="ExpectedStart">The expected start of today; null without a fixed start (flexible) or without a schedule.</param>
+/// <param name="ExpectedStart">The expected start of today (for a flexible day, <c>LateRef</c>: RN-060); null without a schedule.</param>
 /// <param name="RegistrationGrace">
 /// <c>grace_in_minutes ?? reminder_in_minutes</c> (MET-005) of the policies of the person: never a constant (S21).
 /// </param>
