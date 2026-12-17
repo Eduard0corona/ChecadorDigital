@@ -1,15 +1,18 @@
 using Jornada.Infrastructure.Persistence;
 using Jornada.Infrastructure.Tenancy;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Notifications;
 using Jornada.Modules.Notifications.Domain;
 using Jornada.Modules.Notifications.Domain.Delivery;
+using Jornada.Modules.Notifications.Escalation;
 using Jornada.Modules.Notifications.Persistence;
 using Jornada.Modules.Notifications.Templates;
 using Jornada.SharedKernel;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NodaTime;
 using Shouldly;
 
 namespace Jornada.IntegrationTests;
@@ -439,10 +442,13 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
         await using var connection = await database.OpenAsync(TestDatabase.TenantA);
 
         const string Checkpoint = """'{"escalatedAt":"2027-07-15T17:59:59.123Z","occurrenceId":"0199c000-0000-7000-8000-0000000000e3"}'""";
+        var occurrence = Guid.Parse("0199c000-0000-7000-8000-0000000000e3");
+        var written = ReconciliationCheckpoint.Write(new EscalatedOccurrenceCursor(Instant.FromUtc(2027, 7, 15, 17, 59, 59) + Duration.FromMilliseconds(123), occurrence));
+        $"'{written}'".ShouldBe(Checkpoint, "the form of the control is the one ReconciliationCheckpoint writes");
         (await AppendOnlyTests.ExecuteAsync(connection, ReconciliationOf(
-                ("InitialCheckpointJson", Checkpoint), ("PeriodicCheckpointJson", Checkpoint), ("BackupCheckpointJson", Checkpoint),
-                ("Attempts", "2"), ("LastErrorCode", "'SqlException'"))))
-            .ShouldBe(1, "control: the three checkpoints as ReconciliationCheckpoint writes them, after two runs that failed");
+                ("InitialCheckpointJson", $"'{ReconciliationCheckpoint.Write(new EscalatedOccurrenceCursor(Instant.FromUtc(2027, 7, 15, 17, 59, 59), occurrence))}'"),
+                ("PeriodicCheckpointJson", Checkpoint), ("BackupCheckpointJson", Checkpoint), ("Attempts", "2"), ("LastErrorCode", "'SqlException'"))))
+            .ShouldBe(1, "control: the three checkpoints as ReconciliationCheckpoint writes them (an instant with and without fraction), after two runs that failed");
         (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, ReconciliationOf()))).Number
             .ShouldBe(2627, "PK_MissingPunchReconciliation: one row per tenant");
 
@@ -455,7 +461,15 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
             (ReconciliationOf(("PeriodicCheckpointJson", "'{\"escalatedAt\":\"2027-07-15T17:59:59Z\",\"occurrenceId\":\"Ana\"}'")),
                 "CK_MissingPunchReconciliation_PeriodicCheckpointJson", "not an id"),
             (ReconciliationOf(("BackupCheckpointJson", $"'{{\"escalatedAt\":\"2027-07-15T17:59:59Z\",\"occurrenceId\":\"0199c000-0000-7000-8000-0000000000e3\",\"name\":\"{new string('x', 40)}\"}}'")),
-                "CK_MissingPunchReconciliation_BackupCheckpointJson", "more than an instant and an occurrence"),
+                "CK_MissingPunchReconciliation_BackupCheckpointJson", "longer than 128 characters"),
+            (ReconciliationOf(("BackupCheckpointJson", "'{\"escalatedAt\":\"2027-07-15T17:59:59Z\",\"occurrenceId\":\"0199c000-0000-7000-8000-0000000000e3\",\"n\":\"Ana\"}'")),
+                "CK_MissingPunchReconciliation_BackupCheckpointJson", "a third key, short"),
+            (ReconciliationOf(("InitialCheckpointJson", "'{\"occurrenceId\":\"0199c000-0000-7000-8000-0000000000e3\",\"escalatedAt\":\"2027-07-15T17:59:59Z\"}'")),
+                "CK_MissingPunchReconciliation_InitialCheckpointJson", "the two keys in another order"),
+            (ReconciliationOf(("PeriodicCheckpointJson", "'{\"escalatedAt\": \"2027-07-15T17:59:59Z\", \"occurrenceId\": \"0199c000-0000-7000-8000-0000000000e3\"}'")),
+                "CK_MissingPunchReconciliation_PeriodicCheckpointJson", "spaces between the keys and the values"),
+            (ReconciliationOf(("PeriodicCheckpointJson", "'{\"escalatedAt\":\"2027-07-15T17:59:59Z\",\"occurrenceId\":\"0199c000-0000-7000-8000-0000000000e3\"} '")),
+                "CK_MissingPunchReconciliation_PeriodicCheckpointJson", "a space after the object"),
             (ReconciliationOf(("BackupCheckpointJson", "'not json'")), "CK_MissingPunchReconciliation_BackupCheckpointJson", ""),
             (ReconciliationOf(("InitialCheckpointJson", Checkpoint), ("InitialCompletedAtUtc", "'2027-07-15T18:00:00'")),
                 "CK_MissingPunchReconciliation_InitialCompleted", "a completed initial part keeps no checkpoint"),
@@ -491,40 +505,45 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
     public async Task Of_the_state_of_the_reconciliation_the_application_never_moves_the_cutoff_another_tenant_sees_nothing_and_only_the_retention_role_deletes_it()
     {
         await using var database = await TestDatabase.CreateAsync(sql, withNotifications: true);
-        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
-        foreach (var (user, role) in new[] { ("test_worker", "jornada_worker_role"), ("test_api", "jornada_app_role") })
-        {
-            await DatabasePermissionsTests.CreateUserInRoleAsync(connection, user, role);
-        }
 
-        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_worker"))
+        // Both roles of the application, each in a tenant of its own: the row is the tenant's, one per tenant.
+        foreach (var (user, role, tenant) in new[]
         {
-            (await AppendOnlyTests.ExecuteAsync(connection, ReconciliationOf())).ShouldBe(1, "control: the worker starts the reconciliation of the tenant");
-            (await AppendOnlyTests.ExecuteAsync(connection, """
-                UPDATE notif.MissingPunchReconciliation SET InitialCheckpointJson = NULL, InitialCompletedAtUtc = '2027-07-15T18:05:00',
-                    PeriodicCheckpointJson = '{"escalatedAt":"2027-07-15T17:45:00Z","occurrenceId":"0199c000-0000-7000-8000-0000000000e3"}',
-                    BackupCheckpointJson = NULL, BackupPassCompletedAtUtc = '2027-07-15T18:06:00', LastRunAtUtc = '2027-07-15T18:06:00', Attempts = 1,
-                    LastErrorCode = 'SqlException', UpdatedAtUtc = '2027-07-15T18:06:00', UpdatedByUserId = NULL;
-                """)).ShouldBe(1, "control: the worker moves its parts and records its runs");
-
-            foreach (var column in new[] { "TenantId", "CutoffUtc", "CreatedAtUtc", "CreatedByUserId" })
+            ("test_worker", "jornada_worker_role", TestDatabase.TenantA), ("test_api", "jornada_app_role", TestDatabase.TenantB),
+        })
+        {
+            await using var session = await database.OpenAsync(tenant);
+            await DatabasePermissionsTests.CreateUserInRoleAsync(session, user, role);
+            await using (DatabasePermissionsTests.ImpersonateAsync(session, user))
             {
-                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
-                    connection, $"UPDATE notif.MissingPunchReconciliation SET {column} = {column};"))).Number
-                    .ShouldBe(230, $"the cutoff does not change once it is persisted (RN-025), nor what the row is: {column}");
-            }
+                (await AppendOnlyTests.ExecuteAsync(session, ReconciliationOf().Replace("@tenant", Literal(tenant), StringComparison.Ordinal)))
+                    .ShouldBe(1, $"control: {role} starts the reconciliation of the tenant");
+                (await AppendOnlyTests.ExecuteAsync(session, """
+                    UPDATE notif.MissingPunchReconciliation SET InitialCheckpointJson = NULL, InitialCompletedAtUtc = '2027-07-15T18:05:00',
+                        PeriodicCheckpointJson = '{"escalatedAt":"2027-07-15T17:45:00Z","occurrenceId":"0199c000-0000-7000-8000-0000000000e3"}',
+                        BackupCheckpointJson = NULL, BackupPassCompletedAtUtc = '2027-07-15T18:06:00', LastRunAtUtc = '2027-07-15T18:06:00', Attempts = 1,
+                        LastErrorCode = 'SqlException', UpdatedAtUtc = '2027-07-15T18:06:00', UpdatedByUserId = NULL;
+                    """)).ShouldBe(1, $"control: {role} moves its parts and records its runs");
 
-            (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.MissingPunchReconciliation;"))).Number
-                .ShouldBe(229, "only the retention role deletes it (the purge of the tenant)");
+                foreach (var column in new[] { "TenantId", "CutoffUtc", "CreatedAtUtc", "CreatedByUserId" })
+                {
+                    (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                        session, $"UPDATE notif.MissingPunchReconciliation SET {column} = {column};"))).Number
+                        .ShouldBe(230, $"{role}: the cutoff does not change once it is persisted (RN-025), nor what the row is: {column}");
+                }
+
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(session, "DELETE FROM notif.MissingPunchReconciliation;"))).Number
+                    .ShouldBe(229, $"{role}: only the retention role deletes it (the purge of the tenant)");
+            }
         }
 
-        await using (var other = await database.OpenAsync(TestDatabase.TenantB))
+        await using (var other = await database.OpenAsync(TenantId.From(Guid.CreateVersion7())))
         {
             (await ScalarAsync(other, "SELECT COUNT(*) FROM notif.MissingPunchReconciliation;")).ShouldBe(0, "the filter predicate of TenantIsolation");
             (await AppendOnlyTests.ExecuteAsync(other, "UPDATE notif.MissingPunchReconciliation SET Attempts = 0, LastErrorCode = NULL;"))
-                .ShouldBe(0, "an update from tenant B");
+                .ShouldBe(0, "an update from another tenant");
             (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(other, ReconciliationOf(("TenantId", $"'{Guid.CreateVersion7()}'"))))).Number
-                .ShouldBe(33504, "the block predicate: the row of another tenant written from tenant B");
+                .ShouldBe(33504, "the block predicate: the row of a tenant written from another one");
         }
 
         await using (var none = await database.OpenAsync())
@@ -532,6 +551,7 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
             (await ScalarAsync(none, "SELECT COUNT(*) FROM notif.MissingPunchReconciliation;")).ShouldBe(0, "without SESSION_CONTEXT nothing is seen");
         }
 
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
         (await ScalarAsync(connection, "SELECT COUNT(*) FROM notif.MissingPunchReconciliation WHERE CutoffUtc = '2027-07-15T18:00:00' AND Attempts = 1;"))
             .ShouldBe(1, "control: the cutoff it was created with");
         await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");

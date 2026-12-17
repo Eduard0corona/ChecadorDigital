@@ -196,15 +196,19 @@ internal static class NotificationsVocabulary
     public const int CheckpointMaxLength = 128;
 
     /// <summary>
-    /// <c>CK_MissingPunchReconciliation_{column}</c>: none, or an object of 128 characters at most with an instant of ISO 8601 in <c>escalatedAt</c> and an
-    /// id in <c>occurrenceId</c> (06 ENT-MissingPunchReconciliation: "solo <c>{escalatedAt, occurrenceId}</c>"). The length leaves no room for anything
-    /// else of size.
+    /// <c>CK_MissingPunchReconciliation_{column}</c>: none, or exactly what <c>ReconciliationCheckpoint.Write</c> writes (06
+    /// ENT-MissingPunchReconciliation: "solo <c>{escalatedAt, occurrenceId}</c>"): an object of 128 characters at most with an instant of ISO 8601 in
+    /// <c>escalatedAt</c> and an id in <c>occurrenceId</c>, that is character by character <c>{"escalatedAt":"…","occurrenceId":"…"}</c> with those two
+    /// values, so no other key, order or space fits (a check cannot count the keys: it admits no subquery, so no <c>OPENJSON</c>). The equality of SQL
+    /// Server ignores the spaces at the end, so the last character is the brace.
     /// </summary>
     /// <param name="column">The column of the checkpoint.</param>
     public static string CheckpointCheck(string column) =>
         $"[{column}] IS NULL OR (LEN([{column}]) <= {CheckpointMaxLength} AND ISJSON([{column}], OBJECT) = 1 "
         + $"AND TRY_CONVERT(datetimeoffset(7), JSON_VALUE([{column}], '$.escalatedAt'), 127) IS NOT NULL "
-        + $"AND TRY_CONVERT(uniqueidentifier, JSON_VALUE([{column}], '$.occurrenceId')) IS NOT NULL)";
+        + $"AND TRY_CONVERT(uniqueidentifier, JSON_VALUE([{column}], '$.occurrenceId')) IS NOT NULL "
+        + $"AND [{column}] = CONCAT(N'{{\"escalatedAt\":\"', JSON_VALUE([{column}], '$.escalatedAt'), N'\",\"occurrenceId\":\"', "
+        + $"JSON_VALUE([{column}], '$.occurrenceId'), N'\"}}') AND RIGHT([{column}], 1) = N'}}')";
 
     /// <summary><c>CK_MissingPunchReconciliation_InitialCompleted</c>: a completed initial part keeps no checkpoint.</summary>
     public static string InitialCompletedCheck { get; } = "[InitialCompletedAtUtc] IS NULL OR [InitialCheckpointJson] IS NULL";

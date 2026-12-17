@@ -12,10 +12,11 @@ namespace Jornada.Modules.Notifications.Escalation;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Off by default, in every environment, like the escalation it reconciles (<c>Attendance:MissingPunchEscalation</c>). D59 orders how they are turned on:
-/// once no instance of the previous version runs, <c>Jornada.DbMigrator</c> runs again (it repeats the backfill of the occurrences, 17d-3a), then the
-/// switch of the escalation, and then this one (<c>Notifications__MissingPunchReconciliation__Enabled=true</c> in the App Settings of the worker). The
-/// first run of each tenant fixes its cutoff then.
+/// Off by default, in every environment, like the escalation it reconciles (<c>Attendance:MissingPunchEscalation</c>). D59 asks only that they are turned
+/// on after <c>Jornada.DbMigrator</c> ran again once no instance of the previous version runs (it repeats the backfill of the occurrences, 17d-3a). The
+/// order between the two switches is the one of the note of BLK-F1-021 ("Cómo se enciende"): this one first
+/// (<c>Notifications__MissingPunchReconciliation__Enabled=true</c> in the App Settings of the worker) and then the one of the escalation, or both in the same
+/// restart, so there are never escalations without a reconciliation. The first run of each tenant fixes its cutoff then.
 /// </para>
 /// <para>
 /// <c>SUPUESTO</c>: a setting of the environment (App Settings, 05 §18.5), as the e-mail of the notifications (<c>Notifications:Email</c>, D58), not a flag of

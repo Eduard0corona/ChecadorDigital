@@ -202,15 +202,16 @@ public sealed class MissingPunchNoticeReconciliationTests
     [Fact]
     public void A_tally_counts_what_each_delivery_did_and_adds_up_the_parts()
     {
-        var tally = (ReconciliationTally.None with { Read = 4 })
+        var tally = (ReconciliationTally.None with { Read = 5 })
             .With(EscalationDeliveryOutcome.Delivered)
             .With(EscalationDeliveryOutcome.Unroutable)
             .With(EscalationDeliveryOutcome.Closed)
-            .With(EscalationDeliveryOutcome.Unchanged);
+            .With(EscalationDeliveryOutcome.Unchanged)
+            .WithFailure();
 
-        tally.ShouldBe(new ReconciliationTally(Read: 4, Delivered: 1, Unroutable: 1, Closed: 1));
-        tally.Plus(tally).ShouldBe(new ReconciliationTally(8, 2, 2, 2));
-        new ReconciliationRun(ReconciliationStatus.Ran, tally, tally, ReconciliationTally.None, tally, false, false).Total.ShouldBe(new ReconciliationTally(12, 3, 3, 3));
+        tally.ShouldBe(new ReconciliationTally(Read: 5, Delivered: 1, Unroutable: 1, Closed: 1, Failed: 1));
+        tally.Plus(tally).ShouldBe(new ReconciliationTally(10, 2, 2, 2, 2));
+        new ReconciliationRun(ReconciliationStatus.Ran, tally, tally, ReconciliationTally.None, tally, false, false).Total.ShouldBe(new ReconciliationTally(15, 3, 3, 3, 3));
     }
 
     [Fact]

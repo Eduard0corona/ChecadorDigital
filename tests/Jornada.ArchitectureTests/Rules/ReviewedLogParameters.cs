@@ -316,6 +316,16 @@ internal static class ReviewedLogParameters
             "The id of the tenant, an opaque UUID that 05 §16 and RN-025 allow in the minimized alert of a notice without a recipient (\"solo el tenant\"); never the worker, the manager or the occurrence."),
         new(
             "Jornada.Modules.Notifications",
+            "Jornada.Modules.Notifications.Escalation.EscalationNoticeAlerts.LogReconciliationFailed",
+            "tenant",
+            "The id of the tenant, an opaque UUID that 05 §16 allows in a minimized alert (\"solo el tenant\"), as in LogUnroutable; never the worker, the manager or the occurrence."),
+        new(
+            "Jornada.Modules.Notifications",
+            "Jornada.Modules.Notifications.Escalation.EscalationNoticeAlerts.LogReconciliationFailed",
+            "errorCode",
+            "The code of the first delivery that failed: the CLR type name of its exception, letters and digits only (MissingPunchNoticeReconciliationJob.ErrorCode); the message, which may carry the name of the server or a value, is not logged."),
+        new(
+            "Jornada.Modules.Notifications",
             "Jornada.Modules.Notifications.Escalation.EscalationNoticeAlerts.LogUnroutable",
             "reference",
             "The opaque reference of the notice (EscalationNoticeReference: 24 hexadecimal digits of a SHA-256 of the tenant, the occurrence and the channel), which names no person and cannot be turned back into the occurrence (RN-025: \"una referencia opaca\")."),
