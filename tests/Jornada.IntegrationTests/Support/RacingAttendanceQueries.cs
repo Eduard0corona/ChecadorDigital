@@ -27,6 +27,13 @@ internal sealed class RacingAttendanceQueries(IAttendanceQueries inner, RacingAt
     public ValueTask<IReadOnlyList<WorkdayForExport>> GetWorkdaysForExportAsync(EmployeeId employee, DateInterval dates, CancellationToken cancellationToken) =>
         inner.GetWorkdaysForExportAsync(employee, dates, cancellationToken);
 
+    public ValueTask<EscalatedOccurrencePage> ListEscalatedOccurrencesAsync(
+        Interval escalated, EscalatedOccurrenceCursor? after, int limit, CancellationToken cancellationToken) =>
+        inner.ListEscalatedOccurrencesAsync(escalated, after, limit, cancellationToken);
+
+    public ValueTask<EscalatedOccurrenceState> GetEscalatedOccurrenceAsync(Guid occurrence, CancellationToken cancellationToken) =>
+        inner.GetEscalatedOccurrenceAsync(occurrence, cancellationToken);
+
     /// <summary>Replaces the attendance of the module (after <c>AddAttendanceModule</c>) with this one over it, and registers the race.</summary>
     /// <param name="services">The services of the test.</param>
     /// <returns>The race, to arm.</returns>

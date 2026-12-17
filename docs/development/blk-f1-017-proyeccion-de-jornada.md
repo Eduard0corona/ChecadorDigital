@@ -20,7 +20,7 @@
 >    - **17d-3**: el escalamiento al jefe tras `P.Attendance.missing_punch_escalation_days` (RN-025). Estaba bloqueada porque 07 §5.2 no tenía un evento de escalamiento (§8). D59 ([Eduard0corona/ChecadorDigital#335](https://github.com/Eduard0corona/ChecadorDigital/pull/335)) la desbloquea: aprueba `MissingPunchEscalatedV1` y fija en RN-025 y 06 ENT-MissingPunch el plazo, la ocurrencia y la conciliación. Va en tres partes:
 >      - **17d-3a** (§13): `OccurrenceId` en `att.MissingPunch`, con la migración *expand*, el *backfill* repetible y los índices de 06. El alta, el traslado y la reapertura lo escriben. Todavía nada escala.
 >      - **17d-3b**: el escalamiento en `MissingPunchDetectionJob` a `missing_punch_escalation_days` × 24 h de `DetectedAtUtc`, con la política en el contrato `WorkdayPolicies`, la revalidación, `EscalatedAtUtc` y `MissingPunchEscalatedV1` por outbox. Llega detrás de su interruptor de plataforma, apagado mientras conviven las versiones (06), con la prueba del despliegue con versiones mezcladas.
->      - **17d-3c**: el contrato de `IAttendanceQueries` con el que la conciliación de Notifications (05 §9.2 `MissingPunchNoticeReconciliationJob`, BLK-F1-021) lee las ocurrencias abiertas y escaladas sin leer `att.MissingPunch`.
+>      - **17d-3c** (§15): el contrato de `IAttendanceQueries` con el que la conciliación de Notifications (05 §9.2 `MissingPunchNoticeReconciliationJob`, BLK-F1-021) lee las ocurrencias abiertas y escaladas sin leer `att.MissingPunch`: sus páginas por `(EscalatedAtUtc, OccurrenceId)` dentro de una ventana y el estado de una ocurrencia cuando revalida su aviso. Lee el índice filtrado de 17d-3a, sin tablas ni migraciones.
 >    - **17d-4** (§9): la prueba con los módulos reales, de `RecordPunch` a la jornada y al faltante (RF-MAR-008 CA1, RF-MAR-010 CA1).
 > 5. **17e — fuera de secuencia (RN-022, D18)**: el marcaje que el motor reporta `OutOfSequence` pasa a "en revisión" con un `PunchStatusChange` que registra TimeTracking. Es la parte de Attendance de TST-031 (b). **Se propone moverla a BLK-F1-018** (`PREGUNTA ABIERTA` en el PR de 17f-1): el paso a "en revisión" por una señal (`AsyncSignalEscalation`, RN-180) necesita `time.RiskSignal`, la entrada `PunchSignalAdded` de la cadena y el comando `AddRiskSignalV1` de Attendance a TimeTracking (07 §5.2), que son de BLK-F1-018 junto con la bandeja de revisión (RF-VER-014). Mientras tanto el motor ya deja provisional la jornada con un marcaje fuera de secuencia (RN-030), así que sus horas no se presentan como firmes. **Movida a BLK-F1-018 parte 18e** (§7 de [su nota](blk-f1-018-senales-de-riesgo-y-revision.md)), con la aprobación del dueño de avanzar 18a–18e (7-dic-2026).
 > 6. **17f — hecho diario (04 §2.2, §2.7)**, en tres partes:
@@ -695,3 +695,106 @@ Revertir el squash. No hay migraciones. El job recurrente `daily-fact-reconcilia
 ### Rollback
 
 Revertir el squash. La migración solo agrega una columna nula y dos índices filtrados, y el código anterior no los usa. Se quitan después con una migración propia, o se dejan hasta el *contract*. El paso del migrador desaparece con el código. Los valores que ya escribieron el código y el *backfill* se quedan en las filas; nada los lee todavía, porque el escalamiento es de 17d-3b. Si después se vuelve a desplegar esta parte, sus filas conservan su ocurrencia. Las que el código anterior escribió entretanto quedan en `NULL` hasta la siguiente corrida del migrador, como en el despliegue con versiones mezcladas.
+
+## 15. Las consultas de conciliación (parte 17d-3c)
+
+La conciliación de RN-025 es de Notifications (BLK-F1-021, 05 §9.2 `MissingPunchNoticeReconciliationJob`) y pide los datos a Attendance por un contrato de `IAttendanceQueries`, sin leer `att.MissingPunch` ni reproducir el outbox (D59). Esta parte agrega ese contrato. No escala, no publica y no agrega tablas ni migraciones: el escalamiento, `MissingPunchEscalatedV1`, la política y el interruptor de plataforma son de 17d-3b.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contrato | `Attendance.Contracts/IAttendanceQueries.cs`, `Attendance.Contracts/EscalatedOccurrences.cs` | Dos métodos nuevos. `ListEscalatedOccurrencesAsync(Interval escalated, EscalatedOccurrenceCursor? after, int limit, CancellationToken)` da una página (`EscalatedOccurrencePage`: las ocurrencias y `Next`). `GetEscalatedOccurrenceAsync(Guid occurrence, CancellationToken)` da el estado de una ocurrencia (`EscalatedOccurrenceState`: `Open` con la ocurrencia, o `Closed`). |
+| Ocurrencia | `EscalatedOccurrence` | `MissingPunchId`, `OccurrenceId`, `EmployeeId`, `WorkdayDate`, `Kind` (`MissingPunchKind`), `DetectedAt` y `EscalatedAt`: los campos de `MissingPunchEscalatedV1` (07 §5.2) menos `recipient`, más el instante del escalamiento. Solo identificadores, la fecha, el tipo y dos instantes. `Position` es su lugar en el orden de las páginas. |
+| Cursor | `EscalatedOccurrenceCursor(EscalatedAt, OccurrenceId)` | El punto de control de 06 ENT-MissingPunchReconciliation (`EscalatedAtUtc` y `OccurrenceId`). Una página empieza estrictamente después de él. Las ocurrencias se comparan como SQL Server ordena `uniqueidentifier` (primero sus últimos seis bytes), así que solo las compara la consulta. |
+| Página | `AttendanceQueries`, `EscalatedOccurrenceQueries.ListAsync` | Filas con `Status = 'Open'`, `EscalatedAtUtc IS NOT NULL` y `OccurrenceId IS NOT NULL`, con `EscalatedAtUtc` dentro de la ventana (inicio incluido y fin excluido; un `Interval` sin inicio o sin fin no tiene límite de ese lado), después del cursor y en el orden `(EscalatedAtUtc, OccurrenceId)`. Toma `limit + 1` filas para saber si sigue otra página: `Next` es la posición de la última cuando la hay, y `null` cuando la página llegó al final de la ventana. `limit` va de 1 a `EscalatedOccurrencePage.MaxLimit` (200, la página más grande de 07 §1.5). |
+| Estado de una ocurrencia | `EscalatedOccurrenceQueries.GetAsync` | `Open` si una fila del tenant la lleva abierta y escalada, también si la fila se trasladó (el traslado conserva la ocurrencia y cambia `MissingPunchId`). `Closed` si se resolvió, si se reabrió como otra ocurrencia, si su fila se borró porque el faltante dejó de aplicar o si el tenant no la conoce. |
+| Uso por la conciliación | — (BLK-F1-021) | La inicial pide `[, corte)`, la periódica `[corte − margen, ahora − margen)` y el recorrido de respaldo no pone límites. Cada una avanza desde su propio punto de control, que es la `Position` de la última ocurrencia que procesó. |
+| Inyección | `AttendanceQueries` | Recibe `ITenantContext` para fallar sin tenant (ver abajo). `AttendanceModule` no cambia. |
+
+### Forma de las consultas e índice
+
+Las dos leen `IX_MissingPunch_Escalated (TenantId, EscalatedAtUtc, OccurrenceId) WHERE Status = 'Open' AND EscalatedAtUtc IS NOT NULL` (06 ENT-MissingPunch, 17d-3a):
+
+- El predicado repite el filtro del índice con literales. `AttendanceVocabulary.Open` es una constante, así que EF escribe `[m].[Status] = 'Open'`. Con un parámetro en su lugar, SQL Server no podría usar el índice filtrado.
+- **Página:** `SELECT TOP(@p) … WHERE <tenant> AND [Status] = 'Open' AND [EscalatedAtUtc] IS NOT NULL AND [OccurrenceId] IS NOT NULL AND [EscalatedAtUtc] >= @from AND [EscalatedAtUtc] < @to AND [EscalatedAtUtc] >= @at AND ([EscalatedAtUtc] > @at OR [OccurrenceId] > @occurrence) ORDER BY [EscalatedAtUtc], [OccurrenceId]`. El cursor también se escribe como rango (`>= @at`), así que la página es un *seek* desde el cursor. El `ORDER BY` coincide con las llaves del índice, así que no hay *sort*.
+- **Estado:** `SELECT TOP(1) … WHERE <tenant> AND [Status] = 'Open' AND [EscalatedAtUtc] IS NOT NULL AND [OccurrenceId] IS NOT NULL AND [OccurrenceId] = @occurrence ORDER BY [EscalatedAtUtc], [Id]`. Es un *seek* del tenant en el mismo índice, y la ocurrencia se compara como predicado residual (ver el `SUPUESTO`).
+- **Evidencia:** el plan que SQL Server ejecuta (`SET STATISTICS XML ON`) para el comando que escribe EF, con 40 000 filas de un tenant (800 abiertas y escaladas). La página con ventana, la del recorrido de respaldo y la consulta del estado son un `Index Seek` de `IX_MissingPunch_Escalated`, sin `Clustered Index Scan` y sin `Sort`. El prefijo del *seek* es el `TenantId` de la sesión (el predicado de RLS).
+- Con pocas filas (5 000 en total y páginas de 200), el optimizador prefiere recorrer la tabla y ordenar: es una decisión de costo, no de forma. La prueba usa un volumen con historia, que es el caso real.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **una fila sin ocurrencia (`OccurrenceId IS NULL`) queda fuera de las páginas y del estado.** Son las filas escritas antes de la columna o por el código anterior mientras conviven las versiones. No pueden estar escaladas: 06 mantiene el escalamiento apagado hasta que el *backfill* les da su ocurrencia. Después del *backfill* (`OccurrenceId = Id`) se leen como cualquier otra. Leerlas como `?? Id` pondría en las páginas una llave que ningún evento lleva y que el *backfill* todavía podría cambiar. **Dependencia de 17d-3b:** el escalamiento publica la ocurrencia de la fila, así que solo escala filas que la tienen.
+- `SUPUESTO:` **la ocurrencia no lleva `recipient`.** 06 ENT-MissingPunch no guarda la categoría de enrutamiento: 17d-3b la calcula al escalar y la publica en el evento. RN-025 y D63 piden que Notifications revalide el destinatario y su alcance al entregar con los contratos de Organization. La conciliación construye el aviso con lo mismo que revalida. Ver la `PREGUNTA ABIERTA` sobre `RecipientCategory`.
+- `SUPUESTO:` **el estado de una ocurrencia se lee en el mismo índice filtrado.** Su llave no empieza con `OccurrenceId`, así que la consulta hace un *seek* de las filas del tenant y compara la ocurrencia de cada una. Recorre solo las abiertas y escaladas del tenant, nunca las resueltas ni las recientes, y lee la fila completa solo de la que coincide. 06 no lista un índice por ocurrencia. Agregar uno sería una migración *expand* propia y tocaría el *snapshot* del modelo que 17d-3b también podría tocar. Ver la `PREGUNTA ABIERTA` sobre el volumen.
+- `SUPUESTO:` **una ocurrencia abierta que todavía no se escala se lee `Closed`.** El estado responde por ocurrencias escaladas, que son las únicas que Notifications conoce, por el evento o por las páginas. Una ocurrencia escalada no vuelve a quedar abierta sin escalar: la reapertura es otra ocurrencia, y el traslado copia `EscalatedAtUtc` junto con `OccurrenceId` (17d-3a). Por eso, una vez cerrada, nunca vuelve a leerse `Open`.
+- `SUPUESTO:` **sin tenant en el *scope*, las dos consultas lanzan `InvalidOperationException`.** El filtro de EF y RLS no devolverían filas, y eso se leería como que todas las ocurrencias están cerradas: Notifications cerraría avisos que siguen en pie. Es lo que hacen los demás lectores de un tenant (`RecipientQueries`, `ListLegalHolds`).
+- **Los límites de la ventana y el instante del cursor se redondean hacia arriba al milisegundo.** La columna es `datetime2(3)` (06 §1). Con el instante tal cual, EF manda el parámetro con escala 3 y SqlClient lo recorta, así que un límite entre dos milisegundos se movería y la ventana tomaría o dejaría una fila de más. La mutación (d) lo muestra. Comparar con el primer milisegundo igual o posterior al instante da el mismo resultado que comparar con el instante. Un cursor entre dos milisegundos queda después de toda fila escalada en o antes de él, cualquiera que sea su ocurrencia.
+- **Filas confirmadas entre páginas (RN-025).** Una página lee lo confirmado cuando corre. Una fila confirmada delante del cursor sale en una página posterior. Una confirmada detrás (su `EscalatedAtUtc` se toma antes de su *commit*) no sale en esta vuelta, pero la siguiente, que empieza desde el principio, sí la lee. Una fila resuelta entre páginas ya no sale. Una trasladada conserva su lugar, porque conserva la ocurrencia y el escalamiento.
+- **Si dos filas llevan la misma ocurrencia** (el código anterior puede dejar eso, 06), las páginas dan las dos y la llave del aviso las une. El estado lee la que se escaló primero y, si empatan, la de menor `Id`.
+- **Sin datos personales.** Las consultas no escriben logs. El contrato solo lleva identificadores, la fecha, el tipo y dos instantes.
+
+### `PREGUNTA ABIERTA`
+
+1. **`RecipientCategory` de un aviso que crea la conciliación.** 06 ENT-MissingPunchEscalationNotice exige `RecipientCategory` (`Manager` o `Hr`), pero `att.MissingPunch` no guarda la categoría del evento. Se supone que Notifications la calcula al entregar, con los contratos de Organization y la misma regla de 17d-3b (`Manager` si hay un jefe directo vigente con alcance sobre la fecha y `Hr` si no lo hay). ¿Lo confirma el dueño, o Attendance debe exponerla, persistiéndola en una columna nueva o recalculándola en la consulta?
+2. **Índice por ocurrencia.** El estado de una ocurrencia recorre las filas abiertas y escaladas del tenant en `IX_MissingPunch_Escalated`. Un faltante que nadie corrige sigue abierto, así que con los años ese conjunto puede crecer a decenas de miles de filas por tenant. ¿Se agrega entonces `(TenantId, OccurrenceId) WHERE Status = 'Open' AND EscalatedAtUtc IS NOT NULL` como migración *expand*, o se fija un umbral de volumen para decidirlo?
+
+### Trazabilidad
+
+| ID | Prueba(s) |
+|---|---|
+| RN-025 Conciliación (páginas por `(EscalatedAtUtc, OccurrenceId)`, con empates en `EscalatedAtUtc` y el orden de SQL Server) | `EscalatedOccurrencesTests.RN_025_the_pages_hold_only_the_open_and_escalated_occurrences_by_their_escalation_and_then_their_occurrence_as_sql_server_sorts_it`; `EscalatedOccurrenceQueriesTests.RN_025_a_page_repeats_the_filter_of_the_index_with_literals_and_goes_in_the_order_of_its_keys` (unitaria) |
+| RN-025 (solo ocurrencias abiertas y escaladas: no resueltas, no sin escalar, no de otro tenant) | `EscalatedOccurrencesTests.RN_025_the_pages_hold_only_…` |
+| RN-025 (páginas sin huecos ni duplicados, filas escritas entre páginas, la vuelta siguiente lee lo que quedó detrás, `Next` en la última página) | `EscalatedOccurrencesTests.RN_025_the_pages_read_every_occurrence_once_across_ties_and_with_rows_written_between_them` |
+| RN-025 (ventana `[inicio, fin)` de la inicial, la periódica y el recorrido de respaldo, entre milisegundos) | `EscalatedOccurrencesTests.RN_025_the_window_takes_its_start_and_leaves_out_its_end_also_between_two_milliseconds_and_either_can_be_open`; `EscalatedOccurrenceQueriesTests.RN_025_an_instant_is_compared_at_the_first_millisecond_at_or_after_it_as_the_column_keeps_it`, `…_a_cursor_between_two_milliseconds_…`, `…_the_backup_pass_from_the_beginning_…` (unitarias) |
+| RN-025 Entrega ("revalida que la ocurrencia siga abierta"): abierta, trasladada, resuelta, reabierta (la anterior cerrada y la nueva abierta al escalar) | `EscalatedOccurrencesTests.RN_025_an_occurrence_reads_open_while_a_row_carries_it_open_and_escalated_also_after_a_move_and_closed_once_resolved_or_opened_again` (con el recálculo real) |
+| RN-025, 06 (fila borrada porque el faltante dejó de aplicar) | `EscalatedOccurrencesTests.RN_025_an_occurrence_whose_row_was_deleted_because_its_missing_punch_no_longer_stands_reads_closed` |
+| 06 ENT-MissingPunch (filas sin ocurrencia hasta el *backfill*, `SUPUESTO`) | `EscalatedOccurrencesTests.RN_025_a_row_without_an_occurrence_is_left_out_until_the_backfill_gives_it_its_id` |
+| 06 ENT-MissingPunch (índice filtrado de la conciliación) | `EscalatedOccurrencesTests.RN_025_the_pages_and_the_lookup_of_an_occurrence_read_the_filtered_index_of_the_reconciliation`; `EscalatedOccurrenceQueriesTests.RN_025_the_lookup_of_an_occurrence_reads_the_same_filter_by_its_occurrence` (unitaria) |
+| SEC-002 (aislamiento: otro tenant no pagina ni consulta las ocurrencias; RLS sin el filtro de EF; sin tenant falla) | `EscalatedOccurrencesTests.SEC_002_a_tenant_neither_pages_nor_looks_up_the_occurrences_of_another`; `EscalatedOccurrenceQueriesTests.SEC_002_without_a_tenant_in_the_scope_it_fails_instead_of_reading_every_occurrence_as_closed` (unitaria); `RlsCoverageTests` (sin cambios) |
+| Página acotada | `EscalatedOccurrenceQueriesTests.RN_025_a_page_is_bounded` (0, −1 y 201) |
+
+Las pruebas no acreditan RF ni CA. La entrega del aviso y la conciliación misma son de BLK-F1-021.
+
+### Pruebas
+
+- `Jornada.Modules.Attendance.Tests`: 418, de ellas 9 nuevas en `Attendance/EscalatedOccurrenceQueriesTests.cs`. Revisan el SQL que escribe EF para SQL Server sin conectarse (`ToQueryString`), el redondeo al milisegundo y los argumentos que rechaza.
+- `Jornada.IntegrationTests`, en local con SQL Server 2022 (Testcontainers) y RLS activo: 8 nuevas en `EscalatedOccurrencesTests`.
+  - Las filas de las páginas se siembran con SQL en la sesión de cada tenant. Las ocurrencias están hechas para que el orden de SQL Server (el último grupo) no sea el de .NET (el primer grupo), y las filas de cada empate están en la tabla en el orden contrario (su `Id` es la llave agrupada).
+  - El orden y las páginas se comprueban dos veces: por el contrato, y con el mismo comando de EF forzando la tabla por su índice agrupado (`OPTION (TABLE HINT([m], INDEX([PK_MissingPunch])))`). Así el orden sale solo de la consulta y no de las llaves del índice filtrado.
+  - El estado de una ocurrencia se prueba con el recálculo real (`WorkdayWorld`, como `MissingPunchTests`): detección, escalamiento (un `UPDATE` de `EscalatedAtUtc`, como lo dejará 17d-3b), traslado, resolución, reapertura y borrado.
+  - Con `--filter-class`, 13 clases: 135 de 135 en 5 min 20 s. Son `EscalatedOccurrencesTests`, `RlsCoverageTests`, `TenantIsolationTests`, `MissingPunchTests`, `MissingPunchOccurrenceBackfillTests`, `MissingPunchDetectionTests`, `AttendanceSchemaTests`, `RecalculateWorkdayTests`, `WorkdayEndToEndTests`, `ReportingDailyFactTests`, `DailyFactReconciliationTests`, `MigrationsModelTests` y `ExportGenerationTests`. No se corrió la suite completa.
+- `Jornada.Modules.Reporting.Tests`: 558, sin cambios (su doble de `IAttendanceQueries` lanza `NotSupportedException` en los métodos nuevos). `Jornada.ArchitectureTests`: 233. `Jornada.Api.Tests`: 311 (componen los hosts; `ITenantContext` es el `AmbientTenantContext` que registra la persistencia de cada host).
+- `dotnet build Jornada.slnx -c Release -warnaserror` (también con `--no-incremental`): 0 advertencias y 0 errores.
+- Mutaciones hechas a mano, una a la vez y revertidas, en `EscalatedOccurrenceQueries.cs`. "Unitarias" son las 9 de `EscalatedOccurrenceQueriesTests` e "integración" las 8 de `EscalatedOccurrencesTests`.
+
+  | Mutación | Fallan |
+  |---|---|
+  | (a) Ordenar solo por `EscalatedAtUtc` (sin `ThenBy(OccurrenceId)`) | Unitarias: 1 (`…_a_page_repeats_the_filter_…`). Integración: 2 (`…_by_their_escalation_and_then_their_occurrence_…`, `…_read_every_occurrence_once_…`), por la lectura forzada por el índice agrupado. Sin ella, el plan lee `IX_MissingPunch_Escalated`, cuyas llaves ya desempatan por `OccurrenceId`, y la integración no lo notaba: el `ORDER BY` es lo que garantiza el orden con cualquier plan. |
+  | (b) Quitar el filtro `Status = 'Open'` | Unitarias: 3 (las tres que leen el SQL). Integración: 4 (`…_only_the_open_and_escalated_…`, `…_read_every_occurrence_once_…`, `…_reads_open_while_a_row_carries_it_…` y `…_read_the_filtered_index_…`, porque sin el filtro SQL Server ya no puede usar el índice filtrado) |
+  | (c) El cursor con `>=` en lugar de `>` en la ocurrencia | Unitarias: 1 (`…_a_page_repeats_the_filter_…`). Integración: 2 (`…_read_every_occurrence_once_…`, que repite la última ocurrencia de cada página, y `…_the_window_takes_its_start_…`) |
+  | (d) Sin redondear al milisegundo (`instant.ToDateTimeUtc()`) | Unitarias: 2 (`…_compared_at_the_first_millisecond_…`, `…_a_cursor_between_two_milliseconds_…`). Integración: 1 (`…_the_window_takes_its_start_…`, con los límites entre dos milisegundos) |
+  | (e) Quitar `OccurrenceId IS NOT NULL` | Unitarias: 3. Integración: 1 (`…_a_row_without_an_occurrence_…`) |
+
+- Comandos:
+
+  ```text
+  dotnet build Jornada.slnx -c Release -warnaserror
+  dotnet test --project tests/Jornada.Modules.Attendance.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build
+  dotnet test --project tests/Jornada.Api.Tests -c Release --no-build
+  dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class Jornada.IntegrationTests.EscalatedOccurrencesTests --filter-class Jornada.IntegrationTests.RlsCoverageTests …
+  python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-017] Las consultas de conciliación de un faltante escalado (17d-3c)"
+  python3 tools/check_rf_tests.py
+  python3 tools/check_sec_tests.py
+  python3 tools/check_expand_contract.py --base origin/main --head HEAD
+  python3 tools/check_banned_packages.py
+  ```
+
+### Cambios a docs propuestos
+
+- **06 ENT-MissingPunch:** precisar que la conciliación y la revalidación del aviso leen solo filas con `OccurrenceId`, y que las que siguen en `NULL` entran después del *backfill*. Si se responde la pregunta 2, agregar el índice por ocurrencia.
+- **06 ENT-MissingPunchEscalationNotice:** decir de dónde sale `RecipientCategory` cuando el aviso lo crea la conciliación (pregunta 1).
+
+### Rollback
+
+Revertir el squash. No hay migración ni cambio de datos: el contrato solo lee. Hoy nada lo consume, porque la conciliación es de BLK-F1-021, así que quitarlo no deja ningún llamador roto. Los dobles de prueba de `IAttendanceQueries` pierden los dos métodos junto con la interfaz.
