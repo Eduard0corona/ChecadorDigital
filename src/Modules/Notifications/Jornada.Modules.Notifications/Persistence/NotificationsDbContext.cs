@@ -18,6 +18,8 @@ internal sealed class NotificationsDbContext(DbContextOptions<NotificationsDbCon
 
     internal DbSet<NotificationDelivery> Deliveries => Set<NotificationDelivery>();
 
+    internal DbSet<MissingPunchEscalationNotice> EscalationNotices => Set<MissingPunchEscalationNotice>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -25,6 +27,7 @@ internal sealed class NotificationsDbContext(DbContextOptions<NotificationsDbCon
         modelBuilder.HasDefaultSchema(NotificationsModule.Schema);
         ConfigureNotification(modelBuilder);
         ConfigureNotificationDelivery(modelBuilder);
+        ConfigureMissingPunchEscalationNotice(modelBuilder);
     }
 
     // 06 ENT-Notification: clustered by recipient, newest first (06's index with the id, for the list of 07 GET /me/notifications in a stable order, and the
@@ -93,5 +96,55 @@ internal sealed class NotificationsDbContext(DbContextOptions<NotificationsDbCon
                 .IsUnicode(false)
                 .UseCollation(BinaryCollation);
             entity.Property(static delivery => delivery.LastErrorCode).HasMaxLength(NotificationsVocabulary.LastErrorCodeLength).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // 06 ENT-MissingPunchEscalationNotice (BLK-F1-021 part 21g-1): its key (TenantId, OccurrenceId, Channel), clustered, one notice per tenant, occurrence and
+    // channel; RowVersion the control of concurrency; and the filtered index of the notices to retry (Pending and Unroutable) by their last attempt, for the
+    // reconciliation of part 21g-2. Each enumeration is stored by its name, within the closed list of its CHECK.
+    private static void ConfigureMissingPunchEscalationNotice(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<MissingPunchEscalationNotice>(entity =>
+        {
+            entity.ToTable("MissingPunchEscalationNotice", static table =>
+            {
+                table.HasCheckConstraint("CK_MissingPunchEscalationNotice_Channel", NotificationsVocabulary.NoticeChannelCheck);
+                table.HasCheckConstraint("CK_MissingPunchEscalationNotice_MissingType", NotificationsVocabulary.NoticeMissingTypeCheck);
+                table.HasCheckConstraint("CK_MissingPunchEscalationNotice_RecipientCategory", NotificationsVocabulary.NoticeRecipientCategoryCheck);
+                table.HasCheckConstraint("CK_MissingPunchEscalationNotice_Status", NotificationsVocabulary.NoticeStatusCheck);
+                table.HasCheckConstraint("CK_MissingPunchEscalationNotice_Attempts", NotificationsVocabulary.NoticeAttemptsCheck);
+                table.HasCheckConstraint("CK_MissingPunchEscalationNotice_Delivered", NotificationsVocabulary.NoticeDeliveredCheck);
+                table.HasCheckConstraint("CK_MissingPunchEscalationNotice_Closed", NotificationsVocabulary.NoticeClosedCheck);
+            });
+
+            entity.HasKey(static notice => new { notice.TenantId, notice.OccurrenceId, notice.Channel }).IsClustered();
+            entity.HasIndex(static notice => new { notice.TenantId, notice.Status, notice.LastAttemptAtUtc })
+                .HasDatabaseName("IX_MissingPunchEscalationNotice_Retry")
+                .HasFilter(NotificationsVocabulary.NoticeRetryFilter);
+
+            entity.Property(static notice => notice.Channel)
+                .HasConversion<string>()
+                .HasMaxLength(NotificationsVocabulary.NoticeChannelLength)
+                .IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static notice => notice.MissingType)
+                .HasConversion<string>()
+                .HasMaxLength(NotificationsVocabulary.NoticeMissingTypeLength)
+                .IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static notice => notice.RecipientCategory)
+                .HasConversion<string>()
+                .HasMaxLength(NotificationsVocabulary.NoticeRecipientCategoryLength)
+                .IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static notice => notice.Status)
+                .HasConversion<string>()
+                .HasMaxLength(NotificationsVocabulary.NoticeStatusLength)
+                .IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static notice => notice.ClosedReason)
+                .HasConversion<string>()
+                .HasMaxLength(NotificationsVocabulary.NoticeClosedReasonLength)
+                .IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static notice => notice.RowVersion).IsRowVersion();
         });
 }

@@ -23,6 +23,113 @@ namespace Jornada.Modules.Notifications.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Jornada.Modules.Notifications.Persistence.MissingPunchEscalationNotice", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OccurrenceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Channel")
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<short>("Attempts")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("ClosedReason")
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("DeliveredAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LastAttemptAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid>("MissingPunchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MissingType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("RecipientCategory")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("WorkdayDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("TenantId", "OccurrenceId", "Channel");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId", "OccurrenceId", "Channel"));
+
+                    b.HasIndex("TenantId", "Status", "LastAttemptAtUtc")
+                        .HasDatabaseName("IX_MissingPunchEscalationNotice_Retry")
+                        .HasFilter("[Status] IN ('Pending', 'Unroutable')");
+
+                    b.ToTable("MissingPunchEscalationNotice", "notif", t =>
+                        {
+                            t.HasCheckConstraint("CK_MissingPunchEscalationNotice_Attempts", "[Attempts] >= 0 AND ([Status] = 'Pending' OR ([Attempts] >= 1 AND [LastAttemptAtUtc] IS NOT NULL))");
+
+                            t.HasCheckConstraint("CK_MissingPunchEscalationNotice_Channel", "[Channel] IN ('Web')");
+
+                            t.HasCheckConstraint("CK_MissingPunchEscalationNotice_Closed", "([Status] = 'Closed' AND [ClosedReason] IS NOT NULL AND [ClosedReason] IN ('Resolved')) OR ([Status] <> 'Closed' AND [ClosedReason] IS NULL)");
+
+                            t.HasCheckConstraint("CK_MissingPunchEscalationNotice_Delivered", "([Status] = 'Delivered' AND [DeliveredAtUtc] IS NOT NULL) OR ([Status] <> 'Delivered' AND [DeliveredAtUtc] IS NULL)");
+
+                            t.HasCheckConstraint("CK_MissingPunchEscalationNotice_MissingType", "[MissingType] IN ('ClockIn', 'ClockOut', 'BreakStart', 'BreakEnd')");
+
+                            t.HasCheckConstraint("CK_MissingPunchEscalationNotice_RecipientCategory", "[RecipientCategory] IN ('Manager', 'Hr')");
+
+                            t.HasCheckConstraint("CK_MissingPunchEscalationNotice_Status", "[Status] IN ('Pending', 'Unroutable', 'Delivered', 'Closed')");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Notifications.Persistence.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -124,19 +231,19 @@ namespace Jornada.Modules.Notifications.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Notification_DeliverAfterUtc", "[DeliverAfterUtc] >= [CreatedAtUtc]");
 
-                            t.HasCheckConstraint("CK_Notification_EventCode", "[EventCode] IN ('CorrectionProposed', 'CorrectionReminder', 'CorrectionResponded', 'CorrectionEmployerResolved', 'PunchReviewed', 'MissingPunchDetected', 'AgreementPending', 'ExportReady')");
+                            t.HasCheckConstraint("CK_Notification_EventCode", "[EventCode] IN ('CorrectionProposed', 'CorrectionReminder', 'CorrectionResponded', 'CorrectionEmployerResolved', 'PunchReviewed', 'MissingPunchDetected', 'MissingPunchEscalated', 'AgreementPending', 'ExportReady')");
 
                             t.HasCheckConstraint("CK_Notification_ExpiresAtUtc", "[ExpiresAtUtc] = DATEADD(DAY, 90, [CreatedAtUtc])");
 
-                            t.HasCheckConstraint("CK_Notification_IsCritical", "[EventCode] NOT IN ('CorrectionProposed', 'CorrectionReminder', 'CorrectionResponded', 'CorrectionEmployerResolved', 'PunchReviewed', 'MissingPunchDetected', 'AgreementPending', 'ExportReady') OR [IsCritical] = 0");
+                            t.HasCheckConstraint("CK_Notification_IsCritical", "[EventCode] NOT IN ('CorrectionProposed', 'CorrectionReminder', 'CorrectionResponded', 'CorrectionEmployerResolved', 'PunchReviewed', 'MissingPunchDetected', 'MissingPunchEscalated', 'AgreementPending', 'ExportReady') OR [IsCritical] = 0");
 
                             t.HasCheckConstraint("CK_Notification_PayloadJson", "ISJSON([PayloadJson], OBJECT) = 1");
 
                             t.HasCheckConstraint("CK_Notification_ReadAtUtc", "[ReadAtUtc] IS NULL OR [ReadAtUtc] >= [CreatedAtUtc]");
 
-                            t.HasCheckConstraint("CK_Notification_Subject", "[EventCode] NOT IN ('CorrectionProposed', 'CorrectionReminder', 'CorrectionResponded', 'CorrectionEmployerResolved', 'PunchReviewed', 'MissingPunchDetected', 'AgreementPending', 'ExportReady') OR ([SubjectType] = 'PunchCorrection' AND [EventCode] IN ('CorrectionProposed', 'CorrectionReminder', 'CorrectionResponded', 'CorrectionEmployerResolved')) OR ([SubjectType] = 'Punch' AND [EventCode] IN ('PunchReviewed')) OR ([SubjectType] = 'MissingPunch' AND [EventCode] IN ('MissingPunchDetected')) OR ([SubjectType] = 'TimeRecordingAgreementVersion' AND [EventCode] IN ('AgreementPending')) OR ([SubjectType] = 'ExportJob' AND [EventCode] IN ('ExportReady'))");
+                            t.HasCheckConstraint("CK_Notification_Subject", "[EventCode] NOT IN ('CorrectionProposed', 'CorrectionReminder', 'CorrectionResponded', 'CorrectionEmployerResolved', 'PunchReviewed', 'MissingPunchDetected', 'MissingPunchEscalated', 'AgreementPending', 'ExportReady') OR ([SubjectType] = 'PunchCorrection' AND [EventCode] IN ('CorrectionProposed', 'CorrectionReminder', 'CorrectionResponded', 'CorrectionEmployerResolved')) OR ([SubjectType] = 'Punch' AND [EventCode] IN ('PunchReviewed')) OR ([SubjectType] = 'MissingPunch' AND [EventCode] IN ('MissingPunchDetected')) OR ([SubjectType] = 'MissingPunchOccurrence' AND [EventCode] IN ('MissingPunchEscalated')) OR ([SubjectType] = 'TimeRecordingAgreementVersion' AND [EventCode] IN ('AgreementPending')) OR ([SubjectType] = 'ExportJob' AND [EventCode] IN ('ExportReady'))");
 
-                            t.HasCheckConstraint("CK_Notification_TitleKey", "[EventCode] NOT IN ('CorrectionProposed', 'CorrectionReminder', 'CorrectionResponded', 'CorrectionEmployerResolved', 'PunchReviewed', 'MissingPunchDetected', 'AgreementPending', 'ExportReady') OR ([EventCode] = 'CorrectionProposed' AND [TitleKey] IN ('CorrectionProposed.v1')) OR ([EventCode] = 'CorrectionReminder' AND [TitleKey] IN ('CorrectionReminder.v1')) OR ([EventCode] = 'CorrectionResponded' AND [TitleKey] IN ('CorrectionResponded.v1')) OR ([EventCode] = 'CorrectionEmployerResolved' AND [TitleKey] IN ('CorrectionEmployerResolved.v1')) OR ([EventCode] = 'PunchReviewed' AND [TitleKey] IN ('PunchReviewed.v1')) OR ([EventCode] = 'MissingPunchDetected' AND [TitleKey] IN ('MissingPunchDetected.v1')) OR ([EventCode] = 'AgreementPending' AND [TitleKey] IN ('AgreementPending.v1')) OR ([EventCode] = 'ExportReady' AND [TitleKey] IN ('ExportReady.v1'))");
+                            t.HasCheckConstraint("CK_Notification_TitleKey", "[EventCode] NOT IN ('CorrectionProposed', 'CorrectionReminder', 'CorrectionResponded', 'CorrectionEmployerResolved', 'PunchReviewed', 'MissingPunchDetected', 'MissingPunchEscalated', 'AgreementPending', 'ExportReady') OR ([EventCode] = 'CorrectionProposed' AND [TitleKey] IN ('CorrectionProposed.v1')) OR ([EventCode] = 'CorrectionReminder' AND [TitleKey] IN ('CorrectionReminder.v1')) OR ([EventCode] = 'CorrectionResponded' AND [TitleKey] IN ('CorrectionResponded.v1')) OR ([EventCode] = 'CorrectionEmployerResolved' AND [TitleKey] IN ('CorrectionEmployerResolved.v1')) OR ([EventCode] = 'PunchReviewed' AND [TitleKey] IN ('PunchReviewed.v1')) OR ([EventCode] = 'MissingPunchDetected' AND [TitleKey] IN ('MissingPunchDetected.v1')) OR ([EventCode] = 'MissingPunchEscalated' AND [TitleKey] IN ('MissingPunchEscalated.v1')) OR ([EventCode] = 'AgreementPending' AND [TitleKey] IN ('AgreementPending.v1')) OR ([EventCode] = 'ExportReady' AND [TitleKey] IN ('ExportReady.v1'))");
                         });
                 });
 

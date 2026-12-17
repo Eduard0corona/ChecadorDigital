@@ -5,6 +5,7 @@ using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Notifications.Center;
 using Jornada.Modules.Notifications.Email;
+using Jornada.Modules.Notifications.Escalation;
 using Jornada.Modules.Notifications.Events;
 using Jornada.Modules.Notifications.Persistence;
 using Jornada.Modules.Notifications.Retention;
@@ -52,8 +53,9 @@ public static class NotificationsModule
     /// Registers what only the worker runs of the module (after <see cref="AddNotificationsModule"/> and <c>AddOutboxDispatcher</c>): the consumers of the
     /// events of F1 that notify a worker, each in the tenant of its event and once per event: <c>CorrectionProposedV1</c> (N-07),
     /// <c>CorrectionReminderDueV1</c> (N-08) and <c>CorrectionResolvedV1</c> (N-10) since BLK-F1-021 part 21e-1; <c>PunchStatusChangedV1</c> (N-12),
-    /// <c>MissingPunchDetectedV1</c> (N-14) and <c>AgreementVersionPublishedV1</c> (N-25) since part 21e-2. Their recipients come from Organization
-    /// (<c>Recipients</c>). Since part 21f, the e-mail of the notifications (D58): its settings (<see cref="EmailDeliveryOptions.Section"/>, off by default
+    /// <c>MissingPunchDetectedV1</c> (N-14) and <c>AgreementVersionPublishedV1</c> (N-25) since part 21e-2; and since part 21g-1 <c>MissingPunchEscalatedV1</c>
+    /// (N-14 escalated), which delivers the notice of the occurrence to its direct manager or to HR by web (<see cref="IEscalationNoticeDelivery"/>). Their
+    /// recipients come from Organization (<c>Recipients</c>). Since part 21f, the e-mail of the notifications (D58): its settings (<see cref="EmailDeliveryOptions.Section"/>, off by default
     /// and checked when the worker starts), its sender (Azure Communication Services with the managed identity of the worker, only with e-mail on), the
     /// reader of the addresses of the accounts, and the job that sends the pending e-mails every minute, which the worker registers only with e-mail on.
     /// </summary>
@@ -79,6 +81,11 @@ public static class NotificationsModule
         services.AddIntegrationEventConsumer<PunchStatusChangedV1, PunchReviewedConsumer>();
         services.AddIntegrationEventConsumer<MissingPunchDetectedV1, MissingPunchDetectedConsumer>();
         services.AddIntegrationEventConsumer<AgreementVersionPublishedV1, AgreementPublishedConsumer>();
+
+        // The notice of an escalated missing punch by web (RN-025, D59; part 21g-1): its delivery, which the reconciliation of part 21g-2 calls too, revalidates
+        // the occurrence with Attendance (IAttendanceQueries), so the worker that consumes it also adds the module Attendance.
+        services.TryAddScoped<IEscalationNoticeDelivery, EscalationNoticeDelivery>();
+        services.AddIntegrationEventConsumer<MissingPunchEscalatedV1, MissingPunchEscalatedConsumer>();
         return services;
     }
 

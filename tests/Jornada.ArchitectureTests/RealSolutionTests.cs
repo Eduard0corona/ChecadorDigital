@@ -275,8 +275,16 @@ public class RealSolutionTests
 
             edge.Kind.ShouldBe(ContractEdgeKind.Port, $"{consumer} -> {provider}");
             edge.PortNamespaces.ShouldContain("IntegrationEvents", $"{consumer} -> {provider}");
-            var extra = provider switch { "Organization" => "Recipients", "Compliance" => "Retention", _ => null };
-            edge.PortNamespaces.ShouldBe(extra is null ? ["IntegrationEvents"] : ["IntegrationEvents", extra], ignoreOrder: true, $"{consumer} -> {provider}");
+            // Besides the events: the recipients of Organization, the retention part of Compliance, and the escalated occurrences of Attendance that the
+            // notice of an escalated missing punch revalidates (03 RN-025; BLK-F1-021 part 21g-1).
+            string[] extra = provider switch
+            {
+                "Organization" => ["Recipients"],
+                "Compliance" => ["Retention"],
+                "Attendance" => [.. ContractWhitelist.EscalatedOccurrencesOfAttendance],
+                _ => [],
+            };
+            edge.PortNamespaces.ShouldBe(["IntegrationEvents", .. extra], ignoreOrder: true, $"{consumer} -> {provider}");
         }
 
         table.All.Count(e => e.Consumer == "Notifications").ShouldBe(9, "the other nine modules, each through its events (and Platform whole)");

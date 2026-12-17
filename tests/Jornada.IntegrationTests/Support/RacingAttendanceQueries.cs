@@ -6,8 +6,9 @@ using NodaTime;
 namespace Jornada.IntegrationTests.Support;
 
 /// <summary>
-/// The attendance of Attendance with a race on demand: the next read, once it has read, runs what <see cref="Race.Arm"/> gave it before it returns, as a
-/// recalculation and its delivery that commit between the read of the attendance and the write of the daily fact would.
+/// The attendance of Attendance with a race on demand: the next read of the attendance or of an escalated occurrence, once it has read, runs what
+/// <see cref="Race.Arm"/> gave it before it returns, as a recalculation and its delivery that commit between the read of the attendance and the write of the
+/// daily fact would, or a second delivery of the notice of an occurrence between its revalidation and its writes.
 /// </summary>
 /// <param name="inner">The real attendance of the module.</param>
 /// <param name="race">The race of the test.</param>
@@ -31,8 +32,20 @@ internal sealed class RacingAttendanceQueries(IAttendanceQueries inner, RacingAt
         Interval escalated, EscalatedOccurrenceCursor? after, int limit, CancellationToken cancellationToken) =>
         inner.ListEscalatedOccurrencesAsync(escalated, after, limit, cancellationToken);
 
-    public ValueTask<EscalatedOccurrenceState> GetEscalatedOccurrenceAsync(Guid occurrence, CancellationToken cancellationToken) =>
-        inner.GetEscalatedOccurrenceAsync(occurrence, cancellationToken);
+    /// <summary>
+    /// The state of the occurrence; once it has read, the next armed action runs before it returns, as a second delivery of its notice that starts or
+    /// commits between the revalidation of the first one and its writes would (BLK-F1-021 part 21g-1).
+    /// </summary>
+    public async ValueTask<EscalatedOccurrenceState> GetEscalatedOccurrenceAsync(Guid occurrence, CancellationToken cancellationToken)
+    {
+        var state = await inner.GetEscalatedOccurrenceAsync(occurrence, cancellationToken);
+        if (race.Take() is { } next)
+        {
+            await next();
+        }
+
+        return state;
+    }
 
     /// <summary>Replaces the attendance of the module (after <c>AddAttendanceModule</c>) with this one over it, and registers the race.</summary>
     /// <param name="services">The services of the test.</param>

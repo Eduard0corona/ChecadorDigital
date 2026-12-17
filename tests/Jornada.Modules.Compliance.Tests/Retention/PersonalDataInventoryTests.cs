@@ -66,6 +66,17 @@ public sealed class PersonalDataInventoryTests
     }
 
     [Fact]
+    public void D56_the_notice_of_an_escalated_missing_punch_is_kept_as_a_request_or_incident_and_not_as_a_notification()
+    {
+        // BLK-F1-021 part 21g-1 (06 §8: R-LAB with dissociation): the handlers of 90 days of the notifications never reach it; its own waits for 33i-1.
+        PersonalDataInventory.Entries.Where(static entry => entry.Store.Name == "notif.MissingPunchEscalationNotice").Select(static entry => entry.ToString())
+            .ShouldBe(["Requests Sql:notif.MissingPunchEscalationNotice HandlerPending 33i-1"]);
+        PersonalDataInventory.Of(DataCategory.Notifications).Select(static entry => entry.Store.Name)
+            .ShouldBe(["notif.Notification", "notif.NotificationDelivery"], ignoreOrder: true);
+        PersonalDataInventory.WithoutHandler(DataCategory.Requests).ShouldContain(static entry => entry.Store.Name == "notif.MissingPunchEscalationNotice");
+    }
+
+    [Fact]
     public void D56_the_stores_without_handler_of_a_category_are_the_existing_ones_still_pending_never_the_future_ones()
     {
         // What PREGUNTA ABIERTA 25 would wire into the pipeline (a category with stores that hold data and no handler); the pipeline does not use it yet.
