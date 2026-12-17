@@ -1,10 +1,12 @@
 using Jornada.Infrastructure;
+using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Scheduling.Assignments;
 using Jornada.Modules.Scheduling.Contracts;
 using Jornada.Modules.Scheduling.Contracts.IntegrationEvents;
 using Jornada.Modules.Scheduling.Holidays;
 using Jornada.Modules.Scheduling.Overrides;
 using Jornada.Modules.Scheduling.Persistence;
+using Jornada.Modules.Scheduling.Retention;
 using Jornada.Modules.Scheduling.Rotations;
 using Jornada.Modules.Scheduling.Schedules;
 using Jornada.Modules.Scheduling.WorkModes;
@@ -27,8 +29,8 @@ public static class SchedulingModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>sched</c> schema, the effective schedule of a worker (RN-040, part 4d-2), their
-    /// effective work mode (RN-140, part 4e-2), the queries of other modules (<see cref="ISchedulingQueries"/>, part 4f-1) and the command and query
-    /// handlers and validators of this assembly.
+    /// effective work mode (RN-140, part 4e-2), the queries of other modules (<see cref="ISchedulingQueries"/>, part 4f-1), the handlers of its personal
+    /// data (BLK-F1-033 part 33i-1c-2) and the command and query handlers and validators of this assembly.
     /// The host provides the persistence (<c>AddJornadaPersistence</c>, with the outbox of the integration events), the clock, the audit log
     /// (Compliance), the legal parameters (Platform) and the queries of the structure (Organization).
     /// </summary>
@@ -45,6 +47,13 @@ public static class SchedulingModule
         // Published with no consumer yet (ADR-IMP-008): the worker marks its messages processed. 07 §5.2 gives it to Attendance, whose block removes this
         // line.
         services.AddIntegrationEventWithoutConsumer<ScheduleAssignmentChangedV1>();
+
+        // The personal data of the stores of sched (BLK-F1-033 part 33i-1c-2, D56): one handler per pair category–store of the inventory of Compliance, which
+        // the pipeline and the package of the access resolve. They read only through the context of the module.
+        services.AddScoped<IPersonalDataHandler, ScheduleAssignmentHandler>();
+        services.AddScoped<IPersonalDataHandler, HybridPatternHandler>();
+        services.AddScoped<IPersonalDataHandler, WorkModeAssignmentHandler>();
+        services.AddScoped<IPersonalDataHandler, ShiftOverrideHandler>();
         return services.AddJornadaApplication(typeof(SchedulingModule).Assembly);
     }
 

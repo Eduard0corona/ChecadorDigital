@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (17-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16). En este PR: la parte **33i-1c-1** (los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17); Scheduling queda como 33i-1c-2.
+> **Estado (17-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17). En este PR: la parte **33i-1c-2** (los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18).
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -28,8 +28,8 @@
 > 14. **33i-1 — acceso, JSON:** el acceso de cada `IPersonalDataHandler` y el paquete `ArcoAccess` del motor de exportación (BLK-F1-029), en rebanadas por módulo (§16):
 >     - **33i-1a** (§16, PR #449): el miembro `DeliverAsync` del contrato, la forma canónica `jornada-arco-access/v1`, el paquete `ArcoAccess` en el motor y la entrega de Notifications;
 >     - **33i-1b:** TimeTracking (el registro de jornada y las señales de riesgo); **[#48]** para la supresión de lo suprimible en staging;
->     - **33i-1c-1** (§17, este PR): Organization, con los tres MINOR de la revisión de #449;
->     - **33i-1c-2:** Scheduling;
+>     - **33i-1c-1** (§17, PR #450): Organization, con los tres MINOR de la revisión de #449;
+>     - **33i-1c-2** (§18, este PR): Scheduling;
 >     - **33i-1d:** Attendance, Reporting, Integrity y el aviso escalado de Notifications;
 >     - **33i-1e:** Compliance y Requests; **[#48]** como 33i-1b;
 >     - **33i-1f:** Identity.
@@ -1075,8 +1075,8 @@ Cada rebanada pasa sus líneas del inventario de `HandlerPending 33i-1` a `Handl
 |---|---|---|
 | **33i-1a** (PR #449) | `notif.Notification`, `notif.NotificationDelivery` (ya `Handled`) | El contrato, la forma, el paquete en el motor y la entrega de Notifications. |
 | **33i-1b — TimeTracking** | `time.Punch`, `PunchAttempt`, `PunchAnnotation`, `PunchStatusChange`, `PunchCorrection`, `PunchCorrectionEvent`, `PunchNote`, `EmployeePunchState`, `PunchView` (`TimeRecord`) y `time.RiskSignal` (`RiskSignals`) | El centro del acceso (08 §4.10: "extracto JSON"). Tiene correcciones que propone otra persona y notas de terceros. La supresión de `PunchNote` y `EmployeePunchState` (Suppressible) sigue el camino privilegiado de 33g-1. **[#48]** para staging. |
-| **33i-1c-1 — Organization** (§17) | `org.Employee` (`TimeRecord` y `Account`), `Employment`, `EmployeeAssignment`, `ManagerAssignment`, `ManagerClosure`, `TeamMembership`, `Team`, `WorkSite`, `RoleAssignment`, `PolicyGroupMembership`, `PolicyValue`, `Invitation` | La relación laboral y las adscripciones. Se partió de 33i-1c porque Organization con Scheduling pasaba de 1 500 líneas. |
-| **33i-1c-2 — Scheduling** | `sched.ScheduleAssignment`, `HybridPattern`, `WorkModeAssignment`, `ShiftOverride` | Las asignaciones de horario y de modalidad. Siguen `HandlerPending 33i-1`. |
+| **33i-1c-1 — Organization** (§17, PR #450) | `org.Employee` (`TimeRecord` y `Account`), `Employment`, `EmployeeAssignment`, `ManagerAssignment`, `ManagerClosure`, `TeamMembership`, `Team`, `WorkSite`, `RoleAssignment`, `PolicyGroupMembership`, `PolicyValue`, `Invitation` | La relación laboral y las adscripciones. Se partió de 33i-1c porque Organization con Scheduling pasaba de 1 500 líneas. |
+| **33i-1c-2 — Scheduling** (§18) | `sched.ScheduleAssignment`, `HybridPattern`, `WorkModeAssignment`, `ShiftOverride` | Las asignaciones de horario y de modalidad y los cambios de turno de la persona. |
 | **33i-1d — Attendance, Reporting e Integrity** | `att.WorkdayRecord`, `att.MissingPunch`, `rep.DailyEmployeeFact`, `integ.LedgerEntry`, `integ.ChainHead` y `notif.MissingPunchEscalationNotice` (`Requests`) | Lo derivado del registro (08: los agregados "como parte del acceso") y las entradas de la cadena que nombran al titular. |
 | **33i-1e — Compliance y Requests** | `compl.AgreementAcceptance`, `ConsentEvent`, `EmployeeAgreementStatus`, `DpaAcceptance`, `ArcoRequest`, `ArcoRequestEvent`, `ArcoResolution`, `ArcoCommandRun`, `AuditEntry`, `AuditEntryNetwork`, `LegalHold`, `PurgeLogEntry`; `req.ApprovalStep`, `req.RequestNote` | De la bitácora, 08 §4.10 da "la parte que identifica al titular". **[#48]** para la supresión de `AuditEntryNetwork` y `RequestNote`. |
 | **33i-1f — Identity** | `identity.User`, `TenantMembership`, `ActivationCode`, `UserClaim`, `UserLogin`, `UserPasskey`, `UserToken`, `OpenIddictAuthorizations`, `OpenIddictTokens` | Viven en `Jornada.Infrastructure`, no en un módulo; la rebanada decide dónde se registra su handler. Entrega qué existe y cuándo, nunca un secreto (hash, token o llave). |
@@ -1441,3 +1441,139 @@ Revertir el commit. Sin migraciones, no queda nada en el esquema.
 - Las trece líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
 - Ningún handler de Organization borró nada fuera de las pruebas: la tubería solo alcanza las invitaciones cuando 33g-1 cierre el contacto, y ningún job de retención corre en producción.
 - Sin el MINOR 3, una ejecución real de `Access` por la tubería vuelve a ser posible; sin el MINOR 2, la perdedora de dos completaciones vuelve a reintentarse hasta encontrar la exportación completa.
+
+## 18. Acceso ARCO de Scheduling (parte 33i-1c-2)
+
+Es la segunda mitad de la rebanada 33i-1c del punto 14 del plan (§17): Scheduling. Construye dos cosas:
+
+- los cuatro handlers completos de los cuatro almacenes de Scheduling, todos de `TimeRecord` (`sched.ScheduleAssignment`, `sched.HybridPattern`, `sched.WorkModeAssignment` y `sched.ShiftOverride`), cada uno con su acceso (`AccessAsync` y `DeliverAsync`) y todas las operaciones de `IRetentionHandler`;
+- sus cuatro líneas del inventario, de `HandlerPending 33i-1` a `Handled`.
+
+No tiene migraciones, endpoints, cambios al OpenAPI, tablas ni paquetes nuevos. `db/security/table-classes.json` no cambia. Scheduling referencia ahora `Compliance.Contracts`, solo su parte `Retention`, que la lista blanca de 05 §3.4 ya permitía; los `packages.lock.json` solo cambian por esa referencia de proyecto.
+
+**Por qué la rebanada tiene sentido aunque Scheduling no borre nada.** Lo central es el acceso (PRV-018; 08 §4.10: "Procede"): el horario, la modalidad y los cambios de turno pactados son parte del registro de jornada del titular. Ninguna medida de retención de Scheduling borra hoy: la supresión no procede (la ley conserva el registro), la disociación conserva las filas seudónimas y lo que identifica a la persona en dos almacenes (`TeleworkAgreementRef` y el motivo de un cambio de turno) va por el camino privilegiado de 33g-1, que no se construye aquí. Esos dos casos fallan cerrado, como el número de empleado en 33i-1c-1.
+
+### Qué se construyó
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Base de los almacenes | `Scheduling/Retention/SchedulingStoreHandler.cs` | Lo común: el acceso del titular en el ámbito del tenant de la operación, la rectificación por edición auditada (`ByAuditedEdit`), el bloqueo ARCO que solo registra la resolución, la supresión que no procede y, por omisión, la retención de una fila seudónima de `TimeRecord` (abajo). |
+| Qué se entrega de cada fila | `Scheduling/Retention/SchedulingAccess.cs` | Un `PersonalDataRecord` por fila del titular, campo por campo (abajo). |
+| Los cuatro handlers | `Scheduling/Retention/SchedulingHandlers.cs` | Uno por almacén. Se registran como `IPersonalDataHandler` en `SchedulingModule`; los hosts de la API y del Worker ya componen Scheduling. Solo piden el contexto del módulo. |
+| Inventario | `Compliance/Retention/PersonalDataInventory.cs` | Las cuatro líneas de `TimeRecord` pasan a `Handled`. |
+| El mundo de prueba del acceso | `tests/Jornada.IntegrationTests/ArcoAccessExportTests.cs` | Compone ahora Scheduling con su esquema: con sus almacenes `Handled`, un acceso de `TimeRecord` sin su handler registrado falla cerrado (§16). |
+
+### Qué entrega cada almacén
+
+El titular es el trabajador de la solicitud (`SubjectEmployeeId`). Cada almacén entrega las filas que lo nombran a él solo, con el id de la fila, que es el que entra a `ItemsSha256`. En ninguno se entrega:
+
+- quién creó, cambió o aprobó la fila (`CreatedByUserId`, `UpdatedByUserId`, `ApprovedByUserId`): es `Audit` (§2) y llega con 33i-1e;
+- el tenant, el nivel ni el id del titular (`TargetType` y `TargetId`, `OwnerType` y `OwnerId`, `EmployeeId`), que nombra el paquete;
+- `RowVersion`;
+- el nombre ni el contenido de las plantillas, rotaciones, distribuciones y calendarios que la fila cita: van solo por id.
+
+Los días van como fecha, los instantes en UTC al milisegundo, los ids como id y el JSON como su texto tal cual.
+
+| Almacén | Filas del titular | Campos | Lo que no se entrega |
+|---|---|---|---|
+| `sched.ScheduleAssignment` | Los horarios asignados a él solo (`TargetType = 'Employee'` y su id en `TargetId`) | `workScheduleId`, `shiftRotationId`, `crewCode`, `workWeekDistributionId`, `validFrom`, `validTo`, `createdAt`, `updatedAt` | Las asignaciones de los niveles a los que pertenece (grupo de políticas, equipo, centro, razón social o tenant): son la configuración del tenant, compartida (`PREGUNTA ABIERTA` 43). |
+| `sched.HybridPattern` | Sus calendarios híbridos (`OwnerType = 'Employee'`) | `weekPattern` (el texto JSON), `validFrom`, `validTo`, `createdAt`, `updatedAt` | El calendario de su equipo: su modalidad lo nombra solo por id (pregunta 43). |
+| `sched.WorkModeAssignment` | Sus modalidades (`EmployeeId`) | `workMode`, `hybridPatternId`, `teleworkAgreementRef`, `validFrom`, `validTo`, `createdAt`, `updatedAt` | — |
+| `sched.ShiftOverride` | Sus cambios de turno por fecha (`EmployeeId`) | `workdayDate`, `definition` (el texto JSON: `"Rest"` o el día de una versión de plantilla), `isHolidayWorkDesignation`, `reasonWithheld` (verdadero solo cuando hay motivo), `createdAt`, `updatedAt` | `Reason`, texto libre de quien cambió el turno (`PREGUNTA ABIERTA` 44), y `ApprovedByUserId`. |
+
+### Retención, supresión y bloqueo: cómo falla cerrado
+
+06 §8 da al registro de jornada, y con él a los horarios (§2), la política R-LAB (disociar al terminar la relación laboral más 5 años). El `SUPUESTO` de §2 dice que la disociación conserva las filas seudónimas y borra `TeleworkAgreementRef`, que puede identificar a la persona. La matriz ARCO de 08 §4.10 nunca ordena suprimir `TimeRecord` por resolución: la cancelación es improcedente y se bloquea. Por eso:
+
+| Almacén | `SuppressAsync` (resolución) | `ExpireAsync` (plazo) | `BlockAsync` (resolución) |
+|---|---|---|---|
+| `ScheduleAssignment`, `HybridPattern` | `NotApplicable(LegalObligation)` | `Dissociate`: no toca nada (la fila seudónima se conserva); `Block`: falla cerrado (BLK-F2-001); `Delete`: falla cerrado (R-LAB nunca borra) | Solo se registra la resolución |
+| `WorkModeAssignment` | `NotApplicable(LegalObligation)` | `Dissociate`: falla cerrado. `TeleworkAgreementRef` solo lo borra el camino privilegiado (33g-1, PR #48): la fila es `ContentImmutable` y esa columna no es de las mutables. `Block` y `Delete`: como arriba | Solo se registra la resolución |
+| `ShiftOverride` | `NotApplicable(LegalObligation)` | `Dissociate`: falla cerrado. El motivo es la nota con datos del trabajador que la disociación de 06 §8 borra con `retention.usp_DissociateEmployee` (`PREGUNTA ABIERTA` 46). `Block` y `Delete`: como arriba | Solo se registra la resolución |
+
+- **Falla cerrado** es lanzar una excepción con el motivo (la parte que lo cierra, sin datos personales). La tubería revierte toda la operación de la categoría y no escribe ni la bitácora de purga ni la auditoría.
+- **`IsHeld()` antes de borrar (D28).** Ningún handler de Scheduling borra por la aplicación, así que ninguno pregunta al filtro: no hay nada que retener. La prueba con un hold activo sobre el titular lo comprueba: la supresión, el bloqueo y la retención por plazo no tocan ninguna fila de `sched` (cada columna, con su `RowVersion`, en A y en B) y el filtro no se consulta ni una vez. Cuando 33g-1 borre `TeleworkAgreementRef` y el motivo, deberá preguntar antes, como el handler de las invitaciones (§17).
+- **Ninguna tabla probatoria se toca.** `ScheduleAssignment` y `WorkModeAssignment` son `ContentImmutable`; `HybridPattern` y `ShiftOverride` son configuración `Mutable` (06 §5.1). Ninguna se borra.
+- **Consecuencia:** la disociación por plazo de `TimeRecord` ya fallaba cerrado por `org.Employee` (§17); ahora también por estos dos almacenes. El comportamiento de la tubería no cambia.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El titular de `sched` es el trabajador.** Ninguna fila de `sched` nombra a un usuario salvo como autor de un acto (`Audit`), así que un sujeto dado solo por usuario no encuentra nada y no se lee nada.
+- `SUPUESTO:` **Solo las filas que nombran al titular** (§2). Las asignaciones de los niveles a los que pertenece y el calendario de su equipo son la configuración del tenant, compartida con todos en ese nivel, como el nombre de un equipo en §17. El horario efectivo de cada día (RN-040) es un cálculo, no un registro, y no se entrega aquí (pregunta 43).
+- `SUPUESTO:` **`TeleworkAgreementRef` se entrega.** Es la referencia del convenio de teletrabajo del propio titular (art. 330-B), no de un tercero.
+- `SUPUESTO:` **El motivo de un cambio de turno se retiene.** Es texto libre de quien cambió el turno, puede nombrar a otra persona (un cambio con un compañero) o hablar de la salud del trabajador, y la auditoría de Scheduling ya lo trata como dato personal (`PA-F2-003-13` y `SUPUESTO` 35 de BLK-F2-003). `reasonWithheld` es verdadero solo cuando hay motivo; en `org.PolicyValue`, `changeReasonWithheld` siempre lo es porque el motivo es obligatorio.
+- `SUPUESTO:` **El día de un cambio de turno va como su texto JSON**, la forma canónica de la parte 3f de BLK-F2-003: el id de una versión de plantilla y el día, no el contenido de esa versión.
+- `SUPUESTO:` **Rectificación por edición auditada.** RH rectifica un horario, una modalidad o un calendario asignando otro, o terminando o cambiando el vigente, por las pantallas de BLK-F1-004 y BLK-F2-003, cada acto en la bitácora; las filas `ContentImmutable` originales se conservan. Un cambio de turno todavía no tiene edición (`PA-F2-003-5`; `PREGUNTA ABIERTA` 45).
+- `SUPUESTO:` **Bloqueo** (§4, `SUPUESTO` 11), como en §17: el bloqueo de una resolución ARCO solo registra la resolución, y un bloqueo por plazo falla cerrado hasta BLK-F2-001 (`PREGUNTA ABIERTA` 37).
+- **Sin registros** en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`: PRV-018 y TST-098 esperan las rebanadas que faltan y 33l-1. No se citan ids de criterios de aceptación.
+
+### `PREGUNTA ABIERTA` (continúan las de §17)
+
+43. **El horario de los niveles del titular.** ¿El acceso entrega el horario que le aplica por su grupo de políticas, equipo, centro, razón social o tenant, o su horario efectivo por día (RN-040)? (Así: no; solo las filas que lo nombran, y de lo demás solo los ids que esas filas citan. Recomendación: que el PDF de 33i-2 añada el horario efectivo de cada día del periodo, calculado con RN-040, como explicación y no como registro del titular.)
+44. **El motivo de un cambio de turno.** ¿Se entrega `ShiftOverride.Reason`? (Así: no, `reasonWithheld`. Recomendación: si `PA-F2-003-13` lo vuelve un catálogo, entregar el código; mientras sea texto libre, retenerlo.)
+45. **La rectificación de un cambio de turno.** Un cambio de turno no se edita ni se deshace (`PA-F2-003-5`), y hay uno por trabajador y día. ¿Cómo lo rectifica RH? (Así: se declara edición auditada, como los demás, y no tiene pantalla todavía. Recomendación: resolverlo con `PA-F2-003-5`.)
+46. **La disociación del convenio y del motivo.** ¿Borra `TeleworkAgreementRef` y `ShiftOverride.Reason` el procedimiento firmado `retention.usp_DissociateEmployee` o la aplicación? `WorkModeAssignment` es `ContentImmutable` y esa columna no es mutable; `ShiftOverride` es `Mutable`, pero la disociación de R-LAB es un solo acto. (Así: las dos fallan cerrado hasta 33g-1. Recomendación: que 33g-1 las incluya en el procedimiento firmado, con `IsHeld()` antes, y que 06 §8 nombre el motivo como nota del trabajador.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| PRV-018 y 08 §4.10 (acceso al registro de jornada: "Procede"), D56 (un almacén `Handled` entrega por el mismo contrato) | Los cuatro handlers, `SchedulingAccess`, `PersonalDataInventory` | `ArcoAccessExportTests.PRV_018_the_access_delivers_what_sched_holds_of_the_worker_and_nothing_of_her_teams_managers_colleagues_or_tenant_B`; `PRV_018_a_worker_without_anything_in_sched_gets_each_of_its_stores_delivered_empty`; `SchedulingAccessTests` (4) |
+| Protección de datos de terceros | `SchedulingAccess`, los filtros de cada handler | La prueba de integración 1 (la jefa y el equipo cambiaron; los horarios de los niveles, de la jefa, de la subordinada y de un compañero, los nombres, el motivo y quién aprobó no salen); `SchedulingHandlersTests` (15) |
+| 07 §1.3, SEC-003, RLS (nada de otro tenant) | Los filtros de EF y la RLS de `sched` | La prueba de integración 1 (una fila de cada tabla con el id del titular en B no sale); `SchedulingRetentionTests` (las filas de B no cambian) |
+| D28 (`IsHeld()` antes de suprimir) | `SchedulingStoreHandler`: nada se borra, nada se pregunta | `SchedulingRetentionTests.D28_under_a_legal_hold_a_resolution_on_the_worker_erases_nothing_of_sched_and_asks_no_hold_since_nothing_of_it_is_erased` |
+| 06 §8 (R-LAB), §4 `SUPUESTO` 11, D56 (falla cerrado lo que no se puede hacer) | `SchedulingStoreHandler.ExpireAsync`, `BlockByTermPending`, `PrivilegedPathPending` | `SchedulingRetentionTests.D28_under_a_legal_hold_the_retention_by_term_dissociates_the_pseudonymous_rows_as_they_are_and_fails_closed_on_the_rest`; `SchedulingHandlersTests` |
+| Invariante 9, PRV-002 (sin datos personales en logs) | Los handlers no registran nada | La prueba de integración 1 (los logs, con EF en `Trace`, no traen el id del titular, su convenio, su calendario ni el motivo) |
+| D56 (el gate: un almacén `Handled` exige su handler) | `PersonalDataInventory`, `SchedulingModule` | `PersonalDataInventoryTests`, `PersonalDataInventoryGateTests` (Api.Tests) |
+
+### Pruebas
+
+- `tests/Jornada.Modules.Scheduling.Tests/Retention/SchedulingAccessTests.cs` (4): los campos exactos de cada registro y lo que nunca sale (quién escribió o aprobó la fila, el motivo, el titular y el tenant).
+- `tests/Jornada.Modules.Scheduling.Tests/Retention/SchedulingHandlersTests.cs` (15), sin SQL: los cuatro pares y su rectificación, el bloqueo que no toca nada, un sujeto sin trabajador que no encuentra nada (y no lee), un trabajador que sí se lee de la base, la supresión `NotApplicable(LegalObligation)` sin preguntar al filtro y la matriz de `ExpireAsync` con sus motivos, por personas y por fecha.
+- `tests/Jornada.IntegrationTests/ArcoAccessExportTests.Scheduling.cs` (2), con SQL Server en Testcontainers y el motor real, sobre el mundo de Organization de §17:
+  - **Ana con datos en los cuatro almacenes**: la plantilla que tuvo con la distribución de su semana y la rotación que tiene con su cuadrilla, su calendario híbrido, dos modalidades (presencial y luego híbrida con el calendario de su equipo y su convenio) y dos cambios de turno (uno con un motivo que nombra a Bruno, aprobado por RH; un descanso sin motivo). Su jefa y su equipo cambiaron. Alrededor: los horarios de sus dos equipos, de Mérida, de su grupo de políticas y del tenant; los de Diana (su jefa), Eva (a quien supervisa) y Bruno; el calendario de su equipo y el de Bruno. En B, una fila de cada tabla con su id. El paquete trae 21 elementos de `TimeRecord` (14 de `org` y 7 de `sched`).
+  - **Un trabajador sin nada en `sched`** (Carlos, el jefe que tuvo Ana): cada almacén de Scheduling `Delivered` vacío con el digest de `[]`.
+- `tests/Jornada.IntegrationTests/SchedulingRetentionTests.cs` (2), con un hold activo sobre el registro de jornada de Ana y el filtro real: la supresión no procede para Ana ni para Bruno y no pregunta; el bloqueo de una resolución registra solo la ejecución; por plazo, la disociación conserva tal cual las asignaciones y los calendarios y falla cerrado en las modalidades y los cambios de turno, el bloqueo y el borrado fallan cerrado, y por la tubería la categoría falla sin escribir nada. Ninguna fila de `sched` cambia, en A ni en B.
+- `ArcoAccessExportTests.cs` compone Scheduling, y la prueba de Organization acepta los almacenes de `sched` como `Delivered` (vacíos en su mundo). La clase tiene ahora 10 pruebas.
+- `PersonalDataInventoryTests` refleja las líneas nuevas.
+
+**Mutaciones**, siete, cada una detectada y revertida (con el md5 del archivo comprobado):
+
+1. `ScheduleAssignmentHandler` sin el filtro del trabajador (todas las asignaciones `Employee`): fallan las dos pruebas de integración del acceso de `sched`.
+2. El registro del cambio de turno lleva el texto del motivo: fallan `SchedulingAccessTests` y la prueba de integración 1.
+3. La disociación de `WorkModeAssignment` deja de fallar cerrado: fallan `SchedulingHandlersTests` y la prueba de plazo de `SchedulingRetentionTests`.
+4. La supresión dice que procede (`Of([])` en vez de `NotApplicable`): fallan `SchedulingHandlersTests` y la prueba de resolución de `SchedulingRetentionTests`.
+5. El inventario vuelve a `HandlerPending 33i-1`: fallan `PersonalDataInventoryTests` y el gate de Api.Tests.
+6. Sin registrar `ShiftOverrideHandler`: fallan el gate y las cuatro pruebas de acceso de `TimeRecord` (las de Organization y las de Scheduling), porque el paquete falla cerrado.
+7. `HybridPatternHandler` sin el filtro del dueño: fallan las dos pruebas de integración del acceso de `sched`.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias. `openapi/v1.json` sin cambios.
+- `dotnet test --project tests/Jornada.Modules.Scheduling.Tests -c Release --no-build`: 655.
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 454.
+- `dotnet test --project tests/Jornada.Modules.Organization.Tests -c Release --no-build`: 733.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 235.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 312, con el gate del inventario.
+- `tests/Jornada.IntegrationTests`, por clase (`--filter-class`), con SQL Server en Testcontainers:
+  - `ArcoAccessExportTests` (10) y `SchedulingRetentionTests` (2): tres corridas seguidas en verde.
+  - Las clases que registran Organization, Scheduling o Compliance, cuyas composiciones se validan con `ValidateOnBuild` (los handlers nuevos solo piden el contexto de Scheduling): con las dos de arriba, 22 clases y 319 pruebas en verde en una corrida (`ArcoSchemaTests`, `AuditTrailTests`, `CorrectionNotificationsTests`, `DailyFactReconciliationTests`, `LegalHoldEndpointsTests`, `LegalHoldQueriesTests`, `MissingPunchEscalationNoticeTests`, `NotificationRetentionTests`, `OrganizationRetentionTests`, `PersonalDataPipelineTests`, `RetentionSchemaTests`, `RiskSignalAdditionTests`, `RoleAssignmentEndpointsTests`, `RoleAssignmentTests`, `ScheduleAssignmentEndpointsTests`, `ShiftOverrideEndpointsTests`, `StructureEndpointsTests`, `TenantDataKeyStoreTests`, `WorkModeEndpointsTests` y `WorkdayEndToEndTests`).
+- `dotnet format whitespace --verify-no-changes` sobre los archivos C# tocados, y prettier sobre esta nota.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-033] Acceso ARCO de Scheduling (33i-1c-2)"`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_expand_contract.py --base origin/main --head HEAD` y `python3 tools/check_banned_packages.py`.
+
+La suite completa de integración no se corrió aquí: necesita más disco del que tiene este entorno. La corre CI.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **08 §4.10:** qué entrega el acceso del horario, la modalidad y los cambios de turno, campo por campo (arriba), y lo que retiene (preguntas 43 y 44).
+- **06 §8:** que R-LAB conserva las filas seudónimas de `sched` y que la disociación borra `TeleworkAgreementRef` y el motivo de un cambio de turno con `retention.usp_DissociateEmployee` (pregunta 46); el inventario nombra el motivo como nota del trabajador.
+- **BLK-F2-003 (`PA-F2-003-5` y `PA-F2-003-13`):** la rectificación de un cambio de turno y la forma del motivo (preguntas 44 y 45).
+
+### Rollback
+
+Revertir el commit. Sin migraciones, no queda nada en el esquema.
+
+- Las cuatro líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
+- Ningún handler de Scheduling borra nada: no hay datos que restaurar.

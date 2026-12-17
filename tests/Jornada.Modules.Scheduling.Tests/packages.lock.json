@@ -527,6 +527,12 @@
           "OpenIddict.EntityFrameworkCore": "[7.10.0, )"
         }
       },
+      "jornada.modules.compliance.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Jornada.SharedKernel": "[1.0.0, )"
+        }
+      },
       "jornada.modules.organization.contracts": {
         "type": "Project",
         "dependencies": {
@@ -544,6 +550,7 @@
         "dependencies": {
           "Jornada.Application": "[1.0.0, )",
           "Jornada.Infrastructure": "[1.0.0, )",
+          "Jornada.Modules.Compliance.Contracts": "[1.0.0, )",
           "Jornada.Modules.Organization.Contracts": "[1.0.0, )",
           "Jornada.Modules.Platform.Contracts": "[1.0.0, )",
           "Jornada.Modules.Scheduling.Contracts": "[1.0.0, )",
