@@ -96,13 +96,13 @@ public static class AttendanceModule
         MissingPunchOccurrenceBackfill.RunAsync(connectionString, tenants, cancellationToken);
 
     /// <summary>
-    /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
-    /// <c>MapGroup</c> (05 §3.3). Returns the same builder to allow chaining.
+    /// Maps the module endpoints, each under its own <c>MapGroup</c> (05 §3.3): since BLK-F1-022 part 22a, the reads of the calculated workday
+    /// (<c>GET /me/workdays</c> and <c>GET /employees/{employeeId}/workdays</c>). Returns the same builder to allow chaining.
     /// </summary>
     public static IEndpointRouteBuilder MapAttendanceEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        return endpoints;
+        return endpoints.MapWorkdayEndpoints();
     }
 }

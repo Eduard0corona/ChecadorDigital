@@ -73,7 +73,36 @@ public interface ITimeTrackingQueries
         LocalDate day,
         Instant asOf,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// How certain the time of each of some punches of <paramref name="employee"/> is, and whether a correction changed it (BLK-F1-022 part 22a): the
+    /// reads of the calculated workday (07 <c>GET /me/workdays</c>, <c>GET /employees/{employeeId}/workdays</c>) show each punch of its segments with
+    /// its time in force, and an estimate is shown as one, never as certified (RN-007, 07 §4.7). An id that is not a punch of the worker in the tenant is
+    /// not listed. One read, with the ids as one parameter.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="punchIds">The punches, in any order; an id repeated counts once.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The evidence of each punch found, in the order of their ids.</returns>
+    /// <remarks>
+    /// SUPUESTO: the minimal method BLK-F1-022 adds to this contract (05 §3.4 lets Attendance consume it); the detail of the day (part 22a-2) widens it
+    /// with the original value and the folio.
+    /// </remarks>
+    ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
+        EmployeeId employee,
+        IReadOnlyCollection<Guid> punchIds,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>What a punch recorded about how certain its time is, with its marks in force (06 ENT-Punch and ENT-PunchView).</summary>
+/// <param name="PunchId">The punch.</param>
+/// <param name="TimeEvidenceStatus">
+/// How certain its official time is (06 <c>TimeEvidenceStatus</c>: <c>ServerObserved</c>, <c>AnchoredEstimate</c> or <c>UnanchoredEstimate</c>): anything
+/// but <c>ServerObserved</c> is an estimate and is shown as one (RN-007; a punch added by a correction is <c>UnanchoredEstimate</c>).
+/// </param>
+/// <param name="Corrected">Whether a correction changed or added it (06 ENT-PunchView <c>IsCorrected</c>, RN-162).</param>
+/// <param name="Disputed">Whether an <c>EmployerResolved</c> correction affects it (06 ENT-PunchView <c>IsDisputed</c>, RN-162).</param>
+public sealed record PunchEvidence(Guid PunchId, string TimeEvidenceStatus, bool Corrected, bool Disputed);
 
 /// <summary>A punch as the export for the authority writes it (06 ENT-Punch and ENT-PunchView; RF-AUT-002).</summary>
 /// <param name="Punch">The punch with its values in force, as the calculation reads it.</param>

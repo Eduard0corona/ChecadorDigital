@@ -1,0 +1,193 @@
+using System.Text.Json;
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Attendance.Domain.Workdays;
+using Jornada.Modules.Attendance.Persistence;
+using Jornada.Modules.Attendance.Workdays;
+using Jornada.Modules.Organization.Contracts;
+using Jornada.Modules.Platform.Contracts.Regulatory;
+using Jornada.Modules.TimeTracking.Contracts;
+using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.SharedKernel;
+using NodaTime;
+using static Jornada.Modules.Attendance.Tests.Workdays.Calculations;
+using static Jornada.Modules.Attendance.Tests.Workdays.Calendars;
+using static Jornada.Modules.Attendance.Tests.Workdays.Punches;
+
+namespace Jornada.Modules.Attendance.Tests.Workdays;
+
+/// <summary>
+/// The view of a calculated workday (BLK-F1-022 part 22a, <see cref="WorkdayViews"/>): read back from the row that <see cref="WorkdayRecords"/> writes for a
+/// workday the engine calculated, with what TimeTracking says of its punches. An estimate is never shown as certified (RN-007, 07 §4.7).
+/// </summary>
+public sealed class WorkdayViewsTests
+{
+    private const string Monday = "2027-03-08";
+
+    private static readonly Instant Later = Instant.FromUtc(2027, 3, 20, 0, 0);
+
+    private static readonly EmployeeId Ana = EmployeeId.From(new Guid("0193a1b2-0000-7000-8000-000000000001"));
+
+    private static readonly WorkdayPlacement Placement = new(
+        new Guid("0193a1b2-0000-7000-8000-0000000000e1"), new Guid("0193a1b2-0000-7000-8000-0000000000c1"), new Guid("0193a1b2-0000-7000-8000-0000000000d1"));
+
+    private static readonly WorkdayRuleSetSources Sources = new(
+        new WorkdayPolicies(
+            Duration.FromMinutes(240), Duration.FromHours(6), Duration.FromHours(4), Duration.FromHours(16), Duration.FromSeconds(60), Duration.FromMinutes(5),
+            true, null, Duration.FromMinutes(10), Duration.FromDays(2)),
+        [Legal(LegalParameterKeys.DailyMaxHoursDay, "8")]);
+
+    [Fact]
+    public void RN_031_a_closed_workday_shows_its_segment_its_break_its_totals_and_no_flag()
+    {
+        var entry = In($"{Monday}T08:55");
+        var meal = BreakStart($"{Monday}T13:00");
+        var back = BreakEnd($"{Monday}T13:30");
+        var exit = Out($"{Monday}T18:05");
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var record = Record(Calculate(Week(Monday, Monday, (Monday, shift)), Later, entry, meal, back, exit).ShouldHaveSingleItem());
+        record.CalculatedAtUtc = new DateTime(2027, 3, 9, 1, 2, 3, 456, DateTimeKind.Utc);
+
+        var view = WorkdayViews.Of(record, Observed(entry, meal, back, exit));
+
+        (view.WorkdayDate, view.Ordinal, view.ReferenceTimeZone).ShouldBe((Monday, 1, "America/Mexico_City"));
+        (view.DayKind, view.IsHoliday, view.WorkMode, view.WorkdayType, view.ActualWorkdayType).ShouldBe(("Workday", false, "OnSite", "Day", "Day"));
+        var segment = view.Segments.ShouldHaveSingleItem();
+        segment.Start.ShouldNotBeNull().ShouldSatisfyAllConditions(
+            start => (start.PunchId, start.Type, start.BreakType).ShouldBe((entry.PunchId, "ClockIn", (string?)null)),
+            start => start.OccurredAt.ShouldBe("2027-03-08T14:55:00.000Z"),
+            start => start.ReferenceTime.ShouldBe("2027-03-08T08:55:00.000-06:00", "on the wall of the zone of the workday"),
+            start => (start.Status, start.TimeEvidenceStatus, start.IsEstimated, start.IsCorrected, start.IsDisputed)
+                .ShouldBe(("Valid", (string?)"ServerObserved", false, false, false)));
+        segment.End.ShouldNotBeNull().PunchId.ShouldBe(exit.PunchId);
+        var taken = segment.Breaks.ShouldHaveSingleItem();
+        (taken.Start!.PunchId, taken.Start.BreakType, taken.End!.PunchId, taken.ClosedByClockOut).ShouldBe((meal.PunchId, (string?)"Meal", back.PunchId, false));
+        view.Totals.ShouldBe(new WorkdayTotalsView(
+            record.ScheduledMinutes,
+            record.GrossMinutes,
+            record.ComputableBreakMinutes,
+            record.NonComputableBreakMinutes,
+            record.EarlyArrivalExcludedMinutes,
+            record.EffectiveMinutes,
+            record.ProvisionalMinutes,
+            record.DisputedMinutes,
+            0));
+        (view.Totals.ScheduledMinutes, view.Totals.GrossMinutes).ShouldBe((540, 550));
+        view.Incidents.ShouldBeEmpty();
+        view.DeductedBreaks.ShouldBeEmpty();
+        view.Flags.ShouldBeEmpty();
+        view.CalculatedAt.ShouldBe("2027-03-09T01:02:03.456Z");
+        WorkdayViews.PunchesOf(record).ShouldBe([entry.PunchId, exit.PunchId, meal.PunchId, back.PunchId], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void RN_025_an_incomplete_workday_shows_its_missing_exit_as_null_with_MissingPunch_and_Incomplete_and_no_estimated_hours()
+    {
+        var entry = In($"{Monday}T09:00");
+        var record = Record(Calculate(Week(Monday, Monday, (Monday, Shift(($"{Monday}T09:00", $"{Monday}T18:00")))), Later, entry).ShouldHaveSingleItem());
+
+        var view = WorkdayViews.Of(record, Observed(entry));
+
+        var segment = view.Segments.ShouldHaveSingleItem();
+        segment.Start.ShouldNotBeNull().PunchId.ShouldBe(entry.PunchId);
+        segment.End.ShouldBeNull("the system never makes up the exit (P-2)");
+        view.Incidents.ShouldBe([new WorkdayIncidentView("MissingPunch", "ClockOut", entry.PunchId, null, null, null)]);
+        view.Flags.ShouldBe(["Incomplete"]);
+        (view.Totals.GrossMinutes, view.Totals.EffectiveMinutes).ShouldBe((0, 0), "no hours are estimated for the missing exit");
+    }
+
+    [Fact]
+    public void RN_007_a_time_the_server_did_not_observe_is_shown_as_an_estimate_and_one_without_evidence_too()
+    {
+        var entry = In($"{Monday}T09:00");
+        var meal = BreakStart($"{Monday}T13:00");
+        var back = BreakEnd($"{Monday}T13:30");
+        var exit = Out($"{Monday}T18:00");
+        var record = Record(Calculate(Week(Monday, Monday), Later, entry, meal, back, exit).ShouldHaveSingleItem());
+        Dictionary<Guid, PunchEvidence> evidence = new()
+        {
+            [entry.PunchId] = new(entry.PunchId, "ServerObserved", false, false),
+            [meal.PunchId] = new(meal.PunchId, "AnchoredEstimate", false, false),
+            [exit.PunchId] = new(exit.PunchId, "UnanchoredEstimate", true, false),
+        };
+
+        var view = WorkdayViews.Of(record, evidence);
+
+        var segment = view.Segments.ShouldHaveSingleItem();
+        (segment.Start!.TimeEvidenceStatus, segment.Start.IsEstimated).ShouldBe(("ServerObserved", false));
+        (segment.Breaks[0].Start!.TimeEvidenceStatus, segment.Breaks[0].Start!.IsEstimated).ShouldBe(("AnchoredEstimate", true));
+        (segment.Breaks[0].End!.TimeEvidenceStatus, segment.Breaks[0].End!.IsEstimated).ShouldBe(((string?)null, true), "TimeTracking did not answer for it");
+        (segment.End!.TimeEvidenceStatus, segment.End.IsEstimated, segment.End.IsCorrected).ShouldBe(("UnanchoredEstimate", true, true), "added by a correction");
+        WorkdayViews.IsEstimated(null).ShouldBeTrue();
+        WorkdayViews.IsEstimated(new PunchEvidence(entry.PunchId, "ServerObserved", true, true)).ShouldBeFalse("corrected is said apart, not as an estimate");
+    }
+
+    [Fact]
+    public void RN_162_a_corrected_and_disputed_punch_shows_its_time_in_force_and_says_so_and_the_workday_carries_both_flags()
+    {
+        var entry = Punch(PunchTypeCode.ClockIn, $"{Monday}T08:40", corrected: true, disputed: true);
+        var exit = Out($"{Monday}T18:00");
+        var record = Record(Calculate(Week(Monday, Monday), Later, entry, exit).ShouldHaveSingleItem());
+        Dictionary<Guid, PunchEvidence> evidence = new()
+        {
+            [entry.PunchId] = new(entry.PunchId, "ServerObserved", true, true),
+            [exit.PunchId] = new(exit.PunchId, "ServerObserved", false, false),
+        };
+
+        var view = WorkdayViews.Of(record, evidence);
+
+        var start = view.Segments.ShouldHaveSingleItem().Start.ShouldNotBeNull();
+        (start.OccurredAt, start.ReferenceTime).ShouldBe(("2027-03-08T14:40:00.000Z", "2027-03-08T08:40:00.000-06:00"), "the value in force (RN-162)");
+        (start.IsCorrected, start.IsDisputed).ShouldBe((true, true));
+        view.Flags.ShouldBe(["Corrected", "Disputed"]);
+        view.Totals.DisputedMinutes.ShouldBe(record.DisputedMinutes);
+    }
+
+    [Fact]
+    public void RN_026_the_breaks_deducted_and_the_alerts_of_the_breaks_are_shown()
+    {
+        var shift = Shift(($"{Monday}T09:00", $"{Monday}T18:00"));
+        var meal = new PlannedBreak(BreakKind.Meal, new Interval(At($"{Monday}T14:00"), At($"{Monday}T15:00")), Duration.FromMinutes(30), false, false);
+        var rest = new PlannedBreak(BreakKind.Rest, new Interval(At($"{Monday}T11:00"), At($"{Monday}T11:15")), Duration.FromMinutes(15), true, false);
+        var days = Week(Monday, Monday);
+        days[1] = Plain(Day(Monday), MexicoCity, shift) with { PlannedBreaks = [meal, rest] };
+        var entry = In($"{Monday}T09:00");
+        var exit = Out($"{Monday}T18:00");
+        var record = Record(Calculate(days, Later, entry, exit).ShouldHaveSingleItem());
+
+        var view = WorkdayViews.Of(record, Observed(entry, exit));
+
+        view.DeductedBreaks.ShouldBe([new WorkdayDeductedBreakView("Meal", 30, 30)]);
+        view.Incidents.ShouldBe([new WorkdayIncidentView("BreakNotRecorded", null, null, "Rest", 15, null)]);
+    }
+
+    [Fact]
+    public void RN_031_the_flags_are_named_in_their_order_and_none_is_left_out()
+    {
+        var all = Enum.GetValues<WorkdayStates>().Aggregate(WorkdayStates.None, static (flags, flag) => flags | flag);
+
+        WorkdayViews.Flags(all).ShouldBe(["Open", "Incomplete", "Provisional", "Corrected", "Disputed", "PostClose", "NoAgreement", "Exempt"]);
+        WorkdayViews.Flags(WorkdayStates.None).ShouldBeEmpty();
+        WorkdayViews.Flags(WorkdayStates.Exempt | WorkdayStates.Open).ShouldBe(["Open", "Exempt"]);
+    }
+
+    [Fact]
+    public void The_flags_of_a_row_are_its_columns()
+    {
+        var entry = In($"{Monday}T09:00");
+        var exit = Out($"{Monday}T18:00");
+        var record = Record(Calculate(Week(Monday, Monday), Later, entry, exit).ShouldHaveSingleItem());
+        record.IsProvisional = true;
+        record.IsPostClose = true;
+        record.HasNoAgreement = true;
+
+        WorkdayViews.Of(record, Observed(entry, exit)).Flags.ShouldBe(["Provisional", "PostClose", "NoAgreement"]);
+    }
+
+    private static WorkdayRecord Record(WorkdayResult workday) => WorkdayRecords.New(Ana, workday, Placement, Sources);
+
+    private static Dictionary<Guid, PunchEvidence> Observed(params WorkdayPunch[] punches) =>
+        punches.ToDictionary(static punch => punch.PunchId, static punch => new PunchEvidence(punch.PunchId, "ServerObserved", false, false));
+
+    private static LegalParameterValue Legal(string key, string json) =>
+        new(Guid.CreateVersion7(), key, JsonDocument.Parse(json).RootElement, new LocalDate(2026, 5, 1), null, LegalLevel.Fixed, ImprovementDirection.None, "LFT", "LFT-2026-05");
+}

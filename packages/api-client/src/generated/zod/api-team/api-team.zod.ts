@@ -9,6 +9,128 @@ import * as zod from 'zod';
 
 
 /**
+ * Las jornadas de un trabajador que alcanzas, cada una vista con la estructura de su fecha: el jefe ve las de su equipo desde que el trabajador llegó a él, y deja de ver las de quien se fue (D63); RH, el administrador, nómina y el auditor, según su alcance. Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404. Cada jornada calculada de from a to (aaaa-mm-dd, obligatorios, del 2000 al 2099, en orden y 31 días a lo más), por fecha y luego por su lugar en la fecha (ordinal 2 o más: doble turno), con su zona de referencia, el tipo de día, la modalidad y el tipo de jornada. segments trae cada tramo con su entrada, su salida y sus pausas; cada marcaje con su valor vigente (occurredAt en UTC y referenceTime en la zona de la jornada), su estado, timeEvidenceStatus e isEstimated (true si la hora no la observó el servidor: se muestra como estimada, nunca como certificada) e isCorrected e isDisputed. Una salida faltante va en null y la jornada no estima horas por ella. totals trae los minutos (programados, brutos, pausas computables y no computables, llegada anticipada excluida, efectivos, provisionales, en disputa y nocturnos); deductedBreaks, las pausas del horario descontadas sin marcarse; incidents, MissingPunch, OutOfSequence, BreakNotRecorded y BreakOverrun; flags, las banderas Open, Incomplete, Provisional, Corrected, Disputed, PostClose, NoAgreement y Exempt que tenga. Solo se listan las fechas con jornada calculada. nextCursor es null. Un parámetro inválido da 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary Jornadas calculadas de un trabajador a tu alcance (vista de jefe y RH)
+ */
+export const EmployeesListWorkdaysParams = zod.object({
+  "employeeId": zod.uuid()
+})
+
+export const EmployeesListWorkdaysQueryParams = zod.object({
+  "from": zod.string().optional(),
+  "to": zod.string().optional()
+})
+
+export const employeesListWorkdaysResponseItemsItemOrdinalRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemDeductedBreaksItemExpectedMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemDeductedBreaksItemDeductedMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemTotalsScheduledMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemTotalsGrossMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemTotalsComputableBreakMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemTotalsNonComputableBreakMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemTotalsEarlyArrivalExcludedMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemTotalsEffectiveMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemTotalsProvisionalMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemTotalsDisputedMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemTotalsNightMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemIncidentsItemExpectedMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+export const employeesListWorkdaysResponseItemsItemIncidentsItemOverMinutesRegExpTwo = new RegExp('^-?(?:0|[1-9]\\d*)$');
+
+
+export const EmployeesListWorkdaysResponse = zod.object({
+  "items": zod.array(zod.object({
+  "workdayDate": zod.string(),
+  "ordinal": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemOrdinalRegExpTwo)]),
+  "referenceTimeZone": zod.string(),
+  "dayKind": zod.string(),
+  "isHoliday": zod.boolean(),
+  "workMode": zod.string(),
+  "workdayType": zod.string(),
+  "actualWorkdayType": zod.string(),
+  "segments": zod.array(zod.object({
+  "start": zod.union([zod.null(),zod.object({
+  "punchId": zod.uuid(),
+  "type": zod.string(),
+  "breakType": zod.string().nullable(),
+  "occurredAt": zod.string(),
+  "referenceTime": zod.string(),
+  "status": zod.string(),
+  "timeEvidenceStatus": zod.string().nullable(),
+  "isEstimated": zod.boolean(),
+  "isCorrected": zod.boolean(),
+  "isDisputed": zod.boolean()
+})]),
+  "end": zod.union([zod.null(),zod.object({
+  "punchId": zod.uuid(),
+  "type": zod.string(),
+  "breakType": zod.string().nullable(),
+  "occurredAt": zod.string(),
+  "referenceTime": zod.string(),
+  "status": zod.string(),
+  "timeEvidenceStatus": zod.string().nullable(),
+  "isEstimated": zod.boolean(),
+  "isCorrected": zod.boolean(),
+  "isDisputed": zod.boolean()
+})]),
+  "breaks": zod.array(zod.object({
+  "start": zod.union([zod.null(),zod.object({
+  "punchId": zod.uuid(),
+  "type": zod.string(),
+  "breakType": zod.string().nullable(),
+  "occurredAt": zod.string(),
+  "referenceTime": zod.string(),
+  "status": zod.string(),
+  "timeEvidenceStatus": zod.string().nullable(),
+  "isEstimated": zod.boolean(),
+  "isCorrected": zod.boolean(),
+  "isDisputed": zod.boolean()
+})]),
+  "end": zod.union([zod.null(),zod.object({
+  "punchId": zod.uuid(),
+  "type": zod.string(),
+  "breakType": zod.string().nullable(),
+  "occurredAt": zod.string(),
+  "referenceTime": zod.string(),
+  "status": zod.string(),
+  "timeEvidenceStatus": zod.string().nullable(),
+  "isEstimated": zod.boolean(),
+  "isCorrected": zod.boolean(),
+  "isDisputed": zod.boolean()
+})]),
+  "closedByClockOut": zod.boolean()
+}))
+})),
+  "deductedBreaks": zod.array(zod.object({
+  "type": zod.string(),
+  "expectedMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemDeductedBreaksItemExpectedMinutesRegExpTwo)]),
+  "deductedMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemDeductedBreaksItemDeductedMinutesRegExpTwo)])
+})),
+  "totals": zod.object({
+  "scheduledMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemTotalsScheduledMinutesRegExpTwo)]),
+  "grossMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemTotalsGrossMinutesRegExpTwo)]),
+  "computableBreakMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemTotalsComputableBreakMinutesRegExpTwo)]),
+  "nonComputableBreakMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemTotalsNonComputableBreakMinutesRegExpTwo)]),
+  "earlyArrivalExcludedMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemTotalsEarlyArrivalExcludedMinutesRegExpTwo)]),
+  "effectiveMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemTotalsEffectiveMinutesRegExpTwo)]),
+  "provisionalMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemTotalsProvisionalMinutesRegExpTwo)]),
+  "disputedMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemTotalsDisputedMinutesRegExpTwo)]),
+  "nightMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemTotalsNightMinutesRegExpTwo)])
+}),
+  "incidents": zod.array(zod.object({
+  "code": zod.string(),
+  "punchType": zod.string().nullable(),
+  "punchId": zod.uuid().nullable(),
+  "breakType": zod.string().nullable(),
+  "expectedMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemIncidentsItemExpectedMinutesRegExpTwo)]).nullable(),
+  "overMinutes": zod.union([zod.int(),zod.stringFormat('int32', employeesListWorkdaysResponseItemsItemIncidentsItemOverMinutesRegExpTwo)]).nullable()
+})),
+  "flags": zod.array(zod.string()),
+  "calculatedAt": zod.string()
+})),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
  * Contadores (MET-005, met/v1) y lista de las personas de tu alcance con día de asistencia en la fecha, ordenada por urgencia: sin registrar, por llegar, trabajando, en pausa, salió y no programado; dentro de cada estado, por hora de entrada. Cada persona trae su nombre, iniciales, estado, primera entrada, hora de entrada, modalidad, banderas (UnderReview, MissingPunch, WithoutAgreement) y el bloque local con las horas HH:mm en la zona de su centro. scope=direct (tu equipo directo) o scope=chain (tu cadena) limitan la lista a tu equipo dentro de tu alcance; shift=HH:mm, a un turno por su hora de entrada (shifts lista los turnos de la fecha), y entonces scheduled son todos los programados del turno; date=aaaa-mm-dd admite hoy o ayer (el turno de 22:00 después de medianoche); sin date, hoy es la fecha de cada trabajador en la zona de su centro. La lista va en páginas de hasta 200 (limit, 200 sin él; nextCursor da la siguiente) y los contadores son de todo el alcance. late, lateNotified, absentJustified, traveling y alerts son null mientras no exista su fuente: no disponible, nunca 0. Se calcula cada 30 segundos a lo más (asOf dice cuándo); con If-None-Match y el ETag de la respuesta anterior, 304 si nada cambió. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
  * @summary Mi equipo hoy: quién está, quién no ha registrado y quién está en revisión, por urgencia
  */
