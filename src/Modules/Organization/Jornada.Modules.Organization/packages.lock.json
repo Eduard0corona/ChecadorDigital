@@ -243,6 +243,9 @@
           "OpenIddict.EntityFrameworkCore": "[7.10.0, )"
         }
       },
+      "jornada.modules.notifications.contracts": {
+        "type": "Project"
+      },
       "jornada.modules.organization.contracts": {
         "type": "Project",
         "dependencies": {
