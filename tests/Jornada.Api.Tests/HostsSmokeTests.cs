@@ -6,7 +6,9 @@ using System.Net;
 using DbMigrator::Jornada.DbMigrator;
 using Jornada.Application;
 using Jornada.Application.Auditing;
+using Jornada.Infrastructure.Identity.Activation;
 using Jornada.Modules.Integrity.Contracts.Evidence;
+using Jornada.Modules.Notifications.Contracts.NotificationRequests;
 using Jornada.Modules.Platform.Contracts.Tenants;
 using Jornada.SharedKernel;
 using Worker::Jornada.Worker;
@@ -131,6 +133,12 @@ public sealed class HostsSmokeTests
         await using (var host = WorkerHost.Build(off))
         {
             host.Services.GetRequiredService(senderType).GetType().Name.ShouldBe("DisabledEmailSender", "e-mail off by default");
+
+            // BLK-F1-009 part 9e: with e-mail off nobody is invited by e-mail, and the worker issues no activation code, so it needs no pepper.
+            host.Services.GetRequiredService<INotificationRequests>().EmailEnabled.ShouldBeFalse();
+            host.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(ActivationCodeHasher)).ShouldBeFalse("no pepper");
+            await using var offScope = host.Services.CreateAsyncScope();
+            offScope.ServiceProvider.GetRequiredService<IActivationCodeIssuer>().GetType().Name.ShouldBe("NoActivationCodeIssuer");
         }
 
         var on = WorkerHost.CreateBuilder(
@@ -153,6 +161,14 @@ public sealed class HostsSmokeTests
         }
 
         services.IsService(typeof(Jornada.Infrastructure.Identity.Accounts.IAccountEmailAddresses)).ShouldBeTrue("the address is read when the e-mail is sent");
+
+        // And the invitations by e-mail (part 9e): the port of Notifications says e-mail is on, the job of the queue notifications is composed, and the worker
+        // issues the codes with the pepper of Activation:CodePepper (an ephemeral one in Development). The issuer itself needs the connection of a
+        // command, which this host has not: its hasher, which only the real issuer registers with it, stands for it.
+        withEmail.Services.GetRequiredService<INotificationRequests>().EmailEnabled.ShouldBeTrue();
+        var organization = typeof(Jornada.Modules.Organization.OrganizationModule).Assembly;
+        services.IsService(organization.GetType("Jornada.Modules.Organization.Invitations.SendInvitationEmailJob", throwOnError: true)!).ShouldBeTrue();
+        withEmail.Services.GetRequiredService<ActivationCodeHasher>().ShouldNotBeNull();
     }
 
     [Fact]
