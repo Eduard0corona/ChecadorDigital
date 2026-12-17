@@ -208,6 +208,26 @@ public sealed partial class StructureEndpointsTests
         ((string?)problem["reason"]).ShouldBe("InvitationNotByEmail");
         ((string?)problem["invitationId"]).ShouldBe(printed);
         (await SendAsync(hr, HttpMethod.Post, Resend, ResendDraft(Guid.NewGuid().ToString()))).Status.ShouldBe(HttpStatusCode.NotFound);
+
+        // An invitation by e-mail that is no longer open is not resent either, with its own reason: a revoked one, and one whose account was activated
+        // (its row as the redemption leaves it). Both still say Email, so only the order of the checks tells the reasons apart. Nothing more is asked.
+        var byEmail = (string)(await InvitationOfAsync(hr, ana))["id"]!;
+        var asked = (await RequestedMessagesAsync(identity.Database)).Count;
+        foreach (var (row, reason) in new[]
+                 {
+                     ("Status = 'Revoked'", "InvitationRevoked"),
+                     ("Status = 'Activated', ActivatedAtUtc = SYSUTCDATETIME()", "AccountActivated"),
+                 })
+        {
+            await ExecuteAsync(identity.Database, $"UPDATE org.Invitation SET {row} WHERE Id = '{byEmail}';");
+            var (closed, closedProblem, _) = await SendAsync(hr, HttpMethod.Post, Resend, ResendDraft(byEmail));
+            closed.ShouldBe(HttpStatusCode.Conflict, closedProblem.ToJsonString());
+            ((string?)closedProblem["code"]).ShouldBe("InvalidStateTransition");
+            ((string?)closedProblem["reason"]).ShouldBe(reason);
+            ((string?)closedProblem["invitationId"]).ShouldBe(byEmail);
+        }
+
+        (await RequestedMessagesAsync(identity.Database)).Count.ShouldBe(asked);
     }
 
     [Fact]
