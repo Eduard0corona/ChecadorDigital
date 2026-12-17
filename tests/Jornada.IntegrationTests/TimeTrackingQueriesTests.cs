@@ -149,7 +149,7 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task The_evidence_of_some_punches_says_how_certain_their_time_is_and_their_marks_only_for_the_punches_of_the_worker_in_his_tenant()
+    public async Task The_evidence_of_some_punches_says_the_time_they_recorded_how_certain_it_is_and_their_marks_only_for_the_punches_of_the_worker_in_his_tenant()
     {
         var clock = new FieldEncryptionTests.MutableClock(Nine);
         await using var identity = await IdentityServer.StartAsync(sql);
@@ -166,14 +166,15 @@ public sealed class TimeTrackingQueriesTests(SqlServerFixture sql)
             await PunchViewAsync(connection, meal, "EffectivePunchType = 'BreakEnd', IsCorrected = 1");
         }
 
-        // Online punches are observed by the server; the marks come from the view. A correction that changed the time of one (the exit) leaves a time that
-        // was declared, not observed: an estimate, never certified (RN-007); one that changed only its type (the meal) keeps the time it observed. A punch of
-        // another worker, or that does not exist, is not listed; an id repeated counts once.
+        // Online punches are observed by the server. The time each recorded and how certain it is come from the punch, whatever a correction did to the
+        // time in force (the exit) or to the type (the meal): whoever shows a time decides its evidence against the time recorded (RN-007; Attendance,
+        // WorkdayViews.EvidenceOf). The marks come from the view. A punch of another worker, or that does not exist, is not listed; an id repeated counts
+        // once.
         (await EvidenceAsync(api, TestDatabase.TenantA, ana, [exit, theirs, Guid.CreateVersion7(), entry, entry, meal])).ShouldBe(
             [
-                new PunchEvidence(entry, "ServerObserved", false, false),
-                new PunchEvidence(exit, "UnanchoredEstimate", true, true),
-                new PunchEvidence(meal, "ServerObserved", true, false),
+                new PunchEvidence(entry, Nine, "ServerObserved", false, false),
+                new PunchEvidence(exit, At(9, 0), "ServerObserved", true, true),
+                new PunchEvidence(meal, At(4, 0), "ServerObserved", true, false),
             ],
             ignoreOrder: true);
         (await EvidenceAsync(api, TestDatabase.TenantA, ana, [])).ShouldBeEmpty();

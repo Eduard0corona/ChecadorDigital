@@ -75,10 +75,11 @@ public interface ITimeTrackingQueries
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// How certain the time of each of some punches of <paramref name="employee"/> is, and whether a correction changed it (BLK-F1-022 part 22a): the
-    /// reads of the calculated workday (07 <c>GET /me/workdays</c>, <c>GET /employees/{employeeId}/workdays</c>) show each punch of its segments with
-    /// its time in force, and an estimate is shown as one, never as certified (RN-007, 07 §4.7). An id that is not a punch of the worker in the tenant is
-    /// not listed. One read, with the ids as one parameter.
+    /// The time each of some punches of <paramref name="employee"/> recorded, how certain that time is, and whether a correction changed it (BLK-F1-022
+    /// part 22a): the reads of the calculated workday (07 <c>GET /me/workdays</c>, <c>GET /employees/{employeeId}/workdays</c>) show each punch of its
+    /// segments with its time as the calculation stored it, and an estimate is shown as one, never as certified (RN-007, 07 §4.7). They decide the evidence
+    /// of the time they show against the time recorded, since a correction can change the time in force after the workday was calculated. An id that is
+    /// not a punch of the worker in the tenant is not listed. One read, with the ids as one parameter.
     /// </summary>
     /// <param name="employee">The worker.</param>
     /// <param name="punchIds">The punches, in any order; an id repeated counts once.</param>
@@ -94,16 +95,20 @@ public interface ITimeTrackingQueries
         CancellationToken cancellationToken);
 }
 
-/// <summary>What a punch recorded about how certain its time is, with its marks in force (06 ENT-Punch and ENT-PunchView).</summary>
+/// <summary>The time a punch recorded and how certain it is, with its marks in force (06 ENT-Punch and ENT-PunchView).</summary>
 /// <param name="PunchId">The punch.</param>
+/// <param name="RecordedAt">
+/// The time the punch recorded (06 ENT-PunchView <c>OriginalOccurredAtUtc</c>, the official time of ENT-Punch): corrections never change it. Any other
+/// time shown for the punch was declared in a correction and never observed.
+/// </param>
 /// <param name="TimeEvidenceStatus">
-/// How certain its time in force is (06 <c>TimeEvidenceStatus</c>: <c>ServerObserved</c>, <c>AnchoredEstimate</c> or <c>UnanchoredEstimate</c>): anything
-/// but <c>ServerObserved</c> is an estimate and is shown as one (RN-007). A punch added by a correction, and one whose time a correction changed, are
-/// <c>UnanchoredEstimate</c>: that time was declared, never observed.
+/// How certain <paramref name="RecordedAt"/> is (06 ENT-Punch <c>TimeEvidenceStatus</c>: <c>ServerObserved</c>, <c>AnchoredEstimate</c> or
+/// <c>UnanchoredEstimate</c>): anything but <c>ServerObserved</c> is an estimate and is shown as one (RN-007). A punch added by a correction is
+/// <c>UnanchoredEstimate</c>.
 /// </param>
 /// <param name="Corrected">Whether a correction changed or added it (06 ENT-PunchView <c>IsCorrected</c>, RN-162).</param>
 /// <param name="Disputed">Whether an <c>EmployerResolved</c> correction affects it (06 ENT-PunchView <c>IsDisputed</c>, RN-162).</param>
-public sealed record PunchEvidence(Guid PunchId, string TimeEvidenceStatus, bool Corrected, bool Disputed);
+public sealed record PunchEvidence(Guid PunchId, Instant RecordedAt, string TimeEvidenceStatus, bool Corrected, bool Disputed);
 
 /// <summary>A punch as the export for the authority writes it (06 ENT-Punch and ENT-PunchView; RF-AUT-002).</summary>
 /// <param name="Punch">The punch with its values in force, as the calculation reads it.</param>

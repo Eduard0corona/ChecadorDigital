@@ -71,7 +71,10 @@ internal sealed record WorkdayBreakView(WorkdayPunchView? Start, WorkdayPunchVie
 /// <param name="OccurredAt">Its time in force, UTC to the millisecond.</param>
 /// <param name="ReferenceTime">The same time on the wall of the reference zone of the workday, with its offset.</param>
 /// <param name="Status">Its status in force when the workday was calculated (RN-180): <c>Valid</c> or <c>UnderReview</c>.</param>
-/// <param name="TimeEvidenceStatus">How certain its official time is (06 <c>TimeEvidenceStatus</c>); null when TimeTracking does not answer for it.</param>
+/// <param name="TimeEvidenceStatus">
+/// How certain the time shown is (06 <c>TimeEvidenceStatus</c>): that of the time the punch recorded when it is the one shown, <c>UnanchoredEstimate</c>
+/// when a correction declared it (<see cref="WorkdayViews.EvidenceOf"/>); null when TimeTracking does not answer for the punch.
+/// </param>
 /// <param name="IsEstimated">Whether the time is an estimate: true unless <see cref="TimeEvidenceStatus"/> is <c>ServerObserved</c> (07 §4.7).</param>
 /// <param name="IsCorrected">Whether a correction changed or added it (RN-162): the time is then the corrected one, not the original.</param>
 /// <param name="IsDisputed">Whether a correction resolved by the employer affects it (RN-162).</param>
@@ -131,6 +134,9 @@ internal static class WorkdayViews
 {
     /// <summary>The time evidence of a time the server observed (06 <c>TimeEvidenceStatus</c>): the only one that is not an estimate.</summary>
     public const string ServerObserved = "ServerObserved";
+
+    /// <summary>The time evidence of a time declared in a correction (06 <c>TimeEvidenceStatus</c>): never observed, an estimate without an anchor.</summary>
+    public const string UnanchoredEstimate = "UnanchoredEstimate";
 
     /// <summary>Instants of 07 §1.8: RFC 3339 in UTC with milliseconds.</summary>
     public static readonly InstantPattern InstantText = InstantPattern.CreateWithInvariantCulture("uuuu'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'");
@@ -220,10 +226,24 @@ internal static class WorkdayViews
     }
 
     /// <summary>
+    /// How certain <paramref name="shown"/> is as the time of a punch with <paramref name="evidence"/> (RN-007, 07 §4.7): that of the time the punch
+    /// recorded when it is the one shown; <see cref="UnanchoredEstimate"/> when it is not, since a correction declared it and the server never observed
+    /// it; null when TimeTracking does not answer for the punch. The time shown is the one stored when the workday was calculated, so it is compared with
+    /// the time recorded, never with the time in force now: a correction can change that one before the workday is calculated again.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO:</c> 06 has no evidence of its own for a time changed by a correction; <c>UnanchoredEstimate</c> keeps <c>isEstimated</c> true exactly
+    /// when the evidence is not <c>ServerObserved</c> (TST-096 h) and never shows a corrected time as certified. The time recorded keeps its evidence in
+    /// <c>time.Punch</c> and in <c>/me/punches</c>.
+    /// </remarks>
+    public static string? EvidenceOf(PunchEvidence? evidence, Instant shown) =>
+        evidence is null ? null : shown == evidence.RecordedAt ? evidence.TimeEvidenceStatus : UnanchoredEstimate;
+
+    /// <summary>
     /// Whether a time with <paramref name="evidence"/> is an estimate (RN-007, 07 §4.7): anything the server did not observe, and a punch TimeTracking
     /// does not answer for, which is never shown as certified.
     /// </summary>
-    public static bool IsEstimated(PunchEvidence? evidence) => evidence?.TimeEvidenceStatus != ServerObserved;
+    public static bool IsEstimated(string? evidence) => evidence != ServerObserved;
 
     /// <summary>The names of the flags of <paramref name="states"/>, in the order of RN-031.</summary>
     public static IReadOnlyList<string> Flags(WorkdayStates states) => [.. FlagOrder.Where(flag => states.HasFlag(flag)).Select(static flag => flag.ToString())];
@@ -239,6 +259,7 @@ internal static class WorkdayViews
         var id = punch.GetProperty("punchId").GetGuid();
         var at = StoredInstant.Parse(punch.GetProperty("at").GetString()!).GetValueOrThrow();
         var found = evidence.GetValueOrDefault(id);
+        var status = EvidenceOf(found, at);
         return new WorkdayPunchView(
             id,
             punch.GetProperty("type").GetString()!,
@@ -246,8 +267,8 @@ internal static class WorkdayViews
             InstantText.Format(at),
             OffsetText.Format(at.InZone(zone).ToOffsetDateTime()),
             punch.GetProperty("status").GetString()!,
-            found?.TimeEvidenceStatus,
-            IsEstimated(found),
+            status,
+            IsEstimated(status),
             found?.Corrected ?? false,
             found?.Disputed ?? false);
     }

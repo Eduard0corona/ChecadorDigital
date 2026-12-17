@@ -94,7 +94,7 @@ public sealed class WorkdayReadEndpointsTests(SqlServerFixture sql)
         Flags(wednesday).ShouldBe(["Corrected", "Disputed"]);
         var disputed = wednesday["segments"]![0]!["start"]!;
         (disputed["isCorrected"]!.GetValue<bool>(), disputed["isDisputed"]!.GetValue<bool>(), disputed["isEstimated"]!.GetValue<bool>()).ShouldBe(
-            (true, true, false), "a correction that kept its time keeps the evidence of the time observed; one that changed it is an estimate (TimeTrackingQueriesTests)");
+            (true, true, false), "the time shown is the one the server observed; a time declared in a correction is an estimate (the test below)");
         ((string?)disputed["referenceTime"]).ShouldBe("2026-11-11T08:30:00.000-06:00", "the value in force");
         wednesday["totals"]!["disputedMinutes"]!.GetValue<int>().ShouldBe(510);
         page.ToJsonString().ShouldNotContain(ana, Case.Insensitive, "the caller is the worker: no id of theirs in the answer");
@@ -107,6 +107,43 @@ public sealed class WorkdayReadEndpointsTests(SqlServerFixture sql)
         // A person without an employee record (the administrator) has none; a range without workdays is an empty list too.
         (await GetAsync(admin, Mine + November)).Page["items"]!.AsArray().ShouldBeEmpty();
         (await GetAsync(anaClient, Mine + "?from=2026-10-01&to=2026-10-31")).Page["items"]!.AsArray().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RN_007_the_evidence_is_of_the_time_the_workday_shows_never_of_the_time_in_force_before_it_is_calculated_again()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity);
+        using var admin = await PersonAsync(identity, api, Roles.TenantAdmin);
+        var (alfa, centro) = await StructureAsync(admin, "CPR990101AB1", "CDMX-01");
+        var ana = await WorkerAsync(admin, "E-001", alfa, centro);
+
+        // Thursday 12: the server observed the entry at 09:00 and the exit at 17:00. The workday was calculated while a correction had moved the entry to
+        // 08:30; a second one returned it to 09:00, and a third moved the exit to 17:30 after the calculation. The recalculation has not run yet.
+        var entry = await PunchAsync(identity.Database, ana, alfa, centro, "ClockIn", At(12, 9, 0), corrected: true);
+        var exit = await PunchAsync(identity.Database, ana, alfa, centro, "ClockOut", At(12, 17, 0), corrected: true);
+        await using (var connection = await identity.Database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE [time].PunchView SET EffectiveOccurredAtUtc = @at WHERE PunchId = @id;";
+            command.Parameters.AddWithValue("@at", At(12, 17, 30).ToDateTimeUtc());
+            command.Parameters.AddWithValue("@id", exit);
+            (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+        }
+
+        await WorkdaysAsync(api, TestDatabase.TenantA, Closed(ana, alfa, centro, (entry, At(12, 8, 30)), (exit, At(12, 17, 0)), corrected: true));
+        using var anaClient = await LinkedAsync(identity, api, ana);
+
+        var (status, page, _) = await GetAsync(anaClient, Mine + November);
+
+        status.ShouldBe(HttpStatusCode.OK, page.ToJsonString());
+        var segment = page["items"]!.AsArray().ShouldHaveSingleItem()!["segments"]!.AsArray().ShouldHaveSingleItem()!;
+        Punch(segment["start"]).ShouldBe(
+            (entry.ToString(), "ClockIn", "2026-11-12T14:30:00.000Z", "2026-11-12T08:30:00.000-06:00", "UnanchoredEstimate", true, true),
+            "08:30 was declared in a correction, whatever the time in force is now: never shown as certified");
+        Punch(segment["end"]).ShouldBe(
+            (exit.ToString(), "ClockOut", "2026-11-12T23:00:00.000Z", "2026-11-12T17:00:00.000-06:00", "ServerObserved", false, true),
+            "17:00 is the time the server observed");
     }
 
     [Fact]

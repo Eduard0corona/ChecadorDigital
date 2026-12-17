@@ -105,9 +105,9 @@ public sealed class WorkdayViewsTests
         var record = Record(Calculate(Week(Monday, Monday), Later, entry, meal, back, exit).ShouldHaveSingleItem());
         Dictionary<Guid, PunchEvidence> evidence = new()
         {
-            [entry.PunchId] = new(entry.PunchId, "ServerObserved", false, false),
-            [meal.PunchId] = new(meal.PunchId, "AnchoredEstimate", false, false),
-            [exit.PunchId] = new(exit.PunchId, "UnanchoredEstimate", true, false),
+            [entry.PunchId] = new(entry.PunchId, entry.At, "ServerObserved", false, false),
+            [meal.PunchId] = new(meal.PunchId, meal.At, "AnchoredEstimate", false, false),
+            [exit.PunchId] = new(exit.PunchId, exit.At, "UnanchoredEstimate", true, false),
         };
 
         var view = WorkdayViews.Of(record, evidence);
@@ -118,7 +118,8 @@ public sealed class WorkdayViewsTests
         (segment.Breaks[0].End!.TimeEvidenceStatus, segment.Breaks[0].End!.IsEstimated).ShouldBe(((string?)null, true), "TimeTracking did not answer for it");
         (segment.End!.TimeEvidenceStatus, segment.End.IsEstimated, segment.End.IsCorrected).ShouldBe(("UnanchoredEstimate", true, true), "added by a correction");
         WorkdayViews.IsEstimated(null).ShouldBeTrue();
-        WorkdayViews.IsEstimated(new PunchEvidence(entry.PunchId, "ServerObserved", true, true)).ShouldBeFalse("corrected is said apart, not as an estimate");
+        WorkdayViews.IsEstimated(WorkdayViews.EvidenceOf(new PunchEvidence(entry.PunchId, entry.At, "ServerObserved", true, true), entry.At))
+            .ShouldBeFalse("a correction that kept the time (it changed the type) is said apart, not as an estimate");
     }
 
     [Fact]
@@ -129,8 +130,8 @@ public sealed class WorkdayViewsTests
         var record = Record(Calculate(Week(Monday, Monday), Later, entry, exit).ShouldHaveSingleItem());
         Dictionary<Guid, PunchEvidence> evidence = new()
         {
-            [entry.PunchId] = new(entry.PunchId, "ServerObserved", true, true),
-            [exit.PunchId] = new(exit.PunchId, "ServerObserved", false, false),
+            [entry.PunchId] = new(entry.PunchId, entry.At + Duration.FromMinutes(20), "ServerObserved", true, true),
+            [exit.PunchId] = new(exit.PunchId, exit.At, "ServerObserved", false, false),
         };
 
         var view = WorkdayViews.Of(record, evidence);
@@ -138,8 +139,36 @@ public sealed class WorkdayViewsTests
         var start = view.Segments.ShouldHaveSingleItem().Start.ShouldNotBeNull();
         (start.OccurredAt, start.ReferenceTime).ShouldBe(("2027-03-08T14:40:00.000Z", "2027-03-08T08:40:00.000-06:00"), "the value in force (RN-162)");
         (start.IsCorrected, start.IsDisputed).ShouldBe((true, true));
+        (start.TimeEvidenceStatus, start.IsEstimated).ShouldBe(("UnanchoredEstimate", true), "the server observed 09:00; 08:40 was declared in the correction");
         view.Flags.ShouldBe(["Corrected", "Disputed"]);
         view.Totals.DisputedMinutes.ShouldBe(record.DisputedMinutes);
+    }
+
+    [Fact]
+    public void RN_007_the_evidence_is_of_the_time_the_workday_shows_never_of_the_time_in_force_now()
+    {
+        // The workday was calculated while a correction had moved the entry to 08:30; a second one returned it to the 09:00 the server observed, and a
+        // third moved the exit to 18:30 after the calculation. Until it is calculated again the view shows what it stored.
+        var entry = Punch(PunchTypeCode.ClockIn, $"{Monday}T08:30", corrected: true);
+        var exit = Out($"{Monday}T18:00");
+        var record = Record(Calculate(Week(Monday, Monday), Later, entry, exit).ShouldHaveSingleItem());
+        Dictionary<Guid, PunchEvidence> evidence = new()
+        {
+            [entry.PunchId] = new(entry.PunchId, entry.At + Duration.FromMinutes(30), "ServerObserved", true, false),
+            [exit.PunchId] = new(exit.PunchId, exit.At, "ServerObserved", true, false),
+        };
+
+        var segment = WorkdayViews.Of(record, evidence).Segments.ShouldHaveSingleItem();
+
+        (segment.Start!.OccurredAt, segment.Start.TimeEvidenceStatus, segment.Start.IsEstimated)
+            .ShouldBe(("2027-03-08T14:30:00.000Z", "UnanchoredEstimate", true), "08:30 was declared in a correction, whatever the time in force is now");
+        (segment.End!.OccurredAt, segment.End.TimeEvidenceStatus, segment.End.IsEstimated)
+            .ShouldBe(("2027-03-09T00:00:00.000Z", "ServerObserved", false), "18:00 is the time the server observed");
+        WorkdayViews.EvidenceOf(evidence[entry.PunchId], entry.At + Duration.FromMinutes(30)).ShouldBe("ServerObserved");
+        WorkdayViews.EvidenceOf(new PunchEvidence(entry.PunchId, entry.At, "AnchoredEstimate", false, false), entry.At).ShouldBe("AnchoredEstimate");
+        WorkdayViews.EvidenceOf(new PunchEvidence(entry.PunchId, entry.At, "AnchoredEstimate", true, false), entry.At + Duration.FromTicks(1))
+            .ShouldBe("UnanchoredEstimate", "any other time, by a tick");
+        WorkdayViews.EvidenceOf(null, entry.At).ShouldBeNull();
     }
 
     [Fact]
@@ -188,7 +217,7 @@ public sealed class WorkdayViewsTests
     private static WorkdayRecord Record(WorkdayResult workday) => WorkdayRecords.New(Ana, workday, Placement, Sources);
 
     private static Dictionary<Guid, PunchEvidence> Observed(params WorkdayPunch[] punches) =>
-        punches.ToDictionary(static punch => punch.PunchId, static punch => new PunchEvidence(punch.PunchId, "ServerObserved", false, false));
+        punches.ToDictionary(static punch => punch.PunchId, static punch => new PunchEvidence(punch.PunchId, punch.At, "ServerObserved", false, false));
 
     private static LegalParameterValue Legal(string key, string json) =>
         new(Guid.CreateVersion7(), key, JsonDocument.Parse(json).RootElement, new LocalDate(2026, 5, 1), null, LegalLevel.Fixed, ImprovementDirection.None, "LFT", "LFT-2026-05");
