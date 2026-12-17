@@ -1,9 +1,12 @@
+using System.Data.Common;
 using Jornada.Application;
+using Jornada.Infrastructure.Tenancy;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Scheduling.Persistence;
 using Jornada.Modules.Scheduling.Retention;
 using Jornada.SharedKernel;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NodaTime;
 
 namespace Jornada.Modules.Scheduling.Tests.Retention;
@@ -11,13 +14,15 @@ namespace Jornada.Modules.Scheduling.Tests.Retention;
 /// <summary>
 /// The stores of <c>sched</c> against the contract of BLK-F1-033 (part 33i-1c-2), in what is decided before any row is read: the four pairs
 /// category–store of the inventory, how each is rectified, what a block, a suppression and each measure of retention do with them, and that a subject who
-/// is no worker finds nothing. The context never connects: a handler that read where it must not would fail. What they read in SQL Server, under the
-/// row-level security and the legal holds, is in <c>tests/Jornada.IntegrationTests/ArcoAccessExportTests.Scheduling.cs</c> and
+/// is no worker finds nothing. The context never connects: it stops where it would open its connection and says under which tenant (<see cref="TenantProbe"/>).
+/// What they read in SQL Server, under the row-level security and the legal holds, is in <c>tests/Jornada.IntegrationTests/ArcoAccessExportTests.Scheduling.cs</c> and
 /// <c>SchedulingRetentionTests.cs</c>.
 /// </summary>
 public sealed class SchedulingHandlersTests
 {
     private static readonly TenantId Tenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000a002"));
+
+    private static readonly TenantId OtherTenant = TenantId.From(Guid.Parse("0199c000-0000-7000-8000-00000000b002"));
 
     // The pseudonymous rows of the record of the workday that the dissociation of 06 §8 keeps as they are (§2): nothing of them identifies the person.
     private static readonly string[] KeptAsTheyAre = ["sched.ScheduleAssignment", "sched.HybridPattern"];
@@ -56,7 +61,8 @@ public sealed class SchedulingHandlersTests
     [MemberData(nameof(Pairs))]
     public async Task PRV_018_a_subject_who_is_no_worker_has_nothing_in_sched_and_nothing_is_read(string pair)
     {
-        using var context = Context();
+        var probe = new TenantProbe();
+        using var context = Context(probe);
         var handler = Handler(context, pair);
         var nobody = PersonalDataSubject.Of(UserId.From(Guid.CreateVersion7()));
         var delivery = new Delivery();
@@ -64,19 +70,32 @@ public sealed class SchedulingHandlersTests
         (await handler.AccessAsync(Personal(nobody, new Holds()), Token)).Outcomes.ShouldBeEmpty();
         (await handler.DeliverAsync(Personal(nobody, new Holds()), delivery, Token)).Outcomes.ShouldBeEmpty();
         delivery.Records.ShouldBeEmpty();
+        probe.Seen.ShouldBeEmpty("nothing is read for a subject who is no worker");
     }
 
     [Theory]
     [MemberData(nameof(Pairs))]
     public async Task PRV_018_a_worker_is_read_from_the_store_under_the_tenant_of_the_request(string pair)
     {
-        // The context never connects: the read of a worker reaches the database (and its row-level security), it is never answered from memory.
-        using var context = Context();
+        // The read of a worker reaches the database (and its row-level security) under the tenant of the request, the scope the handler opens: it is never
+        // answered from memory, nor read under the tenant of the flow. With a scope of another tenant open, it refuses before anything is read.
+        var probe = new TenantProbe();
+        using var context = Context(probe);
         var handler = Handler(context, pair);
         var worker = PersonalDataSubject.Of(EmployeeId.From(Guid.CreateVersion7()));
 
-        await Should.ThrowAsync<Exception>(() => handler.AccessAsync(Personal(worker, new Holds()), Token));
-        await Should.ThrowAsync<Exception>(() => handler.DeliverAsync(Personal(worker, new Holds()), new Delivery(), Token));
+        await Should.ThrowAsync<TenantProbe.Reached>(() => handler.AccessAsync(Personal(worker, new Holds()), Token));
+        await Should.ThrowAsync<TenantProbe.Reached>(() => handler.DeliverAsync(Personal(worker, new Holds()), new Delivery(), Token));
+        probe.Seen.ShouldBe([Tenant, Tenant]);
+
+        using (TenantScope.Begin(OtherTenant))
+        {
+            (await Should.ThrowAsync<InvalidOperationException>(() => handler.AccessAsync(Personal(worker, new Holds()), Token))).Message.ShouldContain("another tenant");
+            (await Should.ThrowAsync<InvalidOperationException>(() => handler.DeliverAsync(Personal(worker, new Holds()), new Delivery(), Token)))
+                .Message.ShouldContain("another tenant");
+        }
+
+        probe.Seen.Count.ShouldBe(2, "nothing is read with another tenant open in the flow");
     }
 
     [Fact]
@@ -150,12 +169,35 @@ public sealed class SchedulingHandlersTests
     private static RetentionContext Retention(RetentionMeasure measure, RetentionSelection selection, ILegalHoldFilter holds) =>
         new(Tenant, Guid.CreateVersion7(), measure, selection, false, holds);
 
-    private static SchedulingDbContext Context() =>
-        new(new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer("Server=unreachable.invalid;Connect Timeout=1").Options, new NoTenant());
+    private static SchedulingDbContext Context(TenantProbe? probe = null) => new(
+        new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer("Server=unreachable.invalid;Connect Timeout=1").AddInterceptors(probe ?? new TenantProbe()).Options,
+        new FlowTenant());
 
-    private sealed class NoTenant : ITenantContext
+    /// <summary>The tenant of the flow, as the hosts give it to a context (<c>AmbientTenantContext</c>).</summary>
+    private sealed class FlowTenant : ITenantContext
     {
-        public TenantId? TenantId => null;
+        public TenantId? TenantId => TenantScope.Current;
+    }
+
+    /// <summary>Records the tenant of the flow where the context would open its connection, and stops there: no read reaches a server.</summary>
+    private sealed class TenantProbe : DbConnectionInterceptor
+    {
+        public List<TenantId?> Seen { get; } = [];
+
+        public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData, InterceptionResult result)
+        {
+            Seen.Add(TenantScope.Current);
+            throw new Reached();
+        }
+
+        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(
+            DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            Seen.Add(TenantScope.Current);
+            throw new Reached();
+        }
+
+        public sealed class Reached() : Exception("The read reached the connection.");
     }
 
     private sealed class Delivery : IPersonalDataDelivery

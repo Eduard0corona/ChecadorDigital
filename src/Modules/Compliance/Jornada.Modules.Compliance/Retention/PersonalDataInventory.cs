@@ -221,12 +221,9 @@ internal static class PersonalDataInventory
             "time.PunchView",
             "integ.LedgerEntry",
             "integ.ChainHead",
-            "att.WorkdayRecord",
-            "att.MissingPunch",
             "compl.AgreementAcceptance",
             "compl.ConsentEvent",
-            "compl.EmployeeAgreementStatus",
-            "rep.DailyEmployeeFact");
+            "compl.EmployeeAgreementStatus");
         Future(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
 
         // The identification of the worker and the relations of org, with their handlers (part 33i-1c-1), registered by the module.
@@ -246,6 +243,10 @@ internal static class PersonalDataInventory
 
         // The assignments of schedule and of work mode of a person and their changes of shift, with their handlers (part 33i-1c-2), registered by the module.
         Handled(DataCategory.TimeRecord, "sched.ScheduleAssignment", "sched.HybridPattern", "sched.WorkModeAssignment", "sched.ShiftOverride");
+
+        // What derives from the record (06 §5.1: projections; 08 §4.10, the aggregates "como parte del acceso"): the calculated workdays and the missing
+        // punches of att and the daily facts of rep, with their handlers (part 33i-1d-1), registered by their modules.
+        Handled(DataCategory.TimeRecord, "att.WorkdayRecord", "att.MissingPunch", "rep.DailyEmployeeFact");
 
         // Requests: the approvals and notes that exist, the ARCO requests (SUPUESTO above), and the requests and incidents of phase 2 (06 §8: req.*,
         // att.Incident, att.*Notice, Justification).

@@ -7,6 +7,7 @@ import {
   Download,
   FilePenLine,
   FileText,
+  History,
   House,
   Landmark,
   ScrollText,
@@ -68,6 +69,14 @@ export const menu: readonly MenuItem[] = [
     label: keyFromSelector(($) => $.nav.myDay),
     icon: Timer,
     ownPermission: 'Punch.Record',
+  },
+  // The history of the worker (`/mi/historial`, 09 §3.2 `[WT]`; BLK-F1-022 part 22b): their calculated workdays by month, each day with its detail
+  // (UX-021). With the permission the API reads them with (07 GET /me/workdays, Punch.ViewOwn, the person over themselves).
+  {
+    path: '/mi/historial',
+    label: keyFromSelector(($) => $.nav.myHistory),
+    icon: History,
+    ownPermission: 'Punch.ViewOwn',
   },
   // UX-042 of the worker (`/mi/documentos`, 09 §3.2; BLK-F1-020 part 20j-1): their privacy notice, read again whenever they want. It goes with the
   // permission the API reads it with (Agreement.AcceptOwn, the person over themselves): a session that records its punch without it would open a

@@ -1,8 +1,10 @@
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Attendance.Contracts;
 using Jornada.Modules.Attendance.Persistence;
+using Jornada.Modules.Attendance.Retention;
 using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
+using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
 using Jornada.SharedKernel;
 using Microsoft.AspNetCore.Routing;
@@ -26,7 +28,8 @@ public static class AttendanceModule
 
     /// <summary>
     /// Registers the module in the container: the context of the <c>att</c> schema, the reading of the inputs of the calculation of a workday
-    /// (BLK-F1-017), the attendance by date that other modules query (<see cref="IAttendanceQueries"/>, part 17f-2), and the command and query handlers
+    /// (BLK-F1-017), the attendance by date that other modules query (<see cref="IAttendanceQueries"/>, part 17f-2), the handlers of the personal data of
+    /// its stores (BLK-F1-033 part 33i-1d-1), and the command and query handlers
     /// and validators of this assembly (today the recalculation of the workdays of a date).
     /// </summary>
     public static IServiceCollection AddAttendanceModule(this IServiceCollection services)
@@ -36,6 +39,11 @@ public static class AttendanceModule
         services.AddTenantDbContext<AttendanceDbContext>(Schema);
         services.AddScoped<WorkdayInputsReader>();
         services.AddScoped<IAttendanceQueries, AttendanceQueries>();
+
+        // The personal data of the stores of att (BLK-F1-033 part 33i-1d-1, D56): one handler per pair category–store of the inventory of Compliance, which
+        // the pipeline and the package of the access resolve. They read only through the context of the module.
+        services.AddScoped<IPersonalDataHandler, WorkdayRecordHandler>();
+        services.AddScoped<IPersonalDataHandler, MissingPunchHandler>();
 
         // MissingPunchDetectedV1 (N-14, BLK-F1-021 part 21e-2) and MissingPunchEscalatedV1 (RN-025, D59; part 21g-1) are consumed by Notifications, which
         // removed their declarations without consumer (ADR-IMP-008).
