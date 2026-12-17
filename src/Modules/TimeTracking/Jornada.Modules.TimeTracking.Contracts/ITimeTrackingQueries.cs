@@ -6,7 +6,8 @@ namespace Jornada.Modules.TimeTracking.Contracts;
 
 /// <summary>
 /// The synchronous queries other modules make to TimeTracking (05 §3.4): read only, in the tenant of the request, with identifiers only (never personal
-/// data). The calculation of the workday (Attendance, BLK-F1-017) reads the punches of a worker here.
+/// data), but for the notes a worker wrote about their own punches (D30), which the detail of the day shows (<see cref="GetDayRecordAsync"/>). The
+/// calculation of the workday (Attendance, BLK-F1-017) reads the punches of a worker here.
 /// </summary>
 public interface ITimeTrackingQueries
 {
@@ -86,14 +87,149 @@ public interface ITimeTrackingQueries
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The evidence of each punch found, in the order of their ids.</returns>
     /// <remarks>
-    /// SUPUESTO: the minimal method BLK-F1-022 adds to this contract (05 §3.4 lets Attendance consume it); the detail of the day (part 22a-2) widens it
-    /// with the original value and the folio.
+    /// SUPUESTO: the minimal method BLK-F1-022 adds to this contract (05 §3.4 lets Attendance consume it); the detail of the day (part 22a-2) reads the
+    /// rest of each punch with <see cref="GetDayRecordAsync"/>.
     /// </remarks>
     ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
         EmployeeId employee,
         IReadOnlyCollection<Guid> punchIds,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What TimeTracking keeps of a workday of <paramref name="employee"/> for the detail of the day (BLK-F1-022 part 22a-2; 07
+    /// <c>GET /me/workdays/{workdayDate}</c> and <c>GET /employees/{employeeId}/workdays/{workdayDate}</c>; RF-MAR-013, RF-COR-007, UX-021, UX-055): each
+    /// of <paramref name="punchIds"/> as it was recorded and as it is in force, with how certain its recorded time is; the corrections that touch the day,
+    /// each with its steps; and the notes of the worker about those punches (D30). A punch, a correction or a note of another worker or tenant never
+    /// comes. A handful of reads, with the ids as one parameter.
+    /// </summary>
+    /// <param name="employee">The worker.</param>
+    /// <param name="workdayDate">The date of the workday.</param>
+    /// <param name="punchIds">The punches the calculation put in the workdays of the date, in any order; an id repeated counts once.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>
+    /// The punches found, by their time in force, the instant the server received them and their id; the corrections of the worker whose workday or
+    /// proposed workday is <paramref name="workdayDate"/> or whose punch (the one they correct or the one they created) is one of
+    /// <paramref name="punchIds"/>, by when they were proposed and their id, each with its steps by their <c>seq</c>; and the notes about those punches,
+    /// oldest first.
+    /// </returns>
+    /// <remarks>
+    /// SUPUESTO: the method BLK-F1-022 adds for the detail (05 §3.4 lets Attendance consume this contract). The texts of a correction (its reason, the
+    /// comment of a rejection, the justification and the evidence of a resolution) are not read: the detail of the correction shows them under
+    /// <c>Correction.View</c> (<c>GET /corrections/{correctionId}</c>). The text of a note is the one the worker wrote, null once the retention suppressed
+    /// it (06 ENT-PunchNote).
+    /// </remarks>
+    ValueTask<DayRecord> GetDayRecordAsync(
+        EmployeeId employee,
+        LocalDate workdayDate,
+        IReadOnlyCollection<Guid> punchIds,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>What TimeTracking keeps of a workday (<see cref="ITimeTrackingQueries.GetDayRecordAsync"/>).</summary>
+/// <param name="Punches">Its punches, as recorded and in force.</param>
+/// <param name="Corrections">The corrections that touch it, with their steps.</param>
+/// <param name="Annotations">The notes of the worker about its punches (D30).</param>
+public sealed record DayRecord(IReadOnlyList<PunchOfDay> Punches, IReadOnlyList<CorrectionOfDay> Corrections, IReadOnlyList<AnnotationOfDay> Annotations);
+
+/// <summary>
+/// A punch as it was recorded, which never changes (P-1), and as it is in force (06 ENT-Punch and ENT-PunchView, RN-162), with how certain its recorded
+/// time is (RN-007, 07 §4.7).
+/// </summary>
+/// <param name="Punch">Its values in force, as the calculation reads them (the type of break only on a <c>BreakStart</c> in force).</param>
+/// <param name="RecordedType">Its type as it was recorded.</param>
+/// <param name="RecordedBreakType">Its type of break as it was recorded; null without one.</param>
+/// <param name="RecordedAt">Its official time as it was recorded (<c>OriginalOccurredAtUtc</c>): corrections never change it.</param>
+/// <param name="TimeEvidenceStatus">How certain <paramref name="RecordedAt"/> is (06 <c>TimeEvidenceStatus</c>); a punch added by a correction is
+/// <c>UnanchoredEstimate</c>.</param>
+/// <param name="TimeSource">Where <paramref name="RecordedAt"/> came from (06 <c>TrustedTimeSource</c>, 07 <c>occurredAtSource</c>).</param>
+/// <param name="NotBefore">
+/// The start of the window of <paramref name="RecordedAt"/> (07 <c>timeBound.notBefore</c>): the receipt online, null for an estimate without an anchor
+/// (RN-007); its end is the receipt (<see cref="PunchInForce.ReceivedAt"/>).
+/// </param>
+/// <param name="Folio">Its readable folio (<c>J-XXXXX-XXXXX</c>, RF-MAR-012).</param>
+/// <param name="Channel">How it arrived (06 <c>Channel</c>, such as <c>Web</c> or <c>Correction</c>).</param>
+/// <param name="CaptureTimeZone">The IANA zone where it was captured.</param>
+/// <param name="ReferenceTimeZone">The IANA reference zone of its workday.</param>
+public sealed record PunchOfDay(
+    PunchInForce Punch,
+    PunchTypeCode RecordedType,
+    PunchBreakTypeCode? RecordedBreakType,
+    Instant RecordedAt,
+    string TimeEvidenceStatus,
+    string TimeSource,
+    Instant? NotBefore,
+    string Folio,
+    string Channel,
+    string CaptureTimeZone,
+    string ReferenceTimeZone)
+{
+    /// <summary>The time it recorded, how certain it is and its marks in force: what decides the evidence of any time shown for it.</summary>
+    public PunchEvidence Evidence => new(Punch.PunchId, RecordedAt, TimeEvidenceStatus, Punch.Corrected, Punch.Disputed);
+}
+
+/// <summary>A correction that touches a workday (06 ENT-PunchCorrection, RN-160…164, RN-187), without its texts.</summary>
+/// <param name="CorrectionId">The correction.</param>
+/// <param name="WorkdayDate">The workday it corrects.</param>
+/// <param name="Kind">What it changes (06 <c>Kind</c>).</param>
+/// <param name="Origin">Who started it (06 <c>Origin</c>): <c>Employee</c>, <c>Manager</c>, <c>Hr</c> or <c>Objection</c>.</param>
+/// <param name="Status">Its status (RN-187).</param>
+/// <param name="TargetPunchId">The punch it corrects; null for an <c>AddPunch</c>.</param>
+/// <param name="CreatedPunchId">The punch of channel <c>Correction</c> an applied <c>AddPunch</c> created.</param>
+/// <param name="ParentCorrectionId">The correction it counterproposes or corrects (RN-160).</param>
+/// <param name="ProposedType">The proposed type (<c>AddPunch</c>, <c>ChangeType</c>); null otherwise.</param>
+/// <param name="ProposedOccurredAt">The proposed time (<c>AddPunch</c>, <c>ChangeTime</c>): declared, never observed; null otherwise.</param>
+/// <param name="ProposedWorkdayDate">The proposed workday (<c>ReassignWorkdayDate</c>); null otherwise.</param>
+/// <param name="ProposedBy">The person who proposed or requested it.</param>
+/// <param name="ProposedAt">When, by the trusted clock of the server.</param>
+/// <param name="StatusChangedAt">When its status last changed.</param>
+/// <param name="ResponseDueAt">Until when the worker may answer (RN-163); null when no time counts.</param>
+/// <param name="AppliedAt">When it changed the value in force (RN-162); null while it has not.</param>
+/// <param name="Steps">Every step of its life, by its <c>seq</c>.</param>
+public sealed record CorrectionOfDay(
+    Guid CorrectionId,
+    LocalDate WorkdayDate,
+    string Kind,
+    string Origin,
+    string Status,
+    Guid? TargetPunchId,
+    Guid? CreatedPunchId,
+    Guid? ParentCorrectionId,
+    PunchTypeCode? ProposedType,
+    Instant? ProposedOccurredAt,
+    LocalDate? ProposedWorkdayDate,
+    UserId ProposedBy,
+    Instant ProposedAt,
+    Instant StatusChangedAt,
+    Instant? ResponseDueAt,
+    Instant? AppliedAt,
+    IReadOnlyList<CorrectionStepOfDay> Steps);
+
+/// <summary>A step in the life of a correction (06 ENT-PunchCorrectionEvent), with who did it and when (RF-COR-007), without its note.</summary>
+/// <param name="EventId">The step.</param>
+/// <param name="EventType">What happened (06 <c>EventType</c>), such as <c>Proposed</c>, <c>Accepted</c> or <c>EmployerResolved</c>.</param>
+/// <param name="FromStatus">The status before it; null for the first step.</param>
+/// <param name="ToStatus">The status after it.</param>
+/// <param name="ActorRole">The part the actor played (06 <c>ActorRole</c>): <c>Proposer</c>, <c>AffectedEmployee</c>, <c>Approver</c>, <c>Hr</c> or
+/// <c>System</c>.</param>
+/// <param name="ActorKind"><c>User</c> or <c>System</c> (06 §1.4 <c>[E]</c>).</param>
+/// <param name="Actor">The person who acted; null when the system did.</param>
+/// <param name="RecordedAt">When, by the trusted clock of the server.</param>
+public sealed record CorrectionStepOfDay(
+    Guid EventId,
+    string EventType,
+    string? FromStatus,
+    string ToStatus,
+    string ActorRole,
+    string ActorKind,
+    UserId? Actor,
+    Instant RecordedAt);
+
+/// <summary>A note of the worker about one of their punches (06 ENT-PunchAnnotation, D30): it never changes the punch.</summary>
+/// <param name="AnnotationId">The note.</param>
+/// <param name="PunchId">The punch it is about.</param>
+/// <param name="Text">What the worker wrote; null once the retention suppressed it (its commitment stays in the chain).</param>
+/// <param name="RecordedAt">When it was saved, by the trusted clock of the server.</param>
+public sealed record AnnotationOfDay(Guid AnnotationId, Guid PunchId, string? Text, Instant RecordedAt);
 
 /// <summary>The time a punch recorded and how certain it is, with its marks in force (06 ENT-Punch and ENT-PunchView).</summary>
 /// <param name="PunchId">The punch.</param>

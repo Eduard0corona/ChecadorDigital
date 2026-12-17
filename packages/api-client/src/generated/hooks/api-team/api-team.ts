@@ -27,6 +27,7 @@ import type {
   TeamTodayExportParams,
   TeamTodayParams,
   TeamTodayView,
+  WorkdayDetail,
   WorkdayPage
 } from '../../model';
 
@@ -170,6 +171,127 @@ export function useEmployeesListWorkdays<TData = Awaited<ReturnType<typeof emplo
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getEmployeesListWorkdaysQueryOptions(employeeId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getEmployeesGetWorkdayUrl = (employeeId: string,
+    workdayDate: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/workdays/${workdayDate}`
+}
+
+/**
+ * Un día de un trabajador que alcanzas, con el alcance de la lista: solo las jornadas cuya fecha cae en tu alcance (el jefe, desde que el trabajador llegó a su equipo y hasta que se fue, D63). Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404, y también una fecha fuera de tu alcance. workdays trae las jornadas calculadas de la fecha (aaaa-mm-dd, del 2000 al 2099) como las listas, por su lugar en la fecha. punches trae cada marcaje de esas jornadas, también los invalidados, por su hora vigente: folio, canal, original (el valor registrado, que nunca cambia) e inForce (el valor vigente con las correcciones aceptadas y resueltas), cada uno con su tipo, su hora (occurredAt en UTC y referenceTime en la zona de referencia), timeEvidenceStatus e isEstimated (una hora que declaró una corrección es UnanchoredEstimate: nunca se muestra como certificada); occurredAtSource y timeBound de la hora registrada, captureTime en la zona de captura, el estado vigente e isCorrected e isDisputed. corrections trae las correcciones del día, por cuándo se propusieron: tipo, origen, estado, los marcajes que tocan, el valor propuesto, quién la propuso y cuándo, y cada paso (steps) con su actor y su hora; sus textos (motivo, comentarios, justificación y evidencia) están en GET /corrections/{correctionId}. annotations trae las notas del trabajador sobre esos marcajes (text en null si la retención la suprimió). Una fecha sin jornada calculada a tu alcance da 404; una fecha inválida, 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary El detalle de un día de un trabajador a tu alcance (vista de jefe y RH)
+ */
+export const employeesGetWorkday = async (employeeId: string,
+    workdayDate: string, options?: Parameters<typeof apiFetch>[1]): Promise<WorkdayDetail> => {
+
+  return apiFetch<WorkdayDetail>(getEmployeesGetWorkdayUrl(employeeId,workdayDate),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getEmployeesGetWorkdayQueryKey = (employeeId: string,
+    workdayDate: string,) => {
+    return [
+    `/api/v1/employees/${employeeId}/workdays/${workdayDate}`
+    ] as const;
+    }
+
+
+export const getEmployeesGetWorkdayQueryOptions = <TData = Awaited<ReturnType<typeof employeesGetWorkday>>, TError = ErrorType<ProblemDetails>>(employeeId: string,
+    workdayDate: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesGetWorkday>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getEmployeesGetWorkdayQueryKey(employeeId,workdayDate);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof employeesGetWorkday>>> = ({ signal }) => employeesGetWorkday(employeeId,workdayDate, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: employeeId !== null && employeeId !== undefined && workdayDate !== null && workdayDate !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof employeesGetWorkday>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type EmployeesGetWorkdayQueryResult = NonNullable<Awaited<ReturnType<typeof employeesGetWorkday>>>
+export type EmployeesGetWorkdayQueryError = ErrorType<ProblemDetails>
+
+
+/**
+ * Un día de un trabajador que alcanzas, con el alcance de la lista: solo las jornadas cuya fecha cae en tu alcance (el jefe, desde que el trabajador llegó a su equipo y hasta que se fue, D63). Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404, y también una fecha fuera de tu alcance. workdays trae las jornadas calculadas de la fecha (aaaa-mm-dd, del 2000 al 2099) como las listas, por su lugar en la fecha. punches trae cada marcaje de esas jornadas, también los invalidados, por su hora vigente: folio, canal, original (el valor registrado, que nunca cambia) e inForce (el valor vigente con las correcciones aceptadas y resueltas), cada uno con su tipo, su hora (occurredAt en UTC y referenceTime en la zona de referencia), timeEvidenceStatus e isEstimated (una hora que declaró una corrección es UnanchoredEstimate: nunca se muestra como certificada); occurredAtSource y timeBound de la hora registrada, captureTime en la zona de captura, el estado vigente e isCorrected e isDisputed. corrections trae las correcciones del día, por cuándo se propusieron: tipo, origen, estado, los marcajes que tocan, el valor propuesto, quién la propuso y cuándo, y cada paso (steps) con su actor y su hora; sus textos (motivo, comentarios, justificación y evidencia) están en GET /corrections/{correctionId}. annotations trae las notas del trabajador sobre esos marcajes (text en null si la retención la suprimió). Una fecha sin jornada calculada a tu alcance da 404; una fecha inválida, 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary El detalle de un día de un trabajador a tu alcance (vista de jefe y RH)
+ */
+export function useEmployeesGetWorkday<TData = Awaited<ReturnType<typeof employeesGetWorkday>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    workdayDate: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesGetWorkday>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeesGetWorkday>>,
+          TError,
+          Awaited<ReturnType<typeof employeesGetWorkday>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un día de un trabajador que alcanzas, con el alcance de la lista: solo las jornadas cuya fecha cae en tu alcance (el jefe, desde que el trabajador llegó a su equipo y hasta que se fue, D63). Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404, y también una fecha fuera de tu alcance. workdays trae las jornadas calculadas de la fecha (aaaa-mm-dd, del 2000 al 2099) como las listas, por su lugar en la fecha. punches trae cada marcaje de esas jornadas, también los invalidados, por su hora vigente: folio, canal, original (el valor registrado, que nunca cambia) e inForce (el valor vigente con las correcciones aceptadas y resueltas), cada uno con su tipo, su hora (occurredAt en UTC y referenceTime en la zona de referencia), timeEvidenceStatus e isEstimated (una hora que declaró una corrección es UnanchoredEstimate: nunca se muestra como certificada); occurredAtSource y timeBound de la hora registrada, captureTime en la zona de captura, el estado vigente e isCorrected e isDisputed. corrections trae las correcciones del día, por cuándo se propusieron: tipo, origen, estado, los marcajes que tocan, el valor propuesto, quién la propuso y cuándo, y cada paso (steps) con su actor y su hora; sus textos (motivo, comentarios, justificación y evidencia) están en GET /corrections/{correctionId}. annotations trae las notas del trabajador sobre esos marcajes (text en null si la retención la suprimió). Una fecha sin jornada calculada a tu alcance da 404; una fecha inválida, 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary El detalle de un día de un trabajador a tu alcance (vista de jefe y RH)
+ */
+export function useEmployeesGetWorkday<TData = Awaited<ReturnType<typeof employeesGetWorkday>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    workdayDate: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesGetWorkday>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof employeesGetWorkday>>,
+          TError,
+          Awaited<ReturnType<typeof employeesGetWorkday>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un día de un trabajador que alcanzas, con el alcance de la lista: solo las jornadas cuya fecha cae en tu alcance (el jefe, desde que el trabajador llegó a su equipo y hasta que se fue, D63). Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404, y también una fecha fuera de tu alcance. workdays trae las jornadas calculadas de la fecha (aaaa-mm-dd, del 2000 al 2099) como las listas, por su lugar en la fecha. punches trae cada marcaje de esas jornadas, también los invalidados, por su hora vigente: folio, canal, original (el valor registrado, que nunca cambia) e inForce (el valor vigente con las correcciones aceptadas y resueltas), cada uno con su tipo, su hora (occurredAt en UTC y referenceTime en la zona de referencia), timeEvidenceStatus e isEstimated (una hora que declaró una corrección es UnanchoredEstimate: nunca se muestra como certificada); occurredAtSource y timeBound de la hora registrada, captureTime en la zona de captura, el estado vigente e isCorrected e isDisputed. corrections trae las correcciones del día, por cuándo se propusieron: tipo, origen, estado, los marcajes que tocan, el valor propuesto, quién la propuso y cuándo, y cada paso (steps) con su actor y su hora; sus textos (motivo, comentarios, justificación y evidencia) están en GET /corrections/{correctionId}. annotations trae las notas del trabajador sobre esos marcajes (text en null si la retención la suprimió). Una fecha sin jornada calculada a tu alcance da 404; una fecha inválida, 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary El detalle de un día de un trabajador a tu alcance (vista de jefe y RH)
+ */
+export function useEmployeesGetWorkday<TData = Awaited<ReturnType<typeof employeesGetWorkday>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    workdayDate: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesGetWorkday>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Un día de un trabajador que alcanzas, con el alcance de la lista: solo las jornadas cuya fecha cae en tu alcance (el jefe, desde que el trabajador llegó a su equipo y hasta que se fue, D63). Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404, y también una fecha fuera de tu alcance. workdays trae las jornadas calculadas de la fecha (aaaa-mm-dd, del 2000 al 2099) como las listas, por su lugar en la fecha. punches trae cada marcaje de esas jornadas, también los invalidados, por su hora vigente: folio, canal, original (el valor registrado, que nunca cambia) e inForce (el valor vigente con las correcciones aceptadas y resueltas), cada uno con su tipo, su hora (occurredAt en UTC y referenceTime en la zona de referencia), timeEvidenceStatus e isEstimated (una hora que declaró una corrección es UnanchoredEstimate: nunca se muestra como certificada); occurredAtSource y timeBound de la hora registrada, captureTime en la zona de captura, el estado vigente e isCorrected e isDisputed. corrections trae las correcciones del día, por cuándo se propusieron: tipo, origen, estado, los marcajes que tocan, el valor propuesto, quién la propuso y cuándo, y cada paso (steps) con su actor y su hora; sus textos (motivo, comentarios, justificación y evidencia) están en GET /corrections/{correctionId}. annotations trae las notas del trabajador sobre esos marcajes (text en null si la retención la suprimió). Una fecha sin jornada calculada a tu alcance da 404; una fecha inválida, 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.
+ * @summary El detalle de un día de un trabajador a tu alcance (vista de jefe y RH)
+ */
+export function useEmployeesGetWorkday<TData = Awaited<ReturnType<typeof employeesGetWorkday>>, TError = ErrorType<ProblemDetails>>(
+ employeeId: string,
+    workdayDate: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof employeesGetWorkday>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getEmployeesGetWorkdayQueryOptions(employeeId,workdayDate,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

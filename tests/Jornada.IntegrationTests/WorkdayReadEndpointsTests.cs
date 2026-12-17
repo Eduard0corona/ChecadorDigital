@@ -17,9 +17,10 @@ namespace Jornada.IntegrationTests;
 /// The reads of the calculated workday over SQL Server (BLK-F1-022 part 22a; 07 <c>GET /me/workdays</c> and <c>GET /employees/{employeeId}/workdays</c>;
 /// RF-MAR-013, RN-031, SEC-002, SEC-003, SEC-028, SEC-029, D63): the rows of <c>att.WorkdayRecord</c> are written as the recalculation writes them, and
 /// their punches in <c>time.Punch</c> and <c>time.PunchView</c> as the owner of the database (an online punch observed by the server, or one added by a
-/// correction, which is an estimate). The structure and the managers go through the API. Synthetic names (11 §3.4).
+/// correction, which is an estimate). The structure and the managers go through the API. Synthetic names (11 §3.4). The detail of a day (part 22a-2) is
+/// in <c>WorkdayReadEndpointsTests.Detail.cs</c>.
 /// </summary>
-public sealed class WorkdayReadEndpointsTests(SqlServerFixture sql)
+public sealed partial class WorkdayReadEndpointsTests(SqlServerFixture sql)
 {
     private const string Mine = "/api/v1/me/workdays";
 
@@ -316,12 +317,17 @@ public sealed class WorkdayReadEndpointsTests(SqlServerFixture sql)
     }
 
     /// <summary>A person whose membership is linked to the employee record, with the role of a worker over themselves (a manager by their reports).</summary>
-    private static async Task<HttpClient> LinkedAsync(IdentityServer identity, ApiServer api, string employeeId)
+    private static async Task<HttpClient> LinkedAsync(IdentityServer identity, ApiServer api, string employeeId) =>
+        (await LinkedUserAsync(identity, api, employeeId)).Client;
+
+    /// <summary>As <see cref="LinkedAsync"/>, with the id of the person and the name the tenant shows of them.</summary>
+    private static async Task<(Guid User, HttpClient Client)> LinkedUserAsync(
+        IdentityServer identity, ApiServer api, string employeeId, string displayName = "Persona de prueba")
     {
-        var user = await identity.CreateUserAsync();
+        var user = await identity.CreateUserAsync(displayName: displayName);
         await identity.AddMembershipAsync(user, TenantA, employeeId: Guid.Parse(employeeId));
         await ApiServer.GrantAsync(identity.Database, TenantA, user, Roles.Employee.Code, "Self");
-        return await ClientAsync(identity, api, user, TenantA);
+        return (user, await ClientAsync(identity, api, user, TenantA));
     }
 
     private static async Task<HttpClient> ClientAsync(IdentityServer identity, ApiServer api, Guid user, Guid tenant)
@@ -413,13 +419,23 @@ public sealed class WorkdayReadEndpointsTests(SqlServerFixture sql)
     /// an estimate without an anchor, as the applier of corrections writes it), with its view; written as the owner of the database, in tenant A.
     /// </summary>
     private static async Task<Guid> PunchAsync(
-        TestDatabase database, string employeeId, string employerId, string workSiteId, string type, Instant at, bool byCorrection = false, bool corrected = false, bool disputed = false)
+        TestDatabase database,
+        string employeeId,
+        string employerId,
+        string workSiteId,
+        string type,
+        Instant at,
+        bool byCorrection = false,
+        bool corrected = false,
+        bool disputed = false,
+        Guid? correction = null,
+        TenantId? tenant = null)
     {
         var id = Guid.CreateVersion7();
         var random = id.ToByteArray();
         const string Crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
         var folio = "J-" + string.Concat(random[6..11].Select(static b => Crockford[b % 32])) + "-" + string.Concat(random[11..16].Select(static b => Crockford[b % 32]));
-        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var connection = await database.OpenAsync(tenant ?? TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO [time].Punch (Id, TenantId, EmployeeId, EmployerId, WorkSiteId, ClientPunchId, PunchType, Channel, CorrectionId, CapturedOffline,
@@ -436,13 +452,13 @@ public sealed class WorkdayReadEndpointsTests(SqlServerFixture sql)
             """;
         var instant = at.ToDateTimeUtc();
         command.Parameters.AddWithValue("@id", id);
-        command.Parameters.AddWithValue("@tenant", TenantA);
+        command.Parameters.AddWithValue("@tenant", (tenant ?? TestDatabase.TenantA).Value);
         command.Parameters.AddWithValue("@employee", Guid.Parse(employeeId));
         command.Parameters.AddWithValue("@employer", Guid.Parse(employerId));
         command.Parameters.AddWithValue("@workSite", Guid.Parse(workSiteId));
         command.Parameters.AddWithValue("@type", type);
         command.Parameters.AddWithValue("@channel", byCorrection ? "Correction" : "Web");
-        command.Parameters.AddWithValue("@correction", byCorrection ? Guid.CreateVersion7() : DBNull.Value);
+        command.Parameters.AddWithValue("@correction", byCorrection ? correction ?? Guid.CreateVersion7() : DBNull.Value);
         command.Parameters.AddWithValue("@at", instant);
         command.Parameters.AddWithValue("@source", byCorrection ? "Unverifiable" : "ServerReceipt");
         command.Parameters.AddWithValue("@received", byCorrection ? instant.AddDays(2) : instant);
@@ -466,15 +482,26 @@ public sealed class WorkdayReadEndpointsTests(SqlServerFixture sql)
         await context.SaveChangesAsync(Token);
     }
 
-    /// <summary>A workday of November 2026 from an entry to an exit (its punches and their times in force), without breaks.</summary>
+    /// <summary>
+    /// A workday of November 2026 from an entry to an exit (its punches and their times in force), without breaks; with the marks each punch was calculated
+    /// with when given (as part 22a-2 writes them), or without them (a row written before).
+    /// </summary>
     private static WorkdayRecord Closed(
-        string employeeId, string employerId, string workSiteId, (Guid Id, Instant At) entry, (Guid Id, Instant At) exit, bool corrected = false, bool disputed = false)
+        string employeeId,
+        string employerId,
+        string workSiteId,
+        (Guid Id, Instant At) entry,
+        (Guid Id, Instant At) exit,
+        bool corrected = false,
+        bool disputed = false,
+        (bool Corrected, bool Disputed)? entryMarks = null,
+        (bool Corrected, bool Disputed)? exitMarks = null)
     {
         var (start, end) = (entry.At, exit.At);
         var minutes = (int)(end - start).TotalMinutes;
         var day = start.InZone(DateTimeZoneProviders.Tzdb[Zone]).Day;
         var row = Row(employeeId, employerId, workSiteId, day, TestDatabase.TenantA, $$"""
-            {"segments":[{"start":{{PunchJson(entry.Id, "ClockIn", start)}},"end":{{PunchJson(exit.Id, "ClockOut", end)}},"breaks":[]}],"deductedBreaks":[],
+            {"segments":[{"start":{{PunchJson(entry.Id, "ClockIn", start, entryMarks)}},"end":{{PunchJson(exit.Id, "ClockOut", end, exitMarks)}},"breaks":[]}],"deductedBreaks":[],
             "alerts":[],"anomalies":[],"punches":["{{entry.Id}}","{{exit.Id}}"],"invalidated":[],"nightMinutes":0}
             """);
         row.FirstClockInUtc = start.ToDateTimeUtc();
@@ -497,8 +524,11 @@ public sealed class WorkdayReadEndpointsTests(SqlServerFixture sql)
         return row;
     }
 
-    private static string PunchJson(Guid id, string type, Instant at) =>
-        $$"""{"punchId":"{{id}}","type":"{{type}}","at":"{{NodaTime.Text.InstantPattern.ExtendedIso.Format(at)}}","status":"Valid"}""";
+    private static string PunchJson(Guid id, string type, Instant at, (bool Corrected, bool Disputed)? marks = null) =>
+        $$"""{"punchId":"{{id}}","type":"{{type}}","at":"{{NodaTime.Text.InstantPattern.ExtendedIso.Format(at)}}","status":"Valid"{{Marks(marks)}}}""";
+
+    private static string Marks((bool Corrected, bool Disputed)? marks) =>
+        marks is { } given ? $$""","corrected":{{(given.Corrected ? "true" : "false")}},"disputed":{{(given.Disputed ? "true" : "false")}}""" : string.Empty;
 
     private static WorkdayRecord Row(string employeeId, string employerId, string workSiteId, int day, TenantId tenant, string segments) => new()
     {

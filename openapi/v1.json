@@ -7436,6 +7436,152 @@
         "x-rate-limit-policy": "read"
       }
     },
+    "/api/v1/employees/{employeeId}/workdays/{workdayDate}": {
+      "get": {
+        "tags": [
+          "API-Team"
+        ],
+        "summary": "El detalle de un día de un trabajador a tu alcance (vista de jefe y RH)",
+        "description": "Un día de un trabajador que alcanzas, con el alcance de la lista: solo las jornadas cuya fecha cae en tu alcance (el jefe, desde que el trabajador llegó a su equipo y hasta que se fue, D63). Un trabajador fuera de tu alcance, de otra empresa o que no existe da 404, y también una fecha fuera de tu alcance. workdays trae las jornadas calculadas de la fecha (aaaa-mm-dd, del 2000 al 2099) como las listas, por su lugar en la fecha. punches trae cada marcaje de esas jornadas, también los invalidados, por su hora vigente: folio, canal, original (el valor registrado, que nunca cambia) e inForce (el valor vigente con las correcciones aceptadas y resueltas), cada uno con su tipo, su hora (occurredAt en UTC y referenceTime en la zona de referencia), timeEvidenceStatus e isEstimated (una hora que declaró una corrección es UnanchoredEstimate: nunca se muestra como certificada); occurredAtSource y timeBound de la hora registrada, captureTime en la zona de captura, el estado vigente e isCorrected e isDisputed. corrections trae las correcciones del día, por cuándo se propusieron: tipo, origen, estado, los marcajes que tocan, el valor propuesto, quién la propuso y cuándo, y cada paso (steps) con su actor y su hora; sus textos (motivo, comentarios, justificación y evidencia) están en GET /corrections/{correctionId}. annotations trae las notas del trabajador sobre esos marcajes (text en null si la retención la suprimió). Una fecha sin jornada calculada a tu alcance da 404; una fecha inválida, 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "Employees_GetWorkday",
+        "parameters": [
+          {
+            "name": "employeeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workdayDate",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkdayDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [ ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-003",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Punch.View",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "SUP"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
     "/api/v1/employers": {
       "get": {
         "tags": [
@@ -15181,6 +15327,147 @@
         ],
         "x-rf": [
           "RF-MAR-013"
+        ],
+        "x-sec": [
+          "SEC-002",
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Punch.ViewOwn",
+        "x-roles": [
+          "EMP",
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
+          "AUD",
+          "DEV",
+          "EXE"
+        ],
+        "x-rate-limit-policy": "read"
+      }
+    },
+    "/api/v1/me/workdays/{workdayDate}": {
+      "get": {
+        "tags": [
+          "API-Me"
+        ],
+        "summary": "El detalle de un día tuyo: marcajes con su valor original y vigente, correcciones y notas",
+        "description": "Un día de tu expediente en esta empresa; sin expediente vinculado, 404. workdays trae las jornadas calculadas de la fecha (aaaa-mm-dd, del 2000 al 2099) como las listas, por su lugar en la fecha. punches trae cada marcaje de esas jornadas, también los invalidados, por su hora vigente: folio, canal, original (el valor registrado, que nunca cambia) e inForce (el valor vigente con las correcciones aceptadas y resueltas), cada uno con su tipo, su hora (occurredAt en UTC y referenceTime en la zona de referencia), timeEvidenceStatus e isEstimated (una hora que declaró una corrección es UnanchoredEstimate: nunca se muestra como certificada); occurredAtSource y timeBound de la hora registrada, captureTime en la zona de captura, el estado vigente e isCorrected e isDisputed. corrections trae las correcciones del día, por cuándo se propusieron: tipo, origen, estado, los marcajes que tocan, el valor propuesto, quién la propuso y cuándo, y cada paso (steps) con su actor y su hora; sus textos (motivo, comentarios, justificación y evidencia) están en GET /corrections/{correctionId}. annotations trae las notas del trabajador sobre esos marcajes (text en null si la retención la suprimió). Una fecha sin jornada calculada a tu alcance da 404; una fecha inválida, 400 ValidationFailed. Cache-Control: no-store. Cuota read de la persona: 600 lecturas por minuto; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "Me_GetWorkday",
+        "parameters": [
+          {
+            "name": "workdayDate",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "La respuesta no se guarda en ninguna caché.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkdayDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-MAR-013",
+          "RF-COR-007"
         ],
         "x-sec": [
           "SEC-002",
@@ -37781,6 +38068,56 @@
           }
         }
       },
+      "WorkdayActorView": {
+        "required": [
+          "kind",
+          "role",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "WorkdayAnnotationView": {
+        "required": [
+          "annotationId",
+          "punchId",
+          "text",
+          "recordedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "annotationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "punchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAt": {
+            "type": "string"
+          }
+        }
+      },
       "WorkdayBreakView": {
         "required": [
           "start",
@@ -37814,6 +38151,130 @@
           }
         }
       },
+      "WorkdayCorrectionStepView": {
+        "required": [
+          "eventId",
+          "eventType",
+          "fromStatus",
+          "toStatus",
+          "actor",
+          "recordedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "fromStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toStatus": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/WorkdayActorView"
+          },
+          "recordedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkdayCorrectionView": {
+        "required": [
+          "correctionId",
+          "workdayDate",
+          "kind",
+          "origin",
+          "status",
+          "targetPunchId",
+          "createdPunchId",
+          "parentCorrectionId",
+          "proposed",
+          "proposedBy",
+          "proposedAt",
+          "statusChangedAt",
+          "responseDueAt",
+          "appliedAt",
+          "steps"
+        ],
+        "type": "object",
+        "properties": {
+          "correctionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workdayDate": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "targetPunchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "createdPunchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "parentCorrectionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/WorkdayProposedValueView"
+          },
+          "proposedBy": {
+            "$ref": "#/components/schemas/WorkdayActorView"
+          },
+          "proposedAt": {
+            "type": "string"
+          },
+          "statusChangedAt": {
+            "type": "string"
+          },
+          "responseDueAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "appliedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkdayCorrectionStepView"
+            }
+          }
+        }
+      },
       "WorkdayDeductedBreakView": {
         "required": [
           "type",
@@ -37840,6 +38301,105 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "WorkdayDetail": {
+        "required": [
+          "workdayDate",
+          "workdays",
+          "punches",
+          "corrections",
+          "annotations"
+        ],
+        "type": "object",
+        "properties": {
+          "workdayDate": {
+            "type": "string"
+          },
+          "workdays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkdayView"
+            }
+          },
+          "punches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkdayDetailPunchView"
+            }
+          },
+          "corrections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkdayCorrectionView"
+            }
+          },
+          "annotations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkdayAnnotationView"
+            }
+          }
+        }
+      },
+      "WorkdayDetailPunchView": {
+        "required": [
+          "punchId",
+          "folio",
+          "channel",
+          "original",
+          "inForce",
+          "occurredAtSource",
+          "timeBound",
+          "captureTime",
+          "captureTimeZone",
+          "referenceTimeZone",
+          "status",
+          "isCorrected",
+          "isDisputed"
+        ],
+        "type": "object",
+        "properties": {
+          "punchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "folio": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "original": {
+            "$ref": "#/components/schemas/WorkdayPunchValueView"
+          },
+          "inForce": {
+            "$ref": "#/components/schemas/WorkdayPunchValueView"
+          },
+          "occurredAtSource": {
+            "type": "string"
+          },
+          "timeBound": {
+            "$ref": "#/components/schemas/WorkdayTimeBoundView"
+          },
+          "captureTime": {
+            "type": "string"
+          },
+          "captureTimeZone": {
+            "type": "string"
+          },
+          "referenceTimeZone": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isCorrected": {
+            "type": "boolean"
+          },
+          "isDisputed": {
+            "type": "boolean"
           }
         }
       },
@@ -37914,6 +38474,92 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "WorkdayProposedValueView": {
+        "required": [
+          "type",
+          "occurredAt",
+          "referenceTime",
+          "timeEvidenceStatus",
+          "isEstimated",
+          "workdayDate"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "referenceTime": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "timeEvidenceStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isEstimated": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "workdayDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "WorkdayPunchValueView": {
+        "required": [
+          "type",
+          "breakType",
+          "occurredAt",
+          "referenceTime",
+          "timeEvidenceStatus",
+          "isEstimated"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "breakType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "referenceTime": {
+            "type": "string"
+          },
+          "timeEvidenceStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isEstimated": {
+            "type": "boolean"
           }
         }
       },
@@ -38004,6 +38650,24 @@
             "items": {
               "$ref": "#/components/schemas/WorkdayBreakView"
             }
+          }
+        }
+      },
+      "WorkdayTimeBoundView": {
+        "required": [
+          "notBefore",
+          "notAfter"
+        ],
+        "type": "object",
+        "properties": {
+          "notBefore": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notAfter": {
+            "type": "string"
           }
         }
       },

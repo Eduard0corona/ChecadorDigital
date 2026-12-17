@@ -46,4 +46,42 @@ public sealed class WorkdayRangeTests
         Should.Throw<InvalidOperationException>(() => WorkdayRange.Of("2027-03-02", "2027-03-01"));
         Should.Throw<InvalidOperationException>(() => WorkdayRange.Of(null, "2027-03-01"));
     }
+
+    [Theory]
+    [InlineData("2027-03-01")]
+    [InlineData("2000-01-01")]
+    [InlineData("2099-12-31")]
+    public void The_date_of_a_day_in_the_calendar_is_right(string workdayDate)
+    {
+        WorkdayRange.CheckDate(workdayDate).ShouldBeEmpty();
+        LocalDatePattern.Iso.Format(WorkdayRange.DateOf(workdayDate)).ShouldBe(workdayDate);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("01-03-2027")]
+    [InlineData("2027-3-1")]
+    [InlineData("2027-02-30")]
+    [InlineData("1999-12-31")]
+    [InlineData("2100-01-01")]
+    public void A_wrong_date_of_a_day_names_its_parameter_without_repeating_it(string? workdayDate)
+    {
+        var errors = WorkdayRange.CheckDate(workdayDate);
+
+        errors.SelectMany(static error => error.FieldErrors!.Keys).ShouldBe(["workdayDate"]);
+        errors.ShouldAllBe(error => error.Code == "ValidationFailed");
+        if (!string.IsNullOrEmpty(workdayDate))
+        {
+            errors.ShouldAllBe(error => !error.Message.Contains(workdayDate, StringComparison.Ordinal));
+            errors.SelectMany(static error => error.FieldErrors!.Values).SelectMany(static messages => messages)
+                .ShouldAllBe(message => !message.Contains(workdayDate, StringComparison.Ordinal));
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("2027-02-30")]
+    public void DateOf_refuses_a_date_the_validator_did_not_check(string? workdayDate) =>
+        Should.Throw<InvalidOperationException>(() => WorkdayRange.DateOf(workdayDate));
 }
