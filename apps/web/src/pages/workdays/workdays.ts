@@ -257,7 +257,11 @@ export function zoneOf(detail: WorkdayDetail): string {
 export function hasEstimated(detail: WorkdayDetail): boolean {
   return (
     detail.punches.some((punch) => punch.original.isEstimated || punch.inForce.isEstimated) ||
-    detail.corrections.some((correction) => correction.proposed.isEstimated === true) ||
+    // The proposed time is shown "(estimada)" unless the API says it is not (`proposedText`): the note goes with it.
+    detail.corrections.some(
+      (correction) =>
+        correction.proposed.occurredAt !== null && correction.proposed.isEstimated !== false,
+    ) ||
     detail.workdays.some((workday) =>
       workday.segments.some((segment) =>
         [
@@ -268,6 +272,24 @@ export function hasEstimated(detail: WorkdayDetail): boolean {
       ),
     )
   );
+}
+
+/** The kinds of day of Scheduling (`DayKind`: RN-041, RN-048) that `WorkdayRecord.DayKind` keeps. */
+const DAY_KINDS = ['Workday', 'NonWorkingDay', 'RestDay', 'Holiday'] as const;
+
+/** The kind of day in words, "Otro" for one this web does not know; ", festivo" when it falls on a holiday that is not already its kind. */
+export function dayKindText(
+  t: Translate,
+  workday: Pick<WorkdayView, 'dayKind' | 'isHoliday'>,
+): string {
+  const known = DAY_KINDS.find((kind) => kind === workday.dayKind);
+  const kind =
+    known === undefined
+      ? t(($) => $.page.workdays.summary.dayKinds.unknown)
+      : t(($) => $.page.workdays.summary.dayKinds[known]);
+  return workday.isHoliday && known !== 'Holiday'
+    ? t(($) => $.page.workdays.summary.holiday, { kind })
+    : kind;
 }
 
 const PUNCH_TYPES = ['ClockIn', 'ClockOut', 'BreakStart', 'BreakEnd'] as const;

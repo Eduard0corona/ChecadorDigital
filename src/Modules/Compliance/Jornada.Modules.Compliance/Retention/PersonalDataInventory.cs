@@ -210,15 +210,9 @@ internal static class PersonalDataInventory
         Pending(
             DataCategory.TimeRecord,
             AccessPart,
-            "time.Punch",
-            "time.PunchAttempt",
-            "time.PunchAnnotation",
-            "time.PunchStatusChange",
             "time.PunchCorrection",
             "time.PunchCorrectionEvent",
             "time.PunchNote",
-            "time.EmployeePunchState",
-            "time.PunchView",
             "integ.LedgerEntry",
             "integ.ChainHead");
         Future(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
@@ -240,6 +234,17 @@ internal static class PersonalDataInventory
 
         // The assignments of schedule and of work mode of a person and their changes of shift, with their handlers (part 33i-1c-2), registered by the module.
         Handled(DataCategory.TimeRecord, "sched.ScheduleAssignment", "sched.HybridPattern", "sched.WorkModeAssignment", "sched.ShiftOverride");
+
+        // The punch and what surrounds it: the punches, the attempts, the annotations and the changes of status of the chain, the state of the sequence and
+        // the status in force of each punch, with their handlers (part 33i-1b-1), registered by the module.
+        Handled(
+            DataCategory.TimeRecord,
+            "time.Punch",
+            "time.PunchAttempt",
+            "time.PunchAnnotation",
+            "time.PunchStatusChange",
+            "time.EmployeePunchState",
+            "time.PunchView");
 
         // What derives from the record (06 §5.1: projections; 08 §4.10, the aggregates "como parte del acceso"): the calculated workdays and the missing
         // punches of att and the daily facts of rep, with their handlers (part 33i-1d-1), registered by their modules.

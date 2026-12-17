@@ -27,6 +27,7 @@ using Jornada.Modules.Reporting.Exports;
 using Jornada.Modules.Reporting.Persistence;
 using Jornada.Modules.Reporting.Tests.Exports;
 using Jornada.Modules.Scheduling;
+using Jornada.Modules.TimeTracking;
 using Jornada.Modules.TimeTracking.Contracts;
 using Jornada.SharedKernel;
 using Jornada.Verifier;
@@ -555,10 +556,11 @@ public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// The host of the API and of the worker over one database: Platform, Organization, Scheduling and Attendance (the handlers of their stores, parts
-    /// 33i-1c-1, 33i-1c-2 and 33i-1d-1), Compliance (the ARCO requests, the pipeline and the audit log), Notifications (the handlers of the category) and
-    /// Reporting (the handler of its daily facts) with its worker, its outbox and a store of files in memory; the attendance, the punches and the facts of
-    /// the authority exports behind the doubles of part 29f, which nothing here reads; the accounts of the workers given; the generation driven by the test.
+    /// The host of the API and of the worker over one database: Platform, Organization, Scheduling, TimeTracking and Attendance (the handlers of their
+    /// stores, parts 33i-1c-1, 33i-1c-2, 33i-1b-1 and 33i-1d-1), Compliance (the ARCO requests, the pipeline and the audit log), Notifications (the handlers
+    /// of the category) and Reporting (the handler of its daily facts) with its worker, its outbox and a store of files in memory; the attendance, the
+    /// punches and the facts of the authority exports behind the doubles of part 29f, which nothing here reads; the accounts of the workers given; the
+    /// generation driven by the test.
     /// </summary>
     private async Task<World> WorldAsync(Accounts accounts, bool withIdentity = false, bool readCommittedSnapshot = false)
     {
@@ -569,14 +571,15 @@ public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
         var signing = new ManifestSigningOptions { ActiveKey = "export-signing-v1" };
         signing.PublishedKeys.Add("export-signing-v1");
         var database = await TestDatabase.CreateAsync(
-            sql, withOutbox: true, withRoles: true, withIdentity: withIdentity, withDataKeys: true, withLedger: true, withSchedules: true, withAttendance: true,
-            withReporting: true, withNotifications: true, readCommittedSnapshot: readCommittedSnapshot, configure: services =>
+            sql, withOutbox: true, withRoles: true, withIdentity: withIdentity, withDataKeys: true, withLedger: true, withSchedules: true, withPunches: true,
+            withAttendance: true, withReporting: true, withNotifications: true, readCommittedSnapshot: readCommittedSnapshot, configure: services =>
         {
             services.AddLogging(logging => logging.AddProvider(logs).SetMinimumLevel(LogLevel.Trace));
             services.AddMetrics();
             services.AddPlatformModule();
             services.AddOrganizationModule();
             services.AddSchedulingModule();
+            services.AddTimeTrackingModule();
             services.AddAttendanceModule();
             services.AddComplianceModule();
             services.AddNotificationsModule();
