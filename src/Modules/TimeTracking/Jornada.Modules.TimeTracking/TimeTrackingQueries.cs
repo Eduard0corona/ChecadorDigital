@@ -159,6 +159,50 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database, IField
             asOf);
     }
 
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<PunchEvidence>> GetPunchEvidenceAsync(
+        EmployeeId employee,
+        IReadOnlyCollection<Guid> punchIds,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(punchIds);
+        List<Guid> ids = [.. punchIds.Distinct()];
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await EvidenceOf(employee, ids).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return
+        [
+            .. rows
+                .Select(static row => new PunchEvidence(
+                    row.PunchId,
+                    Instant.FromDateTimeUtc(DateTime.SpecifyKind(row.OriginalOccurredAtUtc, DateTimeKind.Utc)),
+                    row.TimeEvidenceStatus,
+                    row.IsCorrected,
+                    row.IsDisputed))
+                .OrderBy(static row => row.PunchId),
+        ];
+    }
+
+    /// <summary>
+    /// The punches of <paramref name="employee"/> among <paramref name="ids"/> with the time they recorded and their marks in force (from the view) and how
+    /// certain that time is (from the punch). The ids go as one parameter (<c>OPENJSON</c>), whatever their number.
+    /// </summary>
+    internal IQueryable<EvidenceColumns> EvidenceOf(EmployeeId employee, List<Guid> ids) =>
+        from view in database.PunchViews.AsNoTracking()
+        join punch in database.Punches.AsNoTracking() on view.PunchId equals punch.Id
+        where view.EmployeeId == employee && punch.EmployeeId == employee && EF.Parameter(ids).Contains(view.PunchId)
+        select new EvidenceColumns
+        {
+            PunchId = view.PunchId,
+            TimeEvidenceStatus = punch.TimeEvidenceStatus,
+            OriginalOccurredAtUtc = view.OriginalOccurredAtUtc,
+            IsCorrected = view.IsCorrected,
+            IsDisputed = view.IsDisputed,
+        };
+
     /// <summary>
     /// The punches of <paramref name="employee"/> among <paramref name="ids"/> with what the counts read: the status in force from the view and, from the
     /// punch, the initial status and the correction that added it. The ids go as one parameter (<c>OPENJSON</c>), whatever their number.
@@ -356,6 +400,20 @@ internal sealed class TimeTrackingQueries(TimeTrackingDbContext database, IField
         // A punch with a view is canonical (CK_Punch_Canonical): it has its initial status.
         public CountedPunch ToCounted() => new(
             PunchId, Enum.Parse<PunchStatus>(CurrentStatus), Enum.Parse<PunchStatus>(Canonical(InitialStatus)), CorrectionId is not null);
+    }
+
+    /// <summary>The columns of the evidence of the time of a punch.</summary>
+    internal sealed class EvidenceColumns
+    {
+        public required Guid PunchId { get; init; }
+
+        public required string TimeEvidenceStatus { get; init; }
+
+        public required DateTime OriginalOccurredAtUtc { get; init; }
+
+        public required bool IsCorrected { get; init; }
+
+        public required bool IsDisputed { get; init; }
     }
 
     /// <summary>The columns of a stored state of work.</summary>

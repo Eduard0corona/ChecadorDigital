@@ -2,8 +2,9 @@
 
   <!--
     Módulo Attendance (05 §3.2, §3.3, BLK-F0-003): esquema SQL "att". Cubre jornada calculada (WorkdayRecord), faltantes, retardos y faltas, avisos, justificaciones, horas extra detectadas, resumen semanal, caso de objeción y cierre de periodo.
-    Un proyecto con tipos internal; lo único público es AttendanceModule. Sin endpoints ni handlers todavía: desde BLK-F1-016, el motor puro del cálculo de
-    jornada en Domain/Workdays (sin E/S), y desde BLK-F1-017 la lectura de sus entradas en Workdays/.
+    Un proyecto con tipos internal; lo único público es AttendanceModule. Desde BLK-F1-016, el motor puro del cálculo de
+    jornada en Domain/Workdays (sin E/S), y desde BLK-F1-017 la lectura de sus entradas en Workdays/. Desde BLK-F1-022 parte 22a, sus primeros
+    endpoints: las lecturas de la jornada calculada (Workdays/WorkdayEndpoints.cs).
     Desde BLK-F1-017 parte 17b, el esquema att en Persistence/ (jornadas calculadas, cola de recálculo y faltantes); desde la parte 17c-1, el recálculo
     de las jornadas de una fecha (Workdays/RecalculateWorkday.cs).
     Referencias permitidas (05 §3.4 regla 1): SharedKernel, Application, Infrastructure (persistencia compartida, 05 §3.5, desde 17b) y proyectos .Contracts (el propio y, desde BLK-F1-016, el de TimeTracking, por el
@@ -11,7 +12,7 @@
     Organization, por las políticas Attendance del trabajador, y el de Platform, por el catálogo normativo vigente; desde BLK-F1-020 parte 20h, el de
     Compliance, por las versiones del convenio de registro que aceptó el trabajador, con las que cada jornada se liga a la vigente o lleva NoAgreement).
     Nunca el proyecto interno de otro módulo.
-    FrameworkReference de ASP.NET Core solo para IEndpointRouteBuilder (AttendanceModule.MapAttendanceEndpoints); Domain/ no lo usa (regla 2).
+    FrameworkReference de ASP.NET Core para los endpoints del módulo (AttendanceModule.MapAttendanceEndpoints); Domain/ no lo usa (regla 2).
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.Attendance</RootNamespace>

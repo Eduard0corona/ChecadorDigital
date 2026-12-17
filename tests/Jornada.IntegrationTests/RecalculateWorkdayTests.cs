@@ -312,6 +312,7 @@ public sealed class RecalculateWorkdayTests(SqlServerFixture sql)
         services.AddLogging();
         services.AddMetrics();
         services.AddAttendanceModule();
+        services.AddUnusedWorkdayReadServices();
         world.Register(services);
     });
 

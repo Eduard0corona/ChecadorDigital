@@ -95,6 +95,10 @@ internal static class OperationFixtures
     private static readonly IReadOnlyDictionary<string, string> MySummaryQuery =
         new Dictionary<string, string>(StringComparer.Ordinal) { ["granularity"] = "week", ["from"] = "2026-11-02", ["to"] = "2026-11-29" };
 
+    /// <summary>The workdays of a past November (<c>GET /me/workdays</c> and <c>GET /employees/{employeeId}/workdays</c>).</summary>
+    private static readonly IReadOnlyDictionary<string, string> WorkdaysQuery =
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["from"] = "2026-11-01", ["to"] = "2026-11-30" };
+
     public static IReadOnlyDictionary<string, OperationFixture> All { get; } = new Dictionary<string, OperationFixture>(StringComparer.Ordinal)
     {
         // API-BFF and API-Session (BLK-F0-006).
@@ -334,6 +338,11 @@ internal static class OperationFixtures
         // November. A person without an employee record in the tenant gets the weeks without days, and Report.View decides who reads it.
         ["Me_GetSummary"] = new() { Query = static _ => MySummaryQuery },
         ["Reports_GetMySummary"] = new() { Query = static _ => MySummaryQuery },
+
+        // API-Me and API-Team, the reads of the calculated workday (BLK-F1-022 part 22a): the history of the caller (no ids; a person without an employee
+        // record gets an empty list) and the view of a worker of the tenant, over a past November.
+        ["Me_ListWorkdays"] = new() { Query = static _ => WorkdaysQuery },
+        ["Employees_ListWorkdays"] = new() { Seed = static (database, tenant) => EmployeeAsync(database, tenant), Query = static _ => WorkdaysQuery },
 
         // API-Exports, the authority export (BLK-F1-029 part 29e-1): its employer, a work site where it operates and one of its workers, ids of the body;
         // a November already past, so the period ends before today. Each call takes a fresh key: each request is a new export in the queue.

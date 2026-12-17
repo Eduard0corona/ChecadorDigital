@@ -144,7 +144,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "Employers_Update", "WorkSites_Create", "WorkSites_Deactivate", "WorkSites_Get", "WorkSites_List", "WorkSites_Update",
                 "Departments_Create", "Departments_Deactivate", "Departments_Get", "Departments_Move", "Departments_Update", "Teams_Create", "Teams_Get",
                 "Teams_Update", "TeamMembers_List", "TeamMembers_Add", "TeamMembers_End",
-                "Employees_List", "Employees_Create", "Employees_Get", "Employees_Update", "EmployeeAssignments_List", "EmployeeAssignments_Create",
+                "Employees_List", "Employees_Create", "Employees_Get", "Employees_Update", "Employees_ListWorkdays", "EmployeeAssignments_List", "EmployeeAssignments_Create",
                 "EmployeeManager_List", "EmployeeManager_Assign", "Employees_Terminate", "Employees_Rehire", "Employees_Transfer",
                 "RoleAssignments_List", "RoleAssignments_Create", "RoleAssignments_Revoke",
                 "IntegrityLedger_List", "IntegrityProofs_Get", "AuditEntries_List", "WorkSchedules_Get", "WorkScheduleVersions_Create",

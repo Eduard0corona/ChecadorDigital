@@ -368,6 +368,7 @@ public sealed class EscalatedOccurrencesTests(SqlServerFixture sql)
         services.AddLogging();
         services.AddMetrics();
         services.AddAttendanceModule();
+        services.AddUnusedWorkdayReadServices();
         world.Register(services);
     });
 
