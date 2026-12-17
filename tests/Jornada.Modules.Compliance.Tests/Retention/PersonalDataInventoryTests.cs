@@ -9,15 +9,29 @@ namespace Jornada.Modules.Compliance.Tests.Retention;
 /// </summary>
 public sealed class PersonalDataInventoryTests
 {
+    private static readonly string[] OrganizationTimeRecord =
+    [
+        "org.Employee", "org.Employment", "org.EmployeeAssignment", "org.ManagerAssignment", "org.ManagerClosure", "org.TeamMembership", "org.Team", "org.WorkSite",
+        "org.RoleAssignment", "org.PolicyGroupMembership", "org.PolicyValue",
+    ];
+
     [Fact]
     public void D56_every_category_has_its_stores_each_pair_once_and_nothing_is_handled_before_a_module_registers_a_handler()
     {
         Enum.GetValues<DataCategory>().ShouldAllBe(category => PersonalDataInventory.Of(category).Any(), "each of the ten categories names its stores, existing or pending");
         PersonalDataInventory.Entries.GroupBy(entry => (entry.Category, entry.Store)).ShouldAllBe(group => group.Count() == 1);
         PersonalDataInventory.Entries.Where(entry => entry.Status == PersonalDataStoreStatus.Handled).Select(entry => entry.ToString()).ShouldBe(
-            ["Notifications Sql:notif.Notification Handled", "Notifications Sql:notif.NotificationDelivery Handled"],
+            [
+                "Notifications Sql:notif.Notification Handled",
+                "Notifications Sql:notif.NotificationDelivery Handled",
+                .. OrganizationTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled"),
+                "Account Sql:org.Invitation Handled",
+                "Account Sql:org.Employee Handled",
+            ],
             ignoreOrder: true,
-            "only Notifications registers its handlers yet (BLK-F1-021 part 21e-1); the rest from 33g-1 onwards");
+            "only Notifications (BLK-F1-021 part 21e-1) and Organization (part 33i-1c-1) register their handlers yet; the rest in 33i-1 and 33g-1");
+        PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).ShouldAllBe(
+            entry => entry.Status == PersonalDataStoreStatus.HandlerPending && entry.PendingIn == "33i-1", "Scheduling is part 33i-1c-2");
 
         // Only the identification and the contact of a person live in one table under two categories (§2).
         PersonalDataInventory.Entries.GroupBy(entry => entry.Store).Where(group => group.Count() > 1).Select(group => group.Key.Name)
