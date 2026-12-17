@@ -584,9 +584,9 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
     /// recalculation recorded, not enqueued; Reporting, which writes the daily fact of each recalculated date (part 17f-2); and the consumer of
     /// <c>AddRiskSignalV1</c> of TimeTracking, which adds the signals the recalculation sends (BLK-F1-018 part 18e); and the approvals port of Requests,
     /// which opens the step of a request of the worker and tells TimeTracking what its approver decided (BLK-F1-019 part 19h). The schemas <c>att</c>
-    /// and <c>rep</c> are migrated first: the API does not have them.
+    /// and <c>rep</c> are migrated first: the API does not have them. <paramref name="escalation"/> turns on the escalation of the missing punches.
     /// </summary>
-    private static async Task<ServiceProvider> WorkerAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, RecordingJobs jobs)
+    private static async Task<ServiceProvider> WorkerAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, RecordingJobs jobs, bool escalation = false)
     {
         await new Jornada.DbMigrator.DatabaseMigrator(
                 [new Jornada.DbMigrator.AttendanceSchemaMigration(), new Jornada.DbMigrator.ReportingSchemaMigration()], TestDatabase.Classification)
@@ -616,6 +616,13 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
             services.AddReportingWorker();
             services.AddRequestsModule();
             services.AddRequestsWorker();
+            if (escalation)
+            {
+                // The switch of the platform of the escalation of the missing punches (BLK-F1-017 part 17d-3b), as an operator sets it on the worker.
+                services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?> { ["Attendance:MissingPunchEscalation:Enabled"] = "true" })
+                    .Build());
+            }
         });
     }
 

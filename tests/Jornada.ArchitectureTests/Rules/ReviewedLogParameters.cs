@@ -181,6 +181,16 @@ internal static class ReviewedLogParameters
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
         new(
             "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.MissingPunchEscalator.LogFailed",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core or of the code); the message, which may carry values of the date or the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Attendance",
+            "Jornada.Modules.Attendance.Workdays.MissingPunchEscalator.LogRejected",
+            "errorCode",
+            "A code of the closed catalog of errors (ErrorCodes) of the rejected revalidation or escalation, not text typed by a user; the worker, the date and the occurrence are not logged."),
+        new(
+            "Jornada.Modules.Attendance",
             "Jornada.Modules.Attendance.Workdays.RecalculateWorkdaysJob.LogFailed",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient, of EF Core or of the code); the message, which may carry values of the date or the name of the server, is not logged."),

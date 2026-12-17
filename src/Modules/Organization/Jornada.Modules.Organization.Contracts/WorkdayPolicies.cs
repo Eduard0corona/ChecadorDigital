@@ -3,8 +3,9 @@ using NodaTime;
 namespace Jornada.Modules.Organization.Contracts;
 
 /// <summary>
-/// The values of the <c>Attendance</c> policies that the calculation of a workday reads (03 §12.3, BLK-F1-017), each one by the hierarchy of RN-220 for
-/// the worker on a date, or the default of 03 §12.3 (<see cref="IOrganizationQueries.GetWorkdayPoliciesAsync"/>). Values of the company, never personal data.
+/// The values of the <c>Attendance</c> policies that the calculation of a workday and the escalation of its missing punches read (03 §12.3, BLK-F1-017),
+/// each one by the hierarchy of RN-220 for the worker on a date, or the default of 03 §12.3 (<see cref="IOrganizationQueries.GetWorkdayPoliciesAsync"/>).
+/// Values of the company, never personal data.
 /// </summary>
 /// <param name="AssociationWindow"><c>Attendance.workday_association_window_minutes</c> (RN-004; 240 min by default).</param>
 /// <param name="MergeGap"><c>Attendance.segment_merge_gap_hours</c> (RN-005; 6 h by default).</param>
@@ -18,6 +19,13 @@ namespace Jornada.Modules.Organization.Contracts;
 /// dashboard of the day when a worker scheduled is "sin registrar" (04 MET-005; BLK-F1-032 part 32b-1).
 /// </param>
 /// <param name="ReminderIn"><c>Attendance.reminder_in_minutes</c> (RN-069; 10 min by default): the reminder of the entry after the expected start.</param>
+/// <param name="MissingPunchEscalation">
+/// <c>Attendance.missing_punch_escalation_days</c> (RN-025, D59; 2 days by default, from 0 to 366) as a duration: that many periods of exactly 24 h over
+/// UTC instants, never calendar days, so a night shift or a change of the clocks does not move it. A missing punch of the date that is still open escalates
+/// once this much has passed since its definitive detection (<c>DetectedAtUtc</c>; BLK-F1-017 part 17d-3b). <c>SUPUESTO:</c> 0 is a valid value (the
+/// catalogue gives the key the lower bound 0, which it keeps for a value that does not turn its rule off): the deadline is the detection itself, so the
+/// missing punch escalates on the first run of <c>MissingPunchDetectionJob</c> after it, never sooner.
+/// </param>
 public sealed record WorkdayPolicies(
     Duration AssociationWindow,
     Duration MergeGap,
@@ -27,4 +35,5 @@ public sealed record WorkdayPolicies(
     Duration BreakOverrunGrace,
     bool EarlyArrivalCounts,
     Duration? GraceIn,
-    Duration ReminderIn);
+    Duration ReminderIn,
+    Duration MissingPunchEscalation);

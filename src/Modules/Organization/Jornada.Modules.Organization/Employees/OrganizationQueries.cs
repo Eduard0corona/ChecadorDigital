@@ -108,7 +108,7 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
 
     /// <summary>
     /// The placement of the worker on the date (the relation and the adscription in force, the teams and the groups; <see cref="PolicyPlacements.LoadAsync"/>),
-    /// then one read of the values of the nine keys at those levels.
+    /// then one read of the values of the ten keys at those levels.
     /// </summary>
     public async ValueTask<WorkdayPolicies?> GetWorkdayPoliciesAsync(EmployeeId employee, LocalDate workdayDate, CancellationToken cancellationToken)
     {
@@ -154,6 +154,25 @@ internal sealed class OrganizationQueries(OrganizationDbContext context) : IOrga
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
         return manager is { } managerId ? EmployeeId.From(managerId) : null;
+    }
+
+    /// <summary>The direct manager now (<see cref="GetDirectManagerAsync"/>) and, only when there is one, the one of the date: two reads at most.</summary>
+    public async ValueTask<EscalationRecipient> GetEscalationRecipientAsync(
+        EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken)
+    {
+        if (await GetDirectManagerAsync(employee, instant, cancellationToken).ConfigureAwait(false) is not { } managerNow)
+        {
+            return EscalationRecipient.Hr;
+        }
+
+        var id = employee.Value;
+        var day = workdayDate.ToDateOnly();
+        var managerOfDate = await context.ManagerAssignments.AsNoTracking()
+            .Where(row => row.EmployeeId == id && row.ValidFrom <= day && (row.ValidTo == null || row.ValidTo > day))
+            .Select(static row => (Guid?)row.ManagerEmployeeId)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return EscalationRecipients.Of(managerNow, managerOfDate is { } managerId ? EmployeeId.From(managerId) : null);
     }
 
     /// <summary>The placement of the worker on the date, as <see cref="GetWorkdayPoliciesAsync"/>, then one read of the values of the six keys at those levels.</summary>

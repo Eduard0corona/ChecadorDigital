@@ -32,8 +32,8 @@ public interface IOrganizationQueries
     ValueTask<PunchPolicies> GetTenantPunchPoliciesAsync(Instant instant, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The values of the <c>Attendance</c> policies that the calculation of the workdays of <paramref name="employee"/> on <paramref name="workdayDate"/> reads
-    /// (RN-220, RN-222; BLK-F1-017): each one at the levels where the worker is that date (the employer of the labour relation in force, the work site of
+    /// The values of the <c>Attendance</c> policies that the calculation of the workdays of <paramref name="employee"/> on <paramref name="workdayDate"/> and the
+    /// escalation of their missing punches read (RN-220, RN-222, RN-025; BLK-F1-017): each one at the levels where the worker is that date (the employer of the labour relation in force, the work site of
     /// the adscription in force, the teams and the groups of policies), or the default of 03 §12.3. Null when the worker is not placed that date (no
     /// relation or no adscription in force, or an id that is not a worker of the tenant), the same days Scheduling gives no context of a day.
     /// </summary>
@@ -62,6 +62,25 @@ public interface IOrganizationQueries
     /// <param name="instant">When the subject was created.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     ValueTask<EmployeeId?> GetDirectManagerAsync(EmployeeId employee, Instant instant, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whom an escalation about the workday of <paramref name="employee"/> on <paramref name="workdayDate"/> goes to at <paramref name="instant"/> (RN-025,
+    /// D59, D63; BLK-F1-017 part 17d-3b): <see cref="EscalationRecipient.Manager"/> when the worker has a direct manager in force at the instant (as
+    /// <see cref="GetDirectManagerAsync"/> reads it) and that manager was also their direct manager on the date, so the date falls in their scope;
+    /// <see cref="EscalationRecipient.Hr"/> otherwise: no manager now (a termination ends the assignments of the worker, D38), none on the date, or a
+    /// manager who arrived after it (D63: the new manager sees from the effective date of the transfer). Attendance asks it when it escalates a missing
+    /// punch, and Notifications when its reconciliation recovers an escalation whose event was lost, so both decide alike.
+    /// </summary>
+    /// <remarks>
+    /// <c>SUPUESTO</c> (17d-3b): the scope of a manager over a past date is the one the reports read (D54 DD-1 with the rules of D63): the worker is in their
+    /// team now and they were the manager of the date. A manager who was the manager of the date, stopped being it and is it again now counts as the manager
+    /// of the date, as in the reports. Never an authorization: whoever delivers revalidates it.
+    /// </remarks>
+    /// <param name="employee">The worker.</param>
+    /// <param name="workdayDate">The date of the workday.</param>
+    /// <param name="instant">When it escalates.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    ValueTask<EscalationRecipient> GetEscalationRecipientAsync(EmployeeId employee, LocalDate workdayDate, Instant instant, CancellationToken cancellationToken);
 
     /// <summary>
     /// A work site of the tenant with the employers that operate there and the days each one does (06 ENT-WorkSiteEmployer, O-3), active or not: the
