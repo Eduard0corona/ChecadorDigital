@@ -48,7 +48,7 @@ namespace Jornada.IntegrationTests;
 /// that of the file; the completion records the delivery (<c>compl.ArcoCommandRun</c> and the audit) in the transaction of the export, once. Everything
 /// under the row-level security of <c>compl</c>, <c>notif</c> and <c>rep</c>; nothing personal reaches a log.
 /// </summary>
-public sealed class ArcoAccessExportTests(SqlServerFixture sql)
+public sealed partial class ArcoAccessExportTests(SqlServerFixture sql)
 {
     private const string AccessResolution = """{"admissibility":"Admissible","category":"Location","grounds":[],"measure":"Deliver"},{"admissibility":"Admissible","category":"Notifications","grounds":[],"measure":"Deliver"}""";
 
@@ -154,8 +154,8 @@ public sealed class ArcoAccessExportTests(SqlServerFixture sql)
         audit[3].ShouldContain($"\"packageSha256\":\"{Convert.ToHexStringLower(file.Sha256)}\"");
         audit[3].ShouldContain($"\"exportId\":\"{exportId}\"");
 
-        // Once: a second access of the same resolution is refused; so is the completion of a generation that would have raced this one; and the job run
-        // again finds its export completed and writes nothing.
+        // Once: a second access of the same resolution is refused; so is a later record of the same delivery (refused by the check that reads the
+        // executions first; two completions at the same time are the next test); and the job run again finds its export completed and writes nothing.
         (await RequestAsync(database, request, resolutionSha, operatorUser)).Error!.Code.ShouldBe(ArcoAccessOrders.ArcoAccessAlreadyDelivered);
         (await RecordAgainAsync(database, new ArcoAccessDelivery(request, exportId, ana, resolutionSha, file.Sha256, 7, Created, [])))
             .Code.ShouldBe(ArcoAccessOrders.ArcoAccessAlreadyDelivered);
@@ -194,8 +194,103 @@ public sealed class ArcoAccessExportTests(SqlServerFixture sql)
         (failed.Status, failed.ErrorCode).ShouldBe((nameof(ExportJobStatus.Failed), PersonalDataPipeline.ArcoRequestNotFound));
         (await FilesAsync(database, forged, TestDatabase.TenantB)).ShouldBeEmpty();
         world.Blobs.Count.ShouldBe(0);
-        (await RowsAsync(database, "SELECT COUNT(*) FROM compl.ArcoCommandRun;")).ShouldBe(["0"]);
+
+        // Nor can B record its delivery (MINOR of the review of #449): in the scope of B the request does not exist.
+        var categories = new ArcoAccessCategory[] { new(DataCategory.Location, 0, new byte[32]), new(DataCategory.Notifications, 0, new byte[32]) };
+        (await RecordAgainAsync(database, new ArcoAccessDelivery(request, forged, ana, sha, new byte[32], 0, Created, categories), TestDatabase.TenantB))
+            .Code.ShouldBe(PersonalDataPipeline.ArcoRequestNotFound);
+
+        // Nothing of the access in either tenant: each counted under its own row-level security (and the outbox, which has none, by its column).
+        foreach (var tenant in new[] { TestDatabase.TenantA, TestDatabase.TenantB })
+        {
+            (await RowsAsync(database, "SELECT COUNT(*) FROM compl.ArcoCommandRun;", tenant)).ShouldBe(["0"], tenant.ToString());
+            (await RowsAsync(database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action IN ('ArcoAccessRequested', 'PersonalDataProcessed');", tenant))
+                .ShouldBe(["0"], tenant.ToString());
+            (await RowsAsync(database, $"SELECT COUNT(*) FROM outbox.OutboxMessage WHERE TenantId = '{tenant.Value}' AND Type LIKE '%RequestExport%';", tenant))
+                .ShouldBe(["0"], tenant.ToString());
+        }
+
+        // What B wrote is only its forged export, queued and failed.
+        (await RowsAsync(database, "SELECT Action FROM compl.AuditEntry ORDER BY Seq;", TestDatabase.TenantB)).ShouldBe(["ExportRequested"]);
         (await RowsAsync(database, "SELECT ResponseExportJobId FROM compl.ArcoRequest;")).ShouldBe(["null"]);
+    }
+
+    [Fact]
+    public async Task PRV_018_two_completions_of_one_access_at_the_same_time_deliver_it_once_and_the_loser_ends_refused()
+    {
+        // MINOR of the review of #449: two completions of the same export that both read before either writes. With READ_COMMITTED_SNAPSHOT (as Azure
+        // SQL, 05 §11.3), each reads no execution and goes to insert its own; a lock on compl.ArcoCommandRun held by the test makes both wait there, and
+        // the unique key of the executions (request, measure, category) decides: the loser ends with ArcoAccessAlreadyDelivered, not with an error of SQL.
+        var ana = EmployeeId.From(Guid.CreateVersion7());
+        var world = await WorldAsync(new Accounts((ana, Guid.CreateVersion7())), readCommittedSnapshot: true);
+        await using var database = world.Database;
+        var (request, sha) = await AnsweredRequestAsync(database, ana.Value, 1, AccessResolution);
+        var exportId = (await RequestAsync(database, request, sha, UserId.From(Guid.CreateVersion7()))).Value.ExportId;
+        await DispatchAsync(database);
+        await ExecuteAsync(database, $"UPDATE rep.ExportJob SET Status = 'Running', StartedAtUtc = DATEADD(SECOND, 1, RequestedAtUtc) WHERE Id = '{exportId}';");
+        var generation = Convert.FromHexString((await RowsAsync(database, $"SELECT RowVersion FROM rep.ExportJob WHERE Id = '{exportId}';")).Single());
+        var delivery = new ArcoAccessDelivery(
+            request, exportId, ana, sha, new byte[32], 0, Created, [new(DataCategory.Location, 0, new byte[32]), new(DataCategory.Notifications, 0, new byte[32])]);
+
+        await using (var gate = await database.OpenAsync(TestDatabase.TenantA))
+        {
+            await using var transaction = (Microsoft.Data.SqlClient.SqlTransaction)await gate.BeginTransactionAsync(Token);
+            await using (var lockCommand = gate.CreateCommand())
+            {
+                lockCommand.Transaction = transaction;
+                lockCommand.CommandText = "SELECT COUNT(*) FROM compl.ArcoCommandRun WITH (TABLOCKX, HOLDLOCK);";
+                await lockCommand.ExecuteScalarAsync(Token);
+            }
+
+            var completions = Enumerable.Range(0, 2).Select(_ => CompleteAsync(database, exportId, generation, delivery)).ToArray();
+            await BlockedAsync(database, 2);
+            await transaction.RollbackAsync(Token);
+            var outcomes = await Task.WhenAll(completions);
+            outcomes.ShouldBe(["Completed", ArcoAccessOrders.ArcoAccessAlreadyDelivered], ignoreOrder: true);
+        }
+
+        (await RowsAsync(database, $"SELECT DataCategory, COUNT(*) FROM compl.ArcoCommandRun WHERE ArcoRequestId = '{request}' GROUP BY DataCategory ORDER BY DataCategory;"))
+            .ShouldBe(["Location|1", "Notifications|1"]);
+        (await FilesAsync(database, exportId)).Count.ShouldBe(1);
+        (await ExportAsync(database, exportId)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
+        (await RowsAsync(database, "SELECT COUNT(*) FROM compl.AuditEntry WHERE Action = 'PersonalDataProcessed';")).ShouldBe(["2"], "the winner's, one per category");
+    }
+
+    [Fact]
+    public async Task PRV_018_an_access_is_delivered_only_with_its_package_and_the_pipeline_only_simulates_it()
+    {
+        // MINOR of the review of #449: executed for real through the pipeline, an access would record Deliver with no package (AccessAsync only counts),
+        // and the request could no longer ask for it (ArcoAccessAlreadyDelivered). It is refused, and records nothing; its simulation is still allowed.
+        var (ana, anaUser) = (EmployeeId.From(Guid.CreateVersion7()), Guid.CreateVersion7());
+        var world = await WorldAsync(new Accounts((ana, anaUser)));
+        await using var database = world.Database;
+        await NotificationAsync(database, TestDatabase.TenantA, anaUser, NotificationCatalog.CorrectionProposed, """{"fecha_jornada":"2027-06-03"}""", "Push");
+        var (request, sha) = await AnsweredRequestAsync(database, ana.Value, 1, AccessResolution);
+        var operatorUser = UserId.From(Guid.CreateVersion7());
+        ExecuteArcoMeasureCommand Measure(DataCategory category, bool dryRun) =>
+            new(TestDatabase.TenantA, request, sha, category, PersonalDataOperation.Access, operatorUser, dryRun);
+
+        foreach (var category in new[] { DataCategory.Location, DataCategory.Notifications })
+        {
+            ((await SendAsync(database, TestDatabase.TenantA, Measure(category, dryRun: false))).Error?.Code)
+                .ShouldBe(PersonalDataPipeline.ArcoAccessOnlyByPackage, category.ToString());
+        }
+
+        (await RowsAsync(database, "SELECT (SELECT COUNT(*) FROM compl.ArcoCommandRun), (SELECT COUNT(*) FROM compl.AuditEntry), (SELECT COUNT(*) FROM compl.PurgeLogEntry);"))
+            .ShouldBe(["0|0|0"]);
+
+        var simulated = (await SendAsync(database, TestDatabase.TenantA, Measure(DataCategory.Notifications, dryRun: true))).Value;
+        (simulated.AlreadyDone, simulated.ItemCount).ShouldBe((false, 2), "the notification and its push, counted");
+
+        // The delivery goes with its package, once, and the simulation did not take its place.
+        var exportId = (await RequestAsync(database, request, sha, operatorUser)).Value.ExportId;
+        await DispatchAsync(database);
+        await GenerateAsync(database, exportId);
+        (await ExportAsync(database, exportId)).Status.ShouldBe(nameof(ExportJobStatus.Completed));
+        (await RowsAsync(database, "SELECT Measure, DataCategory, IsDryRun, ItemCount FROM compl.ArcoCommandRun ORDER BY IsDryRun DESC, DataCategory;"))
+            .ShouldBe(["Deliver|Notifications|True|2", "Deliver|Location|False|0", "Deliver|Notifications|False|2"]);
+        ((await SendAsync(database, TestDatabase.TenantA, Measure(DataCategory.Notifications, dryRun: false))).Error?.Code)
+            .ShouldBe(PersonalDataPipeline.ArcoAccessOnlyByPackage, "not even after the delivery");
     }
 
     [Fact]
@@ -306,13 +401,48 @@ public sealed class ArcoAccessExportTests(SqlServerFixture sql)
             database, tenant, new QueueRequestedExportCommand(export, RequestedExportKind.ArcoAccess, request, UserId.From(Guid.CreateVersion7()), Created)))
         .IsSuccess.ShouldBeTrue();
 
-    // The delivery recorded again, as a completion that raced the first one would: refused by Compliance, with its code.
-    private static async Task<ArcoAccessRefusedException> RecordAgainAsync(TestDatabase database, ArcoAccessDelivery delivery)
+    // The delivery recorded again, after the first one, in the tenant given: refused by Compliance, with its code.
+    private static async Task<ArcoAccessRefusedException> RecordAgainAsync(TestDatabase database, ArcoAccessDelivery delivery, TenantId? tenant = null)
     {
-        using var tenantScope = TenantScope.Begin(TestDatabase.TenantA);
+        using var tenantScope = TenantScope.Begin(tenant ?? TestDatabase.TenantA);
         await using var scope = database.Services.CreateAsyncScope();
         var packages = scope.ServiceProvider.GetRequiredService<IArcoAccessPackages>();
         return await Should.ThrowAsync<ArcoAccessRefusedException>(() => packages.RecordDeliveredAsync(delivery, UserId.From(Guid.CreateVersion7()), Token));
+    }
+
+    // One completion of the export as the generation that took it sends it, in its own scope and transaction: how it ended.
+    private static async Task<string> CompleteAsync(TestDatabase database, Guid export, byte[] generation, ArcoAccessDelivery delivery)
+    {
+        await Task.Yield();
+        var file = new StoredExportFile($"acceso-arco-{export}.json", ExportBlobPaths.New(TestDatabase.TenantA, export), "application/json", new byte[32], 2);
+        try
+        {
+            var result = await SendAsync(database, TestDatabase.TenantA, new CompleteArcoAccessExportCommand(export, generation, file, delivery));
+            return result.IsSuccess ? "Completed" : result.Error!.Code;
+        }
+        catch (ExportGenerationException refused)
+        {
+            return refused.Code;
+        }
+    }
+
+    // Waits until count sessions of the database of the test wait on a lock (the one the test holds, or the one of the first that waits on it).
+    private static async Task BlockedAsync(TestDatabase database, int count)
+    {
+        await using var connection = await database.OpenAsync();
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND blocking_session_id <> 0;";
+            if ((int)(await command.ExecuteScalarAsync(Token))! >= count)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Token);
+        }
+
+        throw new TimeoutException($"{count} sessions never waited on the lock of the test.");
     }
 
     private static async Task<ExportJob> ExportAsync(TestDatabase database, Guid export, TenantId? tenant = null)
@@ -404,10 +534,11 @@ public sealed class ArcoAccessExportTests(SqlServerFixture sql)
         await command.ExecuteNonQueryAsync(Token);
     }
 
-    // Each row of tenant A as its columns joined by '|': null, lower-case hex for binary, invariant text for the rest.
-    private static async Task<List<string>> RowsAsync(TestDatabase database, string query)
+    // Each row of the tenant given (A by default), under its row-level security, as its columns joined by '|': null, lower-case hex for binary,
+    // invariant text for the rest.
+    private static async Task<List<string>> RowsAsync(TestDatabase database, string query, TenantId? tenant = null)
     {
-        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        await using var connection = await database.OpenAsync(tenant ?? TestDatabase.TenantA);
         await using var command = connection.CreateCommand();
         command.CommandText = query;
         await using var reader = await command.ExecuteReaderAsync(Token);
@@ -426,7 +557,7 @@ public sealed class ArcoAccessExportTests(SqlServerFixture sql)
     /// Notifications (the handlers of the category) and Reporting with its worker, its outbox and a store of files in memory; the facts of the authority
     /// exports behind the doubles of part 29f, which nothing here reads; the accounts of the workers given; the generation driven by the test.
     /// </summary>
-    private async Task<World> WorldAsync(Accounts accounts)
+    private async Task<World> WorldAsync(Accounts accounts, bool withIdentity = false, bool readCommittedSnapshot = false)
     {
         var logs = new Logs();
         var blobs = new Blobs();
@@ -435,7 +566,8 @@ public sealed class ArcoAccessExportTests(SqlServerFixture sql)
         var signing = new ManifestSigningOptions { ActiveKey = "export-signing-v1" };
         signing.PublishedKeys.Add("export-signing-v1");
         var database = await TestDatabase.CreateAsync(
-            sql, withOutbox: true, withRoles: true, withDataKeys: true, withLedger: true, withReporting: true, withNotifications: true, configure: services =>
+            sql, withOutbox: true, withRoles: true, withIdentity: withIdentity, withDataKeys: true, withLedger: true, withReporting: true, withNotifications: true,
+            readCommittedSnapshot: readCommittedSnapshot, configure: services =>
         {
             services.AddLogging(logging => logging.AddProvider(logs).SetMinimumLevel(LogLevel.Trace));
             services.AddMetrics();

@@ -35,6 +35,8 @@
     <ProjectReference Include="..\..\Platform\Jornada.Modules.Platform.Contracts\Jornada.Modules.Platform.Contracts.csproj" />
     <!-- Solo el puerto NotificationRequests (05 §3.4: "nadie depende de él salvo por INotificationRequests"): el correo de la invitación, BLK-F1-009 parte 9e. -->
     <ProjectReference Include="..\..\Notifications\Jornada.Modules.Notifications.Contracts\Jornada.Modules.Notifications.Contracts.csproj" />
+    <!-- Solo la parte de retención (05 §3.4, "consumible por todos"): los handlers de los datos personales de org (BLK-F1-033 parte 33i-1c-1). -->
+    <ProjectReference Include="..\..\Compliance\Jornada.Modules.Compliance.Contracts\Jornada.Modules.Compliance.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
