@@ -68,10 +68,20 @@ public sealed record WorkModeOfDay(DayMode Mode, DayModeSource Source, Guid? Wor
 /// <summary>The effective schedule of a worker on a day (RN-040), with its kind (RN-041) and its holidays (RN-048).</summary>
 /// <param name="Kind">Its kind (RN-041).</param>
 /// <param name="IsHoliday">Whether a mandatory rest day applies (RN-041 <c>IsHoliday</c>): also on a <see cref="DayKind.RestDay"/>, which stays a rest day.</param>
-/// <param name="DesignatedToWork">Whether the worker is designated to work on that holiday (art. 75); always false until the overrides of a day exist.</param>
-/// <param name="Assignment">The assignment and version that govern the day; null when none does (RN-040 step 3).</param>
+/// <param name="DesignatedToWork">
+/// Whether the worker is designated to work on that holiday (art. 75): only by a change of shift of the day that designates it (<see cref="Override"/>), and
+/// then the day is evaluated as a programmed one (RN-041).
+/// </param>
+/// <param name="Assignment">
+/// The assignment and version of RN-040 step 2; null when none applies (step 3). With a change of shift (<see cref="Override"/>), the assignment it
+/// replaces on that day: <see cref="WorkScheduleId"/> and <see cref="VersionId"/> say what governs the day.
+/// </param>
 /// <param name="Holidays">The mandatory rest days that apply, national first and then by calendar.</param>
-/// <param name="Scheduled">The scheduled hours: only on a <see cref="DayKind.Workday"/> of a fixed or weekly schedule; null otherwise.</param>
+/// <param name="Scheduled">
+/// The scheduled hours: only on a <see cref="DayKind.Workday"/> of a fixed, weekly or flexible schedule (<see cref="ScheduledHours.Flexible"/>), a shift of
+/// a rotation or of a change of shift (also on a <see cref="DayKind.RestDay"/>, which stays a rest day: the work on it is rest day work), or a holiday a
+/// change of shift designates to be worked; null otherwise.
+/// </param>
 /// <param name="Classification">The classification of the scheduled hours (RN-045) with the values in force on the day; null without them.</param>
 public sealed record ScheduleOfDay(
     DayKind Kind,
@@ -83,13 +93,44 @@ public sealed record ScheduleOfDay(
     WorkdayClassification? Classification)
 {
     /// <summary>
-    /// Whether the day is "sin horario" (RN-044): no assignment governs it, or its template is <c>Unscheduled</c>. Entries and exits are recorded and
-    /// <c>W_d</c> computed, without lateness, early exits, automatic absences or reminders of entry.
+    /// The change of shift of the day (RN-040 step 1; 06 ENT-ShiftOverride; BLK-F2-003 part 3f), which wins over <see cref="Assignment"/>; null without
+    /// one.
     /// </summary>
-    public bool Unscheduled => Assignment is null || Assignment.Unscheduled;
+    public ShiftOverrideOfDay? Override { get; init; }
+
+    /// <summary>
+    /// Whether the day is "sin horario" (RN-044): no change of shift and no assignment govern it, or the template assigned is <c>Unscheduled</c>. Entries
+    /// and exits are recorded and <c>W_d</c> computed, without lateness, early exits, automatic absences or reminders of entry.
+    /// </summary>
+    public bool Unscheduled => Override is null && (Assignment is null || Assignment.Unscheduled);
+
+    /// <summary>The template that governs the day: the one of the change of shift, if any (null for rest), or the one of <see cref="Assignment"/>.</summary>
+    public Guid? WorkScheduleId => Override is { } change ? change.WorkScheduleId : Assignment?.WorkScheduleId;
+
+    /// <summary>
+    /// The version that governs the day (<c>ScheduleVersionId</c> of the workday): the one of the change of shift, if any (null for rest), or the one of
+    /// <see cref="Assignment"/>.
+    /// </summary>
+    public Guid? VersionId => Override is { } change ? change.VersionId : Assignment?.VersionId;
 }
 
-/// <summary>The assignment of schedule that governs a day (RN-040 step 2) and the version of its template in force on it.</summary>
+/// <summary>
+/// The change of shift of a worker on a day (RN-040 step 1; 06 ENT-ShiftOverride; BLK-F2-003 part 3f): the shift of a day of a version of a template, or
+/// rest, instead of what the assignment says, and whether it designates a holiday to be worked (art. 75).
+/// </summary>
+/// <param name="OverrideId">The change (06 ENT-ShiftOverride).</param>
+/// <param name="WorkScheduleId">The template of the shift; null for rest.</param>
+/// <param name="VersionId">The version of the shift; null for rest.</param>
+/// <param name="VersionNumber">Its number; null for rest.</param>
+/// <param name="TemplateKind">The kind of its template: <c>Fixed</c> or <c>WeeklyVariable</c>; null for rest.</param>
+/// <param name="IsHolidayWorkDesignation">Whether it designates a holiday of the day to be worked (06 <c>IsHolidayWorkDesignation</c>).</param>
+public sealed record ShiftOverrideOfDay(
+    Guid OverrideId, Guid? WorkScheduleId, Guid? VersionId, int? VersionNumber, string? TemplateKind, bool IsHolidayWorkDesignation);
+
+/// <summary>
+/// The assignment of schedule that governs a day (RN-040 step 2) and the version of its template in force on it or, for an assignment of a rotation
+/// (BLK-F2-003 part 3e), the version the position of the day names (RN-042).
+/// </summary>
 /// <param name="AssignmentId">The assignment (06 ENT-ScheduleAssignment).</param>
 /// <param name="Level">Its level.</param>
 /// <param name="TargetId">Its target; null for the whole tenant.</param>
@@ -97,24 +138,38 @@ public sealed record ScheduleOfDay(
 /// Whether it won by the tie-break among the assignments of several teams, or of several groups of policies with the same priority (RN-220): a
 /// configuration to review.
 /// </param>
-/// <param name="WorkScheduleId">The template (06 ENT-WorkSchedule).</param>
-/// <param name="VersionId">The version of the template in force on the day (<c>ScheduleVersionId</c> of the workday).</param>
-/// <param name="VersionNumber">Its number.</param>
-/// <param name="Unscheduled">Whether the template is <c>Unscheduled</c> (RN-044).</param>
+/// <param name="WorkScheduleId">The template (06 ENT-WorkSchedule); null on a rest position of a rotation.</param>
+/// <param name="VersionId">
+/// The version of the template in force on the day (<c>ScheduleVersionId</c> of the workday) or, with a rotation, the version of the shift of the day; null on
+/// a rest position of a rotation.
+/// </param>
+/// <param name="VersionNumber">Its number; null on a rest position of a rotation.</param>
+/// <param name="Unscheduled">Whether the template is <c>Unscheduled</c> (RN-044); never with a rotation.</param>
 /// <param name="TemplateKind">
-/// The kind of the template (06 ENT-WorkSchedule <c>Kind</c>): <c>Fixed</c>, <c>WeeklyVariable</c>, <c>Flexible</c> or <c>Unscheduled</c>. What the
-/// <c>ScheduleKind</c> of the daily fact reads (04 §2.2; BLK-F1-032 part 32b-1).
+/// The kind of the template (06 ENT-WorkSchedule <c>Kind</c>): <c>Fixed</c>, <c>WeeklyVariable</c>, <c>Flexible</c> or <c>Unscheduled</c>; with a rotation,
+/// the kind of the template of the shift of the day, and null on a rest position. The <c>ScheduleKind</c> of the daily fact (04 §2.2; BLK-F1-032 part
+/// 32b-1) reads it, or <c>Rotating</c> with <see cref="ShiftRotationId"/>.
 /// </param>
 public sealed record ScheduleAssignmentOfDay(
     Guid AssignmentId,
     ScheduleAssignmentTarget Level,
     Guid? TargetId,
     bool Ambiguous,
-    Guid WorkScheduleId,
-    Guid VersionId,
-    int VersionNumber,
+    Guid? WorkScheduleId,
+    Guid? VersionId,
+    int? VersionNumber,
     bool Unscheduled,
-    string TemplateKind);
+    string? TemplateKind)
+{
+    /// <summary>The rotation of the assignment (06 ENT-ShiftRotation); null for an assignment of a template.</summary>
+    public Guid? ShiftRotationId { get; init; }
+
+    /// <summary>The crew of the rotation the worker follows (06 <c>ShiftRotationCrew.CrewCode</c>); null for an assignment of a template.</summary>
+    public string? CrewCode { get; init; }
+
+    /// <summary>The position of the cycle on the day, RN-042 <c>pos(d)</c> from 0; null for an assignment of a template.</summary>
+    public int? RotationPosition { get; init; }
+}
 
 /// <summary>A mandatory rest day that applies to the worker on a day (RN-048), with where it comes from.</summary>
 /// <param name="Source"><c>National</c> (art. 74, from the catalogue) or <c>Calendar</c>.</param>
@@ -123,20 +178,38 @@ public sealed record ScheduleAssignmentOfDay(
 /// <param name="HolidayCalendarId">The calendar (06 ENT-HolidayCalendar), for a day of a calendar or a local election it includes.</param>
 public sealed record HolidayOfDay(string Source, string Kind, string? Key, Guid? HolidayCalendarId);
 
-/// <summary>The scheduled hours of a day in its reference zone, as UTC instants (RN-003).</summary>
-/// <param name="Segments">The scheduled segments, in order.</param>
-/// <param name="DeductedBreaks">The parts of the segments taken by the breaks that do not count, in order.</param>
-/// <param name="Effective">The segments minus those breaks: the intervals RN-045 classifies.</param>
-/// <param name="Scheduled"><c>S_d</c> = Σ segments − breaks that do not count, in real time (differences of UTC instants).</param>
-/// <param name="Continuous">Whether the day is a continuous shift (art. 63, <c>ContinuousShift</c>).</param>
+/// <summary>
+/// The scheduled hours of a day in its reference zone, as UTC instants (RN-003). For a flexible day (<see cref="Flexible"/>; RN-043, BLK-F2-003 part 3g),
+/// <c>SUPUESTO</c> 43 of the note of the block: its one segment is the span in which it may be worked, from the start of the band to the end of the day of
+/// whoever enters at the end of the band and works the target; what RN-045 classifies is the target from the start of the band.
+/// </summary>
+/// <param name="Segments">The scheduled segments, in order; for a flexible day, the one span in which it may be worked.</param>
+/// <param name="DeductedBreaks">The parts of the segments taken by the breaks that do not count, in order; for a flexible day, of what RN-045 classifies.</param>
+/// <param name="Effective">
+/// The segments minus those breaks: the intervals RN-045 classifies; for a flexible day, the target from the start of the band (<c>SUPUESTO</c> 10 and 24).
+/// </param>
+/// <param name="Scheduled">
+/// <c>S_d</c> = Σ segments − breaks that do not count, in real time (differences of UTC instants); for a flexible day, <c>T_d</c>, or <c>L_d</c> with a
+/// weekly target (RN-043).
+/// </param>
+/// <param name="Continuous">Whether the day is a continuous shift (art. 63, <c>ContinuousShift</c>); never a flexible day (<c>SUPUESTO</c> 41).</param>
 public sealed record ScheduledHours(
     IReadOnlyList<Interval> Segments, IReadOnlyList<Interval> DeductedBreaks, IReadOnlyList<Interval> Effective, Duration Scheduled, bool Continuous)
 {
-    /// <summary><c>ExpectedStart</c>: the start of the first segment.</summary>
-    public Instant ExpectedStart => Segments[0].Start;
+    /// <summary><c>ExpectedStart</c> (RN-060): the start of the first segment; for a flexible day, <c>LateRef</c> (RN-043), the reference of lateness.</summary>
+    public Instant ExpectedStart => Flexible?.LateRef ?? Segments[0].Start;
 
-    /// <summary><c>ExpectedEnd</c>: the end of the last segment.</summary>
+    /// <summary>
+    /// <c>ExpectedEnd</c>: the end of the last segment, which bounds the association of a punch (RN-004) and the open workday (RN-005); for a flexible
+    /// day, the end of its span.
+    /// </summary>
     public Instant ExpectedEnd => Segments[^1].End;
+
+    /// <summary><c>ExpectedEndOrdinary</c> (RN-060): the end of the last segment; none for a flexible day, which has no early exit.</summary>
+    public Instant? ExpectedEndOrdinary => Flexible is null ? Segments[^1].End : null;
+
+    /// <summary>The band and the reference of lateness of a flexible day (RN-043); null for a fixed or weekly schedule.</summary>
+    public FlexibleHours? Flexible { get; init; }
 
     /// <summary>
     /// The breaks of the schedule on that day (RN-026), in the order of the template, each with its window placed in the reference zone (RN-003): the
@@ -144,6 +217,11 @@ public sealed record ScheduledHours(
     /// </summary>
     public IReadOnlyList<ScheduledBreakOfDay> Breaks { get; init; } = [];
 }
+
+/// <summary>What a day of a flexible schedule has of its own (RN-043), as UTC instants (RN-003).</summary>
+/// <param name="Band">The band of entry <c>[BandStart, BandEnd]</c>.</param>
+/// <param name="LateRef"><c>LateRef = CoreStart ?? BandEnd</c>: the <c>ExpectedStart</c> of the day (RN-060) and the reference of lateness (RN-061).</param>
+public sealed record FlexibleHours(Interval Band, Instant LateRef);
 
 /// <summary>A break of the schedule of a day (RN-026), with its window as UTC instants (RN-003).</summary>
 /// <param name="Type">Its type.</param>

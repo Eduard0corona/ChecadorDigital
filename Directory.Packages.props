@@ -53,6 +53,15 @@
     <PackageVersion Include="Azure.Storage.Blobs" Version="12.30.1" />
   </ItemGroup>
 
+  <ItemGroup Label="Correo por ACS (BLK-F1-021 parte 21f)">
+    <!--
+      El adaptador de correo de Notifications (IEmailSender, 05 §10.2 paso 5; ADR-013 decisión 3; D42, D58): el SDK oficial de Azure Communication
+      Services Email, que entra con la identidad administrada de la app (TokenCredential; sin cadena de conexión ni clave de acceso). Apagado por
+      bandera en todos los ambientes (Notifications:Email:Enabled). Solo depende de Azure.Core >= 1.49.0; el grafo ya fija 1.60.0. MIT.
+    -->
+    <PackageVersion Include="Azure.Communication.Email" Version="1.1.0" />
+  </ItemGroup>
+
   <ItemGroup Label="ServiceDefaults (BLK-F0-003)">
     <!-- Azure Monitor OpenTelemetry Distro: exporta trazas, métricas y logs a Application Insights (05 §16). MIT. -->
     <PackageVersion Include="Azure.Monitor.OpenTelemetry.AspNetCore" Version="1.6.0" />

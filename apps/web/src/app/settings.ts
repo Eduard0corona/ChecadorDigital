@@ -2,6 +2,7 @@ import { keyFromSelector, type SelectorKey } from 'i18next';
 import {
   Building2,
   CalendarDays,
+  FileLock,
   FolderTree,
   ListChecks,
   MapPin,
@@ -103,6 +104,17 @@ export const settingsScreens: readonly SettingsScreen[] = [
     icon: UserCog,
     // UX-098: reading and changing the roles of the people asks for Role.Manage, which only the administrator holds.
     permission: 'Role.Manage',
+  },
+  {
+    path: '/configuracion/privacidad',
+    label: keyFromSelector(($) => $.nav.privacy),
+    description: keyFromSelector(($) => $.page.settings.privacy),
+    icon: FileLock,
+    // UX-099, "Privacidad: ARCO y retención" (09 §3.5, "Admin, RH" in its table; BLK-F1-033 part 33j-3), today its tab "Retención por litigio". Its
+    // route asks for Retention.View, which the auditor holds too, but the auditor has no settings (09 §3.5: "sin Configuración"), so the entry asks for
+    // LegalHold.Manage, which the administrator holds and HR with an explicit grant (SUPUESTO of part 33j-3). The tabs of part 33j-2 (ARCO) and of
+    // BLK-F2-001 (retention) keep this entry.
+    permission: 'LegalHold.Manage',
   },
 ];
 

@@ -149,6 +149,15 @@ public static class Permissions
     /// </summary>
     public static readonly PermissionCode PolicyConfigure = new("Policy.Configure");
 
+    /// <summary>
+    /// API-Admin-Policies: the changes of shift of a worker by date (07 <c>GET /employees/{employeeId}/shift-overrides</c>, "MGR, HR"; RF-TUR-003, RN-040;
+    /// BLK-F2-003 part 3f): see them, within the scope.
+    /// </summary>
+    public static readonly PermissionCode ShiftOverrideView = new("ShiftOverride.View");
+
+    /// <summary>API-Admin-Policies: change the shift of a worker on a date, or designate a holiday to be worked (art. 75), within the scope.</summary>
+    public static readonly PermissionCode ShiftOverrideManage = new("ShiftOverride.Manage");
+
     /// <summary>API-Admin-Policies: the legal parameters in force, read only (<c>/legal-parameters</c>, RF-PLT-008, RN-221; 07: HR, ADM, PAY, AUD).</summary>
     public static readonly PermissionCode LegalParameterView = new("LegalParameter.View");
 
@@ -175,6 +184,12 @@ public static class Permissions
 
     /// <summary>API-Admin-Policies (retención), API-Privacy-Admin (legal hold): change.</summary>
     public static readonly PermissionCode RetentionManage = new("Retention.Manage");
+
+    /// <summary>
+    /// API-Privacy-Admin (legal hold): place a legal hold (07: <c>POST /legal-holds</c>; 06 ENT-LegalHold: "Solo TenantAdmin o RH con permiso
+    /// LegalHold.Manage"; D28). Releasing one stays with <see cref="RetentionManage"/> ("ADM — reauth", 07).
+    /// </summary>
+    public static readonly PermissionCode LegalHoldManage = new("LegalHold.Manage");
 
     /// <summary>API-Admin-Policies (bitácora <c>/audit-entries</c>).</summary>
     public static readonly PermissionCode AuditView = new("Audit.View");

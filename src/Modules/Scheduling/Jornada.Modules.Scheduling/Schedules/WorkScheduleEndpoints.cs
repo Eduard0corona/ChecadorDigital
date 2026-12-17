@@ -50,14 +50,18 @@ internal static class WorkScheduleEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
         group.MapPost("/work-schedules/{workScheduleId:guid}/versions", AddVersionAsync).WithName("WorkScheduleVersions_Create")
             .WithSummary("Agregar una versión a una plantilla desde una fecha (el historial conserva la anterior)")
-            .WithDescription("La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2).")
+            .WithDescription(
+                "La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2). Si programa a un menor de edad al "
+                + "que se asigna la plantilla lo que prohíben los arts. 177 y 178 en los días que gobierna, no se guarda (422 ScheduleViolatesLaw), aun con "
+                + "acceptWarnings.")
             .WithMetadata(new RequiredPermissionMetadata(Permissions.PolicyManage), ScheduleWrite)
             .RequireIdempotencyKey()
             .Produces<WorkScheduleView>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
         return endpoints;
     }
 

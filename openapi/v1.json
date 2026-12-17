@@ -6258,6 +6258,289 @@
         ]
       }
     },
+    "/api/v1/employees/{employeeId}/shift-overrides": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Sobrescrituras de turno de un trabajador, por fecha",
+        "description": "from y to (AAAA-MM-DD, incluyentes) acotan los días. Un trabajador fuera del alcance responde 404, como uno que no existe.",
+        "operationId": "ShiftOverrides_List",
+        "parameters": [
+          {
+            "name": "employeeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftOverridePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-TUR-003"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "ShiftOverride.View",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      },
+      "post": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Cambiar el turno de un trabajador en una fecha o designar un festivo para laborarlo",
+        "description": "definition es \"Rest\" o el turno de un día de una versión de plantilla fija o semanal variable ({\"workScheduleVersionId\":\"…\",\"day\":\"Mon\"}); prevalece sobre la asignación de ese día y solo de ese día (RN-040). isHolidayWorkDesignation designa un festivo para laborarlo (art. 75): va con un turno en un día de descanso obligatorio del trabajador, y un turno en ese día la necesita. Con advertencias de RN-047 se guarda solo con acceptWarnings. Una segunda sobrescritura del mismo día responde 409 DuplicateShiftOverride. Si programa a un trabajador menor de edad lo que prohíben los arts. 177 y 178, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.",
+        "operationId": "ShiftOverrides_Create",
+        "parameters": [
+          {
+            "name": "employeeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShiftOverrideDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftOverrideView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-TUR-003"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "ShiftOverride.Manage",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM"
+        ]
+      }
+    },
     "/api/v1/employees/{employeeId}/terminate": {
       "post": {
         "tags": [
@@ -8191,6 +8474,190 @@
           "EMP",
           "HR",
           "ADM",
+          "AUD"
+        ],
+        "x-reauth": true,
+        "x-rate-limit-policy": "exports"
+      }
+    },
+    "/api/v1/exports/reports": {
+      "post": {
+        "tags": [
+          "API-Exports"
+        ],
+        "summary": "Pedir en segundo plano el archivo CSV de un reporte, sin el límite de 10,000 líneas de la exportación síncrona",
+        "description": "Pone la exportación en cola y responde 202 con su id; GET /exports/{id} la sigue y, completa, su archivo se descarga como cualquier otra exportación (7 días). reportCode es el código (REP-005) o el alias (attendance); los demás campos son los parámetros de GET /reports/{reportCode}/export sin limit ni cursor, con las mismas respuestas: 404 para un reporte que no existe o no es para ti y para un filtro que el tenant no tiene, 422 ReportOptionNotAvailable para format xlsx o pdf, mode asClosed y granularity year o payPeriod, y 400 para lo demás. separator es comma (por defecto), semicolon o tab. El archivo se genera con tu alcance de ese momento, no el de la solicitud: si ya no tienes el permiso o tu alcance no alcanza a nadie, la exportación falla sin archivo; su descarga vuelve a revisar que tu alcance alcance a todos los trabajadores del archivo (404 si no). Pide una autenticación reciente e Idempotency-Key. Cuota exports del tenant: 20 solicitudes por hora y a lo más 3 exportaciones en curso; más allá, 429 RateLimited con Retry-After.",
+        "operationId": "Exports_RequestReports",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportExportDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota agotada (code RateLimited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "La cuota de la política y su ventana en segundos (borrador IETF), por ejemplo \"punch-online\";q=12;w=60.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Lo que queda de la cuota y los segundos para que haya más (borrador IETF), por ejemplo \"punch-online\";r=0;t=5.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-REP-012"
+        ],
+        "x-sec": [
+          "SEC-029",
+          "SEC-054"
+        ],
+        "x-permission": "Report.Export",
+        "x-roles": [
+          "MGR",
+          "HR",
+          "ADM",
+          "PAY",
           "AUD"
         ],
         "x-reauth": true,
@@ -10962,6 +11429,469 @@
           "HR",
           "ADM"
         ]
+      }
+    },
+    "/api/v1/legal-holds": {
+      "get": {
+        "tags": [
+          "API-Privacy-Admin"
+        ],
+        "summary": "Las retenciones legales, de la más reciente a la más antigua",
+        "description": "Cada una con sus categorías, su periodo, su expediente, su motivo y, si se liberó, quién, cuándo y por qué. Con un alcance más estrecho que la organización, solo las de los trabajadores, centros de trabajo y razones sociales que alcanzas. Con scopeId (y su scopeType), solo las de ese sujeto; uno que no existe o que no alcanzas es 404.",
+        "operationId": "LegalHolds_List",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-AUT-008"
+        ],
+        "x-sec": [
+          "SEC-028",
+          "SEC-029"
+        ],
+        "x-permission": "Retention.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD"
+        ]
+      },
+      "post": {
+        "tags": [
+          "API-Privacy-Admin"
+        ],
+        "summary": "Colocar una retención legal sobre categorías de datos de un trabajador, un centro, una razón social o la organización",
+        "description": "Mientras está activa, ningún proceso suprime los datos de esas categorías del sujeto en el periodo (D28): la supresión los omite y lo registra. categories es obligatorio (al menos una, D56). Un centro o una razón social cubren a quien estuvo adscrito o empleado ahí en los días del dato. El expediente y el motivo no van a la bitácora, solo su huella. Pide una autenticación reciente.",
+        "operationId": "LegalHolds_Create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceLegalHoldDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-AUT-008"
+        ],
+        "x-sec": [
+          "SEC-028",
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "LegalHold.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ],
+        "x-reauth": true
+      }
+    },
+    "/api/v1/legal-holds/{legalHoldId}/release": {
+      "post": {
+        "tags": [
+          "API-Privacy-Admin"
+        ],
+        "summary": "Liberar una retención legal, con motivo (nunca se elimina)",
+        "description": "Desde ese momento la retención deja de congelar la supresión; lo que ya omitió no se suprime solo. Una retención liberada no se libera otra vez (409 InvalidStateTransition). Pide una autenticación reciente y el If-Match de la retención leída.",
+        "operationId": "LegalHolds_Release",
+        "parameters": [
+          {
+            "name": "legalHoldId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseLegalHoldDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-AUT-008"
+        ],
+        "x-sec": [
+          "SEC-028",
+          "SEC-029",
+          "SEC-045"
+        ],
+        "x-permission": "Retention.Manage",
+        "x-roles": [
+          "ADM"
+        ],
+        "x-reauth": true
       }
     },
     "/api/v1/legal-parameters": {
@@ -19807,7 +20737,7 @@
           "API-Admin-Policies"
         ],
         "summary": "Asignaciones de horario de la organización, por fecha de inicio",
-        "description": "Filtros opcionales: el nivel y su destino, la plantilla y el día que cubren (activeOn). Un destino o una plantilla que no existen responden 404.",
+        "description": "Filtros opcionales: el nivel y su destino, la plantilla, la rotación y el día que cubren (activeOn). Un destino, una plantilla o una rotación que no existen responden 404.",
         "operationId": "ScheduleAssignments_List",
         "parameters": [
           {
@@ -19827,6 +20757,14 @@
           },
           {
             "name": "workScheduleId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shiftRotationId",
             "in": "query",
             "schema": {
               "type": "string",
@@ -19938,8 +20876,8 @@
         "tags": [
           "API-Admin-Policies"
         ],
-        "summary": "Asignar una plantilla de horario a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha",
-        "description": "La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). La plantilla debe regir desde validFrom. Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040).",
+        "summary": "Asignar una plantilla de horario o una rotación a un trabajador, grupo de políticas, equipo, centro, razón social o a toda la organización desde una fecha",
+        "description": "La vigencia va de validFrom al día anterior a validTo (sin validTo, sin fin). No se traslapa con otra asignación del mismo nivel y destino: la actual se termina primero (409 ScheduleAssignmentOverlap). Lleva workScheduleId o shiftRotationId con su crewCode, no los dos. La plantilla debe regir desde validFrom. Una rotación activa se evalúa contra RN-047 desde validFrom: con advertencias, se asigna solo con acceptWarnings (400 ScheduleWarningsNotAccepted). Entre las asignaciones de varios grupos de políticas de un trabajador gana la del grupo de mayor prioridad (RN-040). Si programa a un menor de edad que alcanza lo que prohíben los arts. 177 y 178 (domingo, festivo, horas extra; jornada o periodos sin reposo de un menor de 16) en los días que gobierna, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.",
         "operationId": "ScheduleAssignments_Create",
         "parameters": [
           {
@@ -20029,7 +20967,7 @@
             }
           },
           "422": {
-            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "description": "Unprocessable Entity",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20308,6 +21246,501 @@
         ],
         "x-rf": [
           "RF-TUR-010"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "Policy.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/shift-rotations": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Rotaciones de la organización, por nombre, con sus cuadrillas",
+        "description": "Filtro opcional: el estado (Active o Inactive).",
+        "operationId": "ShiftRotations_List",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftRotationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-TUR-003"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "Policy.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      },
+      "post": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Registrar una rotación de turnos con su ciclo y sus cuadrillas",
+        "description": "positions lleva un día por posición del ciclo, desde la posición 0 en anchorDate: \"Rest\" o el turno de un día de una versión de plantilla fija o semanal variable ({\"workScheduleVersionId\",\"day\"}); de 2 a 366 días. Cada cuadrilla sigue el ciclo con su desfase (RN-042: pos(d) = ((d − ancla) + desfase) mod N). Una versión que no existe responde 404, y una que no trabaja ese día, 400. Devuelve las advertencias de RN-047 de los próximos 60 días (art. 61, 63, 59 y 69): con alguna, se guarda solo con acceptWarnings (400 ScheduleWarningsNotAccepted).",
+        "operationId": "ShiftRotations_Create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID nuevo por operación. La misma clave con el mismo cuerpo repite la respuesta original (Idempotent-Replayed: true) durante 24 h.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShiftRotationDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true cuando la respuesta es la repetición de la original, por la misma Idempotency-Key y el mismo cuerpo.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftRotationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict: otra solicitud con la misma Idempotency-Key sigue en curso (con Retry-After), o ya se aplicó y su respuesta no se conservó (sin Retry-After: consulta el recurso).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "IdempotencyKeyRequired: falta la cabecera Idempotency-Key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-TUR-003",
+          "RF-TUR-008"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "Policy.Manage",
+        "x-roles": [
+          "HR",
+          "ADM"
+        ]
+      }
+    },
+    "/api/v1/shift-rotations/{shiftRotationId}": {
+      "get": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Una rotación con sus cuadrillas",
+        "operationId": "ShiftRotations_Get",
+        "parameters": [
+          {
+            "name": "shiftRotationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftRotationView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-TUR-003"
+        ],
+        "x-sec": [
+          "SEC-029"
+        ],
+        "x-permission": "Policy.View",
+        "x-roles": [
+          "HR",
+          "ADM",
+          "AUD",
+          "SUP"
+        ]
+      },
+      "put": {
+        "tags": [
+          "API-Admin-Policies"
+        ],
+        "summary": "Cambiar el nombre o el estado de una rotación y agregarle cuadrillas (su ciclo no cambia)",
+        "description": "crews lleva todas las cuadrillas: las que ya tiene, con su mismo desfase, y las nuevas. Quitar una o cambiar su desfase responde 409 ShiftRotationCrewImmutable: un ciclo distinto es una rotación nueva. Una rotación inactiva no se asigna de nuevo; sus asignaciones siguen.",
+        "operationId": "ShiftRotations_Update",
+        "parameters": [
+          {
+            "name": "shiftRotationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "La ETag de la última lectura del recurso. Si cambió desde entonces, 412 ConcurrencyConflict: vuelve a leerlo y aplica el cambio sobre la versión nueva.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShiftRotationEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Versión del recurso (\"<RowVersion en base64url>\"); se envía de vuelta en If-Match para cambiarlo.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftRotationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin el permiso que exige la operación (code Forbidden).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "PreconditionRequired: falta la cabecera If-Match.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin sesión o token inválido (code Unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [ ]
+          },
+          {
+            "bffCookie": [ ]
+          }
+        ],
+        "x-rf": [
+          "RF-TUR-003",
+          "RF-TUR-008"
         ],
         "x-sec": [
           "SEC-029"
@@ -22634,7 +24067,7 @@
           "API-Admin-Policies"
         ],
         "summary": "Agregar una versión a una plantilla desde una fecha (el historial conserva la anterior)",
-        "description": "La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2).",
+        "description": "La versión nueva empieza después del primer día de la última, que termina el día anterior (RF-TUR-001 CA2). Si programa a un menor de edad al que se asigna la plantilla lo que prohíben los arts. 177 y 178 en los días que gobierna, no se guarda (422 ScheduleViolatesLaw), aun con acceptWarnings.",
         "operationId": "WorkScheduleVersions_Create",
         "parameters": [
           {
@@ -22733,7 +24166,7 @@
             }
           },
           "422": {
-            "description": "IdempotencyKeyReused: la misma Idempotency-Key con otro cuerpo.",
+            "description": "Unprocessable Entity",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -28834,6 +30267,116 @@
         }
       },
       "JsonElement": { },
+      "LegalHoldPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LegalHoldView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LegalHoldView": {
+        "required": [
+          "id",
+          "scopeType",
+          "scopeId",
+          "categories",
+          "periodFrom",
+          "periodTo",
+          "caseReference",
+          "reason",
+          "status",
+          "placedByUserId",
+          "placedAt",
+          "releasedByUserId",
+          "releasedAt",
+          "releaseReason",
+          "etag"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopeType": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "periodFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "periodTo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caseReference": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "placedByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "placedAt": {
+            "type": "string"
+          },
+          "releasedByUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "releasedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "releaseReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "etag": {
+            "type": "string"
+          }
+        }
+      },
       "LegalParameterPage": {
         "required": [
           "date",
@@ -29856,6 +31399,66 @@
             "type": [
               "null",
               "boolean"
+            ]
+          }
+        }
+      },
+      "PlaceLegalHoldDraft": {
+        "required": [
+          "scopeType",
+          "scopeId",
+          "categories",
+          "periodFrom",
+          "periodTo",
+          "caseReference",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "scopeType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scopeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "categories": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "periodFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "periodTo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caseReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }
@@ -32278,6 +33881,20 @@
           }
         }
       },
+      "ReleaseLegalHoldDraft": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ReportAttendanceView": {
         "required": [
           "scheduledDays",
@@ -32358,6 +33975,138 @@
               {
                 "$ref": "#/components/schemas/ReportMetricView"
               }
+            ]
+          }
+        }
+      },
+      "ReportExportDraft": {
+        "required": [
+          "reportCode",
+          "from",
+          "to",
+          "granularity",
+          "groupBy",
+          "mode",
+          "view",
+          "employerId",
+          "workSiteId",
+          "departmentId",
+          "teamId",
+          "managerId",
+          "managerReach",
+          "employeeId",
+          "workMode",
+          "format",
+          "separator"
+        ],
+        "type": "object",
+        "properties": {
+          "reportCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "granularity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "groupBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "view": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "employerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "workSiteId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "departmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "teamId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "managerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "managerReach": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "employeeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "workMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "format": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "separator": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }
@@ -33589,6 +35338,25 @@
               "null",
               "string"
             ]
+          },
+          "shiftRotationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "crewCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acceptWarnings": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "additionalProperties": false
@@ -33635,6 +35403,8 @@
           "targetType",
           "targetId",
           "workScheduleId",
+          "shiftRotationId",
+          "crewCode",
           "validFrom",
           "validTo"
         ],
@@ -33655,8 +35425,24 @@
             "format": "uuid"
           },
           "workScheduleId": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
+          },
+          "shiftRotationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "crewCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "validFrom": {
             "type": "string"
@@ -33789,6 +35575,322 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ShiftOverrideDraft": {
+        "required": [
+          "workdayDate",
+          "definition"
+        ],
+        "type": "object",
+        "properties": {
+          "workdayDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "definition": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "isHolidayWorkDesignation": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acceptWarnings": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShiftOverridePage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftOverrideView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ShiftOverrideView": {
+        "required": [
+          "id",
+          "employeeId",
+          "workdayDate",
+          "definition",
+          "isHolidayWorkDesignation",
+          "reason",
+          "warnings"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workdayDate": {
+            "type": "string"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "isHolidayWorkDesignation": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warnings": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScheduleWarningView"
+            }
+          }
+        }
+      },
+      "ShiftRotationCrewDraft": {
+        "required": [
+          "crewCode",
+          "offsetDays"
+        ],
+        "type": "object",
+        "properties": {
+          "crewCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offsetDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShiftRotationCrewView": {
+        "required": [
+          "crewCode",
+          "offsetDays"
+        ],
+        "type": "object",
+        "properties": {
+          "crewCode": {
+            "type": "string"
+          },
+          "offsetDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ShiftRotationDraft": {
+        "required": [
+          "name",
+          "anchorDate",
+          "positions",
+          "crews"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "anchorDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positions": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "crews": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ShiftRotationCrewDraft"
+            }
+          },
+          "acceptWarnings": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShiftRotationEdit": {
+        "required": [
+          "name",
+          "status",
+          "crews"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crews": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ShiftRotationCrewDraft"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShiftRotationPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftRotationView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ShiftRotationView": {
+        "required": [
+          "id",
+          "name",
+          "cycleLengthDays",
+          "anchorDate",
+          "positions",
+          "status",
+          "crews",
+          "warnings",
+          "etag"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "cycleLengthDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "anchorDate": {
+            "type": "string"
+          },
+          "positions": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "status": {
+            "type": "string"
+          },
+          "crews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftRotationCrewView"
+            }
+          },
+          "warnings": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ScheduleWarningView"
+            }
+          },
+          "etag": {
+            "type": "string"
           }
         }
       },
@@ -35278,6 +37380,7 @@
       },
       "WorkScheduleVersionView": {
         "required": [
+          "id",
           "versionNumber",
           "validFrom",
           "validTo",
@@ -35290,6 +37393,10 @@
         ],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "versionNumber": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
@@ -35644,6 +37751,9 @@
     },
     {
       "name": "API-Privacy"
+    },
+    {
+      "name": "API-Privacy-Admin"
     },
     {
       "name": "API-PublicVerify"

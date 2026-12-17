@@ -441,10 +441,10 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 
 #### BLK-F1-017 · Proyección de jornada, recálculo y faltantes · `M` · back
 - **Objetivo:** mantener `WorkdayRecord` al día ante marcajes tardíos y correcciones, y detectar faltantes sin inventar.
-- **Alcance:** `att.RecalcQueue` coalescente, `RecalculateWorkdaysJob`, `WorkdayRecord` versionado (`CalculationVersion`, `RuleSetVersion`), `DailyEmployeeFact` con las medidas del núcleo (las define 04), `MissingPunchDetectionJob` cada 5 min por tenant (RN-025) con evento para notificación, RN-223.
+- **Alcance:** `att.RecalcQueue` coalescente, `RecalculateWorkdaysJob`, `WorkdayRecord` versionado (`CalculationVersion`, `RuleSetVersion`), `DailyEmployeeFact` con las medidas del núcleo (las define 04), `MissingPunchDetectionJob` cada 5 min por tenant (RN-025) con evento para notificación, RN-223; escalamiento al vencer `missing_punch_escalation_days` × 24 h exactas (UTC; 48 h con el valor por defecto, política configurable por tenant, 03 §12.3) desde la detección definitiva con `MissingPunchEscalatedV1` y su categoría de enrutamiento (D59): este bloque solo detecta, escala y publica por outbox, y el consumidor web y la conciliación van en BLK-F1-021; `OccurrenceId` en `att.MissingPunch` con migración *expand* y *backfill* determinista (06 ENT-MissingPunch).
 - **Implementa:** RF-MAR-008, 009, 010; RN-025, RN-223; ADR-014 (base); D23 (sin réplica de lectura).
 - **Depende de:** BLK-F1-016, BLK-F0-005.
-- **Terminado cuando:** RF-MAR-010 CA1/CA2; un `ClockOut` offline tardío se une a su jornada (RF-MAR-008 CA1 extremo a extremo); recálculo idempotente; TST-031 (b, sin la parte de retardo).
+- **Terminado cuando:** RF-MAR-010 CA1/CA2; un `ClockOut` offline tardío se une a su jornada (RF-MAR-008 CA1 extremo a extremo); recálculo idempotente; TST-031 (b, sin la parte de retardo); pruebas del escalamiento de RN-025: plazo de `missing_punch_escalation_days` × 24 h exactas en UTC, con el valor por defecto (48 h) y con otro valor de la política del tenant (con 3, no escala a las 48 h y revalida al cumplirse 72 h), el vencimiento distinto de la corrida posterior del job, carreras (dos corridas sobre la misma ocurrencia), traslado de fila, dos faltantes del mismo tipo y día, reinicios y reaperturas, un despliegue con versiones mezcladas (el código anterior traslada y reabre filas sin `OccurrenceId` mientras el escalamiento sigue apagado; tras retirarlo, repetir el *backfill* y encender el escalamiento, cada ocurrencia avisa una sola vez), con un solo `MissingPunchEscalatedV1` por ocurrencia, y una baja que deriva a RH sin omitir el escalamiento.
 
 #### BLK-F1-018 · Señales de riesgo y revisión: backend · `M` · back
 - **Objetivo:** detectar posible fraude sin sancionar y resolverlo con decisión humana.
@@ -471,12 +471,12 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 
 #### BLK-F1-021 · Notificaciones núcleo · `M` · back
 - **Objetivo:** que el trabajador y RH se enteren de lo que requiere acción, sin datos personales fuera de México (D22, D26).
-- **Alcance:** módulo `Notifications`: `Notification` in-app (centro mínimo), `NotificationDelivery`, `DeviceToken`; push directo FCM HTTP v1 y APNs (.p8) desde el Worker; correo ACS; plantillas Fluid es-MX con **clasificación de variables** y prueba de contrato (push **y correo** sin `Personal`/`Sensitive`, D22, D26); eventos: corrección propuesta y resuelta, resultado de revisión, faltante, convenio pendiente; caída a in-app + correo ante token inválido.
-- **No incluye:** preferencias, desconexión, escalamientos (salvo el de faltantes de D59), resumen diario (BLK-F2-007).
+- **Alcance:** módulo `Notifications`: `Notification` in-app (centro mínimo), `NotificationDelivery`, `DeviceToken`; push directo FCM HTTP v1 y APNs (.p8) desde el Worker; correo ACS; plantillas Fluid es-MX con **clasificación de variables** y prueba de contrato (push **y correo** sin `Personal`/`Sensitive`, D22, D26); eventos: corrección propuesta y resuelta, resultado de revisión, faltante, faltante escalado (`MissingPunchEscalatedV1`, D59, D63: un aviso web por tenant, ocurrencia y canal en `notif.MissingPunchEscalationNotice`, con el destinatario y su alcance revalidados al entregar con los contratos de Organization, sin aviso laboral a administradores sin alcance de RH, aviso no enrutable con alerta minimizada y sin recordatorios; y la conciliación de RN-025 en `MissingPunchNoticeReconciliationJob`, por un contrato de `IAttendanceQueries`: inicial al arrancar el *handler*, con corte persistido por tenant, punto de control y reintentos, periódica acotada de los avisos pendientes o no entregados, y un recorrido de respaldo por páginas y reanudable de todas las ocurrencias abiertas escaladas sin aviso), convenio pendiente; caída a in-app + correo ante token inválido.
+- **No incluye:** preferencias, desconexión, escalamientos por falta de respuesta (RF-NOT-006; el aviso del faltante escalado de D59 sí se incluye), resumen diario (BLK-F2-007).
 - **Sin la app (D60):** el centro in-app web, el correo (deshabilitado por bandera hasta aprovisionar ACS, D58) y el consumidor de `MissingPunchEscalatedV1` con aviso web al jefe o a RH (D59) no esperan a BLK-F1-011; el push FCM/APNs y `DeviceToken` se agregan cuando existan BLK-F1-011 y las cuentas.
-- **Implementa:** RF-NOT-001, 002, 003 (subconjunto); PRV-029; D22, D26; ADR-013; RNF-021 (instrumentación); `ENT-Notification`, `ENT-NotificationDelivery`, `ENT-DeviceToken`; API-Notifications.
+- **Implementa:** RF-NOT-001, 002, 003 (subconjunto); RN-025 (entrega y conciliación del aviso de escalamiento); PRV-029; D22, D26, D59; ADR-013; RNF-021 (instrumentación); `ENT-Notification`, `ENT-NotificationDelivery`, `ENT-DeviceToken`, `ENT-MissingPunchEscalationNotice`, `ENT-MissingPunchReconciliation`; API-Notifications.
 - **Depende de:** BLK-F1-019 (el push, también de BLK-F1-011; D60).
-- **Terminado cuando:** TST-075; RF-NOT-001 (caída de canal); métricas de entrega publicadas.
+- **Terminado cuando:** TST-075; RF-NOT-001 (caída de canal); métricas de entrega publicadas; pruebas del aviso de RN-025: unicidad por tenant, ocurrencia y canal con entregas concurrentes (evento y conciliación a la vez), traslado de fila, dos faltantes del mismo tipo y día, reinicio a mitad de la conciliación inicial (reanuda desde el punto de control y solo al final se marca completa), carrera con el corte (una ocurrencia con `EscalatedAtUtc` anterior al corte que se confirma después de que la inicial leyó su página y cuyo evento se marcó procesado sin entregarse: la entrega la periódica), evento *poison* que entrega la conciliación periódica, ocurrencia confirmada después de que el punto de control de la periódica avanzó (con `EscalatedAtUtc` anterior a él; no se pierde), recorrido de respaldo (una ocurrencia confirmada después del margen, un evento *poison* y una conciliación concurrente —evento, periódica y respaldo a la vez— dan un solo aviso si aún procede y ninguno si ya se resolvió; reinicio a mitad de una vuelta, que reanuda desde su punto de control; una fila confirmada detrás de la vuelta en curso la revisa la siguiente), ocurrencia resuelta antes de entregar (sin aviso), traslado y baja (sin aviso al jefe anterior ni al extrabajador; a RH con alcance), sin destinatario (no enrutable, alerta sin datos personales y un solo aviso al restablecerse) y reapertura (otro aviso).
 
 #### BLK-F1-022 · Jornada y correcciones: pantallas · `L` · mixto
 - **Objetivo:** que el trabajador vea su jornada y acepte o rechace correcciones, y RH resuelva disputas.
@@ -626,7 +626,7 @@ La resolución técnica consolidada del 10-dic-2026 (README §1.3, D54–D63) re
 
 #### BLK-F2-007 · Notificaciones completas, recordatorios y desconexión · `M` · mixto
 - **Objetivo:** avisar a tiempo y respetar el descanso (NRM-050).
-- **Alcance:** preferencias por evento × canal (UX-040); recordatorios locales programados desde el horario en caché (funcionan offline) y `ServerReminderJob` de respaldo (RF-MAR-011, RN-069); ventana de desconexión con diferimiento y extensión de plazos (RN-150), contacto "fuerza mayor" con motivo; escalamientos; resumen diario de jefes con conteos (RF-NOT-008).
+- **Alcance:** preferencias por evento × canal (UX-040); recordatorios locales programados desde el horario en caché (funcionan offline) y `ServerReminderJob` de respaldo (RF-MAR-011, RN-069); ventana de desconexión con diferimiento y extensión de plazos (RN-150), contacto "fuerza mayor" con motivo; escalamientos por falta de respuesta (RF-NOT-006; el aviso del faltante escalado, D59, va en BLK-F1-021 y no depende de este bloque); resumen diario de jefes con conteos (RF-NOT-008).
 - **Implementa:** RF-MAR-011, RF-MOD-007, RF-NOT-004…008; NRM-050; RN-069, RN-150; `ENT-NotificationPreference`, `ENT-Notification`; API-Notifications.
 - **Depende de:** BLK-F2-004, BLK-F2-005.
 - **Terminado cuando:** TST-033; RF-MAR-011 CA1/CA2; TST-075 sobre las plantillas nuevas; TST-115 (latencia de RNF-021).
@@ -824,11 +824,11 @@ Generada con `python3 tools/build_matrix.py --blk-table` (13-nov-2026; regenerad
 | BLK-F1-014 | — | API-Devices, API-Sync |
 | BLK-F1-015 | ENT-AuditChainHead, ENT-DailyAnchor, ENT-DailyMerkleRoot | API-Integrity |
 | BLK-F1-016 | ENT-WorkdayRecord | — |
-| BLK-F1-017 | ENT-DailyEmployeeFact, ENT-RecalcQueue, ENT-WorkdayRecord | — |
+| BLK-F1-017 | ENT-DailyEmployeeFact, ENT-MissingPunch, ENT-RecalcQueue, ENT-WorkdayRecord | — |
 | BLK-F1-018 | ENT-PunchStatusChange, ENT-RiskSignal | API-PunchReviews |
 | BLK-F1-019 | ENT-PunchCorrection, ENT-PunchCorrectionEvent | API-Corrections, API-Me |
 | BLK-F1-020 | ENT-AgreementAcceptance, ENT-ConsentEvent, ENT-DpaAcceptance, ENT-EmployeeAgreementStatus, ENT-PrivacyNotice, ENT-TimeRecordingAgreement, ENT-TimeRecordingAgreementVersion | API-Admin-Policies, API-Agreement, API-Privacy |
-| BLK-F1-021 | ENT-DeviceToken, ENT-Notification, ENT-NotificationDelivery | API-Notifications |
+| BLK-F1-021 | ENT-DeviceToken, ENT-MissingPunchEscalationNotice, ENT-MissingPunchReconciliation, ENT-Notification, ENT-NotificationDelivery | API-Notifications |
 | BLK-F1-022 | — | API-Corrections, API-Me, API-Team |
 | BLK-F1-023 | ENT-PunchEvidence | API-Punches |
 | BLK-F1-024 | ENT-Kiosk, ENT-KioskPairingCode, ENT-KioskStatus | API-Kiosks |

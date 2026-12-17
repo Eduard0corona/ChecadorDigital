@@ -112,7 +112,47 @@ public sealed class HostsSmokeTests
         }
 
         services.IsService(typeof(IIntegrityEvidence)).ShouldBeTrue("the chains, proofs and anchors of the package (BLK-F1-030 part 30c)");
+        services.IsService(typeof(IAgreementEvidence)).ShouldBeTrue("the acts on the agreement of datos/convenios.csv (part 30f)");
         services.IsService(typeof(Jornada.Infrastructure.Exports.IManifestSigner)).ShouldBeTrue("the signature of its manifest (part 30b)");
+    }
+
+    [Fact]
+    public async Task The_worker_sends_no_email_by_default_and_with_email_on_composes_the_sender_of_acs_with_its_managed_identity_and_the_job()
+    {
+        // E-mail is off unless its App Setting turns it on (D58; BLK-F1-021 part 21f): the sender refuses to send. With it on the worker composes the
+        // sender of ACS (no connection string: the managed identity of the app), the job of each tenant, its fan-out and the addresses of the accounts.
+        // Development validates the whole graph when the host is built; the hosts are not started (nothing is sent and Hangfire has no database here).
+        var notifications = typeof(Jornada.Modules.Notifications.NotificationsModule).Assembly;
+        var senderType = notifications.GetType("Jornada.Modules.Notifications.Email.IEmailSender", throwOnError: true)!;
+
+        var off = WorkerHost.CreateBuilder(["--environment", "Development"]);
+        off.Logging.ClearProviders();
+        off.WebHost.UseTestServer();
+        await using (var host = WorkerHost.Build(off))
+        {
+            host.Services.GetRequiredService(senderType).GetType().Name.ShouldBe("DisabledEmailSender", "e-mail off by default");
+        }
+
+        var on = WorkerHost.CreateBuilder(
+        [
+            "--environment", "Development",
+            "--Notifications:Email:Enabled", "true",
+            "--Notifications:Email:Endpoint", "https://acs.example.com",
+            "--Notifications:Email:SenderAddress", "no-responder@example.com",
+            "--Notifications:Email:WebOrigin", "https://app.example.mx",
+        ]);
+        on.Logging.ClearProviders();
+        on.WebHost.UseTestServer();
+        await using var withEmail = WorkerHost.Build(on);
+
+        withEmail.Services.GetRequiredService(senderType).GetType().Name.ShouldBe("AcsEmailSender");
+        var services = withEmail.Services.GetRequiredService<IServiceProviderIsService>();
+        foreach (var name in new[] { "Jornada.Modules.Notifications.Email.EmailDeliveryJob", "Jornada.Modules.Notifications.Email.EmailDeliveryFanOut" })
+        {
+            services.IsService(notifications.GetType(name, throwOnError: true)!).ShouldBeTrue(name);
+        }
+
+        services.IsService(typeof(Jornada.Infrastructure.Identity.Accounts.IAccountEmailAddresses)).ShouldBeTrue("the address is read when the e-mail is sent");
     }
 
     [Fact]

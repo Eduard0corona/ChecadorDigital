@@ -20,13 +20,16 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 import { useHoldsOverOthers } from '../../app/session';
 import { pageParams, PAGE_SIZE, type Page } from './paging';
+import { rotationAssignedMessage } from './RotationsPage';
 import { LoadingRows, MANAGE_PERMISSION } from './SchedulesPage';
 import { SchedulesTabs } from './SchedulesTabs';
 import { levelLabel, useEveryWorkSchedule, useTargetNames, type TargetName } from './targets';
 
 /** What the pages of a new assignment or of an end leave to the list: what they did, for its message. */
 export type AssignmentsState =
-  { assigned: { code: string; target: string } } | { ended: { code: string; lastDay: string } };
+  | { assigned: { code: string; target: string } }
+  | { ended: { code: string; lastDay: string } }
+  | { ended: { crew: string; lastDay: string } };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -52,6 +55,14 @@ function messageOf(state: unknown, t: ReturnType<typeof useTranslation>['t']): s
   if (isRecord(ended) && typeof ended.code === 'string' && typeof ended.lastDay === 'string') {
     return t(($) => $.page.schedules.assignments.ended, {
       code: ended.code,
+      date: formatLocalDate(ended.lastDay),
+    });
+  }
+
+  // An assignment of a rotation has no template: its message names the crew, as its confirmation does (MINOR of #408).
+  if (isRecord(ended) && typeof ended.crew === 'string' && typeof ended.lastDay === 'string') {
+    return t(($) => $.page.schedules.assignments.endedRotation, {
+      crew: ended.crew,
       date: formatLocalDate(ended.lastDay),
     });
   }
@@ -93,7 +104,8 @@ export function AssignmentsPage() {
   const { t } = useTranslation();
   const headingId = useId();
   const canManage = useHoldsOverOthers(MANAGE_PERMISSION);
-  const message = messageOf(useLocation().state, t);
+  const state: unknown = useLocation().state;
+  const message = rotationAssignedMessage(state, t) ?? messageOf(state, t);
   const list = useAssignmentPages();
   const assignments = useMemo(
     () => list.data?.pages.flatMap((page) => page.items) ?? [],
@@ -101,8 +113,15 @@ export function AssignmentsPage() {
   );
   const nameOf = useTargetNames(assignments);
   const schedules = useEveryWorkSchedule();
-  const scheduleOf = (id: string): TargetName => {
-    const schedule = schedules.items.find((item) => item.id === id);
+  const scheduleOf = (assignment: ScheduleAssignmentView): TargetName => {
+    if (assignment.workScheduleId === null) {
+      // An assignment of a rotation (BLK-F2-003 part 3e) names its crew; the screens of the rotations come later.
+      return t(($) => $.page.schedules.assignments.list.rotation, {
+        crew: assignment.crewCode ?? '',
+      });
+    }
+
+    const schedule = schedules.items.find((item) => item.id === assignment.workScheduleId);
     if (schedule !== undefined) {
       return `${schedule.code} · ${schedule.name}`;
     }
@@ -137,7 +156,7 @@ export function AssignmentsPage() {
       id: 'schedule',
       cell: ({ row }) => (
         <Name
-          name={scheduleOf(row.original.workScheduleId)}
+          name={scheduleOf(row.original)}
           unknown={t(($) => $.page.schedules.assignments.list.unknownSchedule)}
         />
       ),
@@ -171,7 +190,7 @@ export function AssignmentsPage() {
               <Link
                 aria-label={t(($) => $.page.schedules.assignments.list.endLabel, {
                   schedule:
-                    scheduleOf(row.original.workScheduleId) ??
+                    scheduleOf(row.original) ??
                     t(($) => $.page.schedules.assignments.list.unknownSchedule),
                   target:
                     targetOf(row.original) ??

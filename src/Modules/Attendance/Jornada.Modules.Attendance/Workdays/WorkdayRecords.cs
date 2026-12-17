@@ -13,18 +13,20 @@ namespace Jornada.Modules.Attendance.Workdays;
 
 /// <summary>
 /// The row of <c>att.WorkdayRecord</c> of a workday the engine calculated (06 ENT-WorkdayRecord, BLK-F1-017 part 17c-1): pure, without I/O or clock. The
-/// columns of the blocks to come (lateness, permissions, absences, overtime, premiums, period and its close) are not written: they keep their value, zero,
-/// false or null until those blocks write them. The version of the agreement it is tied to is written since BLK-F1-020 part 20h.
+/// columns of the blocks to come (lateness, permissions, absences, overtime, emergency, period and its close) are not written: they keep their value,
+/// zero, false or null until those blocks write them. The version of the agreement it is tied to is written since BLK-F1-020 part 20h, and the flags of
+/// Sunday, rest day and holiday of RN-049 since BLK-F2-003 part 3j.
 /// </summary>
 internal static class WorkdayRecords
 {
     /// <summary>
     /// The version of the calculation (06 <c>CalculationVersion</c>): it grows when the engine changes what it calculates from the same inputs, so a row of
     /// an older version can be told apart and recalculated. 2 since BLK-F1-020 part 20h: a row of version 1 carries <c>NoAgreement</c> whatever the worker
-    /// accepted, and no <c>AgreementVersionId</c>. <c>SUPUESTO:</c> no sweep recalculates the rows of version 1 (there are no productive data yet): each
-    /// one is fixed by the next recalculation of its date.
+    /// accepted, and no <c>AgreementVersionId</c>. 3 since BLK-F2-003 part 3j: a row of an older version has <c>IsSundayWork</c> false and
+    /// <c>RestDayWorkMinutes</c> and <c>HolidayWorkMinutes</c> zero, whatever the day (RN-049). <c>SUPUESTO:</c> no sweep recalculates the rows of an
+    /// older version (there are no productive data yet): each one is fixed by the next recalculation of its date (<c>SUPUESTO</c> 104 of BLK-F2-003).
     /// </summary>
-    public const int CalculationVersion = 2;
+    public const int CalculationVersion = 3;
 
     /// <summary>The length of <c>RuleSetVersion</c> (06: <c>vc(32)</c>): the first 128 bits of the SHA-256 of <c>PolicyVersionsJson</c>, in hexadecimal.</summary>
     public const int RuleSetVersionLength = 32;
@@ -79,6 +81,9 @@ internal static class WorkdayRecords
         record.EffectiveMinutes = time.EffectiveMinutes;
         record.ProvisionalMinutes = time.ProvisionalMinutes;
         record.DisputedMinutes = time.DisputedMinutes;
+        record.RestDayWorkMinutes = workday.RestDayWorkMinutes;
+        record.HolidayWorkMinutes = workday.HolidayWorkMinutes;
+        record.IsSundayWork = workday.IsSundayWork;
         record.IsOpen = workday.Flags.HasFlag(WorkdayFlags.Open);
         record.OpenUntilUtc = Utc(workday.OpenUntil);
         record.IsIncomplete = workday.Flags.HasFlag(WorkdayFlags.Incomplete);

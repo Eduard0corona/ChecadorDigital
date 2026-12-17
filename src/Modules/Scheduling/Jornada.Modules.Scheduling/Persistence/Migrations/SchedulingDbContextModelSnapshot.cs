@@ -18,7 +18,7 @@ namespace Jornada.Modules.Scheduling.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("sched")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -281,6 +281,10 @@ namespace Jornada.Modules.Scheduling.Persistence.Migrations
 
                     b.HasIndex("WorkScheduleId");
 
+                    b.HasIndex("TenantId", "ShiftRotationId");
+
+                    b.HasIndex("TenantId", "WorkWeekDistributionId");
+
                     b.HasIndex("TenantId", "TargetType", "TargetId", "ValidFrom");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "TargetType", "TargetId", "ValidFrom"), new[] { "ValidTo" });
@@ -299,6 +303,171 @@ namespace Jornada.Modules.Scheduling.Persistence.Migrations
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.ShiftOverride", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsHolidayWorkDesignation")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("WorkdayDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EmployeeId", "WorkdayDate")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ShiftOverride_TenantId_EmployeeId_WorkdayDate");
+
+                    b.ToTable("ShiftOverride", "sched", t =>
+                        {
+                            t.HasCheckConstraint("CK_ShiftOverride_DefinitionJson", "ISJSON([DefinitionJson], VALUE) = 1");
+                        });
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.ShiftRotation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("AnchorDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<short>("CycleLengthDays")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("PositionsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Active")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_ShiftRotation_TenantId_Id");
+
+                    b.HasIndex("TenantId", "Name", "Id");
+
+                    b.ToTable("ShiftRotation", "sched", t =>
+                        {
+                            t.HasTrigger("TR_ShiftRotation_ContentImmutable");
+
+                            t.HasCheckConstraint("CK_ShiftRotation_CycleLengthDays", "[CycleLengthDays] BETWEEN 2 AND 366");
+
+                            t.HasCheckConstraint("CK_ShiftRotation_PositionsJson", "ISJSON([PositionsJson], ARRAY) = 1");
+
+                            t.HasCheckConstraint("CK_ShiftRotation_Status", "[Status] IN ('Active', 'Inactive')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.ShiftRotationCrew", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ShiftRotationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CrewCode")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<short>("OffsetDays")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("TenantId", "ShiftRotationId", "CrewCode")
+                        .HasName("PK_ShiftRotationCrew");
+
+                    b.ToTable("ShiftRotationCrew", "sched", t =>
+                        {
+                            t.HasCheckConstraint("CK_ShiftRotationCrew_OffsetDays", "[OffsetDays] BETWEEN 0 AND 365");
+                        });
                 });
 
             modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.WorkModeAssignment", b =>
@@ -527,6 +696,76 @@ namespace Jornada.Modules.Scheduling.Persistence.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.WorkWeekDistribution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DailyMinutesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("DocumentAttachmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("LegalRiskAcknowledgedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("UQ_WorkWeekDistribution_TenantId_Id");
+
+                    b.HasIndex("TenantId", "Name", "Id");
+
+                    b.ToTable("WorkWeekDistribution", "sched", t =>
+                        {
+                            t.HasCheckConstraint("CK_WorkWeekDistribution_DailyMinutesJson", "ISJSON([DailyMinutesJson]) = 1");
+
+                            t.HasCheckConstraint("CK_WorkWeekDistribution_Validity", "[ValidTo] IS NULL OR [ValidTo] > [ValidFrom]");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.HolidayCalendarEntry", b =>
                 {
                     b.HasOne("Jornada.Modules.Scheduling.Persistence.HolidayCalendar", null)
@@ -544,6 +783,31 @@ namespace Jornada.Modules.Scheduling.Persistence.Migrations
                         .HasForeignKey("WorkScheduleId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("FK_ScheduleAssignment_WorkSchedule");
+
+                    b.HasOne("Jornada.Modules.Scheduling.Persistence.ShiftRotation", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ShiftRotationId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_ScheduleAssignment_ShiftRotation");
+
+                    b.HasOne("Jornada.Modules.Scheduling.Persistence.WorkWeekDistribution", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "WorkWeekDistributionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_ScheduleAssignment_WorkWeekDistribution");
+                });
+
+            modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.ShiftRotationCrew", b =>
+                {
+                    b.HasOne("Jornada.Modules.Scheduling.Persistence.ShiftRotation", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ShiftRotationId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ShiftRotationCrew_ShiftRotation");
                 });
 
             modelBuilder.Entity("Jornada.Modules.Scheduling.Persistence.WorkModeAssignment", b =>

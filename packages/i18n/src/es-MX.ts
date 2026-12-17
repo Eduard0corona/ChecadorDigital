@@ -135,6 +135,15 @@ export const esMX = {
       employerResolved: 'Aplicada sin acuerdo (en disputa)',
       withdrawn: 'Retirada',
     },
+    // The catalogue of reasons of a correction (`reasonCode` of 07 POST /corrections and of POST /punches/{punchId}/request-invalidation): the one of
+    // UX-022 ("Se me olvidó", "No tenía señal", "Falló la app", "Falló el kiosco", "Otro"), in the voice of the person who proposes it to the worker.
+    reason: {
+      ForgotToPunch: 'Se le olvidó registrar',
+      NoSignal: 'No tenía señal',
+      AppFailure: 'Falló la app',
+      KioskFailure: 'Falló el kiosco',
+      Other: 'Otro',
+    },
   },
   request: {
     status: {
@@ -225,6 +234,9 @@ export const esMX = {
     reason: {
       label: 'Motivo',
       count: '{{count}} de al menos {{min}} caracteres',
+      countMax: '{{count}} de al menos {{min}} caracteres y hasta {{max}}',
+      catalog: 'Tipo de motivo',
+      choose: 'Elige uno',
     },
   },
   period: {
@@ -358,6 +370,8 @@ export const esMX = {
     roles: 'Roles y usuarios',
     assistant: 'Asistente',
     agreements: 'Convenio y aviso de privacidad',
+    // UX-099 (09 §3.5: "Privacidad: ARCO y retención"; BLK-F1-033 part 33j-3): today its tab "Retención por litigio".
+    privacy: 'Privacidad',
   },
   // The states of Mexico by their INEGI code ("01" to "32"), as the SAT and the IMSS write an address (BLK-F1-008 part 8c-1).
   geo: {
@@ -827,6 +841,54 @@ export const esMX = {
           toggle: 'Usar atajos de teclado',
           on: 'V valida el marcaje abierto, J abre el siguiente y K el anterior. No funcionan mientras escribes en un campo.',
           off: 'Los atajos están desactivados. Usa los botones «Validar», «Siguiente» y «Anterior».',
+          // For whoever proposes corrections (Correction.Propose): I opens "Proponer invalidación" (UX-071).
+          onWithInvalidation:
+            'V valida el marcaje abierto, I propone invalidarlo, J abre el siguiente y K el anterior. No funcionan mientras escribes en un campo.',
+          offWithInvalidation:
+            'Los atajos están desactivados. Usa los botones «Validar», «Proponer invalidación», «Siguiente» y «Anterior».',
+        },
+      },
+      // UX-071 "Proponer invalidación" (atajo I; RN-170; BLK-F1-026 part 26g) over 07 POST /punches/{punchId}/request-invalidation: a proposal of the
+      // correction InvalidatePunch to the worker, with a reason of the catalogue and its text. The punch stays under review and in the computation until
+      // the worker accepts it, and nothing changes if they do not (D14): no text ever says the punch was invalidated or removed.
+      invalidation: {
+        propose: 'Proponer invalidación',
+        proposeContext: 'del marcaje de {{name}}',
+        dialog: {
+          title: 'Proponer la invalidación del marcaje {{folio}}',
+          warning:
+            'Es una propuesta a {{name}}, no una invalidación: el marcaje sigue en revisión y cuenta en su jornada hasta que acepte. Si no acepta o no responde, no cambia nada. Verá el motivo que escribas.',
+          confirm: 'Proponer invalidación',
+          // The punch already has a correction without resolving (07 PunchDetail.openCorrectionId): RN-160 and RN-187 let only its proposer or HR replace it.
+          replaces:
+            'Ya tiene una corrección sin resolver: si la propusiste tú o eres de RH, esta propuesta la retira y toma su lugar; si no, no se propondrá nada.',
+        },
+        result: {
+          label: 'Resultado de la propuesta de invalidación',
+          proposed:
+            'Propusiste a {{name}} invalidar el marcaje {{folio}}. Sigue en revisión y cuenta en su jornada hasta que acepte la propuesta; si no la acepta, no cambia nada.',
+          due: 'Tiene hasta el {{date}} para responder.',
+          // 409 without Retry-After: the proposal of that key was already made and its answer lost (07 §1.4).
+          applied:
+            'La propuesta de invalidar el marcaje {{folio}} ya se había enviado, pero su respuesta se perdió. Sigue en revisión y cuenta en su jornada hasta que {{name}} acepte.',
+          notUnderReview: 'No se propuso nada: el marcaje {{folio}} ya no estaba en revisión.',
+          alreadyOpen:
+            'No se propuso la invalidación del marcaje {{folio}}: ya tiene una corrección sin resolver que no puedes reemplazar. Solo quien la propuso o RH pueden hacerlo.',
+          busy: 'No se propuso la invalidación del marcaje {{folio}}: se estaba registrando otro cambio de su trabajador. Intenta de nuevo; conservamos tu motivo.',
+          running:
+            'La propuesta de invalidar el marcaje {{folio}} sigue en proceso. Intenta de nuevo en unos segundos.',
+          ownPunch:
+            'No puedes proponer la invalidación del marcaje {{folio}}: nadie propone correcciones a su propio registro. Pide a otra persona que lo revise.',
+          forbidden: 'No tienes permiso para proponer la invalidación del marcaje {{folio}}.',
+          gone: 'No se propuso la invalidación del marcaje {{folio}}: ya no existe o no puedes proponer correcciones a su trabajador. Un jefe las propone solo si la política de su empresa lo permite.',
+          sequence:
+            'No se propuso la invalidación del marcaje {{folio}}: sin él, otro marcaje de la jornada quedaría fuera de orden (por ejemplo, una salida sin su entrada).',
+          // The answer was lost (no connection, or a 5xx): the API may have made the proposal (07 §1.4). The same reason goes again with the same key.
+          offline:
+            'Sin conexión: no sabemos si se propuso la invalidación del marcaje {{folio}}. Vuelve a enviarla: conservamos tu motivo y no se propondrá dos veces.',
+          serverError:
+            'No sabemos si se propuso la invalidación del marcaje {{folio}}: el servidor no respondió. Vuelve a enviarla: conservamos tu motivo y no se propondrá dos veces.',
+          failed: 'No pudimos proponer la invalidación del marcaje {{folio}}. Intenta de nuevo.',
         },
       },
       // UX-071, the validation in batch (RN-206; BLK-F1-026 part 26f) over 07 POST /punch-reviews/validate-batch: a box per row, "Validar
@@ -871,6 +933,9 @@ export const esMX = {
             ownPunch: 'Marcaje {{folio}} de {{name}}: nadie valida sus propios marcajes.',
             notUnderReview:
               'Marcaje {{folio}} de {{name}}: ya no estaba en revisión. Te mostramos su estado actual.',
+            // For a role that does not read the punches (no Punch.View): its state is not read again.
+            notUnderReviewUnread:
+              'Marcaje {{folio}} de {{name}}: ya no estaba en revisión. Aplica los filtros de nuevo para ver la bandeja al día.',
             busy: 'Marcaje {{folio}} de {{name}}: se estaba registrando otro cambio de su trabajador. Sigue seleccionado para que lo intentes de nuevo.',
             failed: 'Marcaje {{folio}} de {{name}}: no se validó.',
           },
@@ -886,6 +951,9 @@ export const esMX = {
           running: 'La validación del lote sigue en proceso. Intenta de nuevo en unos segundos.',
           applied:
             'El lote ya se había aplicado, pero su respuesta se perdió. Te mostramos el estado de cada marcaje en la lista.',
+          // The same, for a role that does not read the punches (no Punch.View): nothing is read again, so the marks go and the inbox is applied again.
+          appliedUnread:
+            'El lote ya se había aplicado, pero su respuesta se perdió. Quitamos sus marcas: aplica los filtros de nuevo para ver la bandeja al día.',
           gone: 'No se validó ninguno: uno o más marcajes ya no están en tu bandeja (ya no existen o ya no están a tu alcance). Aplica los filtros de nuevo para ver la bandeja al día.',
           forbidden: 'No se validó ninguno: no tienes permiso para validar estos marcajes.',
           invalid:
@@ -1149,7 +1217,7 @@ export const esMX = {
       export: {
         button: 'Exportar CSV',
         busy: 'Exportando…',
-        help: 'El reporte con el periodo y los filtros elegidos, con todas sus filas, en un archivo CSV que abre una hoja de cálculo. Hasta 10,000 filas.',
+        help: 'El reporte con el periodo y los filtros elegidos, con todas sus filas, en un archivo CSV que abre una hoja de cálculo. Hasta 10,000 filas aquí; uno más grande se genera en segundo plano.',
         done: 'Descargamos {{name}}.',
         // 05 §8.3, 07 §2.2 (x-reauth): the CSV of a report needs a recent authentication; the sign-in comes back here with the same filters.
         reauth: {
@@ -1158,9 +1226,61 @@ export const esMX = {
           expired:
             'Exportar un reporte pide que hayas iniciado sesión hace poco, así que no se descargó nada. Confirma tu identidad y vuelve a esta página, con los mismos filtros, para exportarlo.',
         },
-        tooLarge: {
-          title: 'El reporte es demasiado grande para exportarlo',
-          body: 'Pasa de 10,000 filas y no cabe en un solo archivo. Acota el periodo, los filtros o la agrupación y vuelve a exportar.',
+        // 09 UX-111 "> 10,000 filas → segundo plano" (RF-REP-012, D54; 07 POST /exports/reports, BLK-F1-032 part 32i-2): the same report with every row in
+        // the queue of exports, once the person asks for it. No notice is promised: N-29 is not connected yet (PREGUNTA ABIERTA 9 of the note of 32).
+        background: {
+          title: 'El reporte es demasiado grande para descargarlo aquí',
+          body: 'Pasa de 10,000 filas. Podemos generarlo en segundo plano, con todas sus filas, y dejarlo en el centro de descargas. También puedes acotar el periodo, los filtros o la agrupación y volver a exportar.',
+          button: 'Generar en segundo plano',
+          busy: 'Pidiendo el reporte…',
+          done: {
+            title: 'Pedimos tu reporte',
+            body: 'Se genera en segundo plano con el periodo y los filtros elegidos. Búscalo en el centro de descargas: ahí verás cuándo está listo y lo descargarás. El archivo se conserva 7 días.',
+            status: 'Estado',
+            link: 'Seguirlo en el centro de descargas',
+          },
+          // 05 §8.3, 07 §2.2: asking for it needs a recent authentication too; the sign-in comes back here with the same filters.
+          reauth: {
+            title: 'Confirma tu identidad para generarlo',
+            body: 'Generar un reporte en segundo plano pide que hayas iniciado sesión hace poco. Confirma tu identidad y vuelve a esta página.',
+            expired:
+              'Generar un reporte en segundo plano pide que hayas iniciado sesión hace poco, así que no se pidió nada. Confirma tu identidad y vuelve a esta página, con los mismos filtros, para pedirlo.',
+          },
+          optionNotAvailable: {
+            title: 'Este reporte todavía no se genera en segundo plano',
+            body: 'Una de sus opciones aún no está disponible para los archivos en segundo plano. No se pidió nada: cambia la vista o acota el reporte para descargarlo aquí.',
+          },
+          forbidden: {
+            title: 'Sin permiso para exportar',
+            body: 'No tienes permiso para generar este reporte en segundo plano. No se pidió nada. Si crees que es un error, habla con RH.',
+          },
+          notFound: {
+            title: 'No encontramos el reporte o uno de sus filtros',
+            body: 'El reporte o una de las unidades del filtro ya no está disponible para ti. No se pidió nada: revisa los filtros y vuelve a intentarlo.',
+          },
+          conflict: {
+            title: 'Esta solicitud ya está en camino',
+            body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a intentarlo: no se pide dos veces.',
+          },
+          applied: {
+            title: 'Tu reporte quizá ya quedó pedido',
+            body: 'Recibimos esta solicitud, pero se perdió su respuesta. Búscalo en el centro de descargas antes de pedirlo otra vez.',
+            link: 'Ir al centro de descargas',
+          },
+          rateLimited: {
+            title: 'Llegaste al límite de exportaciones',
+            body: 'Tu organización pidió muchas exportaciones en la última hora o ya tiene varias en curso. No se pidió nada: vuelve a intentarlo en {{seconds}} segundos.',
+            bodyNoTime:
+              'Tu organización pidió muchas exportaciones en la última hora o ya tiene varias en curso. No se pidió nada: espera unos minutos y vuelve a intentarlo.',
+          },
+          offline: {
+            title: 'Sin conexión',
+            body: 'No sabemos si la solicitud llegó. Vuelve a intentarlo cuando tengas conexión: si ya había llegado, no se pide dos veces.',
+          },
+          failed: {
+            title: 'No pudimos pedir el reporte',
+            body: 'Vuelve a intentarlo: si la solicitud ya había llegado, no se pide dos veces.',
+          },
         },
         rateLimited: {
           title: 'Espera un momento',
@@ -1353,7 +1473,8 @@ export const esMX = {
         cancel: 'Cancelar',
       },
     },
-    // UX-095, minimal (BLK-F1-004): the templates of schedule and a new fixed or weekly one with its days, its meal and the warnings of the LFT.
+    // UX-095 (BLK-F1-004, BLK-F2-003 part 3m-3): the templates of schedule and a new one of any kind written in the web (days with split segments and
+    // their breaks, flexible or without a schedule) with the warnings of the LFT.
     schedules: {
       title: 'Horarios',
       intro:
@@ -1361,23 +1482,30 @@ export const esMX = {
       newSchedule: 'Nuevo horario',
       created: 'Guardaste el horario {{code}}.',
       assignCreated: 'Asignar este horario',
+      versioned: 'Guardaste la versión {{number}} del horario {{code}}, vigente desde el {{date}}.',
       tabs: {
         label: 'Secciones de horarios',
         templates: 'Plantillas',
+        rotations: 'Rotaciones',
         assignments: 'Asignaciones',
+        overrides: 'Cambios de turno',
       },
       list: {
         title: 'Plantillas',
-        caption: 'Plantillas de horario con su tipo, su jornada y sus horas por semana',
+        caption: 'Plantillas de horario con su tipo, su horario, su jornada y sus horas por semana',
         code: 'Clave',
         name: 'Nombre',
         kind: 'Tipo',
+        schedule: 'Horario',
         workdayType: 'Jornada',
         weekly: 'Horas por semana',
         validFrom: 'Vigente desde',
         warnings: 'Con advertencias aceptadas',
         noWorkday: 'Sin jornada',
         more: 'Ver más horarios',
+        actions: 'Acciones',
+        newVersion: 'Nueva versión',
+        newVersionLabel: 'Nueva versión del horario {{code}}',
       },
       kinds: {
         Fixed: 'Fijo',
@@ -1403,10 +1531,43 @@ export const esMX = {
         Sat: 'Sábado',
         Sun: 'Domingo',
       },
+      // The days inside a sentence ("de lunes a viernes").
+      dayNames: {
+        Mon: 'lunes',
+        Tue: 'martes',
+        Wed: 'miércoles',
+        Thu: 'jueves',
+        Fri: 'viernes',
+        Sat: 'sábado',
+        Sun: 'domingo',
+      },
+      // The types of a break of a template (RN-026).
+      breakTypes: {
+        Meal: 'Comida',
+        Rest: 'Descanso',
+        Personal: 'Personal',
+        Lactation: 'Lactancia',
+        UncountedTravel: 'Traslado que no cuenta como tiempo trabajado',
+      },
+      // The schedule of a template in the list, read from the definition of its last version as the API gives it.
+      summary: {
+        days: '{{days}}, {{hours}}',
+        split: 'Partido: {{schedule}}',
+        separator: '; ',
+        range: '{{from}} a {{to}}',
+        comma: ', ',
+        and: ' y ',
+        band: 'Banda de entrada de {{start}} a {{end}}',
+        core: 'horas núcleo de {{start}} a {{end}}',
+        daily: '{{duration}} al día',
+        weekly: '{{duration}} a la semana',
+        none: 'Sin días ni horas programados',
+        unknown: 'Definición no disponible',
+      },
       form: {
         title: 'Nuevo horario',
         intro:
-          'Marca los días trabajados con su hora de inicio y de fin. Si todos tienen el mismo horario, la plantilla es fija; si no, es semanal variable. Al guardar se calculan la jornada (diurna, nocturna o mixta) y las horas por semana con los parámetros legales vigentes.',
+          'Elige el tipo de horario y escribe sus días, sus horas y sus pausas. Al guardar se calculan la jornada (diurna, nocturna o mixta) y las horas por semana con los parámetros legales vigentes.',
         code: 'Clave',
         codeHelp: 'Mayúsculas, dígitos, - o _; por ejemplo, OFICINA-9-18.',
         codeError: 'Escribe de 1 a 32 mayúsculas, dígitos, - o _, empezando con letra o dígito.',
@@ -1416,32 +1577,113 @@ export const esMX = {
         validFrom: 'Vigente desde',
         validFromHelp: 'El primer día en que aplica.',
         validFromError: 'Elige el día en que empieza a aplicar.',
+        validFromServer:
+          'Elige otro día: en esa fecha el catálogo normativo no tiene vigentes los parámetros legales que clasifican y revisan la jornada.',
+        kind: {
+          legend: 'Tipo de horario',
+          days: 'Por días y horas',
+          daysHelp:
+            'Cada día trabajado con sus tramos. Si todos tienen los mismos tramos y pausas, la plantilla es fija; si no, es semanal variable.',
+          flexible: 'Flexible',
+          flexibleHelp: 'Una banda de entrada y unas horas objetivo por día o por semana.',
+          unscheduled: 'Sin horario',
+          unscheduledHelp:
+            'Sin días ni horas: se registran las entradas y las salidas y se calculan las horas trabajadas, sin retardos, salidas anticipadas ni faltas automáticas.',
+          serverError:
+            'El tipo de horario no corresponde a lo que escribiste. Revisa el tipo, los días y las horas, y vuelve a guardar.',
+        },
         week: {
           title: 'Días y horas',
-          caption: 'Horario de cada día de la semana',
+          caption: 'Tramos de cada día de la semana',
+          help: 'Para un horario partido, agrega un tramo al día. Cada tramo empieza a la hora en que termina el anterior o después.',
           day: 'Día',
           works: 'Trabaja',
-          start: 'Inicio',
-          end: 'Fin',
+          segments: 'Tramos',
+          continuous: 'Jornada continua',
           worksLabel: '{{day}}, trabaja',
           startLabel: '{{day}}, inicio',
           endLabel: '{{day}}, fin',
+          segmentStartLabel: '{{day}}, inicio del tramo {{number}}',
+          segmentEndLabel: '{{day}}, fin del tramo {{number}}',
+          continuousLabel: '{{day}}, jornada continua',
+          continuousHelp:
+            'Marca la jornada continua de los días que la tienen: se revisa contra el descanso mínimo del art. 63 con los parámetros legales vigentes.',
+          addSegment: 'Agregar tramo',
+          addSegmentLabel: 'Agregar tramo al {{day}}',
+          removeSegment: 'Quitar',
+          removeSegmentLabel: 'Quitar el tramo {{number}} del {{day}}',
+          copy: 'Usar el horario del {{day}} en los demás días trabajados',
           noneError: 'Marca al menos un día trabajado.',
-          timeError: '{{day}}: escribe la hora de inicio y la de fin.',
-          kindFixed: 'Tipo: fijo, con el mismo horario cada día trabajado.',
-          kindWeekly: 'Tipo: semanal variable, con horarios distintos según el día.',
+          timeError: '{{day}}: escribe la hora de inicio y la de fin de cada tramo.',
+          sameError: '{{day}}: cada tramo termina a una hora distinta de la que empieza.',
+          spanError:
+            '{{day}}: los tramos duran a lo más 24 horas desde el inicio del primero, y cada uno empieza a la hora en que termina el anterior o después.',
+          overlapError:
+            '{{day}}: su horario se cruza con el de otro día. Ajusta los tramos para que no se encimen.',
+          breaksError: '{{day}}: lleva a lo más {{max}} pausas.',
+          kindFixed: 'Tipo: fijo, con los mismos tramos y pausas cada día trabajado.',
+          kindWeekly: 'Tipo: semanal variable, con tramos o pausas distintos según el día.',
         },
-        meal: {
-          legend: 'Comida',
-          enabled: 'Incluye comida',
-          help: 'La ventana en la que se toma la comida, igual cada día trabajado.',
+        breaks: {
+          legend: 'Pausas',
+          help: 'La comida y los descansos del horario: la ventana en la que se toman, cuánto duran, si cuentan como tiempo trabajado y si se registra su inicio y su fin.',
+          same: 'Las mismas pausas todos los días trabajados',
+          sameHelp:
+            'Desmárcala para dar a cada día sus propias pausas. Si la vuelves a marcar, todos los días toman las del primer día trabajado.',
+          flexHelp: 'Las pausas son las mismas cada día trabajado.',
+          dayLegend: 'Pausas del {{day}}',
+          none: 'Sin pausas.',
+          item: 'Pausa {{number}}',
+          type: 'Tipo',
           from: 'Desde',
           to: 'Hasta',
           minutes: 'Duración (minutos)',
           computable: 'Cuenta como tiempo trabajado',
           punchRequired: 'Se registra su inicio y su fin',
-          windowError: 'Escribe la hora de inicio y la de fin de la ventana de comida.',
-          minutesError: 'Escribe una duración de 1 a 480 minutos.',
+          add: 'Agregar pausa',
+          addLabel: 'Agregar pausa al {{day}}',
+          remove: 'Quitar',
+          removeLabel: 'Quitar la pausa {{number}}',
+          removeDayLabel: 'Quitar la pausa {{number}} del {{day}}',
+          typeError: 'Elige el tipo de la pausa.',
+          otherError: 'Revisa los datos de esta pausa.',
+          timeError: 'Escribe la hora de inicio y la de fin de la ventana.',
+          outsideError: 'La ventana queda fuera de los tramos del día.',
+          outsideDaysError: 'La ventana queda fuera de los tramos de {{days}}.',
+          minutesError: 'Escribe una duración de 1 a {{max}} minutos, lo que dura la ventana.',
+          minutesAnyError: 'Escribe una duración de 1 minuto a lo que dura la ventana.',
+          lactationError:
+            'La pausa de lactancia siempre cuenta como tiempo trabajado (art. 170 fr. IV).',
+          flexError:
+            'Las pausas que no cuentan como tiempo trabajado, más el objetivo diario si lo hay, suman a lo más 24 horas.',
+        },
+        flex: {
+          band: 'Banda de entrada',
+          bandHelp: 'De qué hora a qué hora se puede entrar.',
+          bandStart: 'Inicio de la banda de entrada',
+          bandEnd: 'Fin de la banda de entrada',
+          core: 'Con horas núcleo',
+          coreHelp:
+            'Las horas en que hay que estar presente. Empiezan dentro de la banda de entrada.',
+          coreStart: 'Inicio de las horas núcleo',
+          coreEnd: 'Fin de las horas núcleo',
+          target: 'Horas objetivo',
+          daily: 'Por día trabajado',
+          weekly: 'Por semana',
+          hours: 'Horas',
+          minutes: 'Minutos',
+          days: 'Días que se trabajan',
+          bandStartError: 'Escribe la hora en que se abre la banda de entrada.',
+          bandEndError:
+            'Escribe la hora en que se cierra la banda de entrada, distinta de la que se abre.',
+          coreStartError:
+            'Escribe la hora de inicio de las horas núcleo, dentro de la banda de entrada.',
+          coreEndError: 'Escribe la hora de fin de las horas núcleo, distinta de la de inicio.',
+          dailyError:
+            'Escribe un objetivo de 1 minuto a 24 horas por día, con los minutos de 0 a 59.',
+          weeklyError:
+            'Escribe un objetivo de 1 minuto a 168 horas por semana, con los minutos de 0 a 59.',
+          daysError: 'Marca al menos un día que se trabaja.',
         },
         warnings: {
           title: 'El horario excede lo que permite la LFT',
@@ -1452,8 +1694,88 @@ export const esMX = {
           title: 'No puedes crear plantillas de horario',
           body: 'Solo quien tiene alcance sobre toda la organización crea plantillas de horario. Puedes consultarlas.',
         },
+        unknown: {
+          title: 'No sabemos si se guardó la plantilla',
+          body: 'Se perdió la respuesta del servidor. Vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+        },
+        // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After its first save is still running; without it, it was done and its answer lost.
+        running: {
+          title: 'La plantilla todavía se está guardando',
+          body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+        },
+        applied: {
+          body: 'La plantilla ya se había guardado, pero se perdió su respuesta. Búscala por su clave en la lista de horarios.',
+          link: 'Ir a los horarios',
+        },
         submit: 'Guardar horario',
         cancel: 'Cancelar',
+      },
+      // A new version of a template in use, from its first day (RF-TUR-001 CA2; BLK-F2-003 part 3m-4).
+      version: {
+        title: 'Nueva versión del horario {{code}}',
+        intro:
+          'Una plantilla en uso no se edita: escribe cómo queda desde una fecha y se guarda como una versión nueva. El formulario empieza con la última versión, que se conserva en el historial y aplica hasta el día anterior al de la nueva.',
+        scope:
+          'Desde ese día, las asignaciones de esta plantilla toman la versión nueva. Las rotaciones y los cambios de turno siguen con el turno de la versión que nombran.',
+        name: 'Nombre',
+        kind: 'Tipo',
+        last: 'Última versión',
+        lastValue: 'Versión {{number}}, desde el {{date}}',
+        schedule: 'Horario',
+        validFrom: 'Vigente desde',
+        validFromHelp:
+          'El primer día en que aplica la versión nueva, posterior al {{date}}: el primer día de la versión {{number}}.',
+        validFromError: 'Elige el día en que empieza a aplicar la versión nueva.',
+        afterError:
+          'Elige un día posterior al {{date}}, el primer día de la versión {{number}}: el historial no se reescribe.',
+        conflictError:
+          'La plantilla ya tiene una versión que empieza ese día o después. Vuelve a leerla y elige un día posterior al de su última versión.',
+        kindFixed:
+          'Tipo: fijo, con los mismos tramos y pausas cada día trabajado. Una versión nueva no cambia el tipo de la plantilla.',
+        kindFixedDiffers:
+          'Tipo: fijo. Para guardar la versión, cada día trabajado lleva los mismos tramos y pausas.',
+        kindWeekly: 'Tipo: semanal variable. Una versión nueva no cambia el tipo de la plantilla.',
+        notFixedError:
+          'Esta plantilla es fija: cada día trabajado lleva los mismos tramos y pausas. Iguala los días, o crea una plantilla semanal variable con «Nuevo horario».',
+        unscheduled:
+          'Una plantilla sin horario no tiene días ni horas que cambiar, así que no lleva versiones nuevas.',
+        unknownKind: 'Esta página todavía no escribe versiones de las plantillas de este tipo.',
+        unreadable:
+          'No pudimos leer la última versión de esta plantilla, así que la versión nueva no puede empezar desde ella.',
+        notFound: 'Esa plantilla de horario no existe.',
+        back: 'Volver a los horarios',
+        submit: 'Guardar versión',
+        cancel: 'Cancelar',
+        changed:
+          'Otra versión de la plantilla se guardó antes que esta, así que no se guardó la que enviaste. Puede ser de otra persona, o tuya si se perdió la respuesta de un guardado anterior. Vuelve a leerla: el formulario empieza otra vez desde su última versión; repite tus cambios si aún hacen falta.',
+        reload: 'Volver a leer la plantilla',
+        renewed:
+          'La plantilla tiene una versión más reciente que la que leíste: la versión {{number}}, desde el {{date}}. Si es la que guardaste, ya está en el historial. El formulario empieza ahora desde ella.',
+        forbidden: {
+          title: 'No puedes agregar versiones a las plantillas de horario',
+          body: 'Solo quien tiene alcance sobre toda la organización agrega versiones a las plantillas de horario. Puedes consultarlas.',
+        },
+        removed: {
+          title: 'La plantilla ya no existe',
+          body: 'Vuelve a la lista de horarios.',
+        },
+        minors: {
+          title: 'Esta versión no se puede guardar',
+          body: 'Le programaría a un trabajador menor de edad al que se asigna la plantilla lo que prohíben los artículos 177 y 178 de la LFT, como trabajar en domingo o en un día de descanso obligatorio, horas extra o una jornada más larga que la de su edad. No es una advertencia que se pueda aceptar: cambia el horario o la fecha.',
+        },
+        // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After its first save is still running; without it, it was done and its answer lost.
+        running: {
+          title: 'La versión todavía se está guardando',
+          body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+        },
+        applied: {
+          title: 'La versión ya se había guardado',
+          body: 'Se guardó, pero se perdió su respuesta, así que volvemos a leer la plantilla: el formulario empieza desde su última versión, ya en el historial.',
+        },
+        unknown: {
+          title: 'No sabemos si se guardó la versión',
+          body: 'Se perdió la respuesta del servidor. Vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+        },
       },
       assignments: {
         intro:
@@ -1461,6 +1783,8 @@ export const esMX = {
         newAssignment: 'Nueva asignación',
         assigned: 'Asignaste el horario {{code}} a {{target}}.',
         ended: 'Terminaste la asignación del horario {{code}}. Su último día es el {{date}}.',
+        endedRotation:
+          'Terminaste la asignación de la rotación, cuadrilla {{crew}}. Su último día es el {{date}}.',
         wholeTenant: 'toda la organización',
         list: {
           caption: 'Asignaciones de horario con su destino, su plantilla y su vigencia',
@@ -1476,6 +1800,7 @@ export const esMX = {
           more: 'Ver más asignaciones',
           unknownTarget: 'Nombre no disponible',
           unknownSchedule: 'Plantilla no disponible',
+          rotation: 'Rotación, cuadrilla {{crew}}',
         },
         levels: {
           Tenant: 'Toda la organización',
@@ -1520,6 +1845,10 @@ export const esMX = {
             title: 'Otro cambio está en curso',
             body: 'Alguien más está cambiando las asignaciones de ese destino. Vuelve a intentarlo en unos segundos.',
           },
+          minors: {
+            title: 'Este horario no se puede asignar a ese destino',
+            body: 'Le programaría a un trabajador menor de edad lo que prohíben los artículos 177 y 178 de la LFT, como trabajar en domingo o en un día de descanso obligatorio u horas extra. No se guardó: elige otro horario, otras fechas u otro destino.',
+          },
           forbidden: {
             title: 'No puedes asignar horarios',
             body: 'Solo quien tiene alcance sobre toda la organización asigna horarios. Puedes consultarlos.',
@@ -1527,6 +1856,21 @@ export const esMX = {
           notFound: {
             title: 'El destino o la plantilla ya no existen',
             body: 'Vuelve a elegirlos.',
+          },
+          // No answer or a 5xx (07 §1.4; BLK-F2-003 part 3m-7): the API may have saved it.
+          unknown: {
+            title: 'No sabemos si se guardó la asignación',
+            body: 'Se perdió la respuesta del servidor. Vuelve a asignarla: con los mismos datos no se guarda dos veces.',
+          },
+          // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After its first save is still running; without it, it was done and its answer
+          // lost.
+          running: {
+            title: 'La asignación todavía se está guardando',
+            body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a asignarla: con los mismos datos no se guarda dos veces.',
+          },
+          applied: {
+            body: 'La asignación ya se había guardado, pero se perdió su respuesta. Está en la lista de asignaciones.',
+            link: 'Ir a las asignaciones',
           },
         },
         end: {
@@ -1546,6 +1890,315 @@ export const esMX = {
             title: 'No puedes terminar asignaciones',
             body: 'Solo quien tiene alcance sobre toda la organización termina asignaciones. Puedes consultarlas.',
           },
+          // No answer or a 5xx (07 §1.4; BLK-F2-003 part 3m-7): the API may have ended it. The page reads the assignment again, so its end shows above.
+          unknown: {
+            title: 'No sabemos si se terminó la asignación',
+            body: 'Se perdió la respuesta del servidor. Vuelve a terminarla: con el mismo último día no se termina dos veces.',
+          },
+          // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After the first end is still running; without it, it was done and its answer lost.
+          running: {
+            title: 'La asignación todavía se está terminando',
+            body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a terminarla: con el mismo último día no se termina dos veces.',
+          },
+          applied: {
+            body: 'La asignación ya se había terminado, pero se perdió su respuesta. Volvimos a leerla: arriba está el día en que termina.',
+            link: 'Ir a las asignaciones',
+          },
+        },
+      },
+      // UX-095, rotations (BLK-F2-003 part 3m-1): a cycle of days of shift or rest from an anchor, followed by crews with an offset (RN-042).
+      rotations: {
+        intro:
+          'Las rotaciones de tu organización: un ciclo de días de turno o descanso que se repite desde su fecha ancla. Cada cuadrilla lo sigue con su desfase. El ciclo guardado no cambia: a una rotación solo se le agregan cuadrillas.',
+        newRotation: 'Nueva rotación',
+        created:
+          'Guardaste la rotación {{name}}. Asígnala a quienes la siguen con «Asignar» en cada cuadrilla.',
+        saved: 'Guardaste los cambios de la rotación {{name}}.',
+        statuses: {
+          Active: 'Activa',
+          Inactive: 'Inactiva',
+        },
+        list: {
+          caption: 'Rotaciones con su ciclo, su fecha ancla, sus cuadrillas y su estado',
+          name: 'Nombre',
+          cycle: 'Días del ciclo',
+          anchor: 'Fecha ancla',
+          crews: 'Cuadrillas',
+          status: 'Estado',
+          crew: '{{code}} (desfase {{offset}})',
+          warnings: 'Con advertencias aceptadas',
+          more: 'Ver más rotaciones',
+        },
+        empty: {
+          title: 'Todavía no hay rotaciones',
+          body: 'Crea la primera con «Nueva rotación».',
+        },
+        shift: {
+          rest: 'Descanso',
+          hours: '{{start}} a {{end}}',
+          join: ' y ',
+          day: '{{day}}, {{hours}}',
+          template: '{{code}} · {{name}}',
+          named: '{{code}} · {{shift}}',
+          otherVersion: '{{day}} de una versión anterior de su plantilla',
+        },
+        preview: {
+          title: 'Vista previa de 4 semanas',
+          help: 'El día del ciclo que sigue cada cuadrilla, según su desfase. Es solo una vista previa: el horario de cada persona toma también sus descansos semanales, los festivos y los cambios de turno por fecha.',
+          from: 'Ver desde',
+          fromHelp: 'El primer día de la vista previa. Si lo dejas vacío, es la fecha ancla.',
+          waiting:
+            'La vista previa aparece cuando hay fecha ancla, un turno o descanso en cada día del ciclo y al menos una cuadrilla con su desfase.',
+          caption: 'Turno de cada cuadrilla por fecha, desde el {{date}}',
+          date: 'Fecha',
+          crew: 'Cuadrilla {{code}}',
+          day: '{{day}} {{date}}',
+          position: 'Día {{number}}',
+        },
+        detail: {
+          anchor: 'Fecha ancla',
+          length: 'Días del ciclo',
+          status: 'Estado',
+          cycle: 'Ciclo',
+          dayNumber: 'Día {{number}}',
+          unreadable: 'No se pudo leer el ciclo de esta rotación.',
+          crews: 'Cuadrillas',
+          crewsCaption:
+            'Cuadrillas con su desfase y el día del ciclo en que están en la fecha ancla',
+          code: 'Clave',
+          offset: 'Desfase (días)',
+          onAnchor: 'En la fecha ancla',
+          actions: 'Acciones',
+          assign: 'Asignar',
+          assignLabel: 'Asignar la cuadrilla {{code}}',
+          inactive: 'Está inactiva: no se asigna de nuevo, y sus asignaciones siguen.',
+          warnings: 'Advertencias aceptadas al guardarla',
+          edit: 'Editar rotación',
+          back: 'Volver a las rotaciones',
+          notFound: 'Esa rotación no existe.',
+        },
+        form: {
+          newTitle: 'Nueva rotación',
+          editTitle: 'Rotación {{name}}',
+          intro:
+            'Elige la fecha ancla, el turno o descanso de cada día del ciclo y las cuadrillas que lo siguen. Al guardar se revisan los límites de la LFT de los próximos 60 días con los parámetros legales vigentes.',
+          editIntro:
+            'Cambia el nombre o el estado, o agrega cuadrillas. El ciclo y el desfase de una cuadrilla guardada no cambian porque reescribirían los días de quien la sigue: un ciclo distinto es una rotación nueva.',
+          name: 'Nombre',
+          nameError: 'Escribe un nombre de 1 a 200 caracteres.',
+          anchor: 'Fecha ancla',
+          anchorHelp: 'El día 1 del ciclo para una cuadrilla sin desfase.',
+          anchorError: 'Elige la fecha ancla.',
+          status: 'Estado',
+          statusHelp: 'Una rotación inactiva no se asigna de nuevo, y sus asignaciones siguen.',
+          cycle: {
+            legend: 'Ciclo',
+            help: 'Para cada día del ciclo, elige un turno de una plantilla fija o semanal variable activa, o descanso. El día 1 es el de la fecha ancla.',
+            caption: 'Turno o descanso de cada día del ciclo',
+            day: 'Día del ciclo',
+            shift: 'Turno o descanso',
+            actions: 'Acciones',
+            dayNumber: 'Día {{number}}',
+            choiceLabel: 'Día {{number}} del ciclo',
+            placeholder: 'Elige un turno o descanso',
+            add: 'Agregar día',
+            addHelp: 'El día nuevo copia el turno o descanso del último.',
+            remove: 'Quitar',
+            removeLabel: 'Quitar el día {{number}} del ciclo',
+            length: 'Días del ciclo: {{count}}.',
+            choiceError: 'Día {{number}}: elige un turno o descanso.',
+            lengthError: 'El ciclo lleva de 2 a 366 días.',
+            shiftError: 'El ciclo necesita al menos un turno.',
+            noShifts:
+              'No hay plantillas fijas o semanales variables activas con días de trabajo. Crea una en Plantillas para elegir sus turnos.',
+            serverDay: 'Día {{number}}: {{message}}',
+          },
+          crews: {
+            legend: 'Cuadrillas',
+            help: 'Cada cuadrilla sigue el ciclo adelantada por su desfase: con desfase 7, en la fecha ancla está en el día 8 del ciclo.',
+            code: 'Clave',
+            offset: 'Desfase (días)',
+            actions: 'Acciones',
+            codeLabel: 'Cuadrilla {{number}}, clave',
+            offsetLabel: 'Cuadrilla {{number}}, desfase',
+            saved: 'Guardada',
+            add: 'Agregar cuadrilla',
+            remove: 'Quitar',
+            removeLabel: 'Quitar la cuadrilla {{number}}',
+            countError: 'Una rotación lleva de 1 a 100 cuadrillas.',
+            codeError:
+              'Cuadrilla {{number}}: escribe de 1 a 16 mayúsculas, dígitos o _, empezando con letra o dígito.',
+            duplicateError: 'Cuadrilla {{number}}: esa clave ya está en la rotación.',
+            offsetError: 'Cuadrilla {{number}}: escribe un desfase de 0 a {{max}} días.',
+            immutable:
+              'Una cuadrilla guardada no se quita ni cambia su desfase. Vuelve a leer la rotación y agrega solo cuadrillas nuevas.',
+          },
+          warnings: {
+            title: 'La rotación excede lo que permite la LFT',
+            body: 'Revisa las advertencias. Si las aceptas, quedan registradas junto con quién las aceptó.',
+            accept: 'Guardar con estas advertencias',
+          },
+          changed:
+            'La rotación cambió desde que la abriste. Vuelve a leerla y repite tu cambio sobre lo guardado.',
+          reload: 'Volver a leer la rotación',
+          notFound: 'Esa rotación no existe.',
+          shiftGone: {
+            title: 'Un turno elegido ya no existe',
+            body: 'Vuelve a elegir los turnos del ciclo.',
+          },
+          forbidden: {
+            title: 'No puedes crear ni cambiar rotaciones',
+            body: 'Solo quien tiene alcance sobre toda la organización crea o cambia rotaciones. Puedes consultarlas.',
+          },
+          // No answer or a 5xx to a new rotation (07 §1.4; BLK-F2-003 part 3m-7): the API may have saved it.
+          unknown: {
+            title: 'No sabemos si se guardó la rotación',
+            body: 'Se perdió la respuesta del servidor. Vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+          },
+          // 409 Conflict of the same Idempotency-Key of a new rotation (07 §1.4): with Retry-After its first save is still running; without it, it was
+          // done and its answer lost.
+          running: {
+            title: 'La rotación todavía se está guardando',
+            body: 'La enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a guardarla: con los mismos datos no se guarda dos veces.',
+          },
+          applied: {
+            body: 'La rotación ya se había guardado, pero se perdió su respuesta. Búscala por su nombre en la lista de rotaciones.',
+            link: 'Ir a las rotaciones',
+          },
+          submit: 'Guardar rotación',
+          cancel: 'Cancelar',
+        },
+        assignment: {
+          what: 'Qué se asigna',
+          template: 'Una plantilla',
+          rotation: 'Una rotación',
+          rotationField: 'Rotación',
+          crew: 'Cuadrilla',
+          crewHelp: 'El desfase de la cuadrilla dice en qué día del ciclo está quien la sigue.',
+          crewOption: '{{code}} (desfase {{offset}})',
+          rotationError: 'Elige una rotación activa.',
+          crewError: 'Elige una cuadrilla de la rotación.',
+          assigned: 'Asignaste la rotación {{name}}, cuadrilla {{crew}}, a {{target}}.',
+          notFound: {
+            title: 'La rotación, la cuadrilla o el destino ya no existen',
+            body: 'Vuelve a elegirlos.',
+          },
+          warnings: {
+            title: 'La rotación excede lo que permite la LFT en este destino',
+            body: 'Revisa las advertencias, que van desde el primer día de la asignación. Si las aceptas, quedan registradas junto con quién las aceptó.',
+            accept: 'Asignar con estas advertencias',
+          },
+        },
+      },
+      // UX-095, changes of shift by date (BLK-F2-003 part 3m-2): what a worker has scheduled on one day instead of what their assignment says (RN-040,
+      // step 1), and the designation of a holiday to be worked (art. 75).
+      overrides: {
+        intro:
+          'Un cambio de turno reemplaza, solo en un día, lo que la asignación le programa a un trabajador: un turno de una plantilla o descanso. Busca al trabajador para ver sus cambios.',
+        newOverride: 'Nuevo cambio de turno',
+        saved: 'Guardaste el cambio de turno de {{name}} del {{date}}.',
+        list: {
+          title: 'Cambios de turno de {{name}}',
+          caption:
+            'Cambios de turno de {{name}} por fecha, con lo que se programa, el festivo designado y el motivo',
+          date: 'Fecha',
+          shift: 'Turno o descanso',
+          holiday: 'Festivo',
+          reason: 'Motivo',
+          day: '{{day}} {{date}}',
+          designated: 'Designado para laborarlo (art. 75)',
+          noReason: 'Sin motivo',
+          unreadable: 'No se pudo leer',
+          unavailable: '{{day}} (plantilla no disponible)',
+          loadingShift: '{{day}} (cargando la plantilla…)',
+          more: 'Ver más cambios',
+          filters: 'Fechas',
+          from: 'Desde',
+          to: 'Hasta',
+          filtersHelp: 'Opcional. Sin fechas, se muestran todos sus cambios.',
+          dateError: 'Escribe una fecha válida.',
+          rangeError: 'La fecha final no puede ser anterior a la inicial.',
+          notFound: {
+            title: 'Ese trabajador no existe o no está en tu alcance',
+            body: 'Busca a otro trabajador.',
+          },
+          forbidden: {
+            title: 'No puedes ver los cambios de turno',
+            body: 'Tu rol no permite consultar los cambios de turno de los trabajadores.',
+          },
+        },
+        empty: {
+          title: 'Sin cambios de turno',
+          body: 'Registra uno con «Nuevo cambio de turno».',
+        },
+        form: {
+          title: 'Nuevo cambio de turno',
+          intro:
+            'Elige al trabajador, el día y lo que se le programa ese día: un turno o descanso. El cambio aplica solo ese día y gana a su asignación. Al guardar se revisan los límites de la LFT con los parámetros legales de ese día.',
+          worker: 'Trabajador',
+          workerError: 'Busca y elige al trabajador.',
+          date: 'Día',
+          dateError: 'Elige el día del cambio.',
+          shift: 'Turno o descanso',
+          shiftHelp:
+            'Un turno de una plantilla fija o semanal variable activa, o descanso. Puede ser el turno de otro día de la semana: el del lunes también se puede trabajar un miércoles.',
+          shiftPlaceholder: 'Elige un turno o descanso',
+          shiftError: 'Elige un turno o descanso.',
+          noShifts:
+            'No hay plantillas fijas o semanales variables activas con días de trabajo. Crea una en Plantillas para elegir sus turnos; descanso sí se puede programar.',
+          designation: 'Designar el festivo para laborarlo (art. 75)',
+          designationHelp:
+            'Márcalo si ese día es de descanso obligatorio para el trabajador y debe laborarlo. Un turno en un festivo lo necesita.',
+          reason: 'Motivo',
+          reasonHelp:
+            'Opcional, en una línea. Lo ve quien consulta los cambios del trabajador: no escribas datos de salud ni otros datos personales.',
+          reasonError: 'Escribe el motivo en una línea de hasta 200 caracteres, o déjalo vacío.',
+          server: {
+            workdayDate:
+              'Ese día no se puede cambiar: elige uno en que el trabajador tenga relación laboral y adscripción vigentes, y que el catálogo normativo cubra.',
+            shift:
+              'Ese turno ya no se puede usar: su plantilla está inactiva o ya no es fija ni semanal variable. Elige otro turno o descanso.',
+            shiftDay:
+              'La plantilla ya no trabaja ese día de la semana. Elige otro turno o descanso.',
+            holiday:
+              'Ese día es festivo para el trabajador: para programarle un turno, márcalo como designado para laborarlo (art. 75), o programa descanso.',
+            notHoliday: 'Ese día no es festivo para el trabajador: quita la designación.',
+            duplicate:
+              'El trabajador ya tiene un cambio de turno ese día: revísalo en la lista de sus cambios o elige otro día.',
+          },
+          warnings: {
+            title: 'El cambio excede lo que permite la LFT',
+            body: 'Revisa las advertencias. Si las aceptas, quedan registradas en la bitácora junto con quién las aceptó.',
+            accept: 'Guardar con estas advertencias',
+          },
+          minors: {
+            title: 'Este cambio no se puede guardar',
+            body: 'Le programaría a un trabajador menor de edad lo que prohíben los artículos 177 y 178 de la LFT, como trabajar en domingo o en un día de descanso obligatorio, horas extra o una jornada más larga que la de su edad. No es una advertencia que se pueda aceptar: elige otro turno, descanso u otro día.',
+          },
+          notFound: {
+            title: 'No encontramos al trabajador o el turno',
+            body: 'Puede que el trabajador ya no esté en tu alcance o que la plantilla del turno ya no exista. Vuelve a elegirlos.',
+          },
+          forbidden: {
+            title: 'No puedes cambiar turnos',
+            body: 'Tu rol no permite cambiar el turno de los trabajadores.',
+          },
+          unknown: {
+            title: 'No sabemos si se guardó el cambio',
+            body: 'Se perdió la respuesta del servidor. Vuelve a guardarlo: con los mismos datos no se guarda dos veces.',
+          },
+          // 409 Conflict of the same Idempotency-Key (07 §1.4): with Retry-After its first save is still running; without it, it was done and its answer
+          // lost.
+          running: {
+            title: 'El cambio todavía se está guardando',
+            body: 'Lo enviaste hace un momento y todavía se procesa. Espera unos segundos y vuelve a guardarlo: con los mismos datos no se guarda dos veces.',
+          },
+          applied: {
+            body: 'El cambio de turno ya se había guardado, pero se perdió su respuesta. Está en la lista de cambios del trabajador.',
+            link: 'Ver sus cambios de turno',
+          },
+          submit: 'Guardar cambio de turno',
+          cancel: 'Cancelar',
         },
       },
     },
@@ -4125,6 +4778,221 @@ export const esMX = {
         body: 'Todavía no hay invitaciones; mientras, puedes capturar a tus trabajadores en Personas.',
         add: 'Capturar un trabajador',
       },
+      // UX-090 "Incluye el control de retención por litigio" (D28; BLK-F1-033 part 33j-3): the way to UX-099, apart from the steps, which it does not
+      // count.
+      legalHolds: {
+        title: 'Retención por litigio',
+        body: 'Cuando un juicio, una inspección o una auditoría pidan conservar datos, congela aquí su depuración. No es un paso para operar.',
+        link: 'Ir a retención por litigio',
+      },
+    },
+    // UX-099, "Privacidad: ARCO y retención" (09 §3.5, §5.5; BLK-F1-033 part 33j-3): today its tab "Retención por litigio". The tabs "Solicitudes ARCO"
+    // (part 33j-2) and "Retención" (BLK-F2-001) add their words here when they arrive.
+    privacy: {
+      title: 'Privacidad',
+      tabs: {
+        label: 'Secciones de privacidad',
+        legalHolds: 'Retención por litigio',
+      },
+    },
+    // The tab "Retención por litigio" of UX-099 (D28, RF-AUT-008, PRV-025; 07 API-Privacy-Admin): the holds of 06 ENT-LegalHold, which 09 calls
+    // "congelamientos", their placement and their release.
+    legalHolds: {
+      title: 'Retención por litigio',
+      intro:
+        'Un congelamiento suspende la depuración de las categorías de datos que nombra, de un trabajador, un centro de trabajo, una razón social o toda la organización, mientras dure un juicio, una inspección o una auditoría. Lo que cubre no se borra hasta que se levanta.',
+      zone: 'Las fechas y horas son de la Ciudad de México.',
+      add: 'Nuevo congelamiento',
+      placed:
+        'Colocaste el congelamiento del expediente {{caseReference}}. La depuración ya omite lo que cubre.',
+      released:
+        'Levantaste el congelamiento del expediente {{caseReference}}. La depuración vuelve a aplicar a lo que cubría, según sus plazos.',
+      wholeTenant: 'Toda la organización',
+      self: 'Tú',
+      someone: 'Otra persona de la organización',
+      dateTime: '{{date}} a las {{time}}',
+      scopes: {
+        Employee: 'Trabajador',
+        WorkSite: 'Centro de trabajo',
+        Employer: 'Razón social',
+        Tenant: 'Organización',
+      },
+      statuses: {
+        Active: 'Activo',
+        Released: 'Levantado',
+      },
+      // 06 ENT-RetentionPolicy `DataCategory`, in its order, with what each one holds (`Compliance.Contracts.Retention.DataCategory`).
+      categories: {
+        TimeRecord: 'Registros de jornada',
+        Requests: 'Solicitudes y avisos',
+        Location: 'Ubicación de los registros',
+        Selfie: 'Fotos de verificación',
+        Network: 'Red y navegador',
+        RiskSignals: 'Señales de riesgo',
+        HealthDocuments: 'Incapacidades y sus comprobantes',
+        Audit: 'Bitácora de auditoría',
+        Account: 'Cuenta y contacto',
+        Notifications: 'Notificaciones',
+      },
+      categoryHelp: {
+        TimeRecord: 'Marcajes, jornadas, correcciones, convenios y consentimientos.',
+        Requests: 'Permisos, vacaciones, avisos de retardo y horas extra.',
+        Location: 'Las coordenadas precisas de cada registro.',
+        Selfie: 'Las fotos tomadas al registrar.',
+        Network: 'La dirección IP y el navegador de cada registro.',
+        RiskSignals: 'Las señales de riesgo y su revisión humana.',
+        HealthDocuments: 'Las incapacidades y sus documentos, sin diagnóstico.',
+        Audit: 'Quién hizo qué y cuándo.',
+        Account: 'La cuenta de acceso y los datos de contacto.',
+        Notifications: 'Los avisos de la app y sus envíos.',
+      },
+      filters: {
+        label: 'Filtrar la lista',
+        status: 'Estado',
+        scope: 'Alcance',
+        any: 'Todos',
+        subject: 'Solo los congelamientos de este alcance:',
+        clearSubject: 'Ver los de todos',
+      },
+      list: {
+        caption: 'Congelamientos por litigio, del más reciente al más antiguo',
+        scope: 'Alcance',
+        caseReference: 'Expediente y motivo',
+        period: 'Periodo de los datos',
+        status: 'Estado',
+        placed: 'Creado',
+        allDays: 'Todos los días',
+        since: 'Desde el {{from}}',
+        until: 'Hasta el {{to}}',
+        between: 'Del {{from}} al {{to}}',
+        unknownName: 'Nombre no disponible',
+        choose: 'Elige un congelamiento de la lista para ver su detalle.',
+        more: 'Cargar más',
+      },
+      empty: {
+        title: 'Todavía no hay congelamientos',
+        body: 'Coloca uno cuando un juicio, una inspección o una auditoría pidan conservar datos que de otro modo se depurarían.',
+      },
+      emptyFiltered: {
+        title: 'Ningún congelamiento coincide con los filtros',
+        body: 'Cambia o quita los filtros para ver otros.',
+      },
+      subjectNotFound: {
+        title: 'No encontramos ese alcance',
+        body: 'Ese trabajador, centro de trabajo o razón social no existe en tu organización o no está en tu alcance.',
+      },
+      detail: {
+        title: 'Congelamiento del expediente {{caseReference}}',
+        scope: 'Alcance',
+        categories: 'Categorías congeladas',
+        period: 'Periodo de los datos',
+        caseReference: 'Expediente',
+        reason: 'Motivo',
+        status: 'Estado',
+        placedAt: 'Creado',
+        placedBy: 'Creado por',
+        releasedAt: 'Levantado',
+        releasedBy: 'Levantado por',
+        releaseReason: 'Motivo del levantamiento',
+        id: 'Identificador',
+        onlySubject: 'Ver solo los congelamientos de este alcance',
+        release: 'Levantar',
+        close: 'Cerrar el detalle',
+      },
+      release: {
+        title: 'Levantar el congelamiento del expediente {{caseReference}}',
+        body: 'Al levantarlo, la depuración vuelve a aplicar a lo que cubría, según sus plazos. El congelamiento sigue en la lista como levantado, y la bitácora guarda quién lo levantó y cuándo.',
+        reason: 'Motivo del levantamiento',
+        reasonHelp: 'Obligatorio, hasta 400 caracteres.',
+        reasonError: 'Escribe el motivo, de hasta 400 caracteres.',
+        confirm: 'Levantar congelamiento',
+        cancel: 'Cancelar',
+        changed:
+          'El congelamiento cambió desde que lo leíste, así que no se levantó. Volvimos a leer la lista: revísalo y vuelve a intentarlo.',
+        released:
+          'No se levantó: el congelamiento ya no está activo, o se colocó hace un instante según el reloj del servidor. Volvimos a leer la lista; si sigue activo, vuelve a intentarlo.',
+        notFound:
+          'Ese congelamiento ya no existe o no está en tu alcance. Volvimos a leer la lista.',
+        busy: 'Otra operación de retención de tu organización está en curso, así que no se levantó. Intenta de nuevo en unos momentos.',
+        running:
+          'Tu solicitud anterior para levantarlo sigue en curso. Espera unos segundos y vuelve a intentarlo.',
+        applied:
+          'Esta solicitud ya se había aplicado, pero su respuesta no llegó. Volvimos a leer la lista para mostrar cómo quedó.',
+        precondition:
+          'No pudimos enviar la versión del congelamiento que leíste. Volvimos a leer la lista; vuelve a intentarlo.',
+        unreachable:
+          'No sabemos si se levantó, porque la respuesta no llegó. Volvimos a leer la lista; si sigue activo, vuelve a intentarlo: la misma solicitud no se aplica dos veces.',
+        forbidden: {
+          title: 'No puedes levantar congelamientos',
+          body: 'Levantar un congelamiento es del administrador de la organización.',
+        },
+      },
+      form: {
+        title: 'Nuevo congelamiento',
+        intro:
+          'Congela la depuración de las categorías de datos que elijas, para un alcance y, si quieres, solo para los datos de un periodo. El expediente y el motivo quedan en el congelamiento; la bitácora guarda solo su huella.',
+        scope: 'Alcance',
+        scopes: {
+          Employee: 'Un trabajador',
+          WorkSite: 'Un centro de trabajo',
+          Employer: 'Una razón social',
+          Tenant: 'Toda la organización',
+        },
+        workSite: 'Centro de trabajo',
+        workSitePlaceholder: 'Elige un centro',
+        inactiveSite: '{{name}} (inactivo)',
+        employer: 'Razón social',
+        employerPlaceholder: 'Elige una razón social',
+        inactiveEmployer: '{{name}} (inactiva)',
+        search: 'Buscar trabajador',
+        searchHelp:
+          'Escribe su nombre o su número de empleado. Aparecen también quienes ya causaron baja.',
+        results: 'Trabajadores encontrados',
+        noResults: 'Nadie coincide con la búsqueda.',
+        employee: '{{name}} (núm. {{number}})',
+        terminated: '{{label}}, con baja',
+        subjectError: 'Elige a quién o a qué cubre el congelamiento.',
+        categories: 'Categorías de datos que se congelan',
+        categoriesHelp: 'Elige al menos una: solo esas dejan de depurarse.',
+        categoriesError:
+          'Elige al menos una categoría: un congelamiento sin categorías no congela nada.',
+        periodFrom: 'Primer día de los datos',
+        periodTo: 'Último día de los datos',
+        periodHelp: 'Opcional. Sin fechas, cubre los datos de todos los días.',
+        periodFromError: 'Escribe una fecha válida o déjala vacía.',
+        periodToError: 'Escribe una fecha válida, no anterior al primer día, o déjala vacía.',
+        caseReference: 'Expediente',
+        caseReferenceHelp:
+          'El número del juicio o de la inspección, o la referencia del caso. Hasta 120 caracteres.',
+        caseReferenceError: 'Escribe el expediente, de hasta 120 caracteres.',
+        reason: 'Motivo',
+        reasonHelp: 'Por qué se congela. Hasta 400 caracteres.',
+        reasonError: 'Escribe el motivo, de hasta 400 caracteres.',
+        submit: 'Colocar congelamiento',
+        cancel: 'Cancelar',
+        subjectNotFound:
+          'No encontramos ese trabajador, centro de trabajo, razón social u organización en tu alcance, así que no se colocó. Colocar un congelamiento pide alcanzar toda la organización: hoy lo hace el administrador.',
+        busy: 'Otra operación de retención de tu organización está en curso, así que no se colocó. Intenta de nuevo en unos momentos.',
+        running:
+          'Tu solicitud anterior para colocarlo sigue en curso. Espera unos segundos y vuelve a intentarlo.',
+        applied:
+          'Este congelamiento ya se había colocado, pero su respuesta no llegó. Revisa los congelamientos de su alcance.',
+        appliedLink: 'Ver los congelamientos de este alcance',
+        precondition: 'No pudimos enviar la clave de la operación. Vuelve a intentarlo.',
+        unreachable:
+          'No sabemos si se colocó, porque la respuesta no llegó. Vuelve a intentarlo: la misma solicitud no se coloca dos veces.',
+        forbidden: {
+          title: 'No puedes colocar congelamientos',
+          body: 'Colocar un congelamiento es del administrador de la organización, o de RH con una concesión explícita.',
+        },
+      },
+      // 05 §8.3, 07 §2.2: placing or releasing a hold asks for a recent authentication; the sign-in comes back here.
+      reauth: {
+        title: 'Confirma tu identidad',
+        body: 'Colocar o levantar un congelamiento pide que hayas iniciado sesión hace poco. Confirma tu identidad y vuelve a esta página.',
+        expired:
+          'Tu confirmación de identidad venció antes de guardar, así que no se cambió nada. Confírmala de nuevo y vuelve a intentarlo.',
+      },
     },
     // UX-075, the export for the authority (09 §5.4, F-19; BLK-F1-029 part 29j-1): a wizard of 4 steps over POST /exports/authority. The reasons are
     // those of RF-AUT-005 by the exact name the API reads (ExportReasonCode).
@@ -4340,6 +5208,8 @@ export const esMX = {
         copyFolio: 'Copiar el folio de la exportación pedida el {{date}} a las {{time}}',
         packageHash: 'Hash del paquete',
         copyHash: 'Copiar el hash del paquete de la exportación pedida el {{date}} a las {{time}}',
+        // A report has no folio, signed manifest nor verification code (BLK-F1-032 part 32i-2): only the SHA-256 of its file, on its page.
+        noFolio: 'Sin folio',
         more: 'Cargar más',
       },
       copy: {
@@ -4368,6 +5238,25 @@ export const esMX = {
         packageHash: 'Hash del paquete',
         copyPackageHash: 'Copiar el hash del paquete',
         signingKey: 'Llave de firma',
+        // A report in the background (BLK-F1-032 part 32i-2): its id instead of a folio, no signed manifest, and no notice promised while N-29 is not
+        // connected (PREGUNTA ABIERTA 9 of the note of 32).
+        identifier: 'Identificador',
+        copyIdentifier: 'Copiar el identificador',
+        reportNote:
+          'Un reporte no lleva folio, manifiesto firmado ni código de verificación. Para comprobar el archivo descargado, calcula su SHA-256 y compáralo con el de la lista de archivos.',
+        waitingReport:
+          'Todavía no tiene archivos. Esta página se actualiza sola mientras se genera; cuando esté listo, lo descargas aquí.',
+        failedReasons: {
+          ExportAccessRevoked:
+            'No se generó: al llegarle su turno, quien lo pidió ya no tenía permiso para exportar este reporte.',
+          ExportScopeEmpty:
+            'No se generó: al llegarle su turno, el alcance de quien lo pidió ya no incluía a ningún trabajador.',
+          ExportReportRefused:
+            'No se generó: el reporte ya no admite el periodo o los filtros con los que se pidió. Pídelo otra vez desde Reportes.',
+          ExportReportTooLarge:
+            'No se generó: pasa de 1,048,575 filas, lo que cabe en una hoja de cálculo. Acota el periodo o los filtros y pídelo otra vez desde Reportes.',
+        },
+        failedCode: 'Código para soporte: {{code}}.',
         waiting:
           'Todavía no tiene archivos. Te avisaremos cuando esté lista; mientras tanto, esta página se actualiza sola.',
         failed:
@@ -4403,6 +5292,9 @@ export const esMX = {
           'El archivo ya no está disponible (se conserva 7 días). Para descargarlo, pide la exportación otra vez.',
         notReady: 'La exportación todavía no tiene archivos para descargar.',
         notFound: 'No encontramos ese archivo en la exportación.',
+        // D54, D63: the file of a report is downloaded only while the scope of the person reaches every worker in it; otherwise the API answers 404.
+        notFoundReport:
+          'No pudimos darte el enlace: el archivo ya no existe, o tu alcance de hoy ya no incluye a todas las personas que contiene. Si lo necesitas, pide el reporte otra vez desde Reportes.',
         offline: 'Sin conexión. Vuelve a intentarlo cuando tengas conexión.',
         unavailable: 'Ya no se puede descargar',
         // The size of a file, in units of 1,024.
@@ -4426,6 +5318,7 @@ export const esMX = {
         keep: 'No cancelar',
         close: 'Cerrar',
         done: 'Cancelamos la exportación pedida el {{date}} a las {{time}}. Folio: {{folio}}.',
+        doneReport: 'Cancelamos el reporte pedido el {{date}} a las {{time}}.',
         conflict:
           'La exportación ya no está en cola: empezó a generarse o terminó, así que no se canceló.',
         notFound:
@@ -4847,6 +5740,159 @@ export const esMX = {
       roles: 'Las personas de tu organización con sus roles, su alcance y su segundo factor.',
       agreements:
         'El convenio del registro electrónico y el aviso de privacidad de cada razón social, con sus secciones obligatorias y sus versiones, y el contrato de encargo del tratamiento de datos.',
+      privacy:
+        'La retención por litigio: los congelamientos de la depuración de datos que pide un juicio, una inspección o una auditoría.',
+    },
+    // UX-132 "Verificación pública" (RF-AUT-004; BLK-F1-031 part 31f): the public page, without a session, for whoever received a document or an
+    // evidence package. The package is read in the browser; only the code, or the manifest and its signature, go to the platform.
+    verify: {
+      title: 'Verificar un documento',
+      intro:
+        'Comprueba que un documento o un paquete probatorio de Jornada es auténtico y que nadie lo cambió. No necesitas una cuenta.',
+      code: {
+        heading: 'Con el folio o el código',
+        label: 'Folio o código de verificación',
+        help: 'Está impreso en el documento, como V7Q2-K9M4-XP3D. Puedes escribirlo con mayúsculas o minúsculas, con espacios o con guiones.',
+        invalid:
+          'Escribe el código de 12 caracteres (como V7Q2-K9M4-XP3D) o el folio completo del documento.',
+        submit: 'Verificar código',
+        region: 'Resultado del código',
+      },
+      package: {
+        heading: 'Con el paquete o el manifiesto',
+        help: 'Elige el paquete probatorio (.zip) tal como lo recibiste, o su manifest.json con su manifest.jws. Tu navegador compara cada archivo con el manifiesto; a la plataforma solo se envían el manifiesto y su firma.',
+        drop: 'Arrastra aquí el paquete, o el manifiesto con su firma',
+        dropping: 'Suelta los archivos aquí',
+        choose: 'Elegir archivo',
+        chosen: 'Elegiste: {{names}}',
+        none: 'Todavía no eliges ningún archivo.',
+        submit: 'Verificar el paquete',
+        region: 'Resultado del paquete',
+        required: 'Elige el paquete (.zip), o el manifiesto con su firma.',
+        invalidChoice: 'Elige un solo paquete .zip, o el manifest.json con su manifest.jws.',
+        missingSignature: 'Elige también el manifest.jws que acompaña al manifiesto.',
+        missingManifest: 'Elige también el manifest.json que acompaña a la firma.',
+      },
+      progress: {
+        code: 'Consultando el código…',
+        reading: 'Comparando los archivos del paquete con su manifiesto…',
+        asking: 'Consultando el manifiesto y su firma…',
+      },
+      result: {
+        authentic: 'Auténtico — generado el {{date}} por {{employer}} · {{records}}',
+        authenticWithoutRecords: 'Auténtico — generado el {{date}} por {{employer}}',
+        authenticOnly: 'Auténtico',
+        records: '{{formatted}} registro',
+        records_many: '{{formatted}} registros',
+        records_other: '{{formatted}} registros',
+        documentKind: 'Documento: {{kind}}',
+        authenticCode:
+          'La plataforma tiene un documento vigente con ese código o folio. Compara estos datos con los del documento que tienes.',
+        authenticPackage:
+          'Los {{count}} archivos coinciden con su manifiesto, y la plataforma reconoce el manifiesto y su firma.',
+        authenticPackage_one:
+          'El archivo coincide con su manifiesto, y la plataforma reconoce el manifiesto y su firma.',
+        authenticManifest:
+          'La plataforma reconoce el manifiesto y su firma. Los archivos no se compararon: para eso, elige el paquete .zip completo.',
+        noMatch: 'No coincide',
+        noMatchWith: 'No coincide · {{path}}',
+        noMatchCode:
+          'No hay un documento vigente con ese código o folio. Revisa que lo escribiste como aparece en el documento.',
+        noMatchPackage:
+          'Los archivos coinciden con su manifiesto, pero la plataforma no reconoce el manifiesto o su firma: no es un paquete vigente que haya generado Jornada.',
+        noMatchManifest:
+          'La plataforma no reconoce el manifiesto o su firma: no es un paquete vigente que haya generado Jornada.',
+        mismatch:
+          'El paquete no es el que se generó: estos archivos no coinciden con su manifiesto. No se envió nada a la plataforma.',
+        more: 'Y {{count}} archivo más.',
+        more_many: 'Y {{count}} archivos más.',
+        more_other: 'Y {{count}} archivos más.',
+        notCheckedTitle: 'No se pudo comparar · {{path}}',
+        notChecked:
+          'Este navegador no compara archivos de más de 256 MiB, y el paquete no se verificó. Verifícalo con jornada-verify.',
+        otherVersionTitle: 'Este manifiesto es de otra versión',
+        otherVersion:
+          'Esta página lee los manifiestos de la versión 1. Verifica el paquete con jornada-verify.',
+        notZipTitle: 'Este archivo no es un paquete que podamos leer',
+        notZip:
+          'Elige el .zip del paquete tal como lo descargaste, sin abrirlo ni volver a comprimirlo.',
+        noManifestTitle: 'El paquete no trae manifest.json',
+        noManifest:
+          'Todo paquete probatorio de Jornada lo trae. Revisa que elegiste el .zip correcto.',
+        fileErrorTitle: 'No pudimos leer el archivo',
+        fileError: 'Vuelve a elegirlo. Si lo moviste o cambió mientras se leía, elige el nuevo.',
+        unsupportedTitle: 'Este navegador no puede leer el paquete',
+        unsupported:
+          'Usa una versión reciente de Chrome, Edge, Firefox o Safari, o verifica el manifiesto con su firma.',
+        tooLargeTitle: 'No pudimos consultar este manifiesto',
+        tooLarge:
+          'Pesa más de lo que la plataforma recibe en línea. Verifica con el folio o el código del documento, o con jornada-verify.',
+        rateLimitedTitle: 'Espera antes de volver a intentarlo',
+        rateLimited:
+          'Se hicieron muchas verificaciones desde tu red: el límite es de 10 cada 15 minutos. Vuelve a intentarlo en {{count}} segundo.',
+        rateLimited_many:
+          'Se hicieron muchas verificaciones desde tu red: el límite es de 10 cada 15 minutos. Vuelve a intentarlo en {{count}} segundos.',
+        rateLimited_other:
+          'Se hicieron muchas verificaciones desde tu red: el límite es de 10 cada 15 minutos. Vuelve a intentarlo en {{count}} segundos.',
+        rateLimitedNoTime:
+          'Se hicieron muchas verificaciones desde tu red: el límite es de 10 cada 15 minutos. Vuelve a intentarlo en unos minutos.',
+        offlineTitle: 'Sin conexión',
+        offline: 'No pudimos llegar a la plataforma. Revisa tu conexión y vuelve a intentarlo.',
+        failedTitle: 'No pudimos verificar',
+        failed: 'Algo falló de nuestro lado. Vuelve a intentarlo más tarde.',
+        filesMatched:
+          'Los {{count}} archivos sí coinciden con su manifiesto; falta la respuesta de la plataforma.',
+        filesMatched_one:
+          'El archivo sí coincide con su manifiesto; falta la respuesta de la plataforma.',
+        howTo: 'Cómo verificar por tu cuenta',
+      },
+      finding: {
+        DuplicateEntry: '{{path}}: está más de una vez en el paquete.',
+        CaseCollision: '{{path}}: otro archivo tiene el mismo nombre con otras mayúsculas.',
+        UnreadableEntry: '{{path}}: no se pudo leer del .zip (está dañado o cifrado).',
+        TooLarge: '{{path}}: no se comparó, porque pesa más de 256 MiB.',
+        ManifestMalformed: '{{path}}: no tiene la forma de un manifiesto de Jornada.',
+        MissingFile: '{{path}}: el manifiesto lo lista y falta en el paquete.',
+        ExtraFile: '{{path}}: está en el paquete y el manifiesto no lo lista.',
+        SizeMismatch: '{{path}}: su tamaño no es el del manifiesto.',
+        Sha256Mismatch: '{{path}}: su contenido cambió (su SHA-256 no es el del manifiesto).',
+        MissingSignature: '{{path}}: falta la firma del manifiesto.',
+        MissingManifest: '{{path}}: falta el manifiesto.',
+      },
+      kinds: {
+        AuthorityExport: 'Paquete probatorio para la autoridad',
+        EmployeeCertificate: 'Constancia de registro de jornada',
+        VacationStatement: 'Estado de vacaciones',
+        PayrollExport: 'Exportación para la nómina',
+      },
+      months: {
+        jan: 'ene',
+        feb: 'feb',
+        mar: 'mar',
+        apr: 'abr',
+        may: 'may',
+        jun: 'jun',
+        jul: 'jul',
+        aug: 'ago',
+        sep: 'sep',
+        oct: 'oct',
+        nov: 'nov',
+        dec: 'dic',
+      },
+      howTo: {
+        heading: 'Cómo verificar por tu cuenta',
+        intro:
+          'No tienes que confiar en esta página: el paquete trae todo lo necesario para verificarlo sin conexión, con herramientas comunes. Su LEEME.txt explica cada paso.',
+        files:
+          'Los archivos. Calcula el SHA-256 y el tamaño de cada archivo y compáralos con su entrada de files en manifest.json: con sha256sum en Linux, shasum -a 256 en macOS o Get-FileHash en PowerShell. No debe faltar ni sobrar ninguno.',
+        signature:
+          'La firma. manifest.jws es una firma ES256 de los bytes exactos de manifest.json. Se verifica con la llave pública de su kid, que la plataforma publica en el conjunto de llaves.',
+        keys: 'Ver las llaves públicas (JWKS)',
+        chain:
+          'La cadena. jornada-verify y el verificador de referencia en Python recalculan la cadena de hashes, las pruebas de inclusión y los anclajes diarios, sin conexión.',
+        privacy:
+          'Del paquete, esta página solo envía manifest.json y manifest.jws, para que la plataforma busque su huella y compruebe la firma. Los demás archivos no salen de tu navegador.',
+      },
     },
     section: {
       comingTitle: 'Esta sección todavía no está lista',

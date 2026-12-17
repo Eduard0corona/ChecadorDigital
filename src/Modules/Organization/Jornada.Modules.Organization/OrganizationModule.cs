@@ -6,6 +6,7 @@ using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Contracts;
 using Jornada.Modules.Organization.Contracts.Dpa;
 using Jornada.Modules.Organization.Contracts.IntegrationEvents;
+using Jornada.Modules.Organization.Contracts.Recipients;
 using Jornada.Modules.Organization.Employees;
 using Jornada.Modules.Organization.Geofences;
 using Jornada.Modules.Organization.Invitations;
@@ -13,6 +14,7 @@ using Jornada.Modules.Organization.Kiosks;
 using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Network;
 using Jornada.Modules.Organization.Policies;
+using Jornada.Modules.Organization.Recipients;
 using Jornada.Modules.Organization.Structure;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,7 +38,7 @@ public static class OrganizationModule
     /// Registers the module in the container: the context of the <c>org</c> schema, the roles of a person with their cache (<see cref="IAssignedRoles"/>,
     /// 05 §8.5), the structure of the organization for the scope of a permission (<see cref="IEmployeeScopeFilter"/>, 05 §4.6) with the reach of a manager
     /// (<see cref="IManagerReachPolicy"/>), its queries for other modules
-    /// (<see cref="IOrganizationQueries"/>, 05 §3.4) and the command and query
+    /// (<see cref="IOrganizationQueries"/> and the recipients of a notification, <see cref="IRecipientQueries"/>, 05 §3.4) and the command and query
     /// handlers and validators of this assembly (the structure of BLK-F1-002). The host provides the persistence
     /// (<c>AddJornadaPersistence</c>) and the clock (<c>AddJornadaTime</c>).
     /// </summary>
@@ -47,10 +49,17 @@ public static class OrganizationModule
         services.AddTenantDbContext<OrganizationDbContext>(Schema);
         services.AddHybridCache();
         services.AddScoped<IAssignedRoles, AssignedRolesReader>();
+        services.AddScoped<IPersonAccess, PersonAccessReader>();
         services.AddScoped<IEmployeeScopeFilter, OrganizationScopeFilter>();
         services.AddScoped<IManagerReachPolicy, DirectReportsPolicy>();
         services.AddScoped<IOrganizationQueries, OrganizationQueries>();
         services.AddScoped<IReportStructure, ReportStructureQueries>();
+        services.AddScoped<IMinorWorkers, MinorWorkerQueries>();
+
+        // The recipients of a notification (05 §3.4, BLK-F1-021 part 21e-1): the account of the worker comes from identity.TenantMembership, which the API
+        // and the worker may read (db/security/050_identity.sql), so every host that adds the module has it.
+        services.AddScoped<IRecipientQueries, RecipientQueries>();
+        services.AddEmployeeAccounts();
 
         // The people of the tenant come from the schema identity, which only the host that reads it provides (Jornada.Api). Elsewhere (the worker, whose
         // only grant is the role Employee of an activation, which needs no lookup) nobody is a member: it fails closed, and the container still resolves

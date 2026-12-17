@@ -10,6 +10,7 @@ export type ScheduleAssignmentsListParams = {
   targetType?: string;
   targetId?: string;
   workScheduleId?: string;
+  shiftRotationId?: string;
   activeOn?: string;
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   limit?: number | string;

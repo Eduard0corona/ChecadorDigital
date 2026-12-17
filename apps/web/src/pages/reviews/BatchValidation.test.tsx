@@ -634,6 +634,70 @@ describe('the validation in batch (09 UX-071: selección múltiple → "Validar 
     expect(box('Bruno Díaz')).toBeChecked();
   });
 
+  it('drops the marks and asks to apply the filters again after a batch already applied (409 without Retry-After) for a role without Punch.View (MINOR 4908542219)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderReviews(inboxOnly, { batch: () => problem(409, 'Conflict') });
+    await reviewsTable();
+    await user.click(box('Bruno Díaz'));
+    await user.click(box('Carla Méndez'));
+    await user.click(validateSelected(2));
+    await user.click(within(dialog()).getByRole('button', { name: 'Validar 2 marcajes' }));
+
+    // Nothing can be read again, so no text says the list shows their state: the rows stay as the list gave them, without their marks.
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'El lote ya se había aplicado, pero su respuesta se perdió. Quitamos sus marcas: aplica los filtros de nuevo para ver la bandeja al día.',
+    );
+    expect(alert).not.toHaveTextContent('Te mostramos');
+    expect(sent.filter((request) => request.path.startsWith('/api/v1/punches'))).toEqual([]);
+    expect(box('Bruno Díaz')).not.toBeChecked();
+    expect(box('Carla Méndez')).not.toBeChecked();
+    expect(validateSelected(0)).toHaveFocus();
+  });
+
+  it('keeps reading the punches again after a batch already applied for whoever reads them, and says so', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderReviews(hr, {
+      batch: () => problem(409, 'Conflict'),
+      applied: () => true,
+    });
+    await reviewsTable();
+    await user.click(box('Bruno Díaz'));
+    await user.click(validateSelected(1));
+    await user.click(within(dialog()).getByRole('button', { name: 'Validar 1 marcaje' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El lote ya se había aplicado, pero su respuesta se perdió. Te mostramos el estado de cada marcaje en la lista.',
+    );
+    await waitFor(() => {
+      expect(within(rowHeader('Bruno Díaz')).getByText('Válido')).toBeInTheDocument();
+    });
+    expect(
+      sent.filter((request) => request.path === `/api/v1/punches/${bruno.punch.punchId}`),
+    ).toHaveLength(1);
+  });
+
+  it('says a punch no longer under review without promising its state to a role without Punch.View (MINOR 4908542219)', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderReviews(inboxOnly, {
+      batch: (punchIds) => results(punchIds, { [bruno.punch.punchId]: 'InvalidStateTransition' }),
+    });
+    await reviewsTable();
+    await user.click(box('Bruno Díaz'));
+    await user.click(box('Carla Méndez'));
+    await user.click(validateSelected(2));
+    await user.click(within(dialog()).getByRole('button', { name: 'Validar 2 marcajes' }));
+
+    await waitFor(() => {
+      expect(announced()).toHaveTextContent('Se validó 1 de 2 marcajes.');
+    });
+    expect(within(screen.getByRole('alert')).getByRole('listitem')).toHaveTextContent(
+      'Marcaje J-7Q002-M9X002 de Bruno Díaz: ya no estaba en revisión. Aplica los filtros de nuevo para ver la bandeja al día.',
+    );
+    expect(sent.filter((request) => request.path.startsWith('/api/v1/punches'))).toEqual([]);
+    expect(box('Bruno Díaz')).not.toBeChecked();
+  });
+
   it('offers no boxes and no batch to an auditor, who reads the inbox only', async () => {
     renderReviews(auditor);
     await reviewsTable();

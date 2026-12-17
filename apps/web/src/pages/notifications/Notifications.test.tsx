@@ -479,6 +479,28 @@ describe('the inbox of UX-040 (RF-NOT-002)', () => {
     },
   );
 
+  it('frees every notification once one that opens this same page is marked read, since the page stays', async () => {
+    const user = userEvent.setup();
+    const { sent, router } = renderApp(worker, [
+      notification(1, { deepLink: `${INBOX}?x=1` }),
+      punchReviewed(),
+    ]);
+    await inbox();
+
+    await user.click(item('Corrección por revisar'));
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe('?x=1');
+    });
+    expect(router.state.location.pathname).toBe(INBOX);
+    expect(markRequests(sent)).toHaveLength(1);
+    await waitFor(() => {
+      expect(item('Registro revisado')).toBeEnabled();
+    });
+    expect(item('Corrección por revisar')).toBeEnabled();
+    expect(item('Corrección por revisar')).not.toHaveAttribute('aria-busy', 'true');
+  });
+
   it('opens a notification whose text the API could not build, with its generic title and body (21c), like any other', async () => {
     const user = userEvent.setup();
     const { router } = renderApp(worker, [

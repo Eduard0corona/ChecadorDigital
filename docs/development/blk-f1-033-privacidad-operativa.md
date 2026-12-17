@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (14-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) y la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9). En este PR: la parte **33b-2** (esquema ARCO: las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10).
+> **Estado (14-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14). En este PR: la parte **33j-3** (la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15).
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -11,9 +11,13 @@
 > 1. **33a-1 — núcleo puro** (§7, PR #371): legal hold acotado por D56 (persona, centro, razón social o tenant; categorías explícitas; periodo opcional), su ciclo (`Active` → `Released`, con revisión) y la regla pura de `IsHeld()`; `DataCategory` (las 10 de 06); calendario de días hábiles. Sin esquema ni endpoints.
 > 2. **33a-2 — núcleo ARCO** (§8, PR #381): los 8 estados de 06 y su máquina; los plazos de D56 como argumentos (reenvío ≤ 3 días hábiles, alerta preventiva el día hábil 15, determinación en 20, ejecución en 15 más; la ampliación se registra y se justifica, una vez y nunca automática); canales (portal del trabajador o extrabajador, RH, recibida por Jornada como encargado) con folio; la matriz de 08 §4.10 como datos: **procedencia propuesta** por categoría con su fundamento, que decide el responsable; la resolución autorizada por categoría con su SHA-256 sobre JCS; las finalidades propias de Jornada separadas de las del empleador.
 > 3. **33b-1 — esquema de retención** (§9, PR #383): `compl.LegalHold` (con sus categorías), `compl.RetentionRun` y `compl.PurgeLogEntry` (append-only con borrado de retención), con RLS, clases de tabla y restricciones escritas desde el dominio de 33a-1.
-> 4. **33b-2 — esquema ARCO** (§10, este PR): `compl.ArcoRequest` (UQ por folio), `compl.ArcoRequestEvent`, `compl.ArcoResolution` y `compl.ArcoCommandRun` (append-only), con RLS.
-> 5. **33c — contrato por categoría y gate de CI:** `IPersonalDataHandler` e `IRetentionHandler` en `Compliance.Contracts.Retention` (§2), `ILegalHoldQueries.IsHeldAsync` (con las adscripciones de Organization; falla cerrado), la tubería única (`dry-run`, candado por tenant, idempotencia, `HeldSkipped`, `PurgeLogEntry`, `AuditEntry`), `LegalHoldPlacedV1`/`LegalHoldReleasedV1`, el inventario de categorías por almacén y la prueba de arquitectura que lo contrasta con los mecanismos registrados.
-> 6. **33d — API de legal hold:** `GET`/`POST /legal-holds`, `POST /legal-holds/{id}/release` y la revisión (propuesta a 07), con reautenticación, `Idempotency-Key`, el permiso nuevo `LegalHold.Manage` en la matriz, bitácora, outbox, OpenAPI y suite de aislamiento.
+> 4. **33b-2 — esquema ARCO** (§10, PR #391): `compl.ArcoRequest` (UQ por folio), `compl.ArcoRequestEvent`, `compl.ArcoResolution` y `compl.ArcoCommandRun` (append-only), con RLS.
+> 5. **33c — contrato por categoría y gate de CI**, en dos partes:
+>    - **33c-1** (§11, PR #397): `IPersonalDataHandler` e `IRetentionHandler` en `Compliance.Contracts.Retention` con sus firmas fijas (§2), y `ILegalHoldQueries.IsHeldAsync` (con las adscripciones de Organization; falla cerrado). Sin implementaciones en otros módulos.
+>    - **33c-2**, partida en dos por tamaño (cerca de 1 500 líneas por PR): la tubería con sus pruebas sobre SQL llena una parte, y el inventario, el gate y los eventos no dependen de ella.
+>      - **33c-2a** (§12, PR #404): la tubería única (`dry-run`, candado por tenant, idempotencia, `HeldSkipped`, `PurgeLogEntry`, `AuditEntry`, y el filtro de retención legal sobre `IsHeldAsync`), la forma canónica de los ids de `ItemsSha256` y la del resultado verificable (`OutputSha256`).
+>      - **33c-2b** (§13, PR #407): `LegalHoldPlacedV1`/`LegalHoldReleasedV1`, el inventario de categorías por almacén (con los almacenes operativos marcados como tales) y la prueba de arquitectura que lo contrasta con los `IPersonalDataHandler` registrados.
+> 6. **33d — API de legal hold** (§14, PR #410): `GET`/`POST /legal-holds` y `POST /legal-holds/{id}/release`, con reautenticación, `Idempotency-Key`, el permiso nuevo `LegalHold.Manage` en la matriz, bitácora, outbox, OpenAPI y suite de aislamiento. La revisión sigue como propuesta a 07 (§6) y no tiene endpoint.
 > 7. **33e-1 — ARCO, recepción y bandeja:** `POST`/`GET /me/arco-requests`, `POST /arco-requests` (RH, y lo que recibe Jornada), `GET /arco-requests?status=&dueBefore=` y `GET /arco-requests/{id}`; el contacto `privacidad@<dominio-oficial>` configurable (§1). **[docs]**
 > 8. **33e-2 — ARCO, ciclo de vida:** `verify-identity`, `extend` (con motivo), `respond` (la resolución autorizada del responsable), `mark-effected`, `reject` y el reenvío del encargado con constancia; `InvalidStateTransition`, `RequestAlreadyResolved`, `ConflictOfInterest`. **[docs]**
 > 9. **33f — `ArcoDeadlineJob`:** por tenant: reenvío, alerta del día 15, vencida después del día 20 y recordatorio de ejecución; eventos sin datos personales para N-32 (la entrega llega con BLK-F1-021). **[docs]**
@@ -25,7 +29,7 @@
 > 15. **33i-2 — acceso, PDF y entrega**, y `jornada-admin arco acceso`. **[espera 29h]** (licencia de QuestPDF, D62).
 > 16. **33j-1 — portal del trabajador:** UX-043 `/mi/privacidad` en web; la variante móvil va en paralelo con la app (D60).
 > 17. **33j-2 — web de RH:** UX-099 "Solicitudes ARCO".
-> 18. **33j-3 — web:** UX-099 "Retención por litigio" y su entrada desde UX-090.
+> 18. **33j-3 — web** (§15, este PR): UX-099 "Retención por litigio" (lista con filtros y cursor, detalle, "Nuevo congelamiento" y "Levantar" con reautenticación, `Idempotency-Key` e `If-Match`) y su entrada desde UX-090; deja el lugar de la pestaña "Solicitudes ARCO" de 33j-2.
 > 19. **33k — runbook:** `docs/privacy/arco-manual.md` (roles, contacto configurable, responsable operativo y suplente, plantillas para el abogado, reenvío, uso de la herramienta) y `docs/privacy/evidence/`.
 > 20. **33l-1 — simulacros en CI:** TST-098 (a)–(f) sobre los almacenes existentes con datos sintéticos y evidencia fechada; TST-073; registro en los gates solo de lo cubierto por completo.
 > 21. **33l-2 — simulacro en staging real** antes del piloto, operado por el responsable designado (D56). **[#48]** **[espera staging]** (BLK-F0-008 8c-2b y BLK-F1-034).
@@ -54,9 +58,9 @@ D56 deja a esta nota fijar la relación entre el contrato por categoría que pid
 2. **`IPersonalDataHandler` es el contrato completo por categoría y almacén, y extiende al anterior** (`IPersonalDataHandler : IRetentionHandler`). Agrega lo que pide un titular: el **acceso** (lo que recibe), la **rectificación** (cómo se corrige: evento de corrección, edición con bitácora o "no aplica" con fundamento), el **bloqueo** y la **supresión o disociación por titular** que ordena una resolución ARCO. Cada operación que no aplica a la categoría se declara como tal, con su fundamento de 08 §4.10, en lugar de omitirse.
 3. **La retención legal y la auditoría no las implementa el módulo:** las pone la tubería de Compliance, igual para los dos disparadores (plazo o resolución). La tubería es la única entrada a las operaciones que escriben o entregan datos y aporta tenant (RLS) y alcance; folio o corrida; resolución autorizada o política; `dry-run` primero (cuenta sin tocar); un candado de aplicación por tenant compartido con el alta y el levantamiento de holds (control de concurrencia); idempotencia por operación, folio o corrida, categoría y almacén; el filtro de retención legal, que es la regla pura `LegalHolds.Covers` de 33a-1 evaluada con las adscripciones de Organization; `PurgeLogEntry` (con `HeldSkipped`) y `AuditEntry`; y el resultado verificable (conteos y SHA-256 de los ids afectados en forma canónica). El handler **consulta ese filtro** por cada candidato o lo traduce a su consulta, como pide 06 ENT-LegalHold ("todo `IRetentionHandler` consulta `IsHeld(...)` y omite"), y nunca decide la procedencia.
 4. **Consecuencias.** (a) Un módulo registra un handler por categoría y almacén, siempre como `IPersonalDataHandler`: no hay retención sin ARCO, y registrar solo un `IRetentionHandler` lo reporta el gate. (b) La supresión por plazo y la supresión por resolución (`jornada-admin arco suprimir`) ejecutan **el mismo código** del módulo. (c) El `IPersonalDataSource` del borrador (acceso, 33i-1) se funde en `IPersonalDataHandler`: no hay un tercer contrato.
-5. **Inventario y gate (D56).** Compliance publica el inventario de categorías por almacén (las 10 de `DataCategory`, cada una con sus almacenes y el bloque que los construye; tabla de abajo). Una prueba de arquitectura (33c) contrasta el inventario con los `IPersonalDataHandler` de los ensamblados de `src/`: toda pareja categoría-almacén con datos tiene handler o figura como pendiente con su bloque, y ningún handler declara una pareja fuera del inventario. El gate prueba que el mecanismo existe, no que funcione: eso lo prueban TST-073 y TST-098.
+5. **Inventario y gate (D56).** Compliance publica el inventario de categorías por almacén (las 10 de `DataCategory`, cada una con sus almacenes y el bloque que los construye; tabla de abajo). Una prueba de arquitectura (33c-2) contrasta el inventario con los `IPersonalDataHandler` de los ensamblados de `src/`: toda pareja categoría-almacén con datos tiene handler o figura como pendiente con su bloque, y ningún handler declara una pareja fuera del inventario. El gate prueba que el mecanismo existe, no que funcione: eso lo prueban TST-073 y TST-098.
 
-Forma orientativa (las firmas las fija 33c):
+Forma orientativa (las firmas las fijó 33c-1, §11):
 
 ```csharp
 public interface IRetentionHandler
@@ -365,11 +369,11 @@ Desde la raíz, con .NET 10.0.404: `dotnet restore Jornada.slnx --locked-mode`, 
 
 ### Decisiones y `SUPUESTO:`
 
-- `SUPUESTO:` **Las categorías de un hold son una tabla hija**, `compl.LegalHoldCategory`, `AppendOnly` (06 no tiene la columna; §4, `SUPUESTO` 6 y 8; §6). "Al menos una" cruza filas y ningún CHECK la puede sostener: la sostienen el dominio (`LegalHolds.Check`, `CategoriesMissing`) y 33d, que escribe el hold y sus categorías en una transacción. Se recomienda que 33c trate un hold activo sin categorías como dato inconsistente: no suprime nada de su alcance (falla cerrado) y lo reporta, en lugar de leerlo como "nada".
+- `SUPUESTO:` **Las categorías de un hold son una tabla hija**, `compl.LegalHoldCategory`, `AppendOnly` (06 no tiene la columna; §4, `SUPUESTO` 6 y 8; §6). "Al menos una" cruza filas y ningún CHECK la puede sostener: la sostienen el dominio (`LegalHolds.Check`, `CategoriesMissing`) y 33d, que escribe el hold y sus categorías en una transacción. Se recomienda que 33c trate un hold activo sin categorías como dato inconsistente: no suprime nada de su alcance (falla cerrado) y lo reporta, en lugar de leerlo como "nada" (así lo hace 33c-1, §11).
 - `SUPUESTO:` **`LegalHold` es `ContentImmutable`** ("mutable solo en estado", 06): su alcance, su expediente, su motivo y su colocación nunca cambian; un alcance distinto es un levantamiento y un hold nuevo. Un CHECK no ve la fila anterior, así que volver de `Released` a `Active` (borrando el levantamiento) lo impiden el dominio (`DecideRelease` responde `AlreadyReleased`) y 33d, no el esquema.
 - `SUPUESTO:` **`RetentionRun` es `ContentImmutable`** con `Status`, `CompletedAtUtc` y `SummaryJson` mutables. 06 §5.1 solo pone a `PurgeLogEntry` entre las `AppendOnly` (el encabezado de 06 que reúne a las dos dice "— AO", pero el texto marca "(AO)" solo en `PurgeLogEntry`), da a la corrida un estado y un fin opcional, y sus entradas la referencian mientras trabaja: se escribe al empezar y se cierra después. `ContentImmutable` es la clase más estricta que lo permite; su día y su inicio nunca cambian.
-- `SUPUESTO:` **Los estados de una corrida son `Running`, `Completed` y `Failed`** (06 da la columna sin valores): `Running` es el único abierto, y una corrida cerrada, bien o no, dice cuándo terminó. Cómo se reintenta una corrida fallida del mismo día (sobre la misma fila, porque el UQ de 06 no admite otra) lo decide 33c con BLK-F2-001.
-- `SUPUESTO:` **`PurgeLogEntry` lleva desde ahora las columnas de §4, `SUPUESTO` 6:** `ArcoRequestId`, `RetentionRunId` opcional (una operación ARCO no es una corrida), con `CK_PurgeLogEntry_Origin` que exige exactamente una de las dos, e `ItemsSha256` binary(32) `NOT NULL`. Agregar después una columna `NOT NULL` sin valor por defecto a una tabla append-only con filas sería un cambio *contract* que la compuerta de *expand/contract* rechaza. La llave foránea a `compl.ArcoRequest` llega con 33b-2; la forma canónica de los ids que entran al hash la fija 33c.
+- `SUPUESTO:` **Los estados de una corrida son `Running`, `Completed` y `Failed`** (06 da la columna sin valores): `Running` es el único abierto, y una corrida cerrada, bien o no, dice cuándo terminó. Cómo se reintenta una corrida fallida del mismo día (sobre la misma fila, porque el UQ de 06 no admite otra) lo decide 33c-2 con BLK-F2-001.
+- `SUPUESTO:` **`PurgeLogEntry` lleva desde ahora las columnas de §4, `SUPUESTO` 6:** `ArcoRequestId`, `RetentionRunId` opcional (una operación ARCO no es una corrida), con `CK_PurgeLogEntry_Origin` que exige exactamente una de las dos, e `ItemsSha256` binary(32) `NOT NULL`. Agregar después una columna `NOT NULL` sin valor por defecto a una tabla append-only con filas sería un cambio *contract* que la compuerta de *expand/contract* rechaza. La llave foránea a `compl.ArcoRequest` llega con 33b-2; la forma canónica de los ids que entran al hash la fija 33c-2.
 - `SUPUESTO:` **Dos CHECK que 06 no escribe:** un hold siempre nombra su sujeto (nunca el uid vacío, como `LegalHoldProblem.ScopeMissing`) y un hold de `Tenant` nombra a su propio tenant (`ScopeId = TenantId`, como dice el tipo `LegalHoldScopeType.Tenant`). Los dos solo rechazan filas que el dominio tampoco escribe.
 - **`Store` y `Action` son exactamente los de 06.** `Truncated` se conserva aunque ninguna política de 06 ENT-RetentionPolicy termine en truncar (D34), y `Store` no admite la caché ni el dispositivo, que PRV-026 y 05 §9.2 nombran como almacenes de la supresión: los dos son cambios a 06 primero (abajo y `PREGUNTA ABIERTA` 12 y 13).
 - **Cuánto viven estas filas:** un hold y sus categorías, la vida del tenant (nada los purga, levantados o no); la bitácora de purga, 5 años (R-AUD), y solo la borra el rol de retención con un procedimiento firmado y `Jornada.PurgeMode = 'Retention'`; el modo `Retention` no alcanza las categorías de un hold. 06 no le da plazo a la corrida: su purga, después de la de sus entradas (`FK_PurgeLogEntry_RetentionRun`), queda para BLK-F2-001.
@@ -436,7 +440,7 @@ Desde la raíz, con .NET 10.0.404: `dotnet restore Jornada.slnx --locked-mode`, 
 ### Esquema
 
 - **`compl.ArcoRequest`** (`ContentImmutable`): `Id` uid · `TenantId` · `FolioNumber` bigint · `Folio` varchar(16) BIN2 · `Kind` varchar(16) BIN2 · `Controller` varchar(16) BIN2 · `Intake` varchar(24) BIN2 · `Channel` varchar(16) BIN2 · `SubjectEmployeeId` uid? · `RequesterIsSubject` bit · `ReceivedAtUtc` datetime2(3) · `ReceivedDate` date · `Status` varchar(24) BIN2 · `ForwardDueDate` date? · `ForwardedAtUtc` datetime2(3)? · `PreventiveAlertDate` date · `ResponseDueDate` date · `ExtendedAtUtc` datetime2(3)? · `ExtensionReason` nvarchar(1000)? · `AnsweredAtUtc` datetime2(3)? · `OutcomeCode` varchar(32) BIN2? · `EffectDueDate` date? · `RejectionReasonCode` varchar(32) BIN2? · `ClosedAtUtc` datetime2(3)? · `RequestNoteText` nvarchar(1000)? · `ResponseExportJobId` uid? · bloque `[C]`. `PK_ArcoRequest` (`Id`, no agrupada), `CIX_ArcoRequest` único agrupado `(TenantId, FolioNumber)` (la bandeja de un tenant en el orden de sus folios, 33f), `UQ_ArcoRequest_TenantId_Folio` (el UQ de 06), `IX_ArcoRequest_TenantId_Status_ResponseDueDate` (las abiertas por plazo, para `ArcoDeadlineJob` de 33g), `IX_ArcoRequest_TenantId_SubjectEmployeeId` (filtrado por `IS NOT NULL`: las de un trabajador, para el portal de 33e-2) y `UQ_ArcoRequest_TenantId_Id` (la llave de sus eventos, su resolución y la bitácora de purga). CHECK: `FolioNumber` (de 1 a `ArcoFolio.MaxNumber`), `Folio` (el de su número como lo escribe `ArcoFolio.Format`, sin blancos al final), `Kind`, `Controller`, `Intake`, `Channel`, `ChannelOfIntake` (`ArcoRequests.ChannelsOf`), `Portal` (nombra al trabajador, la presenta la persona y nace verificada), `Status`, `ReceivedDate` (la fecha de la zona del tenant, ± un día del instante), `Deadlines` (cada plazo después de la recepción; la alerta antes del fin del plazo de respuesta; el reenvío dentro de él), `Forward` (solo la que Jornada recibió para el empleador tiene día de reenvío, y se reenvía antes de cualquier acto del responsable), `Order` (recepción, reenvío, ampliación, respuesta y cierre en ese orden), `Extension`, `ExtensionReason`, `Answer`, `OutcomeCode`, `Rejection`, `RejectionReasonCode`, `Closed` y `RequestNoteText`. Mutables: `Status`, `ForwardedAtUtc`, `PreventiveAlertDate`, `ResponseDueDate`, `ExtendedAtUtc`, `ExtensionReason`, `AnsweredAtUtc`, `OutcomeCode`, `EffectDueDate`, `RejectionReasonCode`, `ClosedAtUtc`, `RequestNoteText`, `ResponseExportJobId`, `UpdatedAtUtc`, `UpdatedByUserId`.
-- **`compl.ArcoRequestEvent`** (`AppendOnly`): `Id` uid · `TenantId` · `ArcoRequestId` uid · `Act` varchar(16) BIN2 · `FromStatus` varchar(24) BIN2? · `ToStatus` varchar(24) BIN2 · `ActedAs` varchar(24) BIN2 · `RecordedAtUtc` datetime2(3) · `ActorUserId` uid? · `ActorKind` varchar(16) BIN2 · `OnBehalfOfUserId` uid?. `PK_ArcoRequestEvent` (`Id`, no agrupada), `CIX_ArcoRequestEvent` único agrupado `(TenantId, ArcoRequestId, RecordedAtUtc, Id)` (la historia de una solicitud en orden), `UQ_ArcoRequestEvent_TenantId_ArcoRequestId_Act` (cada acto una vez por solicitud) y `FK_ArcoRequestEvent_ArcoRequest` `(TenantId, ArcoRequestId)`. CHECK: `Act`, `FromStatus` (nulo solo en la recepción), `ToStatus`, `ActedAs` (persona, responsable del empleador o Jornada como encargado), `Transition` (una de las 22 filas de `EventRows`; la recepción y los demás actos van en ramas separadas para que un `FromStatus` nulo no deje la condición en "desconocido", que un CHECK deja pasar), `ActorKind` (el `[E]` de 06 §1.4) y `Actor` (una persona con su usuario: `User` o `Support`).
+- **`compl.ArcoRequestEvent`** (`AppendOnly`): `Id` uid · `TenantId` · `ArcoRequestId` uid · `Act` varchar(16) BIN2 · `FromStatus` varchar(24) BIN2? · `ToStatus` varchar(24) BIN2 · `ActedAs` varchar(24) BIN2 · `RecordedAtUtc` datetime2(3) · `ActorUserId` uid? · `ActorKind` varchar(16) BIN2 · `OnBehalfOfUserId` uid?. `PK_ArcoRequestEvent` (`Id`, no agrupada), `CIX_ArcoRequestEvent` único agrupado `(TenantId, ArcoRequestId, RecordedAtUtc, Id)` (la historia de una solicitud en orden), `UQ_ArcoRequestEvent_TenantId_ArcoRequestId_Act` (cada acto una vez por solicitud) y `FK_ArcoRequestEvent_ArcoRequest` `(TenantId, ArcoRequestId)`. CHECK: `Act`, `FromStatus` (nulo solo en la recepción), `ToStatus`, `ActedAs` (persona, responsable del empleador o Jornada como encargado), `Transition` (una de las 22 filas de `EventRows`; la recepción y los demás actos van en ramas separadas para que un `FromStatus` nulo no deje la condición en "desconocido", que un CHECK deja pasar), `ActorKind` (el `[E]` de 06 §1.4) y `Actor` (una persona con su usuario: `User` en su propio nombre, sin `OnBehalfOfUserId`, o `Support` siempre con `OnBehalfOfUserId`; la segunda mitad la agregó 33c-1, §11).
 - **`compl.ArcoResolution`** (`AppendOnly`): `TenantId` · `ArcoRequestId` uid · `CanonicalVersion` int · `DecidedByUserId` uid · `DecidedAtUtc` datetime2(3) · `OutcomeCode` varchar(32) BIN2 · `CanonicalJson` nvarchar(max) · `ResolutionSha256` binary(32). `PK_ArcoResolution` agrupada `(TenantId, ArcoRequestId)` (una por solicitud: en 07 gana la primera resolución), `UQ_ArcoResolution_TenantId_ArcoRequestId_ResolutionSha256` (la llave de sus corridas) y `FK_ArcoResolution_ArcoRequest`. CHECK: `CanonicalVersion` (de 1 a `ArcoResolutions.CanonicalVersion`), `OutcomeCode` y `CanonicalJson` (un objeto JSON).
 - **`compl.ArcoCommandRun`** (`AppendOnly`): `Id` uid · `TenantId` · `ArcoRequestId` uid · `ResolutionSha256` binary(32) · `Measure` varchar(32) BIN2 · `DataCategory` varchar(32) BIN2 · `IsDryRun` bit · `OperatorUserId` uid · `StartedAtUtc` datetime2(3) · `CompletedAtUtc` datetime2(3) · `ItemCount` int · `HeldCount` int · `OutputSha256` binary(32). `PK_ArcoCommandRun` (`Id`, no agrupada), `CIX_ArcoCommandRun` único agrupado `(TenantId, ArcoRequestId, StartedAtUtc, Id)`, `UQ_ArcoCommandRun_Execution` `(TenantId, ArcoRequestId, Measure, DataCategory)` filtrado por `IsDryRun = 0` (una ejecución por medida y categoría; las simulaciones se repiten), `IX_ArcoCommandRun_TenantId_ArcoRequestId_ResolutionSha256` y `FK_ArcoCommandRun_ArcoResolution` `(TenantId, ArcoRequestId, ResolutionSha256)` (la corrida ejecuta exactamente la resolución autorizada). CHECK: `Measure` (sin `None`), `DataCategory` (las diez de 06), `MeasureOfCategory` (una medida que 08 §4.10 ofrece para la categoría: nunca suprimir el registro de jornada ni la bitácora), `Completed` (nunca antes de su inicio) y `Counts` (≥ 0).
 - **`compl.PurgeLogEntry`**: `FK_PurgeLogEntry_ArcoRequest` `(TenantId, ArcoRequestId)` → `ArcoRequest (TenantId, Id)`, la que §9 anunció.
@@ -453,7 +457,7 @@ Desde la raíz, con .NET 10.0.404: `dotnet restore Jornada.slnx --locked-mode`, 
 - `SUPUESTO:` **Una corrida de la herramienta es una medida sobre una categoría**, se escribe al terminar (una corrida que falla no deja fila; cómo se registra el fallo lo decide 33h) y apunta a la resolución por su hash, así que solo ejecuta lo autorizado. Cada medida se ejecuta una vez por solicitud y categoría; las simulaciones (`IsDryRun`) se repiten. `HeldCount` cuenta lo que un legal hold retuvo (D28) y `OutputSha256` es el digest de lo que tocó o entregó.
 - `SUPUESTO:` **`RequestNoteText` y `ExtensionReason` son mutables solo para borrarlos** (06 §5.4: el texto libre se suprime); el esquema no impide cambiarlos por otro texto, lo impide el escritor de 33e.
 - `SUPUESTO:` **Cada acto ocurre una vez por solicitud** (`UQ_ArcoRequestEvent_TenantId_ArcoRequestId_Act`): la máquina no tiene ciclos salvo el reenvío, que se queda en `Received` y el dominio permite una vez (`AlreadyForwarded`); `ArcoVocabularyTests` recorre todos los caminos.
-- `SUPUESTO:` **Actúa siempre una persona con su usuario** (`User`, o `Support` con `OnBehalfOfUserId`), nunca `System` ni `Kiosk`: en D56 nada de una solicitud es automático.
+- `SUPUESTO:` **Actúa siempre una persona con su usuario** (`User` en su propio nombre, o `Support` en nombre de alguien, con `OnBehalfOfUserId`), nunca `System` ni `Kiosk`: en D56 nada de una solicitud es automático. El CHECK de esta parte solo exigía el usuario; desde 33c-1 exige también que `User` no lleve `OnBehalfOfUserId` y que `Support` siempre lo lleve (§11).
 - **La llave foránea de la bitácora de purga** se agrega a una tabla existente; nada escribe todavía `PurgeLogEntry.ArcoRequestId` (la tubería es de 33c), así que se crea con verificación sin fallar. La compuerta de *expand/contract* no marca `AddForeignKey`.
 - **Cuánto viven estas filas:** 06 no da plazo a la solicitud ni a su historia; se conservan con la vida del tenant hasta que BLK-F2-001 defina su retención. Ninguna tabla ARCO tiene `retentionDelete`.
 - **Sin datos personales en logs:** `RequestNoteText` y `ExtensionReason` son texto libre que puede llevar datos personales y nunca van a logs; los eventos, la resolución y las corridas solo llevan ids, vocabularios, conteos y digests.
@@ -494,3 +498,543 @@ No registra requisitos en los gates: PRV-018…021 necesitan el escritor (33e), 
 ### Verificación local
 
 Desde la raíz, con .NET 10.0.404: `dotnet build Jornada.slnx -c Release -warnaserror` (0 advertencias), `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build` (385, con las 7 de `ArcoVocabularyTests`), `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build` (225), `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build` (42), `dotnet ef migrations has-pending-model-changes` del contexto de Compliance (sin cambios), `python3 tools/check_expand_contract.py --base origin/main --head HEAD`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_banned_packages.py`, `python3 .github/scripts/check-pins.py` y `python3 tools/check_conventional_commits.py`. `tests/Jornada.IntegrationTests` compila; sus pruebas (las 8 de `ArcoSchemaTests`, las de `RetentionSchemaTests` y las de aislamiento) corren en CI, que tiene SQL Server en contenedor.
+
+## 11. Contrato por categoría e `IsHeld()` (parte 33c-1)
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contrato por categoría | `Compliance.Contracts/Retention/IRetentionHandler.cs` | `IRetentionHandler` (`Category`, `Store`, `ExpireAsync(RetentionContext, CancellationToken)`) e `IPersonalDataHandler : IRetentionHandler` (`Rectification`, `AccessAsync`, `BlockAsync`, `SuppressAsync`, cada una con `PersonalDataContext` y `CancellationToken`), todas `Task<PersonalDataResult>`. Las firmas que §2 dejaba orientativas. |
+| Almacén y titular | `PersonalDataStore.cs`, `PersonalDataSubject.cs` | `PersonalDataMedium` (`Sql`, `Blob`: exactamente `PurgeLogEntry.Store` de 06) y `PersonalDataStore` (medio y nombre: `schema.Table` o el contenedor de Blob, validados como identificadores). `PersonalDataSubject`: el `EmployeeId`, el `UserId` o los dos, nunca ninguno. |
+| Rectificación | `PersonalDataRectification.cs` | `RectificationRoute` (`CorrectionEvent`, `AuditedEdit`, `NotApplicable`) y `PersonalDataRectification`, que lleva fundamento si y solo si la ruta es `NotApplicable`. `PersonalDataGround`: los cinco fundamentos de la matriz ARCO que valen para todo dato de una categoría (`LegalObligation`, `TimeRecordRequiredByLaw`, `SecurityAndIntegrity`, `CapturedTechnicalDatum`, `RightNotApplicableToCategory`). |
+| Resultado | `PersonalDataResult.cs` | `PersonalDataAction` (los cinco de `PurgeLogEntry.Action` en su orden, más `Delivered` del acceso); `PersonalDataOutcome` (acción, `SubjectRef` seudónimo, conteo ≥ 0 y SHA-256 de 32 bytes de los ids, copiado); `PersonalDataResult` (los resultados, o `NotApplicable(fundamento)`: la operación que no aplica se declara, no se omite). |
+| Contextos | `RetentionContext.cs`, `PersonalDataContext.cs` | `RetentionContext`: tenant, corrida, `RetentionMeasure` (`Block`, `Dissociate`, `Delete`, los de 06 ENT-RetentionPolicy), `RetentionSelection` (`RecordedBefore(instante)` para los plazos por antigüedad, `OfSubjects(titulares)` para los que cuentan desde la baja), `dry-run` y el filtro. `PersonalDataContext`: tenant, solicitud ARCO, titular, `dry-run` y el filtro. Solo ids, enumeraciones, instantes de NodaTime y digests. |
+| Consulta de retención legal | `ILegalHoldQueries.cs` | `ILegalHoldQueries.IsHeldAsync(TenantId, PersonalDataSubject, DataCategory, DateInterval?, CancellationToken)` → `ValueTask<LegalHoldVerdict>`; `ILegalHoldFilter.IsHeldAsync(PersonalDataSubject, DateInterval?, CancellationToken)`, el mismo atado a un tenant y una categoría, que la tubería de 33c-2 da al handler; `LegalHoldVerdict` (`Reason`: `NotHeld`, `CoveredByHold`, `SubjectUnresolved`; `Holds`; `IsHeld`). |
+| Implementación | `Compliance/Retention/LegalHoldQueries.cs`, `LegalHoldVerdicts.cs`; `ComplianceModule.cs` | `LegalHoldQueries` abre el ámbito del tenant del dato (RLS y filtro de EF), resuelve a la persona, la ubica con `IOrganizationQueries.GetEmployeePlacementsAsync`, lee en una sentencia los holds no levantados con todas sus categorías y llama a `LegalHoldVerdicts.Evaluate`, que convierte las filas en los holds de 33a-1 y aplica `LegalHolds.Covering`. Registrada como `AddScoped<ILegalHoldQueries, LegalHoldQueries>()`. |
+| MINOR de #391 | `Compliance/Persistence/ArcoVocabulary.cs`; `Migrations/20261214054030_ArcoRequestEventActorOnBehalfOf.cs` | `CK_ArcoRequestEvent_Actor` nuevo (abajo), con una migración nueva que lo quita y lo vuelve a crear (y la inversa en `Down`) y la instantánea del modelo. La migración de 33b-2 no se toca. |
+| Pruebas | `tests/Jornada.Modules.Compliance.Tests/Retention/LegalHoldVerdictsTests.cs` (7), `PersonalDataContractsTests.cs` (10), `Persistence/ArcoVocabularyTests.cs`; `tests/Jornada.IntegrationTests/LegalHoldQueriesTests.cs` (3), `ArcoSchemaTests.cs` | Abajo, en la trazabilidad. |
+
+### Cómo falla cerrado
+
+`IsHeldAsync` responde "retenido" en lugar de dejar correr una supresión cuando:
+
+- **La persona no se puede resolver:** el `EmployeeId` no es un trabajador del tenant (Organization devuelve `null`), o el `UserId` no tiene trabajador (`ITenantMembers.FindAsync`). Responde `SubjectUnresolved` aunque el tenant no tenga ningún hold.
+- **Un hold activo no tiene categorías:** cubre todas las categorías, siempre dentro de su alcance (un hold de otra persona no retiene nada de esta).
+- **Un hold nombra una categoría que el código no conoce:** igual, todas.
+- **El tipo de alcance no se conoce:** cubre a todos (la rama `_ => true` de 33a-1). La comparación es estricta: `"1"` no es `WorkSite`, como `Enum.Parse` lo leería.
+- **El estado no se conoce:** el hold se toma como activo.
+- **El llamador está en el ámbito de otro tenant:** `TenantScope.Begin` lanza `InvalidOperationException`, y la supresión no ocurre.
+- **La categoría pedida no es una de las diez:** `ArgumentOutOfRangeException`, porque ningún hold podría nombrarla y el dato nunca quedaría retenido.
+
+Los CHECK de 33b-1 ya impiden en la base un tipo, un estado o una categoría desconocidos; solo el hold sin categorías puede existir (son filas aparte). El resto es defensa en profundidad. Lo resuelto así se reporta **sin ids ni datos personales**: el contador `legal_hold.failed_closed` con la etiqueta `status` (`subject_unresolved`, `hold_without_categories`, `category_unknown`, `scope_type_unknown`, `status_unknown`), y para un hold inconsistente un `Warning` con `EventId` 3301 que lleva solo el tipo y el conteo. Una persona sin trabajador se cuenta, pero no se escribe en el log: es normal para un administrador.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El almacén lleva su nombre**, no solo su medio, porque el inventario y el gate de D56 (33c-2) comparan tabla por tabla: un módulo con dos tablas de una categoría registra dos handlers. El nombre es un identificador validado (`schema.Table`, o un contenedor según las reglas de Blob Storage), nunca texto libre. Dispositivo y caché siguen fuera, como en `PurgeLogEntry.Store` (`PREGUNTA ABIERTA` 13).
+- `SUPUESTO:` **Un solo titular para los dos tipos de dato:** el trabajador (`EmployeeId`), el usuario (`UserId`) o los dos. Cuando trae trabajador, `IsHeld()` evalúa ese trabajador aunque también traiga usuario. Con solo usuario, lo resuelve con los miembros del tenant en cualquier estado de la membresía: un extrabajador sigue siendo la misma persona.
+- `SUPUESTO:` **La selección de una corrida** es por antigüedad (`RecordedBefore`, para `FixedDays`) o por titulares cuyo plazo desde la baja venció (`OfSubjects`, para `ActiveAfterTerminationDays` y `BlockedUntilYearsAfterTermination`). La calcula la tubería con la política vigente y las bajas de Organization; el handler nunca lee la política. Las medidas son las de 06 ENT-RetentionPolicy (`Block`, y luego `FinalAction` `Dissociate` o `Delete`), sin truncado.
+- `SUPUESTO:` **`PersonalDataAction` repite `PurgeLogAction` y agrega `Delivered`**, que la tubería registra en la bitácora de auditoría y no en la de purga. `Truncated` se conserva por la misma razón que en 33b-1 (`PREGUNTA ABIERTA` 12).
+- `SUPUESTO:` **Un handler solo declara fundamentos que valen para toda su categoría.** Los que dependen del caso (un hold, una disputa abierta, una relación laboral vigente, la política del centro) los establecen la tubería y la resolución, nunca el handler. Cada nombre es un fundamento de `ArcoGround` que puede fundar una decisión, para que la respuesta cite el mismo código; una prueba lo comprueba.
+- `SUPUESTO:` **El resultado lleva el SHA-256 de los ids, no los ids.** La forma canónica de los ids que entran al hash la fija 33c-2 con la tubería (§9 lo dejaba a 33c). El contrato exige solo 32 bytes y guarda una copia.
+- `SUPUESTO:` **El acceso no entrega los datos a través de este contrato todavía:** `AccessAsync` reporta lo que se entregaría (`Delivered`, conteo y digest). El canal de los datos es el motor de exportación de 33i-1, que agregará un miembro al contrato. Ningún módulo lo implementa todavía, así que agregarlo no rompe nada.
+- `SUPUESTO:` **El filtro se consulta por candidato.** 06 ENT-LegalHold permite también "traducirlo a su consulta"; esa forma de conjunto llega con el primer handler que la necesite (33g-1), como un miembro más de `ILegalHoldFilter`.
+- `SUPUESTO:` **`IsHeldAsync` no recibe un instante:** evalúa ahora, con el reloj del servidor, o en la última colocación leída si es posterior. Un llamador con un instante viejo dejaría fuera un hold reciente (fallaría abierto); un reloj de este servidor atrasado respecto del que colocó el hold, también. Todo hold leído no está levantado, así que congela desde su colocación.
+- `SUPUESTO:` **Los holds y sus categorías se leen en una sola sentencia** (unión externa). Un hold colocado o levantado entre dos lecturas no puede aparecer sin sus categorías, lo que lo retendría todo y lo reportaría sin razón. No se leen el expediente ni el motivo, que son texto libre.
+- `SUPUESTO:` **En el Worker no se resuelve ningún usuario:** su host registra `NoTenantMembers`, así que el dato de quien solo trae `UserId` queda retenido ahí (falla cerrado). La tubería de 33c-2 resuelve al trabajador antes, o pasa el `EmployeeId` (`PREGUNTA ABIERTA` 21).
+- `SUPUESTO:` **Se reporta en cada llamada**, una línea por tipo de anomalía. Una corrida que pregunta por miles de candidatos con un hold inconsistente escribiría una advertencia por candidato; la tubería de 33c-2 puede leer los holds una vez por operación y reportar una vez.
+- **Sin implementaciones en otros módulos**, sin endpoints, sin jobs, sin eventos de integración, sin paquetes nuevos y sin registros en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`. Nada llama todavía a `IsHeldAsync` fuera de las pruebas. Los handlers de Organization y Scheduling que §2 anticipa los escribe la parte que los use; el inventario de 33c-2 los lista como pendientes.
+
+### El MINOR de la revisión de 33b-2 (PR #391, hilos 4908632862 y 4908635820)
+
+`CK_ArcoRequestEvent_Actor` solo exigía que actuara una persona con su usuario. Ahora `User` actúa en su propio nombre (`ActorUserId IS NOT NULL AND OnBehalfOfUserId IS NULL`) y `Support` siempre dice en nombre de quién (`ActorUserId IS NOT NULL AND OnBehalfOfUserId IS NOT NULL`). Un evento append-only que no dice por quién actuó el soporte quedaría así para siempre. El texto sale de `ArcoVocabulary.ActorCheck`, y lo aplica una migración nueva, `20261214054030_ArcoRequestEventActorOnBehalfOf` (`DropCheckConstraint` y `AddCheckConstraint`; `Down` vuelve al CHECK de 33b-2). Ningún código escribe todavía `compl.ArcoRequestEvent`, así que ninguna fila puede incumplirlo al crearse con verificación. `ArcoSchemaTests` suma dos casos: soporte sin `OnBehalfOfUserId`, y un usuario con él.
+
+### `PREGUNTA ABIERTA` (continúan las de §10)
+
+20. **`SupportGrantId` en el evento ARCO.** 06 SupportGrant dice que todas las acciones del soporte llevan `SupportGrantId` en `compl.AuditEntry`, y ENT-ArcoRequestEvent no tiene esa columna. ¿Un acto del soporte sobre una solicitud ARCO lleva su `SupportGrantId` en el evento, o basta la entrada de auditoría? (Basta la auditoría: el evento dice quién actuó y en nombre de quién. Agregar después una columna opcional es un cambio *expand*.)
+21. **El dato de un usuario que no es trabajador.** Un hold se evalúa sobre el trabajador (persona, centro o razón social). Un usuario sin trabajador (un administrador; sus datos de `Account` y `Audit`) no se puede ubicar, así que hoy queda retenido siempre. ¿Se evalúa ese usuario solo contra los holds de `Tenant`, que son los únicos que pueden alcanzarlo, o se agrega un alcance `User` a 06? (Retenido, falla cerrado; lo necesitarán la retención de `Account` en BLK-F2-001 y la supresión de una cuenta en 33h. Recomendación: solo contra los holds de `Tenant`.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| D28, 06 ENT-LegalHold (`IsHeld()` antes de suprimir, con la regla de 33a-1 y las adscripciones de Organization) | `LegalHoldQueries`, `LegalHoldVerdicts` | `LegalHoldVerdictsTests.D28_a_hold_in_force_on_the_person_or_where_they_were_on_the_days_of_the_datum_holds_it_and_says_which`; `LegalHoldQueriesTests.D28_D56_a_datum_is_held_by_the_holds_in_force_of_its_tenant_that_cover_its_category_and_where_the_person_was_placed` |
+| D28 (falla cerrado: persona sin resolver, hold sin categorías o con lo desconocido, otro tenant en el ámbito) | `LegalHoldVerdicts.Evaluate`, `LegalHoldQueries.IsHeldAsync` | `LegalHoldVerdictsTests.D28_a_person_who_cannot_be_resolved_is_held_even_without_any_hold_and_is_reported`, `D56_an_active_hold_without_categories_is_inconsistent_holds_every_category_of_its_scope_and_is_reported`, `D28_a_category_a_kind_of_scope_or_a_state_this_code_does_not_know_holds_instead_of_letting_the_suppression_run`, `D28_a_hold_placed_by_a_clock_ahead_of_this_server_is_in_force_from_the_moment_it_is_read`, `D28_a_category_outside_the_ten_of_06_is_refused_because_no_hold_could_ever_name_it`; `LegalHoldQueriesTests.D28_an_active_hold_without_categories_holds_every_category_of_its_scope_and_what_fails_closed_is_counted_without_ids`, `D28_a_caller_in_the_scope_of_another_tenant_is_refused_instead_of_reading_the_holds_of_either` |
+| D56 (un hold cubre solo sus categorías y su periodo) | `LegalHoldVerdicts` sobre `LegalHolds.Covers` | `LegalHoldVerdictsTests.D56_a_hold_covers_only_its_categories_and_its_period_so_any_other_datum_is_free` |
+| D56, §2 (contrato por categoría: almacén, titular, rectificación con fundamento, operación que no aplica declarada) | `IRetentionHandler`, `IPersonalDataHandler` y sus tipos | `PersonalDataContractsTests.D56_a_store_is_a_table_with_its_schema_or_a_container_never_free_text`, `D56_the_subject_is_a_worker_a_user_or_both_and_never_nobody`, `PRV_019_a_rectification_that_does_not_apply_says_why_and_only_it_does`, `D56_an_operation_that_does_not_apply_to_the_category_is_declared_with_its_ground_instead_of_omitted`, `D56_each_ground_a_handler_declares_is_a_ground_of_the_ARCO_matrix_that_may_found_a_decision` |
+| PRV-023, PRV-020 (corrida y operación del titular con `dry-run` y filtro) | `RetentionContext`, `RetentionSelection`, `PersonalDataContext` | `PersonalDataContractsTests.PRV_023_a_run_selects_by_the_age_of_the_data_or_by_the_people_whose_term_ended_and_carries_the_filter_of_holds`, `PRV_020_an_operation_of_a_titular_names_its_request_its_titular_and_the_filter_of_holds` |
+| PRV-025, PRV-026 (resultado verificable con los valores de la bitácora de 06) | `PersonalDataMedium`, `PersonalDataAction`, `PersonalDataOutcome`, `LegalHoldVerdict` | `PersonalDataContractsTests.PRV_025_the_media_and_the_actions_are_the_values_of_the_purge_log_and_the_access_adds_only_its_delivery`, `PRV_025_an_outcome_is_a_count_and_the_SHA_256_of_the_ids_and_the_handler_cannot_change_it_after_returning_it`, `D28_a_verdict_is_held_unless_no_hold_covers_the_datum_and_a_covering_one_names_its_holds` |
+| SEC-002, TST-049 (los holds de otro tenant nunca llegan a la regla) | `TenantScope.Begin` en `LegalHoldQueries`, RLS de `compl` y `org` | `LegalHoldQueriesTests.D28_D56_a_datum_is_held_by_the_holds_in_force_of_its_tenant_that_cover_its_category_and_where_the_person_was_placed` |
+| Invariante 9, PRV-002, SEC-047 (sin datos personales en logs ni métricas) | `[LoggerMessage]` 3301, `legal_hold.failed_closed` | `LegalHoldQueriesTests.D28_an_active_hold_without_categories_holds_every_category_of_its_scope_and_what_fails_closed_is_counted_without_ids`; reglas R8 y R9 de `Jornada.ArchitectureTests` |
+| D56 (actor del evento ARCO; MINOR de #391) | `ArcoVocabulary.ActorCheck`, migración `ArcoRequestEventActorOnBehalfOf` | `ArcoVocabularyTests.The_check_constraints_are_written_from_the_vocabulary_and_each_lets_through_what_another_check_refuses`; `ArcoSchemaTests.D56_PRV_021_an_event_records_one_act_of_the_machine_by_the_part_its_row_asks_for_and_each_act_once_per_request` |
+
+No registra requisitos en los gates: D28 y PRV-025 se acreditan cuando la tubería (33c-2), la API (33d) y los handlers (33g) los cubran de punta a punta, y TST-073 y TST-098 en 33g-2 y 33l.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **05 §3.4 y §9.2:** las firmas de `IRetentionHandler`, `IPersonalDataHandler`, `ILegalHoldQueries` e `ILegalHoldFilter`, con sus tipos (ya anunciadas en §6).
+- **06 ENT-LegalHold:** `IsHeld(...)` falla cerrado ante una persona sin resolver y un hold sin categorías, y evalúa ahora, con el reloj del servidor; el alcance de un usuario que no es trabajador (`PREGUNTA ABIERTA` 21).
+- **06, eventos de la solicitud:** el bloque `[E]` con `User` en su propio nombre y `Support` siempre con `OnBehalfOfUserId`; `SupportGrantId` si el dueño lo decide (`PREGUNTA ABIERTA` 20).
+
+### Verificación local
+
+Desde la raíz, con .NET 10.0.404:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 402, con las 17 nuevas.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 225.
+- `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build`: 42.
+- `dotnet ef migrations has-pending-model-changes` del contexto de Compliance: sin cambios.
+- `python3 tools/check_expand_contract.py --base origin/main --head HEAD`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_banned_packages.py`, `python3 .github/scripts/check-pins.py`, `python3 tools/check_conventional_commits.py` y `pnpm run format:check`.
+
+`tests/Jornada.IntegrationTests` compila. Sus pruebas (las 3 de `LegalHoldQueriesTests` y los dos casos nuevos de `ArcoSchemaTests`) corren solo en CI, que tiene SQL Server en contenedor.
+
+## 12. Tubería única de los datos personales (parte 33c-2a)
+
+33c-2 se partió en dos por tamaño (plan, punto 5): esta parte trae la tubería, la forma canónica de los ids y del resultado, y sus pruebas; **33c-2b** trae `LegalHoldPlacedV1`/`LegalHoldReleasedV1`, el inventario de categorías por almacén y la prueba de arquitectura. Ninguna de las dos depende de la otra.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Forma canónica de los ids | `Compliance.Contracts/Retention/PersonalDataItems.cs`; `PersonalDataOutcome.Of` en `PersonalDataResult.cs` | `PersonalDataItems.Canonical` y `Sha256` sobre ids `Guid` o llaves `bigint`; `PersonalDataOutcome.Of(acción, sujeto, ids)` cuenta los ids distintos y calcula su digest en una sola pasada. Es la forma de `PurgeLogEntry.ItemsSha256`. |
+| Filtro de retención legal | `Compliance/Retention/LegalHoldFilter.cs`; `LegalHoldReason.EvaluationFailed` y `LegalHoldVerdict.Unevaluated` en `ILegalHoldQueries.cs` | `ILegalHoldFilter` atado al tenant y la categoría de la operación sobre `ILegalHoldQueries.IsHeldAsync`. Cuenta las preguntas (`Asked`) y los "retenido" (`Held`). Si la consulta falla, retiene. |
+| Candado por tenant | `Compliance/Retention/RetentionLocks.cs` | `sp_getapplock` exclusivo sobre `compl.LegalHold/{tenant:N}`, dueño la transacción del comando, espera de 10 s. 33d lo tomará al colocar y levantar holds. |
+| Reglas puras | `Compliance/Retention/PersonalDataOperations.cs` | `PersonalDataOperation` (`Expire`, `Access`, `Block`, `Suppress`); `Allowed` (las acciones que ordena cada operación); `Check` (los cuatro incumplimientos de `PersonalDataProblem`); `Totals`; `Output` (la salida canónica v1) y `Counts` (el resumen por almacén). |
+| Tubería | `Compliance/Retention/PersonalDataPipeline.cs` | Los comandos internos `ExpirePersonalDataCommand` (una categoría de una corrida) y `ExecuteArcoMeasureCommand` (una medida de una resolución sobre una categoría), los dos con `PersonalDataReport`, y su handler `PersonalDataPipeline`. Lo registra el escaneo de `AddJornadaApplication`. |
+| Pruebas | `tests/Jornada.Modules.Compliance.Tests/Retention/PersonalDataOperationsTests.cs` (4), `LegalHoldFilterTests.cs` (2); `tests/Jornada.IntegrationTests/PersonalDataPipelineTests.cs` (3) | Un handler falso de `Location` en `time.PunchLocation` en lugar de los de los módulos (33g en adelante). Los ayudantes de siembra de `LegalHoldQueriesTests` pasan a `internal` para reusarlos. |
+
+### Qué hace una operación, en orden y en una transacción
+
+1. **Ámbito:** el tenant del comando debe ser el del ámbito (`TenantScope`); si no, `InvalidOperationException` y no se lee nada. Todo lo demás corre bajo la RLS de ese tenant.
+2. **Candado:** sin él en 10 s, `409 RetentionBusy`, sin tocar nada.
+3. **Origen:**
+   - Para una corrida, debe existir (`RetentionRunNotFound`) y estar `Running` (`RetentionRunClosed`), con un `SummaryJson` legible (`RetentionRunSummaryUnreadable`).
+   - Para ARCO, la solicitud debe existir (`ArcoRequestNotFound`). La resolución debe ser la del hash dado, su contenido debe dar el hash guardado (JCS) y nombrar a la solicitud; si no, `ArcoResolutionMismatch`. Su decisión para la categoría debe ordenar esa medida (`Deliver`, `Block` o `Suppress`); si no, `403 ArcoMeasureNotResolved`.
+4. **Idempotencia:** una ejecución real ya registrada responde `AlreadyDone` con los totales y el digest que guardó, sin llamar a ningún handler y sin otra entrada de auditoría. En ARCO se pregunta **antes** que el estado de la solicitud: una medida ejecutada responde `AlreadyDone` con su digest aunque la solicitud ya no esté `Answered` (por ejemplo, después de `mark-effected`, 33e-2). Las simulaciones se saltan este paso y siempre corren.
+5. **Estado de la solicitud** (solo ARCO, cuando no hubo `AlreadyDone`): debe estar `Answered` (`ArcoRequestNotAnswered`) y tener trabajador (`ArcoSubjectUnknown`). Una simulación sobre una solicitud que ya no está `Answered` falla aquí.
+6. **Handlers:** los de la categoría, en orden ordinal de su almacén, cada uno con su propio filtro. Dos handlers con el mismo almacén son un error de registro (`InvalidOperationException`).
+7. **Contrato:** cada resultado pasa `Check`. Un incumplimiento lanza `InvalidOperationException` con el almacén y el incumplimiento, nunca con un id, y no se guarda nada de la operación, tampoco en una simulación.
+8. **Resultado:** la salida canónica y su SHA-256 (JCS, `ICanonicalJson` de Integrity); los totales (`ItemCount` sin lo retenido y `HeldCount` con lo retenido).
+9. **Bitácora de purga** (solo en ejecución real): una `PurgeLogEntry` por resultado con conteo mayor que cero, salvo `Delivered`. `Store` es el medio (`Sql`, `Blob`), como pide 06.
+10. **Registro del origen:**
+   - Una corrida guarda en `SummaryJson[categoría][medida]` los totales, `outputSha256` y los conteos por almacén y acción, solo en ejecución real.
+   - ARCO escribe una fila `ArcoCommandRun`, real o simulada, con inicio, fin, operador, conteos y `OutputSha256`.
+11. **Auditoría**, al final: `PersonalDataProcessed` o `PersonalDataSimulated` sobre `RetentionRun` o `ArcoRequest`. El alcance lleva categoría, operación, medida, `dryRun`, conteos y `outputSha256`, sin ids de personas.
+
+### Cómo falla cerrado (D28)
+
+- **La consulta de `IsHeld()` falla** (base de datos, tiempo de espera, una respuesta nula): el filtro responde `EvaluationFailed` (retenido). Lo cuenta en `legal_hold.failed_closed` con `status=evaluation_failed` y escribe un `Warning` (`EventId` 3302) con la categoría y la excepción, sin ids. Una cancelación no es una respuesta: se propaga y no se guarda nada.
+- **La persona no se resuelve**, incluido un trabajador que nadie puede ubicar: `IsHeld()` de 33c-1 ya responde `SubjectUnresolved`. La prueba lo comprueba con un trabajador desconocido, que queda en `HeldSkipped`.
+- **Un handler borra o disocia sin haber preguntado** ni una vez (`ErasedWithoutAskingTheFilter`); **le dijeron "retenido" y no reporta nada retenido** (`HeldButNotSkipped`); **reporta retenido sin que el filtro lo dijera** (`SkippedWithoutHold`); o **reporta una acción que la operación no ordena** (`ActionNotOrdered`, que incluye `Truncated`). En cualquiera de estos casos se revierte todo.
+- **No se puede leer el origen** (el resumen de la corrida, la resolución o su hash): no se toca nada.
+- **Simulación:** nada se borra. Los handlers reciben `DryRun` y la tubería no escribe bitácora de purga ni resumen.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Forma canónica de los ids, versión 1.** Es el arreglo JSON de los ids distintos como cadenas, en orden ordinal ascendente de su texto y escrito como lo escribe JCS (RFC 8785):
+  - un `Guid` va en minúsculas con guiones (`"D"`);
+  - una llave `bigint` va en decimal invariante (así, `"10"` va antes que `"9"`);
+  - ningún id es `[]`;
+  - el id vacío se rechaza.
+
+  Esos caracteres nunca se escapan, así que cualquier JCS da los mismos bytes; una prueba lo compara con el JCS de `jornada-verify` y con vectores calculados fuera de .NET.
+- `SUPUESTO:` **Salida canónica, versión 1** (`OutputSha256`):
+  - Campos de la operación: `v`, `tenant`, `origin`, `originId`, `resolutionSha256` (solo ARCO), `operation`, `measure`, `category` y `dryRun`.
+  - `stores`: cada uno con `store`, `notApplicable` (si la operación no aplica) y `outcomes`, que llevan `action`, `subjectRef` (si lo hay), `items` e `itemsSha256`.
+  - Se omiten los campos nulos, no hay instantes y almacenes y resultados se ordenan. Así, repetir sobre los mismos datos da el mismo digest y el orden de los handlers no importa.
+
+  Es la "salida canónica con su SHA-256" que 33h-1 imprime: el campo de `ArcoCommandRun` decía que la fijaba 33h, y ahora la fija esta parte.
+- `SUPUESTO:` **Una operación es una categoría con una medida sobre todos los almacenes de esa categoría**, en una transacción. La idempotencia "por operación, folio o corrida, categoría y almacén" de §2 queda cubierta porque los almacenes de una operación se guardan todos o ninguno.
+- `SUPUESTO:` **Idempotencia sin esquema nuevo.** Para una corrida, la marca es la entrada de la categoría y la medida en `SummaryJson`. Para ARCO, la fila `ArcoCommandRun` de ejecución, que su UQ de 33b-2 ya hace única. Sin migración.
+- `SUPUESTO:` **Solo una corrida `Running` admite operaciones.** Cómo se reabre una corrida `Failed` del mismo día lo decide el dueño con BLK-F2-001 (`PREGUNTA ABIERTA` 22). Si se reabre la misma fila, el resumen hace que se salte lo ya hecho.
+- `SUPUESTO:` **El candado cubre toda la operación**, también la simulación y el acceso, mientras los handlers trabajan. Una corrida larga hace esperar a la colocación de un hold (33d), y después de 10 s esta recibe `RetentionBusy`. Es el control de concurrencia que §2 pide: ningún hold se coloca ni se levanta entre `IsHeld()` y el borrado que permitió.
+- `SUPUESTO:` **Para borrar o disociar hay que haber preguntado al filtro al menos una vez.** La forma de conjunto que §11 deja para 33g-1 será un miembro de `ILegalHoldFilter` que también cuente como pregunta. El bloqueo no exige preguntar, porque no pierde datos (`PREGUNTA ABIERTA` 23). El acceso ignora los holds, que congelan la supresión, no la entrega.
+- `SUPUESTO:` **Qué acciones ordena cada medida:**
+  - `Expire` con `Delete` solo borra, y con `Dissociate` solo disocia, como dice la política.
+  - `Suppress` de una resolución borra o disocia, según 06 §8 para la categoría.
+  - Las tres pueden reportar `HeldSkipped`.
+- `SUPUESTO:` **Una categoría sin handlers registrados** da una operación vacía que se registra como hecha, sin tocar nada. Si debe fallar lo decide el dueño (`PREGUNTA ABIERTA` 25); 33c-2b deja el inventario listo sin conectarlo (§13).
+- `SUPUESTO:` **Las simulaciones se auditan.** Una simulación ARCO lee los datos de una persona. En una corrida, son una entrada por categoría y día. `AlreadyDone` no se audita: no hizo nada.
+- `SUPUESTO:` **El operador de ARCO lo pasa el comando** (`ArcoCommandRun.OperatorUserId`); el actor de la auditoría viene de `IAuditActorAccessor`. La herramienta de 33h-1 los hace coincidir.
+- `SUPUESTO:` **Los holds no se cachean por operación** (la sugerencia de §11). Cada pregunta consulta. Cachearlos espera al primer handler real con volumen (33g-1).
+- **Sin endpoints, jobs ni eventos**, sin paquetes nuevos, sin migraciones y sin registros en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`. Los comandos los despacharán `RetentionJob` (BLK-F2-001) y `jornada-admin` (33h-1). Rectificar y oponerse no pasan por la tubería (33h-2).
+
+### `PREGUNTA ABIERTA` (continúan las de §11)
+
+22. **Reabrir una corrida fallida del mismo día.** La UQ deja una corrida por tenant y día. ¿Se reabre la misma fila (`Failed` → `Running`, sin `CompletedAtUtc`) o se espera al día siguiente? (Recomendación: reabrir la misma fila. Sus entradas de purga ya la nombran, y el resumen hace que se salte lo hecho. Lo implementa BLK-F2-001.)
+23. **¿El bloqueo consulta la retención legal?** Bloquear no pierde datos, así que la tubería no exige preguntar. ¿Un hold impide también bloquear (por ejemplo, porque el juzgado debe poder leer sin permiso especial), o solo suprimir? (Recomendación: solo suprimir; 06 ENT-LegalHold habla de congelar la supresión.)
+24. **El borrado de un blob no se revierte.** Si un handler de `Blob` borra y luego otro handler incumple el contrato o la transacción falla, el blob queda borrado sin su `PurgeLogEntry`. ¿El handler de `Blob` marca en SQL dentro de la transacción y borra un job después de confirmar (o con *soft delete* del contenedor)? (Recomendación: sí. Lo decide BLK-F1-023 con su handler de `Selfie`.)
+25. **Una categoría sin handlers.** Hoy la operación vacía se registra como hecha. ¿Debe fallar mientras el inventario (33c-2b) diga que la categoría tiene almacenes con datos sin handler? (Recomendación: sí. Una corrida no debe decir "0 borrados" de lo que nadie revisó. Sigue abierta: 33c-2b expone `PersonalDataInventory.WithoutHandler` sin conectarlo a la tubería, §13.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| D28, 06 ENT-LegalHold (todo handler pregunta `IsHeld()` y omite; falla cerrado) | `LegalHoldFilter`, `PersonalDataOperations.Check`, `PersonalDataPipeline` | `LegalHoldFilterTests.D28_the_filter_asks_for_the_tenant_and_category_of_the_operation_and_counts_the_questions_and_the_holds`, `D28_a_question_that_cannot_be_answered_holds_the_datum_and_a_cancellation_is_not_an_answer`; `PersonalDataOperationsTests.D28_each_operation_orders_only_its_actions_and_whatever_erases_or_blocks_may_keep_what_a_hold_covers`, `D28_a_handler_that_erases_without_asking_ignores_a_hold_or_invents_one_is_refused`; `PersonalDataPipelineTests.D28_a_run_counts_first_then_deletes_only_what_no_hold_covers_logs_it_with_the_digest_of_its_ids_and_never_runs_twice`, `D28_a_handler_that_erases_without_asking_IsHeld_is_refused_and_nothing_of_the_operation_is_kept` |
+| PRV-025, PRV-026 (bitácora de purga con `HeldSkipped` y resultado verificable) | `PersonalDataItems`, `PersonalDataOperations.Output`, la bitácora de `PersonalDataPipeline` | `PersonalDataOperationsTests.PRV_025_the_ids_of_an_outcome_are_hashed_distinct_in_ordinal_order_as_a_JCS_array_of_strings`, `PRV_025_the_output_names_no_one_ignores_the_order_of_the_handlers_and_its_totals_separate_what_was_kept`; `PersonalDataPipelineTests.D28_a_run_counts_first_…` |
+| D56, §2 punto 3 (una tubería: `dry-run`, candado por tenant compartido, idempotencia; el mismo código para plazo y resolución) | `PersonalDataPipeline`, `RetentionLocks` | Las tres de `PersonalDataPipelineTests` |
+| PRV-020, 08 §4.10 (solo se ejecuta la resolución autorizada, una vez por medida y categoría) | `ExecuteArcoMeasureCommand` | `PersonalDataPipelineTests.D56_an_ARCO_measure_executes_only_the_authorized_resolution_through_the_same_handlers_once_and_records_its_simulations` |
+| SEC-002 (el tenant del ámbito) | La guarda del handler; la RLS de `compl` y `org` | `PersonalDataPipelineTests.D28_a_handler_that_erases_without_asking_IsHeld_…` (operación de otro tenant) |
+| Invariante 9, PRV-002 (sin datos personales en logs, métricas ni auditoría) | `[LoggerMessage]` 3302, `legal_hold.failed_closed`, alcance de la auditoría | `PersonalDataPipelineTests.D28_a_run_counts_first_…` (alcance sin personas); reglas R8 y R9 de `Jornada.ArchitectureTests` |
+
+No registra requisitos en los gates: D28 y PRV-025 se acreditan cuando la API (33d) y los handlers (33g) los cubran de punta a punta, y TST-073 y TST-098 en 33g-2 y 33l.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **06 ENT-PurgeLogEntry:** la forma canónica v1 de los ids de `ItemsSha256`.
+- **06 ENT-RetentionRun:** la forma de `SummaryJson` (categoría, medida, totales, `outputSha256` y conteos por almacén y acción) y la regla de reapertura (`PREGUNTA ABIERTA` 22).
+- **06 ENT-ArcoCommandRun (§6) y 05 §9.2:** la salida canónica v1 y su `OutputSha256`; que la tubería es la única entrada y despacha `RetentionJob` y `jornada-admin`.
+- **06 ENT-LegalHold:** el filtro también falla cerrado cuando la consulta falla (`EvaluationFailed`); el candado por tenant compartido con la colocación y el levantamiento; el bloqueo y el acceso frente a un hold (`PREGUNTA ABIERTA` 23).
+- **07, catálogo de errores:** `RetentionBusy`, `RetentionRunNotFound`, `RetentionRunClosed`, `RetentionRunSummaryUnreadable`, `ArcoRequestNotFound`, `ArcoRequestNotAnswered`, `ArcoSubjectUnknown`, `ArcoResolutionMismatch` y `ArcoMeasureNotResolved`, cuando 33d y 33h los expongan.
+
+### Verificación local
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 408, con las 6 nuevas.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 225.
+- `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build`: 42.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 307 (el contenedor de la API con el handler nuevo).
+- `tests/Jornada.IntegrationTests` con SQL Server en Testcontainers:
+  - `PersonalDataPipelineTests` (3) y `LegalHoldQueriesTests` (3): 6.
+  - `TenantDataKeyStoreTests`, `RoleAssignmentTests`, `AuditTrailTests`, `MigrationsModelTests`, `ArcoSchemaTests` y `RetentionSchemaTests`: 47.
+- `dotnet ef migrations has-pending-model-changes` del contexto de Compliance: sin cambios.
+- `dotnet format whitespace --verify-no-changes` sobre los archivos tocados.
+- `python3 tools/check_expand_contract.py --base origin/main --head HEAD`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_banned_packages.py` y `python3 .github/scripts/check-pins.py`.
+
+## 13. Inventario por almacén, eventos del legal hold y gate (parte 33c-2b)
+
+La segunda mitad de 33c-2 (plan, punto 5): los eventos del legal hold como contratos, el inventario de categorías por almacén de §2 como datos de Compliance y el gate de D56 que lo contrasta con los hosts y la base. Trae además los dos MINOR de la revisión de #404 (abajo). No toca la tubería: la operación vacía sigue registrándose como hecha (`PREGUNTA ABIERTA` 25, abierta).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Eventos del legal hold | `Compliance.Contracts/IntegrationEvents/LegalHoldPlacedV1.cs`, `LegalHoldReleasedV1.cs` | `LegalHoldPlacedV1` y `LegalHoldReleasedV1` (`LegalHoldId`, `ScopeType`, `ScopeId`: los campos de 07 §5.2) y `LegalHoldScopeCode` (`Employee` = 0, `WorkSite` = 1, `Employer` = 2, `Tenant` = 3). Solo contratos: nada los publica; los emite 33d al colocar y levantar un hold. |
+| Puerto de la parte de retención | `tests/Jornada.ArchitectureTests/Rules/ContractWhitelist.cs` | Los módulos que ya consumen `Compliance.Contracts.Retention` (Organization, Scheduling, TimeTracking, Requests y Reporting) consumen también los dos eventos, por su nombre completo; los demás eventos de Compliance siguen fuera de su puerto. Notifications no cambia (ya consume todos los eventos). |
+| Inventario | `Compliance/Retention/PersonalDataInventory.cs` | `PersonalDataInventory` (interno): `Entries`, cada pareja categoría–almacén con su estado (`Handled`; `HandlerPending`, el almacén existe y falta su handler; `StorePending`, el almacén aún no existe) y, si está pendiente, quién la cierra (un bloque de 10 o una parte de este bloque); `Operational`, los almacenes operativos de 06 §8; `WithoutTitularData`, las tablas revisadas que no guardan datos de un titular, cada una con su razón; `WithoutHandler(categoría)`, expuesta y sin conectar. Hoy ninguna pareja es `Handled`. |
+| Gate de D56 | `tests/Jornada.Api.Tests/PersonalDataInventoryGate.cs`, `PersonalDataInventoryGateTests.cs`, `HostAssemblies.cs` | Compara el inventario con toda clase de los ensamblados de los hosts que implementa el contrato, con lo que registran el Worker y los módulos de la API, con los handlers que resuelve el Worker (donde corre la tubería) y la pareja que declara cada uno, con `db/security/table-classes.json` y con las instantáneas de los modelos (abajo). |
+| Regla R10 | `tests/Jornada.ArchitectureTests/Rules/ArchitectureRules.PersonalDataHandlers.cs`, `FixtureTests.PersonalDataHandlers.cs`; la documentación de `IPersonalDataHandler` | Un handler lee y escribe solo por la conexión y la transacción de la unidad de trabajo de su ámbito (MINOR 2 de #404, abajo). |
+| Pruebas | `tests/Jornada.Modules.Compliance.Tests/Retention/PersonalDataInventoryTests.cs` (4), `LegalHoldEventsTests.cs` (2); `tests/Jornada.Api.Tests/PersonalDataInventoryGateTests.cs` (2); `tests/Jornada.ArchitectureTests` (5); `tests/Jornada.IntegrationTests/PersonalDataPipelineTests.cs` (una nueva y una reescrita) | Abajo, en la trazabilidad. |
+
+### Qué revisa el gate
+
+- **Forma del inventario:** cada pareja categoría–almacén una sola vez (`org.Employee` está en `TimeRecord` y en `Account`, como dice §2); un almacén es personal, operativo o revisado sin datos de un titular, nunca dos de esos.
+- **Almacenes contra la base:** una pareja `StorePending` cuya tabla ya existe se reporta (el bloque que la crea debe pasarla a `HandlerPending` o escribir su handler); una pareja que no está pendiente y cuya tabla no existe, también; igual una tabla operativa o revisada que ya no existe. **En sentido inverso, toda tabla que existe debe estar clasificada**: la de un bloque nuevo que no la clasifique rompe el gate antes de fusionarse. Las tablas salen de `table-classes.json` y, para los esquemas que este no clasifica (`plat`, `identity`, `outbox`, `hangfire`, su `$comment`), de las instantáneas `*ModelSnapshot.cs`. Hoy son 107 (84 y 23), todas clasificadas. Los contenedores de Blob no se comparan: ningún archivo del repositorio los lista.
+- **Handlers:** una clase que implementa solo `IRetentionHandler`, o un registro con ese tipo de servicio (§2, punto 4 (a)); un `IPersonalDataHandler` que el Worker no resuelve (la tubería nunca lo llamaría); dos handlers con la misma pareja; un handler que reclama un almacén operativo o revisado, una pareja fuera del inventario o una pareja que el inventario no marca `Handled`; y una pareja `Handled` sin handler.
+- **Que falla:** la segunda prueba arma un inventario, unas tablas y unos registros con cada forma de romperlo (ocho handlers falsos) y comprueba las 17 violaciones una por una, y que el handler que coincide con su pareja pasa.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Los eventos llevan exactamente los campos de 07 §5.2.** Las categorías y el periodo del hold quedan fuera, como en 07: quien consume pregunta `IsHeld()`, que aplica todo el alcance y falla cerrado. El sobre (`messageId`, `tenantId`, `occurredAt`) es del outbox, como en todo evento. Sin datos personales: `ScopeId` es un id (un `EmployeeId` en el alcance de una persona), como `employeeId` en los demás eventos de 07.
+- `SUPUESTO:` **`scopeType` viaja como número** (`LegalHoldScopeCode`, 0 a 3), como toda enumeración de los eventos (`JsonSerializerDefaults.Web`). Los nombres son los de `ScopeType` de 06; un alcance nuevo toma un número nuevo y ninguno se renumera. Una prueba fija el JSON y los nombres contra el dominio.
+- `SUPUESTO:` **Sin `AddIntegrationEventWithoutConsumer`.** Esa declaración es para un evento que algo publica sin consumidor todavía; nada publica estos. 33d los publica en la transacción del hold, bajo el candado del tenant (§12), y declara entonces sus consumidores o su falta.
+- `SUPUESTO:` **El puerto de retención incluye los dos eventos por su nombre.** 05 §3.4 los cuenta en la parte de retención "consumible por todos", y 07 §5.2 los pone en `IntegrationEvents`; la lista blanca nombra los dos tipos, no el espacio de nombres, para no abrir los demás eventos de Compliance. Una prueba exige que todo módulo que consume la parte de retención consuma también los eventos.
+- `SUPUESTO:` **El inventario es código interno de Compliance**, no una tabla: lo leen el gate y, cuando el dueño responda la pregunta 25, la tubería. `InternalsVisibleTo` a `Jornada.Api.Tests`, que es donde vive el gate porque necesita la composición de los hosts (la de `WorkerIntegrationEventsTests`, ahora en `HostAssemblies`).
+- `SUPUESTO:` **Lo pendiente nombra quién lo cierra**, un bloque de 10 (`BLK-F1-023`) o una parte de este (`33i-1`), validado, nunca texto libre:
+  - `Location` y `Network` de TimeTracking (`time.PunchLocation`, `PunchNetwork`, `RejectedSubmission`) los cierra 33g-1 (plan, punto 10).
+  - `Notifications` (`notif.Notification`, `NotificationDelivery`) y `notif.DeviceToken`, BLK-F1-021.
+  - Los demás almacenes que existen, 33i-1, que escribe el acceso de cada handler (§2, punto 2; `PREGUNTA ABIERTA` 27).
+  - Los almacenes futuros, el bloque que §2 nombra: BLK-F1-023 (`time.PunchEvidence` y el contenedor `selfies`), BLK-F1-028 (resumen semanal y objeciones), BLK-F2-002 (`org.KioskCredential`), BLK-F2-004, F2-005, F2-008 y F2-010 (solicitudes, incidencias, vacaciones, ausencias, incapacidades y el contenedor `attachments`).
+- `SUPUESTO:` **`StorePending` lista solo lo que §2 nombra como pendiente.** Las demás tablas futuras de 06 que nombran a una persona (por ejemplo `org.ImportJob` y `org.ImportJobRow`, esta operativa según 06 §8, y `EmployeeDevice` de BLK-F1-011) no se listan: el gate obliga al bloque que crea cada una a clasificarla aquí antes de fusionarse. Los dispositivos siguen sin valor en `DataCategory` (`PREGUNTA ABIERTA` 13).
+- `SUPUESTO:` **Clasificaciones nuevas**, que §2 no nombraba: `sched.ShiftOverride` y `org.PolicyValue` (un valor puede fijarse para un trabajador) son `TimeRecord`, como las demás asignaciones; la solicitud ARCO con sus eventos, su resolución y sus ejecuciones es `Requests` (06 ENT-ArcoRequest: "R-LAB del titular"); el legal hold y la bitácora de purga son `Audit` (`PREGUNTA ABIERTA` 26).
+- `SUPUESTO:` **Las tablas revisadas sin datos de un titular** llevan su razón: configuración (las columnas de atribución pertenecen a `Audit`, §2), el empleador (persona física o su representante: finalidades propias de Jornada, §5), integridad (raíces, anclajes y cabezas de la cadena de auditoría, sin persona), contabilidad de la retención (`compl.LegalHoldCategory`, `RetentionRun`) y catálogos.
+- `SUPUESTO:` **Un handler escribe solo por la unidad de trabajo** (D28; MINOR 2 de #404, abajo). Lo dice la documentación de `IPersonalDataHandler` y lo vigila la regla R10.
+- **`WithoutHandler` está expuesta y sin conectar.** Devuelve los almacenes que existen y siguen `HandlerPending` en una categoría, que es lo que la recomendación de la pregunta 25 usaría para fallar. La tubería no la llama: la pregunta 25 sigue abierta con su recomendación sin cambios.
+- **Sin endpoints, jobs ni handlers reales**, sin paquetes nuevos, sin migraciones y sin registros en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`. La API del legal hold y la emisión de los eventos son de 33d; los handlers, de 33g en adelante.
+
+### Los dos MINOR de la revisión de 33c-2a (PR #404)
+
+- **Idempotencia antes del estado de la solicitud** (hilo 4909755950). El código ya preguntaba por una ejecución real registrada antes de `ArcoRequestNotAnswered` y `ArcoSubjectUnknown`; §12 lo decía al revés. §12 queda con el orden real (pasos 4 y 5), y `PersonalDataPipelineTests` suma una prueba: después de `mark-effected` (la solicitud pasa a `Effected` con su evento append-only), repetir la medida responde `AlreadyDone` con el mismo digest, sin llamar al handler ni escribir nada, y una simulación falla con `ArcoRequestNotAnswered`.
+- **D28 con SQL de verdad** (hilo 4909758255; queda abierto para el dueño porque toca D28). La prueba del handler que borra sin preguntar usaba un almacén en memoria. Ahora borra de verdad, por la conexión y la transacción de la unidad de trabajo de su ámbito: `DELETE` sobre seis filas de `sample.SampleRecord` (tres de una persona, dos de otra bajo un hold de `Location` y una de un trabajador que nadie ubica). La tubería lo rechaza (`ErasedWithoutAskingTheFilter`) y las seis filas siguen ahí. El contrato lo dice en la documentación de `IPersonalDataHandler`: toda operación, `ExpireAsync` incluida, lee y escribe solo por esa conexión y esa transacción (`UnitOfWorkConnection`), nunca por una conexión propia, un contexto de una fábrica u otro ámbito, porque lo escrito así sobreviviría a la reversión. La regla R10 lo detecta en el código (abajo y en el README de `Jornada.ArchitectureTests`), y sus pruebas sobre tipos de muestra prueban que reporta cada forma.
+
+La regla R10 reporta, en toda clase que implementa `IRetentionHandler` y lo anidado en ella (lambdas, funciones locales, máquinas de estado de los métodos async):
+
+- construir una conexión de `System.Data*` o `Microsoft.Data*`, o un `DbContext`;
+- depender de una fábrica de contextos, de `IServiceScopeFactory`, de `IServiceProvider`, de `ActivatorUtilities`, de `DbDataSource` o `DbProviderFactory`, de `TransactionScope` o de `CommittableTransaction`;
+- empezar, adoptar, confirmar o revertir una transacción, o marcar un punto de guardado (`Save`). `SaveChanges` del contexto de su módulo, que va en la transacción de la unidad de trabajo, no se reporta.
+
+No ve un ayudante de otra clase, `dynamic` ni reflexión.
+
+### `PREGUNTA ABIERTA` (continúan las de §12)
+
+La 25 (una categoría sin handlers) sigue abierta con su recomendación sin cambios: esta parte deja `PersonalDataInventory.WithoutHandler` listo y no la conecta.
+
+26. **Categoría y plazo de los registros ARCO, del legal hold y de la bitácora de purga.** 06 §8 no los pone en ninguna categoría. ENT-ArcoRequest dice "R-LAB del titular"; `PurgeLogEntry` dice "sin datos personales" pero lleva `SubjectRef` (un `EmployeeId` seudónimo), y `LegalHold` lleva el `ScopeId` de una persona y quién lo colocó. ¿Son `Requests` y `Audit`, como supone esta parte? (Recomendación: sí. La solicitud ARCO va con las solicitudes del titular, y su supresión solo disocia lo libre. El hold y la bitácora van con la auditoría, que se conserva 5 años porque sostiene qué se hizo y por qué.)
+27. **Quién escribe los handlers de los almacenes que existen.** El inventario pone en 33i-1 los que ningún otro bloque o parte nombra: Organization, Scheduling, Attendance, Reporting, Identity, la cadena de Integrity, el resto de TimeTracking y los registros de Compliance. ¿Los escribe 33i-1 con el acceso, o cada uno en la parte que primero lo necesite (la supresión de 33h-1 o la retención de BLK-F2-001)? (Recomendación: 33i-1, completos. El acceso de D56 cubre todos los almacenes que existen, y un handler a medias no puede declarar lo que no aplica. Cambiar quién la cierra es cambiar una línea del inventario.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| D56, §2 punto 5 (inventario por almacén con lo pendiente y su bloque; los almacenes operativos marcados) | `PersonalDataInventory` | `PersonalDataInventoryTests.D56_every_category_has_its_stores_each_pair_once_and_nothing_is_handled_before_a_module_registers_a_handler`, `D56_a_store_is_personal_operational_or_reviewed_without_data_of_a_titular_never_two_of_those`, `D56_a_pending_pair_names_its_block_or_its_part_and_a_handled_one_names_none`, `D56_the_stores_without_handler_of_a_category_are_the_existing_ones_still_pending_never_the_future_ones` |
+| D56, §2 puntos 4 (a) y 5 (gate: inventario contra handlers y base, en los dos sentidos) | `PersonalDataInventoryGate` | `PersonalDataInventoryGateTests.D56_every_table_and_every_handler_of_the_hosts_matches_the_inventory_of_compliance`, `D56_the_gate_fails_on_each_kind_of_break_of_the_inventory_and_passes_a_handler_that_matches_it` |
+| D28, 07 §5.2, 05 §3.4 (eventos del legal hold, consumibles por todos) | `LegalHoldPlacedV1`, `LegalHoldReleasedV1`, `LegalHoldScopeCode`; `ContractWhitelist` | `LegalHoldEventsTests.D28_the_events_of_the_legal_hold_carry_exactly_the_fields_of_07_and_nothing_of_a_person`, `D28_the_scope_of_the_events_has_the_kinds_of_the_hold_with_fixed_numbers`; `RealSolutionTests.R6_every_module_that_reaches_the_retention_part_of_compliance_reaches_the_events_of_the_legal_hold_too` |
+| Invariante 9, PRV-002 (eventos sin datos personales) | Los dos eventos | `RealSolutionTests.R7_integration_events_carry_only_ids_and_enumerations`; `LegalHoldEventsTests.D28_the_events_…` |
+| D28 (un handler escribe solo por la unidad de trabajo; lo rechazado se revierte; MINOR 2 de #404) | Documentación de `IPersonalDataHandler`; regla R10 | `RealSolutionTests.R10_handlers_of_personal_data_use_only_the_connection_and_the_transaction_of_their_scope`; `FixtureTests.R10_reports_a_handler_that_builds_a_connection_or_a_context_of_its_own_even_inside_its_async_methods_and_lambdas`, `R10_reports_a_handler_that_takes_another_scope_a_factory_of_contexts_the_container_or_a_transaction_of_its_own`, `R10_accepts_a_handler_that_uses_the_connection_and_the_context_it_is_handed_and_ignores_what_is_not_a_handler`; `PersonalDataPipelineTests.D28_a_handler_that_erases_without_asking_IsHeld_is_refused_and_nothing_of_the_operation_is_kept` |
+| PRV-020, D56 (idempotencia de una medida ARCO antes del estado; MINOR 1 de #404) | `PersonalDataPipeline` (sin cambios) | `PersonalDataPipelineTests.D56_an_executed_measure_answers_AlreadyDone_with_its_digest_even_after_its_request_is_no_longer_answered` |
+
+No registra requisitos en los gates: D28 y PRV-025 se acreditan cuando la API (33d) y los handlers (33g) los cubran de punta a punta, y TST-073 y TST-098 en 33g-2 y 33l.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **07 §5.2:** el tipo de `scopeType` en el cable (número de 0 a 3, con los nombres de 06 ENT-LegalHold), que los eventos no llevan categorías ni periodo, y que se publican en la transacción del hold bajo el candado del tenant.
+- **05 §3.4:** que la parte de retención "consumible por todos" son `Compliance.Contracts.Retention` y los dos eventos en `Compliance.Contracts.IntegrationEvents`.
+- **06 §8:** el inventario por almacén con las clasificaciones nuevas (`sched.ShiftOverride`, `org.PolicyValue`, la familia ARCO, `LegalHold` y `PurgeLogEntry`; `PREGUNTA ABIERTA` 26), y en ENT-PurgeLogEntry que `SubjectRef` es un dato seudónimo.
+- **05 §9.2 y 11:** el gate de D56 (en los dos sentidos) y que un handler escribe solo por la conexión y la transacción de la unidad de trabajo.
+
+### Verificación local
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias.
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 414, con las 6 nuevas.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 230, con las 5 nuevas.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 309, con las 2 del gate.
+- `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build`: 42.
+- `tests/Jornada.IntegrationTests` con SQL Server en Testcontainers:
+  - `PersonalDataPipelineTests` (4) y `LegalHoldQueriesTests` (3): 7.
+  - `ArcoSchemaTests`, `RetentionSchemaTests`, `MigrationsModelTests` y `AuditTrailTests`: 37.
+- `dotnet ef migrations has-pending-model-changes` del contexto de Compliance: sin cambios.
+- `dotnet format whitespace --verify-no-changes` sobre los archivos tocados.
+- `dotnet restore Jornada.slnx --locked-mode`, `python3 tools/check_expand_contract.py --base origin/main --head HEAD`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_banned_packages.py --require-assets`, `python3 .github/scripts/check-pins.py`, `python3 tools/check_conventional_commits.py` y las pruebas de `tools/tests`.
+
+## 14. API del legal hold (parte 33d)
+
+El punto 6 del plan: colocar, listar y liberar un legal hold por API-Privacy-Admin, con el permiso nuevo `LegalHold.Manage`, la bitácora, los eventos de §13 por el outbox y la suite de aislamiento. Trae además los cuatro MINOR de la revisión de #407 (abajo). La revisión del hold no tiene endpoint: sigue como propuesta a 07 (§6).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoints | `Compliance/Retention/LegalHoldEndpoints.cs` | `GET /legal-holds` (`LegalHolds_List`, `Retention.View`), `POST /legal-holds` (`LegalHolds_Create`, `LegalHold.Manage`, reautenticación, `Idempotency-Key`, 201 con `ETag`) y `POST /legal-holds/{legalHoldId}/release` (`LegalHolds_Release`, `Retention.Manage`, reautenticación, `Idempotency-Key` e `If-Match`). Etiqueta `API-Privacy-Admin`, `x-rf` RF-AUT-008. |
+| Validación | `LegalHoldRules.cs`, `PlaceLegalHold.cs`, `ReleaseLegalHold.cs`, `ListLegalHolds.cs` | El cuerpo se lee al dominio y `LegalHolds.Check` (33a-1) dice qué falla; cada problema cae en su campo (400 `ValidationFailed`). Antes se reportan, una vez cada uno, el alcance, la categoría o el día que no vienen escritos exactamente. La liberación pasa por `LegalHolds.DecideRelease`. |
+| Escritura | `PlaceLegalHoldHandler`, `ReleaseLegalHoldHandler` | En la transacción del comando y bajo el candado de los holds del tenant (`RetentionLocks`, el de la tubería de §12): el hold y sus categorías juntos; al liberar, solo las seis columnas mutables (`Status`, `ReleasedByUserId`, `ReleasedAtUtc`, `ReleaseReason`, `UpdatedAtUtc`, `UpdatedByUserId`). Después, `LegalHoldPlacedV1` o `LegalHoldReleasedV1` por el outbox y, al final, la `AuditEntry` (`LegalHoldPlaced`, `LegalHoldReleased`). |
+| Permiso | `Permissions.LegalHoldManage`, `PermissionMatrix` (versión 9 → 10) | `LegalHold.Manage`: `TenantAdmin` en todo el tenant y `HrGeneralist` solo con concesión explícita. |
+| Contrato | `openapi/v1.json`, `packages/api-client/src/generated` | Regenerados; sin UI web. |
+| Pruebas | `tests/Jornada.Modules.Compliance.Tests/Retention/LegalHoldApiTests.cs` (24 casos); `tests/Jornada.IntegrationTests/LegalHoldEndpointsTests.cs` (5); TST-050 (`OperationFixtures`, la lista fija de `SEC_003_…`); `PermissionMatrixTests` y `PermissionMatrixTranscriptionTests` | Abajo, en la trazabilidad. |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Solo las tres operaciones de 07.** No hay `GET /legal-holds/{id}`: cada elemento de la lista trae su `etag`, que es lo que pide la liberación. El `Location` del 201 apunta a la lista filtrada por el sujeto (`?scopeType=&scopeId=`). Tampoco hay `POST /legal-holds/{id}/review` (§5, pregunta 3; §6).
+- `SUPUESTO:` **Quién coloca.** 06 ENT-LegalHold da el alta a `TenantAdmin` y a RH "con permiso `LegalHold.Manage`". La matriz da a RH ese permiso con la condición `ExplicitGrant`, que `IScopeResolver` no cuenta: hasta que existan las concesiones, RH no alcanza ningún sujeto y recibe 404, como el auditor sin concesión en la exportación para la autoridad. Falla cerrado y no dice qué existe. Colocar exige alcanzar todo el tenant.
+- `SUPUESTO:` **El auditor queda fuera de `LegalHold.Manage`** (se desvía del `SUPUESTO` 9 del bloque). PRV-025 lo nombra "con permiso", pero 05 §8.5 y SEC-028 dicen que el auditor solo lee, y las pruebas de la matriz lo exigen para toda celda, condicionada o no. `PREGUNTA ABIERTA` 28.
+- `SUPUESTO:` **Liberar es de `Retention.Manage`** (solo `TenantAdmin`, como dice 07: "ADM — reauth"). Leer es de `Retention.View` (RH y auditor en su alcance, administrador en todo el tenant), que es la fila de 07 §2.3 "API-Admin-Policies (retención) · API-Privacy-Admin (legal hold)".
+- `SUPUESTO:` **Qué ve un alcance más estrecho que el tenant.** Ve los holds de los trabajadores que alcanza hoy y los de los centros y razones sociales a los que está asignado. No ve los holds de todo el tenant ni los de una unidad a la que no está asignado, aunque cubran a gente que alcanza: el hold nombra un expediente y un motivo que no son de su unidad. Con `scopeId`, un sujeto que no existe en el tenant o que no alcanza da 404 (la misma respuesta para los dos, 07 §1.3). Una concesión con condición no alcanza nada. `PREGUNTA ABIERTA` 29.
+- `SUPUESTO:` **La reautenticación va en las escrituras.** La fila de 07 dice "GET · POST `/legal-holds` … reauth"; la lista se sirve sin reautenticación, como `RoleAssignments_List` en la fila de roles, y la piden la colocación y la liberación. Se propone aclararlo en 07 (abajo).
+- `SUPUESTO:` **El sujeto debe ser del tenant.** Organization responde por un trabajador, un centro o una razón social; un hold de `Tenant` puede omitir `scopeId` y entonces nombra el tenant de quien llama, y si lo da, debe ser ese. Cualquier otro sujeto, de otro tenant incluido, da 404 sin escribir nada.
+- `SUPUESTO:` **El texto libre se guarda sin los espacios de sus extremos**, y las longitudes de 06 (120 y 400) se miden así. En la bitácora, `caseReference`, `reason` y `releaseReason` van solo como su huella (`AuditChange.Personal`, `SUPUESTO` 8); el alcance, las categorías, el periodo y el estado van en claro.
+- `SUPUESTO:` **Un hold liberado responde 409 antes de comparar el `If-Match`.** El orden es: candado, lectura (404), `DecideRelease` (409 `InvalidStateTransition` si ya se liberó o si el reloj quedara antes de la colocación) y, al final, la versión (412 `ConcurrencyConflict`). Quien liberó con una versión vieja se entera de que el hold ya no está activo, no de que cambió. Sin `If-Match`, el middleware responde 428 antes del handler.
+- `SUPUESTO:` **Los instantes se redondean al milisegundo** antes de escribir, como los guarda `datetime2(3)`. Así lo que se responde es lo que queda, y una liberación inmediata nunca queda antes de su colocación (`CK_LegalHold_Release`).
+- `SUPUESTO:` **Candado ocupado: 409 `RetentionBusy`**, el mismo de la tubería, sin escribir nada. El candado espera hasta 10 s; colocar y liberar lo toman antes de leer.
+- `SUPUESTO:` **Los eventos se publican sin consumidor** (`AddIntegrationEventWithoutConsumer`): sus consumidores son las bibliotecas `IRetentionHandler` (07 §5.2), que llegan desde 33g. Llevan solo ids y el código del alcance (§13).
+- **Sin migraciones**, sin paquetes nuevos y sin registros en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`.
+
+### Los cuatro MINOR de la revisión de 33c-2b (PR #407)
+
+- **Las tablas de Hangfire en el gate de D56** (hilo 4910644178). El gate no veía `hangfire`: ese esquema no tiene modelo de EF ni está en `table-classes.json`. Ahora el inventario lista sus 11 tablas como operativas (06 §8, ADR-012). Su `SUPUESTO` es que los argumentos de un job llevan ids, nunca datos de un titular. El gate las lee del script de instalación de `Hangfire.SqlServer`, el recurso incrustado que ejecuta el servidor, aplicando sus `CREATE TABLE` y `DROP TABLE` en orden. La lista de esquemas exentos sale de `RlsCoverageReader.ExemptSchemas` del migrador (`InternalsVisibleTo` a `Jornada.Api.Tests`). `SUPUESTO:` cada esquema exento nombra de dónde salen sus tablas:
+  - `plat`, `identity` y `outbox`: las instantáneas de los modelos;
+  - `hangfire`: el script;
+  - `Security` y `retention`: ninguna, y el gate comprueba que ningún modelo ni script de `db/` cree una tabla ahí.
+
+  Un esquema exento nuevo sin fuente rompe el gate. Controles: `hangfire.Job` está y `hangfire.Value` (que el script borra) no. Hoy son 118 tablas: 84 de `table-classes.json`, 23 de las instantáneas y 11 de Hangfire.
+- **La prueba que hace fallar el gate** (hilo 4910644850). El caso de un almacén operativo que no es tabla ya no lo comparte con otro: `att.RecalcQueue` sale de las tablas. Además se repite una entrada revisada. La prueba comprueba los dos mensajes exactos ("The operational store Sql:att.RecalcQueue is not a table…" y "… is reviewed as holding no personal data of a titular more than once."), y las violaciones pasan de 17 a 19.
+- **`LegalHoldScopeCode` en el puerto de retención** (hilo 4910661210). Quien guarda el `ScopeType` de `LegalHoldPlacedV1` en una variable o lo pasa a un método nombra la enumeración. La lista blanca y la prueba `R6_every_module_that_reaches_the_retention_part…` la incluyen, y fijan que es el tipo de `ScopeType`. El fixture `HoldConsumer` (en `FxR6CycleA`) la usa como parámetro, como variable y en un arreglo. Sin la enumeración en el puerto se reporta; con ella, pasa.
+- **Un puerto que nombra un tipo** (hilo 4910662192). `FxR6CycleB.Contracts.Holds` tiene:
+  - el registro del puerto, `FxR6HoldPlacedV1`;
+  - un hermano en el mismo espacio de nombres, `FxR6HoldMovedV1`;
+  - `FxR6HoldPlacedV10`, cuyo nombre solo empieza igual.
+
+  Con `.Port("FxR6CycleA", "FxR6CycleB", "Holds.FxR6HoldPlacedV1")`, R6 acepta el registro y reporta los otros dos.
+
+### `PREGUNTA ABIERTA` (continúan las de §13)
+
+28. **El auditor y `LegalHold.Manage`.** PRV-025 (y el `SUPUESTO` 9 del bloque) dejan al auditor colocar un hold con permiso; 05 §8.5 y SEC-028 dicen que el auditor solo lee. ¿Puede el auditor, con una concesión explícita, colocar o revisar un hold? (Así, no: la matriz lo deja fuera. Recomendación: que no, y que PRV-025 diga "RH o `TenantAdmin`". Darle una escritura pide un ADR o una `D##` que acote SEC-028.)
+29. **Qué holds ve un alcance más estrecho que el tenant.** ¿RH o el auditor asignados a un centro ven también los holds de todo el tenant o de otra unidad que cubren a gente que alcanzan? (Así, no: solo los de sus trabajadores y los de sus unidades exactas. Recomendación: mantenerlo. El hold nombra un expediente y un motivo de otra unidad, y lo que congela para su gente lo dice `IsHeld()`, no la lista.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| RF-AUT-008 (mínimo), D28, PRV-025, D56 (alta, consulta y levantamiento con categorías explícitas) | `LegalHoldEndpoints`, `PlaceLegalHoldHandler`, `ListLegalHoldsHandler`, `ReleaseLegalHoldHandler`, `LegalHoldRules` | `LegalHoldEndpointsTests.A_hold_is_placed_listed_and_released_once_with_its_events_and_an_audit_log_that_keeps_only_digests_of_its_free_text`; `LegalHoldApiTests` (24 casos: el cuerpo, la liberación, los filtros y el cursor, la vista y la versión) |
+| 07 §1.3, SEC-003 (un sujeto de otro tenant o desconocido es 404; nada de otro tenant se lista ni se libera) | `LegalHoldSubjects`, filtros de EF y RLS | `LegalHoldEndpointsTests.A_hold_needs_a_known_subject_of_the_tenant_and_a_refused_one_writes_nothing`, `The_holds_of_another_tenant_are_neither_listed_nor_released`; `Tst050Tests.SEC_003_an_operation_with_ids_answers_404_to_the_ids_of_another_tenant` |
+| SEC-028, SEC-029 (la matriz y los `x-roles`; RH con concesión explícita falla cerrado; el auditor solo lee) | `PermissionMatrix`, `Permissions.LegalHoldManage` | `PermissionMatrixTests.SEC_028_every_condition_of_a_cell_is_where_07_puts_it_and_nowhere_else`, `SEC_028_the_auditor_only_reads_and_never_changes_the_data_of_others`; `PermissionMatrixTranscriptionTests.Each_row_of_07_is_what_the_matrix_gives_each_column`; `Tst050Tests.SEC_029_each_role_is_refused_by_every_operation_outside_its_x_roles_and_let_through_by_the_rest`; `LegalHoldEndpointsTests.Only_the_administrator_places_and_releases_a_hold_and_each_reader_sees_the_holds_of_what_it_reaches` |
+| SEC-045, invariante 9 (bitácora encadenada con solo la huella del texto libre; eventos con solo ids) | `PlaceLegalHoldHandler`, `ReleaseLegalHoldHandler` | `LegalHoldEndpointsTests.A_hold_is_placed_listed_and_released_once_…` (la cadena verifica con `AuditChainVerifier`) |
+| 07 §1.4 y §1.6 (`Idempotency-Key`; `If-Match` con 428 y 412; 409 al liberar otra vez) | Metadatos de los endpoints | `LegalHoldEndpointsTests.A_hold_is_placed_listed_and_released_once_…`; `Tst050Tests.SEC_003_…` (la misma clave repite la respuesta) |
+| D28, §2 punto 3 (alta y levantamiento bajo el candado de la tubería; ocupado, nada se escribe) | `RetentionLocks` | `LegalHoldEndpointsTests.Placing_and_releasing_a_hold_wait_for_the_lock_of_the_legal_holds_of_the_tenant_and_give_up_without_writing` |
+| 06 §5.1 (`LegalHold` con contenido inmutable: la liberación solo cambia sus columnas) | `ReleaseLegalHoldHandler` | `LegalHoldEndpointsTests.A_hold_is_placed_listed_and_released_once_…` (la fila conserva lo colocado) |
+| D56 y los MINOR de #407 (Hangfire en el gate; la prueba que falla; el puerto con la enumeración y con un tipo) | `PersonalDataInventory`, `PersonalDataInventoryGateTests`, `ContractWhitelist` | `PersonalDataInventoryGateTests.D56_every_table_and_every_handler_of_the_hosts_matches_the_inventory_of_compliance`, `D56_the_gate_fails_on_each_kind_of_break_of_the_inventory_and_passes_a_handler_that_matches_it`; `PersonalDataInventoryTests`; `RealSolutionTests.R6_every_module_that_reaches_the_retention_part_of_compliance_reaches_the_events_of_the_legal_hold_too`; `FixtureTests.R6_a_port_that_names_a_type_accepts_that_type_and_reports_a_sibling_and_a_type_whose_name_only_starts_the_same`, `R6_a_consumer_that_passes_the_enumeration_of_an_event_to_a_method_needs_the_enumeration_in_the_port` (renombrada en §15) |
+
+No registra requisitos en los gates. RF-AUT-008 y PRV-025 se acreditan cuando los handlers (33g) cubran la supresión de punta a punta, y TST-073 en 33g-2.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **07 API-Privacy-Admin:**
+  - `categories` obligatorio (ya en §6);
+  - la lista con `status`, `scopeType`, `scopeId` (que pide `scopeType`), `limit` y `cursor`, cada elemento con su `etag`, y el `Location` de la colocación;
+  - `If-Match` en `/release`, con su 428 y su 412;
+  - 409 `InvalidStateTransition` para un hold ya liberado, y 409 `RetentionBusy` mientras corre otra operación de retención del tenant;
+  - que la reautenticación de la fila "GET · POST" es de la colocación;
+  - `POST /legal-holds/{id}/review`, que sigue pendiente (§6).
+- **07 §2.3:** el permiso `LegalHold.Manage` (`TenantAdmin`; RH con concesión explícita) y que liberar es de `Retention.Manage`.
+- **06 ENT-AuditEntry:** `LegalHoldReleased` en la lista de `Action` (ya en §6, con `LegalHoldReviewed`).
+- **07 §5.2:** que los eventos del legal hold se publican hoy sin consumidor, hasta que los `IRetentionHandler` de 33g los consuman.
+- **08 PRV-025:** quién coloca un hold, según lo que responda la pregunta 28.
+- **06 §8:** las tablas de Hangfire como almacenes operativos (ADR-012), con argumentos de jobs que llevan solo ids.
+
+### Verificación local
+
+Desde la raíz, con .NET 10.0.404, Node 22 con pnpm 10 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias; regenera `openapi/v1.json`.
+- `pnpm --filter @jornada/api-client generate` y `pnpm -r typecheck`: sin errores.
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 438, con las 24 nuevas.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 232, con las 2 nuevas.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 309, con la comparación del OpenAPI y las dos del gate.
+- `dotnet test --project tests/Jornada.SharedKernel.Tests -c Release --no-build`: 421, con la fila nueva de la transcripción.
+- `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build`: 42. `tests/Jornada.Application.Tests`: 97.
+- `tests/Jornada.IntegrationTests` con SQL Server en Testcontainers, por clase (`--filter-class`):
+  - `LegalHoldEndpointsTests`: 5.
+  - `Tst050Tests`: 3.
+  - `PersonalDataPipelineTests` (4) y `LegalHoldQueriesTests` (3): 7.
+  - `RlsCoverageTests` y `MigrationsModelTests`: 23.
+- `dotnet format whitespace --verify-no-changes` sobre los archivos tocados.
+- `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py` y `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-033] API de legal hold (33d)"`.
+
+## 15. Retención por litigio en la web (parte 33j-3)
+
+El punto 18 del plan: la pestaña "Retención por litigio" de UX-099 sobre la API de §14, y su entrada desde UX-090. Trae además los tres MINOR de la revisión de #410 (abajo). No cambia la API, el OpenAPI ni el cliente generado, y no tiene migraciones.
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Rutas | `apps/web/src/app/App.tsx` | `/configuracion/privacidad` (`Retention.View`) abre su única pestaña; `/configuracion/privacidad/retencion-por-litigio` (`Retention.View`) y `/configuracion/privacidad/retencion-por-litigio/nuevo` (`LegalHold.Manage`). `RequirePermission` solo decide qué se muestra: quien decide es la API. |
+| Entradas | `apps/web/src/app/settings.ts`, `apps/web/src/pages/assistant/AssistantPage.tsx` | Configuración → "Privacidad" (con `LegalHold.Manage`). En el asistente (UX-090, "incluye el control de retención por litigio"), una sección aparte con "Ir a retención por litigio" (con `Retention.View`), que no cuenta como paso para operar. |
+| Pestañas | `apps/web/src/pages/privacy/PrivacyTabs.tsx` | "Privacidad" con sus pestañas por permiso; hoy solo "Retención por litigio". Es el lugar de "Solicitudes ARCO" (33j-2) y de "Retención" (BLK-F2-001). |
+| Lista y detalle | `apps/web/src/pages/privacy/LegalHoldsPage.tsx` | `GET /legal-holds` con `status`, `scopeType`, `scopeId`, `limit` 200 y `cursor` ("Cargar más"), del más reciente al más antiguo. Los filtros van en la dirección (`?estado=activos\|levantados&alcance=trabajador\|centro\|razon-social\|organizacion&sujeto=<id>`). Columnas: alcance y su nombre; expediente y la primera línea del motivo; periodo de los datos; estado; creado (fecha, hora y quién). El detalle muestra todo lo que la lista responde de un hold, y ofrece "Levantar" y "Ver solo los congelamientos de este alcance". |
+| Levantar | `LegalHoldsPage.tsx` (`Release`) | `POST /legal-holds/{id}/release` con el motivo (obligatorio, hasta 400 sin los espacios de sus extremos), `Idempotency-Key` (la misma para el mismo hold y el mismo motivo) e `If-Match` con el `etag` del elemento de la lista. |
+| Nuevo congelamiento | `apps/web/src/pages/privacy/NewLegalHoldPage.tsx` | Alcance (un trabajador buscado por nombre, un centro, una razón social o toda la organización), categorías (las 10 de `DataCategory`, con su ayuda), periodo opcional, expediente (hasta 120) y motivo (hasta 400), revisados antes de enviar. `POST /legal-holds` con `Idempotency-Key`; al terminar, vuelve a la lista con un mensaje. |
+| Errores | `apps/web/src/pages/privacy/legalHolds.ts` (`holdFailureOf`, `readsAgainAfter`, `fieldErrors`) | La tabla de abajo. |
+| Textos | `packages/i18n/src/es-MX.ts` | `nav.privacy`, `page.settings.privacy`, `page.assistant.legalHolds`, `page.privacy` y `page.legalHolds`, con el vocabulario de 09 ("congelamiento", "Levantar"). |
+
+Cómo se muestra cada respuesta de la API. Se colocó o se levantó solo si la API respondió 201 o 200. Lo demás dice qué pasó, y la lista se vuelve a leer cuando el hold pudo cambiar o la operación pudo aplicarse:
+
+| Respuesta | Colocar | Levantar | Lee la lista otra vez |
+|---|---|---|---|
+| Sin respuesta (red) | "No sabemos si se colocó…"; reenviar usa la misma clave | "No sabemos si se levantó…"; ídem | Sí |
+| 400 `ValidationFailed` | Cada problema en su campo | El motivo en su campo | No |
+| 401 (reautenticación vencida) | Pide confirmar la identidad otra vez | Ídem | No |
+| 403 | "No puedes colocar congelamientos" | "No puedes levantar congelamientos" | No |
+| 404 | En el campo del alcance: no existe o no está en el alcance, y colocar pide alcanzar toda la organización | El hold ya no existe o no está en el alcance | Sí |
+| 409 `RetentionBusy` | Otra operación de retención está en curso; intentar en unos momentos | Ídem | No |
+| 409 `InvalidStateTransition` | — | Ya no está activo, o el reloj del servidor lo pondría antes de su colocación | Sí |
+| 409 con `Retry-After` (la misma clave sigue en curso) | Sigue en curso | Ídem | No |
+| 409 sin `Retry-After` (ya se aplicó y la respuesta se perdió) | Ya se había colocado, con el enlace a los holds de su alcance | Ya se había aplicado | Sí |
+| 412 `ConcurrencyConflict` | — | Cambió desde que se leyó | Sí |
+| 428 | No se pudo enviar la clave | No se pudo enviar la versión leída | Sí |
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **El lugar de "Solicitudes ARCO".** UX-099 tiene tres pestañas ("Solicitudes ARCO", "Retención" y "Retención por litigio"). Esta parte construye solo la tercera, bajo `/configuracion/privacidad/retencion-por-litigio`. `PrivacyTabs` las lista por permiso, y `/configuracion/privacidad` abre la única que hay. 33j-2 agrega "Solicitudes ARCO" primero, con su ruta y su permiso, y BLK-F2-001 agrega "Retención"; entonces `/configuracion/privacidad` abre la primera que la persona lee. Nada de ARCO aparece mientras no exista su API.
+- `SUPUESTO:` **La entrada en Configuración pide `LegalHold.Manage`.** La ruta pide `Retention.View`, que el auditor también tiene, pero 09 §3.5 deja al auditor "sin Configuración". El administrador y RH ven "Privacidad" en Configuración; el auditor lee la pestaña solo por su dirección, sin acciones. `PREGUNTA ABIERTA` 32.
+- `SUPUESTO:` **"Nuevo congelamiento" se ofrece a quien la sesión dice que tiene `LegalHold.Manage`, y la API decide.** La sesión lista ese permiso para RH sin su condición `ExplicitGrant`, que hoy no alcanza nada (§14). RH ve la acción y, si la intenta, recibe 404. El texto lo explica en el campo del alcance ("colocar un congelamiento pide alcanzar toda la organización: hoy lo hace el administrador"). "Levantar" pide `Retention.Manage`, que RH no tiene, y no se le ofrece. `PREGUNTA ABIERTA` 31.
+- `SUPUESTO:` **El auditor no coloca** aunque UX-099 diga "Auditor con permiso de legal hold": la matriz lo deja fuera de `LegalHold.Manage` (§14, `PREGUNTA ABIERTA` 28). La web sigue a la API: el auditor lee la lista y el detalle y no ve acciones.
+- `SUPUESTO:` **Lo que la lista muestra es lo que la API responde, y nada más.**
+  - Los nombres de los sujetos salen de las listas de Organization que la persona ya lee (`useTargetNames`, como en horarios), y uno que no lee queda como "Nombre no disponible".
+  - Quién colocó o levantó: `LegalHoldView` trae solo el id. El nombre sale de `GET /users` solo para quien lo lee (`Role.Manage`, el administrador). Para los demás, "Tú" o "Otra persona de la organización". `PREGUNTA ABIERTA` 33.
+  - La consola y la telemetría no reciben nada de un hold.
+- `SUPUESTO:` **El motivo va en la lista con el expediente**, en una sola línea, y completo en el detalle: UX-099 los pone juntos ("expediente; motivo"), y el motivo admite hasta 400 caracteres.
+- `SUPUESTO:` **Sin "última revisión".** §5 (pregunta 3) supone que UX-099 la muestra desde la bitácora. La API no tiene `POST /legal-holds/{id}/review` ni la acción `LegalHoldReviewed` (§6, §14), así que no hay revisión que mostrar. La web no inventa un endpoint ni lee la bitácora para eso. Llega con la revisión (cambio propuesto a 07, abajo).
+- `SUPUESTO:` **El alcance de UX-099 es el de D56.** 09 dice "trabajador, centro, razón social o periodo". En 06 y D56, el periodo no es un alcance: es opcional en cualquier hold. El cuarto alcance es "Toda la organización" (`Tenant`), y el periodo es su propia columna. Las categorías son obligatorias (D56), aunque 09 no las nombre. Se propone alinearlo en 09 (abajo).
+- `SUPUESTO:` **"MFA reciente" es la reautenticación de la API** (07 §2.2): antes del formulario y antes de levantar se pide confirmar la identidad si la autenticación no es reciente. Si el servidor responde 401, se pide otra vez y nada se colocó ni se levantó.
+- `SUPUESTO:` **Los sujetos incluyen lo inactivo.** La API acepta cualquier sujeto que exista en el tenant (§14), y un juicio suele ser de un extrabajador o de un centro cerrado. La búsqueda de trabajadores no filtra por estado y marca "con baja". Los centros y las razones sociales inactivos salen marcados "(inactivo)" o "(inactiva)".
+- `SUPUESTO:` **Las fechas y horas son de la Ciudad de México**, como en la exportación para la autoridad: la sesión no trae zona, y la página lo dice. Los días del periodo son días civiles y se muestran tal cual.
+- `SUPUESTO:` **El filtro por omisión es "Todos los estados"**: UX-099 pide "activos e históricos", y un hold levantado sigue en la lista.
+- `SUPUESTO:` **Una operación cuya respuesta se perdió se reenvía con la misma clave** (`useIdempotencyKey`): la clave es la misma para el mismo borrador, o para el mismo hold y el mismo motivo. Así el reintento no coloca dos holds ni levanta dos veces, y "ya se había aplicado" lleva a ver cómo quedó.
+- **Un paso más en el e2e del administrador.** `tests/e2e/specs/web-admin.spec.ts` ya recorre Configuración, roles, la exportación para la autoridad y la bitácora con axe en cada pantalla, así que la pestaña entra ahí como paso 17. Va de Configuración a "Privacidad", coloca un hold sobre la razón social de la corrida con dos categorías, lo ve activo y "Tú" en la lista, lo levanta desde el detalle y lo ve levantado. Cada pantalla pasa por axe y deja su captura. Como los pasos 15 y 16, depende de la ventana de reautenticación: pasada, comprueba que el formulario pide confirmar la identidad y que no se coloca nada, y deja una anotación. No se agregan etiquetas de requisitos al título de la prueba.
+- **Sin migraciones**, sin paquetes nuevos y sin registros en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`: RF-AUT-008, PRV-025 y PRV-026 esperan los handlers de 33g.
+
+### MINOR de la revisión de #410
+
+- **Un consumidor que nombra la enumeración solo en un local** (hilo 4913041908). `HoldConsumer` nombra `FxR6HoldScopeCode` también en las firmas de `Widen` e `IsTenant`, así que su prueba no aislaba el caso del local. Ahora hay dos pruebas:
+  - La de `HoldConsumer` se renombra `R6_a_consumer_that_passes_the_enumeration_of_an_event_to_a_method_needs_the_enumeration_in_the_port`, que es lo que cubre (la trazabilidad de §14 usa ya el nombre nuevo).
+  - La nueva, `R6_a_consumer_that_keeps_the_enumeration_of_an_event_only_in_a_local_needs_the_enumeration_in_the_port`, usa el fixture `HoldLocalConsumer` (en `FxR6CycleA`), que nombra la enumeración solo en un local de `CountWide`.
+
+  La prueba comprueba antes, por reflexión sobre el ensamblado compilado en Release, que ninguna firma, campo ni propiedad de ese tipo nombra la enumeración y que sí la tiene un local del cuerpo. Así no puede pasar en vacío. Sin la enumeración en el puerto, R6 reporta `HoldLocalConsumer … uses …FxR6HoldScopeCode`; con ella, pasa. ArchUnitNET sí ve el local en Release. Se comprobó con una variante que comparaba `placed.ScopeType` sin guardarlo: comparar con un valor de la enumeración compila a un entero, en Release no quedaba ningún local de la enumeración (solo `Int32`, el enumerador y el registro) y R6 no reportaba nada. Por eso `CountWide` guarda el alcance en un local que usa dos veces.
+- **Holds de trabajador y de razón social con un alcance de centro** (hilo 4913044249). `LegalHoldEndpointsTests.Only_the_administrator_places_and_releases_a_hold_and_each_reader_sees_the_holds_of_what_it_reaches` agrega:
+  - un trabajador adscrito a `site` y otro a `otherSite` (con el helper nuevo `WorkerAsync`), un hold de `Employee` sobre cada uno y uno de `Employer` sobre la razón social que opera en `site`;
+  - RH de todo el tenant y el auditor ven los seis;
+  - RH de `site` ve solo el de su trabajador y el de `site`, no el de la razón social: un alcance de centro no alcanza ninguna razón social (`ListLegalHoldsHandler.VisibleAsync`);
+  - `?scopeType=Employee&scopeId=<su trabajador>` da su hold;
+  - `?scopeType=Employee&scopeId=<el otro trabajador>` y `?scopeType=Employer&scopeId=<la razón social>` dan 404 (SEC-003).
+
+  El código ya filtraba; era un hueco de la prueba.
+- **Los jobs fallidos de Hangfire no vencen solos** (hilo 4913051438). El `SUPUESTO` de `PersonalDataInventory.Operational` decía que Hangfire vence sus jobs y su estado. Eso es cierto solo para los estados finales (`Succeeded`, `Deleted`). Un job que agota sus reintentos queda `Failed`, que no es final y no tiene `ExpireAt`, y se queda en `hangfire.Job`, `hangfire.State` (con tipo, mensaje y pila de la excepción) y `hangfire.JobParameter`. Así pasa con:
+  - el filtro global del Worker (`JobsServiceCollectionExtensions`: `AutomaticRetry` con 10 intentos y `OnAttemptsExceeded = Fail` por omisión);
+  - los jobs que lo conservan (`RecalculateWorkdaysJob`, `GenerateExportJob` y los de Integrity).
+
+  Los que dicen `Delete` no dejan nada. El comentario se corrige; los reintentos no cambian. `PREGUNTA ABIERTA` 30.
+
+### `PREGUNTA ABIERTA` (continúan las de §14)
+
+30. **Los jobs de Hangfire que fallan.** Un job que agota sus reintentos queda `Failed` para siempre en `hangfire`, con el mensaje y la pila de su excepción. Sus argumentos llevan solo ids (ADR-012), pero el mensaje de una excepción no está acotado. ¿Se les da un vencimiento? Las opciones son un filtro de estado que ponga `ExpireAt` al pasar a `Failed` (p. ej. los 7 días R-OPS del outbox, 06 §8), o `OnAttemptsExceeded = Delete` donde un fallo no necesite revisión humana. (Así: no cambia nada y el inventario lo dice. Recomendación: el filtro de estado, con un plazo de 06 §8 y la alerta del job fallido antes de que venza.)
+31. **Los permisos con condición en la sesión.** La sesión lista `LegalHold.Manage` para RH sin su condición `ExplicitGrant`, que hoy no alcanza nada. La web le ofrece "Nuevo congelamiento" y la API responde 404. ¿La sesión debe omitir un permiso cuya única concesión es condicional y aún no alcanza nada, o decir su condición? (Así: la web ofrece la acción y explica el 404. Recomendación: que la sesión no lo liste mientras no haya concesiones explícitas; es un cambio de 07 y de la sesión, no de esta pantalla.)
+32. **La entrada del auditor a UX-099.** UX-099 nombra al "área legal (Auditor con permiso de legal hold)", y 09 §3.5 deja al auditor "sin Configuración". Hoy el auditor lee la pestaña solo por su dirección. ¿Dónde la encuentra? (Así: sin entrada en su menú. Recomendación: "Retención por litigio" en el menú del auditor, de solo lectura, junto a Bitácora, ajustando 09 §3.5.)
+33. **El nombre de quién colocó y levantó.** UX-099 pide "creado por y cuándo", y `LegalHoldView` trae solo `placedByUserId` y `releasedByUserId`. Solo el administrador lee `GET /users`; RH y el auditor ven "Tú" u "Otra persona de la organización". ¿La vista debe traer el nombre visible de quien colocó y levantó, para quien tiene `Retention.View`? (Así: sin endpoint nuevo. Recomendación: que 07 agregue los dos nombres a `LegalHoldView`.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| D28, RF-AUT-008, PRV-025, D56 (UX-099 "Retención por litigio": lista de activos e históricos con alcance, expediente, motivo, creado por y cuándo; "Nuevo congelamiento" con categorías explícitas; "Levantar" con motivo) | `LegalHoldsPage`, `NewLegalHoldPage`, `legalHolds.ts` | `LegalHolds.test.tsx` ("UX-099, the list of the legal holds", "UX-099, \"Nuevo congelamiento\"", "UX-099, \"Levantar\""); `legalHolds.test.ts` |
+| UX-090 ("incluye el control de retención por litigio") y 09 §3.5 (el menú por permiso) | `AssistantPage`, `settings.ts`, `App.tsx`, `PrivacyTabs` | `LegalHolds.test.tsx` ("the way to the legal holds (09 §3.5, UX-090)") |
+| TST-111, RNF-013 (axe en cada pantalla; el recorrido real contra la pila) | Las tres pantallas | `web-admin.spec.ts`, paso 17 |
+| 07 §1.4, §1.6 y §2.2 (`Idempotency-Key`, `If-Match` con el `etag`, reautenticación; 409, 412 y 428) | `Release`, `NewLegalHoldPage`, `holdFailureOf` | `LegalHolds.test.tsx` (la clave, la versión y cada error); `legalHolds.test.ts` ("the failure of a placement or a release, by the answer of the API") |
+| 07 §1.3, SEC-003 (un sujeto fuera del alcance es 404, igual que uno que no existe) | `ListLegalHoldsHandler` (§14); en la web, el estado "No encontramos ese alcance" | `LegalHoldEndpointsTests.Only_the_administrator_places_and_releases_a_hold_and_each_reader_sees_the_holds_of_what_it_reaches`; `LegalHolds.test.tsx` ("says that a subject of the address is not in reach (404)…", "says on the subject that a worker out of reach was not found (404)…") |
+| Invariante 9 (sin datos personales en consola ni telemetría) | Las páginas no escriben en consola ni en telemetría | Revisión del código: ningún `console` ni llamada de telemetría en `apps/web/src/pages/privacy` |
+| R6 y TST-089 (MINOR de #410: la enumeración solo en un local) | `HoldLocalConsumer` | `FixtureTests.R6_a_consumer_that_keeps_the_enumeration_of_an_event_only_in_a_local_needs_the_enumeration_in_the_port`, `R6_a_consumer_that_passes_the_enumeration_of_an_event_to_a_method_needs_the_enumeration_in_the_port` |
+| D56 (MINOR de #410: lo que Hangfire guarda de un job fallido) | `PersonalDataInventory.Operational` (comentario) | Sin prueba nueva: no cambia el comportamiento; `PersonalDataInventoryTests` y el gate siguen en verde |
+
+No registra requisitos en los gates: RF-AUT-008, PRV-025 y PRV-026 se acreditan cuando los handlers de 33g cubran la supresión de punta a punta.
+
+### Pruebas
+
+- `apps/web/src/pages/privacy/LegalHolds.test.tsx` (38). Sobre una API falsa con las respuestas de §14:
+  - las entradas por permiso (administrador, RH, auditor, nómina);
+  - la lista, sus filtros en la dirección, el vacío, el cursor, el detalle y el 404 de un sujeto;
+  - el formulario, sus validaciones, el cuerpo y la clave enviados, y cada error;
+  - la liberación con su `If-Match`, su clave y cada error;
+  - el reenvío con la misma clave tras perder la respuesta, y la reautenticación antes y después (401).
+- `apps/web/src/pages/privacy/legalHolds.test.ts` (22): los filtros y su ida y vuelta por la dirección, los parámetros de la API, el periodo, el mapeo de cada respuesta a su falla, cuándo se relee la lista y los errores de campo de un 400.
+- `tests/e2e/specs/web-admin.spec.ts`: el paso 17 (arriba), con axe y captura en cada pantalla.
+- `tests/Jornada.ArchitectureTests/FixtureTests.cs`: la prueba nueva del local (233, antes 232).
+- `tests/Jornada.IntegrationTests/LegalHoldEndpointsTests.cs`: la prueba de alcances extendida (siguen 5).
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404, Node 22 con pnpm 10 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias; `openapi/v1.json` sin cambios.
+- `pnpm --filter @jornada/api-client generate`: sin diferencias en `packages/api-client/src/generated`.
+- `pnpm --filter @jornada/web typecheck` y `pnpm --filter @jornada/web lint`: sin errores ni advertencias.
+- `pnpm --filter @jornada/web test`: 66 archivos, 1293 pruebas, entre ellas las 60 de la pestaña. `pnpm --filter @jornada/i18n test`: 12.
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 438.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 233.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 310 (con el gate del inventario).
+- `dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build --filter-class "*LegalHoldEndpointsTests"` con SQL Server en Testcontainers: 5.
+- `pnpm --filter @jornada/e2e typecheck` y `pnpm --filter @jornada/e2e lint`: sin errores. El e2e no se corrió aquí: pide la pila completa y los navegadores de Playwright, que este entorno no tiene; lo corre el job de CI `ci-frontend`.
+- `dotnet format whitespace --verify-no-changes` sobre los archivos C# tocados, y `pnpm exec prettier --check` sobre los demás.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-033] Retención por litigio en la web (33j-3)"`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py` y `python3 tools/check_expand_contract.py --base origin/main --head HEAD`.
+
+Las páginas no se vieron en un navegador real: la evidencia son las pruebas de vitest con jsdom, hasta que CI corra el paso 17 del e2e.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **09 UX-099 (pestaña "Retención por litigio"):**
+  - el alcance de D56 ("trabajador, centro, razón social o toda la organización", con periodo opcional), no "o periodo";
+  - las categorías obligatorias en "Nuevo congelamiento";
+  - "MFA reciente" como la reautenticación de 07 §2.2;
+  - quién coloca, según lo que respondan las preguntas 28 y 31;
+  - la "última revisión" solo cuando exista `POST /legal-holds/{id}/review` (§6).
+- **09 §3.5:** la entrada del auditor a la pestaña, de solo lectura, según lo que responda la pregunta 32; y que "Privacidad" está en Configuración para el administrador y RH.
+- **09 UX-090:** que el control de retención por litigio es un enlace a UX-099, fuera de los pasos de "Listo para operar".
+- **07 API-Privacy-Admin:** el nombre visible de quien colocó y levantó en `LegalHoldView` (pregunta 33); `POST /legal-holds/{id}/review` sigue pendiente (§6).
+- **07 (sesión):** qué hace la sesión con un permiso de concesión condicional (pregunta 31).
+- **06 §8 y ADR-012:** el vencimiento de los jobs fallidos de Hangfire (pregunta 30).
+
+### Rollback
+
+Revertir el commit. La web pierde la pestaña, sus rutas, sus entradas y el paso 17 del e2e. La API, los datos y los holds colocados no cambian: no hay migraciones ni cambios de contrato, y las pruebas de arquitectura e integración vuelven a su estado de §14. Los holds que el e2e colocó y levantó en una base local se quedan, levantados, como su historia: un hold nunca se borra.

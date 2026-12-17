@@ -51,14 +51,11 @@ public static class TimeTrackingModule
         services.AddScoped<IApprovalSubjectValidator, CorrectionApprovalValidator>();
 
         // What the module publishes that no module consumes yet (ADR-IMP-008): the worker marks their messages processed instead of retrying them until
-        // they are poison. 07 §5.2 gives them to Attendance and Notifications (CorrectionReminderDueV1, proposed in 19f, only to Notifications); the block
-        // of the first consumer of each one removes its line.
-        services.AddIntegrationEventWithoutConsumer<PunchStatusChangedV1>();
+        // they are poison. 07 §5.2 gives them to Attendance and Notifications; the block of the first consumer of each one removes its line
+        // (CorrectionResolvedV1 and CorrectionReminderDueV1: Notifications, BLK-F1-021 part 21e-1; PunchStatusChangedV1: Notifications, part 21e-2).
         services.AddIntegrationEventWithoutConsumer<PunchSignalAddedV1>();
         services.AddIntegrationEventWithoutConsumer<PunchAttemptRecordedV1>();
         services.AddIntegrationEventWithoutConsumer<CorrectionRespondedV1>();
-        services.AddIntegrationEventWithoutConsumer<CorrectionResolvedV1>();
-        services.AddIntegrationEventWithoutConsumer<CorrectionReminderDueV1>();
         return services.AddJornadaApplication(typeof(TimeTrackingModule).Assembly);
     }
 

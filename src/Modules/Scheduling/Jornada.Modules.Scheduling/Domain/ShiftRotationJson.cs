@@ -125,7 +125,11 @@ internal static class ShiftRotationJson
         return System.Text.Encoding.UTF8.GetString(stream.ToArray());
     }
 
-    private static RotationPosition? ReadPosition(JsonElement element, string path, List<DefinitionError> errors)
+    /// <summary>
+    /// One position, <c>"Rest"</c> or <c>{"workScheduleVersionId","day"}</c>, with its errors under <paramref name="path"/>; also the day of a change of shift
+    /// (<see cref="ShiftOverrideJson"/>, BLK-F2-003 part 3f).
+    /// </summary>
+    internal static RotationPosition? ReadPosition(JsonElement element, string path, List<DefinitionError> errors)
     {
         if (element.ValueKind == JsonValueKind.String && element.GetString() == Rest)
         {

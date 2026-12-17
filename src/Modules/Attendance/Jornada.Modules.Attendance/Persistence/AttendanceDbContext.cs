@@ -25,7 +25,10 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
         nameof(WorkdayRecord.EmergencyMinutes), nameof(WorkdayRecord.RestDayWorkMinutes), nameof(WorkdayRecord.HolidayWorkMinutes),
     ];
 
-    /// <summary>The minutes the engine of BLK-F1-016 does not calculate yet: zero until their blocks.</summary>
+    /// <summary>
+    /// The minutes the engine of BLK-F1-016 does not calculate yet, zero until their blocks, and those of a rest day and a holiday (RN-049), which it
+    /// calculates since BLK-F2-003 part 3j: their default of zero stays, so that the model and the schema do not change (no migration).
+    /// </summary>
     private static readonly string[] LaterMinuteColumns =
     [
         nameof(WorkdayRecord.LateMinutes), nameof(WorkdayRecord.EarlyDepartureMinutes), nameof(WorkdayRecord.PermissionMinutes),

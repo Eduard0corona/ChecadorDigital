@@ -60,13 +60,44 @@ internal sealed class SchedulingQueries(IOrganizationQueries organization, Effec
                     schedule.VersionNumber,
                     schedule.Unscheduled,
                     schedule.TemplateKind)
-                : null,
-            [.. day.Holidays.Select(static holiday => new HolidayOfDay(holiday.Source, holiday.Kind, holiday.Key, holiday.HolidayCalendarId))],
-            day.Scheduled is { } scheduled
-                ? new ScheduledHours(scheduled.Segments, scheduled.DeductedBreaks, scheduled.Effective, scheduled.Scheduled, scheduled.Continuous)
                 {
-                    Breaks = scheduled.Breaks,
+                    ShiftRotationId = schedule.ShiftRotationId,
+                    CrewCode = schedule.CrewCode,
+                    RotationPosition = schedule.RotationPosition,
                 }
                 : null,
-            day.Classification);
+            [.. day.Holidays.Select(static holiday => new HolidayOfDay(holiday.Source, holiday.Kind, holiday.Key, holiday.HolidayCalendarId))],
+            Hours(day),
+            day.Classification)
+        {
+            Override = day.Override is { } change
+                ? new ShiftOverrideOfDay(
+                    change.OverrideId, change.WorkScheduleId, change.VersionId, change.VersionNumber, change.TemplateKind, change.IsHolidayWorkDesignation)
+                : null,
+        };
+
+    /// <summary>
+    /// The scheduled hours of a day for the other modules: those of a fixed or weekly day as they are, and those of a flexible day (BLK-F2-003 part 3g;
+    /// <c>SUPUESTO</c> 43) with one segment from the start of its band to its latest end, what RN-045 classifies, <c>S_d</c>, never continuous, and its
+    /// band and <c>LateRef</c>.
+    /// </summary>
+    internal static ScheduledHours? Hours(EffectiveDay day)
+    {
+        ArgumentNullException.ThrowIfNull(day);
+        if (day.Scheduled is { } scheduled)
+        {
+            return new ScheduledHours(scheduled.Segments, scheduled.DeductedBreaks, scheduled.Effective, scheduled.Scheduled, scheduled.Continuous)
+            {
+                Breaks = scheduled.Breaks,
+            };
+        }
+
+        return day.Flexible is { } flexible
+            ? new ScheduledHours([new Interval(flexible.Band.Start, flexible.LatestEnd)], flexible.Deducted, flexible.Classified, flexible.Scheduled, Continuous: false)
+            {
+                Breaks = flexible.Breaks,
+                Flexible = new FlexibleHours(flexible.Band, flexible.ExpectedStart),
+            }
+            : null;
+    }
 }

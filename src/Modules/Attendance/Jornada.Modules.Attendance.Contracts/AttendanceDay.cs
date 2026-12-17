@@ -28,13 +28,17 @@ namespace Jornada.Modules.Attendance.Contracts;
 /// The kind of the schedule of the date (04 §2.2, RN-044): <c>Fixed</c>, <c>Rotating</c>, <c>Flexible</c> or <c>None</c> ("sin horario": no assignment,
 /// or an <c>Unscheduled</c> template).
 /// </param>
-/// <param name="ScheduleTemplateId">The template that governs the date (06 ENT-WorkSchedule, 04 §2.2); null when no assignment does.</param>
+/// <param name="ScheduleTemplateId">
+/// The template that governs the date (06 ENT-WorkSchedule, 04 §2.2); null when no assignment does. With a rotation (BLK-F2-003 part 3e), the template of
+/// the shift of the date, and null on a rest position; with a change of shift (part 3f), the template of its shift, and null for rest.
+/// </param>
 /// <param name="ShiftStartLocalMinute">
 /// The minute of the day, in the reference zone, at which the scheduled hours of the date start (04 §2.2, 0 to 1439); null when the date schedules no hours.
+/// For a flexible day, the minute of its <c>ExpectedStart</c>, <c>LateRef</c> (RN-060; <c>SUPUESTO</c> 47 of BLK-F2-003).
 /// </param>
 /// <param name="ExpectedStart">
 /// <c>ExpectedStart</c> (04 MET-005, RN-060): the instant the scheduled hours of the date start; null when it schedules none. Without permissions by hours
-/// (BLK-F2-005), the start of the shift.
+/// (BLK-F2-005), the start of the shift; for a flexible day, <c>LateRef</c> (RN-043, RN-060).
 /// </param>
 /// <param name="RegistrationGraceMinutes">
 /// How long after <paramref name="ExpectedStart"/> a worker without an entry is "sin registrar" in the dashboard of the day (04 MET-005:

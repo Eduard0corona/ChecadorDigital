@@ -128,3 +128,22 @@ internal sealed class ExportFile : ITenantOwned
 
     public string ContentType { get; set; } = string.Empty;
 }
+
+/// <summary>
+/// A row of <c>rep.ExportEmployee</c> (BLK-F1-032 part 32i-1): a worker whose data the file of an export of a report holds, by id only. The download of
+/// that file serves it only while the scope of whoever downloads still reaches every one of them today (D54, D63: the manager of before loses access to a
+/// worker transferred after the file was generated).
+/// </summary>
+/// <remarks>
+/// <c>SUPUESTO</c> (32i-1): written with the completion of the export, in its transaction; deleted when its files expire (the 7 days of D39, the cleanup of
+/// <c>ExpiredExportsJob</c>), so the class is <c>Mutable</c> and not append-only like <see cref="ExportFile"/>: once the file is gone the list has no use,
+/// and it names workers. Ids only, never a name (inventory of personal data, operational stores).
+/// </remarks>
+internal sealed class ExportEmployee : ITenantOwned
+{
+    public TenantId TenantId { get; set; }
+
+    public Guid ExportJobId { get; set; }
+
+    public Guid EmployeeId { get; set; }
+}

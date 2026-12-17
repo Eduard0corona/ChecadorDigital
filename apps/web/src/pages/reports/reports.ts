@@ -11,6 +11,7 @@ import {
   workSitesList,
   type ApiProblem,
   type ReportAttendanceView,
+  type ReportExportDraft,
   type ReportFiguresView,
   type ReportMetricView,
   type ReportRecordQualityView,
@@ -847,4 +848,80 @@ export function exportFailure(error: ApiProblem): ExportFailure {
   }
 
   return { kind: 'other', problem: error };
+}
+
+/**
+ * The body of `POST /exports/reports` for a choice and its dates (07 API-Exports, BLK-F1-032 part 32i-1): the same report as "Exportar CSV", by its
+ * alias, with the same parameters and every row, in CSV with the separator of the API (comma). Ids and codes only, never a name (SEC-047). Every field
+ * is written, null when not chosen, so the same choice is the same body and keeps its `Idempotency-Key`.
+ */
+export function backgroundDraft(choice: ReportChoice, range: ReportRange): ReportExportDraft {
+  const params = reportParams(choice, range);
+  return {
+    reportCode: choice.report,
+    from: params.from ?? null,
+    to: params.to ?? null,
+    granularity: params.granularity ?? null,
+    groupBy: params.groupBy ?? null,
+    mode: null,
+    view: params.view ?? null,
+    employerId: params.employerId ?? null,
+    workSiteId: params.workSiteId ?? null,
+    departmentId: params.departmentId ?? null,
+    teamId: params.teamId ?? null,
+    managerId: null,
+    managerReach: null,
+    employeeId: null,
+    workMode: params.workMode ?? null,
+    format: 'csv',
+    separator: 'comma',
+  };
+}
+
+/** What the API answered to the request of a report in the background instead of `202 ExportAccepted`. */
+export type BackgroundFailure =
+  | { kind: 'reauth' }
+  | {
+      kind: 'offline' | 'optionNotAvailable' | 'forbidden' | 'notFound' | 'conflict' | 'applied';
+    }
+  | { kind: 'rateLimited'; seconds: number | null }
+  | { kind: 'other'; problem: ApiProblem };
+
+/**
+ * The failure of the request of a report in the background by the answer of the API (07 `POST /exports/reports`, part 32i-1): 401 for a sign-in that
+ * is not recent; no answer; 422 `ReportOptionNotAvailable` (an option that the file in the background does not have yet); 403; 404 for a report or a
+ * filter the person no longer reaches; 409 of the same `Idempotency-Key`, still running with `Retry-After` and done without it (its answer was lost);
+ * 429 of the quota of exports of the tenant; anything else with its code. A 5xx may have queued it: the same body keeps its key, so asking again never
+ * queues it twice (07 §1.4).
+ */
+export function backgroundFailure(error: ApiProblem): BackgroundFailure {
+  if (error.status === 401) {
+    return { kind: 'reauth' };
+  }
+
+  if (error.isNetworkError) {
+    return { kind: 'offline' };
+  }
+
+  if (error.code === 'ReportOptionNotAvailable') {
+    return { kind: 'optionNotAvailable' };
+  }
+
+  switch (error.status) {
+    case 403:
+      return { kind: 'forbidden' };
+    case 404:
+      return { kind: 'notFound' };
+    case 409:
+      return { kind: error.retryAfter === null ? 'applied' : 'conflict' };
+    case 429: {
+      const seconds = Number(error.retryAfter);
+      return {
+        kind: 'rateLimited',
+        seconds: Number.isInteger(seconds) && seconds > 0 ? seconds : null,
+      };
+    }
+    default:
+      return { kind: 'other', problem: error };
+  }
 }
