@@ -10,6 +10,7 @@ import { workModeLabel } from '../team/team';
 import { WorkdayTimeline, type WorkdayTimelineProps } from './WorkdayTimeline';
 import {
   breakText,
+  dayKindText,
   dayText,
   hoursText,
   minutesOf,
@@ -108,14 +109,6 @@ const duration = (value: number | string) => formatDuration(minutesOf(value));
 /** A total shown only when it has minutes ("De lo trabajado, en disputa"): a 0 there says nothing. */
 function optional(term: string, value: number | string): [string, string][] {
   return minutesOf(value) > 0 ? [[term, duration(value)]] : [];
-}
-
-function dayKindText(t: Translate, workday: WorkdayView): string {
-  const kind =
-    workday.dayKind === 'Workday' || workday.dayKind === 'RestDay'
-      ? t(($) => $.page.workdays.summary.dayKinds[workday.dayKind as 'Workday' | 'RestDay'])
-      : t(($) => $.page.workdays.summary.dayKinds.unknown);
-  return workday.isHoliday ? t(($) => $.page.workdays.summary.holiday, { kind }) : kind;
 }
 
 function typeOf(t: Translate, type: string): string {

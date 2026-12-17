@@ -19,6 +19,7 @@ import {
   actorText,
   byDate,
   changeOf,
+  dayKindText,
   employeeDayPath,
   employeeWeekPath,
   failureOf,
@@ -207,6 +208,30 @@ describe('timelineOf', () => {
     expect(hasEstimated(detail({ punches: observed, corrections: [], workdays: [plain] }))).toBe(
       false,
     );
+    // A proposed time the API does not tell about is shown "(estimada)" (`proposedText`), so the note goes with it.
+    const unknown = disputed();
+    unknown.proposed = { ...unknown.proposed, isEstimated: null };
+    expect(proposedText(t, unknown, 'America/Mexico_City')).toContain('(estimada)');
+    expect(
+      hasEstimated(detail({ punches: observed, corrections: [unknown], workdays: [plain] })),
+    ).toBe(true);
+    // Without a time, nothing of the correction is shown as estimated.
+    const typeOnly = disputed();
+    typeOnly.proposed = { ...typeOnly.proposed, occurredAt: null, isEstimated: null };
+    expect(
+      hasEstimated(detail({ punches: observed, corrections: [typeOnly], workdays: [plain] })),
+    ).toBe(false);
+  });
+
+  it('names each kind of day of Scheduling (RN-041, RN-048), and the holiday only once', () => {
+    const day = (dayKind: string, isHoliday: boolean) => dayKindText(t, { dayKind, isHoliday });
+    expect(day('Workday', false)).toBe('Laboral');
+    expect(day('NonWorkingDay', false)).toBe('No laborable');
+    expect(day('RestDay', false)).toBe('Descanso');
+    expect(day('Holiday', true)).toBe('Festivo');
+    expect(day('Workday', true)).toBe('Laboral, festivo');
+    expect(day('RestDay', true)).toBe('Descanso, festivo');
+    expect(day('Something', false)).toBe('Otro');
   });
 });
 
