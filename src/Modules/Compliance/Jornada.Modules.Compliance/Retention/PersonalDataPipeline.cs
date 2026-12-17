@@ -257,6 +257,22 @@ internal sealed class PersonalDataPipeline(
             cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The handlers of <paramref name="category"/>, in the ordinal order of the names of their stores: the order in which every operation calls them.</summary>
+    /// <exception cref="InvalidOperationException">Two handlers of the category declare the same store.</exception>
+    internal static List<IPersonalDataHandler> Of(IEnumerable<IPersonalDataHandler> handlers, DataCategory category)
+    {
+        ArgumentNullException.ThrowIfNull(handlers);
+        var selected = handlers.Where(handler => handler.Category == category)
+            .OrderBy(static handler => handler.Store.ToString(), StringComparer.Ordinal)
+            .ToList();
+        if (selected.GroupBy(static handler => handler.Store).FirstOrDefault(static group => group.Count() > 1) is { } twice)
+        {
+            throw new InvalidOperationException($"Two handlers of {category} declare the store {twice.Key}: one per category and store (D56).");
+        }
+
+        return selected;
+    }
+
     /// <summary>The measure the resolution orders for <paramref name="category"/>, or null when it decides nothing on it or cannot be read.</summary>
     internal static string? ResolvedMeasure(JsonObject resolution, DataCategory category)
     {
@@ -268,9 +284,9 @@ internal sealed class PersonalDataPipeline(
         return measures.Count == 1 ? measures[0] : null;
     }
 
-    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    internal static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
-    private static JsonObject? Parse(string json)
+    internal static JsonObject? Parse(string json)
     {
         try
         {
@@ -330,14 +346,7 @@ internal sealed class PersonalDataPipeline(
         Action<IReadOnlyList<StoreOutcome>, (int Items, int Held), byte[], DateTimeOffset> record,
         CancellationToken cancellationToken)
     {
-        var selected = handlers.Where(handler => handler.Category == operation.Category)
-            .OrderBy(static handler => handler.Store.ToString(), StringComparer.Ordinal)
-            .ToList();
-        if (selected.GroupBy(static handler => handler.Store).FirstOrDefault(static group => group.Count() > 1) is { } twice)
-        {
-            throw new InvalidOperationException($"Two handlers of {operation.Category} declare the store {twice.Key}: one per category and store (D56).");
-        }
-
+        var selected = Of(handlers, operation.Category);
         var outcomes = new List<StoreOutcome>(selected.Count);
         foreach (var handler in selected)
         {

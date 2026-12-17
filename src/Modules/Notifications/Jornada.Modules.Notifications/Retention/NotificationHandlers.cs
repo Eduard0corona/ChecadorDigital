@@ -1,4 +1,3 @@
-using System.Globalization;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Notifications.Persistence;
 using Jornada.Modules.Organization.Contracts.Recipients;
@@ -26,6 +25,22 @@ internal sealed class NotificationRecordsHandler(NotificationsDbContext context,
     /// <inheritdoc />
     protected override Task<PersonalDataOutcome?> DeliveredAsync(Guid? subjectRef, IReadOnlyList<Guid> notifications, CancellationToken cancellationToken) =>
         Task.FromResult(notifications.Count == 0 ? null : PersonalDataOutcome.Of(PersonalDataAction.Delivered, subjectRef, notifications));
+
+    /// <inheritdoc />
+    protected override async Task WriteAsync(IReadOnlyList<Guid> notifications, IPersonalDataDelivery delivery, CancellationToken cancellationToken)
+    {
+        foreach (var batch in notifications.Chunk(Batch))
+        {
+            var rows = await Context.Notifications.AsNoTracking()
+                .Where(notification => batch.Contains(notification.Id))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var row in rows)
+            {
+                delivery.Write(NotificationAccess.Record(row));
+            }
+        }
+    }
 
     /// <summary>
     /// Asks the filter of legal holds once per recipient, with no days of their own: the date of the workday a notification names lives in its payload, so
@@ -104,10 +119,26 @@ internal sealed class NotificationDeliveriesHandler(NotificationsDbContext conte
                 .Select(static delivery => new { delivery.NotificationId, delivery.Channel })
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
-            items.AddRange(deliveries.Select(static delivery => string.Create(CultureInfo.InvariantCulture, $"{delivery.NotificationId:D}/{delivery.Channel}")));
+            items.AddRange(deliveries.Select(static delivery => NotificationAccess.DeliveryId(delivery.NotificationId, delivery.Channel)));
         }
 
         return items.Count == 0 ? null : new PersonalDataOutcome(PersonalDataAction.Delivered, subjectRef, Canonical(items).Count, Digest(items));
+    }
+
+    /// <inheritdoc />
+    protected override async Task WriteAsync(IReadOnlyList<Guid> notifications, IPersonalDataDelivery delivery, CancellationToken cancellationToken)
+    {
+        foreach (var batch in notifications.Chunk(Batch))
+        {
+            var rows = await Context.Deliveries.AsNoTracking()
+                .Where(row => batch.Contains(row.NotificationId))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var row in rows)
+            {
+                delivery.Write(NotificationAccess.Record(row));
+            }
+        }
     }
 
     /// <summary>Nothing: a delivery is erased with its notification, which reports it (<see cref="NotificationRecordsHandler"/>).</summary>

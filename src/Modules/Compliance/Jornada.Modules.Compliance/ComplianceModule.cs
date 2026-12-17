@@ -39,7 +39,7 @@ public static class ComplianceModule
     /// <c>IsHeld()</c> of D28 with the placements of Organization, BLK-F1-033 part 33c-1); the events of the legal hold, published without a consumer
     /// yet (<see cref="LegalHoldPlacedV1"/>, <see cref="LegalHoldReleasedV1"/>, part 33d); and the command and query handlers and
     /// validators of this assembly (the query of the audit log, part 3c-3c; the single pipeline of personal data over the <c>IPersonalDataHandler</c>s the
-    /// modules register, part 33c-2a). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock
+    /// modules register, part 33c-2a; the package of the access of an ARCO request, <see cref="IArcoAccessPackages"/>, part 33i-1a). The host provides the persistence (<c>AddJornadaPersistence</c>), the clock
     /// (<c>AddJornadaTime</c>), the encryption (<c>AddJornadaEncryption</c>, which uses the store), the chain of the audit log (the Integrity module), the
     /// actor of the audit log (<see cref="IAuditActorAccessor"/>: without one, recording fails instead of naming the system) and, for the query, the scope
     /// of the caller and the members of the tenant (<c>IEmployeeScopeFilter</c> and <c>ITenantMembers</c>, from Organization and the host).
@@ -58,6 +58,9 @@ public static class ComplianceModule
         services.AddIntegrationEventConsumer<AgreementVersionRetiredV1, AgreementVersionsChangedConsumer>();
         services.AddScoped<IComplianceQueries, ComplianceQueries>();
         services.AddScoped<ILegalHoldQueries, LegalHoldQueries>();
+
+        // The package of the access of an ARCO request, which the export engine of Reporting writes and records (part 33i-1a).
+        services.AddScoped<IArcoAccessPackages, ArcoAccessPackages>();
 
         // The events of the legal hold (part 33d): published in the transaction of the hold, and no module consumes them yet (ADR-IMP-008).
         services.AddIntegrationEventWithoutConsumer<LegalHoldPlacedV1>();

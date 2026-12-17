@@ -228,6 +228,9 @@
           "Jornada.SharedKernel": "[1.0.0, )"
         }
       },
+      "jornada.modules.reporting.contracts": {
+        "type": "Project"
+      },
       "jornada.sharedkernel": {
         "type": "Project",
         "dependencies": {
