@@ -286,6 +286,11 @@ internal static class ReviewedLogParameters
             "The CLR type name of the exception (a class name of .NET, of Azure.Core or of the sender); the message, which may carry the address of the recipient, is not logged."),
         new(
             "Jornada.Modules.Notifications",
+            "Jornada.Modules.Notifications.Email.EmailNotificationRequests.LogSenderThrew",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of Azure.Core or of the sender); the message, which may carry the address of the worker, is not logged, and neither is the code."),
+        new(
+            "Jornada.Modules.Notifications",
             "Jornada.Modules.Notifications.Email.EmailDeliveryJob.LogNotReleased",
             "exceptionType",
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of EF Core); the message, which may carry the name of the server, is not logged."),

@@ -83,6 +83,12 @@ internal static class OrganizationAudit
         /// <summary>An invitation sent or printed, the first time or again with a new code (RF-ADM-008).</summary>
         public const string InvitationSent = nameof(InvitationSent);
 
+        /// <summary>
+        /// Human resources asked to send the invitation of a worker by e-mail (BLK-F1-009 part 9e): an entry of the worker, with the channel as its scope. The
+        /// worker host records <see cref="InvitationSent"/> when it sends.
+        /// </summary>
+        public const string InvitationRequested = nameof(InvitationRequested);
+
         /// <summary>The worker activated their account with the code of the invitation (<c>MembershipActivatedV1</c>, RF-ADM-008).</summary>
         public const string InvitationActivated = nameof(InvitationActivated);
         public const string GeofenceCreated = nameof(GeofenceCreated);

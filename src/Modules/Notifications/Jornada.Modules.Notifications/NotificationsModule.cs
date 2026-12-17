@@ -4,6 +4,7 @@ using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Notifications.Center;
+using Jornada.Modules.Notifications.Contracts.NotificationRequests;
 using Jornada.Modules.Notifications.Email;
 using Jornada.Modules.Notifications.Escalation;
 using Jornada.Modules.Notifications.Events;
@@ -34,13 +35,22 @@ public static class NotificationsModule
     /// <summary>
     /// Registers the module in the container: the context of the <c>notif</c> schema (BLK-F1-021 part 21b), the command and query handlers and validators
     /// of this assembly (the in-app center, part 21c) and the handlers of the category <c>Notifications</c> for the pipeline of retention and ARCO of
-    /// Compliance (D56; part 21e-1), one per table.
+    /// Compliance (D56; part 21e-1), one per table. Since BLK-F1-009 part 9e, the port of the other modules (<see cref="INotificationRequests"/>, 05 §3.4): the
+    /// e-mail of an activation code, over the settings of the e-mail (<see cref="EmailDeliveryOptions.Section"/>, read here without checking them: only the
+    /// worker sends, and checks them when it starts) and the sender of the host, which here refuses to send; the worker replaces it
+    /// (<see cref="AddNotificationsWorker"/>). It replaces the answer of Organization, whose e-mail is off.
     /// </summary>
     public static IServiceCollection AddNotificationsModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddTenantDbContext<NotificationsDbContext>(Schema);
+
+        // Whether e-mail is on, for every host (the API refuses an invitation by e-mail while it is off, D58); the sender stays the one that refuses to send.
+        services.AddOptions<EmailDeliveryOptions>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<EmailDeliveryOptions>, EmailDeliveryOptionsSetup>());
+        services.TryAddSingleton<IEmailSender>(DisabledEmailSender.Instance);
+        services.Replace(ServiceDescriptor.Singleton<INotificationRequests, EmailNotificationRequests>());
 
         // Registered, never called yet: the pipeline of BLK-F1-033 (part 33c-2) is their only entry, and no job deletes the notifications past their 90
         // days until it exists (D28; 06 §8).
@@ -68,7 +78,9 @@ public static class NotificationsModule
         services.AddOptions<EmailDeliveryOptions>().ValidateOnStart();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<EmailDeliveryOptions>, EmailDeliveryOptionsSetup>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<EmailDeliveryOptions>, EmailDeliveryOptionsValidator>());
-        services.TryAddSingleton<IEmailSender>(static provider => CreateEmailSender(provider));
+
+        // The sender of the worker replaces the one of the module, which refuses to send (part 9e: the e-mail of an activation code goes out through it too).
+        services.Replace(ServiceDescriptor.Singleton<IEmailSender>(static provider => CreateEmailSender(provider)));
         services.AddAccountEmailAddresses();
         services.TryAddScoped<EmailDeliveryJob>();
         services.TryAddScoped<EmailDeliveryFanOut>();
@@ -87,6 +99,20 @@ public static class NotificationsModule
         services.TryAddScoped<IEscalationNoticeDelivery, EscalationNoticeDelivery>();
         services.AddIntegrationEventConsumer<MissingPunchEscalatedV1, MissingPunchEscalatedConsumer>();
         return services;
+    }
+
+    /// <summary>
+    /// Whether e-mail is on in the configuration of a host (<see cref="EmailDeliveryOptions.Section"/>:Enabled, D58), as the module reads it: the worker
+    /// registers the issuer of the activation codes, with its pepper, only then (BLK-F1-009 part 9e).
+    /// </summary>
+    /// <param name="configuration">The configuration of the host.</param>
+    /// <returns>Whether e-mail is on.</returns>
+    public static bool EmailEnabled(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var options = new EmailDeliveryOptions();
+        new EmailDeliveryOptionsSetup(configuration).Configure(options);
+        return options.Enabled;
     }
 
     /// <summary>

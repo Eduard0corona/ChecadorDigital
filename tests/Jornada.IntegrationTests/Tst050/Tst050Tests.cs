@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Jornada.Infrastructure.Exports;
 using Jornada.IntegrationTests.Support;
+using Jornada.Modules.Notifications.Email;
 using Jornada.Modules.Reporting.Exports;
 using Jornada.SharedKernel;
 using Jornada.SharedKernel.Authorization;
@@ -154,6 +155,7 @@ public sealed class Tst050Tests(SqlServerFixture sql)
                 "PolicyGroups_Get", "PolicyGroups_Update", "PolicyGroups_Impact", "PolicyGroupMembers_List", "PolicyGroupMembers_Add", "PolicyGroupMembers_End",
                 "Policies_List", "Policies_Set", "Policies_Impact", "EffectivePolicy_Get",
                 "AllowedIpRanges_List", "AllowedIpRanges_Create", "AllowedIpRanges_Deactivate", "Users_Get", "Invitations_Print",
+                "Invitations_Invite", "Invitations_Resend",
                 "Geofences_List", "Geofences_Create", "Geofences_Update", "Geofences_Deactivate", "Geofences_Versions", "Geofences_Evaluate",
                 "Agreements_List", "Agreements_Create", "Agreements_Get", "AgreementVersions_Get", "Agreements_SaveDraft", "Agreements_Publish",
                 "Agreements_Retire", "Agreements_AcceptanceProgress", "PrivacyNotices_List", "PrivacyNotices_Create", "PrivacyNotices_Get",
@@ -278,6 +280,9 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         // The fixtures sign the tokens of their download links with this key, and every file they create opens as one byte (part 29i-2).
         services.PostConfigure<ExportDownloadOptions>(static options => options.DownloadLinkKey = OperationFixtures.DownloadLinkKey);
         services.Replace(ServiceDescriptor.Scoped<IExportBlobStore, OneByteExportStore>());
+
+        // E-mail on (D58), so an invitation by e-mail goes through to its rules and its ids (BLK-F1-009 part 9e): with it off it is refused before them.
+        services.PostConfigure<EmailDeliveryOptions>(static options => options.Enabled = true);
     });
 
     /// <summary>One call of <paramref name="operation"/> with the ids of <paramref name="path"/>; its body is <paramref name="body"/>, or that of its fixture.</summary>

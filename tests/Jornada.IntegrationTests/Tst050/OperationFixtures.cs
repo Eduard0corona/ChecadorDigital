@@ -1044,6 +1044,21 @@ internal static class OperationFixtures
             Body = static (_, ids) => new { employeeIds = new[] { ids[EmployeeIds] } },
         },
 
+        // The invitations by e-mail of part 9e, with e-mail on in this suite (Tst050Tests.StartAsync): a request for a worker with an e-mail, and the resend
+        // of an invitation of theirs sent by e-mail 20 minutes ago (the API refuses another within 15). Each answers 202 and nothing is sent: no worker runs.
+        ["Invitations_Invite"] = new()
+        {
+            Seed = static (database, tenant) => InvitedEmployeeAsync(database, tenant),
+            Body = static (_, _) => new { channel = "Email" },
+            Headers = static _ => Idempotent(),
+        },
+        ["Invitations_Resend"] = new()
+        {
+            Seed = static (database, tenant) => EmailInvitationAsync(database, tenant),
+            Body = static (_, ids) => new { invitationIds = new[] { ids[InvitationIds] } },
+            Headers = static _ => Idempotent(),
+        },
+
         // API-Geofences (BLK-F1-010 part 10b-1): a new geofence with a name of its own on each call (one active name per work site); a PUT repeats the
         // seeded name and circle, so it writes no version, and a second deactivation answers the same geofence.
         ["Geofences_List"] = new() { Seed = static (database, tenant) => WorkSiteAsync(database, tenant) },
@@ -1447,6 +1462,8 @@ internal static class OperationFixtures
     private const string EmployerIds = "employerIds[]";
 
     private const string EmployeeIds = "employeeIds[]";
+
+    private const string InvitationIds = "invitationIds[]";
 
     private const string WorkSiteIds = "workSiteIds[]";
 
@@ -1928,6 +1945,25 @@ internal static class OperationFixtures
         command.Parameters.AddWithValue("@id", Guid.Parse(ids["employeeId"]));
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         ids[EmployeeIds] = ids["employeeId"];
+        return ids;
+    }
+
+    /// <summary>A worker with an e-mail (<see cref="InvitedEmployeeAsync"/>) and their open invitation, sent by e-mail 20 minutes ago.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> EmailInvitationAsync(TestDatabase database, TenantId tenant)
+    {
+        var ids = new Dictionary<string, string>(await InvitedEmployeeAsync(database, tenant), StringComparer.Ordinal);
+        var invitation = Guid.CreateVersion7();
+        await using var connection = await database.OpenAsync(tenant);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO org.Invitation (Id, TenantId, EmployeeId, Channel, ActivationCodeId, Status, SentAtUtc, ExpiresAtUtc, ReminderCount)
+            VALUES (@id, @tenant, @employee, 'Email', NEWID(), 'Sent', DATEADD(MINUTE, -20, SYSUTCDATETIME()), DATEADD(DAY, 7, SYSUTCDATETIME()), 0);
+            """;
+        command.Parameters.AddWithValue("@id", invitation);
+        command.Parameters.AddWithValue("@tenant", tenant.Value);
+        command.Parameters.AddWithValue("@employee", Guid.Parse(ids["employeeId"]));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        ids[InvitationIds] = invitation.ToString();
         return ids;
     }
 
