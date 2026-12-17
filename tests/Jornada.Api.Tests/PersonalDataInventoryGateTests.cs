@@ -287,6 +287,9 @@ internal static class PersonalDataHandlerFakes
 
         public Task<PersonalDataResult> AccessAsync(PersonalDataContext context, CancellationToken cancellationToken) => Task.FromResult(PersonalDataResult.Of());
 
+        public Task<PersonalDataResult> DeliverAsync(PersonalDataContext context, IPersonalDataDelivery delivery, CancellationToken cancellationToken) =>
+            Task.FromResult(PersonalDataResult.Of());
+
         public Task<PersonalDataResult> BlockAsync(PersonalDataContext context, CancellationToken cancellationToken) => Task.FromResult(PersonalDataResult.Of());
 
         public Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken) => Task.FromResult(PersonalDataResult.Of());

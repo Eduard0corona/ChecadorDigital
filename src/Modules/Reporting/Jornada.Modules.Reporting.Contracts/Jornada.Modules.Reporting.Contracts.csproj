@@ -3,7 +3,8 @@
   <!--
     Contratos del módulo Reporting (05 §3.2, §3.3, BLK-F0-003): lo único que los demás módulos pueden referenciar de Reporting (consultas
     síncronas, comandos publicados y eventos de integración versionados; solo IDs y enumeraciones, nunca datos personales).
-    Vacío a propósito: sin referencias hasta que un bloque funcional publique el primer contrato.
+    Sin referencias: desde BLK-F1-029 los eventos de las exportaciones (IntegrationEvents) y, desde BLK-F1-033 (parte 33i-1a), el puerto Exports de
+    05 §3.4 (RequestExportV1, el comando con el que otro módulo pide una exportación), solo con ids y enumeraciones.
   -->
   <PropertyGroup>
     <RootNamespace>Jornada.Modules.Reporting.Contracts</RootNamespace>

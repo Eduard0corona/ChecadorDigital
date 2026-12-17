@@ -72,6 +72,9 @@ internal static class PersonalDataHandlerSamples
 
         public virtual Task<PersonalDataResult> AccessAsync(PersonalDataContext context, CancellationToken cancellationToken) => Task.FromResult(PersonalDataResult.Of());
 
+        public virtual Task<PersonalDataResult> DeliverAsync(PersonalDataContext context, IPersonalDataDelivery delivery, CancellationToken cancellationToken) =>
+            Task.FromResult(PersonalDataResult.Of());
+
         public virtual Task<PersonalDataResult> BlockAsync(PersonalDataContext context, CancellationToken cancellationToken) => Task.FromResult(PersonalDataResult.Of());
 
         public virtual Task<PersonalDataResult> SuppressAsync(PersonalDataContext context, CancellationToken cancellationToken) => Task.FromResult(PersonalDataResult.Of());
