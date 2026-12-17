@@ -192,6 +192,27 @@ internal static class NotificationsVocabulary
     public static string NoticeRetryFilter { get; } =
         $"[Status] IN ('{EscalationNoticeStatus.Pending}', '{EscalationNoticeStatus.Unroutable}')";
 
+    /// <summary>The longest checkpoint of 06 ENT-MissingPunchReconciliation: its two properties take 96 characters (<c>ReconciliationCheckpoint</c>).</summary>
+    public const int CheckpointMaxLength = 128;
+
+    /// <summary>
+    /// <c>CK_MissingPunchReconciliation_{column}</c>: none, or an object of 128 characters at most with an instant of ISO 8601 in <c>escalatedAt</c> and an
+    /// id in <c>occurrenceId</c> (06 ENT-MissingPunchReconciliation: "solo <c>{escalatedAt, occurrenceId}</c>"). The length leaves no room for anything
+    /// else of size.
+    /// </summary>
+    /// <param name="column">The column of the checkpoint.</param>
+    public static string CheckpointCheck(string column) =>
+        $"[{column}] IS NULL OR (LEN([{column}]) <= {CheckpointMaxLength} AND ISJSON([{column}], OBJECT) = 1 "
+        + $"AND TRY_CONVERT(datetimeoffset(7), JSON_VALUE([{column}], '$.escalatedAt'), 127) IS NOT NULL "
+        + $"AND TRY_CONVERT(uniqueidentifier, JSON_VALUE([{column}], '$.occurrenceId')) IS NOT NULL)";
+
+    /// <summary><c>CK_MissingPunchReconciliation_InitialCompleted</c>: a completed initial part keeps no checkpoint.</summary>
+    public static string InitialCompletedCheck { get; } = "[InitialCompletedAtUtc] IS NULL OR [InitialCheckpointJson] IS NULL";
+
+    /// <summary><c>CK_MissingPunchReconciliation_Attempts</c>: the failed runs in a row, and a code of error exactly while there is one.</summary>
+    public static string ReconciliationAttemptsCheck { get; } =
+        "[Attempts] >= 0 AND (([Attempts] = 0 AND [LastErrorCode] IS NULL) OR ([Attempts] > 0 AND [LastErrorCode] IS NOT NULL))";
+
     private static string CriticalOfItsEvent()
     {
         var critical = NotificationCatalog.All.Where(static definition => definition.IsCritical).Select(static definition => definition.EventCode).ToList();

@@ -130,6 +130,88 @@ namespace Jornada.Modules.Notifications.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Jornada.Modules.Notifications.Persistence.MissingPunchReconciliation", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<short>("Attempts")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("BackupCheckpointJson")
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("BackupPassCompletedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CutoffUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("InitialCheckpointJson")
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("InitialCompletedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("LastErrorCode")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTime?>("LastRunAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("PeriodicCheckpointJson")
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TenantId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TenantId"));
+
+                    b.ToTable("MissingPunchReconciliation", "notif", t =>
+                        {
+                            t.HasCheckConstraint("CK_MissingPunchReconciliation_Attempts", "[Attempts] >= 0 AND (([Attempts] = 0 AND [LastErrorCode] IS NULL) OR ([Attempts] > 0 AND [LastErrorCode] IS NOT NULL))");
+
+                            t.HasCheckConstraint("CK_MissingPunchReconciliation_BackupCheckpointJson", "[BackupCheckpointJson] IS NULL OR (LEN([BackupCheckpointJson]) <= 128 AND ISJSON([BackupCheckpointJson], OBJECT) = 1 AND TRY_CONVERT(datetimeoffset(7), JSON_VALUE([BackupCheckpointJson], '$.escalatedAt'), 127) IS NOT NULL AND TRY_CONVERT(uniqueidentifier, JSON_VALUE([BackupCheckpointJson], '$.occurrenceId')) IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_MissingPunchReconciliation_InitialCheckpointJson", "[InitialCheckpointJson] IS NULL OR (LEN([InitialCheckpointJson]) <= 128 AND ISJSON([InitialCheckpointJson], OBJECT) = 1 AND TRY_CONVERT(datetimeoffset(7), JSON_VALUE([InitialCheckpointJson], '$.escalatedAt'), 127) IS NOT NULL AND TRY_CONVERT(uniqueidentifier, JSON_VALUE([InitialCheckpointJson], '$.occurrenceId')) IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_MissingPunchReconciliation_InitialCompleted", "[InitialCompletedAtUtc] IS NULL OR [InitialCheckpointJson] IS NULL");
+
+                            t.HasCheckConstraint("CK_MissingPunchReconciliation_LastErrorCode", "[LastErrorCode] IS NULL OR (LEN([LastErrorCode]) > 0 AND [LastErrorCode] NOT LIKE '%[^A-Za-z0-9]%')");
+
+                            t.HasCheckConstraint("CK_MissingPunchReconciliation_PeriodicCheckpointJson", "[PeriodicCheckpointJson] IS NULL OR (LEN([PeriodicCheckpointJson]) <= 128 AND ISJSON([PeriodicCheckpointJson], OBJECT) = 1 AND TRY_CONVERT(datetimeoffset(7), JSON_VALUE([PeriodicCheckpointJson], '$.escalatedAt'), 127) IS NOT NULL AND TRY_CONVERT(uniqueidentifier, JSON_VALUE([PeriodicCheckpointJson], '$.occurrenceId')) IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Jornada.Modules.Notifications.Persistence.Notification", b =>
                 {
                     b.Property<Guid>("Id")

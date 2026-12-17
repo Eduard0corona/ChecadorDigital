@@ -296,6 +296,21 @@ internal static class ReviewedLogParameters
             "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
         new(
             "Jornada.Modules.Notifications",
+            "Jornada.Modules.Notifications.Escalation.MissingPunchNoticeReconciliationJob.LogFailed",
+            "errorCode",
+            "The code the job records as LastErrorCode: the CLR type name of the exception, letters and digits only (ErrorCode); the message, which may carry the name of the server or a value, is not logged."),
+        new(
+            "Jornada.Modules.Notifications",
+            "Jornada.Modules.Notifications.Escalation.MissingPunchNoticeReconciliationJob.LogFailureNotRecorded",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of EF Core); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Notifications",
+            "Jornada.Modules.Notifications.Escalation.MissingPunchNoticeReconciliationSchedule.LogNotRegistered",
+            "exceptionType",
+            "The CLR type name of the exception (a class name of .NET, of SqlClient or of Hangfire); the message, which may carry the name of the server, is not logged."),
+        new(
+            "Jornada.Modules.Notifications",
             "Jornada.Modules.Notifications.Escalation.EscalationNoticeAlerts.LogUnroutable",
             "tenant",
             "The id of the tenant, an opaque UUID that 05 §16 and RN-025 allow in the minimized alert of a notice without a recipient (\"solo el tenant\"); never the worker, the manager or the occurrence."),

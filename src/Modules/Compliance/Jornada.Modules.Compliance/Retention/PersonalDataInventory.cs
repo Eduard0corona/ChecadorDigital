@@ -148,6 +148,11 @@ internal static class PersonalDataInventory
     /// <c>SUPUESTO</c> (BLK-F1-032 part 32i-1): <c>rep.ExportEmployee</c>, the ids of the workers in the file of an export of a report (which its download
     /// checks against the scope of today, D54), lives as long as that file: the cleanup of the exports deletes its rows when the files expire (7 days).
     /// </para>
+    /// <para>
+    /// <c>notif.MissingPunchReconciliation</c> (BLK-F1-021 part 21g-2), the state of the reconciliation of the escalated notices of a tenant, holds no personal
+    /// data and lives as long as the tenant (06 §8, «Operativas»): <c>retention.usp_PurgeTenant</c> deletes it. <c>PREGUNTA ABIERTA</c> (<c>PA-021-33</c> of
+    /// the note of BLK-F1-021): that procedure does not exist yet (BLK-F1-033, the offboarding of a tenant), so until it does nothing deletes the row.
+    /// </para>
     /// </remarks>
     public static IReadOnlyList<PersonalDataStore> Operational { get; } =
     [
@@ -164,6 +169,7 @@ internal static class PersonalDataInventory
         PersonalDataStore.Table("hangfire.Server"),
         PersonalDataStore.Table("hangfire.Set"),
         PersonalDataStore.Table("hangfire.State"),
+        PersonalDataStore.Table("notif.MissingPunchReconciliation"),
         PersonalDataStore.Table("outbox.InboxMessage"),
         PersonalDataStore.Table("outbox.OutboxMessage"),
         PersonalDataStore.Table("rep.ExportEmployee"),

@@ -653,6 +653,44 @@ public partial class FixtureTests
 
     [Fact]
     [Trait("TST", "TST-089")]
+    public void R6_a_port_that_narrows_an_interface_to_some_methods_reports_a_call_to_another_and_accepts_the_calls_to_those()
+    {
+        // Review of #442 (thread 4958576360): a port that names an interface lets the consumer call any of its methods, because the type check sees only
+        // the type. OccurrenceExportConsumer calls Export from the body of an async method, from a lambda and as a method group, besides Find;
+        // OccurrencePortConsumer calls Find and List only, in the same three ways.
+        var whole = new ContractWhitelist()
+            .Port("FxR6CycleA", "FxR6CycleB", "Approvals", "Queries", "Holds")
+            .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
+        ArchitectureRules.ContractGraph(RealCycleSubject(), whole).ShouldBeNone("Rule 6 with the interface in the port and every method of it allowed");
+
+        var narrowed = new ContractWhitelist()
+            .Port("FxR6CycleA", "FxR6CycleB", "Approvals", "Queries", "Holds")
+            .PortMethods("FxR6CycleA", "FxR6CycleB", "Queries.IFxR6CycleBOccurrences", "Find", "List")
+            .Port("FxR6CycleB", "FxR6CycleA", "Approvals");
+        var violations = ArchitectureRules.ContractGraph(RealCycleSubject(), narrowed);
+
+        foreach (var origin in new[] { "ExportOpenAsync", "ExportSizes", "ExportLater" })
+        {
+            violations.ShouldReport(
+                $"R6 Jornada.Modules.FxR6CycleA.OccurrenceExportConsumer.{origin} (module FxR6CycleA) calls "
+                    + "Jornada.Modules.FxR6CycleB.Contracts.Queries.IFxR6CycleBOccurrences.Export,",
+                "may call only Find, List of it");
+        }
+
+        violations.ShouldNotReport("OccurrencePortConsumer");
+        violations.ShouldNotReport("IFxR6CycleBOccurrences.Find,");
+        violations.ShouldNotReport("IFxR6CycleBQueries");
+        violations.Count.ShouldBe(3);
+
+        // Only a type inside a port can be narrowed, to at least one method.
+        Should.Throw<ArgumentException>(() => new ContractWhitelist().Port("A", "B", "Queries").PortMethods("A", "B", "Other.IQueries", "Find"));
+        Should.Throw<ArgumentException>(() => new ContractWhitelist().Core("A", "B").PortMethods("A", "B", "Queries", "Find"));
+        Should.Throw<ArgumentException>(() => new ContractWhitelist().Port("A", "B", "Queries").PortMethods("A", "B", "Queries"));
+        Should.Throw<ArgumentException>(() => new ContractWhitelist().Port("A", "B", "Queries").PortMethods("A", "B", "Queries", " "));
+    }
+
+    [Fact]
+    [Trait("TST", "TST-089")]
     public void R6_accepts_an_allowed_acyclic_edge()
     {
         var table = new ContractWhitelist().Core("FxClean", "FxProvider");

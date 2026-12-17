@@ -102,13 +102,24 @@ internal static partial class EscalationNoticeAlerts
     /// <param name="logger">The logger.</param>
     /// <param name="tenant">The tenant.</param>
     /// <param name="reference">The opaque reference of the notice (<see cref="EscalationNoticeReference"/>).</param>
-    public static void Unroutable(ILogger logger, TenantId tenant, string reference)
+    public static void Unroutable(ILogger logger, TenantId tenant, string reference) => Unroutable(logger, tenant, 1, reference);
+
+    /// <summary>
+    /// <paramref name="count"/> notices of the tenant are left without a recipient in one run of the reconciliation (part 21g-2): the counter grows by the
+    /// count and one warning names the count and the reference of the first of them, so a notice retried every hour does not raise a warning each time.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="tenant">The tenant.</param>
+    /// <param name="count">How many notices, at least one.</param>
+    /// <param name="reference">The opaque reference of the first of them (<see cref="EscalationNoticeReference"/>).</param>
+    public static void Unroutable(ILogger logger, TenantId tenant, int count, string reference)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
         UnroutableNotices.Add(
-            1,
+            count,
             new KeyValuePair<string, object?>(JornadaTelemetry.Tags.TenantId, tenant.Value.ToString("D", CultureInfo.InvariantCulture)),
             new KeyValuePair<string, object?>(JornadaTelemetry.Tags.NotificationEvent, nameof(NotificationEventCode.MissingPunchEscalated)));
-        LogUnroutable(logger, tenant, 1, reference);
+        LogUnroutable(logger, tenant, count, reference);
     }
 
     [LoggerMessage(EventId = UnroutableEventId, Level = LogLevel.Warning,

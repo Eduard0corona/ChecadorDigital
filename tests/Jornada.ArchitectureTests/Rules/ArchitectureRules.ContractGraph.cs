@@ -1,4 +1,6 @@
 using System.Xml.Linq;
+using ArchUnitNET.Domain;
+using ArchUnitNET.Domain.Dependencies;
 using Jornada.ArchitectureTests.Support;
 
 namespace Jornada.ArchitectureTests.Rules;
@@ -7,7 +9,8 @@ internal static partial class ArchitectureRules
 {
     /// <summary>
     /// Rule 6 (05 §3.4, TST-089): the graph of references to <c>*.Contracts</c> matches the table of the section and has no cycles; and a
-    /// consumer that may use only a port (the approvals port of ADR-020) references only the types of that port. The edges come from the
+    /// consumer that may use only a port (the approvals port of ADR-020) references only the types of that port and, of a type the port narrows to some
+    /// methods (<see cref="ContractWhitelist.PortMethods"/>), calls only those. The edges come from the
     /// project files (the literal <c>ProjectReference</c> items, and the direct references MSBuild resolved, from <c>obj/project.assets.json</c>, which also show a
     /// wildcard or an imported reference) and from the assembly metadata of every module and contracts assembly in <paramref name="subject"/>; an edge
     /// <c>X -&gt; Y</c> means module X references <c>Jornada.Modules.Y.Contracts</c>. A project file whose text hides references (a wildcard, an <c>&lt;Import&gt;</c>,
@@ -39,7 +42,7 @@ internal static partial class ArchitectureRules
             }
             else if (allowed.Kind == ContractEdgeKind.Port)
             {
-                violations.AddRange(PortViolations(subject, consumer, provider, allowed.PortNamespaces));
+                violations.AddRange(PortViolations(subject, consumer, provider, allowed));
             }
         }
 
@@ -118,12 +121,18 @@ internal static partial class ArchitectureRules
         }
     }
 
-    /// <summary>The types of the consumer that depend on the provider's contracts outside the namespaces of the port.</summary>
-    private static IEnumerable<string> PortViolations(ArchitectureSubject subject, string consumer, string provider, IReadOnlyList<string> portNamespaces)
+    /// <summary>
+    /// The types of the consumer that depend on the provider's contracts outside the namespaces of the port, and the calls of the consumer to a method of
+    /// a type the port narrows (<see cref="ContractEdge.PortMethods"/>) that is not one of its methods. A dependency on the type is not enough: a port
+    /// that names an interface would let the consumer call any of its methods (review of #442, thread 4958576360).
+    /// </summary>
+    private static IEnumerable<string> PortViolations(ArchitectureSubject subject, string consumer, string provider, ContractEdge port)
     {
         var providerContracts = new ModuleAssemblyName(provider, IsContracts: true);
-        var portPrefixes = portNamespaces.Select(portNamespace => $"{providerContracts.ContractsName}.{portNamespace}").ToList();
+        var portPrefixes = port.PortNamespaces.Select(portNamespace => $"{providerContracts.ContractsName}.{portNamespace}").ToList();
         var portPrefix = string.Join(" or ", portPrefixes);
+        var narrowed = port.PortMethods.ToDictionary(
+            pair => $"{providerContracts.ContractsName}.{pair.Key}", static pair => pair.Value, StringComparer.Ordinal);
         foreach (var assembly in subject.Assemblies)
         {
             var name = ArchitectureSubject.NameOf(assembly);
@@ -141,6 +150,14 @@ internal static partial class ArchitectureRules
                         && !portPrefixes.Any(prefix => IsInNamespace(target.FullName, prefix)))
                     {
                         yield return $"R6 {type.FullName} (module {consumer}) uses {target.FullName}, but {consumer} may use only the types under {portPrefix} of {provider}.Contracts (05 §3.4 rule 6, ADR-020).";
+                    }
+
+                    if (dependency is MethodCallDependency { TargetMember: MethodMember method } call
+                        && narrowed.TryGetValue(target.FullName, out var allowedMethods)
+                        && !allowedMethods.Contains(MemberBaseName(method), StringComparer.Ordinal))
+                    {
+                        yield return $"R6 {call.OriginMember.DeclaringType.FullName}.{MemberBaseName(call.OriginMember)} (module {consumer}) calls "
+                            + $"{target.FullName}.{MemberBaseName(method)}, but {consumer} may call only {string.Join(", ", allowedMethods)} of it (05 §3.4 rule 6, ADR-020).";
                     }
                 }
             }
