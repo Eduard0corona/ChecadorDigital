@@ -5,6 +5,7 @@ import {
   ChartColumn,
   ClipboardCheck,
   Download,
+  FilePenLine,
   FileText,
   House,
   Landmark,
@@ -82,6 +83,14 @@ export const menu: readonly MenuItem[] = [
     label: keyFromSelector(($) => $.nav.attendance),
     icon: ClipboardCheck,
     permission: 'PunchReview.View',
+  },
+  // UX-072 "Correcciones y disputas" (09 §3.5: "Asistencia — … Correcciones y disputas (UX-072)"; BLK-F1-022 part 22c): with the permission the API
+  // reads them with (07 GET /corrections, Correction.View over others); its actions only for whoever the API lets resolve (Correction.Resolve).
+  {
+    path: '/asistencia/correcciones',
+    label: keyFromSelector(($) => $.nav.corrections),
+    icon: FilePenLine,
+    permission: 'Correction.View',
   },
   // The workers (UX-077): GET /employees asks for Organization.Manage (HR and the administrator), so the auditor and support, who read the structure
   // with Organization.View, would open an empty section that answers 403 (BLK-F1-008 part 8b).

@@ -18,6 +18,8 @@ import { AssistantPage } from '../pages/assistant/AssistantPage';
 import { AuditExportsPage } from '../pages/audit/AuditExportsPage';
 import { AuditActionsPage } from '../pages/audit/AuditLogPage';
 import { AuthorityExportPage } from '../pages/authority/AuthorityExportPage';
+import { CorrectionPage } from '../pages/corrections/CorrectionPage';
+import { CorrectionsPage } from '../pages/corrections/CorrectionsPage';
 import { DownloadsPage } from '../pages/downloads/DownloadsPage';
 import { ExportDetailPage } from '../pages/downloads/ExportDetailPage';
 import { EmployerFormPage } from '../pages/employers/EmployerFormPage';
@@ -133,6 +135,8 @@ const sectionPages: Partial<Record<string, ReactNode>> = {
   '/personas': <PeoplePage />,
   // UX-071 "Revisión de marcajes" (BLK-F1-026 part 26a): the section "Asistencia" opens on the review inbox, its list with its filters.
   '/asistencia': <PunchReviewsPage />,
+  // UX-072 "Correcciones y disputas" (BLK-F1-022 part 22c): the corrections by tab, each opening its page below.
+  '/asistencia/correcciones': <CorrectionsPage />,
   // UX-075 (BLK-F1-029 part 29j-1): the section "Autoridad" opens on the export for the authority.
   '/autoridad': <AuthorityExportPage />,
   // UX-076 (BLK-F1-029 part 29k): the audit log, its tab "Acciones"; the tab "Exportaciones" is the route below.
@@ -177,6 +181,16 @@ export const routes: RouteObject[] = [
         element: (
           <RequirePermission permission="Audit.View">
             <AuditExportsPage />
+          </RequirePermission>
+        ),
+      },
+      // A correction of UX-072 (BLK-F1-022 part 22c; 07 GET /corrections/{correctionId}): its id only in the address; the API answers 404 out of the
+      // scope of the person, and decides each action.
+      {
+        path: 'asistencia/correcciones/:correctionId',
+        element: (
+          <RequirePermission permission="Correction.View">
+            <CorrectionPage />
           </RequirePermission>
         ),
       },

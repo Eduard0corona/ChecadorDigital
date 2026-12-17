@@ -351,6 +351,8 @@ export const esMX = {
     // UX-050 (09 §3.4: the start page of the manager; BLK-F1-032 part 32g-2): the people of the team today, for whoever holds Team.View over others.
     teamToday: 'Mi equipo hoy',
     attendance: 'Asistencia',
+    // UX-072 (09 §3.5: "Asistencia — … Correcciones y disputas (UX-072)"; BLK-F1-022 part 22c), for whoever reads the corrections of others.
+    corrections: 'Correcciones y disputas',
     people: 'Personas',
     payPeriods: 'Periodos y nómina',
     reports: 'Reportes',
@@ -959,6 +961,202 @@ export const esMX = {
           invalid:
             'No se validó ninguno: un lote lleva de 1 a 50 marcajes distintos y un comentario de hasta 1,000 caracteres.',
           failed: 'No pudimos validar el lote. Intenta de nuevo.',
+        },
+      },
+    },
+    // UX-072 "Correcciones y disputas" (09 UX-072; BLK-F1-022 part 22c): the corrections of the workers in scope by tab (07 GET /corrections), each with
+    // its detail (GET /corrections/{correctionId}), and the actions of HR on a proposal the worker rejected or did not answer, one at a time (RN-164).
+    corrections: {
+      title: 'Correcciones y disputas',
+      intro:
+        'Da seguimiento a las correcciones de las personas a tu alcance y resuelve las que el trabajador no aceptó. Cada corrección se resuelve por separado: no hay acciones en lote.',
+      unknownStatus: 'Otro estado',
+      dateTime: '{{date}} {{time}}',
+      requestedHelp:
+        'Cambios que pidieron los trabajadores y esperan la decisión de su aprobador. Se aprueban o rechazan en la bandeja de aprobaciones.',
+      tabs: {
+        label: 'Pestañas de correcciones',
+        waiting: 'Esperando al trabajador',
+        rejected: 'No aceptadas',
+        noResponse: 'Sin respuesta',
+        disputed: 'En disputa',
+        requested: 'Solicitadas por trabajadores',
+        // The counter: what the first page brought (07 gives no totals), and its unit for a screen reader.
+        more: '{{count}} o más',
+        unit: 'corrección',
+        unit_other: 'correcciones',
+        unitMore: 'correcciones',
+        unknown: 'sin conteo todavía',
+      },
+      kind: {
+        AddPunch: 'Agregar un registro',
+        ChangeTime: 'Cambiar la hora',
+        ChangeType: 'Cambiar el tipo',
+        InvalidatePunch: 'Invalidar el registro',
+        ReassignWorkdayDate: 'Cambiar de jornada',
+        other: 'Otro cambio',
+      },
+      origin: {
+        Employee: 'Solicitada por el trabajador',
+        Manager: 'Propuesta por el jefe',
+        Hr: 'Propuesta por RH',
+        Objection: 'Por una objeción al resumen semanal',
+        other: 'Otro origen',
+      },
+      empty: {
+        waiting: 'No hay correcciones esperando al trabajador.',
+        rejected: 'No hay correcciones no aceptadas.',
+        noResponse: 'No hay correcciones sin respuesta.',
+        disputed: 'No hay disputas.',
+        requested: 'No hay solicitudes de trabajadores pendientes.',
+        body: 'Cuando haya una, aparecerá aquí.',
+      },
+      failure: {
+        offlineTitle: 'Sin conexión',
+        offlineBody: 'Revisa tu conexión e intenta de nuevo.',
+      },
+      list: {
+        caption: 'Correcciones: {{tab}}, de la propuesta más reciente a la más antigua',
+        worker: 'Trabajador',
+        workday: 'Jornada',
+        change: 'Registrado → propuesto',
+        author: 'Autor',
+        status: 'Estado',
+        dates: 'Fechas',
+        open: 'Ver la corrección de {{name}} de la jornada del {{date}}',
+        unknownAuthor: 'Sin dato del autor',
+        loaded: 'Se muestra {{count}} corrección.',
+        loaded_other: 'Se muestran {{count}} correcciones.',
+        moreAvailable: 'Hay más: usa «Cargar más» al final de la lista.',
+        more: 'Cargar {{count}} más',
+        zone: 'Las horas del registro y de lo propuesto están en la zona horaria de la jornada; las fechas de propuesta, plazo y cambios, en la de la Ciudad de México.',
+        estimated:
+          'Una hora propuesta siempre dice «(estimada)»: la declaró quien la propuso y el servidor no la observó. La hora registrada se muestra como quedó; esta lista no sabe si fue estimada: lo dice el detalle de cada corrección.',
+      },
+      dates: {
+        proposed: 'Propuesta: {{when}}',
+        due: 'Vence: {{when}}',
+        applied: 'Aplicada: {{when}}',
+        changed: 'Último cambio: {{when}}',
+      },
+      values: {
+        heading: 'Valores',
+        recordedLabel: 'Registrado:',
+        inForceLabel: 'Vigente:',
+        proposedLabel: 'Propuesto:',
+        punch: '{{type}} {{time}}',
+        timeOnDate: '{{time}} del {{date}}',
+        type: 'Tipo: {{type}}',
+        invalidate: 'Invalidar el registro',
+        reassign: 'Pasar a la jornada del {{date}}',
+        unknown: 'Sin dato',
+        none: 'Sin registro (se agrega uno)',
+        folio: 'folio {{folio}}',
+        sameAsRecorded: 'Igual al registrado',
+        evidenceUnknown: 'sin dato de si su hora es estimada',
+        estimatedNote:
+          'Una hora «(estimada)» no la observó el servidor: la declaró quien la propuso o se registró sin conexión. Nunca es una hora certificada.',
+      },
+      actor: {
+        system: 'El sistema',
+        unknown: 'Una persona sin nombre a la vista',
+      },
+      detail: {
+        back: 'Volver a Correcciones y disputas',
+        title: 'Corrección de {{name}}, jornada del {{date}}',
+        titleNoName: 'Corrección de la jornada del {{date}}',
+        extemporaneous: 'Corrige un periodo cerrado: se registra como ajuste extemporáneo.',
+        kind: 'Qué cambia',
+        origin: 'Origen',
+        proposedBy: 'Propuesta por',
+        byAt: '{{who}}, {{when}}',
+        reason: 'Motivo',
+        textErased: 'el texto ya no se conserva',
+        due: 'Plazo de respuesta',
+        applied: 'Aplicada',
+        notFound: {
+          title: 'No encontrada o fuera de tu alcance',
+          body: 'Revisa el enlace o vuelve a la lista de correcciones.',
+        },
+      },
+      counter: {
+        heading: 'Contrapropuesta del trabajador',
+        body: 'Propone: {{value}}.',
+        reason: 'Su motivo: {{text}}',
+      },
+      timeline: {
+        heading: 'Pasos',
+        event: {
+          Proposed: 'Propuesta al trabajador',
+          Requested: 'Solicitada por el trabajador',
+          ApprovedAsIs: 'Aprobada',
+          ApprovedWithChanges: 'Aprobada con cambios',
+          Accepted: 'Aceptada por el trabajador',
+          Rejected: 'No aceptada',
+          CounterProposed: 'Contrapropuesta',
+          NoResponse: 'Sin respuesta en el plazo',
+          Withdrawn: 'Retirada',
+          EmployerResolved: 'Aplicada sin acuerdo del trabajador (en disputa)',
+          other: 'Otro paso',
+        },
+        reauthenticated: 'confirmó su identidad',
+        note: 'Comentario: {{text}}',
+        justification: 'Justificación: {{text}}',
+        evidence: 'Evidencia: {{text}}',
+      },
+      actions: {
+        heading: 'Acciones',
+        help: 'El trabajador no aceptó esta propuesta o no respondió a tiempo. Puedes retirarla o aplicarla sin su acuerdo, una por una.',
+        withdraw: 'Retirar',
+        resolve: 'Aplicar sin acuerdo',
+        subject: 'Corrección de {{name}}: {{value}}.',
+        subjectNoName: 'Corrección: {{value}}.',
+        withdrawDialog: {
+          title: '¿Retirar la corrección?',
+          body: 'El registro y su valor vigente no cambian, y el registro queda libre para otra corrección.',
+        },
+        dialog: {
+          title: 'Aplicar sin acuerdo',
+          warning:
+            'Quedará marcada como en disputa / no aceptada por el trabajador en reportes, exportación a nómina y exportación para la autoridad. El trabajador recibirá tu justificación.',
+          justification: 'Justificación',
+          evidence: 'Evidencia',
+          evidenceHelp:
+            'Describe el documento o el hecho que respalda la corrección (por ejemplo, la bitácora de la caseta). Los adjuntos llegarán después.',
+          acknowledge: 'Entiendo las consecuencias',
+        },
+        reauth: {
+          title: 'Confirma tu identidad',
+          body: 'Aplicar sin acuerdo pide haber confirmado tu identidad en los últimos 10 minutos. Vuelve a entrar y regresarás a esta corrección.',
+          expired:
+            'No se aplicó: tu confirmación de identidad venció. Vuelve a entrar y aplícala de nuevo.',
+        },
+        resultLabel: 'Resultado de la acción',
+        resolved:
+          'Aplicada sin acuerdo: la corrección queda en disputa. El trabajador recibirá tu justificación.',
+        resolvedFolio:
+          'Aplicada sin acuerdo: el registro con folio {{folio}} queda en disputa. El trabajador recibirá tu justificación.',
+        withdrawn: 'Retirada: el registro y su valor vigente no cambiaron.',
+        failure: {
+          offline:
+            'No sabemos si se hizo: no hubo conexión. Intenta de nuevo; se enviará lo mismo y no se hará dos veces.',
+          serverError:
+            'No sabemos si se hizo: el servidor no respondió bien. Intenta de nuevo; se enviará lo mismo y no se hará dos veces.',
+          reauth: 'Tu confirmación de identidad venció.',
+          ownRecord: 'No se hizo: nadie resuelve una corrección de su propio registro.',
+          forbidden: 'No se hizo: no tienes permiso para esta acción sobre esta corrección.',
+          gone: 'No se hizo: la corrección ya no existe o ya no está a tu alcance.',
+          running: 'Todavía se está procesando. Intenta de nuevo en unos segundos.',
+          applied:
+            'Ya se había hecho, pero su respuesta se perdió. Mostramos la corrección al día.',
+          state:
+            'No se hizo: la corrección ya no espera una resolución (cambió de estado, o el trabajador contrapropuso y su solicitud espera aprobación). Mostramos la corrección al día.',
+          notApplicable:
+            'No se hizo: el registro agregado cae en una hora en que el trabajador no tenía relación laboral con este empleador.',
+          busy: 'No se hizo: otro cambio del trabajador se estaba registrando. Intenta de nuevo.',
+          invalid:
+            'No se hizo: escribe la justificación y la evidencia, cada una de hasta 1,000 caracteres.',
+          failed: 'No pudimos hacerlo. Intenta de nuevo.',
         },
       },
     },
