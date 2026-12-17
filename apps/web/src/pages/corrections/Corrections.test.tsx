@@ -203,6 +203,8 @@ interface Api {
   /** The page of `GET /corrections` for a query; by default the rows of its status. */
   list?: (query: Record<string, string[]>) => Reply | undefined;
   detail?: Reply;
+  /** `GET /punches/{punchId}`; `'hang'` never answers, as a read that is still loading or being retried. */
+  punch?: Reply | 'hang';
   /** POST resolve and withdraw, by the attempt; by default what the API does. */
   resolve?: (attempt: number) => Reply | undefined;
   withdraw?: (attempt: number) => Reply | undefined;
@@ -273,7 +275,11 @@ function renderCorrections(session: ReturnType<typeof tenantSession>, path: stri
       case `GET /api/v1/corrections/${COUNTER}`:
         return reply({ status: 200, body: counterDetail });
       case `GET /api/v1/punches/${PUNCH}`:
-        return reply({ status: 200, body: punchDetail });
+        if (api.punch === 'hang') {
+          return new Promise<Response>(() => undefined);
+        }
+
+        return reply(api.punch ?? { status: 200, body: punchDetail });
       case `POST /api/v1/corrections/${REJECTED}/resolve`: {
         const answer = api.resolve?.(attempt) ?? {
           status: 200,
@@ -530,6 +536,29 @@ describe('a correction (07 GET /corrections/{correctionId})', () => {
     expect(sent.some((request) => request.path.startsWith('/api/v1/punches'))).toBe(false);
     // The day of UX-055 asks for Punch.View too: no link to it.
     expect(screen.queryByRole('link', { name: /Ver la jornada/ })).not.toBeInTheDocument();
+  });
+
+  it('never shows the time recorded as certain while its punch is still read (RN-007, D50)', async () => {
+    renderCorrections(hr, DETAIL, { punch: 'hang' });
+    const values = await screen.findByRole('region', { name: 'Valores' });
+
+    expect(
+      within(values).getByText(
+        'Salida 18:00 · folio J-7Q4K1-M9XA1 · verificando si su hora es estimada…',
+      ),
+    ).toBeVisible();
+    expect(within(values).queryByText(/^Salida 18:00 · folio J-7Q4K1-M9XA1$/)).toBeNull();
+  });
+
+  it('says it does not know the evidence of the time recorded when its punch could not be read', async () => {
+    renderCorrections(hr, DETAIL, { punch: problem(404, 'NotFound') });
+    const values = await screen.findByRole('region', { name: 'Valores' });
+
+    expect(
+      await within(values).findByText(
+        'Salida 18:00 · folio J-7Q4K1-M9XA1 · sin dato de si su hora es estimada',
+      ),
+    ).toBeVisible();
   });
 
   it('answers a correction out of scope as not found', async () => {

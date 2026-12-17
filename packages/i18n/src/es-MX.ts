@@ -1056,6 +1056,7 @@ export const esMX = {
         folio: 'folio {{folio}}',
         sameAsRecorded: 'Igual al registrado',
         evidenceUnknown: 'sin dato de si su hora es estimada',
+        evidenceChecking: 'verificando si su hora es estimada…',
         estimatedNote:
           'Una hora «(estimada)» no la observó el servidor: la declaró quien la propuso o se registró sin conexión. Nunca es una hora certificada.',
       },

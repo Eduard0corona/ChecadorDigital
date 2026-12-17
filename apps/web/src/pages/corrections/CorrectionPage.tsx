@@ -134,8 +134,8 @@ function Correction({ correction, back }: { correction: CorrectionDetail; back: 
       <Summary correction={correction} />
       <Values
         correction={correction}
+        evidence={evidenceOf(punchId, punch)}
         punch={punch.isSuccess ? punch.data : null}
-        punchUnknown={punchId !== null && !punch.isSuccess && !punch.isLoading}
       />
       {punch.isSuccess && (
         <CounterProposal correction={correction} openCorrectionId={punch.data.openCorrectionId} />
@@ -203,25 +203,49 @@ function actorText(t: Translate, actor: CorrectionActorView): string {
   return actor.displayName ?? t(($) => $.page.corrections.actor.unknown);
 }
 
+/** What the page knows of the evidence of the time recorded: from its punch, still reading it, or nothing. */
+type Evidence = 'known' | 'checking' | 'unknown';
+
+/**
+ * The evidence of the time recorded from the read of its punch: `known` only once the punch is read (or there is none); `checking` while the read loads or
+ * is retried (`isLoading`: pending and fetching); `unknown` when it failed or is not allowed (the query is disabled without Punch.View).
+ */
+function evidenceOf(
+  punchId: string | null,
+  punch: { isSuccess: boolean; isLoading: boolean },
+): Evidence {
+  if (punchId === null || punch.isSuccess) {
+    return 'known';
+  }
+
+  return punch.isLoading ? 'checking' : 'unknown';
+}
+
 /**
  * The values: what was recorded (never changes), what is in force and what the correction proposes. The proposal is always "(estimada)" (RN-007, D50);
- * the time recorded says "(estimada)" when its punch says it was not observed by the server, and the value in force when a correction declared it. Without
- * the punch (no `Punch.View`, or it could not be read) the page says it does not know the evidence of the time recorded rather than show it as certain.
+ * the time recorded says "(estimada)" when its punch says it was not observed by the server, and the value in force when a correction declared it. Until the
+ * punch is read (while it loads or is retried) the page says it is checking, and without it (no `Punch.View`, or it could not be read) that it does not
+ * know: never the time recorded as certain before its evidence is known (RN-007, D50).
  */
 function Values({
   correction,
   punch,
-  punchUnknown,
+  evidence,
 }: {
   correction: CorrectionDetail;
   punch: PunchDetail | null;
-  punchUnknown: boolean;
+  evidence: Evidence;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
   const recorded = correction.punch;
   const recordedEstimated = punch !== null && isEstimatedTime(punch);
-  const unknown = punchUnknown ? [t(($) => $.page.corrections.values.evidenceUnknown)] : [];
+  const unknown =
+    evidence === 'checking'
+      ? [t(($) => $.page.corrections.values.evidenceChecking)]
+      : evidence === 'unknown'
+        ? [t(($) => $.page.corrections.values.evidenceUnknown)]
+        : [];
   const rows: [string, string][] = [];
   if (recorded === null) {
     rows.push([
