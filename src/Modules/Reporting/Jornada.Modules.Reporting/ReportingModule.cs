@@ -1,6 +1,8 @@
 using Jornada.Infrastructure.Exports;
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
+using Jornada.Modules.Compliance.Contracts.Retention;
+using Jornada.Modules.Reporting.Contracts.Exports;
 using Jornada.Modules.Reporting.Contracts.IntegrationEvents;
 using Jornada.Modules.Reporting.DailyFacts;
 using Jornada.Modules.Reporting.Dashboards;
@@ -59,6 +61,10 @@ public static class ReportingModule
         // The end of the generation of an export (part 29g-3), published with no consumer yet (ADR-IMP-008): the worker marks its messages processed.
         // 07 §5.2 gives it to Notifications, whose block removes this line.
         services.AddIntegrationEventWithoutConsumer<ExportCompletedV1>();
+
+        // The package of the access of an ARCO request is Compliance's (BLK-F1-033 part 33i-1a): without it, an export of that kind fails instead of being
+        // written without its data; the registration of Compliance replaces this one, whatever the order of the modules.
+        services.TryAddScoped<IArcoAccessPackages, UnconfiguredArcoAccessPackages>();
         return services.AddJornadaApplication(typeof(ReportingModule).Assembly);
     }
 
@@ -92,7 +98,9 @@ public static class ReportingModule
     /// queue. It needs <see cref="AddReportingModule"/>, the queries of Attendance, Organization, TimeTracking and Integrity, the evidence of Integrity
     /// (<c>IIntegrityEvidence</c>, <c>AddIntegrityModule</c>), the signer of the manifests (<c>IManifestSigner</c>, <c>AddJornadaManifestSigning</c>), the
     /// templates and the tenants of Platform, and Hangfire. Without a store it registers the one that fails any use, only so that every handler of the
-    /// module resolves: the worker downloads nothing.
+    /// module resolves: the worker downloads nothing. The package of an ARCO access (BLK-F1-033 part 33i-1a) is read through
+    /// <see cref="IArcoAccessPackages"/>, which <c>AddComplianceModule</c> registers; without it, an export of that kind fails
+    /// with <c>ArcoAccessNotComposed</c>.
     /// </summary>
     public static IServiceCollection AddReportingWorker(this IServiceCollection services)
     {
@@ -103,6 +111,9 @@ public static class ReportingModule
         services.TryAddScoped<DailyFactReconciliationJob>();
         services.TryAddScoped<DailyFactReconciliationFanOut>();
         services.AddHostedService<DailyFactReconciliationSchedule>();
+
+        // The exports other modules ask for (RequestExportV1: the access of an ARCO request, BLK-F1-033 part 33i-1a) are queued with or without a store.
+        services.AddIntegrationEventConsumer<RequestExportV1, RequestExportConsumer>();
         if (services.Any(static descriptor => descriptor.ServiceType == typeof(IExportBlobStore)))
         {
             services.AddIntegrationEventConsumer<ExportRequestedV1, ExportRequestedConsumer>();
@@ -110,6 +121,7 @@ public static class ReportingModule
             services.TryAddScoped<AuthorityExportGenerator>();
             services.TryAddScoped<EvidencePackageWriter>();
             services.TryAddScoped<ReportExportGenerator>();
+            services.TryAddScoped<ArcoAccessExportGenerator>();
             services.TryAddScoped<GenerateExportJob>();
             services.TryAddScoped<ExpiredExportsJob>();
             services.TryAddScoped<ExpiredExportsFanOut>();

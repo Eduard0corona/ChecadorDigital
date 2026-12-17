@@ -17,6 +17,9 @@ namespace Jornada.Modules.Compliance.Contracts.Retention;
 /// </remarks>
 public static class PersonalDataItems
 {
+    /// <summary>The longest id written as text.</summary>
+    public const int MaxItemLength = 128;
+
     /// <summary>The canonical UTF-8 bytes of <paramref name="ids"/>.</summary>
     /// <param name="ids">The ids of the items, in any order, repeated or not.</param>
     /// <exception cref="ArgumentException">An id is the empty one.</exception>
@@ -25,6 +28,18 @@ public static class PersonalDataItems
     /// <summary>The canonical UTF-8 bytes of the integer keys <paramref name="ids"/>.</summary>
     /// <param name="ids">The keys of the items, in any order, repeated or not.</param>
     public static byte[] Canonical(IEnumerable<long> ids) => Write(Texts(ids));
+
+    /// <summary>
+    /// The canonical UTF-8 bytes of ids written as text: a composite key (<c>{notificationId}/Push</c>), or the text of a <see cref="Guid"/> or of an integer
+    /// key as the other overloads write them (BLK-F1-033 part 33i-1a, the ids of the items an access delivers).
+    /// </summary>
+    /// <param name="ids">The ids of the items, in any order, repeated or not.</param>
+    /// <exception cref="ArgumentException">An id is empty or has a character that is not an ASCII letter or digit, a hyphen or a slash.</exception>
+    public static byte[] Canonical(IEnumerable<string> ids) => Write(Texts(ids));
+
+    /// <summary>The SHA-256 of <see cref="Canonical(IEnumerable{string})"/> (32 bytes).</summary>
+    /// <param name="ids">The ids of the items.</param>
+    public static byte[] Sha256(IEnumerable<string> ids) => SHA256.HashData(Canonical(ids));
 
     /// <summary>The SHA-256 of <see cref="Canonical(IEnumerable{Guid})"/> (32 bytes).</summary>
     /// <param name="ids">The ids of the items.</param>
@@ -57,6 +72,34 @@ public static class PersonalDataItems
     {
         ArgumentNullException.ThrowIfNull(ids);
         return new SortedSet<string>(ids.Select(static id => id.ToString(CultureInfo.InvariantCulture)), StringComparer.Ordinal);
+    }
+
+    /// <summary>The distinct texts of the ids, in ascending ordinal order, each checked by <see cref="ItemText"/>.</summary>
+    internal static SortedSet<string> Texts(IEnumerable<string> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var texts = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var id in ids)
+        {
+            texts.Add(ItemText(id, nameof(ids)));
+        }
+
+        return texts;
+    }
+
+    /// <summary>
+    /// <paramref name="id"/> when it is the text of an item: not empty, at most 128 characters, and only ASCII letters and digits, hyphens and the slash of
+    /// a composite key, which JCS never escapes.
+    /// </summary>
+    /// <exception cref="ArgumentException">It is not.</exception>
+    internal static string ItemText(string? id, string parameter)
+    {
+        if (string.IsNullOrEmpty(id) || id.Length > MaxItemLength || !id.All(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '/'))
+        {
+            throw new ArgumentException("An item is an id: ASCII letters and digits, hyphens and the slash of a composite key, 128 characters at most.", parameter);
+        }
+
+        return id;
     }
 
     /// <summary>The SHA-256 of the canonical bytes of texts already distinct and ordered.</summary>

@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (14-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14). En este PR: la parte **33j-3** (la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15).
+> **Estado (17-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15). En este PR: la parte **33i-1a** (la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16).
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -25,7 +25,15 @@
 > 11. **33g-2 — TST-073** con un job de supresión de prueba (solo en pruebas) y RF-AUT-008 CA1 en su parte mínima. **[#48]** para repetirla en staging.
 > 12. **33h-1 — herramienta administrativa:** `jornada-admin` como **contenedor privado en Azure** con identidad administrada y permisos mínimos, sin acceso SQL general (D56); `arco suprimir|bloquear` con tenant, alcance, folio, resolución autorizada, `dry-run`, `IsHeld()`, control de concurrencia, idempotencia, `AuditEntry` y resultado verificable (salida canónica con su SHA-256); Bicep del contenedor. **[#48]** **[espera 8c-2b]** (acceso a la red privada, decisión del dueño en BLK-F0-008).
 > 13. **33h-2 — `rectificar` y `oponer`:** la propuesta de corrección de BLK-F1-019 y el cambio del método o la regla de verificación asignada. **[#48]** para staging.
-> 14. **33i-1 — acceso, JSON:** el acceso de cada `IPersonalDataHandler` y el paquete `ArcoAccess` del motor de exportación (BLK-F1-029).
+> 14. **33i-1 — acceso, JSON:** el acceso de cada `IPersonalDataHandler` y el paquete `ArcoAccess` del motor de exportación (BLK-F1-029), en rebanadas por módulo (§16):
+>     - **33i-1a** (§16, este PR): el miembro `DeliverAsync` del contrato, la forma canónica `jornada-arco-access/v1`, el paquete `ArcoAccess` en el motor y la entrega de Notifications;
+>     - **33i-1b:** TimeTracking (el registro de jornada y las señales de riesgo); **[#48]** para la supresión de lo suprimible en staging;
+>     - **33i-1c:** Organization y Scheduling;
+>     - **33i-1d:** Attendance, Reporting, Integrity y el aviso escalado de Notifications;
+>     - **33i-1e:** Compliance y Requests; **[#48]** como 33i-1b;
+>     - **33i-1f:** Identity.
+>
+>     Cada rebanada escribe completos los handlers de sus almacenes (`SUPUESTO` de §16, que responde la `PREGUNTA ABIERTA` 27 sin cerrarla). `Location` y `Network` siguen en 33g-1.
 > 15. **33i-2 — acceso, PDF y entrega**, y `jornada-admin arco acceso`. **[espera 29h]** (licencia de QuestPDF, D62).
 > 16. **33j-1 — portal del trabajador:** UX-043 `/mi/privacidad` en web; la variante móvil va en paralelo con la app (D60).
 > 17. **33j-2 — web de RH:** UX-099 "Solicitudes ARCO".
@@ -535,7 +543,7 @@ Los CHECK de 33b-1 ya impiden en la base un tipo, un estado o una categoría des
 - `SUPUESTO:` **`PersonalDataAction` repite `PurgeLogAction` y agrega `Delivered`**, que la tubería registra en la bitácora de auditoría y no en la de purga. `Truncated` se conserva por la misma razón que en 33b-1 (`PREGUNTA ABIERTA` 12).
 - `SUPUESTO:` **Un handler solo declara fundamentos que valen para toda su categoría.** Los que dependen del caso (un hold, una disputa abierta, una relación laboral vigente, la política del centro) los establecen la tubería y la resolución, nunca el handler. Cada nombre es un fundamento de `ArcoGround` que puede fundar una decisión, para que la respuesta cite el mismo código; una prueba lo comprueba.
 - `SUPUESTO:` **El resultado lleva el SHA-256 de los ids, no los ids.** La forma canónica de los ids que entran al hash la fija 33c-2 con la tubería (§9 lo dejaba a 33c). El contrato exige solo 32 bytes y guarda una copia.
-- `SUPUESTO:` **El acceso no entrega los datos a través de este contrato todavía:** `AccessAsync` reporta lo que se entregaría (`Delivered`, conteo y digest). El canal de los datos es el motor de exportación de 33i-1, que agregará un miembro al contrato. Ningún módulo lo implementa todavía, así que agregarlo no rompe nada.
+- `SUPUESTO:` **El acceso no entrega los datos a través de este contrato todavía:** `AccessAsync` reporta lo que se entregaría (`Delivered`, conteo y digest). El canal de los datos es el motor de exportación de 33i-1, que agregará un miembro al contrato. Ningún módulo lo implementa todavía, así que agregarlo no rompe nada. **Corrección (33i-1a, §16):** cuando llegó 33i-1, Notifications ya lo implementaba (BLK-F1-021, parte 21e-1). El miembro, `DeliverAsync`, entró con la entrega de sus dos handlers.
 - `SUPUESTO:` **El filtro se consulta por candidato.** 06 ENT-LegalHold permite también "traducirlo a su consulta"; esa forma de conjunto llega con el primer handler que la necesite (33g-1), como un miembro más de `ILegalHoldFilter`.
 - `SUPUESTO:` **`IsHeldAsync` no recibe un instante:** evalúa ahora, con el reloj del servidor, o en la última colocación leída si es posterior. Un llamador con un instante viejo dejaría fuera un hold reciente (fallaría abierto); un reloj de este servidor atrasado respecto del que colocó el hold, también. Todo hold leído no está levantado, así que congela desde su colocación.
 - `SUPUESTO:` **Los holds y sus categorías se leen en una sola sentencia** (unión externa). Un hold colocado o levantado entre dos lecturas no puede aparecer sin sus categorías, lo que lo retendría todo y lo reportaría sin razón. No se leen el expediente ni el motivo, que son texto libre.
@@ -730,7 +738,7 @@ La segunda mitad de 33c-2 (plan, punto 5): los eventos del legal hold como contr
 - `SUPUESTO:` **Lo pendiente nombra quién lo cierra**, un bloque de 10 (`BLK-F1-023`) o una parte de este (`33i-1`), validado, nunca texto libre:
   - `Location` y `Network` de TimeTracking (`time.PunchLocation`, `PunchNetwork`, `RejectedSubmission`) los cierra 33g-1 (plan, punto 10).
   - `Notifications` (`notif.Notification`, `NotificationDelivery`) y `notif.DeviceToken`, BLK-F1-021.
-  - Los demás almacenes que existen, 33i-1, que escribe el acceso de cada handler (§2, punto 2; `PREGUNTA ABIERTA` 27).
+  - Los demás almacenes que existen, 33i-1, que escribe el acceso de cada handler (§2, punto 2; `PREGUNTA ABIERTA` 27). Sus rebanadas, de 33i-1b a 33i-1f, están en §16.
   - Los almacenes futuros, el bloque que §2 nombra: BLK-F1-023 (`time.PunchEvidence` y el contenedor `selfies`), BLK-F1-028 (resumen semanal y objeciones), BLK-F2-002 (`org.KioskCredential`), BLK-F2-004, F2-005, F2-008 y F2-010 (solicitudes, incidencias, vacaciones, ausencias, incapacidades y el contenedor `attachments`).
 - `SUPUESTO:` **`StorePending` lista solo lo que §2 nombra como pendiente.** Las demás tablas futuras de 06 que nombran a una persona (por ejemplo `org.ImportJob` y `org.ImportJobRow`, esta operativa según 06 §8, y `EmployeeDevice` de BLK-F1-011) no se listan: el gate obliga al bloque que crea cada una a clasificarla aquí antes de fusionarse. Los dispositivos siguen sin valor en `DataCategory` (`PREGUNTA ABIERTA` 13).
 - `SUPUESTO:` **Clasificaciones nuevas**, que §2 no nombraba: `sched.ShiftOverride` y `org.PolicyValue` (un valor puede fijarse para un trabajador) son `TimeRecord`, como las demás asignaciones; la solicitud ARCO con sus eventos, su resolución y sus ejecuciones es `Requests` (06 ENT-ArcoRequest: "R-LAB del titular"); el legal hold y la bitácora de purga son `Audit` (`PREGUNTA ABIERTA` 26).
@@ -1038,3 +1046,232 @@ Las páginas no se vieron en un navegador real: la evidencia son las pruebas de 
 ### Rollback
 
 Revertir el commit. La web pierde la pestaña, sus rutas, sus entradas y el paso 17 del e2e. La API, los datos y los holds colocados no cambian: no hay migraciones ni cambios de contrato, y las pruebas de arquitectura e integración vuelven a su estado de §14. Los holds que el e2e colocó y levantó en una base local se quedan, levantados, como su historia: un hold nunca se borra.
+
+## 16. Acceso ARCO en JSON (parte 33i-1a)
+
+Es la primera rebanada del punto 14 del plan. Construye cuatro cosas:
+
+- el miembro del contrato que entrega los datos (`DeliverAsync`);
+- la forma canónica del paquete (`jornada-arco-access/v1`);
+- el paquete `ArcoAccess` en el motor de exportación de BLK-F1-029;
+- el acceso de los dos almacenes de Notifications.
+
+No tiene migraciones, endpoints, cambios al OpenAPI ni paquetes nuevos. Ninguna tabla nueva, así que `db/security/table-classes.json` no cambia.
+
+**Lo que el plan suponía y no era cierto.** El `SUPUESTO` de §11 decía que ningún módulo implementaba el contrato. Notifications lo implementa desde BLK-F1-021 (parte 21e-1) con dos handlers: `notif.Notification` y `notif.NotificationDelivery`. Agregar el miembro rompe su compilación, así que los dos entran aquí con su `DeliverAsync`. Se descartó un miembro con implementación por omisión: fallaría abierto, porque un handler que no entrega nada pasaría por un almacén sin datos.
+
+Por eso el almacén representativo es Notifications:
+
+- ya tiene handlers y datos reales desde BLK-F1-021;
+- no toca la cadena de hashes ni ninguna tabla append-only probatoria, que es el menor riesgo;
+- tiene el caso difícil del acceso: avisos que hablan del registro de otra persona.
+
+### Las rebanadas de 33i-1
+
+Cada rebanada pasa sus líneas del inventario de `HandlerPending 33i-1` a `Handled`, como lo exige el gate de D56. Trae pruebas unitarias de sus registros y una de integración del paquete con sus almacenes. Se busca que cada PR quede cerca de 1 500 líneas; 33i-1b puede partirse en dos.
+
+| Rebanada | Almacenes | Notas |
+|---|---|---|
+| **33i-1a** (este PR) | `notif.Notification`, `notif.NotificationDelivery` (ya `Handled`) | El contrato, la forma, el paquete en el motor y la entrega de Notifications. |
+| **33i-1b — TimeTracking** | `time.Punch`, `PunchAttempt`, `PunchAnnotation`, `PunchStatusChange`, `PunchCorrection`, `PunchCorrectionEvent`, `PunchNote`, `EmployeePunchState`, `PunchView` (`TimeRecord`) y `time.RiskSignal` (`RiskSignals`) | El centro del acceso (08 §4.10: "extracto JSON"). Tiene correcciones que propone otra persona y notas de terceros. La supresión de `PunchNote` y `EmployeePunchState` (Suppressible) sigue el camino privilegiado de 33g-1. **[#48]** para staging. |
+| **33i-1c — Organization y Scheduling** | `org.Employee` (`TimeRecord` y `Account`), `Employment`, `EmployeeAssignment`, `ManagerAssignment`, `ManagerClosure`, `TeamMembership`, `Team`, `WorkSite`, `RoleAssignment`, `PolicyGroupMembership`, `PolicyValue`, `Invitation`; `sched.ScheduleAssignment`, `HybridPattern`, `WorkModeAssignment`, `ShiftOverride` | La relación laboral, las adscripciones y las asignaciones. |
+| **33i-1d — Attendance, Reporting e Integrity** | `att.WorkdayRecord`, `att.MissingPunch`, `rep.DailyEmployeeFact`, `integ.LedgerEntry`, `integ.ChainHead` y `notif.MissingPunchEscalationNotice` (`Requests`) | Lo derivado del registro (08: los agregados "como parte del acceso") y las entradas de la cadena que nombran al titular. |
+| **33i-1e — Compliance y Requests** | `compl.AgreementAcceptance`, `ConsentEvent`, `EmployeeAgreementStatus`, `DpaAcceptance`, `ArcoRequest`, `ArcoRequestEvent`, `ArcoResolution`, `ArcoCommandRun`, `AuditEntry`, `AuditEntryNetwork`, `LegalHold`, `PurgeLogEntry`; `req.ApprovalStep`, `req.RequestNote` | De la bitácora, 08 §4.10 da "la parte que identifica al titular". **[#48]** para la supresión de `AuditEntryNetwork` y `RequestNote`. |
+| **33i-1f — Identity** | `identity.User`, `TenantMembership`, `ActivationCode`, `UserClaim`, `UserLogin`, `UserPasskey`, `UserToken`, `OpenIddictAuthorizations`, `OpenIddictTokens` | Viven en `Jornada.Infrastructure`, no en un módulo; la rebanada decide dónde se registra su handler. Entrega qué existe y cuándo, nunca un secreto (hash, token o llave). |
+
+`Location` y `Network` de TimeTracking (`time.PunchLocation`, `PunchNetwork` y `RejectedSubmission`) siguen en 33g-1, con la supresión privilegiada (plan, punto 10). Su handler trae su `DeliverAsync`.
+
+### Qué se construyó
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Contrato de entrega | `Compliance.Contracts/Retention/IRetentionHandler.cs`, `PersonalDataDelivery.cs` | `IPersonalDataHandler.DeliverAsync(context, delivery)`. El handler escribe en `IPersonalDataDelivery` un `PersonalDataRecord` por elemento, con su id (el mismo que entra a `ItemsSha256`) y sus campos, y devuelve lo mismo que `AccessAsync`. Un valor (`PersonalDataValue`) es solo lo que JCS escribe exacto: nulo, texto, entero hasta ±(2^53−1), booleano, instante (UTC al milisegundo), fecha, id o grupo de campos. Nunca un número con fracción. Los nombres de campo cumplen `^[a-z][A-Za-z0-9_]{0,63}$`. |
+| Ids como texto | `PersonalDataItems.cs` | `Canonical` y `Sha256` de ids de texto (hasta 128 caracteres), que digieren igual que las sobrecargas de `Guid` y `long`. Por ejemplo, el id de una entrega de Notifications es `{notificationId}/{channel}`. |
+| Verificación | `PersonalDataOperations.CheckDelivery`, `PersonalDataPipeline.Of` | Lo escrito debe ser exactamente lo que el resultado cuenta y digiere; si no, `DeliveryDoesNotMatch`. `PersonalDataPipeline.Of` da los handlers de una categoría en el orden de la tubería. |
+| Orden y paquete | `Compliance/Retention/ArcoAccessPackages.cs` | `RequestArcoAccessCommand` (sin endpoint todavía); `ArcoAccessOrders`, que lee la resolución autorizada; `ArcoAccessPackages` (`IArcoAccessPackages.ReadAsync` y `RecordDeliveredAsync`). |
+| Puerto entre Compliance y Reporting | `Reporting.Contracts/Exports/RequestExportV1.cs`, `Compliance.Contracts/Retention/IArcoAccessPackages.cs` | `RequestExportV1(ExportId, Kind, SubjectId, RequestedByUserId)` viaja por el outbox, solo con ids y una enumeración. `IArcoAccessPackages` es lo que Reporting llama dentro del job. |
+| Motor de exportación | `Reporting/Exports/ArcoAccessExports.cs`, `GenerateExportJob.cs`, `ReportingModule.cs` | `RequestExportConsumer` envía `QueueRequestedExportCommand`. `ArcoAccessExportGenerator` lee y escribe el archivo, y `CompleteArcoAccessExportCommand` lo completa. Si el host no compone Compliance, queda `UnconfiguredArcoAccessPackages`. |
+| Notifications | `Notifications/Retention/NotificationAccess.cs`, `NotificationStoreHandler.cs`, `NotificationHandlers.cs` | El `DeliverAsync` de `notif.Notification` y `notif.NotificationDelivery` (abajo). |
+
+### La forma `jornada-arco-access/v1`
+
+El paquete es un objeto JSON en JCS (RFC 8785). El archivo son sus bytes canónicos, así que el SHA-256 del archivo es el del contenido.
+
+- **Raíz:**
+  - `schema`, `tenantId`, `arcoRequestId`, `folio`, `exportId` y `subjectEmployeeId`;
+  - `resolutionSha256`, en hexadecimal;
+  - `readAt`, en RFC 3339, UTC al milisegundo;
+  - `complete`, `items` (el total) y `categories`.
+- **Cada categoría** que la resolución autorizada ordena entregar (medida `Deliver`), en orden ordinal de su nombre:
+  - `category` e `items`;
+  - `outputSha256`, el del resultado verificable de la tubería (§12), el mismo que guarda `compl.ArcoCommandRun`;
+  - `stores`, en orden ordinal.
+- **Cada almacén** lleva `store` (por ejemplo `Sql:notif.Notification`) y uno de estos `status`:
+  - `Delivered`, con `items`, `itemsSha256` (la forma de §12) y `records`. Cada registro tiene `id` y `fields`, en orden ordinal de sus ids.
+  - `NotApplicable`, con su `ground` (un `ArcoGround`).
+  - `HandlerPending` o `StorePending`, con `pendingIn`: la parte o el bloque que lo cierra.
+- `complete` es verdadero solo si ningún almacén de esas categorías quedó pendiente.
+
+El paquete no lleva datos de terceros, secretos ni texto libre de otra persona.
+
+En Notifications:
+
+- **Una notificación** lleva `eventCode`, `title`, `isCritical`, `subjectType`, `createdAt`, `deliverAfter`, `readAt`, `expiresAt` y `thirdPartyDataWithheld`. Si es sobre el registro del titular, lleva también `body` (como lo escribe su centro de notificaciones), `deepLink`, `subjectId` y `payload` (los valores de la plantilla).
+- **Una entrega** (push o correo) lleva `notificationId`, `channel`, `status`, `attempts`, `providerMessageId`, `lastErrorCode` y `sentAt`. Nunca un texto, un token ni una dirección: no se guardan.
+
+### Cómo corre y cómo falla cerrado
+
+1. **Pedir** (`RequestArcoAccessCommand`, en el ámbito del tenant de la solicitud). `ArcoAccessOrders` lee la solicitud y su resolución autorizada, compara su SHA-256 con el que trae el comando y toma las categorías con medida `Deliver`.
+   - Rechaza sin escribir nada en estos casos:
+     - la solicitud no existe en el tenant: 404 `ArcoRequestNotFound`;
+     - la resolución es distinta: 409 `ArcoResolutionMismatch`;
+     - la resolución no ordena `Deliver`: 403 `ArcoMeasureNotResolved`;
+     - la solicitud no está `Answered`: 409 `ArcoRequestNotAnswered`;
+     - la solicitud no nombra a un trabajador: 409 `ArcoSubjectUnknown`;
+     - el acceso ya se entregó: 409 `ArcoAccessAlreadyDelivered`.
+   - Si procede, escribe tres cosas:
+     - un id nuevo en `ResponseExportJobId`, una de las columnas mutables de `ArcoRequest`, con control de concurrencia;
+     - `RequestExportV1`, en el outbox;
+     - la entrada `ArcoAccessRequested` de la bitácora, con ids, el SHA-256 de la resolución y las categorías.
+2. **Encolar** (Reporting: `RequestExportConsumer`, luego `QueueRequestedExportCommand`). Crea la `ExportJob` `ArcoAccess` con ese id; una entrega repetida no crea otra. Lleva:
+   - el filtro `arcoRequestId`;
+   - la caducidad de D39;
+   - `ExportRequestedV1`;
+   - la entrada `ExportRequested` de la bitácora.
+3. **Generar** (`GenerateExportJob`, en la cola `exports`). `ArcoAccessExportGenerator` llama a `IArcoAccessPackages.ReadAsync` dentro de la lectura `SNAPSHOT` de BLK-F1-029: todos los contextos van en la misma transacción, que se revierte al final.
+   - Compliance vuelve a leer la orden. La solicitud debe nombrar esta exportación; si nombra otra, `ArcoAccessExportSuperseded`.
+   - Llama al `DeliverAsync` de cada handler de cada categoría y revisa cada resultado con `Check` y `CheckDelivery`.
+   - Agrega como pendientes los almacenes del inventario que no tienen handler, y calcula el SHA-256 del contenido.
+   - Reporting escribe los bytes JCS y exige que su SHA-256 sea el que dio Compliance antes de escribir el blob.
+4. **Completar** (`CompleteArcoAccessExportCommand`, en una transacción). Escribe:
+   - el archivo `acceso-arco-{exportId}.json`, como `application/json`, y su titular en `rep.ExportEmployee`;
+   - el estado `Completed`, el corte `ArcoAccessReadAt`, los 7 días del archivo y `ExportCompletedV1`;
+   - la entrega, con `IArcoAccessPackages.RecordDeliveredAsync`. Vuelve a comprobar que la exportación sigue vigente, que la solicitud sigue `Answered` y que no hay una entrega previa. Escribe por categoría una `compl.ArcoCommandRun` `Deliver` (la UQ de 33b-2 impide una segunda) y una entrada `PersonalDataProcessed` con `outputSha256`, `exportId` y `packageSha256`.
+
+**Falla cerrado.** Nada se entrega a medias, y la exportación fallida borra su archivo como en BLK-F1-029:
+
+- Una negativa de Compliance falla la exportación de inmediato con su código, por ejemplo `ArcoRequestNotAnswered` o `ArcoAccessExportSuperseded`.
+- Otras fallas las reintenta el motor como cualquier otra, y al final falla con `ExportGenerationFailed`. Son estas:
+  - un handler que rompe el contrato;
+  - un almacén `Handled` sin handler registrado;
+  - un SHA-256 que no coincide.
+- Sin Compliance en el host, `UnconfiguredArcoAccessPackages` falla con `ArcoAccessNotComposed`.
+
+Los logs del flujo llevan solo el tipo y el código; ningún id, fecha, folio ni texto del titular.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **33i-1 escribe completos los handlers de los almacenes que existen.** Es la respuesta a la `PREGUNTA ABIERTA` 27, que sigue abierta para el dueño. Se hacen por módulo, en las rebanadas b a f. Cada handler trae todas las operaciones de `IPersonalDataHandler` e `IRetentionHandler`, y declara con su fundamento lo que no aplica. Los almacenes futuros siguen en su bloque (D56). Cambiar quién cierra un almacén es cambiar su línea del inventario.
+- `SUPUESTO:` **La forma del paquete y el nombre del archivo** (arriba). 07 y 08 no fijan la forma: 08 §4.10 dice "extracto JSON + PDF con folios y hashes". Es reversible mientras no se entregue a un titular real; un cambio es `v2`. El PDF es 33i-2 y espera la licencia de QuestPDF (29h, D62).
+- `SUPUESTO:` **Quién lo pide y quién lo descarga.** Ningún endpoint envía `RequestArcoAccessCommand` todavía, y por eso tampoco hay autorización nueva en el API.
+  - `respond` (33e-2: "acceso genera `ExportJob` `ArcoAccess`", 07) y `jornada-admin arco acceso` (33i-2) lo enviarán, y cada uno autorizará a quien lo envía.
+  - La exportación se sirve como cualquier otra: solo la ven su solicitante y un `TenantAdmin` (`ExportJobs.CanSee`), bajo la RLS de `rep`, y el enlace caduca en 24 h.
+  - Compliance y Reporting leen y escriben siempre en el ámbito del tenant de la solicitud. Una solicitud de otro tenant da `ArcoRequestNotFound` y no escribe nada.
+- `SUPUESTO:` **Se entrega una vez por solicitud.** Una vez que se escribe la ejecución de `Deliver` (`compl.ArcoCommandRun`), el acceso ya no se vuelve a pedir: `ArcoAccessAlreadyDelivered`.
+  - Una exportación que no completó (falló, se canceló o venció antes de completar) sí puede pedirse otra vez. La solicitud nombra entonces la nueva, y la anterior, si llega a completar, se rechaza con `ArcoAccessExportSuperseded` sin escribir su archivo.
+  - Volver a emitir un paquete ya entregado cuyo archivo venció: `PREGUNTA ABIERTA` 34.
+- `SUPUESTO:` **Un almacén pendiente nunca cuenta como "sin datos".**
+  - `HandlerPending`: el almacén existe y su entrega falta.
+  - `StorePending`: el almacén no existe y no guarda nada (`SUPUESTO` 14 de §4).
+  - Con cualquiera de los dos, `complete` es falso: D56 no declara terminado el tratamiento integral. `PREGUNTA ABIERTA` 35.
+- `SUPUESTO:` **Sin datos de terceros.** Unos avisos hablan del registro de otra persona:
+  - N-09: la respuesta de un trabajador a la corrección que el titular propuso;
+  - N-14 escalado: el faltante de un trabajador de su equipo.
+
+  De esos avisos se entrega solo lo del titular: que lo recibió, cuándo, su título (que no inserta variables) y si lo leyó. Los valores, el cuerpo, el enlace y el sujeto no se entregan, y el registro lo dice (`thirdPartyDataWithheld`). Un evento que esta versión no conoce se trata igual: falla cerrado hasta que se clasifica. `PREGUNTA ABIERTA` 36.
+- `SUPUESTO:` **El límite de exportaciones en curso del tenant no aplica al acceso.** Es la respuesta a un derecho con plazo legal (PRV-018). Un consumidor que la rechazara se reintentaría hasta quedar como veneno.
+- `SUPUESTO:` **La retención legal no aplica al acceso.** Un hold impide borrar, no entregar al titular. D28 pide `IsHeld()` antes de suprimir, y esta parte no suprime nada.
+- `SUPUESTO:` **`RequestExportV1` lleva `Kind` como número**, como toda enumeración de los eventos (`JsonSerializerDefaults.Web`). `ArcoAccess` es 0, y un tipo nuevo toma el siguiente número. Es el primer comando del puerto `Reporting.Contracts.Exports` de 05 §3.4. Compliance referencia `Reporting.Contracts`, y Reporting referencia la parte `Retention` de `Compliance.Contracts`.
+- `SUPUESTO:` **`ExportCompletedV1` del acceso no avisa a nadie todavía.** Sigue sin consumidor, como en BLK-F1-029. Cuando BLK-F1-021 envíe N-`ExportReady`, el aviso irá a quien pidió la exportación, no al titular.
+- **Sin migraciones**, sin paquetes nuevos y sin registros en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`: PRV-018 y TST-098 esperan las rebanadas que faltan y 33l-1.
+
+### `PREGUNTA ABIERTA` (continúan las de §15)
+
+34. **Volver a emitir un acceso ya entregado.** El archivo dura 7 días (D39). Si el titular no lo recibió a tiempo, ¿puede el responsable pedirlo otra vez para la misma solicitud? (Así: no. Responde 409 `ArcoAccessAlreadyDelivered`, y hay que abrir otra solicitud. Recomendación: permitir una reemisión con motivo y su propia entrada de bitácora, que entregue el mismo contenido con el corte original o uno nuevo, a decidir en 07.)
+35. **`complete` con almacenes que aún no existen.** El `SUPUESTO` 14 de §4 dice que la respuesta al titular dice que no hay datos de esa categoría, y el paquete nombra ese almacén `StorePending`. Cuando solo faltan almacenes `StorePending`, que no guardan nada, ¿el paquete puede decir `complete: true`? (Así: no. Recomendación: mantenerlo así, por D56, y que el PDF de 33i-2 distinga "no existe todavía" de "pendiente de entrega".)
+36. **El acceso a un aviso sobre otra persona.** ¿Debe el acceso a N-09 y N-14 escalado entregar algo más del contenido, por ejemplo la fecha de la jornada de la otra persona sin su nombre? (Así: solo lo del titular. Recomendación: mantenerlo así. Lo de la otra persona se entrega en su propio acceso.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| PRV-018 y 08 §4.10 (acceso: "extracto JSON"; un paquete canónico con su SHA-256; una sola entrega por solicitud, registrada en su ejecución y en la bitácora) | `ArcoAccessPackages`, `RequestArcoAccessHandler`, `ArcoAccessExportGenerator`, `CompleteArcoAccessExportHandler` | `ArcoAccessExportTests.PRV_018_the_access_of_an_answered_request_is_one_canonical_package_whose_file_has_its_SHA_256_and_is_delivered_once`; `ArcoAccessExportsTests` (10 casos) |
+| 07 §1.3, SEC-003, RLS (nada de otro tenant se pide, se lee ni se registra) | `ArcoAccessOrders`, los filtros de EF y la RLS de `compl` y `rep` | `ArcoAccessExportTests.PRV_018_the_request_of_another_tenant_is_neither_asked_for_nor_read_nor_recorded` |
+| D56 (entrega parcial: lo pendiente se nombra, nunca se cuenta como "sin datos"; un almacén `Handled` exige su handler) | `ArcoAccessPackages.CategoryAsync`, `PersonalDataInventory` | `ArcoAccessExportTests.PRV_018_the_access_of_…` (nodo `HandlerPending` de `Location`); `PRV_018_a_worker_without_an_account_gets_a_package_that_says_each_store_delivered_nothing` |
+| D14 y 06 ENT-ArcoRequest (solo la resolución autorizada intacta ordena el acceso; la exportación anterior queda reemplazada) | `ArcoAccessOrders`, `ArcoAccessExportSuperseded` | `ArcoAccessExportTests.PRV_018_an_access_is_asked_for_only_as_the_intact_resolution_orders_it_and_only_its_last_export_delivers_it` |
+| D56, §2 punto 4 (c) (el acceso entrega por el mismo contrato; lo entregado es lo que el resultado digiere; sin flotantes en la forma canónica) | `IPersonalDataHandler.DeliverAsync`, `PersonalDataValue`, `PersonalDataRecord`, `CheckDelivery` | `PersonalDataDeliveryTests` (15 casos) |
+| 08 §4.10 (notificaciones: "Procede") y la protección de datos de terceros | `NotificationAccess`, `NotificationStoreHandler.DeliverAsync` | `NotificationAccessTests` (15 casos); `NotificationHandlersTests` (otro tenant y titular sin cuenta) |
+| Invariante 9, PRV-002 (sin datos personales en logs ni eventos) | `RequestExportV1` (solo ids y una enumeración), `RequestExportConsumer` y los logs del flujo | `ArcoAccessExportTests.PRV_018_the_access_of_…` (los logs, con EF en `Trace`, no traen ids, fechas, folio ni texto). R7 revisa solo los espacios `IntegrationEvents`, así que `RequestExportV1`, que está en `Exports`, queda a la revisión del código. |
+| 05 §3.4 (puertos: Compliance usa solo `Reporting.Contracts.Exports`; Reporting, solo la parte `Retention` de `Compliance.Contracts`; la lista blanca ya tenía los dos) | Referencias de los `.csproj` | `RealSolutionTests.R1_a_module_references_only_building_blocks_and_contracts_never_the_internals_of_another_module`, `R6_the_contract_graph_matches_the_table_and_has_no_cycles`, `R6_every_module_that_reaches_the_retention_part_of_compliance_reaches_the_events_of_the_legal_hold_too` |
+
+El acceso no se acredita en los gates: PRV-018 (acceso) y TST-098 se acreditan cuando las rebanadas b a f y 33l-1 cubran todos los almacenes que existen.
+
+### Pruebas
+
+- `tests/Jornada.IntegrationTests/ArcoAccessExportTests.cs` (4), con SQL Server en Testcontainers. Componen Platform, Organization, Compliance, Notifications y Reporting con el motor real, el outbox y un almacén de archivos en memoria:
+  - **Paquete de una trabajadora.** Ana tiene tres avisos, uno propio y dos sobre otras personas, con cuatro entregas. Hay además un aviso de otro trabajador y uno en otro tenant.
+    - El archivo son los bytes JCS con su SHA-256, con 7 elementos, `complete` falso y el nodo `HandlerPending` de `Location`.
+    - El cuerpo propio sale exacto. N-09 sale sin los datos de la otra persona.
+    - Se escriben las dos ejecuciones y la bitácora en orden: `ArcoAccessRequested`, `ExportRequested` y dos `PersonalDataProcessed` con `packageSha256`.
+    - Pedirlo o registrarlo otra vez da `ArcoAccessAlreadyDelivered`. Repetir el job deja un archivo y dos ejecuciones.
+    - Los logs no traen ids, fechas, texto ni folio.
+  - **Otro tenant.** No se pide (`ArcoRequestNotFound`). Una exportación forjada falla sin archivo ni ejecuciones.
+  - **Trabajador sin cuenta.** `complete` verdadero, 0 elementos y cada almacén `Delivered` vacío con el digest de `[]`.
+  - **Orden.** La resolución distinta, la no resuelta y la inexistente se rechazan sin escribir en el outbox. La primera exportación queda reemplazada sin escribir su blob y la segunda completa. Una tercera, con la solicitud cerrada antes de generar, falla con `ArcoRequestNotAnswered`.
+- `tests/Jornada.Modules.Compliance.Tests/Retention/PersonalDataDeliveryTests.cs` (15): los tipos de valor y sus límites, los ids de registro, los nombres de campo y la copia, los ids de texto digeridos como `Guid` y `long`, `CheckDelivery` y el JSON exacto de `StoreNode` y `Node`.
+- `tests/Jornada.Modules.Notifications.Tests/Retention/NotificationAccessTests.cs` (15): cubre la clasificación de todo el catálogo, el aviso propio, el de otra persona (incluido un evento desconocido), la entrega y el `payload`.
+- `tests/Jornada.Modules.Reporting.Tests/Exports/ArcoAccessExportsTests.cs` (10): los filtros, el nombre y el corte, los códigos de las negativas y el host sin Compliance. Comprueba que el archivo es la forma canónica leída en un `SNAPSHOT` y que un SHA-256 distinto nunca se escribe.
+- `NotificationHandlersTests` (14): `DeliverAsync` con un titular sin cuenta (no escribe nada) y con otro tenant (lanza una excepción).
+- Los dobles de handlers de `PersonalDataPipelineTests`, `PersonalDataInventoryGateTests` y `FixtureTests.PersonalDataHandlers` implementan el miembro nuevo.
+
+**Mutaciones**, siete, cada una detectada y revertida (con el md5 del archivo comprobado):
+
+1. N-09 marcado como propio: fallan 2 de `NotificationAccessTests`.
+2. `CheckDelivery` sin problemas: falla 1 de `PersonalDataDeliveryTests`.
+3. Sin los almacenes pendientes en el paquete: falla la prueba 1 de integración.
+4. Sin la comprobación de "ya entregado" en `RecordDeliveredAsync`: falla la prueba 1.
+5. El generador no compara el SHA-256: falla 1 de `ArcoAccessExportsTests`.
+6. `ReadAsync` no rechaza una exportación reemplazada: falla la prueba 4. La primera vez sobrevivió, porque la completación la rechazaba igual. Se agregó la comprobación de que no se escribe el blob y ya se detecta.
+7. El handler de notificaciones escribe un registro menos: falla la prueba 1.
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias. `openapi/v1.json` sin cambios.
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 454.
+- `dotnet test --project tests/Jornada.Modules.Notifications.Tests -c Release --no-build`: 396.
+- `dotnet test --project tests/Jornada.Modules.Reporting.Tests -c Release --no-build`: 568.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 235.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 312, con el gate del inventario.
+- `tests/Jornada.IntegrationTests`, por clase (`--filter-class`), con SQL Server en Testcontainers:
+  - `ArcoAccessExportTests`: 4, tres corridas seguidas en verde.
+  - `NotificationRetentionTests`, `PersonalDataPipelineTests`, `ExportGenerationTests`, `EvidencePackageTests`, `ReportingDailyFactTests`, `DailyFactReconciliationTests` y `CorrectionNotificationsTests`: 89.
+  - `WorkdayEndToEndTests` y `Tst050Tests`: 25.
+- `dotnet format whitespace --verify-no-changes` sobre los archivos C# tocados, y prettier sobre esta nota.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-033] Acceso ARCO en JSON (33i-1a)"`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_expand_contract.py --base origin/main --head HEAD` y `python3 tools/check_banned_packages.py`.
+
+La suite completa de integración no se corrió aquí: necesita más disco del que tiene este entorno. La corre CI.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **08 §4.10 y PRV-018:**
+  - la forma `jornada-arco-access/v1` del "extracto JSON";
+  - que un almacén pendiente se nombra y `complete` es falso (pregunta 35);
+  - que de los avisos sobre otra persona se entrega solo lo del titular (pregunta 36).
+- **07 API-Privacy-Admin (`respond`):**
+  - que el acceso crea la `ExportJob` `ArcoAccess` por `RequestExportV1`;
+  - los errores `ArcoAccessAlreadyDelivered`, `ArcoAccessExportSuperseded` y `ArcoAccessNotComposed` en el catálogo;
+  - la reemisión, según lo que responda la pregunta 34.
+- **05 §3.4:** `RequestExportV1` como el primer comando del puerto `Reporting.Contracts.Exports`, y la parte `Retention` de `Compliance.Contracts` que Reporting consume (`IArcoAccessPackages`).
+- **06 ENT-ArcoRequest:** que `ResponseExportJobId` nombra la última exportación pedida, la única que puede entregar. **06 ENT-AuditEntry:** la acción `ArcoAccessRequested`.
+- **07 §5:** `RequestExportV1` en la lista de comandos y eventos, con `Kind` como número.
+
+### Rollback
+
+Revertir el commit. Sin migraciones, no queda nada en el esquema.
+
+- Una `ExportJob` `ArcoAccess` que ya exista se queda como su historia. Si sigue en la cola, falla con `KindNotSupported` y su archivo vence como cualquier otro (D39).
+- Las ejecuciones `Deliver` y la bitácora son append-only y se quedan.
+- Ningún endpoint envía `RequestExportV1` todavía, así que fuera de las pruebas no hay ninguno. Uno pendiente en una base local sería un tipo que el worker ya no conoce: se reintenta hasta quedar como veneno.
+- Notifications vuelve a su `AccessAsync` sin entrega.

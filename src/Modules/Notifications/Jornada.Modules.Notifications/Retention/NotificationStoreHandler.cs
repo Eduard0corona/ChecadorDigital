@@ -88,7 +88,7 @@ internal abstract class NotificationStoreHandler(NotificationsDbContext context,
             .ConfigureAwait(false);
     }
 
-    /// <summary>The access of the titular: their items, delivered (counted with their digest; the export of 33i-1 delivers them). Holds do not apply.</summary>
+    /// <summary>The access of the titular: their items, delivered (counted with their digest; <see cref="DeliverAsync"/> writes them). Holds do not apply.</summary>
     public async Task<PersonalDataResult> AccessAsync(PersonalDataContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -96,6 +96,22 @@ internal abstract class NotificationStoreHandler(NotificationsDbContext context,
         var candidates = await OfUsersAsync(await UsersOfAsync(context.Subject, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         var delivered = await DeliveredAsync(SubjectRef(context.Subject), [.. candidates.Select(static candidate => candidate.Id)], cancellationToken)
             .ConfigureAwait(false);
+        return PersonalDataResult.Of(delivered is null ? [] : [delivered]);
+    }
+
+    /// <summary>
+    /// The access of the titular with their data (BLK-F1-033 part 33i-1a): the same items as <see cref="AccessAsync"/>, each written to
+    /// <paramref name="delivery"/> as <see cref="NotificationAccess"/> says, without the data of another person. A read only; holds do not apply.
+    /// </summary>
+    public async Task<PersonalDataResult> DeliverAsync(PersonalDataContext context, IPersonalDataDelivery delivery, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(delivery);
+        using var tenantScope = TenantScope.Begin(context.Tenant);
+        var candidates = await OfUsersAsync(await UsersOfAsync(context.Subject, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<Guid> notifications = [.. candidates.Select(static candidate => candidate.Id)];
+        await WriteAsync(notifications, delivery, cancellationToken).ConfigureAwait(false);
+        var delivered = await DeliveredAsync(SubjectRef(context.Subject), notifications, cancellationToken).ConfigureAwait(false);
         return PersonalDataResult.Of(delivered is null ? [] : [delivered]);
     }
 
@@ -152,6 +168,12 @@ internal abstract class NotificationStoreHandler(NotificationsDbContext context,
     /// <param name="notifications">The notifications of the titular.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     protected abstract Task<PersonalDataOutcome?> DeliveredAsync(Guid? subjectRef, IReadOnlyList<Guid> notifications, CancellationToken cancellationToken);
+
+    /// <summary>Writes to <paramref name="delivery"/> the items of this table of <paramref name="notifications"/> (<see cref="NotificationAccess"/>).</summary>
+    /// <param name="notifications">The notifications of the titular.</param>
+    /// <param name="delivery">Where the items are written.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    protected abstract Task WriteAsync(IReadOnlyList<Guid> notifications, IPersonalDataDelivery delivery, CancellationToken cancellationToken);
 
     /// <summary>What the suppression or the retention of <paramref name="candidates"/> does in this table, inside the transaction of the unit of work.</summary>
     /// <param name="candidates">The notifications the operation selects, with their recipients.</param>
