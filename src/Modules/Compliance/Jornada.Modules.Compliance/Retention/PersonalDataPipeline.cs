@@ -25,6 +25,7 @@ internal sealed record ExpirePersonalDataCommand(
 /// <summary>
 /// One measure of the authorized resolution of an ARCO request over one category, in every store of the category (<c>jornada-admin arco
 /// acceso|bloquear|suprimir</c>, part 33h): executed only when the resolution is the one given by its SHA-256 and orders that measure for that category.
+/// An access is only simulated here (<paramref name="DryRun"/>): its delivery goes with its package (<see cref="RequestArcoAccessCommand"/>).
 /// </summary>
 internal sealed record ExecuteArcoMeasureCommand(
     TenantId Tenant, Guid ArcoRequestId, ReadOnlyMemory<byte> ResolutionSha256, DataCategory Category, PersonalDataOperation Operation, UserId Operator,
@@ -70,6 +71,12 @@ internal sealed class PersonalDataPipeline(
     public const string ArcoSubjectUnknown = nameof(ArcoSubjectUnknown);
     public const string ArcoResolutionMismatch = nameof(ArcoResolutionMismatch);
     public const string ArcoMeasureNotResolved = nameof(ArcoMeasureNotResolved);
+
+    /// <summary>
+    /// An access executed for real outside its package (BLK-F1-033 part 33i-1c-1, MINOR of the review of #449): the delivery of an access is recorded only
+    /// with the package that carries it (<see cref="ArcoAccessPackages.RecordDeliveredAsync"/>); the pipeline only simulates it.
+    /// </summary>
+    public const string ArcoAccessOnlyByPackage = nameof(ArcoAccessOnlyByPackage);
 
     /// <summary>The audit action of an operation that touched or delivered data.</summary>
     public const string Processed = "PersonalDataProcessed";
@@ -162,6 +169,16 @@ internal sealed class PersonalDataPipeline(
     {
         ArgumentNullException.ThrowIfNull(command);
         Guard(command.Tenant, command.Category);
+
+        // A real delivery here would record the measure Deliver with no package (AccessAsync only counts), and the request could no longer ask for its
+        // package (ArcoAccessAlreadyDelivered): the titular would never receive it. The access is delivered only through RequestArcoAccessCommand and its
+        // export, which records the execution with the package in the same transaction; here it is only simulated. Refused before reading anything.
+        if (command.Operation == PersonalDataOperation.Access && !command.DryRun)
+        {
+            return Error.Forbidden(
+                ArcoAccessOnlyByPackage, "El acceso ARCO se entrega solo con su paquete (la exportación de la solicitud); aquí solo se simula: no se registra nada.");
+        }
+
         var measure = command.Operation switch
         {
             PersonalDataOperation.Access => nameof(ArcoMeasure.Deliver),

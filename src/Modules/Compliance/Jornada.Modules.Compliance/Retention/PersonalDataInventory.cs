@@ -203,6 +203,9 @@ internal static class PersonalDataInventory
         void Future(DataCategory category, string block, params string[] tables) =>
             entries.AddRange(tables.Select(table => PersonalDataInventoryEntry.StorePending(category, PersonalDataStore.Table(table), block)));
 
+        void Handled(DataCategory category, params string[] tables) =>
+            entries.AddRange(tables.Select(table => PersonalDataInventoryEntry.Handled(category, PersonalDataStore.Table(table))));
+
         // TimeRecord: the record of the workday and what makes it (§2), the relations of org and the assignments of Scheduling (SUPUESTO of §2).
         Pending(
             DataCategory.TimeRecord,
@@ -223,6 +226,16 @@ internal static class PersonalDataInventory
             "compl.AgreementAcceptance",
             "compl.ConsentEvent",
             "compl.EmployeeAgreementStatus",
+            "rep.DailyEmployeeFact",
+            "sched.ScheduleAssignment",
+            "sched.HybridPattern",
+            "sched.WorkModeAssignment",
+            "sched.ShiftOverride");
+        Future(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
+
+        // The identification of the worker and the relations of org, with their handlers (part 33i-1c-1), registered by the module.
+        Handled(
+            DataCategory.TimeRecord,
             "org.Employee",
             "org.Employment",
             "org.EmployeeAssignment",
@@ -233,13 +246,7 @@ internal static class PersonalDataInventory
             "org.WorkSite",
             "org.RoleAssignment",
             "org.PolicyGroupMembership",
-            "org.PolicyValue",
-            "rep.DailyEmployeeFact",
-            "sched.ScheduleAssignment",
-            "sched.HybridPattern",
-            "sched.WorkModeAssignment",
-            "sched.ShiftOverride");
-        Future(DataCategory.TimeRecord, "BLK-F1-028", "att.Timesheet", "att.TimesheetAcknowledgement", "att.TimesheetObjectionCase");
+            "org.PolicyValue");
 
         // Requests: the approvals and notes that exist, the ARCO requests (SUPUESTO above), and the requests and incidents of phase 2 (06 §8: req.*,
         // att.Incident, att.*Notice, Justification).
@@ -291,15 +298,13 @@ internal static class PersonalDataInventory
             "identity.UserToken",
             "identity.OpenIddictAuthorizations",
             "identity.OpenIddictTokens",
-            "org.Invitation",
-            "org.Employee",
             "compl.DpaAcceptance");
+        Handled(DataCategory.Account, "org.Invitation", "org.Employee");
         Future(DataCategory.Account, "BLK-F1-021", "notif.DeviceToken");
         Future(DataCategory.Account, "BLK-F2-002", "org.KioskCredential");
 
         // Notifications: the tables of BLK-F1-021 and their handlers (part 21e-1), registered by the module before real data (D56).
-        entries.Add(PersonalDataInventoryEntry.Handled(DataCategory.Notifications, PersonalDataStore.Table("notif.Notification")));
-        entries.Add(PersonalDataInventoryEntry.Handled(DataCategory.Notifications, PersonalDataStore.Table("notif.NotificationDelivery")));
+        Handled(DataCategory.Notifications, "notif.Notification", "notif.NotificationDelivery");
 
         return entries;
     }

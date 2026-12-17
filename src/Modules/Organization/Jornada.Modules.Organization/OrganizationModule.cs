@@ -1,6 +1,7 @@
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure;
 using Jornada.Infrastructure.Identity.Activation;
+using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Notifications.Contracts.NotificationRequests;
 using Jornada.Modules.Organization.Access;
 using Jornada.Modules.Organization.Authorization;
@@ -16,6 +17,7 @@ using Jornada.Modules.Organization.Persistence;
 using Jornada.Modules.Organization.Network;
 using Jornada.Modules.Organization.Policies;
 using Jornada.Modules.Organization.Recipients;
+using Jornada.Modules.Organization.Retention;
 using Jornada.Modules.Organization.Structure;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -91,6 +93,22 @@ public static class OrganizationModule
 
         // An activation revokes the codes of the worker still open (a sheet printed after the redemption, before the worker delivered it): no pepper needed.
         services.AddActivationCodeRevoking();
+
+        // The personal data of the stores of org (BLK-F1-033 part 33i-1c-1, D56): one handler per pair category–store of the inventory of Compliance, which
+        // the pipeline and the package of the access resolve. They read only through the context of the module and the accounts of the workers.
+        services.AddScoped<IPersonalDataHandler, EmployeeIdentificationHandler>();
+        services.AddScoped<IPersonalDataHandler, EmployeeContactHandler>();
+        services.AddScoped<IPersonalDataHandler, EmploymentHandler>();
+        services.AddScoped<IPersonalDataHandler, EmployeeAssignmentHandler>();
+        services.AddScoped<IPersonalDataHandler, ManagerAssignmentHandler>();
+        services.AddScoped<IPersonalDataHandler, ManagerClosureHandler>();
+        services.AddScoped<IPersonalDataHandler, TeamMembershipHandler>();
+        services.AddScoped<IPersonalDataHandler, TeamLeaderHandler>();
+        services.AddScoped<IPersonalDataHandler, WorkSiteResponsibleHandler>();
+        services.AddScoped<IPersonalDataHandler, RoleAssignmentHandler>();
+        services.AddScoped<IPersonalDataHandler, PolicyGroupMembershipHandler>();
+        services.AddScoped<IPersonalDataHandler, PolicyValueHandler>();
+        services.AddScoped<IPersonalDataHandler, InvitationHandler>();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
     }
 

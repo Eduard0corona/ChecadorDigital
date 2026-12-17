@@ -9,6 +9,7 @@ using Jornada.Modules.Compliance.Persistence;
 using Jornada.Modules.Integrity.Contracts.Ledger;
 using Jornada.Modules.Reporting.Contracts.Exports;
 using Jornada.SharedKernel;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NodaTime;
@@ -373,7 +374,16 @@ internal sealed class ArcoAccessPackages(
             });
         }
 
-        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
+        {
+            // Another completion read no execution either and recorded its own first: the unique key (request, measure, category) decides, and this one
+            // ends as the check above would have ended it had it read after the other (its transaction rolls back with nothing of it).
+            throw new ArcoAccessRefusedException(ArcoAccessOrders.ArcoAccessAlreadyDelivered, "The access of the request was already delivered.");
+        }
 
         // IAuditTrail: last, one entry per category as the pipeline writes it, with the export and the SHA-256 of its file; counts, never the data.
         foreach (var category in delivery.Categories)
