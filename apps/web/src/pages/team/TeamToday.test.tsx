@@ -319,7 +319,7 @@ describe('UX-050 "Mi equipo hoy" in the web', () => {
     ).toBeInTheDocument();
     // The initials are decoration: the row is named by the name alone.
     expect(screen.getByRole('rowheader', { name: 'Bruno Sánchez' })).toBeInTheDocument();
-    // S17: no person links to UX-055; "Sin registrar" is never "Falta".
+    // S17 (22b): without Punch.View no person links to UX-055; "Sin registrar" is never "Falta".
     expect(within(screen.getByRole('table')).queryAllByRole('link')).toEqual([]);
     expect(document.body).not.toHaveTextContent(/Falta/);
 
@@ -513,6 +513,42 @@ describe('UX-050 "Mi equipo hoy" in the web', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Contadores' })).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('links each name to the workdays of the person (UX-055) for whoever reads them (Punch.View over others)', async () => {
+    const user = userEvent.setup();
+    const { router } = renderTeam(
+      tenantSession(
+        ['Manager', 'Employee'],
+        ['Team.View', 'Punch.View', 'Report.View'],
+        ['Punch.Record'],
+      ),
+    );
+
+    const table = await screen.findByRole('table', {
+      name: 'Personas de tu equipo hoy, de la más urgente a la menos urgente',
+    });
+    expect(
+      within(table)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual([
+      'Bruno Sánchez',
+      'Carla Ruiz',
+      'Ana López',
+      'Diego Mora',
+      'Elena Paz',
+      'Nombre no disponible',
+    ]);
+    const ana = within(table).getByRole('link', { name: 'Ana López' });
+    // Only the id in the address, never the name (SEC-047).
+    expect(ana).toHaveAttribute('href', `/personas/${id(3)}/jornada`);
+    await user.click(ana);
+
+    expect(router.state.location.pathname).toBe(`/personas/${id(3)}/jornada`);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Jornada de un trabajador' }),
+    ).toBeInTheDocument();
   });
 
   it('shows the standard error with its support code when the list cannot be read, and "Reintentar" reads it', async () => {

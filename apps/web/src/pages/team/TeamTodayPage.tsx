@@ -40,12 +40,14 @@ import {
 } from 'lucide-react';
 import { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { browser } from '../../app/browser';
 import { useHoldsOverOthers } from '../../app/session';
 import { countOf } from '../home/dashboard';
 import { UpdatedAgo } from '../home/HrDashboardPage';
 import { ReauthNotice } from '../network/ReauthNotice';
 import { LoadingRows } from '../schedules/SchedulesPage';
+import { WORKDAYS_PERMISSION, employeeWeekPath } from '../workdays/workdays';
 import {
   ALL_TEAM,
   filterLabel,
@@ -75,7 +77,8 @@ const REPORT_CODE = 'REP-003';
  * with "Actualizado hace…"; the only live region of the page while it updates announces the changes of "Sin registrar" (UX-050 A11y). "Exportar lista
  * (CSV)" only with Team.Export (07 `GET /team/today/export`). The permissions only shape the page: the API decides what each person reads (05 §8.5).
  *
- * S17 of the block: no person links to UX-055 (the screen of a worker for a manager does not exist yet), and no notice links to UX-052 (BLK-F2-005).
+ * S17 of the block, updated by BLK-F1-022 part 22b: the name of each person links to their workdays (UX-055) for whoever reads them (Punch.View over
+ * others); no notice links to UX-052 (BLK-F2-005).
  */
 export function TeamTodayPage() {
   const { t } = useTranslation();
@@ -377,11 +380,13 @@ function TeamContent({
 }
 
 /**
- * The people in a plain table with headers (09 §8.2), by urgency: the initials and the name (plain text: S17, no link to UX-055), the state as icon +
- * word, the time ("Entrada 08:57", or the expected start of whoever has not entered yet) in the zone of their work site, the work mode and the flags.
+ * The people in a plain table with headers (09 §8.2), by urgency: the initials and the name (a link to their workdays, UX-055, for whoever holds
+ * Punch.View over others; plain text for the others), the state as icon + word, the time ("Entrada 08:57", or the expected start of whoever has not
+ * entered yet) in the zone of their work site, the work mode and the flags.
  */
 function PeopleTable({ people }: { people: readonly TeamTodayPerson[] }) {
   const { t } = useTranslation();
+  const canViewWorkdays = useHoldsOverOthers(WORKDAYS_PERMISSION);
   return (
     <div className="overflow-auto rounded-card border border-border">
       <table className="w-full border-collapse text-body-dense">
@@ -418,10 +423,19 @@ function PeopleTable({ people }: { people: readonly TeamTodayPerson[] }) {
                       {person.initials}
                     </span>
                   )}
-                  {person.displayName ?? (
-                    <span className="text-muted-foreground">
-                      {t(($) => $.page.teamToday.list.noName)}
-                    </span>
+                  {canViewWorkdays ? (
+                    <Link
+                      className="inline-flex min-h-touch items-center text-primary underline underline-offset-4"
+                      to={employeeWeekPath(person.employeeId, null)}
+                    >
+                      {person.displayName ?? t(($) => $.page.teamToday.list.noName)}
+                    </Link>
+                  ) : (
+                    (person.displayName ?? (
+                      <span className="text-muted-foreground">
+                        {t(($) => $.page.teamToday.list.noName)}
+                      </span>
+                    ))
                   )}
                 </span>
               </th>
