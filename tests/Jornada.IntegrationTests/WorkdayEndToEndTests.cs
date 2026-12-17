@@ -44,7 +44,7 @@ namespace Jornada.IntegrationTests;
 /// </summary>
 public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
 {
-    private const string NineToSix =
+    internal const string NineToSix =
         """{"segments":[{"start":"09:00","end":"18:00"}],"breaks":[{"type":"Meal","window":["14:00","15:00"],"expectedMinutes":60,"punchRequired":false,"computable":false}]}""";
 
     private const string TenToSix = """{"segments":[{"start":"22:00","end":"06:00"}]}""";
@@ -588,7 +588,7 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
     /// and <c>rep</c> are migrated first: the API does not have them. <paramref name="escalation"/> turns on the escalation of the missing punches and adds
     /// Notifications, which delivers their notices.
     /// </summary>
-    private static async Task<ServiceProvider> WorkerAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, RecordingJobs jobs, bool escalation = false)
+    internal static async Task<ServiceProvider> WorkerAsync(TestDatabase database, FieldEncryptionTests.MutableClock clock, RecordingJobs jobs, bool escalation = false)
     {
         await new Jornada.DbMigrator.DatabaseMigrator(
                 [new Jornada.DbMigrator.AttendanceSchemaMigration(), new Jornada.DbMigrator.ReportingSchemaMigration()], TestDatabase.Classification)
@@ -631,7 +631,7 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
         });
     }
 
-    private static async Task<Guid> PunchAsync(HttpClient client, FieldEncryptionTests.MutableClock clock, string type)
+    internal static async Task<Guid> PunchAsync(HttpClient client, FieldEncryptionTests.MutableClock clock, string type)
     {
         var (status, body) = await PunchPipelineTests.PostAsync(client, PunchPipelineTests.Envelope(Guid.CreateVersion7(), type, PunchPipelineTests.WallClock(clock.Now)));
         status.ShouldBe(HttpStatusCode.Created, body.ToJsonString());
@@ -644,7 +644,7 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
     /// and every signal sent to TimeTracking was delivered. The events nobody consumes yet (<c>ScheduleAssignmentChangedV1</c>, <c>PunchSignalAddedV1</c>,
     /// <c>PunchStatusChangedV1</c>) stay in the outbox as types the worker does not know: the open question Q12 of BLK-F1-006.
     /// </summary>
-    private static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
+    internal static async Task DeliverAsync(ServiceProvider worker, TestDatabase database)
     {
         var dispatcher = worker.GetRequiredService<OutboxDispatcher>();
         while (await dispatcher.DispatchBatchAsync(Token) > 0)
@@ -675,7 +675,7 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
     private static async Task<List<AddRiskSignalV1>> SignalsSentAsync(TestDatabase database) =>
         [.. (await EventsAsync(database, nameof(AddRiskSignalV1))).Select(static message => PunchPipelineTests.Read<AddRiskSignalV1>(message))];
 
-    private static async Task RecalculateAsync(ServiceProvider worker)
+    internal static async Task RecalculateAsync(ServiceProvider worker)
     {
         using var tenantScope = TenantScope.Begin(Tenant);
         await using var scope = worker.CreateAsyncScope();
@@ -759,7 +759,7 @@ public sealed partial class WorkdayEndToEndTests(SqlServerFixture sql)
     }
 
     /// <summary>The jobs of the recalculation the consumer and the detection ask for: the test runs them itself.</summary>
-    private sealed class RecordingJobs : IWorkdayRecalculationJobs
+    internal sealed class RecordingJobs : IWorkdayRecalculationJobs
     {
         public List<TenantId> Enqueued { get; } = [];
 
