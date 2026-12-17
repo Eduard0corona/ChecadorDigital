@@ -230,7 +230,9 @@ function ProposalForm({
     failure: ProposalFailure;
     supportCode: string | null;
   } | null>(null);
-  const [sent, setSent] = useState<CorrectionProposalResult | null>(null);
+  // What was sent: its result, or `applied` when the API says the proposal was already made and its answer was lost (a 409 `Conflict` without
+  // `Retry-After`, 07 §1.4). Either way the form goes: a second press would send the same body with a new key and make a second proposal (review of #457).
+  const [sent, setSent] = useState<CorrectionProposalResult | 'applied' | null>(null);
   const sending = useRef(false);
   const keyFor = useIdempotencyKey();
   const readAgain = () => {
@@ -257,7 +259,9 @@ function ProposalForm({
       }
 
       if (kind === 'applied') {
+        setSent('applied');
         readAgain();
+        return;
       }
 
       if (kind === 'invalid') {
@@ -309,17 +313,19 @@ function ProposalForm({
       >
         {sent === null
           ? ''
-          : sent.responseDueAt === null
-            ? t(($) => $.page.corrections.propose.sent)
-            : t(($) => $.page.corrections.propose.sentDue, {
-                date: formatDate(sent.responseDueAt, zone),
-                time: formatTime(sent.responseDueAt, zone),
-                zone,
-              })}
+          : sent === 'applied'
+            ? t(($) => $.page.corrections.propose.failure.applied)
+            : sent.responseDueAt === null
+              ? t(($) => $.page.corrections.propose.sent)
+              : t(($) => $.page.corrections.propose.sentDue, {
+                  date: formatDate(sent.responseDueAt, zone),
+                  time: formatTime(sent.responseDueAt, zone),
+                  zone,
+                })}
       </p>
       {sent !== null ? (
         <div className="flex flex-wrap gap-3">
-          {readsCorrections && (
+          {readsCorrections && sent !== 'applied' && (
             <Link
               className="inline-flex min-h-touch items-center text-primary underline underline-offset-4"
               to={correctionPath(sent.correctionId)}

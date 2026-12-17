@@ -363,6 +363,45 @@ describe('"Proponer corrección" (09 UX-055, F-10)', () => {
     expect(proposals(sent)[2]?.key).not.toBe(first?.key);
   });
 
+  it('takes a 409 Conflict without Retry-After as a proposal already made: the form goes, so a second press never makes it twice', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderSheet(hr, SHEET, {
+      create: (attempt) => (attempt === 1 ? { status: 0 } : problem(409, 'Conflict')),
+    });
+
+    await user.click(await screen.findByRole('radio', { name: 'Agregar un registro' }));
+    await user.selectOptions(combobox(/^Tipo de registro/), 'ClockOut');
+    await user.type(screen.getByRole('textbox', { name: /^Hora/ }), '18:05');
+    await user.selectOptions(combobox(/^Motivo/), 'KioskFailure');
+    await user.type(screen.getByRole('textbox', { name: /^Explica el motivo/ }), REASON);
+
+    await user.click(screen.getByRole('button', { name: 'Enviar propuesta' }));
+    expect(await screen.findByText(/No sabemos si se envió: no hubo conexión/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Enviar propuesta' }));
+
+    expect(
+      await screen.findByText(
+        'Ya se había enviado, pero su respuesta se perdió. Revisa la jornada: la propuesta está ahí.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole('status', { name: 'Resultado de la propuesta' })).toHaveTextContent(
+      /^Ya se había enviado/,
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Enviar propuesta' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Ver la corrección' })).toBeNull();
+    // The way back of the result, beside the one of the header.
+    const back = screen.getAllByRole('link', { name: 'Volver a la jornada' });
+    expect(back).toHaveLength(2);
+    for (const link of back) {
+      expect(link).toHaveAttribute('href', DAY_PATH);
+    }
+    const [first, second, ...more] = proposals(sent);
+    expect(more).toHaveLength(0);
+    expect(second?.key).toBe(first?.key);
+    expect(second?.body).toEqual(first?.body);
+  });
+
   it('shows the sequence of the day with the proposal, marking it and what it leaves out of order, and forgets it when a value changes', async () => {
     const user = userEvent.setup();
     const { sent } = renderSheet(hr, SHEET, {
