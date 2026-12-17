@@ -2007,7 +2007,7 @@ Lo retenido lleva un campo que lo dice (`…Withheld`), verdadero solo cuando ha
   - **Ana con datos en los ocho almacenes**: un acto rechazado en la web y otro aceptado en papel registrado por RH, su postura, el aviso que se le mostró y su consentimiento a la ubicación, el DPA que aceptó su usuario y una solicitud anterior registrada por RH (con nota, ampliación, cinco actos, resolución y dos corridas). Alrededor: los actos, la postura, el aviso y el DPA de un colega, y una solicitud sobre Bruno. En B, la postura, un consentimiento, un DPA y una solicitud con los ids de Ana. El paquete trae 17 elementos (5 de `TimeRecord`, 11 de `Requests` y 1 de `Account`), y las corridas de la entrega cuentan lo mismo.
   - **Un trabajador sin nada en `compl`** (Carla, con cuenta): cada almacén `Delivered` vacío con el digest de `[]`, salvo su propia solicitud de acceso y su resolución.
   - **Con un hold activo sobre Ana** en las tres categorías y el filtro real, en la transacción de la unidad de trabajo, para Ana y Bruno: la supresión no procede y no pregunta; el bloqueo solo registra la resolución; la disociación no toca nada (falla cerrado en `ArcoRequest`, no procede en el DPA); el bloqueo y el borrado por plazo fallan cerrado (el borrado no procede en el DPA); el acceso entrega igual. Ninguna fila de las ocho tablas cambia, en A ni en B, y `compl.PurgeLogEntry` sigue vacía.
-- `ArcoAccessExportTests` tiene ahora 16 pruebas. `PersonalDataInventoryTests` refleja las líneas nuevas y exige que de `compl` solo sigan pendientes las cuatro de 33i-1e-2.
+- `ArcoAccessExportTests` tiene ahora 19 pruebas (con las tres de §20). `PersonalDataInventoryTests` refleja las líneas nuevas y exige que de `compl` solo sigan pendientes las cuatro de 33i-1e-2.
 
 **Mutaciones**, nueve, cada una detectada y revertida (con el archivo comparado contra su copia y recompilado):
 
@@ -2031,7 +2031,7 @@ Desde la raíz, con .NET 10.0.404 y Docker:
 - `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 312, con el gate del inventario.
 - `dotnet test --project tests/Jornada.Repo.Tests -c Release --no-build`: 42.
 - `tests/Jornada.IntegrationTests`, por clase (`--filter-class`), con SQL Server en Testcontainers:
-  - `ArcoAccessExportTests` (16): tres corridas seguidas en verde.
+  - `ArcoAccessExportTests`: 16 pruebas, tres corridas seguidas en verde; después de fusionar main (con las tres de §20), 19, en verde.
   - Las clases que componen Compliance, cuyas composiciones se validan con `ValidateOnBuild` (el handler del DPA pide `IEmployeeAccounts`, que Compliance registra): 13 clases y 93 pruebas en verde en una corrida (`ArcoSchemaTests`, `AuditTrailTests`, `CorrectionNotificationsTests`, `DailyFactReconciliationTests`, `LegalHoldQueriesTests`, `OrganizationRetentionTests`, `PersonalDataPipelineTests`, `RetentionSchemaTests`, `RiskSignalAdditionTests`, `RoleAssignmentTests`, `SchedulingRetentionTests`, `TenantDataKeyStoreTests` y `WorkdayEndToEndTests`).
   - Los hosts de la API y del Worker: 5 clases y 187 pruebas en verde en una corrida (`StructureEndpointsTests`, `LegalHoldEndpointsTests`, `AuditLogEndpointTests`, `TenantIsolationTests` y `AnchorDailyRootsJobTests`).
 - `dotnet format whitespace --verify-no-changes` sobre los archivos C# tocados. Prettier, corrido desde la raíz sobre esta nota, no la toca: `.prettierignore` deja fuera `docs/`.
