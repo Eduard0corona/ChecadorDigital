@@ -122,7 +122,8 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
             entity.Property(static entry => entry.Attempts).HasDefaultValue((short)0);
         });
 
-    // 06 ENT-MissingPunch: the filtered index is the list of the ones that stand, by age (the escalation of BLK-F1-017 part 17d).
+    // 06 ENT-MissingPunch: the first filtered index is the list of the ones that stand, by age (the escalation of BLK-F1-017 part 17d); the second, the
+    // pages of the reconciliation of RN-025 over (EscalatedAtUtc, OccurrenceId) (D59, part 17d-3a); the third only serves the backfill of OccurrenceId.
     private static void ConfigureMissingPunch(ModelBuilder modelBuilder) =>
         modelBuilder.Entity<MissingPunchRecord>(entity =>
         {
@@ -137,6 +138,16 @@ internal sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> 
             entity.HasIndex(static missing => new { missing.TenantId, missing.Status, missing.DetectedAtUtc })
                 .HasDatabaseName("IX_MissingPunch_Open")
                 .HasFilter($"[Status] = '{AttendanceVocabulary.Open}'");
+            entity.HasIndex(static missing => new { missing.TenantId, missing.EscalatedAtUtc, missing.OccurrenceId })
+                .HasDatabaseName("IX_MissingPunch_Escalated")
+                .HasFilter($"[Status] = '{AttendanceVocabulary.Open}' AND [EscalatedAtUtc] IS NOT NULL");
+
+            // SUPUESTO (part 17d-3a): the backfill runs on every run of the migrator, once per tenant (row-level security exempts no one), so each run seeks
+            // the rows still without an occurrence instead of reading the whole table once per tenant. Only those rows are in it: empty once the code of the
+            // previous version is gone. It goes with the NOT NULL of the contract.
+            entity.HasIndex(static missing => missing.TenantId)
+                .HasDatabaseName("IX_MissingPunch_WithoutOccurrence")
+                .HasFilter("[OccurrenceId] IS NULL");
             entity.Property(static missing => missing.MissingType).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
             entity.Property(static missing => missing.Status).HasMaxLength(AttendanceVocabulary.MissingPunchStatusMaxLength).IsUnicode(false).UseCollation(BinaryCollation).HasDefaultValue(AttendanceVocabulary.Open);
             entity.Property(static missing => missing.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
