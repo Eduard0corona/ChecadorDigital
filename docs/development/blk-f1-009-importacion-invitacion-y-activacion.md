@@ -532,7 +532,7 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
   - la auditoría;
   - los 15 minutos y el reenvío que revoca el código anterior;
   - el código en ninguna columna de la base, en ningún argumento ni en ningún registro.
-- Pedidos repetidos e impresión posterior: `RF_ADM_008_two_requests_before_the_worker_send_one_email_and_a_print_after_a_request_stands`.
+- Pedidos repetidos e impresión posterior: `RF_ADM_008_two_requests_before_the_worker_send_one_email_and_a_print_after_a_request_stands`. La misma prueba cubre las tres razones del 409 del reenvío: `InvitationNotByEmail` (una impresa), `InvitationRevoked` y `AccountActivated` (una por correo ya cerrada). Las dos últimas las agregó el PR de corrección del MINOR de Eduard0corona/ChecadorDigital#445. Mutaciones manuales: quitar el brazo `Status: not Sent` la hace fallar (una revocada pediría un correo, 202); invertir los dos primeros brazos ni siquiera compila (CS8510, patrón inalcanzable).
 - Fallas del proveedor: `RF_ADM_008_an_email_refused_or_not_taken_by_the_provider_leaves_the_invitation_and_its_codes_as_they_were`.
 - SEC-029 y SEC-002 (permisos, alcance, otro tenant) y las reglas del trabajador: `RF_ADM_008_SEC_029_inviting_by_email_needs_Organization_Manage_stays_in_the_scope_and_tenant_and_asks_for_workers_who_can_receive_it`. El generador TST-050 cubre las dos rutas nuevas, con el correo encendido en su API.
 - D58: `RF_ADM_008_with_email_off_the_API_invites_nobody_by_email_and_the_job_sends_and_issues_nothing` y `HostsSmokeTests.The_worker_sends_no_email_by_default_and_with_email_on_composes_the_sender_of_acs_with_its_managed_identity_and_the_job` (ampliada).
