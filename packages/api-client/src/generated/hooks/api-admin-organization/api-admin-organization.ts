@@ -55,6 +55,7 @@ import type {
   EmploymentChangeView,
   InvitationPage,
   InvitationsListParams,
+  InviteEmployeeDraft,
   ManagerAssignmentView,
   ManagerDraft,
   ManagerHistory,
@@ -75,6 +76,8 @@ import type {
   PrintedInvitations,
   ProblemDetails,
   RehireDraft,
+  RequestedInvitations,
+  ResendInvitationsDraft,
   TeamDraft,
   TeamMemberDraft,
   TeamMemberEnd,
@@ -1690,7 +1693,83 @@ export function useEffectivePolicyGet<TData = Awaited<ReturnType<typeof effectiv
 
 
 
-export const getEmployeeManagerListUrl = (employeeId: string,) => {
+export const getInvitationsInviteUrl = (employeeId: string,) => {
+
+
+
+
+  return `/api/v1/employees/${employeeId}/invitations`
+}
+
+/**
+ * channel es Email (Sms responde 422 InvitationChannelUnavailable hasta que exista su proveedor; el código impreso es POST /invitations/print). Responde 202 sin código: el worker emite un código nuevo de 7 días, revoca el anterior, mueve la invitación abierta al correo con un recordatorio más (o abre una) y envía el correo; GET /invitations la muestra al enviarse. Con el correo apagado en el ambiente, 422 InvitationChannelUnavailable (D58). Un trabajador solo de kiosco (422 EmployeeKioskOnly), sin correo (422 EmployeeWithoutEmail), dado de baja o que ya activó su cuenta (409) no se invita; a quien recibió la invitación por correo hace menos de 15 minutos, 422 InvitationSentRecently. Pide Idempotency-Key. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).
+ * @summary Invitar a un trabajador por correo
+ */
+export const invitationsInvite = async (employeeId: string,
+    inviteEmployeeDraft: InviteEmployeeDraft, options?: Parameters<typeof apiFetch>[1]): Promise<RequestedInvitations> => {
+
+  return apiFetch<RequestedInvitations>(getInvitationsInviteUrl(employeeId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(inviteEmployeeDraft)
+  }
+);}
+
+
+
+
+
+export const getInvitationsInviteMutationKey = () => ['invitationsInvite'] as const;
+
+export const getInvitationsInviteMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof invitationsInvite>>, TError,InvitationsInviteMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof invitationsInvite>>, TError,InvitationsInviteMutationVariables, TContext> => {
+
+const mutationKey = getInvitationsInviteMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof invitationsInvite>>, InvitationsInviteMutationVariables> = (props) => {
+          const {employeeId,data} = props ?? {};
+
+          return  invitationsInvite(employeeId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type InvitationsInviteMutationResult = NonNullable<Awaited<ReturnType<typeof invitationsInvite>>>
+    export type InvitationsInviteMutationBody = BodyType<InviteEmployeeDraft>
+    export type InvitationsInviteMutationError = ErrorType<ProblemDetails>
+    export type InvitationsInviteMutationVariables = {employeeId: string;data: BodyType<InviteEmployeeDraft>}
+
+    /**
+ * channel es Email (Sms responde 422 InvitationChannelUnavailable hasta que exista su proveedor; el código impreso es POST /invitations/print). Responde 202 sin código: el worker emite un código nuevo de 7 días, revoca el anterior, mueve la invitación abierta al correo con un recordatorio más (o abre una) y envía el correo; GET /invitations la muestra al enviarse. Con el correo apagado en el ambiente, 422 InvitationChannelUnavailable (D58). Un trabajador solo de kiosco (422 EmployeeKioskOnly), sin correo (422 EmployeeWithoutEmail), dado de baja o que ya activó su cuenta (409) no se invita; a quien recibió la invitación por correo hace menos de 15 minutos, 422 InvitationSentRecently. Pide Idempotency-Key. Mientras la organización no acepte el contrato de encargo vigente (GET /dpa), 409 DpaNotAccepted (PRV-001).
+ * @summary Invitar a un trabajador por correo
+ */
+export const useInvitationsInvite = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof invitationsInvite>>, TError,InvitationsInviteMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof invitationsInvite>>,
+        TError,
+        InvitationsInviteMutationVariables,
+        TContext
+      > => {
+      return useMutation(getInvitationsInviteMutationOptions(options), queryClient);
+    }
+    export const getEmployeeManagerListUrl = (employeeId: string,) => {
 
 
 
@@ -2994,6 +3073,81 @@ export const useInvitationsPrint = <TError = ErrorType<ProblemDetails>,
         TContext
       > => {
       return useMutation(getInvitationsPrintMutationOptions(options), queryClient);
+    }
+    export const getInvitationsResendUrl = () => {
+
+
+
+
+  return `/api/v1/invitations/resend`
+}
+
+/**
+ * invitationIds son invitaciones abiertas (Sent, también con el código vencido) que se enviaron por correo; una activada, revocada o impresa responde 409 InvalidStateTransition con su razón (AccountActivated, InvitationRevoked, InvitationNotByEmail) y su invitationId. Todas o ninguna, con las mismas reglas que invitar por correo. Responde 202 sin código: cada trabajador recibe un código nuevo y el anterior deja de servir. Pide Idempotency-Key.
+ * @summary Reenviar por correo hasta 100 invitaciones abiertas
+ */
+export const invitationsResend = async (resendInvitationsDraft: ResendInvitationsDraft, options?: Parameters<typeof apiFetch>[1]): Promise<RequestedInvitations> => {
+
+  return apiFetch<RequestedInvitations>(getInvitationsResendUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(resendInvitationsDraft)
+  }
+);}
+
+
+
+
+
+export const getInvitationsResendMutationKey = () => ['invitationsResend'] as const;
+
+export const getInvitationsResendMutationOptions = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof invitationsResend>>, TError,InvitationsResendMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof invitationsResend>>, TError,InvitationsResendMutationVariables, TContext> => {
+
+const mutationKey = getInvitationsResendMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof invitationsResend>>, InvitationsResendMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  invitationsResend(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type InvitationsResendMutationResult = NonNullable<Awaited<ReturnType<typeof invitationsResend>>>
+    export type InvitationsResendMutationBody = BodyType<ResendInvitationsDraft>
+    export type InvitationsResendMutationError = ErrorType<ProblemDetails>
+    export type InvitationsResendMutationVariables = {data: BodyType<ResendInvitationsDraft>}
+
+    /**
+ * invitationIds son invitaciones abiertas (Sent, también con el código vencido) que se enviaron por correo; una activada, revocada o impresa responde 409 InvalidStateTransition con su razón (AccountActivated, InvitationRevoked, InvitationNotByEmail) y su invitationId. Todas o ninguna, con las mismas reglas que invitar por correo. Responde 202 sin código: cada trabajador recibe un código nuevo y el anterior deja de servir. Pide Idempotency-Key.
+ * @summary Reenviar por correo hasta 100 invitaciones abiertas
+ */
+export const useInvitationsResend = <TError = ErrorType<ProblemDetails>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof invitationsResend>>, TError,InvitationsResendMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof invitationsResend>>,
+        TError,
+        InvitationsResendMutationVariables,
+        TContext
+      > => {
+      return useMutation(getInvitationsResendMutationOptions(options), queryClient);
     }
     export const getPolicyGroupsListUrl = (params?: PolicyGroupsListParams,) => {
   const normalizedParams = new URLSearchParams();

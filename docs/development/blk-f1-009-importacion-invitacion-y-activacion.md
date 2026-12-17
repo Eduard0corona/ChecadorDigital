@@ -1,6 +1,6 @@
 # BLK-F1-009 — Importación CSV, invitación y activación
 
-> **Estado (5-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1, 9j-2 y 9i-1 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202, Eduard0corona/ChecadorDigital#203 y Eduard0corona/ChecadorDigital#204), y la parte 9i-2 es este PR.
+> **Estado (17-dic-2026):** en curso. Las partes 9a, 9b, 9d-1, 9d-2, 9d-3, 9d-4, 9c, 9f-1, 9j-1, 9j-2, 9i-1 y 9i-2 están en `main` (Eduard0corona/ChecadorDigital#193, Eduard0corona/ChecadorDigital#194, Eduard0corona/ChecadorDigital#195, Eduard0corona/ChecadorDigital#196, Eduard0corona/ChecadorDigital#197, Eduard0corona/ChecadorDigital#198, Eduard0corona/ChecadorDigital#199, Eduard0corona/ChecadorDigital#201, Eduard0corona/ChecadorDigital#202, Eduard0corona/ChecadorDigital#203, Eduard0corona/ChecadorDigital#204 y Eduard0corona/ChecadorDigital#205), y la parte 9e es este PR.
 >
 > **Desviación del plan, aprobada por el dueño (3-dic-2026, "Adelantar F1"):** el bloque empieza antes de cerrar la compuerta F0→F1 (10 §5.3), igual que BLK-F1-001 a BLK-F1-008. Los bloques de F1 se integran en serie, en el orden de 10 §3: este se fusiona después de BLK-F1-008.
 >
@@ -14,7 +14,9 @@
    - **9d-2** (§4): el MFA por rol. Antes toda cuenta exigía TOTP (`EveryAccountRequiresMfa`); una cuenta solo de trabajador entra con su contraseña o con código (05 §8.4 paso 3), y el MFA queda para los roles que lo exigen (SEC-024). Identity lee los roles con otro procedimiento acotado.
    - **9d-3** (§5): la página de activación (`login_hint=activation:{boleto}`), la contraseña, la cuenta y la membresía con su `EmployeeId`, y el canje con un `UPDATE` condicionado en un procedimiento con permisos del dueño (Identity no puede marcar `RedeemedAtUtc` por su cuenta), que publica `MembershipActivatedV1`.
    - **9d-4** (§6): el consumidor de `MembershipActivatedV1` en Organización: la invitación pasa a `Activated` y el trabajador recibe el rol `Employee` con alcance `Self`. Va justo después de 9d-3 y antes de cualquier despliegue: sin él, el *worker* no conoce el tipo y lo reintentaría hasta marcarlo como veneno.
-> 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend`; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada.
+> 5. **9e**: la invitación por correo con ACS (contenido mínimo, D22 y D26), detrás de la bandera del correo (D58), en dos partes:
+   - **9e** (este PR; §13): `POST /employees/{employeeId}/invitations` con `Idempotency-Key` y `POST /invitations/resend` en la API, que solo piden el envío; el *worker* genera el código al enviar, así que nunca queda en claro en una respuesta guardada, en el *outbox* ni en un registro.
+   - **9e-2**: la web: "Invitar por correo" en la ficha y en Personas, "Reenviar" en la página de invitaciones (9i-1) y el nombre en palabras de la acción `InvitationRequested` en la bitácora (UX-076; mientras, se muestra como la nombra la API).
 > 6. **9f** y **9g**: la importación CSV (`org.ImportJob`, RF-ADM-007), en tres partes:
    - **9f-1** (§8): el lector del CSV de trabajadores: la codificación y el separador, el encabezado contra la plantilla, cada fila convertida y validada con sus errores por fila y columna, y la fecha de nacimiento convertida en los días de 16 y 18 (TST-088). Puro, sin base de datos.
    - **9f-2**: `org.ImportJob` y `org.ImportJobRow`, la subida del archivo, la validación asíncrona con las claves resueltas (razón social, centro, área, jefe), `GET /imports/{id}` y sus errores. Espera la decisión del dueño sobre la subida (§8, "La subida del archivo").
@@ -22,7 +24,7 @@
 > 7. **9h** y **9i**: la web: UX-079 (importar) y, en UX-077, invitar, reenviar y el estado de cada trabajador:
    - **9i-1** (§11): la pestaña "Activación" de UX-077 como página propia, `/personas/invitaciones`: quién no ha activado, cuántos días lleva y volver a imprimir su invitación, uno por uno o todos (RF-ADM-008 CA2).
    - **9i-2** (este PR; §12): la columna "Cuenta" en la lista de trabajadores, con el estado de la invitación de cada uno en `GET /employees`.
-   - Quedan para después: "Reenviar a todos" por correo o SMS, que llega con 9e y 9k; el embudo (invitados → abrieron → activos), que necesita saber quién abrió; y UX-079 (9h), que espera a 9f-2.
+   - Quedan para después: "Reenviar a todos" por correo o SMS, que llega con 9e-2 y 9k; el embudo (invitados → abrieron → activos), que necesita saber quién abrió; y UX-079 (9h), que espera a 9f-2.
 > 8. **9j**: la app, UX-001, en dos partes:
    - **9j-1** (§9): activar con el código y el número tecleados, el OTP en la app y la página "Activa tu cuenta" en el navegador del sistema con el boleto verificado.
    - **9j-2** (§10): "Escanear código impreso" con la cámara, con el permiso pedido en contexto y sin micrófono (TST-077).
@@ -472,3 +474,89 @@ Cualquiera de las dos cambia 07 §1.11 (PR de documentación) y lleva un ADR. 9f
 
 - 07 `GET /employees`: cada trabajador lleva `invitation` (`status`, `sentAt`), o `null` si nunca se le invitó. Se elige la activada, si no la abierta, si no la última enviada.
 - 09 UX-077 "cuenta": se agregan "Sin invitar", "Sin cuenta (kiosco)", "Invitación vencida" e "Invitación cancelada" a "Invitado / Activo / Sin activar n días / Baja".
+
+## 13. La invitación por correo (parte 9e)
+
+- **La bandera** es la del correo de Notificaciones (`Notifications:Email:Enabled`, D58), apagada por omisión en todos los ambientes. La API la lee con las opciones de Notificaciones, sin validarlas (solo el *worker* envía y las valida al arrancar). Para invitar por correo, la bandera tiene que estar encendida en la API y en el *worker*.
+- **`POST /employees/{employeeId}/invitations`** (RF-ADM-008, 05 §8.4 paso 1; `Organization.Manage`; con `Idempotency-Key`):
+  - El cuerpo es `{ "channel": "Email" }`. `Printed` es un 400 que remite a `POST /invitations/print`; `Sms` es un 422 `InvitationChannelUnavailable` hasta 9k.
+  - Con el correo apagado responde 422 `InvitationChannelUnavailable` ("imprime el código de activación"); sin el acuerdo de tratamiento, 409 `DpaNotAccepted`.
+  - Bloquea al trabajador (06 §1.4), exige que exista (404) y que esté en el alcance (403). Rechaza, con su `employeeId`: solo de kiosco (422 `EmployeeKioskOnly`), con baja o con la cuenta activada (409 `InvalidStateTransition`, razón `EmployeeTerminated` o `AccountActivated`), sin correo (422 `EmployeeWithoutEmail`) y con un correo de invitación enviado hace menos de 15 minutos (422 `InvitationSentRecently`).
+  - Responde 202 `{ channel, employeeIds }` con `Cache-Control: no-store`, sin código. Escribe en el *outbox* `InvitationEmailRequestedV1` (el trabajador y quién pidió; solo ids) y en la auditoría `InvitationRequested` sobre el trabajador, con `{ "channel": "Email" }`.
+- **`POST /invitations/resend`** (`Organization.Manage`; con `Idempotency-Key`): de 1 a 100 invitaciones, cada una una vez; todo o nada.
+  - Una que no existe, también si es de otro tenant (RLS), es un 404 con su `invitationId`. Después bloquea y revisa el alcance de sus trabajadores, como arriba.
+  - Ya bajo el bloqueo, rechaza con 409 `InvalidStateTransition` y el `invitationId` la que está activada (razón `AccountActivated`), ya no abierta (`InvitationRevoked`) o no enviada por correo (`InvitationNotByEmail`: la impresa se vuelve a imprimir).
+  - Después aplica las mismas reglas y la misma respuesta que invitar.
+- **El *worker*** (`AddOrganizationWorker`):
+  - El consumidor de `InvitationEmailRequestedV1` encola `SendInvitationEmailJob` en la cola `notifications` con el tenant, el trabajador, quién pidió y el instante del mensaje. Nada más: el correo y el código todavía no existen.
+  - El trabajo corre `SendInvitationEmailCommand` dentro de su tenant (`TenantJobFilter`). Bajo el bloqueo del trabajador revisa otra vez la bandera, el acuerdo y las reglas de arriba, y que ningún envío de la invitación (impresión o correo) haya llegado después del pedido: si llegó, no envía nada (`Superseded`).
+  - Luego revoca los códigos abiertos y emite uno (canal `Email`, con el número de empleado vigente hoy). La invitación abierta lo sigue, con un recordatorio más, o se abre una; queda sellada con quien pidió.
+  - Envía el correo por `INotificationRequests` de Notificaciones, con el código en memoria. Solo si el proveedor lo tomó (o pudo tomarlo: respuesta desconocida, o el remitente lanzó una excepción, de la que solo se registra el tipo, como en `EmailDeliveryJob`) el comando guarda el código y la invitación, y registra `InvitationSent` por el sistema, después del correo.
+  - Si el proveedor no lo tomó (saturado o no disponible), todo vuelve atrás y Hangfire reintenta 3 veces (60, 300 y 900 s), cada intento con un código nuevo. Si lo rechazó, todo vuelve atrás y no se reintenta: un aviso en el registro, sin datos del trabajador.
+  - Con el correo encendido, el *worker* registra la emisión de códigos con la pimienta (`AddActivationCodeIssuing`, de Key Vault, validada al arrancar, falla cerrada fuera de Development). Con el correo apagado no la necesita y su trabajo no envía ni emite nada.
+- **El correo** (`ActivationEmailTemplate`, es-MX), al correo del trabajador (`org.Employee.Email`):
+  - El asunto es "Activa tu cuenta de Jornada".
+  - El cuerpo lleva el código `XXXX-XXXX`, cómo activarlo en la app con el número de empleado ("si no lo conoces, pídelo a Recursos Humanos"), que es personal, de un solo uso y vence en 7 días, y que no se comparte.
+  - Sin nombre, número de empleado, empresa, fecha ni enlace.
+  - Su única variable, `codigo`, está clasificada `Sensitive`.
+- **Identity** ya trata un código de canal `Email` como prueba del correo (9d-1): no pide OTP y la cuenta queda con el correo confirmado (9d-3).
+- **La web** queda para 9e-2.
+- **Sin migraciones ni tablas nuevas**: usa `org.Invitation`, `identity.ActivationCode` y el *outbox* que ya existen, y el rol del *worker* ya inserta y revoca códigos (`jornada_worker_role` es miembro de `jornada_app_role`). Revertir este PR no deja nada en la base ni en `db/security/table-classes.json`. Los mensajes `InvitationEmailRequestedV1` que queden sin procesar tras un *rollback* el *worker* no los conoce: se reintentan hasta marcarse como veneno (ADR-IMP-008) y no envían nada.
+
+### Decisiones y `SUPUESTO:` (parte 9e)
+
+- `SUPUESTO:` el código se genera en el trabajo del *worker*, se envía y se olvida dentro del mismo comando. Existe en claro solo en su memoria y en el correo: nunca en la respuesta guardada de la llave de idempotencia, en el *outbox*, en los argumentos del trabajo, en la auditoría ni en un registro.
+- `SUPUESTO:` el correo sale **dentro** de la transacción del comando. Si el proveedor lo toma y después falla el *commit*, el trabajador recibe un código que no existe, y el reintento le envía otro. El orden contrario dejaría la invitación `Sent` sin un correo enviado.
+- `SUPUESTO:` Organización le pide el correo a Notificaciones con un puerto síncrono de su contrato (`Jornada.Modules.Notifications.Contracts.NotificationRequests.INotificationRequests`, 05 §3.4), no con un evento, porque el código no puede viajar en el *outbox*. La regla R6 de las pruebas de arquitectura solo permite ese espacio de nombres.
+- `SUPUESTO:` este correo es la única excepción a `ChannelContentPolicy`, que solo deja leer variables `Public` en el correo: aquí el código es el contenido. No pasa por `notif` (ni notificación, ni centro, ni fila de entrega), porque el trabajador todavía no tiene cuenta.
+- `SUPUESTO:` el correo no lleva el número de empleado: el código solo no sirve sin él (§1), y el correo no junta los dos factores. El trabajador lo pide a RH si no lo sabe.
+- `SUPUESTO:` sin enlace `…/activar/{código}` hasta que exista el dominio de la app (§9).
+- `SUPUESTO:` con el correo apagado, invitar y reenviar responden 422 `InvitationChannelUnavailable` con un mensaje claro, no 409 ni 503: es una regla del ambiente, y la web ofrece imprimir.
+- `SUPUESTO:` el límite de frecuencia es de 15 minutos por trabajador entre correos de invitación, con 422 `InvitationSentRecently`. No es un 429: 07 §1.7 no tiene política de límite para esta ruta, y un 429 exige `x-rate-limit-policy`. Dos pedidos antes de que corra el *worker* envían un solo correo: el segundo trabajo encuentra un envío posterior a su pedido. Una impresión posterior al pedido gana.
+- `SUPUESTO:` reenviar una invitación impresa es un 409 `InvitationNotByEmail`; para pasarla a correo se invita por correo. El recordatorio se cuenta al enviar, no al pedir.
+- `SUPUESTO:` `InvitationEmailRequestedV1` es un evento nuevo, solo con ids (R7). La auditoría agrega la acción `InvitationRequested` sobre el trabajador.
+
+### Preguntas abiertas (parte 9e)
+
+- `PREGUNTA ABIERTA:` ¿cómo se entera RH de un correo rechazado por el proveedor? Hoy la invitación queda como estaba y solo hay un aviso en el registro, sin datos.
+- `PREGUNTA ABIERTA:` ¿15 minutos y 422 están bien para el límite por trabajador, o se define una política de 07 §1.7 con su 429?
+- `PREGUNTA ABIERTA:` ¿el correo debe llevar el número de empleado para que el trabajador no tenga que pedirlo?
+- `PREGUNTA ABIERTA:` ¿reenviar una invitación impresa por correo debe cambiarla de canal en lugar de rechazarla?
+
+### Trazabilidad (parte 9e)
+
+- RF-ADM-008, de punta a punta: `StructureEndpointsTests.RF_ADM_008_an_invitation_by_email_carries_its_code_only_in_the_email_and_a_resend_revokes_the_code_before`. Cubre:
+  - el 202 sin código y la llave de idempotencia (repetición y reúso con otro cuerpo);
+  - el mensaje con ids y el trabajo con ids;
+  - el correo con el código, el HMAC de canal `Email` e Identity sin OTP;
+  - la auditoría;
+  - los 15 minutos y el reenvío que revoca el código anterior;
+  - el código en ninguna columna de la base, en ningún argumento ni en ningún registro.
+- Pedidos repetidos e impresión posterior: `RF_ADM_008_two_requests_before_the_worker_send_one_email_and_a_print_after_a_request_stands`.
+- Fallas del proveedor: `RF_ADM_008_an_email_refused_or_not_taken_by_the_provider_leaves_the_invitation_and_its_codes_as_they_were`.
+- SEC-029 y SEC-002 (permisos, alcance, otro tenant) y las reglas del trabajador: `RF_ADM_008_SEC_029_inviting_by_email_needs_Organization_Manage_stays_in_the_scope_and_tenant_and_asks_for_workers_who_can_receive_it`. El generador TST-050 cubre las dos rutas nuevas, con el correo encendido en su API.
+- D58: `RF_ADM_008_with_email_off_the_API_invites_nobody_by_email_and_the_job_sends_and_issues_nothing` y `HostsSmokeTests.The_worker_sends_no_email_by_default_and_with_email_on_composes_the_sender_of_acs_with_its_managed_identity_and_the_job` (ampliada).
+- PRV-029 (contenido mínimo; ni la dirección ni el código en un registro): `ActivationEmailTemplateTests` y `EmailNotificationRequestsTests`.
+- Unitarias de Organización: `InvitationEmailTests` (validadores, argumentos del trabajo, reintentos, puerto sin correo).
+- Mutaciones manuales, cada una revertida. Detectadas:
+  - quitar la bandera en la API;
+  - quitar el `Superseded`;
+  - tomar `Throttled` como enviado;
+  - quitar el alcance;
+  - escribir el código en la auditoría;
+  - no revocar los códigos abiertos;
+  - quitar los 15 minutos;
+  - ignorar la bandera en el puerto de Notificaciones;
+  - dejar salir del puerto la excepción del remitente.
+
+  La comprobación de forma canónica en la plantilla resultó redundante (`ActivationCodes.Display` ya la hace) y se quitó.
+
+### Cambios a docs propuestos (parte 9e)
+
+- 07 (tabla de Organización):
+  - `POST /employees/{employeeId}/invitations` con cuerpo `{ channel }`, y `POST /invitations/resend` con `{ invitationIds }` (1 a 100). Las dos responden 202 `{ channel, employeeIds }` sin código.
+  - Los códigos `InvitationChannelUnavailable`, `EmployeeWithoutEmail` e `InvitationSentRecently` (422), y las razones `InvitationRevoked` e `InvitationNotByEmail` (409).
+- 07 §5.2: el evento `InvitationEmailRequestedV1` (`EmployeeId`, `RequestedBy`), de Organización para su propio *worker*.
+- 05 §8.4 paso 1: el código se genera al enviar el correo, en el *worker*. El correo lleva el código y no el número de empleado. Hay un correo de invitación cada 15 minutos por trabajador como máximo.
+- 05 §3.4: el puerto `INotificationRequests` de Notificaciones para los correos que no son notificaciones de una cuenta.
+- 09 UX-077: "Reenviar" por correo llega con 9e-2.

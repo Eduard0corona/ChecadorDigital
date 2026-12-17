@@ -1,6 +1,7 @@
 using Jornada.Application.Authorization;
 using Jornada.Infrastructure;
 using Jornada.Infrastructure.Identity.Activation;
+using Jornada.Modules.Notifications.Contracts.NotificationRequests;
 using Jornada.Modules.Organization.Access;
 using Jornada.Modules.Organization.Authorization;
 using Jornada.Modules.Organization.Contracts;
@@ -73,9 +74,13 @@ public static class OrganizationModule
         // line.
         services.AddIntegrationEventWithoutConsumer<PolicyChangedV1>();
 
-        // The activation codes go to identity.ActivationCode with the pepper of the platform, which only the host that issues them has (Jornada.Api,
-        // AddActivationCodeIssuing). Elsewhere issuing one fails closed, and the container still resolves the handlers of the module.
+        // The activation codes go to identity.ActivationCode with the pepper of the platform, which only the hosts that issue them have (Jornada.Api, and
+        // the worker with e-mail on, AddActivationCodeIssuing). Elsewhere issuing one fails closed, and the container still resolves the handlers of the module.
         services.TryAddScoped<IActivationCodeIssuer, NoActivationCodeIssuer>();
+
+        // The e-mail of an invitation goes through Notifications (INotificationRequests, 05 §3.4; BLK-F1-009 part 9e), which replaces this answer. Without
+        // it e-mail is off: nobody is invited by e-mail, and the container still resolves the handlers of the module.
+        services.TryAddSingleton<INotificationRequests, NoNotificationRequests>();
 
         // Whether the tenant accepted the data processing agreement (PRV-001, BLK-F1-020 part 20c) comes from Compliance, which replaces this answer.
         // Without it nobody registers, rehires or invites workers: it fails closed, and the container still resolves the handlers of the module.
@@ -87,6 +92,24 @@ public static class OrganizationModule
         // An activation revokes the codes of the worker still open (a sheet printed after the redemption, before the worker delivered it): no pepper needed.
         services.AddActivationCodeRevoking();
         return services.AddJornadaApplication(typeof(OrganizationModule).Assembly);
+    }
+
+    /// <summary>
+    /// Registers what only the worker runs of the module (after <see cref="AddOrganizationModule"/>, <c>AddOutboxDispatcher</c> and Hangfire): the invitations
+    /// by e-mail (D58; BLK-F1-009 part 9e), the consumer of <see cref="InvitationEmailRequestedV1"/> and the job of the queue <c>notifications</c> that issues
+    /// each code and sends it through Notifications. The worker issues codes only with e-mail on, when it also registers their pepper
+    /// (<c>AddActivationCodeIssuing</c>); with it off the job sends nothing and issues nothing.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddOrganizationWorker(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.TryAddScoped<IInvitationEmailJobs, HangfireInvitationEmailJobs>();
+        services.TryAddScoped<SendInvitationEmailJob>();
+        services.AddIntegrationEventConsumer<InvitationEmailRequestedV1, InvitationEmailRequestedConsumer>();
+        return services;
     }
 
     /// <summary>Applies the migrations of the <c>org</c> schema (06 §9.1: after <c>plat</c> and <c>identity</c>). Called by the DbMigrator.</summary>
