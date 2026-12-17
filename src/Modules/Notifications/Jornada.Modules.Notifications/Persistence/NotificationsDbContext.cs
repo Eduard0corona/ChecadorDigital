@@ -20,6 +20,8 @@ internal sealed class NotificationsDbContext(DbContextOptions<NotificationsDbCon
 
     internal DbSet<MissingPunchEscalationNotice> EscalationNotices => Set<MissingPunchEscalationNotice>();
 
+    internal DbSet<MissingPunchReconciliation> Reconciliations => Set<MissingPunchReconciliation>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -28,6 +30,7 @@ internal sealed class NotificationsDbContext(DbContextOptions<NotificationsDbCon
         ConfigureNotification(modelBuilder);
         ConfigureNotificationDelivery(modelBuilder);
         ConfigureMissingPunchEscalationNotice(modelBuilder);
+        ConfigureMissingPunchReconciliation(modelBuilder);
     }
 
     // 06 ENT-Notification: clustered by recipient, newest first (06's index with the id, for the list of 07 GET /me/notifications in a stable order, and the
@@ -146,5 +149,32 @@ internal sealed class NotificationsDbContext(DbContextOptions<NotificationsDbCon
                 .IsUnicode(false)
                 .UseCollation(BinaryCollation);
             entity.Property(static notice => notice.RowVersion).IsRowVersion();
+        });
+
+    // 06 ENT-MissingPunchReconciliation (BLK-F1-021 part 21g-2): one row per tenant, its key the tenant, clustered. Each checkpoint is the position of the
+    // cursor of Attendance as JSON and nothing else, the code of error is a code, and the cutoff the application never updates (appUpdateColumns).
+    private static void ConfigureMissingPunchReconciliation(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<MissingPunchReconciliation>(entity =>
+        {
+            entity.ToTable("MissingPunchReconciliation", static table =>
+            {
+                table.HasCheckConstraint("CK_MissingPunchReconciliation_InitialCheckpointJson", NotificationsVocabulary.CheckpointCheck("InitialCheckpointJson"));
+                table.HasCheckConstraint("CK_MissingPunchReconciliation_PeriodicCheckpointJson", NotificationsVocabulary.CheckpointCheck("PeriodicCheckpointJson"));
+                table.HasCheckConstraint("CK_MissingPunchReconciliation_BackupCheckpointJson", NotificationsVocabulary.CheckpointCheck("BackupCheckpointJson"));
+                table.HasCheckConstraint("CK_MissingPunchReconciliation_InitialCompleted", NotificationsVocabulary.InitialCompletedCheck);
+                table.HasCheckConstraint("CK_MissingPunchReconciliation_Attempts", NotificationsVocabulary.ReconciliationAttemptsCheck);
+                table.HasCheckConstraint("CK_MissingPunchReconciliation_LastErrorCode", NotificationsVocabulary.LastErrorCodeCheck);
+            });
+
+            entity.HasKey(static reconciliation => reconciliation.TenantId).IsClustered();
+            entity.Property(static reconciliation => reconciliation.TenantId).ValueGeneratedNever();
+            entity.Property(static reconciliation => reconciliation.InitialCheckpointJson).IsUnicode();
+            entity.Property(static reconciliation => reconciliation.PeriodicCheckpointJson).IsUnicode();
+            entity.Property(static reconciliation => reconciliation.BackupCheckpointJson).IsUnicode();
+            entity.Property(static reconciliation => reconciliation.LastErrorCode)
+                .HasMaxLength(NotificationsVocabulary.LastErrorCodeLength)
+                .IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static reconciliation => reconciliation.RowVersion).IsRowVersion();
         });
 }

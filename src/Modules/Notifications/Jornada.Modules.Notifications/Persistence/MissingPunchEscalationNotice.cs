@@ -49,7 +49,8 @@ internal enum EscalationClosedReason
 /// <para>
 /// <c>SUPUESTO</c> (part 21g-1): every attempt that decides something (delivered, unroutable or closed) counts in <see cref="Attempts"/> and sets
 /// <see cref="LastAttemptAtUtc"/>; the count stops at the largest <c>smallint</c> instead of failing a delivery (a notice retried every few minutes for
-/// months).
+/// months). <c>SUPUESTO</c> (part 21g-2): so does a retry of the reconciliation that failed and was rolled back, which leaves its status as it was, so the
+/// same run does not take it again and the next one takes it after the others.
 /// </para>
 /// </remarks>
 internal sealed class MissingPunchEscalationNotice : ITenantOwned

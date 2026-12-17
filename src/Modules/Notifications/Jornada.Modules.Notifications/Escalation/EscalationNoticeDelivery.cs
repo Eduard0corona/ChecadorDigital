@@ -33,7 +33,8 @@ internal enum EscalationDeliveryOutcome
 
 /// <summary>
 /// Delivers the notice of an escalated occurrence of a missing punch by web (RN-025 "Entrega del aviso", D59, D63; BLK-F1-021 part 21g-1): the consumer of
-/// <c>MissingPunchEscalatedV1</c> calls it, and the reconciliation of part 21g-2 will call it for the occurrences whose event did not deliver it.
+/// <c>MissingPunchEscalatedV1</c> calls it, and the reconciliation of part 21g-2 (<see cref="MissingPunchNoticeReconciliationJob"/>) calls it for the
+/// occurrences whose event did not deliver it and for the notices it retries.
 /// </summary>
 internal interface IEscalationNoticeDelivery
 {
@@ -46,6 +47,29 @@ internal interface IEscalationNoticeDelivery
     /// <returns>What it did.</returns>
     /// <exception cref="InvalidOperationException">There is no tenant in the scope, or no transaction of a unit of work in progress.</exception>
     Task<EscalationDeliveryOutcome> DeliverAsync(EscalatedMissingPunch occurrence, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Delivers the notice of an occurrence the reconciliation read (part 21g-2), as <see cref="DeliverAsync"/> but without its event: a notice that does not
+    /// exist is created with the category of routing the recipients give now (<see cref="EscalationNoticeDelivery.CategoryAsync"/>), a hint like the one of
+    /// the event. Quiet: a notice left <see cref="EscalationDeliveryOutcome.Unroutable"/> raises no alert of its own; the caller raises one per run.
+    /// </summary>
+    /// <param name="occurrence">The occurrence, as <see cref="IAttendanceQueries.ListEscalatedOccurrencesAsync"/> read it.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>What it did.</returns>
+    /// <exception cref="InvalidOperationException">There is no tenant in the scope, or no transaction of a unit of work in progress.</exception>
+    Task<EscalationDeliveryOutcome> DeliverRecoveredAsync(EscalatedOccurrence occurrence, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Attempts again the notice of <paramref name="occurrence"/> that is <see cref="EscalationNoticeStatus.Pending"/> or
+    /// <see cref="EscalationNoticeStatus.Unroutable"/> (the retries of the reconciliation, part 21g-2), from its row and with the same steps as
+    /// <see cref="DeliverAsync"/>; a notice that does not exist or is final is left as it is (<see cref="EscalationDeliveryOutcome.Unchanged"/>). Quiet, as
+    /// <see cref="DeliverRecoveredAsync"/>.
+    /// </summary>
+    /// <param name="occurrence">The occurrence of the notice.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>What it did.</returns>
+    /// <exception cref="InvalidOperationException">There is no tenant in the scope, or no transaction of a unit of work in progress.</exception>
+    Task<EscalationDeliveryOutcome> RetryAsync(Guid occurrence, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -89,6 +113,51 @@ internal sealed class EscalationNoticeDelivery(
     public async Task<EscalationDeliveryOutcome> DeliverAsync(EscalatedMissingPunch occurrence, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(occurrence);
+        var tenant = InTransaction();
+        var now = clock.GetCurrentInstant();
+        var notice = await FindAsync(occurrence.OccurrenceId, cancellationToken).ConfigureAwait(false)
+            ?? await CreateAsync(occurrence, now, cancellationToken).ConfigureAwait(false);
+        return Attempted(await DecideAsync(tenant, notice, now, alert: true, cancellationToken).ConfigureAwait(false));
+    }
+
+    public async Task<EscalationDeliveryOutcome> DeliverRecoveredAsync(EscalatedOccurrence occurrence, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(occurrence);
+        var tenant = InTransaction();
+        var now = clock.GetCurrentInstant();
+        var notice = await FindAsync(occurrence.OccurrenceId, cancellationToken).ConfigureAwait(false);
+        if (notice is null)
+        {
+            var category = await CategoryAsync(occurrence, now, cancellationToken).ConfigureAwait(false);
+            notice = await CreateAsync(EscalatedMissingPunch.Of(occurrence, category), now, cancellationToken).ConfigureAwait(false);
+        }
+
+        return Attempted(await DecideAsync(tenant, notice, now, alert: false, cancellationToken).ConfigureAwait(false));
+    }
+
+    public async Task<EscalationDeliveryOutcome> RetryAsync(Guid occurrence, CancellationToken cancellationToken)
+    {
+        var tenant = InTransaction();
+        if (await FindAsync(occurrence, cancellationToken).ConfigureAwait(false) is not { IsFinal: false } notice)
+        {
+            return EscalationDeliveryOutcome.Unchanged;
+        }
+
+        return Attempted(await DecideAsync(tenant, notice, clock.GetCurrentInstant(), alert: false, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// The category of routing of a notice the reconciliation creates (<c>SUPUESTO</c>, <c>PA-021-32</c>): <c>Manager</c> when the direct manager would
+    /// receive it now (<see cref="IRecipientQueries.FindEscalationManagerAsync"/>, the rule that gave the event its category plus an account in use),
+    /// <c>Hr</c> otherwise. A hint only, as the one of the event: the recipients are decided again when it is delivered.
+    /// </summary>
+    internal async Task<MissingPunchRecipient> CategoryAsync(EscalatedOccurrence occurrence, Instant now, CancellationToken cancellationToken) =>
+        await recipients.FindEscalationManagerAsync(occurrence.EmployeeId, occurrence.WorkdayDate, now, cancellationToken).ConfigureAwait(false) is null
+            ? MissingPunchRecipient.Hr
+            : MissingPunchRecipient.Manager;
+
+    private TenantId InTransaction()
+    {
         var tenant = tenantContext.TenantId ?? throw new InvalidOperationException("A notice of an escalated missing punch is delivered in the scope of its tenant.");
         if (context.Database.CurrentTransaction is null)
         {
@@ -96,14 +165,21 @@ internal sealed class EscalationNoticeDelivery(
                 "A notice of an escalated missing punch is delivered inside the transaction of a unit of work, which commits it with its notifications or neither.");
         }
 
-        var now = clock.GetCurrentInstant();
-        var notice = await FindOrCreateAsync(occurrence, now, cancellationToken).ConfigureAwait(false);
-        var outcome = await DecideAsync(tenant, notice, now, cancellationToken).ConfigureAwait(false);
+        return tenant;
+    }
+
+    private EscalationDeliveryOutcome Attempted(EscalationDeliveryOutcome outcome)
+    {
         EscalationNoticeAlerts.Attempted(logger, outcome);
         return outcome;
     }
 
-    private async Task<EscalationDeliveryOutcome> DecideAsync(TenantId tenant, MissingPunchEscalationNotice notice, Instant now, CancellationToken cancellationToken)
+    /// <param name="alert">
+    /// Whether a notice left without a recipient raises its own alert: the event does; the reconciliation counts them and raises one per run, so a notice
+    /// retried every hour does not raise one each time.
+    /// </param>
+    private async Task<EscalationDeliveryOutcome> DecideAsync(
+        TenantId tenant, MissingPunchEscalationNotice notice, Instant now, bool alert, CancellationToken cancellationToken)
     {
         if (notice.IsFinal)
         {
@@ -122,7 +198,7 @@ internal sealed class EscalationNoticeDelivery(
         {
             notice.MarkUnroutable(now);
             var outcome = await SaveAsync(EscalationDeliveryOutcome.Unroutable, cancellationToken).ConfigureAwait(false);
-            if (outcome == EscalationDeliveryOutcome.Unroutable)
+            if (alert && outcome == EscalationDeliveryOutcome.Unroutable)
             {
                 EscalationNoticeAlerts.Unroutable(logger, tenant, EscalationNoticeReference.Of(tenant, notice.OccurrenceId, Channel));
             }
@@ -186,13 +262,8 @@ internal sealed class EscalationNoticeDelivery(
         return users;
     }
 
-    private async Task<MissingPunchEscalationNotice> FindOrCreateAsync(EscalatedMissingPunch occurrence, Instant now, CancellationToken cancellationToken)
+    private async Task<MissingPunchEscalationNotice> CreateAsync(EscalatedMissingPunch occurrence, Instant now, CancellationToken cancellationToken)
     {
-        if (await FindAsync(occurrence.OccurrenceId, cancellationToken).ConfigureAwait(false) is { } existing)
-        {
-            return existing;
-        }
-
         var notice = MissingPunchEscalationNotice.Pending(occurrence, Channel, now);
         context.EscalationNotices.Add(notice);
         try
@@ -247,5 +318,14 @@ internal sealed record EscalatedMissingPunch(
     {
         ArgumentNullException.ThrowIfNull(escalated);
         return new(escalated.OccurrenceId, escalated.MissingPunchId, escalated.EmployeeId, escalated.WorkdayDate, escalated.Kind, escalated.Recipient);
+    }
+
+    /// <summary>An occurrence the reconciliation read, with the category it gives it (part 21g-2).</summary>
+    /// <param name="occurrence">The occurrence.</param>
+    /// <param name="category">The category of routing.</param>
+    public static EscalatedMissingPunch Of(EscalatedOccurrence occurrence, MissingPunchRecipient category)
+    {
+        ArgumentNullException.ThrowIfNull(occurrence);
+        return new(occurrence.OccurrenceId, occurrence.MissingPunchId, occurrence.EmployeeId, occurrence.WorkdayDate, occurrence.Kind, category);
     }
 }

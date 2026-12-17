@@ -151,6 +151,14 @@ public sealed class TestDatabase : IAsyncDisposable
             TableClass.Suppressible,
             AppUpdateColumns: ["Status", "Attempts", "LastAttemptAtUtc", "DeliveredAtUtc", "ClosedReason", "UpdatedAtUtc", "UpdatedByUserId"]),
         new TableRule(
+            "notif.MissingPunchReconciliation",
+            TableClass.Suppressible,
+            AppUpdateColumns:
+            [
+                "InitialCheckpointJson", "InitialCompletedAtUtc", "PeriodicCheckpointJson", "BackupCheckpointJson", "BackupPassCompletedAtUtc", "LastRunAtUtc",
+                "Attempts", "LastErrorCode", "UpdatedAtUtc", "UpdatedByUserId",
+            ]),
+        new TableRule(
             "time.EmployeePunchState",
             TableClass.Suppressible,
             AppUpdateColumns: ["LastPunchId", "LastPunchType", "LastTrustedOccurredAtUtc", "WorkState", "OpenWorkdayExpiresAtUtc", "UpdatedAtUtc"]),
