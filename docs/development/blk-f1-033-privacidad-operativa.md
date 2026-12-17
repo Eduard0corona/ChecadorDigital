@@ -1,6 +1,6 @@
 # BLK-F1-033 — Privacidad operativa pre-piloto: ARCO manual y legal hold mínimo
 
-> **Estado (17-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18). En este PR: la parte **33i-1d-1** (los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19).
+> **Estado (17-dic-2026):** en curso. Fusionadas esta nota con el plan de partes alineado a D56, la parte **33a-1** (PR #371: núcleo puro del legal hold, las categorías de datos y los días hábiles, §7), la parte **33a-2** (PR #381: núcleo puro ARCO, §8) la parte **33b-1** (PR #383: esquema de retención con el legal hold y sus categorías, las corridas y la bitácora de purga, y los dos MINOR de la revisión de #381, §9) y la parte **33b-2** (PR #391: esquema ARCO, las solicitudes, sus eventos, sus resoluciones autorizadas y las corridas de la herramienta, §10) la parte **33c-1** (PR #397: el contrato por categoría, la consulta `IsHeld()` de la retención legal y el MINOR de la revisión de #391, §11) y la parte **33c-2a** (PR #404: la tubería única de los datos personales, con la forma canónica de los ids y del resultado verificable, §12) y la parte **33c-2b** (PR #407: los eventos del legal hold, el inventario de categorías por almacén y su gate, y los dos MINOR de la revisión de #404, §13) y la parte **33d** (PR #410: la API del legal hold, el permiso `LegalHold.Manage` y los cuatro MINOR de la revisión de #407, §14) y la parte **33j-3** (PR #422: la pestaña "Retención por litigio" de UX-099 en la web, su entrada desde UX-090 y los tres MINOR de la revisión de #410, §15) y la parte **33i-1a** (PR #449: la primera rebanada del acceso: el miembro `DeliverAsync` del contrato, el paquete canónico `jornada-arco-access/v1` como exportación `ArcoAccess` del motor de BLK-F1-029 y la entrega de Notifications, con el plan de las rebanadas de 33i-1, §16) y la parte **33i-1c-1** (PR #450: los handlers completos de los doce almacenes de Organization, con su acceso, y los tres MINOR de la revisión de #449, §17) y la parte **33i-1c-2** (PR #452: los handlers completos de los cuatro almacenes de Scheduling, con su acceso, §18) y la parte **33i-1d-1** (PR #454: los handlers completos de los tres almacenes de Attendance y Reporting, con su acceso, y el MINOR de la revisión de #452, §19). En este PR: la parte **33i-1b-1** (los handlers completos de los seis almacenes del marcaje de TimeTracking, con su acceso, §20).
 >
 > **Qué es** (10 BLK-F1-033): que los derechos ARCO y el congelamiento de la supresión existan **desde el primer dato personal real**, no desde GA (auditorías A-03 y A-04). Dos piezas: (1) **ARCO manual** con canal de solicitud, roles (el empleador es el responsable que resuelve; Jornada, el encargado que asiste y reenvía), verificación de identidad, `ArcoRequest` con temporizadores (PRV-018), bloqueo cuando aplica (PRV-020), bandeja mínima de RH, runbook con la matriz de 08 §4.10 y comandos supervisados `jornada-admin arco <acceso|rectificar|bloquear|suprimir|oponer>`; (2) **legal hold mínimo**: `ENT-LegalHold`, alta y levantamiento en API-Privacy-Admin con bitácora, y la verificación `IsHeld()` que **todo** proceso de supresión invoca (D28). Implementa PRV-018…021 (manual), PRV-020, PRV-025, RF-AUT-008 (mínimo), D28; `ENT-ArcoRequest`, `ENT-LegalHold`, `ENT-AuditEntry`; API-Privacy-Admin. Terminado cuando: TST-073 (con un job de supresión de prueba) y TST-098 (simulacros de los cuatro derechos, procedentes e improcedentes, con evidencia fechada); y TST-119 (a)–(g), que el PR #48 propone para 11 y asigna a este bloque, cuando #48 se fusione. Depende de BLK-F1-002 y BLK-F1-020, ya en `main`. Ningún job de supresión se habilita en producción sin este bloque, y BLK-F1-034 no abre la segunda semana del pentest sin él.
 >
@@ -27,10 +27,11 @@
 > 13. **33h-2 — `rectificar` y `oponer`:** la propuesta de corrección de BLK-F1-019 y el cambio del método o la regla de verificación asignada. **[#48]** para staging.
 > 14. **33i-1 — acceso, JSON:** el acceso de cada `IPersonalDataHandler` y el paquete `ArcoAccess` del motor de exportación (BLK-F1-029), en rebanadas por módulo (§16):
 >     - **33i-1a** (§16, PR #449): el miembro `DeliverAsync` del contrato, la forma canónica `jornada-arco-access/v1`, el paquete `ArcoAccess` en el motor y la entrega de Notifications;
->     - **33i-1b:** TimeTracking (el registro de jornada y las señales de riesgo); **[#48]** para la supresión de lo suprimible en staging;
+>     - **33i-1b-1** (§20, este PR): TimeTracking, el marcaje (`Punch`, `PunchAttempt`, `PunchAnnotation`, `PunchStatusChange`, `EmployeePunchState` y `PunchView`); **[#48]** para la disociación de `EmployeePunchState` en staging;
+>     - **33i-1b-2:** TimeTracking, las correcciones, las notas y las señales de riesgo (`PunchCorrection`, `PunchCorrectionEvent`, `PunchNote` y `RiskSignal`); **[#48]** para la supresión de lo suprimible en staging;
 >     - **33i-1c-1** (§17, PR #450): Organization, con los tres MINOR de la revisión de #449;
 >     - **33i-1c-2** (§18, PR #452): Scheduling;
->     - **33i-1d-1** (§19, este PR): Attendance y Reporting, con el MINOR de la revisión de #452;
+>     - **33i-1d-1** (§19, PR #454): Attendance y Reporting, con el MINOR de la revisión de #452;
 >     - **33i-1d-2:** Integrity y el aviso escalado de Notifications (`PREGUNTA ABIERTA` 47);
 >     - **33i-1e:** Compliance y Requests; **[#48]** como 33i-1b;
 >     - **33i-1f:** Identity.
@@ -1075,10 +1076,11 @@ Cada rebanada pasa sus líneas del inventario de `HandlerPending 33i-1` a `Handl
 | Rebanada | Almacenes | Notas |
 |---|---|---|
 | **33i-1a** (PR #449) | `notif.Notification`, `notif.NotificationDelivery` (ya `Handled`) | El contrato, la forma, el paquete en el motor y la entrega de Notifications. |
-| **33i-1b — TimeTracking** | `time.Punch`, `PunchAttempt`, `PunchAnnotation`, `PunchStatusChange`, `PunchCorrection`, `PunchCorrectionEvent`, `PunchNote`, `EmployeePunchState`, `PunchView` (`TimeRecord`) y `time.RiskSignal` (`RiskSignals`) | El centro del acceso (08 §4.10: "extracto JSON"). Tiene correcciones que propone otra persona y notas de terceros. La supresión de `PunchNote` y `EmployeePunchState` (Suppressible) sigue el camino privilegiado de 33g-1. **[#48]** para staging. |
+| **33i-1b-1 — TimeTracking, el marcaje** (§20) | `time.Punch`, `PunchAttempt`, `PunchAnnotation`, `PunchStatusChange`, `EmployeePunchState`, `PunchView` (`TimeRecord`) | El centro del acceso (08 §4.10: "extracto JSON"): cada marcaje con la evidencia de su hora, también en revisión o invalidado. Se partió de 33i-1b porque sus diez almacenes pasaban de 1 500 líneas. La disociación de `EmployeePunchState` (Suppressible) sigue el camino privilegiado de 33g-1. **[#48]** para staging. |
+| **33i-1b-2 — TimeTracking, correcciones, notas y señales** | `time.PunchCorrection`, `PunchCorrectionEvent`, `PunchNote` (`TimeRecord`) y `time.RiskSignal` (`RiskSignals`) | Tiene correcciones que propone otra persona y notas de terceros. La supresión de `PunchNote` (Suppressible) sigue el camino privilegiado de 33g-1. **[#48]** para staging. |
 | **33i-1c-1 — Organization** (§17, PR #450) | `org.Employee` (`TimeRecord` y `Account`), `Employment`, `EmployeeAssignment`, `ManagerAssignment`, `ManagerClosure`, `TeamMembership`, `Team`, `WorkSite`, `RoleAssignment`, `PolicyGroupMembership`, `PolicyValue`, `Invitation` | La relación laboral y las adscripciones. Se partió de 33i-1c porque Organization con Scheduling pasaba de 1 500 líneas. |
 | **33i-1c-2 — Scheduling** (§18, PR #452) | `sched.ScheduleAssignment`, `HybridPattern`, `WorkModeAssignment`, `ShiftOverride` | Las asignaciones de horario y de modalidad y los cambios de turno de la persona. |
-| **33i-1d-1 — Attendance y Reporting** (§19) | `att.WorkdayRecord`, `att.MissingPunch`, `rep.DailyEmployeeFact` | Lo derivado del registro (08: los agregados "como parte del acceso"). Se partió de 33i-1d porque los seis almacenes de cuatro módulos pasaban de 1 500 líneas. |
+| **33i-1d-1 — Attendance y Reporting** (§19, PR #454) | `att.WorkdayRecord`, `att.MissingPunch`, `rep.DailyEmployeeFact` | Lo derivado del registro (08: los agregados "como parte del acceso"). Se partió de 33i-1d porque los seis almacenes de cuatro módulos pasaban de 1 500 líneas. |
 | **33i-1d-2 — Integrity y el aviso** | `integ.LedgerEntry`, `integ.ChainHead` y `notif.MissingPunchEscalationNotice` (`Requests`) | Las entradas de la cadena que nombran al titular y el aviso escalado. Integrity no puede referenciar hoy la parte de retención de `Compliance.Contracts` (`PREGUNTA ABIERTA` 47). |
 | **33i-1e — Compliance y Requests** | `compl.AgreementAcceptance`, `ConsentEvent`, `EmployeeAgreementStatus`, `DpaAcceptance`, `ArcoRequest`, `ArcoRequestEvent`, `ArcoResolution`, `ArcoCommandRun`, `AuditEntry`, `AuditEntryNetwork`, `LegalHold`, `PurgeLogEntry`; `req.ApprovalStep`, `req.RequestNote` | De la bitácora, 08 §4.10 da "la parte que identifica al titular". **[#48]** para la supresión de `AuditEntryNetwork` y `RequestNote`. |
 | **33i-1f — Identity** | `identity.User`, `TenantMembership`, `ActivationCode`, `UserClaim`, `UserLogin`, `UserPasskey`, `UserToken`, `OpenIddictAuthorizations`, `OpenIddictTokens` | Viven en `Jornada.Infrastructure`, no en un módulo; la rebanada decide dónde se registra su handler. Entrega qué existe y cuándo, nunca un secreto (hash, token o llave). |
@@ -1641,7 +1643,7 @@ Los días van como fecha, los instantes en UTC al milisegundo, los minutos, cont
 
 ### Decisiones y `SUPUESTO:`
 
-- `SUPUESTO:` **Partición.** 33i-1d se parte en 33i-1d-1 (Attendance y Reporting, este PR) y 33i-1d-2 (Integrity y el aviso escalado de Notifications), como lo prevé el encargo cuando no cabe en un PR.
+- `SUPUESTO:` **Partición.** 33i-1d se parte en 33i-1d-1 (Attendance y Reporting, PR #454) y 33i-1d-2 (Integrity y el aviso escalado de Notifications), como lo prevé el encargo cuando no cabe en un PR.
 - `SUPUESTO:` **La categoría de lo derivado es la de su origen**, `TimeRecord` (08 §4.10: "Igual que el dato de origen"). El titular es el trabajador: ninguna fila de estas tablas nombra a un usuario salvo como autor de un acto (`Audit`), así que un sujeto dado solo por usuario no encuentra nada y no se lee nada.
 - `SUPUESTO:` **Solo las filas del titular** (por su `EmployeeId`). Los hechos de las personas que supervisa lo nombran como jefe (`ManagerEmployeeId`), pero son de ellas y no se entregan.
 - `SUPUESTO:` **Toda la fila, tal como se guarda.** El acceso de lo derivado entrega cada columna, también los valores con que se calculó (`policyVersions`), porque explican el registro del titular y no son datos de otra persona (`PREGUNTA ABIERTA` 48).
@@ -1737,3 +1739,152 @@ Revertir el commit. Sin migraciones, no queda nada en el esquema.
 - Las tres líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
 - Ningún handler de esta parte borra nada: no hay datos que restaurar.
 - Sin el MINOR, las pruebas de tenant de Scheduling y Organization vuelven a pasar aunque un handler no abra su ámbito.
+
+## 20. Acceso ARCO del marcaje (parte 33i-1b-1)
+
+Es la rebanada 33i-1b del punto 14 del plan, partida en dos: sus diez almacenes pasaban claramente de las 1 500 líneas por PR (solo esta mitad, con sus pruebas, ya ronda esa cifra). Esta parte es **33i-1b-1**, el marcaje. **33i-1b-2** se queda con `time.PunchCorrection`, `time.PunchCorrectionEvent`, `time.PunchNote` y `time.RiskSignal`, cuyas cuatro líneas siguen `HandlerPending 33i-1`: un acceso de `TimeRecord` las nombra pendientes, nunca "sin datos".
+
+Construye dos cosas:
+
+- los seis handlers completos de los seis almacenes del marcaje, todos de `TimeRecord` (`time.Punch`, `time.PunchAttempt`, `time.PunchAnnotation`, `time.PunchStatusChange`, `time.EmployeePunchState` y `time.PunchView`), cada uno con su acceso (`AccessAsync` y `DeliverAsync`) y todas las operaciones de `IRetentionHandler`;
+- sus seis líneas del inventario, de `HandlerPending 33i-1` a `Handled`.
+
+No tiene migraciones, endpoints, cambios al OpenAPI, tablas ni paquetes nuevos. `db/security/table-classes.json` no cambia. TimeTracking referencia ahora `Compliance.Contracts`, solo por su parte `Retention` (05 §3.4: "consumible por todos"; la lista blanca de las pruebas de arquitectura ya lo permite). Esa referencia de proyecto cambia los `packages.lock.json` del módulo, de los tres hosts y de cuatro proyectos de prueba, sin ningún paquete nuevo.
+
+**Por qué la rebanada tiene sentido aunque no borre nada.** Es el centro del acceso (PRV-018; 08 §4.10, registro de jornada: "Procede: extracto JSON + PDF con folios y hashes"): los marcajes del titular, sus intentos rechazados, sus anotaciones, los cambios de estado, el estado de su secuencia y el estado vigente de cada marcaje. La ley conserva el registro y la cadena de hashes lo hace verificable, así que ninguna medida de retención de estos almacenes borra ni cambia una fila.
+
+### Qué se construyó
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Base de los almacenes | `TimeTracking/Retention/TimeTrackingStoreHandler.cs` | Lo común: el acceso del titular en el ámbito del tenant de la operación, la rectificación por evento de corrección (`ByCorrectionEvent`), el bloqueo ARCO que solo registra la resolución, la supresión que no procede y, por omisión, la retención por plazo de una fila de la cadena (abajo). |
+| Qué se entrega de cada fila | `TimeTracking/Retention/TimeTrackingAccess.cs` | Un `PersonalDataRecord` por fila del titular, campo por campo (abajo). |
+| Los seis handlers | `TimeTracking/Retention/TimeTrackingHandlers.cs` | `PunchHandler`, `PunchAttemptHandler`, `PunchAnnotationHandler`, `PunchStatusChangeHandler`, `EmployeePunchStateHandler` y `PunchViewHandler`. Se registran como `IPersonalDataHandler` en `TimeTrackingModule`. Solo piden el contexto del módulo. |
+| Inventario | `Compliance/Retention/PersonalDataInventory.cs` | Las seis líneas de `TimeRecord` pasan a `Handled`. |
+| El mundo de prueba del acceso | `tests/Jornada.IntegrationTests/ArcoAccessExportTests.cs` | Compone ahora TimeTracking con su esquema: con sus almacenes `Handled`, un acceso de `TimeRecord` sin sus handlers registrados falla cerrado (§16). La prueba de Organization acepta los seis almacenes como `Delivered` (vacíos en su mundo). |
+
+Los hosts de la API y del Worker ya componen TimeTracking, así que el gate de D56 encuentra los seis handlers sin otro cambio.
+
+### Qué entrega cada almacén
+
+El titular es el trabajador de la solicitud (`SubjectEmployeeId`). Cada almacén entrega las filas de su `EmployeeId`, cualquiera que sea su estado, con un id que entra a `ItemsSha256`. En ninguno se entrega:
+
+- el tenant ni el id del titular, que nombra el paquete;
+- `RowVersion`;
+- quién registró un marcaje o hizo un evento de la cadena (`RecordedByUserId`, `ActorUserId`, `OnBehalfOfUserId`): suele ser otra persona (un supervisor, quien revisó, un delegado), es `Audit` (§2) y llega con 33i-1e, aunque sea el usuario del propio titular. Sí se entrega el tipo de actor (`actorKind`): dice si una persona o el sistema hizo el evento, no quién;
+- el texto de una nota (`time.PunchNote`, 33i-1b-2): aquí una nota va solo por id y por su compromiso;
+- el nombre de la razón social, el centro, el rango de IP permitido o la versión de la geocerca que la fila cita: van solo por id, como en §17.
+- el puntaje de un marcaje ni la severidad máxima de sus señales (`InitialRiskScore`, `RiskScore`, `MaxSeverity`): 08 §4.6, "sin detalles de la heurística"; el registro dice que se retuvieron (`riskWithheld`, abajo).
+
+Los instantes van en UTC al milisegundo, los segundos, metros y secuencias como entero, las banderas como booleano, los ids como id, los hashes y los compromisos como su texto hexadecimal en minúsculas y `methodResults` como su texto JSON tal cual. El reloj del dispositivo (`deviceWallClock`) va como texto RFC 3339 con su desfase, igual que en el comprobante, el detalle y la cadena (`RecordPunchValidator.FormatWallClock`). Una columna sin valor va como nulo.
+
+| Almacén | Filas del titular | Id del registro | Campos | Lo que no se entrega |
+|---|---|---|---|---|
+| `time.Punch` | Sus marcajes, válidos, en revisión o invalidados (D18), y los que creó una corrección, en el orden de su hora | Id de la fila | Las 36 columnas restantes y una marca: la estructura por id (`employerId`, `workSiteId`); `clientPunchId`, el tipo, el descanso, el canal y `capturedOffline`; la hora con su evidencia (`trustedOccurredAt`, `trustedTimeSource`, `timeEvidenceStatus`, `receivedAt`, `deviceWallClock`, `clockSkewSeconds`, `syncDelaySeconds`, las dos zonas y si la de captura se infirió); `appVersion`, `recordedAt`, `folio` y `workMode`; la verificación (`verificationOutcome`, `methodResults`, `initialStatus`, `justificationRequired`), con el puntaje inicial retenido (`riskWithheld`, cierto solo si lo tiene); su lugar en la cadena (`ledgerSeq`, `envelopeSha256`) y sus compromisos (`commentCommitment`, `ipCommitment`, `locationCommitment`); lo que dejó la ubicación (`allowedIpRangeId`, `municipalityCode`, `geofenceResult`, `geofenceDistanceM`, `geofenceVersionId`); y `correctionId` | Quién lo registró; el puntaje inicial (`InitialRiskScore`, 08 §4.6) |
+| `time.PunchAttempt` | Sus intentos que no crearon marcaje | Id de la fila | `clientPunchId`, `punchType`, `channel`, `trustedOccurredAt`, `reason`, `envelopeSha256`, `ledgerSeq`, `recordedAt`, `actorKind` | Quién lo hizo o en nombre de quién |
+| `time.PunchAnnotation` | Las anotaciones de sus marcajes, en el orden de la cadena | Id de la fila | `punchId`, `noteId`, `commitment`, `ledgerSeq`, `recordedAt`, `actorKind` | Quién; el texto de la nota |
+| `time.PunchStatusChange` | Los cambios de estado de sus marcajes (validación, reapertura, invalidación por una corrección), en el orden de la cadena | Id de la fila | `punchId`, `fromStatus`, `toStatus`, `reason`, `referenceId`, `noteId`, `ledgerSeq`, `recordedAt`, `actorKind` | Quién revisó; el texto de la nota |
+| `time.EmployeePunchState` | Su fila única: el estado de su secuencia | El id del trabajador (como en `org.Employee`) | `lastPunchId`, `lastPunchType`, `lastTrustedOccurredAt`, `workState`, `openWorkdayExpiresAt`, `updatedAt` | — |
+| `time.PunchView` | El estado vigente de cada marcaje, en el orden de su hora original | El id del marcaje que proyecta | `originalOccurredAt`, `effectiveOccurredAt`, `effectivePunchType`, `workdayDate`, `currentStatus`, `statusReasonCode`, `riskWithheld`, `isCorrected`, `isDisputed`, `openCorrectionId`, `hasEvidence`, `updatedAt` | `RowVersion`; el puntaje y la severidad máxima (`RiskScore`, `MaxSeverity`, 08 §4.6) |
+
+**La hora de cada marcaje** nunca va sola: su fuente y el estado de su evidencia van con ella (RN-007), y el paquete no deriva nada de ellas. Un marcaje web lleva `ServerReceipt` y `ServerObserved`. El que crea una corrección lleva la hora pactada como `Unverifiable` y `UnanchoredEstimate`: el acceso nunca la presenta como certificada, y ningún campo se llama así. `methodResults` no trae coordenadas (06 ENT-Punch), y la IP y la ubicación exactas (`time.PunchNetwork` y `time.PunchLocation`) son de 33g-1: aquí solo van sus compromisos y lo que la ubicación dejó en el marcaje.
+
+**Un marcaje en revisión** se entrega como cualquier otro, con su estado y la categoría de su motivo (`statusReasonCode`). Su puntaje (`InitialRiskScore`, `RiskScore`) y su severidad máxima (`MaxSeverity`) se retienen, y el registro lo dice (`riskWithheld`): 08 §4.6 deja ver al trabajador que su marcaje quedó "en revisión" y la categoría del motivo, "sin detalles de la heurística", y el puntaje de cada marcaje, leído sobre muchos, delata los pesos. Retenerlos se puede deshacer; entregarlos, no (`PREGUNTA ABIERTA` 50). Las señales que lo componen (`time.RiskSignal`, su código y su peso) son de 33i-1b-2.
+
+### Retención, supresión y bloqueo: cómo falla cerrado
+
+06 §8 da al registro de jornada la política R-LAB (activo más un año, bloqueado hasta cinco, y disociar: se borran los datos personales del trabajador y las filas seudónimas quedan). 08 §4.4 dice que la disociación conserva la cabecera seudónima de cada marcaje con su hash, para que la cadena se siga verificando. La matriz ARCO nunca ordena suprimir `TimeRecord` por resolución: la cancelación es improcedente y se bloquea. Por eso:
+
+| Almacenes | `SuppressAsync` (resolución) | `ExpireAsync` (plazo) | `BlockAsync` (resolución) |
+|---|---|---|---|
+| `Punch`, `PunchAttempt`, `PunchAnnotation`, `PunchStatusChange` (la cadena, `AppendOnly`) | `NotApplicable(LegalObligation)` | `Dissociate`: `NotApplicable(SecurityAndIntegrity)`, porque la fila de la cadena no se disocia (08 §4.4); `Block`: falla cerrado (BLK-F2-001); `Delete`: falla cerrado (R-LAB nunca borra) | Solo se registra la resolución |
+| `EmployeePunchState` (`Suppressible`) | `NotApplicable(LegalObligation)` | `Dissociate`: falla cerrado. Solo el rol de retención borra la fila, con la disociación del trabajador (`retention.usp_DissociateEmployee`, 06 §8), por el camino privilegiado de 33g-1 (PR #48). `Block` y `Delete`: como arriba | Solo se registra la resolución |
+| `PunchView` (`Projection`) | `NotApplicable(LegalObligation)` | `Dissociate`: no toca nada (la fila seudónima se conserva, como lo derivado de §19). `Block` y `Delete`: como arriba | Solo se registra la resolución |
+
+- **Falla cerrado** es lanzar una excepción con el motivo (la parte que lo cierra, sin datos personales). La tubería revierte toda la operación de la categoría y no escribe ni la bitácora de purga ni la auditoría.
+- **`IsHeld()` antes de borrar (D28).** Ningún handler de esta parte borra, así que ninguno pregunta al filtro. La prueba con un hold activo sobre el titular lo comprueba: la supresión, el bloqueo y la retención por plazo no tocan ninguna fila de las seis tablas ni de `time.PunchNote` (cada columna, con su `RowVersion` donde la hay, en A y en B), el filtro no se consulta ni una vez, no se escribe ninguna entrada de purga, y el acceso sigue entregando lo que el hold conserva.
+- **Ninguna fila probatoria se toca.** Las cuatro tablas de la cadena siguen bajo `DENY UPDATE, DELETE`; la cadena de hashes, la raíz diaria, el anclaje y `jornada-verify` no cambian. Un marcaje en revisión o invalidado no se descarta ni se oculta (D18).
+- **Consecuencia:** la disociación por plazo de `TimeRecord` sigue fallando cerrado por `org.Employee` (§17), por dos almacenes de `sched` (§18) y ahora por `EmployeePunchState`. El comportamiento de la tubería no cambia.
+
+### Decisiones y `SUPUESTO:`
+
+- `SUPUESTO:` **Partición.** 33i-1b se parte en 33i-1b-1 (el marcaje, este PR) y 33i-1b-2 (las correcciones, las notas y las señales de riesgo), como lo prevé el encargo cuando no cabe en un PR. Las correcciones y las notas traen el caso difícil (lo que propone o escribe otra persona) y se revisan mejor juntas.
+- `SUPUESTO:` **Los seis almacenes son `TimeRecord`** (08 §4.10: "Registro de jornada: marcajes, cadena de hashes, correcciones"). El titular es el trabajador: ninguna fila de `time` nombra a un usuario salvo como autor de un acto (`Audit`), así que un sujeto dado solo por usuario no encuentra nada y no se lee nada.
+- `SUPUESTO:` **Solo las filas del titular** (por su `EmployeeId`). Un marcaje que RH registró en su nombre es suyo. Los marcajes que él revisó como supervisor son de otras personas y no se entregan; que los revisó es `Audit` (33i-1e).
+- `SUPUESTO:` **Toda la fila, menos lo de `Audit`.** Los hashes, los compromisos y el folio se entregan porque permiten al titular contrastar su marcaje con su comprobante y con la cadena (08 §4.10: "con folios y hashes"). `actorKind` se entrega porque dice si una persona revisó el marcaje, no quién.
+- `SUPUESTO:` **La hora tal como se registró.** Se entrega con su fuente y el estado de su evidencia (RN-007) y nunca como certificada. `ClaimedTimeJcs` (D50) no existe todavía en el esquema: llega con el marcaje offline (BLK-F1-013), y entonces el handler lo entrega intacto, como su texto.
+- `SUPUESTO:` **La disociación de la cadena no procede, con `SecurityAndIntegrity`.** La fila seudónima se queda con su hash (08 §4.4). `PersonalDataGround` no tiene un fundamento "integridad probatoria", y el más cercano es la seguridad y la integridad del servicio. El contrato no cambia (`PREGUNTA ABIERTA` 51).
+- `SUPUESTO:` **`EmployeePunchState` espera al camino privilegiado.** 06 §5.1 la hace `Suppressible`: la aplicación solo la inserta y la actualiza, y la borra el rol de retención con la disociación. Su disociación falla cerrado hasta 33g-1, como los textos libres de `sched` en §18. Su supresión por resolución no procede, como el resto del registro: es el estado de su registro de jornada, que el camino del marcaje lee, y se borra con la disociación, nunca antes.
+- `SUPUESTO:` **Rectificación por evento de corrección.** El registro solo se rectifica con un evento de corrección que el trabajador acepta o rechaza (D14, PRV-019) y el original nunca se toca. Una anotación del trabajador nunca modifica el marcaje (D30). Por eso los seis declaran `ByCorrectionEvent`, como lo derivado de §19.
+- `SUPUESTO:` **Bloqueo** (§4, `SUPUESTO` 11), como en §17, §18 y §19: el bloqueo de una resolución ARCO solo registra la resolución, y un bloqueo por plazo falla cerrado hasta BLK-F2-001 (`PREGUNTA ABIERTA` 37).
+- **Sin registros** en `tools/gates/implemented-rf.txt` ni `implemented-sec.txt`: PRV-018 y TST-098 esperan las rebanadas que faltan y 33l-1. No se citan ids de criterios de aceptación.
+
+### `PREGUNTA ABIERTA` (continúan las de §19)
+
+50. **El puntaje de riesgo en el acceso.** 08 §4.6 dice que el trabajador ve que su marcaje quedó "en revisión" y la categoría del motivo, "sin detalles de la heurística". ¿Entrega el acceso `InitialRiskScore`, `RiskScore` y `MaxSeverity`? (Así: no se entregan; el registro dice que se retuvieron (`riskWithheld`). Son datos del titular, pero 08 §4.6 no deja ver detalles de la heurística, y el puntaje de cada marcaje, leído sobre muchos, delata los pesos; retenerlos se puede deshacer y entregarlos no. Si el dueño decide que el derecho de acceso los alcanza, basta cambiar `TimeTrackingAccess` y sus pruebas. 33i-1b-2 aplicará la misma regla a cada señal, su código y su peso; 08 §4.10 puede decirlo.)
+51. **El fundamento de que la cadena no se disocie.** `PersonalDataGround` no tiene "integridad probatoria". ¿Basta `SecurityAndIntegrity`, o el contrato necesita un fundamento propio? (Así: `SecurityAndIntegrity`. Recomendación: mantenerlo mientras la matriz ARCO de 08 §4.10 no nombre otro; si lo nombra, añadirlo en un PR de Compliance con su prueba de la matriz.)
+
+### Trazabilidad
+
+| Requisito | Código | Prueba(s) |
+|---|---|---|
+| PRV-018 y 08 §4.10 (acceso al registro de jornada: "Procede"), D56 (un almacén `Handled` entrega por el mismo contrato) | Los seis handlers, `TimeTrackingAccess`, `PersonalDataInventory` | `ArcoAccessExportTests.PRV_018_the_access_delivers_the_punches_of_the_worker_under_review_or_invalidated_with_the_evidence_of_their_time_and_nothing_of_a_colleague_or_tenant_B`; `PRV_018_a_worker_without_punches_gets_each_store_of_the_punch_delivered_empty`; `TimeTrackingAccessTests` (7) |
+| D18 (un marcaje en revisión o invalidado no se descarta), RN-007 y D50 (la hora con su evidencia, nunca certificada) | `TimeTrackingAccess` | La prueba de integración 1 (los cuatro marcajes de Ana, con su evidencia); `TimeTrackingAccessTests` (el marcaje de una corrección) |
+| Protección de datos de terceros | `TimeTrackingAccess`, el filtro por `EmployeeId` | La prueba de integración 1 (nada de Bruno, ni quién registró o revisó, ni el texto de una nota) |
+| 07 §1.3, SEC-003, RLS (nada de otro tenant) | Los filtros de EF, la RLS de `time`, `TenantScope.Begin` en cada handler | La prueba de integración 1 (las filas con el id de Ana en B no salen); las pruebas de tenant de `TimeTrackingHandlersTests` |
+| D28 (`IsHeld()` antes de suprimir), D14 y la cadena append-only | `TimeTrackingStoreHandler`: nada se borra ni se cambia, nada se pregunta | `ArcoAccessExportTests.D28_under_a_legal_hold_the_access_still_delivers_and_no_operation_changes_a_row_of_time_nor_asks_a_hold` |
+| 06 §8 (R-LAB), 08 §4.4, §4 `SUPUESTO` 11, D56 (falla cerrado lo que no se puede hacer) | `ExpireAsync` de los seis handlers | La prueba de D28; `TimeTrackingHandlersTests` |
+| Invariante 9, PRV-002 (sin datos personales en logs) | Los handlers no registran nada | La prueba de integración 1 (los logs, con EF en `Trace`, no traen el id de Ana, su usuario, sus marcajes, su folio ni su nota) |
+| D56 (el gate: un almacén `Handled` exige su handler) | `PersonalDataInventory`, `TimeTrackingModule` | `PersonalDataInventoryTests`, `PersonalDataInventoryGateTests` (Api.Tests) |
+
+### Pruebas
+
+- `tests/Jornada.Modules.TimeTracking.Tests/Retention/TimeTrackingAccessTests.cs` (7): los campos exactos de cada registro, en orden, que son todas las columnas salvo las excluidas (lo comprueba la reflexión de la entidad), y lo que nunca sale (el titular, el tenant, quién registró o actuó). El marcaje de una corrección lleva `UnanchoredEstimate` y ningún campo dice "certificado"; una vista invalidada se entrega igual.
+- `tests/Jornada.Modules.TimeTracking.Tests/Retention/TimeTrackingHandlersTests.cs` (21), sin SQL: los seis pares y su rectificación; por cada par, el bloqueo que no toca nada, un sujeto sin trabajador que no encuentra nada ni lee, y un trabajador que se lee bajo el tenant de la solicitud y nada con otro tenant abierto (la sonda de §19); la supresión `NotApplicable(LegalObligation)` sin preguntar al filtro; y la matriz de `ExpireAsync`, por personas y por fecha, sin leer nada.
+- `tests/Jornada.IntegrationTests/ArcoAccessExportTests.TimeTracking.cs` (3), con SQL Server en Testcontainers y el motor real:
+  - **Ana con datos en los seis almacenes**: cuatro marcajes (uno web, uno en revisión fuera de la geocerca, uno invalidado y el que creó una corrección), un intento rechazado, una anotación suya, tres cambios de estado hechos por RH (validación, reapertura con nota e invalidación por la corrección), su estado y cuatro vistas. Alrededor: un marcaje, un intento, una anotación y una nota de Bruno, y en B una fila de cada tabla con el id de Ana. El paquete trae 14 elementos de `TimeRecord`, y las correcciones y las notas salen `HandlerPending 33i-1`.
+  - **Un trabajador sin marcajes** (Carlos): cada almacén `Delivered` vacío con el digest de `[]`.
+  - **Con un hold activo sobre el registro de jornada de Ana** y el filtro real, para Ana y Bruno: la supresión no procede y no pregunta; el bloqueo solo registra la resolución; la disociación no procede en la cadena y no toca la vista; la de `EmployeePunchState`, el bloqueo y el borrado por plazo fallan cerrado; el acceso entrega igual. Ninguna fila de las seis tablas ni de `time.PunchNote` cambia, en A ni en B.
+- `ArcoAccessExportTests.cs` compone TimeTracking, y la clase tiene ahora 16 pruebas. `PersonalDataInventoryTests` refleja las líneas nuevas y lista todas las de `time`.
+
+**Mutaciones**, ocho, cada una detectada y revertida (con el archivo comparado contra su copia y recompilado):
+
+1. `PunchHandler` sin el filtro del trabajador: fallan las tres pruebas de integración de esta parte (el paquete trae marcajes de otras personas, también a Carlos).
+2. El registro del marcaje lleva quién lo registró (`recordedByUserId`): fallan dos pruebas de `TimeTrackingAccessTests`.
+3. La supresión dice que procede (`Of([])` en vez de `NotApplicable`): falla la prueba de supresión de `TimeTrackingHandlersTests`.
+4. La base sin `TenantScope.Begin` en el acceso: fallan las seis pruebas de tenant de `TimeTrackingHandlersTests`.
+5. La disociación de `EmployeePunchState` no espera al camino privilegiado (`Of([])`): falla la matriz de retención de `TimeTrackingHandlersTests`.
+6. `time.PunchView` vuelve a `HandlerPending 33i-1` en el inventario: falla `PersonalDataInventoryTests`.
+7. Sin registrar `PunchViewHandler`: falla el gate de Api.Tests.
+8. La supresión borra la vista del titular sin preguntar al filtro: falla la prueba de D28 (la instantánea de `time` cambia).
+
+### Comandos y evidencia
+
+Desde la raíz, con .NET 10.0.404 y Docker:
+
+- `dotnet build Jornada.slnx -c Release -warnaserror`: 0 errores, 0 advertencias. `openapi/v1.json` sin cambios.
+- `dotnet test --project tests/Jornada.Modules.TimeTracking.Tests -c Release --no-build`: 503.
+- `dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build`: 454.
+- `dotnet test --project tests/Jornada.ArchitectureTests -c Release --no-build`: 235.
+- `dotnet test --project tests/Jornada.Api.Tests -c Release --no-build`: 312, con el gate del inventario.
+- `tests/Jornada.IntegrationTests`, por clase (`--filter-class`), con SQL Server en Testcontainers:
+  - `ArcoAccessExportTests` (16): tres corridas seguidas en verde antes de las mutaciones y tres más sobre el código final.
+  - Las doce clases que componen TimeTracking o Compliance por su cuenta, cuyas composiciones se validan con `ValidateOnBuild` (los handlers nuevos solo piden el contexto del módulo): 238 pruebas en verde en una corrida (`AuditTrailTests`, `CorrectionNotificationsTests`, `DailyFactReconciliationTests`, `LegalHoldQueriesTests`, `OrganizationRetentionTests`, `PersonalDataPipelineTests`, `RiskSignalAdditionTests`, `RoleAssignmentTests`, `SchedulingRetentionTests`, `StructureEndpointsTests`, `TenantDataKeyStoreTests` y `WorkdayEndToEndTests`).
+  - Doce clases más, en una corrida con `ArcoAccessExportTests`: 45 pruebas en verde. Diez levantan el host de la API, que compone TimeTracking con los handlers nuevos (`PunchEndpointsTests`, `PunchAnnotationTests`, `PunchAttemptTests`, `LegalHoldEndpointsTests`, `ReviewPunchTests`, `ReviewInboxTests`, `PunchReceiptStatusTests`, `ValidateBatchTests`, `CorrectionResolutionTests` y `ApprovalInboxTests`); dos tocan el esquema de las señales y la retención de las notificaciones (`RiskSignalSchemaTests` y `NotificationRetentionTests`).
+- `dotnet format whitespace --verify-no-changes` sobre los archivos C# tocados. Prettier, corrido desde la raíz sobre esta nota, no la toca: `.prettierignore` deja fuera `docs/`.
+- `python3 tools/check_conventional_commits.py --base origin/main --head HEAD --pr-title "[BLK-F1-033] Acceso ARCO de los marcajes (33i-1b-1)"`, `python3 tools/check_rf_tests.py`, `python3 tools/check_sec_tests.py`, `python3 tools/check_expand_contract.py --base origin/main --head HEAD` y `python3 tools/check_banned_packages.py`.
+
+La suite completa de integración no se corrió aquí: necesita más disco del que tiene este entorno. La corre CI.
+
+### Cambios a docs propuestos (PR de documentación aparte)
+
+- **08 §4.10:** qué entrega el acceso del marcaje, campo por campo (arriba), que la hora va con su evidencia y nunca como certificada, y qué se entrega del puntaje de un marcaje en revisión (pregunta 50).
+- **06 §8:** que la disociación de `EmployeePunchState` va en `retention.usp_DissociateEmployee`, y el fundamento con que la cadena no se disocia (pregunta 51).
+
+### Rollback
+
+Revertir el commit. Sin migraciones, no queda nada en el esquema.
+
+- Las seis líneas del inventario vuelven a `HandlerPending 33i-1`. Un paquete que se genere después nombra esos almacenes como pendientes; uno ya entregado se queda como su historia.
+- TimeTracking deja de referenciar `Compliance.Contracts`, y los `packages.lock.json` vuelven a su forma.
+- Ningún handler de esta parte borra ni cambia nada: no hay datos que restaurar.
