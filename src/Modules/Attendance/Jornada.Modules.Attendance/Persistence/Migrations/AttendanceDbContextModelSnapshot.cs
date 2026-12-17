@@ -18,7 +18,7 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("att")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -55,6 +55,9 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                         .HasColumnType("varchar(16)")
                         .UseCollation("Latin1_General_100_BIN2");
 
+                    b.Property<Guid?>("OccurrenceId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -84,6 +87,14 @@ namespace Jornada.Modules.Attendance.Persistence.Migrations
                         .HasColumnType("date");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_MissingPunch_WithoutOccurrence")
+                        .HasFilter("[OccurrenceId] IS NULL");
+
+                    b.HasIndex("TenantId", "EscalatedAtUtc", "OccurrenceId")
+                        .HasDatabaseName("IX_MissingPunch_Escalated")
+                        .HasFilter("[Status] = 'Open' AND [EscalatedAtUtc] IS NOT NULL");
 
                     b.HasIndex("TenantId", "Status", "DetectedAtUtc")
                         .HasDatabaseName("IX_MissingPunch_Open")

@@ -5,6 +5,7 @@ using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
 using Jornada.Modules.TimeTracking.Contracts.IntegrationEvents;
+using Jornada.SharedKernel;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -76,6 +77,18 @@ public static class AttendanceModule
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         return AttendanceDatabase.MigrateAsync(connectionString, cancellationToken);
     }
+
+    /// <summary>
+    /// The backfill of the occurrence of the missing punches (06 ENT-MissingPunch: <c>OccurrenceId = Id</c> on the rows with <c>NULL</c>, deterministic and
+    /// idempotent; BLK-F1-017 part 17d-3a), tenant by tenant, each in its own scope (row-level security exempts no one). Only <c>Jornada.DbMigrator</c>
+    /// calls it, on every run, right after <see cref="MigrateAsync"/>: running the migrator again repeats it.
+    /// </summary>
+    /// <param name="connectionString">The connection string of the migrator.</param>
+    /// <param name="tenants">Every tenant of the platform, whatever its state.</param>
+    /// <param name="cancellationToken">Cancels the backfill; what was done stays and the next run goes on.</param>
+    /// <returns>How many rows took their occurrence (0 when none was left without one).</returns>
+    public static Task<int> BackfillMissingPunchOccurrencesAsync(string connectionString, IEnumerable<TenantId> tenants, CancellationToken cancellationToken) =>
+        MissingPunchOccurrenceBackfill.RunAsync(connectionString, tenants, cancellationToken);
 
     /// <summary>
     /// Maps the module endpoints. There are none yet: the first functional block of the module adds them under its own
