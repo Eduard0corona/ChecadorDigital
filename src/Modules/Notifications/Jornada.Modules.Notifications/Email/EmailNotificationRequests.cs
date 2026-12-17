@@ -59,6 +59,6 @@ internal sealed partial class EmailNotificationRequests(IOptions<EmailDeliveryOp
         };
     }
 
-    [LoggerMessage(EventId = 2120, Level = LogLevel.Warning, Message = "The sender of e-mail threw ({ExceptionType}) on an activation e-mail; its outcome is unknown.")]
+    [LoggerMessage(EventId = 2122, Level = LogLevel.Warning, Message = "The sender of e-mail threw ({ExceptionType}) on an activation e-mail; its outcome is unknown.")]
     private static partial void LogSenderThrew(ILogger logger, string exceptionType);
 }
