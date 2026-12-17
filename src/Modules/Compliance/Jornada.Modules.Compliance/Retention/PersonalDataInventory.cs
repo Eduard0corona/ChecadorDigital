@@ -246,6 +246,11 @@ internal static class PersonalDataInventory
             "compl.ArcoRequestEvent",
             "compl.ArcoResolution",
             "compl.ArcoCommandRun");
+
+        // The notice of an escalated missing punch (BLK-F1-021 part 21g-1; 06 §8: «Solicitudes e incidencias», R-LAB with dissociation, not the 90 days of
+        // the notifications, or the reconciliation would give the notice again). SUPUESTO (PA-021-30 of the note of BLK-F1-021): its handler waits, as the
+        // other stores of the category, for the access of every handler; nothing deletes or dissociates it until then.
+        Pending(DataCategory.Requests, AccessPart, "notif.MissingPunchEscalationNotice");
         Future(DataCategory.Requests, "BLK-F2-004", "req.Request", "req.RequestEvent", "req.ApprovalDelegation", "req.ApprovalEscalation");
         Future(DataCategory.Requests, "BLK-F2-005", "att.Incident", "att.LateArrivalNotice", "att.EarlyDepartureNotice", "att.Justification");
         Future(DataCategory.Requests, "BLK-F2-008", "req.VacationEntitlementPeriod", "req.VacationLedgerEntry", "req.VacationBalance", "req.VacationStatement");

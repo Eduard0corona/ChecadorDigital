@@ -19,7 +19,8 @@ namespace Jornada.IntegrationTests;
 /// notification keeps an event of the catalog of part 21a with the key of its in-app text, its criticality and the subject it points to, a deep link inside
 /// the app and its 90 days; a delivery is one per channel (push or e-mail), and its status says whether it was sent, failed or skipped and why. Both are
 /// isolated by tenant (06 §4.1); the application reads, inserts and moves only the read mark and the status of a delivery, and only the retention role
-/// deletes (class <c>Suppressible</c>).
+/// deletes (class <c>Suppressible</c>). The notice of an escalated missing punch (06 ENT-MissingPunchEscalationNotice; part 21g-1) is one per occurrence and
+/// channel, its status says whether it waits, was delivered or was closed, and the application moves only its status.
 /// </summary>
 public sealed class NotificationSchemaTests(SqlServerFixture sql)
 {
@@ -313,6 +314,123 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task The_notice_of_an_escalated_missing_punch_is_one_per_occurrence_and_channel_and_its_status_says_whether_it_waits_was_delivered_or_closed()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withNotifications: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+
+        foreach (var (overrides, reason) in (IEnumerable<((string, string)[], string)>)[
+            ([], "created, before its first attempt"),
+            ([("Attempts", "1"), ("LastAttemptAtUtc", "'2027-07-15T18:00:00'")], "waiting after an attempt that did not decide"),
+            ([("Status", "'Unroutable'"), ("Attempts", "1"), ("LastAttemptAtUtc", "'2027-07-15T18:00:00'")], "without an authorized recipient"),
+            (Delivered, "delivered"),
+            ([("Status", "'Closed'"), ("Attempts", "1"), ("LastAttemptAtUtc", "'2027-07-15T18:00:00'"), ("ClosedReason", "'Resolved'")],
+                "closed because the occurrence was no longer open"),
+            ([("MissingType", "'BreakStart'"), ("RecipientCategory", "'Hr'")], "another type and the category HR"),
+        ])
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, NoticeOf(Guid.CreateVersion7(), overrides))).ShouldBe(1, reason);
+        }
+
+        var occurrence = Guid.CreateVersion7();
+        (await AppendOnlyTests.ExecuteAsync(connection, NoticeOf(occurrence))).ShouldBe(1, "control");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, NoticeOf(occurrence, Delivered)))).Number
+            .ShouldBe(2627, "PK_MissingPunchEscalationNotice: one notice per occurrence and channel, whatever its status");
+        (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, NoticeOf(occurrence, ("MissingPunchId", $"'{Guid.CreateVersion7()}'"))))).Number
+            .ShouldBe(2627, "another row of the same occurrence (06: the row of the missing punch may move)");
+
+        foreach (var (statement, constraint, reason) in (IEnumerable<(string, string, string)>)[
+            (NoticeOf(Guid.CreateVersion7(), ("Channel", "'Email'")), "CK_MissingPunchEscalationNotice_Channel", "only the web in part 21g-1"),
+            (NoticeOf(Guid.CreateVersion7(), ("Channel", "'web'")), "CK_MissingPunchEscalationNotice_Channel", "case-sensitive"),
+            (NoticeOf(Guid.CreateVersion7(), ("Status", "'Sent'"), ("Attempts", "1"), ("LastAttemptAtUtc", "'2027-07-15T18:00:00'")),
+                "CK_MissingPunchEscalationNotice_Status", ""),
+            (NoticeOf(Guid.CreateVersion7(), ("Status", "'pending'"), ("Attempts", "1"), ("LastAttemptAtUtc", "'2027-07-15T18:00:00'")),
+                "CK_MissingPunchEscalationNotice_Status", "case-sensitive"),
+            (NoticeOf(Guid.CreateVersion7(), ("Attempts", "-1")), "CK_MissingPunchEscalationNotice_Attempts", ""),
+            (NoticeOf(Guid.CreateVersion7(), ("Status", "'Unroutable'")), "CK_MissingPunchEscalationNotice_Attempts", "unroutable without an attempt"),
+            (NoticeOf(Guid.CreateVersion7(), [.. Delivered, ("LastAttemptAtUtc", "NULL")]), "CK_MissingPunchEscalationNotice_Attempts",
+                "delivered without the instant of its attempt"),
+            (NoticeOf(Guid.CreateVersion7(), [.. Delivered, ("DeliveredAtUtc", "NULL")]), "CK_MissingPunchEscalationNotice_Delivered", "delivered without its instant"),
+            (NoticeOf(Guid.CreateVersion7(), ("DeliveredAtUtc", "'2027-07-15T18:00:00'")), "CK_MissingPunchEscalationNotice_Delivered",
+                "an instant of delivery while it waits"),
+            (NoticeOf(Guid.CreateVersion7(), ("Status", "'Closed'"), ("Attempts", "1"), ("LastAttemptAtUtc", "'2027-07-15T18:00:00'")),
+                "CK_MissingPunchEscalationNotice_Closed", "closed without saying why"),
+            (NoticeOf(Guid.CreateVersion7(), ("Status", "'Closed'"), ("Attempts", "1"), ("LastAttemptAtUtc", "'2027-07-15T18:00:00'"), ("ClosedReason", "'Expired'")),
+                "CK_MissingPunchEscalationNotice_Closed", "a reason outside the vocabulary"),
+            (NoticeOf(Guid.CreateVersion7(), [.. Delivered, ("ClosedReason", "'Resolved'")]), "CK_MissingPunchEscalationNotice_Closed",
+                "a reason to close on a notice that is not closed"),
+            (NoticeOf(Guid.CreateVersion7(), ("MissingType", "'Break'")), "CK_MissingPunchEscalationNotice_MissingType", ""),
+            (NoticeOf(Guid.CreateVersion7(), ("RecipientCategory", "'HR'")), "CK_MissingPunchEscalationNotice_RecipientCategory", "case-sensitive"),
+            (NoticeOf(Guid.CreateVersion7(), ("RecipientCategory", "'Admin'")), "CK_MissingPunchEscalationNotice_RecipientCategory", "never the administrator"),
+        ])
+        {
+            var exception = await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, statement));
+            exception.Number.ShouldBe(547, $"{constraint}: {reason}");
+            exception.Message.ShouldContain($"\"{constraint}\"", Case.Sensitive, $"{reason}; SQL Server said: {exception.Message}");
+        }
+
+        // 06: PK (TenantId, OccurrenceId, Channel); the filtered index of the notices the reconciliation of part 21g-2 retries.
+        (await KeyColumnsAsync(connection, "notif.MissingPunchEscalationNotice", "PK_MissingPunchEscalationNotice"))
+            .ShouldBe("CLUSTERED,1:TenantId,OccurrenceId,Channel");
+        (await KeyColumnsAsync(connection, "notif.MissingPunchEscalationNotice", "IX_MissingPunchEscalationNotice_Retry"))
+            .ShouldBe("NONCLUSTERED,0:TenantId,Status,LastAttemptAtUtc");
+        await using var filter = connection.CreateCommand();
+        filter.CommandText = """
+            SELECT filter_definition FROM sys.indexes
+            WHERE object_id = OBJECT_ID('notif.MissingPunchEscalationNotice') AND name = 'IX_MissingPunchEscalationNotice_Retry';
+            """;
+        ((string)(await filter.ExecuteScalarAsync(Token))!).ShouldBe("([Status] IN ('Pending', 'Unroutable'))");
+    }
+
+    [Fact]
+    public async Task Of_the_notice_of_an_escalated_missing_punch_only_its_status_changes_and_only_the_retention_role_deletes_it()
+    {
+        await using var database = await TestDatabase.CreateAsync(sql, withNotifications: true);
+        await using var connection = await database.OpenAsync(TestDatabase.TenantA);
+        foreach (var (user, role) in new[] { ("test_api", "jornada_app_role"), ("test_worker", "jornada_worker_role") })
+        {
+            var occurrence = Guid.CreateVersion7();
+            await DatabasePermissionsTests.CreateUserInRoleAsync(connection, user, role);
+            await using (DatabasePermissionsTests.ImpersonateAsync(connection, user))
+            {
+                (await AppendOnlyTests.ExecuteAsync(connection, NoticeOf(occurrence))).ShouldBe(1, $"control: {role} creates the notice");
+                (await AppendOnlyTests.ExecuteAsync(connection, $"""
+                    UPDATE notif.MissingPunchEscalationNotice SET Status = 'Unroutable', Attempts = 1, LastAttemptAtUtc = '2027-07-15T18:00:00',
+                        UpdatedAtUtc = '2027-07-15T18:00:00'
+                    WHERE OccurrenceId = '{occurrence}';
+                    """)).ShouldBe(1, $"control: {role} finds no recipient");
+                (await AppendOnlyTests.ExecuteAsync(connection, $"""
+                    UPDATE notif.MissingPunchEscalationNotice SET Status = 'Delivered', Attempts = 2, LastAttemptAtUtc = '2027-07-15T19:00:00',
+                        DeliveredAtUtc = '2027-07-15T19:00:00', UpdatedAtUtc = '2027-07-15T19:00:00', UpdatedByUserId = '{Recipient}'
+                    WHERE OccurrenceId = '{occurrence}';
+                    """)).ShouldBe(1, $"control: {role} delivers it on the retry");
+
+                foreach (var column in new[]
+                {
+                    "TenantId", "OccurrenceId", "Channel", "MissingPunchId", "EmployeeId", "WorkdayDate", "MissingType", "RecipientCategory", "CreatedAtUtc",
+                    "CreatedByUserId",
+                })
+                {
+                    (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(
+                        connection, $"UPDATE notif.MissingPunchEscalationNotice SET {column} = {column};"))).Number
+                        .ShouldBe(230, $"{role}: what the notice is about is not a column the application may update: {column}");
+                }
+
+                (await Should.ThrowAsync<SqlException>(() => AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.MissingPunchEscalationNotice;"))).Number
+                    .ShouldBe(229, $"{role}: only the retention role deletes a notice");
+            }
+        }
+
+        (await ScalarAsync(connection, "SELECT COUNT(*) FROM notif.MissingPunchEscalationNotice WHERE Status = 'Delivered' AND Attempts = 2;"))
+            .ShouldBe(2, "control: what both roles wrote");
+        await DatabasePermissionsTests.CreateUserInRoleAsync(connection, "test_retention", "jornada_retention_role");
+        await using (DatabasePermissionsTests.ImpersonateAsync(connection, "test_retention"))
+        {
+            (await AppendOnlyTests.ExecuteAsync(connection, "DELETE FROM notif.MissingPunchEscalationNotice;")).ShouldBe(2, "the retention role deletes them");
+        }
+    }
+
+    [Fact]
     public async Task EF_Core_writes_a_notification_with_its_deliveries_for_the_tenant_of_the_scope_and_another_tenant_does_not_read_them()
     {
         await using var database = await TestDatabase.CreateAsync(
@@ -426,6 +544,39 @@ public sealed class NotificationSchemaTests(SqlServerFixture sql)
         }
 
         return $"INSERT INTO notif.NotificationDelivery ({string.Join(", ", values.Keys.Select(static column => $"[{column}]"))}) VALUES ({string.Join(", ", values.Values)});";
+    }
+
+    /// <summary>The columns of a notice delivered on its first attempt.</summary>
+    private static readonly (string Column, string Value)[] Delivered =
+        [("Status", "'Delivered'"), ("Attempts", "1"), ("LastAttemptAtUtc", "'2027-07-15T18:00:00'"), ("DeliveredAtUtc", "'2027-07-15T18:00:00'")];
+
+    // The notice on the web of an occurrence of a missing exit of tenant A (@tenant), escalated to the manager, before its first attempt.
+    private static string NoticeOf(Guid occurrence, params (string Column, string Value)[] overrides)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["TenantId"] = "@tenant",
+            ["OccurrenceId"] = $"'{occurrence}'",
+            ["Channel"] = "'Web'",
+            ["MissingPunchId"] = $"'{Subject}'",
+            ["EmployeeId"] = $"'{Recipient}'",
+            ["WorkdayDate"] = "'2027-07-14'",
+            ["MissingType"] = "'ClockOut'",
+            ["RecipientCategory"] = "'Manager'",
+            ["Status"] = "'Pending'",
+            ["Attempts"] = "0",
+            ["LastAttemptAtUtc"] = "NULL",
+            ["DeliveredAtUtc"] = "NULL",
+            ["ClosedReason"] = "NULL",
+            ["CreatedAtUtc"] = "'2027-07-15T18:00:00'",
+            ["CreatedByUserId"] = "NULL",
+        };
+        foreach (var (column, value) in overrides)
+        {
+            values[column] = value;
+        }
+
+        return $"INSERT INTO notif.MissingPunchEscalationNotice ({string.Join(", ", values.Keys.Select(static column => $"[{column}]"))}) VALUES ({string.Join(", ", values.Values)});";
     }
 
     private static string Literal(TenantId tenant) => $"'{tenant.Value}'";

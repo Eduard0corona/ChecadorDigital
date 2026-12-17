@@ -22,6 +22,12 @@ internal enum NotificationSubjectType
 
     /// <summary>06 ENT-ExportJob: the <c>ExportId</c> of <c>ExportCompletedV1</c>.</summary>
     ExportJob,
+
+    /// <summary>
+    /// An occurrence of a missing punch (06 ENT-MissingPunch <c>OccurrenceId</c>, ENT-MissingPunchEscalationNotice): the <c>OccurrenceId</c> of
+    /// <c>MissingPunchEscalatedV1</c>, which a move of the row keeps (BLK-F1-021 part 21g-1).
+    /// </summary>
+    MissingPunchOccurrence,
 }
 
 /// <summary>The subject of each notifiable event (BLK-F1-021 part 21b): a notification of an event is always about the same kind of thing.</summary>
@@ -42,6 +48,7 @@ internal static class NotificationSubjects
             or NotificationEventCode.CorrectionEmployerResolved => NotificationSubjectType.PunchCorrection,
         NotificationEventCode.PunchReviewed => NotificationSubjectType.Punch,
         NotificationEventCode.MissingPunchDetected => NotificationSubjectType.MissingPunch,
+        NotificationEventCode.MissingPunchEscalated => NotificationSubjectType.MissingPunchOccurrence,
         NotificationEventCode.AgreementPending => NotificationSubjectType.TimeRecordingAgreementVersion,
         NotificationEventCode.ExportReady => NotificationSubjectType.ExportJob,
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unknown event code."),

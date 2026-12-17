@@ -12,8 +12,8 @@ namespace Jornada.IntegrationTests;
 
 /// <summary>
 /// The escalation of a missing punch with the real modules (RN-025, D59, D63; BLK-F1-017 part 17d-3b): the policy of Organization by default (2 days), its
-/// direct managers and the termination through the API, and <see cref="Modules.Attendance.Workdays.MissingPunchDetectionJob"/> with the switch of the
-/// platform on.
+/// direct managers and the termination through the API, <see cref="Modules.Attendance.Workdays.MissingPunchDetectionJob"/> with the switch of the
+/// platform on, and the notice of each escalated missing punch that Notifications delivers (BLK-F1-021 part 21g-1).
 /// </summary>
 public sealed partial class WorkdayEndToEndTests
 {
@@ -56,7 +56,10 @@ public sealed partial class WorkdayEndToEndTests
 
         // Thursday: HR terminates Bruno with Wednesday as his last day, which ends his assignments, his direct manager among them; his workday stays.
         clock.Now = At(wednesday.PlusDays(1), 10, 0);
-        using var hr = await PunchReadTests.PersonAsync(identity, api, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, bruno.Value));
+        var hrUser = await identity.CreateUserAsync();
+        await identity.AddMembershipAsync(hrUser, Tenant.Value);
+        await ApiServer.GrantAsync(identity.Database, Tenant.Value, hrUser, "HrGeneralist", "WorkSite", await ReviewPunchTests.SiteAsync(identity.Database, bruno.Value));
+        using var hr = api.CreateClient(await PunchPipelineTests.TokenAsync(identity, hrUser));
         var (ended, change) = await CorrectionAnswerTests.SendAsync(
             hr, $"/api/v1/employees/{bruno}/terminate", new JsonObject { ["terminationDate"] = "2027-03-10", ["reasonCode"] = "Resignation" }, Guid.NewGuid());
         ended.ShouldBe(HttpStatusCode.OK, change.ToJsonString());
@@ -82,9 +85,15 @@ public sealed partial class WorkdayEndToEndTests
         (await MissingAsync(worker, ana)).ShouldHaveSingleItem().EscalatedAtUtc.ShouldBe(clock.Now.ToDateTimeUtc());
         (await MissingAsync(worker, bruno)).ShouldHaveSingleItem().EscalatedAtUtc.ShouldBe(clock.Now.ToDateTimeUtc());
 
-        // The worker delivers them as events without a consumer yet (ADR-IMP-008): processed, without an error.
+        // The worker delivers them to Notifications (BLK-F1-021 part 21g-1), without an error: one notice on the web each, to whom may see the workday now
+        // (Ana's manager; HR of Bruno's work site), never to the worker, and Ana's manager gets nothing of Bruno, whom he no longer manages.
         await DeliverAsync(worker, identity.Database);
         (await EventsAsync(identity.Database, nameof(MissingPunchEscalatedV1)))
             .ShouldAllBe(static message => message.ProcessedAtUtc != null && message.LastError == null);
+        var occurrences = escalated.ToDictionary(static notice => notice.EmployeeId, static notice => notice.OccurrenceId);
+        (await CorrectionNotificationsTests.NotificationsAsync(identity.Database, Tenant))
+            .Where(static row => row.EventCode == "MissingPunchEscalated")
+            .Select(static row => (row.SubjectId, row.RecipientUserId))
+            .ShouldBe([(occurrences[ana], boss), (occurrences[bruno], hrUser)], ignoreOrder: true);
     }
 }

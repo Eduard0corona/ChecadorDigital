@@ -1,3 +1,4 @@
+using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Notifications.Domain;
 using Jornada.Modules.Notifications.Domain.Delivery;
 using Jornada.Modules.Notifications.Domain.Templating;
@@ -143,6 +144,53 @@ internal static class NotificationsVocabulary
     /// <summary><c>CK_NotificationDelivery_ProviderMessageId</c>: the provider names a message only after an attempt, with visible ASCII characters.</summary>
     public static string ProviderMessageIdCheck { get; } =
         "[ProviderMessageId] IS NULL OR ([Attempts] >= 1 AND LEN([ProviderMessageId]) > 0 AND [ProviderMessageId] NOT LIKE '%[^!-~]%')";
+
+    /// <summary><c>MissingPunchEscalationNotice.Channel</c> vc(8) (06 ENT-MissingPunchEscalationNotice).</summary>
+    public const int NoticeChannelLength = 8;
+
+    /// <summary><c>MissingPunchEscalationNotice.MissingType</c> vc(16).</summary>
+    public const int NoticeMissingTypeLength = 16;
+
+    /// <summary><c>MissingPunchEscalationNotice.RecipientCategory</c> vc(8).</summary>
+    public const int NoticeRecipientCategoryLength = 8;
+
+    /// <summary><c>MissingPunchEscalationNotice.Status</c> vc(16).</summary>
+    public const int NoticeStatusLength = 16;
+
+    /// <summary><c>MissingPunchEscalationNotice.ClosedReason</c> vc(24).</summary>
+    public const int NoticeClosedReasonLength = 24;
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_Channel</c>: the channels of a notice (today only <c>Web</c>).</summary>
+    public static string NoticeChannelCheck { get; } = $"[Channel] IN ({Quoted(Enum.GetNames<EscalationNoticeChannel>())})";
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_MissingType</c>: the types of a missing punch of the event (<c>MissingPunchKind</c>, as 06 ENT-MissingPunch stores them).</summary>
+    public static string NoticeMissingTypeCheck { get; } = $"[MissingType] IN ({Quoted(Enum.GetNames<MissingPunchKind>())})";
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_RecipientCategory</c>: <c>Manager</c> or <c>Hr</c>, the category of routing of the event.</summary>
+    public static string NoticeRecipientCategoryCheck { get; } = $"[RecipientCategory] IN ({Quoted(Enum.GetNames<MissingPunchRecipient>())})";
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_Status</c>.</summary>
+    public static string NoticeStatusCheck { get; } = $"[Status] IN ({Quoted(Enum.GetNames<EscalationNoticeStatus>())})";
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_Attempts</c>: an attempt that decided something counted, and set when it was.</summary>
+    public static string NoticeAttemptsCheck { get; } =
+        $"[Attempts] >= 0 AND ([Status] = '{EscalationNoticeStatus.Pending}' OR ([Attempts] >= 1 AND [LastAttemptAtUtc] IS NOT NULL))";
+
+    /// <summary><c>CK_MissingPunchEscalationNotice_Delivered</c>: <c>DeliveredAtUtc</c> exactly when it is delivered.</summary>
+    public static string NoticeDeliveredCheck { get; } =
+        $"([Status] = '{EscalationNoticeStatus.Delivered}' AND [DeliveredAtUtc] IS NOT NULL) OR ([Status] <> '{EscalationNoticeStatus.Delivered}' AND [DeliveredAtUtc] IS NULL)";
+
+    /// <summary>
+    /// <c>CK_MissingPunchEscalationNotice_Closed</c>: a reason of the catalog exactly when it is closed. <c>IS NOT NULL</c> first: <c>NULL IN (...)</c> is
+    /// unknown, and a CHECK lets an unknown pass.
+    /// </summary>
+    public static string NoticeClosedCheck { get; } =
+        $"([Status] = '{EscalationNoticeStatus.Closed}' AND [ClosedReason] IS NOT NULL AND [ClosedReason] IN ({Quoted(Enum.GetNames<EscalationClosedReason>())})) "
+        + $"OR ([Status] <> '{EscalationNoticeStatus.Closed}' AND [ClosedReason] IS NULL)";
+
+    /// <summary>The filter of <c>IX_MissingPunchEscalationNotice_Retry</c> (06: the notices the reconciliation retries).</summary>
+    public static string NoticeRetryFilter { get; } =
+        $"[Status] IN ('{EscalationNoticeStatus.Pending}', '{EscalationNoticeStatus.Unroutable}')";
 
     private static string CriticalOfItsEvent()
     {

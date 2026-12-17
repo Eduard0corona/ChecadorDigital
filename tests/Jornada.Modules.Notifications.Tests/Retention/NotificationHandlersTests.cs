@@ -172,6 +172,13 @@ public sealed class NotificationHandlersTests
         public ValueTask<EmployerWorkerRecipients> ListWorkersOfEmployerAsync(
             Guid employer, Instant at, EmployeeId? after, int limit, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
+
+        public ValueTask<UserId?> FindEscalationManagerAsync(EmployeeId employee, LocalDate workdayDate, Instant at, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
+
+        public ValueTask<EscalationHrRecipients> ListEscalationHrAsync(
+            EmployeeId employee, LocalDate workdayDate, Guid? after, int limit, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A handler of personal data never looks for recipients to notify.");
     }
 
     private sealed class NoHolds : ILegalHoldFilter

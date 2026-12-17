@@ -137,6 +137,18 @@
     "integ.LedgerEntry": {
       "class": "AppendOnly"
     },
+    "notif.MissingPunchEscalationNotice": {
+      "class": "Suppressible",
+      "appUpdateColumns": [
+        "Status",
+        "Attempts",
+        "LastAttemptAtUtc",
+        "DeliveredAtUtc",
+        "ClosedReason",
+        "UpdatedAtUtc",
+        "UpdatedByUserId"
+      ]
+    },
     "notif.Notification": {
       "class": "Suppressible",
       "appUpdateColumns": [

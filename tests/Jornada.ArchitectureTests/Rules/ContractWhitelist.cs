@@ -66,6 +66,18 @@ internal sealed class ContractWhitelist
     }
 
     /// <summary>
+    /// What Notifications reaches of <c>Attendance.Contracts</c> besides its events (BLK-F1-021 part 21g-1): <c>IAttendanceQueries</c>, for
+    /// <c>GetEscalatedOccurrenceAsync</c> and <c>ListEscalatedOccurrencesAsync</c> (03 RN-025, "Conciliación"), and the types of the escalated occurrences
+    /// they answer with.
+    /// </summary>
+    /// <remarks>Declared before <see cref="Official"/>, which reads it while the type is initialized.</remarks>
+    public static IReadOnlyList<string> EscalatedOccurrencesOfAttendance { get; } =
+    [
+        "IAttendanceQueries", "EscalatedOccurrence", "EscalatedOccurrenceCursor", "EscalatedOccurrencePage", "EscalatedOccurrenceState",
+        "EscalatedOccurrenceStatus",
+    ];
+
+    /// <summary>
     /// The table of 05 §3.4, row by row.
     /// SUPUESTO: the "Attendance" row lists Requests among the contracts it may consume, but rule 6 of the same section and TST-089 say
     /// that TimeTracking, Attendance and Scheduling use only <c>Requests.Contracts.Approvals</c>. The stricter reading is encoded
@@ -140,12 +152,16 @@ internal sealed class ContractWhitelist
             .Port("Reporting", "Compliance", retentionPart);
 
         // Notifications consumes the events of every module ("Eventos de todos") and asks Organization for recipients; Platform and the retention part
-        // of Compliance are consumable by every module.
+        // of Compliance are consumable by every module. SUPUESTO (BLK-F1-021 part 21g-1, PA-021-31): the notice of an escalated missing punch revalidates
+        // its occurrence and the reconciliation reads the open ones "por un contrato de IAttendanceQueries" (03 RN-025, 05 §9.2), so the port of Attendance
+        // names that interface and the types of its escalated occurrences besides the events; the rest of Attendance.Contracts stays out of reach
+        // (a proposed change to 05 §3.4).
         const string Events = "IntegrationEvents";
         table.Core("Notifications", "Platform")
             .Port("Notifications", "Organization", Events, "Recipients")
-            .Port("Notifications", "Compliance", Events, "Retention");
-        foreach (var provider in new[] { "Scheduling", "TimeTracking", "Attendance", "Requests", "Reporting", "Integrity" })
+            .Port("Notifications", "Compliance", Events, "Retention")
+            .Port("Notifications", "Attendance", [Events, .. EscalatedOccurrencesOfAttendance]);
+        foreach (var provider in new[] { "Scheduling", "TimeTracking", "Requests", "Reporting", "Integrity" })
         {
             table.Port("Notifications", provider, Events);
         }

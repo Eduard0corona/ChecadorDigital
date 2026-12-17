@@ -1,6 +1,5 @@
 using Jornada.Infrastructure.Persistence;
 using Jornada.Modules.Attendance.Contracts;
-using Jornada.Modules.Attendance.Contracts.IntegrationEvents;
 using Jornada.Modules.Attendance.Persistence;
 using Jornada.Modules.Attendance.Workdays;
 using Jornada.Modules.Compliance.Contracts.IntegrationEvents;
@@ -38,10 +37,8 @@ public static class AttendanceModule
         services.AddScoped<WorkdayInputsReader>();
         services.AddScoped<IAttendanceQueries, AttendanceQueries>();
 
-        // MissingPunchDetectedV1 is consumed by Notifications (N-14, BLK-F1-021 part 21e-2), which removed its declaration without consumer (ADR-IMP-008).
-        // MissingPunchEscalatedV1 (RN-025, D59; BLK-F1-017 part 17d-3b) has no consumer yet: the worker marks its messages processed, and the reconciliation
-        // of Notifications recovers what they did not deliver. 07 §5.2 gives it to Notifications, whose part 21g removes this line.
-        services.AddIntegrationEventWithoutConsumer<MissingPunchEscalatedV1>();
+        // MissingPunchDetectedV1 (N-14, BLK-F1-021 part 21e-2) and MissingPunchEscalatedV1 (RN-025, D59; part 21g-1) are consumed by Notifications, which
+        // removed their declarations without consumer (ADR-IMP-008).
         return services.AddJornadaApplication(typeof(AttendanceModule).Assembly);
     }
 
