@@ -258,10 +258,9 @@ internal static class PersonalDataInventory
         // above); and the requests and incidents of phase 2 (06 §8: req.*, att.Incident, att.*Notice, Justification).
         Handled(DataCategory.Requests, "req.ApprovalStep", "req.RequestNote");
 
-        // The delegations of the approvals and the escalations of their steps (BLK-F2-004 part 4b creates them, with no writer yet). SUPUESTO: their handlers
-        // come with the part of 33i-1 that follows 33i-1e-2b (the handlers of Requests), before part 4c writes a delegation or part 4j an escalation of real
-        // data (D56).
-        Pending(DataCategory.Requests, AccessPart, "req.ApprovalDelegation", "req.ApprovalEscalation");
+        // The delegations of the approvals and the escalations of their steps (BLK-F2-004 part 4b creates them, with no writer yet), with their handlers
+        // (part 33i-1e-3), registered by Requests before part 4c writes a delegation or part 4j an escalation of real data (D56).
+        Handled(DataCategory.Requests, "req.ApprovalDelegation", "req.ApprovalEscalation");
 
         // The ARCO requests about the worker, with their events, their resolutions and their runs, with their handlers (part 33i-1e-1).
         Handled(DataCategory.Requests, "compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun");
