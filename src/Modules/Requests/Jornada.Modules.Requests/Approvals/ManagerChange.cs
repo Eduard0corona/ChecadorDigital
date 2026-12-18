@@ -119,7 +119,7 @@ internal sealed class RerouteAfterManagerChangeHandler(
                 continue;
             }
 
-            var replacement = await SupersedeAsync(step, next, cancellationToken).ConfigureAwait(false);
+            var replacement = await PendingStepReplacement.SupersedeAsync(context, step, next, actor: null, timeProvider, cancellationToken).ConfigureAwait(false);
             await AuditAsync(step, replacement, command.EffectiveDate, cancellationToken).ConfigureAwait(false);
             moved++;
         }
@@ -150,37 +150,6 @@ internal sealed class RerouteAfterManagerChangeHandler(
         return new OrgChart(managers);
     }
 
-    private async Task<ApprovalStep> SupersedeAsync(ApprovalStep step, Assignment next, CancellationToken cancellationToken)
-    {
-        var now = timeProvider.GetUtcNow();
-        step.Status = RequestsVocabulary.Superseded;
-        step.UpdatedAtUtc = now.UtcDateTime;
-
-        // Saved apart: the filtered unique index keeps one pending step per subject until the new one takes it.
-        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        var replacement = new ApprovalStep
-        {
-            Id = Guid.CreateVersion7(now),
-            SubjectModule = step.SubjectModule,
-            SubjectType = step.SubjectType,
-            SubjectId = step.SubjectId,
-            SubjectEmployeeId = step.SubjectEmployeeId,
-            RequesterUserId = step.RequesterUserId,
-            Level = step.Level,
-            AssigneeKind = next.Kind.ToString(),
-            AssigneeEmployeeId = next.Kind == ApproverKind.HrOfScope ? null : next.Approver?.Employee,
-            AssigneeUserId = next.Kind == ApproverKind.SpecificUser ? next.Approver?.User : null,
-            DelegatedFromEmployeeId = next.DelegatedFrom,
-            Status = RequestsVocabulary.Pending,
-            DueAtUtc = step.DueAtUtc,
-            EscalationLevel = step.EscalationLevel,
-            SummaryJson = step.SummaryJson,
-        };
-        context.ApprovalSteps.Add(replacement);
-        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return replacement;
-    }
-
     // IAuditTrail: last. Ids, codes and the day only; the actor is the system of the worker.
     private Task<long> AuditAsync(ApprovalStep step, ApprovalStep replacement, LocalDate effectiveDate, CancellationToken cancellationToken) =>
         audit.RecordAsync(
@@ -203,6 +172,63 @@ internal sealed class RerouteAfterManagerChangeHandler(
                 ],
             },
             cancellationToken);
+}
+
+/// <summary>
+/// A pending step superseded by a new pending step of the same level for another approver (RN-205, A-4; BLK-F2-004 parts 4d-1 and 4d-2): nobody decides
+/// either (D14). The new one keeps the subject, the level, the card, the requester, the date of escalation and the level of escalation
+/// (<c>PA-F2-004-9</c>, conservative choice), and starts without a delegation (<c>SUPUESTO</c> 42).
+/// </summary>
+internal static class PendingStepReplacement
+{
+    /// <summary>Supersedes <paramref name="step"/>, which the caller read under the lock of its subject, and adds its replacement for <paramref name="next"/>.</summary>
+    /// <param name="context">The context of <c>req</c>, in the transaction of the command.</param>
+    /// <param name="step">The pending step.</param>
+    /// <param name="next">Who the new step waits for.</param>
+    /// <param name="actor">The person who asked for it (HR of the scope or an administrator), or null for the system (a change of manager).</param>
+    /// <param name="timeProvider">The clock of the rows.</param>
+    /// <param name="cancellationToken">Cancels the save.</param>
+    public static async Task<ApprovalStep> SupersedeAsync(
+        RequestsDbContext context, ApprovalStep step, Assignment next, UserId? actor, TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(step);
+        ArgumentNullException.ThrowIfNull(next);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        var now = timeProvider.GetUtcNow();
+        step.Status = RequestsVocabulary.Superseded;
+        step.UpdatedAtUtc = now.UtcDateTime;
+        if (actor is not null)
+        {
+            // A change of manager (part 4d-1) leaves the column as it was; a reassignment names who asked for it.
+            step.UpdatedByUserId = actor;
+        }
+
+        // Saved apart: the filtered unique index keeps one pending step per subject until the new one takes it.
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var replacement = new ApprovalStep
+        {
+            Id = Guid.CreateVersion7(now),
+            SubjectModule = step.SubjectModule,
+            SubjectType = step.SubjectType,
+            SubjectId = step.SubjectId,
+            SubjectEmployeeId = step.SubjectEmployeeId,
+            RequesterUserId = step.RequesterUserId,
+            Level = step.Level,
+            AssigneeKind = next.Kind.ToString(),
+            AssigneeEmployeeId = next.Kind == ApproverKind.HrOfScope ? null : next.Approver?.Employee,
+            AssigneeUserId = next.Kind == ApproverKind.SpecificUser ? next.Approver?.User : null,
+            DelegatedFromEmployeeId = next.DelegatedFrom,
+            Status = RequestsVocabulary.Pending,
+            DueAtUtc = step.DueAtUtc,
+            EscalationLevel = step.EscalationLevel,
+            SummaryJson = step.SummaryJson,
+            CreatedByUserId = actor,
+        };
+        context.ApprovalSteps.Add(replacement);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return replacement;
+    }
 }
 
 /// <summary>
