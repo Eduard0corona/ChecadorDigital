@@ -75,6 +75,12 @@ internal sealed class ReadChainHandler(IntegrityDbContext context, IEmployeeScop
     public async Task<Result<ChainPage>> Handle(ReadChainQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        if (query.EmployeeId == Guid.Empty)
+        {
+            // The empty UUID names no worker, and EmployeeId.From refuses it: the same 404 as one that does not exist, never a 500.
+            return NotFound();
+        }
+
         var employee = EmployeeId.From(query.EmployeeId);
         if (!await query.Scope.IncludesAsync(employee, scopeFilter, cancellationToken).ConfigureAwait(false))
         {

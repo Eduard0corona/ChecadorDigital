@@ -21,8 +21,9 @@ namespace Jornada.IntegrationTests.Tst050;
 /// every operation has a fixture (a new endpoint without one breaks CI), every role outside the <c>x-roles</c> of an operation gets 403 and every role in
 /// them gets through (SEC-029), and every operation with ids (in its path, query or body, 07 §2.4) answers 404 to the ids of another tenant, called with
 /// the credentials of this one by a person who holds the same role in both, and with several ids, to each one of another tenant among the others
-/// (SEC-003). Each call is made with every credential the contract accepts (the
-/// access token and the session of the BFF). Real tokens of Jornada.Identity, roles of <c>org.RoleAssignment</c> and RLS in SQL Server.
+/// (SEC-003); and the empty UUID in place of each of those ids, which names nothing, is a 404 or a 400 and never a 500. Each call is made with every
+/// credential the contract accepts (the access token and the session of the BFF), except the empty UUID, with one. Real tokens of Jornada.Identity, roles
+/// of <c>org.RoleAssignment</c> and RLS in SQL Server.
 /// </summary>
 public sealed class Tst050Tests(SqlServerFixture sql)
 {
@@ -243,6 +244,52 @@ public sealed class Tst050Tests(SqlServerFixture sql)
         }
 
         failures.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SEC_003_the_empty_uuid_in_place_of_each_id_names_nothing_and_is_never_a_server_error()
+    {
+        await using var identity = await IdentityServer.StartAsync(sql);
+        await using var api = await StartAsync(identity);
+        using var client = api.CreateClient();
+        var operations = (await ApiOperation.ReadAsync(client)).Where(static operation => operation.Ids.Count > 0).ToList();
+        var empty = Guid.Empty.ToString("D");
+        List<string> failures = [];
+        var called = 0;
+        foreach (var operation in operations)
+        {
+            // The same caller as the suite of isolation: the widest role of a tenant that may call it. The data of the platform has no tenant, and an
+            // operation no role of a tenant may call already fails that suite.
+            var fixture = OperationFixtures.All[operation.Id];
+            var role = TenantRoles.OrderBy(static role => role == Roles.TenantAdmin ? 0 : 1).FirstOrDefault(role => operation.Roles.Contains(role.Abbreviation));
+            if (fixture.PlatformData || role is null)
+            {
+                continue;
+            }
+
+            using var caller = await CallerAsync(identity, api, role, [TenantA], fixture.CallerIsAWorker);
+            var ids = fixture.SeedOwned is { } owned
+                ? await owned(identity.Database, TestDatabase.TenantA, caller.Employees[TenantA])
+                : await fixture.Seed!(identity.Database, TestDatabase.TenantA);
+            var (credential, credentialClient) = caller.For(operation).First();
+            foreach (var body in Bodies(fixture))
+            {
+                // Each id in turn, among the real ones of the others: the empty UUID is never the id of anything (the strongly typed ids refuse it), so it is
+                // a 404 like an id that does not exist, or a 400 of the field; never a 500 of an id that reached EmployeeId.From or UserId.From.
+                foreach (var id in Carried(operation, body, ids))
+                {
+                    var status = await SendAsync(credentialClient, operation, new Dictionary<string, string>(ids, StringComparer.Ordinal) { [id.Name] = empty }, TenantA, body);
+                    called++;
+                    if (status is not (HttpStatusCode.NotFound or HttpStatusCode.BadRequest))
+                    {
+                        failures.Add($"{operation.Id} with the {credential}: the empty UUID as its {id.Name} answers {(int)status}");
+                    }
+                }
+            }
+        }
+
+        failures.ShouldBeEmpty();
+        called.ShouldBeGreaterThan(operations.Count);
     }
 
     /// <summary>

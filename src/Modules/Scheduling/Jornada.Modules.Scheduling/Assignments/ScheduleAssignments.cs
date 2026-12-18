@@ -202,7 +202,8 @@ internal static class AssignmentRules
 
         var exists = targetType switch
         {
-            Employee => await organization.EmployeeExistsAsync(EmployeeId.From(id), cancellationToken).ConfigureAwait(false),
+            // The empty UUID names no worker, and EmployeeId.From refuses it: the same 404, never a 500.
+            Employee => id != Guid.Empty && await organization.EmployeeExistsAsync(EmployeeId.From(id), cancellationToken).ConfigureAwait(false),
             PolicyGroup => await organization.PolicyGroupExistsAsync(id, cancellationToken).ConfigureAwait(false),
             Team => await organization.TeamExistsAsync(id, cancellationToken).ConfigureAwait(false),
             WorkSite => await organization.GetWorkSiteEmployersAsync(id, cancellationToken).ConfigureAwait(false) is not null,
