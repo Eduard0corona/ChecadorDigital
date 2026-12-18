@@ -1135,6 +1135,19 @@ export const esMX = {
           expired:
             'No se aplicó: tu confirmación de identidad venció. Vuelve a entrar y aplícala de nuevo.',
         },
+        // 09 §2.5 "Sesión vencida": any 401 that is not ReauthenticationRequired (the session of the browser ended).
+        session: {
+          title: 'Tu sesión terminó',
+          expired: 'No se hizo: tu sesión terminó. Vuelve a entrar para continuar.',
+          action: 'Volver a entrar',
+        },
+        draft: {
+          kept: 'Guardamos la justificación y la evidencia solo en esta pestaña del navegador, por {{minutes}} minutos: al volver las verás en «Aplicar sin acuerdo», con la casilla sin marcar.',
+          notKept:
+            'Este navegador no nos dejó guardar la justificación ni la evidencia: cópialas antes de volver a entrar.',
+          restored:
+            'Recuperamos la justificación y la evidencia que escribiste antes de volver a entrar: las verás al abrir «Aplicar sin acuerdo», con la casilla sin marcar. Todavía no se aplica.',
+        },
         resultLabel: 'Resultado de la acción',
         resolved:
           'Aplicada sin acuerdo: la corrección queda en disputa. El trabajador recibirá tu justificación.',
@@ -1355,6 +1368,27 @@ export const esMX = {
         body: 'Tu empresa pide confirmar tu identidad para aceptar un cambio. Vuelve a entrar; regresarás a este cambio para aceptarlo.',
         expired:
           'No se aceptó: tu empresa pide confirmar tu identidad. Vuelve a entrar; regresarás a este cambio para aceptarlo.',
+      },
+      // 07 §2.2 asks for it only to accept; if the API ever asks for it to reject, the answer is said the same way.
+      reauthReject: {
+        title: 'Confirma tu identidad',
+        body: 'Tu empresa pide confirmar tu identidad para responder un cambio. Vuelve a entrar; regresarás a este cambio.',
+        expired:
+          'No se envió tu respuesta: tu empresa pide confirmar tu identidad. Vuelve a entrar; regresarás a este cambio.',
+      },
+      // 09 §2.5 "Sesión vencida": any other 401 (the session of the browser ended).
+      session: {
+        title: 'Tu sesión terminó',
+        accept: 'No se aceptó: tu sesión terminó. Vuelve a entrar para continuar.',
+        reject: 'No se envió tu respuesta: tu sesión terminó. Vuelve a entrar para continuar.',
+        action: 'Volver a entrar',
+      },
+      draft: {
+        kept: 'Guardamos lo que escribiste solo en esta pestaña del navegador, por {{minutes}} minutos: al volver lo verás aquí para enviarlo.',
+        notKept:
+          'Este navegador no nos dejó guardar lo que escribiste: cópialo antes de volver a entrar.',
+        restored:
+          'Recuperamos la respuesta que escribiste antes de volver a entrar. Todavía no se envía: revísala y envíala.',
       },
       resultLabel: 'Resultado de tu respuesta',
       accepted: 'Aceptaste el cambio · {{date}} {{time}}',

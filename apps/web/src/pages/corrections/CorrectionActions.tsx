@@ -9,9 +9,16 @@ import {
 } from '@jornada/api-client';
 import { Button, ConfirmDialog, ConfirmWithReasonDialog } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import {
+  DRAFT_TTL_MINUTES,
+  discardDraft,
+  readDraft,
+  saveDraft,
+  type DraftFields,
+} from '../../app/drafts';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { useRecentAuthentication, useSession } from '../../app/session';
 import { ReauthNotice } from '../network/ReauthNotice';
@@ -41,10 +48,25 @@ interface Outcome {
   supportCode: string | null;
 }
 
-/** The texts of the last resolution, while the same body may go again with its key (`keepsAttempt`). */
+/** The texts of the last resolution, while the same body may go again with its key (`keepsAttempt`) or after signing in again. */
 interface KeptResolution {
   justification: string;
   evidence: string;
+}
+
+/** The name of the draft of "Aplicar sin acuerdo" of a correction (`app/drafts.ts`): its id, never a name. */
+const resolveDraftName = (correctionId: string) => `correction.resolve:${correctionId}`;
+
+/** "Aplicar sin acuerdo" as a draft kept it, or null: its two texts within their limits; "Entiendo las consecuencias" is never kept. */
+function resolutionOf(fields: DraftFields | null): KeptResolution | null {
+  const justification = fields?.justification;
+  const evidence = fields?.evidence;
+  return justification === undefined || evidence === undefined
+    ? null
+    : {
+        justification: justification.slice(0, JUSTIFICATION_MAX),
+        evidence: evidence.slice(0, EVIDENCE_MAX),
+      };
 }
 
 /** The text of each failure, about the correction named by its worker and workday (09 §2.5). */
@@ -58,7 +80,9 @@ function failureText(t: Translate, failure: ActionFailure): string {
  * "Aplicar sin acuerdo" (the correction applied in dispute, with a justification of 30 characters or more, its evidence described in words and "Entiendo
  * las consecuencias", after a recent authentication: 07 §2.2). Each goes once per key (07 §1.4):
  * an answer that was lost, a request still running or a worker whose record was busy keeps the key and what was written, so it goes again as it was;
- * any other answer is final, and the correction and its lists are read again. The dialog closes when the API answers, whatever it answers, and the result
+ * any other answer is final, and the correction and its lists are read again, except a 401: it says how to sign in again (to confirm the identity, or
+ * because the session ended, 09 §2.5) and keeps the key and the texts, also for the way to the sign-in and back (`app/drafts.ts`), so "Aplicar sin
+ * acuerdo" opens with them, still unsent and with its box unticked, once the person returns. The dialog closes when the API answers, whatever it answers, and the result
  * is said here (`role="status"`, or `role="alert"` for a failure), where a screen reader hears it once the focus is back on the button. Only for whoever the
  * API lets (`actionsFor`); the API decides anyway.
  */
@@ -80,12 +104,24 @@ export function CorrectionActionsPanel({
   const again = proposesAgain(correction, new Set(session.permissionsOverOthers));
   const resolveKey = useIdempotencyKey();
   const withdrawKey = useIdempotencyKey();
+  const id = correction.correctionId;
+  const scope = { tenantId: session.tenantId, userId: session.userId };
+  const draftName = resolveDraftName(id);
+  // What the person wrote to apply it without agreement before signing in again: read once, then out of the browser at once.
+  const [restored] = useState(() => resolutionOf(readDraft(scope, draftName)));
+  const { tenantId, userId } = scope;
+  useEffect(() => {
+    if (restored !== null) {
+      discardDraft({ tenantId, userId }, draftName);
+    }
+  }, [restored, tenantId, userId, draftName]);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [kept, setKept] = useState<KeptResolution | null>(null);
+  const [kept, setKept] = useState<KeptResolution | null>(restored);
+  // Whether the texts are kept for the way to the sign-in: true, false when the browser refused, null when nothing is kept.
+  const [drafted, setDrafted] = useState<boolean | null>(null);
   const [resolving, setResolving] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
-  const [reauth, setReauth] = useState<'needed' | 'expired' | null>(null);
-  const id = correction.correctionId;
+  const [reauth, setReauth] = useState<'needed' | 'expired' | 'ended' | null>(null);
   const readAgain = () => {
     void queryClient.invalidateQueries({ queryKey: [CORRECTIONS_ROOT] });
     void queryClient.invalidateQueries({
@@ -94,8 +130,10 @@ export function CorrectionActionsPanel({
   };
   const failed = (error: ApiProblem) => {
     const failure = actionFailure(error);
-    // An authentication that expired meanwhile is said by the way to confirm it again, alone.
-    setReauth(failure === 'reauth' ? 'expired' : null);
+    // An authentication that expired meanwhile, or a session that ended, is said by the way to sign in again, alone.
+    setReauth(
+      failure !== 'reauth' ? null : error.code === 'ReauthenticationRequired' ? 'expired' : 'ended',
+    );
     setOutcome(
       failure === 'reauth'
         ? null
@@ -129,6 +167,8 @@ export function CorrectionActionsPanel({
     onSuccess: () => {
       resolveKey.reset();
       setKept(null);
+      discardDraft(scope, draftName);
+      setDrafted(null);
       setOutcome({
         text:
           folio === null
@@ -140,7 +180,17 @@ export function CorrectionActionsPanel({
       readAgain();
     },
     onError: (error, attempt) => {
-      if (keepsAttempt(failed(error))) {
+      const failure = failed(error);
+      if (failure === 'reauth') {
+        // Nothing was done (07 §1.4: the API forgets the key of a refused request): the same texts go again, with the same key, once signed in.
+        setKept(attempt);
+        setDrafted(saveDraft(scope, draftName, { ...attempt }));
+        return;
+      }
+
+      discardDraft(scope, draftName);
+      setDrafted(null);
+      if (keepsAttempt(failure)) {
         setKept(attempt);
       } else {
         resolveKey.reset();
@@ -231,6 +281,10 @@ export function CorrectionActionsPanel({
                     setResolving(true);
                   } else {
                     setReauth('needed');
+                    // Texts still unsent (an earlier 401, or a draft read back) wait again for the way to confirm the identity.
+                    if (kept !== null) {
+                      setDrafted(saveDraft(scope, draftName, { ...kept }));
+                    }
                   }
                 }}
                 type="button"
@@ -244,15 +298,38 @@ export function CorrectionActionsPanel({
       )}
       {reauth !== null && (
         <div className="rounded-card border border-border p-4">
+          {/* Always the sign-in that confirms the identity, also when the session ended: "Aplicar sin acuerdo" needs it anyway (07 §2.2). */}
           <ReauthNotice
-            expired={reauth === 'expired'}
-            texts={{
-              title: t(($) => $.page.corrections.actions.reauth.title),
-              body: t(($) => $.page.corrections.actions.reauth.body),
-              expired: t(($) => $.page.corrections.actions.reauth.expired),
-            }}
-          />
+            expired={reauth !== 'needed'}
+            texts={
+              reauth === 'ended'
+                ? {
+                    title: t(($) => $.page.corrections.actions.session.title),
+                    body: t(($) => $.page.corrections.actions.session.expired),
+                    expired: t(($) => $.page.corrections.actions.session.expired),
+                    action: t(($) => $.page.corrections.actions.session.action),
+                  }
+                : {
+                    title: t(($) => $.page.corrections.actions.reauth.title),
+                    body: t(($) => $.page.corrections.actions.reauth.body),
+                    expired: t(($) => $.page.corrections.actions.reauth.expired),
+                  }
+            }
+          >
+            {drafted !== null && (
+              <p className="max-w-prose">
+                {drafted
+                  ? t(($) => $.page.corrections.actions.draft.kept, { minutes: DRAFT_TTL_MINUTES })
+                  : t(($) => $.page.corrections.actions.draft.notKept)}
+              </p>
+            )}
+          </ReauthNotice>
         </div>
+      )}
+      {restored !== null && kept !== null && outcome === null && actions.resolve && (
+        <p className="max-w-prose font-medium">
+          {t(($) => $.page.corrections.actions.draft.restored)}
+        </p>
       )}
       <p
         aria-label={t(($) => $.page.corrections.actions.resultLabel)}
