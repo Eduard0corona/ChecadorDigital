@@ -91,7 +91,7 @@ jobs:
           # Ningún job hace push: el token no se deja en .git/config, donde el agente (con WebFetch) podría leerlo.
           persist-credentials: false
       - name: Descargar los hallazgos
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: license-watch-findings
           # Dentro del checkout: el agente solo lee el espacio de trabajo.
@@ -181,7 +181,7 @@ jobs:
           # Ningún job hace push: el token no se deja en .git/config, donde el agente (con WebFetch) podría leerlo.
           persist-credentials: false
       - name: Descargar hallazgos y propuesta
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/in
           merge-multiple: true
