@@ -11,6 +11,9 @@ internal sealed class ForwardOnlyStream : Stream
     /// <summary>The bytes written so far.</summary>
     public byte[] Bytes => kept.ToArray();
 
+    /// <summary>Whether it was disposed: a writer leaves open the stream it is given.</summary>
+    public bool Disposed { get; private set; }
+
     public override bool CanRead => false;
 
     public override bool CanSeek => false;
@@ -55,6 +58,7 @@ internal sealed class ForwardOnlyStream : Stream
     {
         if (disposing)
         {
+            Disposed = true;
             kept.Dispose();
         }
 
