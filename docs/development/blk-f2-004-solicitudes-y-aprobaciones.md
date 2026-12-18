@@ -1,12 +1,12 @@
 # BLK-F2-004 — Solicitudes, aprobaciones y bandeja (Requests)
 
-> **Estado (18-dic-2026):** en curso. En `main`: la parte **4a** (#466: esta nota con el plan de partes y el núcleo puro de RN-200…206, §2) y la parte **4d-1** (#473: el cambio de jefe con pasos pendientes, `ManagerChangedV1` y su consumidor en Requests, §4; la reasignación por RH (`POST /approvals/{stepId}/reassign`) queda para **4d-2**). En este PR: la parte **4b** (el esquema de delegaciones y escalamientos, §3), sobre `main` en `34fd30fe`. Las demás están planeadas en §1.
+> **Estado (18-dic-2026):** en curso. En `main`: la parte **4a** (#466: esta nota con el plan de partes y el núcleo puro de RN-200…206, §2), la parte **4b** (#472: el esquema de delegaciones y escalamientos, §3) y la parte **4d-1** (#473: el cambio de jefe con pasos pendientes, `ManagerChangedV1` y su consumidor en Requests, §4; la reasignación por RH (`POST /approvals/{stepId}/reassign`) queda para **4d-2**). En este PR, que depende de #472 y de los handlers ARCO de las delegaciones (BLK-F1-033 parte 33i-1e-3, #475): la parte **4c-1** (la API de delegaciones, §5) y los cuatro MINOR de la revisión de #472. Las demás están planeadas en §1.
 >
 > **Qué es** (10 BLK-F2-004): el motor único de solicitudes con rutas, delegación y escalamiento. Módulo `Requests`: `Request` base, `ApprovalStep` como puerto de aprobaciones de ADR-020 (`OpenApprovalV1`/`ApprovalDecidedV1`, `IApprovalSubjectProvider`) para correcciones, extra, justificaciones, excepciones de modalidad y viajes; rutas por política (02 §5.3); RN-200…206 (aprobador, conflicto de interés A-1, delegación, escalamiento en horas laborables con `EscalateRequestJob`, cadena, cambio de jefe con pendientes y acciones masivas); bandeja unificada web (UX-051, UX-052) y móvil con "Mi equipo hoy" sin mapas ni fotos (UX-050 móvil, D31); rutas de aprobación en UX-094. Implementa RF-INC-012, RF-ADM-009 (rutas) y RF-ADM-010; `ENT-Request`, `ENT-ApprovalRoute`, `ENT-ApprovalStep`, `ENT-ApprovalDelegation`, `ENT-RequestEvent`; API-Approvals, API-Requests y API-Team.
 >
 > **Por qué ahora:** 10 lo pone en el paso 4 (motor laboral), después de BLK-F2-003 y del núcleo web de BLK-F1-021, ya en `main`, y sus dependencias (BLK-F1-021 y BLK-F1-002) también lo están. BLK-F2-005, BLK-F2-010 y BLK-F2-011 dependen de este bloque.
 >
-> **Terminado cuando:** TST-035; TST-008 (la parte de escalamiento, junto con BLK-F2-005); aprobar en ≤ 2 toques desde la notificación (RNF-020). Ninguna se acredita en 4a ni en 4b.
+> **Terminado cuando:** TST-035; TST-008 (la parte de escalamiento, junto con BLK-F2-005); aprobar en ≤ 2 toques desde la notificación (RNF-020). Ninguna se acredita en 4a, 4b, 4d-1 ni 4c-1.
 >
 > **Marcas del plan:** **[docs]** espera un PR de documentación (la parte puede empezar con su `SUPUESTO`, salvo que diga lo contrario); **[dueño]** espera una decisión del dueño; **[espera X]** espera otro bloque o parte. Por D60, lo móvil va en paralelo con la app y no detiene lo demás.
 >
@@ -34,12 +34,13 @@ Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas co
    - Implementa: la ruta congelada con umbrales y su aprobador por nivel (RN-200, A-2), el conflicto de interés en todos sus casos (RN-201, A-1, A-4), la delegación (RN-202), el escalamiento en horas laborables (RN-203), la cadena (RN-204), el cambio de jefe sobre los niveles pendientes (RN-205) y qué admite un lote (RN-206). Sin esquema, endpoints, jobs ni EF.
    - Bloqueo: ninguno.
    - Tamaño: unas 1 960 líneas sin el lockfile (980 de código, 780 de pruebas y esta nota), más que la medida del plan, porque el encargo pidió el núcleo de las siete reglas junto. Si la revisión lo prefiere, se parte en 4a-1 (rutas, conflicto, cadena y lote) y 4a-2 (delegación y escalamiento, unas 800 líneas con sus pruebas).
-2. **4b — esquema de delegaciones y escalamientos** (este PR, §3).
+2. **4b — esquema de delegaciones y escalamientos** (#472, §3).
    - Implementa: `req.ApprovalDelegation` (CK delegante ≠ delegado, `SubjectKindsJson`, `ReassignPending`, `IsDefault`, `Status`) y `req.ApprovalEscalation` (append-only, `DENY UPDATE/DELETE`), con RLS, clases de tabla, auditoría y la migración (expand). La forma canónica de `SubjectKindsJson` desde `RouteSubjectKind`.
    - Bloqueo: ninguno. El destino "RH del alcance" de un escalamiento se guarda con los dos ids nulos (`SUPUESTO` 28, `PA-F2-004-8`).
-3. **4c — delegaciones: API y aplicación al paso de un nivel.**
-   - Implementa: `GET/POST /approval-delegations` y su fin anticipado (RF-ADM-010), sin traslapes por delegante y tipo; `ApprovalDelegations.Apply` en `OpenApprovalConsumer` y `Reassign` al crear una delegación con `ReassignPending`; `ApprovalAuthority` en `DecideApproval` (delegado, delegante, conflicto); "por delegación de X" en la bandeja y en la decisión. Cubre la mitad (a) de CP-35 con el paso de un nivel de hoy.
-   - Bloqueo: ninguno. La activación de la delegación por defecto al aprobarse las vacaciones del jefe **[espera BLK-F2-008]**. `PA-F2-004-5` y `PA-F2-004-6` se siguen con su elección conservadora.
+3. **4c — delegaciones: API y aplicación al paso de un nivel.** Se parte en dos PR por tamaño.
+   - **4c-1** (este PR, §5): `GET/POST /approval-delegations` y su fin anticipado (`POST /{id}/end`), sin traslapes por delegante y tipo, con alcance, `Idempotency-Key`, `ETag`, auditoría y los casos de TST-050; también los cuatro MINOR de #472. 07 no define el cuerpo, la respuesta ni los errores: `SUPUESTO` 49 a 51 y `PA-F2-004-16`.
+   - **4c-2:** `ApprovalDelegations.Apply` en `OpenApprovalConsumer` y en la reubicación de 4d-1 (`SUPUESTO` 42); `Reassign` al crear una delegación con `ReassignPending`; `ApprovalAuthority` en `DecideApproval` (delegado, delegante, conflicto); "por delegación de X" en la bandeja y en la decisión; el aviso al delegado y al equipo (RF-ADM-010) y el rol `Delegate` (`PA-F2-004-17`). Cubre la mitad (a) de CP-35 con el paso de un nivel de hoy.
+   - Bloqueo: ninguno para 4c-1. 4c-2: **[docs]** `PA-F2-004-17`. La activación de la delegación por defecto al aprobarse las vacaciones del jefe **[espera BLK-F2-008]**. `PA-F2-004-5` y `PA-F2-004-6` se siguen con su elección conservadora.
 4. **4d — cambio de jefe con pendientes y reasignación** (RN-205, A-4). Se parte en dos PR por tamaño: las dos mitades juntas pasaban de 1 500 líneas.
    - **4d-1** (#473, §4): `ManagerChangedV1` de 07 §5.2 en `Organization.Contracts`, publicado por el cambio de jefe, y su consumidor en Requests, que aplica `ApprovalRoutes.AfterManagerChange` a los pasos pendientes del trabajador con `Superseded` y el paso nuevo. Cubre la mitad (b) de CP-35 con el paso de un nivel de hoy. `PA-F2-004-9` se sigue con su elección conservadora.
    - **4d-2:** `POST /approvals/{stepId}/reassign` para RH de su alcance y ADM (A-4), con motivo, `Idempotency-Key`, el conflicto de `ApprovalAuthority` y registro; el paso de un `SpecificUser` en la bandeja y en la decisión de su usuario, que 19h no muestra. 07 no define el cuerpo ni la respuesta: `SUPUESTO` 47 y `PA-F2-004-15`.
@@ -51,10 +52,10 @@ Cada parte es un PR que se puede fusionar por sí solo, de unas 1 500 líneas co
    - Implementa: la bandeja unificada con filtros y cursor, el detalle de un paso con su tarjeta, aprobar y rechazar con comentario, "por delegación de X" y la reasignación de RH (4d).
    - Bloqueo: ninguno; usa lo de 19h, 4c y 4d.
 7. **4g — delegaciones en la web** (UX-094, pestaña de delegaciones).
-   - Bloqueo: ninguno; usa 4c.
+   - Bloqueo: ninguno; usa 4c-1 (y muestra lo de 4c-2 cuando llegue).
 8. **4h — rutas configurables** (RF-ADM-009).
    - Implementa: `req.ApprovalRoute` con su vigencia, la lectura y forma canónica de `LevelsJson` y `EscalationJson` hacia `RouteDefinition` y `EscalationRule`, `/approval-routes` (API-Admin-Policies) con su validación (como máximo el número de escalamientos de RN-203), la ruta más específica por alcance (`PolicyGroup` > `Employer` > `Tenant`) y `GET /employees/{id}/approval-preview`.
-   - Bloqueo: **[dueño]** **[docs]** `PA-F2-004-1` (dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203); **[docs]** la forma de `LevelsJson` y `EscalationJson` (§8).
+   - Bloqueo: **[dueño]** **[docs]** `PA-F2-004-1` (dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203); **[docs]** la forma de `LevelsJson` y `EscalationJson` (§9).
 9. **4i — ruta multinivel en el puerto.**
    - Implementa: `OpenApprovalConsumer` congela la ruta con `ApprovalRoutes.Freeze` (y la reevalúa con una contrapropuesta, RN-204); `DecideApproval` sigue `ApprovalChain.AfterDecision`: abre el siguiente nivel con `Final = false` o termina; `ApprovalStepOpenedV1`; `Approval.require_distinct_approvers` desde `Organization.Contracts`, como ya se lee `employee_request_approver`.
    - Bloqueo: **[docs]** `PA-F2-004-2` (dónde se guarda la ruta congelada de un sujeto del puerto); **[espera 4h]**.
@@ -208,7 +209,93 @@ RN-205 sobre los pasos de un nivel de 19h: cuando un trabajador cambia de jefe d
 
 **Sin acreditar:** RN-205 y TST-035 (CP-35) no se cierran. Falta la notificación (4i), la ruta multinivel (4i) y la reasignación por RH (4d-2). Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas se nombran por su regla (`RN_205_…`), sin ids de CA.
 
-## 5. `SUPUESTO`
+## 5. Delegaciones: API (parte 4c-1)
+
+La API de 07 para las delegaciones de RN-202, sin aplicarlas todavía: `GET /approval-delegations`, `POST /approval-delegations` y `POST /approval-delegations/{id}/end`. Una delegación creada aquí queda en `req.ApprovalDelegation` y llega al paquete de acceso de sus dos personas (33i-1e-3), pero todavía no cambia quién decide un paso: eso es 4c-2 (§1). Este PR cierra también los cuatro MINOR de la revisión de #472 (4b).
+
+| Qué | Dónde | Cómo |
+|---|---|---|
+| Endpoints | `Approvals/ApprovalDelegationEndpoints.cs` (mapeados en `RequestsModule.MapRequestsEndpoints`) | Grupo `API-Approvals`, `Approval.Decide` en las tres (07 §2.3: "bandeja, decisiones y delegaciones"), así que `x-roles` es `MGR, HR, ADM`, como la bandeja. `x-rf` vacío (RF-ADM-010 se acredita en 4n) y `x-sec` SEC-002, SEC-003, SEC-028 y SEC-029. La creación pide `Idempotency-Key` y devuelve 201 con `Location` y `ETag`. El fin pide `Idempotency-Key` (07: `K`) e `If-Match` (07 §1.6) y devuelve 200 con el `ETag` nuevo. La lista entra en la política `read` de 07 §1.7 (por usuario), como las lecturas de 07 que se tocan; las escrituras siguen sin política, como el resto de API-Approvals, hasta que exista `tenant-write`. El cliente de la API (`packages/api-client/src/generated`) se regenera con Orval. |
+| Cuerpo y vista | `Approvals/ApprovalDelegationCommands.cs` (`ApprovalDelegationDraft`, `ApprovalDelegationView`, `ApprovalDelegationPage`) | 07 no los define (`SUPUESTO` 49). Cuerpo: `delegatorEmployeeId` (vacío: el propio expediente), `delegateEmployeeId`, `startDate`, `endDate`, `subjectKinds` y `reassignPending`. Un miembro desconocido, como `isDefault`, da 400. Vista: `id`, `delegator` y `delegate` (id y nombre), los dos días, los tipos en orden ordinal, `reassignPending`, `status` (`Active` o `Ended`) y `etag`. |
+| Validación | `CreateApprovalDelegationValidator`, `ApprovalDelegationRules` | 400 con el campo: fechas `AAAA-MM-DD` exactas, el último día igual o posterior al primero, al menos un tipo por su nombre exacto (sin números ni otra caja; los repetidos cuentan una vez), un delegado distinto del delegante. |
+| Alcance | `ApprovalDelegationRules.ReachesAsync` | El jefe llega a las suyas (permiso de equipo y su propio expediente). RH llega a las de los jefes de sus unidades, y ADM a todas. El filtro de alcance lee los empleados del tenant, así que un jefe de otro tenant tampoco se alcanza: 404. El delegado no necesita estar al alcance, pero tiene que existir en el tenant (404) (`SUPUESTO` 50). |
+| Creación | `CreateApprovalDelegationHandler` | En orden: el jefe a tu alcance y el delegado en el tenant (404); los dos con relación laboral vigente (409 `InvalidStateTransition`); el primer día hoy o después en la zona del centro de trabajo del jefe (`SUPUESTO` 30 y 52; 400 `startDate`); el candado `req.ApprovalDelegation/{tenant}/{jefe}` (`sp_getapplock` de la transacción, como `RequestsLocks`); el traslape (409 `ApprovalDelegationOverlap`, `SUPUESTO` 51 y 54). Después, la fila `Active` con `IsDefault = 0` (`SUPUESTO` 31), los tipos de `SubjectKindsJson.Write`, `ReassignPending` como llegó (`SUPUESTO` 55), `CreatedByUserId`, y la auditoría al final. |
+| Traslape | `ApprovalDelegations.Overlaps` (puro) | Otra delegación `Active` del mismo jefe que comparte un día (los dos extremos cuentan) y un tipo. Una terminada no choca. Si una fila guardada no tiene sus tipos en texto canónico, cuenta como si tuviera todos: el traslape falla cerrado (`SUPUESTO` 54). |
+| Fin | `EndApprovalDelegationHandler`, `ApprovalDelegations.MayEnd` (puro) | 404 si no existe o está fuera del alcance (el delegado no la termina). 409 `InvalidStateTransition` si ya terminó o su último día ya pasó en la zona del jefe (sin relación vigente, la de referencia del país). 412 si `If-Match` no es la versión vigente o si otra escritura llega entre la lectura y el guardado. La fila pasa a `Ended` y conserva sus días (`SUPUESTO` 53). |
+| Lista | `ListApprovalDelegationsHandler` | Las que la persona da o recibe y, como RH, las de los jefes de sus unidades; ADM, todas. Activas, programadas, pasadas y terminadas, de la de primer día más reciente a la más antigua y después por id, con `limit` (1 a 200) y `cursor` (`NameCursor`). Sin filtros (`SUPUESTO` 49). Los nombres se leen de Organization en llamadas de hasta 200 ids. |
+| Auditoría | `IAuditTrail` | `ApprovalDelegationCreated` (cambios de `Status`, `StartDate`, `EndDate`, `SubjectKinds` y `ReassignPending`) y `ApprovalDelegationEnded` (cambio de `Status`), con `EntityType` `ApprovalDelegation`. El alcance lleva los ids del jefe y del delegado y nunca un nombre (`SUPUESTO` 34). No hay logs, eventos ni avisos (`SUPUESTO` 56). |
+| TST-050 | `Tst050/OperationFixtures.cs`, `Tst050Tests.cs` | Los tres casos nuevos con sus datos: dos trabajadores vigentes para crear (la misma llave para los mismos ids) y una delegación sembrada para terminarla (`If-Match` y la misma llave). La creación y el fin entran en la suite de aislamiento (SEC-003) y las tres en la matriz de roles (SEC-029). |
+
+**Los cuatro MINOR de #472:**
+
+| Hilo | Qué | Arreglo |
+|---|---|---|
+| 4975378236 | `SubjectKindsJson.Read` lanzaba `InvalidOperationException` con un sustituto suelto escapado (`["\uD800"]`) y `ArgumentException` con uno crudo | Atrapa las dos y da `null`. `ValueEquals` también lanza con un sustituto suelto, así que no sirve. Tres casos nuevos en `SubjectKindsJsonTests` (dos escapados en la teoría y un hecho con los crudos, que la teoría no puede llevar). |
+| 4975380726 | `SUPUESTO` 32 y la fila de §3 decían que el CHECK garantiza "un arreglo de cadenas" | Ahora dicen lo que garantiza: JSON válido que empieza con `["` y termina con `"]`, es decir, un arreglo no vacío cuyo primer y último elemento son cadenas, sin mirar los de en medio ni que cada cadena sea un tipo. También se corrigieron los comentarios de `RequestsDbContext` y la misma frase en la nota de BLK-F1-033. El esquema no cambia. |
+| 4975916335 | Ningún caso aislaba la mitad `ISJSON` del CHECK | `N'["Vacation"x"]'` en `ApprovalDelegationSchemaTests`: pasa el `LIKE` y solo `ISJSON` lo detiene. |
+| 4976273023 | Ninguna prueba fijaba que `Status` y `ActorKind` distinguen mayúsculas (`Latin1_General_100_BIN2`) | `'active'` en `ApprovalDelegationSchemaTests` y `'system'` en `ApprovalEscalationSchemaTests` se rechazan con 547, como en `IdentitySchemaTests`. |
+
+**Pruebas:**
+
+- `tests/Jornada.Modules.Requests.Tests/Approvals/ApprovalDelegationRulesTests.cs` (7, sin SQL):
+  - el traslape con los dos extremos incluidos, un día antes o después, otro tipo, una terminada y otro jefe;
+  - el fin, hasta el último día y una sola vez;
+  - una fila con tipos no canónicos cuenta como todos, y su vista falla;
+  - el cuerpo, con 16 casos rechazados por campo;
+  - el alcance: el jefe solo las suyas, RH las de los jefes de sus unidades, ADM todas, nada sin permiso;
+  - el nombre del candado;
+  - el cursor.
+- `SubjectKindsJsonTests`: 30 (27 + 3 del MINOR). `Jornada.Modules.Requests.Tests` pasa de 148 a 158.
+- `tests/Jornada.IntegrationTests/ApprovalDelegationEndpointsTests.cs` (5, SQL Server en Testcontainers, tokens reales y un reloj fijo el 15-ene-2027 a las 09:00 de Ciudad de México):
+  - `RN_202_…`: un jefe sin llave recibe 428. Con llave crea (201, `Location`, `ETag`, los tipos una vez en orden). La misma llave devuelve la misma delegación. La fila no es por defecto y guarda los tipos canónicos y quién la creó. Un traslape da 409 `ApprovalDelegationOverlap` y otro tipo en los mismos días se acepta. Los 400 por campo, incluido `isDefault`. La lista va de la más reciente a la más antigua. El fin da 428 sin llave o sin `If-Match` y 412 con otra versión, termina una vez (409 después) y conserva los días. Una terminada ya no choca. Las cuatro entradas de auditoría llevan solo ids y códigos, sin nombres.
+  - `SEC_028_…`: RH de la unidad del jefe crea por él y la ve. RH de otra unidad y otro jefe reciben 404 y no la ven ni la terminan. El delegado la ve pero no la termina. Un trabajador recibe 403 al crear y al listar. Un delegado que no existe da 404, y uno contratado el año siguiente, 409. RH la termina.
+  - `SEC_003_…`: ADM de A no lista ni termina la delegación de B, y un jefe o un delegado de B da 404 en cualquier combinación. La fila de B no cambia.
+  - `RN_202_…` (concurrencia): dos delegaciones que se traslapan, enviadas a la vez, dan un 201 y un 409, y queda una sola.
+  - `D56_…`: el handler de 33i-1e-3 entrega la delegación creada por la API al jefe (`Delegator`, con el delegado y quién la creó) y al delegado (`Delegate`, con quién la creó retenido).
+- `ApprovalDelegationSchemaTests` (+2 casos rechazados) y `ApprovalEscalationSchemaTests` (+1): los MINOR.
+- `Tst050Tests` (3): con los tres casos nuevos.
+- En verde y sin cambios: `ApprovalInboxTests`, `ApprovalDecisionTests`, `ApprovalApplicationTests`, `ApprovalManagerChangeTests`, `ArcoAccessExportTests`, `MigrationsModelTests` y `RlsCoverageTests` (82 casos junto con las tres clases de arriba); `Jornada.Modules.Compliance.Tests` (503), `Jornada.ArchitectureTests` (241), `Jornada.Api.Tests` (313, con el gate de OpenAPI y el de D56) y `Jornada.Repo.Tests` (42).
+
+**Mutaciones manuales** (cada una aplicada, con su prueba en rojo, y revertida con `git checkout`):
+
+| # | Mutación | Pruebas en rojo |
+|---|---|---|
+| M1 | **La lista quita el filtro de tenant de EF** (`IgnoreQueryFilters`; RLS la seguiría aislando) | 1 de `Jornada.ArchitectureTests` (R11) |
+| M2 | **ADM alcanza a cualquier jefe sin leer los empleados del tenant** | 1 de `ApprovalDelegationEndpointsTests` (`SEC_003`) |
+| M3 | **Sin comprobar que el delegado es del tenant** | 2 (`SEC_003`, `SEC_028`) |
+| M4 | **La creación con otro permiso** (`Punch.Record`, que tiene el trabajador) | 1 (`SEC_028`: el trabajador ya no recibe 403) |
+| M5 | **Cualquiera con permiso de equipo alcanza a cualquier jefe** | 1 (`SEC_028`) |
+| M6 | **Sin la validación del traslape** | 2 (`RN_202`, los dos) |
+| M7 | Sin el candado del jefe | 1 (`RN_202` de concurrencia; depende de la carrera, en rojo en la corrida) |
+| M8 | El primer día puede ser ayer | 1 (`RN_202`) |
+| M9 | El fin no compara `If-Match` | 1 (`RN_202`) |
+| M10 | Una terminada se termina otra vez | 1 (`RN_202`) |
+| M11 | La fila se guarda como delegación por defecto | 1 (`RN_202`) |
+| M12 | El fin no escribe la auditoría | 2 (`RN_202`, `SEC_028`) |
+| M13 | El traslape sin los extremos | 2 de `ApprovalDelegationRulesTests` |
+| m1 | `Read` solo atrapa `JsonException` | 1 de `SubjectKindsJsonTests` |
+| m2 | `Read` lee la cadena sin atrapar `InvalidOperationException` | 2 de `SubjectKindsJsonTests` |
+| m3 | El CHECK de los tipos sin `ISJSON` (en la migración) | 1 de `ApprovalDelegationSchemaTests` |
+| m4 | `Status` sin colación binaria, en la migración / en el modelo (`UseCollation`) | 1 / 5 (`ApprovalDelegationSchemaTests` y `MigrationsModelTests`) |
+| m5 | `ActorKind` sin colación binaria (en la migración) | 1 de `ApprovalEscalationSchemaTests` |
+
+Una mutación sobrevivió: quitar la comprobación de que el jefe existe en el tenant. Era redundante, porque el filtro de alcance ya lee los empleados del tenant, así que se quitó del código (`refactor`) y M2 prueba la que queda.
+
+**Inventario D56:** no hay tabla ni dato personal nuevo. Las filas que crea la API son de `req.ApprovalDelegation`, cuyo handler ya existe (33i-1e-3), y la prueba `D56_…` lo comprueba de punta a punta.
+
+**Lo que queda para 4c-2:**
+
+- `ApprovalDelegations.Apply` en `OpenApprovalConsumer` y en la reubicación de 4d-1 (`SUPUESTO` 42).
+- `Reassign` de los pasos pendientes al crear una delegación con `ReassignPending`.
+- `ApprovalAuthority` en `DecideApproval` y "por delegación de X" en la bandeja y la decisión.
+- El rol `Delegate` derivado de `req.ApprovalDelegation` vigente, como dice 07 §2.2. Hasta entonces, un delegado que no es jefe no tiene `Approval.Decide`: recibe 403 en la lista y no decide nada.
+- El aviso al delegado y al equipo (RF-ADM-010).
+
+La delegación por defecto sigue esperando a BLK-F2-008 (`PA-F2-004-11`).
+
+**Sin acreditar:** RF-ADM-010, RN-202 y TST-035 no se cierran aquí. Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas se nombran por su regla (`RN_202_…`, `SEC_028_…`, `SEC_003_…`, `D56_…`), sin ids de CA.
+
+## 6. `SUPUESTO`
 
 1. `SUPUESTO:` **el núcleo es puro y recibe todo como argumento** (organigrama de la fecha, política, delegaciones, horas laborables, festivos, plazos, "ahora"). Así los números de RN-203 y el horario por defecto nunca son constantes de `src/`, y 4h y 4j deciden de dónde salen (`PA-F2-004-1`).
 2. `SUPUESTO:` **`ApproverKind` y `StepStatus` usan los nombres de las columnas de 06**, y una prueba lo fija contra `RequestsVocabulary`. `RouteSubjectKind` usa los valores de `SubjectKind` de `ENT-ApprovalRoute`; el mapa desde `ApprovalSubjectKind` del puerto crece cuando crece el puerto.
@@ -239,7 +326,7 @@ RN-205 sobre los pasos de un nivel de 19h: cuando un trabajador cambia de jefe d
 27. `SUPUESTO:` **RH del alcance decide cualquier paso de su alcance (A-4), siempre que no tenga conflicto**; el conflicto se revisa antes que cualquier papel (aprobador, delegado, delegante, destino o RH).
 28. `SUPUESTO:` (para 4b) **un escalamiento a RH del alcance se guarda en `req.ApprovalEscalation` con `EscalatedToEmployeeId` y `EscalatedToUserId` nulos**, porque RH es un grupo (`PA-F2-004-8`).
 29. `SUPUESTO:` (4b) **`Status` de una delegación es `Active` o `Ended`.** 06 nombra la columna sin valores. Programada, vigente o vencida salen de las fechas, no del estado. Terminarla antes (`POST /approval-delegations/{id}/end`, 07) la deja en `Ended` con sus fechas planeadas; `UpdatedAtUtc` y `UpdatedByUserId`, y la auditoría de 4c, dicen cuándo y quién. Es el estado que lee el núcleo de 4a (`ApprovalDelegation.Ended`).
-30. `SUPUESTO:` (4b) **las dos fechas se incluyen y `EndDate >= StartDate`**: una delegación de un día es válida. No sigue el `ValidTo` exclusivo de 06 §1.4, porque 06 nombra `StartDate` y `EndDate` y RN-202 dice "desde, hasta" (como en 4a; propuesta en §8).
+30. `SUPUESTO:` (4b) **las dos fechas se incluyen y `EndDate >= StartDate`**: una delegación de un día es válida. No sigue el `ValidTo` exclusivo de 06 §1.4, porque 06 nombra `StartDate` y `EndDate` y RN-202 dice "desde, hasta" (como en 4a; propuesta en §9).
 31. `SUPUESTO:` (4b) **`IsDefault` y `ReassignPending` se guardan como 06 los da**, `bit` sin un CHECK que los relacione. Qué es una delegación por defecto queda abierto (`PA-F2-004-11`). Mientras tanto 4c no crea filas con `IsDefault = 1` ni las aplica de otro modo, y su activación al aprobarse las vacaciones del jefe espera BLK-F2-008, como ya dice el plan.
 32. `SUPUESTO:` (4b) **la forma canónica de `SubjectKindsJson` es un arreglo no vacío de los nombres exactos de `RouteSubjectKind`, sin repetidos y en orden ordinal**, no en el del enum: agregar un tipo no cambia ningún texto guardado ni cómo se compara. La lectura es estricta: un texto que no es el canónico da `null`, y quien lo lea (4c) lo trata como un dato dañado y falla cerrado, sin aplicar la delegación a medias. El CHECK de la tabla solo garantiza un texto JSON válido (`ISJSON`) que empieza con `["` y termina con `"]` (el `LIKE N'[[]"%"]'`), es decir, un arreglo no vacío cuyo primer y último elemento son cadenas: no mira los elementos de en medio (`["Leave",1,"Vacation"]` pasa) ni que cada cadena sea un tipo (`[""]` y `["vacation"]` pasan). Un CHECK no puede leer cada elemento, el único que escribe la columna es `SubjectKindsJson.Write` y lo demás lo rechaza la lectura.
 33. `SUPUESTO:` (4b) **las dos tablas son de la categoría `Requests` con `HandlerPending 33i-1`.** Sus handlers los escribe una rebanada de 33i-1 posterior a 33i-1e-2b (por ejemplo 33i-1e-3), en `Requests/Retention` sobre `RequestsStoreHandler`, como los de #464, antes de que 4c escriba una delegación o 4j un escalamiento con datos reales (D56: "antes de usarse con datos reales"). Mientras tanto las tablas están vacías. Esa rebanada decide también la retención de los escalamientos: la tabla es `AppendOnly` sin `retentionDelete`, así que si la retención llega a borrar pasos, primero tendrá que borrar sus escalamientos (la llave foránea es `NO ACTION`) y su clase necesitará `retentionDelete`, como `time.RiskSignal` (`PA-F2-004-12`). **Actualización (BLK-F1-033 parte 33i-1e-3, §27 de su nota):** los handlers existen ya, en `Requests/Retention` sobre `RequestsStoreHandler`, y las dos líneas están `Handled`. Las dos tablas se conservan como el paso: la supresión no procede, la disociación por plazo las deja seudónimas, el bloqueo por plazo espera BLK-F2-001 y nada se borra. Como R-LAB nunca borra un paso, tampoco sus escalamientos, y la clase `AppendOnly` no necesita `retentionDelete`.
@@ -273,7 +360,30 @@ Los `SUPUESTO` 29 a 38 y las preguntas `PA-F2-004-11` y `PA-F2-004-12` son de la
     - reasignar nunca decide (D14).
 48. `SUPUESTO:` (4d) **un `OpenApprovalV1` de un sujeto creado antes del día del cambio, entregado después de que se reubicaron los pasos, abre el paso con el jefe de la fecha de creación** (RN-200), y ese paso ya no se reubica. Hace falta que la entrega se retrase de un día a otro, porque el organigrama se lee por día local y el cambio vale desde su primer día. RH del alcance lo puede decidir (A-4), y 4d-2 lo puede reasignar.
 
-## 6. `PREGUNTA ABIERTA`
+Los `SUPUESTO` 39 a 48 y las preguntas `PA-F2-004-13` a `PA-F2-004-15` son de 4d; 4c-1 sigue después.
+
+49. `SUPUESTO:` (4c-1) **el cuerpo y la respuesta de `/approval-delegations`, que 07 no define** (`PA-F2-004-16`):
+    - crear: `{"delegatorEmployeeId":"…","delegateEmployeeId":"…","startDate":"AAAA-MM-DD","endDate":"AAAA-MM-DD","subjectKinds":["Vacation"],"reassignPending":false}`, con los nombres de 06. Sin `delegatorEmployeeId`, la delegación es del expediente de quien la crea. `isDefault`, `status` o cualquier otro miembro dan 400 (`SUPUESTO` 31);
+    - la vista: `id`, `delegator` y `delegate` (`id` y `displayName`), `startDate`, `endDate`, `subjectKinds` en orden ordinal, `reassignPending`, `status` (`Active` o `Ended`, `SUPUESTO` 29) y `etag`. Programada, vigente o vencida salen de las fechas;
+    - la lista es una página `{"items":[…],"nextCursor":…}` sin filtros, de la de primer día más reciente a la más antigua;
+    - terminar no lleva cuerpo y devuelve la vista con el `ETag` nuevo.
+50. `SUPUESTO:` (4c-1) **quién:**
+    - Las tres operaciones piden `Approval.Decide`, el permiso de 07 §2.3 para "bandeja, decisiones y delegaciones". Por eso `x-roles` es `MGR, HR, ADM` y no solo el `MGR, HR` de la fila de 07: en la matriz, ADM tiene alcance de tenant.
+    - El jefe crea y termina las suyas (su permiso de equipo y su propio expediente). RH, las de los jefes adscritos a sus unidades, y ADM, todas. Fuera del alcance, 404, sin decir si existe la delegación o el jefe.
+    - El delegado no tiene que estar al alcance de quien crea, porque RN-202 permite "otro jefe o RH", pero tiene que existir en el tenant (404). Ve la delegación en la lista y no la termina.
+    - No se revisa que el delegante tenga equipo: la delegación de quien no es jefe no aplica a ningún paso.
+51. `SUPUESTO:` (4c-1) **los errores que 07 no nombra** (`PA-F2-004-16`):
+    - un traslape es 409 con un código nuevo, `ApprovalDelegationOverlap`, que 07 §1.3 no tiene;
+    - un jefe o un delegado sin relación laboral vigente es 409 `InvalidStateTransition`, y también terminar una delegación terminada o vencida (07 §1.3: una transición que el estado no admite).
+52. `SUPUESTO:` (4c-1) **"hoy" es el día del centro de trabajo vigente del delegante**, en su zona (`SUPUESTO` 30). Se lee con `GetPunchContextAsync`, como la hora de un marcaje. El primer día es hoy o después, porque una delegación no cambia el pasado (400 `startDate`), y no hay un largo máximo. Al terminar, si el delegante ya no tiene relación vigente, se usa la zona de referencia del país (`America/Mexico_City`, 03 §12): la delegación de alguien que se fue también se puede terminar.
+53. `SUPUESTO:` (4c-1) **terminar** (`POST /{id}/end`) deja `Status = Ended` y conserva `StartDate` y `EndDate` (`SUPUESTO` 29). Una programada que se termina queda cancelada; una vigente deja de aplicarse a los pasos que se abran después (4c-2). Una terminada, o una cuyo último día ya pasó, da 409, porque su fin ya ocurrió. Los pasos ya delegados no se mueven (`PA-F2-004-6`, sin cambios).
+54. `SUPUESTO:` (4c-1) **el traslape** se busca solo entre las filas `Active` del mismo delegante que comparten un día y un tipo. Una `Ended` no cuenta, aunque sus fechas sigan, porque ya no aplica.
+    - Una fila con `SubjectKindsJson` no canónico (`SUPUESTO` 32) cuenta como si tuviera todos los tipos: el traslape falla cerrado. Su vista también falla, en vez de mostrar tipos inventados. Por la API nunca se escribe una así.
+    - Dos creaciones simultáneas del mismo delegante se ordenan con un candado de aplicación por delegante (`sp_getapplock` de la transacción, como `RequestsLocks`), porque un índice único no expresa un traslape de fechas.
+55. `SUPUESTO:` (4c-1) **`ReassignPending` se guarda como llegó** y todavía no mueve pasos: pasar los pendientes del delegante al delegado (`Reassign`) es de 4c-2.
+56. `SUPUESTO:` (4c-1) **sin avisos ni eventos.** Crear o terminar una delegación no escribe en el outbox ni manda avisos (el aviso al delegado y al equipo de RF-ADM-010 es de 4c-2), y no escribe nada en los logs. La auditoría lleva solo ids y códigos (`SUPUESTO` 34). Terminar pide `Idempotency-Key`, por la `K` de la fila de 07, además de `If-Match` (07 §1.6); la misma llave repite la respuesta.
+
+## 7. `PREGUNTA ABIERTA`
 
 1. `PREGUNTA ABIERTA (PA-F2-004-1):` **¿Dónde viven las rutas por defecto de 02 §5.3 y los números de RN-203** (plazos, relojes, destinos, el máximo de 2 escalamientos, las 2 h y los 60 min del permiso) **y el horario por defecto de S-18** (L–V 09:00–18:00)? No son parámetros legales (`RegulatoryParameterSet`), pero no pueden ser constantes. Opciones: (a, recomendada) filas de `req.ApprovalRoute` de alcance `Tenant` que se crean al dar de alta el tenant y se editan con `/approval-routes`, con el horario por defecto como una clave nueva del catálogo de políticas; (b) claves `Approval.*` del catálogo de políticas (03 §12) con sus valores por defecto, que las rutas pueden sobrescribir; (c) las dos. Bloquea 4h y, por ella, 4i, 4j y 4k.
 2. `PREGUNTA ABIERTA (PA-F2-004-2):` **¿Dónde se guarda la ruta congelada de un sujeto del puerto?** 06 solo tiene `RouteSnapshotJson` en `req.Request`, y una corrección, una extra o una justificación no tienen `Request`. Opciones: (a) una tabla `req.ApprovalRouteSnapshot` por sujeto, append-only; (b) `RouteSnapshotJson` en `req.ApprovalStep`; (c) crear todos los pasos al abrir el sujeto, con un estado nuevo "en espera". Recomendada: (a), porque la ruta es del sujeto, no de un paso, y no cambia el vocabulario de estados. Bloquea 4i.
@@ -294,15 +404,24 @@ Las preguntas 11 y 12 son de 4b (#472).
 14. `PREGUNTA ABIERTA (PA-F2-004-14):` **¿La baja de un jefe reubica los pasos pendientes de quienes dependían de él?** RN-205 habla de "un nuevo ManagerAssignment", y la baja termina las asignaciones sin crear otras (D38): los pasos se quedan con quien se fue. Opciones: (a, la conservadora de 4d-1) no se mueven, y RH del alcance los decide (A-4) o los reasigna (4d-2); (b) Organization publica también el fin de la asignación y los pasos van a RH (A-2) desde el día de la baja.
 15. `PREGUNTA ABIERTA (PA-F2-004-15):` (para 4d-2) **¿Cómo se guarda el motivo de una reasignación?** 07 solo dice "con motivo". Opciones: (a, recomendada) texto libre en `req.RequestNote` con un tipo nuevo (`ReassignmentReason`), como el comentario de una decisión, lo que cambia `CK_RequestNote_Kind` (migración expand) y el inventario D56; (b) un código de catálogo en `Reason` de la auditoría, sin texto libre.
 
-## 7. Trazabilidad por parte
+Las preguntas 13 a 15 son de 4d.
+
+16. `PREGUNTA ABIERTA (PA-F2-004-16):` (4c-1) **¿Cuál es el contrato de `/approval-delegations`?** 07 da la ruta, los roles y la `K`, pero no el cuerpo, la respuesta ni los errores. 4c-1 sigue los `SUPUESTO` 49 a 51: los nombres de 06, una vista con `etag`, el código nuevo `ApprovalDelegationOverlap` (409) para un traslape e `InvalidStateTransition` (409) para terminar lo que ya terminó. Falta confirmar también si la lista lleva filtros (por estado o por persona) y si la fila de 07 incluye a ADM, como su matriz de §2.3.
+17. `PREGUNTA ABIERTA (PA-F2-004-17):` (para 4c-2) **¿Dónde se deriva el rol `Delegate`?** 07 §2.2 lo deriva de una `req.ApprovalDelegation` vigente y la matriz de 07 §2.3 le da la columna MGR, pero los roles derivados los lee Organization (`AssignedRolesReader`), que no puede consumir Requests (05 §3.4). Hasta que se derive, un delegado sin equipo no tiene `Approval.Decide`: recibe 403 en la lista y no podrá decidir los pasos delegados. Opciones:
+    - (a, recomendada) una fuente de roles derivados por módulo, que el host compone con la de Organization, sin una referencia nueva entre módulos;
+    - (b) que la bandeja y la decisión autoricen al delegado por el paso (es su asignado) y no por un rol;
+    - (c) un contrato de Requests que consuma Organization, lo que cambia 05 §3.4.
+
+## 8. Trazabilidad por parte
 
 | Parte | RF y CA | RN, A, D | Entidades y API | Pruebas |
 |---|---|---|---|---|
 | 4a | — (sin API ni efecto: RF-INC-012, RF-ADM-009 y RF-ADM-010 se acreditan en 4n) | RN-200, RN-201 (1)–(4), RN-202, RN-203, RN-204, RN-205, RN-206; A-1…A-4; D14, D38; RN-161 (paridad con 19h); CP-08 y CP-35 en su parte pura | — (la forma de `LevelsJson`, `EscalationJson`, `ENT-ApprovalDelegation`, `ENT-ApprovalEscalation` y los estados de `ENT-ApprovalStep`) | `ApprovalRoutesTests`, `ApprovalDelegationsTests`, `ApprovalEscalationsTests`, `ApprovalChainTests` (68, §2) |
 | 4b | — (sin API: RF-ADM-010 se acredita en 4n) | RN-202, RN-203 (su registro); A-3; D14 (un escalamiento nunca decide y no se cambia); D56 (inventario); SEC-002 (RLS); SEC-005 (append-only) | 06 ENT-ApprovalDelegation, ENT-ApprovalEscalation, la llave alterna de ENT-ApprovalStep; 06 §5.1 y §5.2; la forma de `SubjectKindsJson` | `SubjectKindsJsonTests` (27), `ApprovalDelegationSchemaTests` (4), `ApprovalEscalationSchemaTests` (4), `PersonalDataInventoryTests` (§3) |
 | 4d-1 | — (el cambio de jefe de RF-ADM-009 ya existe; aquí solo publica) | RN-205, RN-200, RN-201, A-2, A-4, D14, D38; CP-35 (b) con el paso de un nivel; `PA-F2-004-9` | 07 §5.2 `ManagerChangedV1`; `ENT-ApprovalStep` (`Superseded`); 06 ENT-AuditEntry (`ApprovalStepReassigned`) | `PendingStepRoutesTests` (12), `ApprovalManagerChangeTests` (2), `StructureEndpointsTests` (1), `WorkerIntegrationEventsTests` (1) (§4) |
+| 4c-1 | — (RF-ADM-010 se acredita en 4n: aquí no hay avisos ni se aplica la delegación) | RN-202 (alta, traslape y fin); D56 (la API escribe la tabla cuyos handlers son de 33i-1e-3); SEC-002, SEC-003, SEC-028, SEC-029; los cuatro MINOR de #472 | 07 API-Approvals `GET` y `POST /approval-delegations`, `POST /approval-delegations/{id}/end`; 06 ENT-ApprovalDelegation; 06 ENT-AuditEntry (`ApprovalDelegationCreated`, `ApprovalDelegationEnded`) | `ApprovalDelegationRulesTests` (7), `ApprovalDelegationEndpointsTests` (5), `SubjectKindsJsonTests` (30), `ApprovalDelegationSchemaTests` y `ApprovalEscalationSchemaTests` (+3 casos), `Tst050Tests` (§5) |
 
-## 8. Cambios a docs propuestos
+## 9. Cambios a docs propuestos
 
 Solo son propuestas. Van en un PR de documentación aparte, con `validate_contracts.py --update-manifest`, y no forman parte de este PR.
 
@@ -322,8 +441,11 @@ Solo son propuestas. Van en un PR de documentación aparte, con `validate_contra
 - 07 API-Approvals `reassign`: el cuerpo, la respuesta y los errores (`SUPUESTO` 47, `PA-F2-004-15`).
 - 03 RN-205: que el paso nuevo conserva el vencimiento y el nivel de escalamiento (`PA-F2-004-9`), que un paso de RH porque no había jefe pasa al primero (`SUPUESTO` 25) y qué pasa con la baja de un jefe (`PA-F2-004-14`).
 - 06 `ENT-ApprovalStep`: que un paso `Superseded` y su reemplazo se relacionan por el sujeto y por la auditoría (`ApprovalStepReassigned`), sin columna, o una columna `ReplacesStepId` si se quiere el enlace en la tabla.
+- 07 API-Approvals `/approval-delegations`: el cuerpo, la vista, la lista y los errores (`SUPUESTO` 49 a 51, `PA-F2-004-16`); el código `ApprovalDelegationOverlap` en 07 §1.3; ADM en la fila, como en la matriz de §2.3.
+- 03 RN-202: que el primer día es hoy o después en la zona del delegante, y que terminar una programada la cancela y una vencida no se termina (`SUPUESTO` 52 y 53).
+- 07 §2.2: dónde y cómo se deriva `Delegate` de `req.ApprovalDelegation` sin que Organization consuma Requests (`PA-F2-004-17`).
 
-## 9. Cómo se valida
+## 10. Cómo se valida
 
 ```bash
 dotnet restore Jornada.slnx --locked-mode
@@ -358,8 +480,21 @@ dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --
 dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-method "*.StructureEndpointsTests.RN_205_*"
 ```
 
-## 10. Rollback
+La parte 4c-1 agrega endpoints: `openapi/v1.json` se regenera al compilar `Jornada.Api` (CI falla si difiere del versionado), el cliente de la API se regenera con Orval (`pnpm --filter @jornada/api-client generate`, y CI falla si difiere) y TST-050 corre con sus casos nuevos. Con Docker, por clase:
+
+```bash
+dotnet test --project tests/Jornada.Modules.Requests.Tests -c Release --no-build
+dotnet test --project tests/Jornada.Modules.Compliance.Tests -c Release --no-build
+dotnet test --project tests/Jornada.Api.Tests -c Release --no-build
+for c in ApprovalDelegationEndpointsTests Tst050Tests ApprovalDelegationSchemaTests ApprovalEscalationSchemaTests ApprovalInboxTests ApprovalDecisionTests \
+  ApprovalApplicationTests ApprovalManagerChangeTests ArcoAccessExportTests MigrationsModelTests RlsCoverageTests; do
+  dotnet test --project tests/Jornada.IntegrationTests -c Release --no-build -- --filter-class "*.$c"
+done
+```
+
+## 11. Rollback
 
 - **4a:** revertir el PR. No hay migración, endpoint, job ni mensaje: nada en tiempo de ejecución usa todavía el núcleo, y el proyecto de pruebas sale de la solución con él.
 - **4b:** las tablas están vacías y nada en tiempo de ejecución las usa. Si la migración no se aplicó en ningún ambiente, revertir el PR. Si ya se aplicó, revertir solo el código y dejar la migración y las dos líneas de `db/security/table-classes.json`: el código N-1 no conoce las tablas (_expand_), y una tabla en la base que `table-classes.json` no clasifica hace fallar el gate del migrador. Quitarlas de verdad es una migración nueva con `DropTable` y `DropUniqueConstraint` y la marca `// expand-contract: contract after …`, y después las dos líneas de clase y las dos del inventario.
 - **4d-1:** revertir el PR. No hay migración ni endpoint, y el estado `Superseded` ya estaba en el `CHECK` de 19h, así que los pasos reemplazados se quedan como están: el reemplazo es el paso pendiente de su sujeto y se decide como cualquier otro. Los `ManagerChangedV1` que sigan en el outbox sin entregar quedan desconocidos para el worker y se reintentan hasta envenenarse; para evitarlo, se entregan antes de desplegar la reversión o se declara el evento sin consumidor (`AddIntegrationEventWithoutConsumer`) mientras se vacía.
+- **4c-1:** revertir el PR. No hay migración. Las delegaciones que la API haya creado se quedan en `req.ApprovalDelegation`: nada las aplica hasta 4c-2, y los handlers de 33i-1e-3 las siguen entregando en el acceso ARCO. Sus entradas de auditoría se quedan (append-only). `openapi/v1.json`, el cliente de la API y los casos de TST-050 vuelven con la reversión. Los MINOR solo cambian la lectura de `SubjectKindsJson` (que vuelve a lanzar con un sustituto suelto, sin dañar nada), pruebas y textos.
