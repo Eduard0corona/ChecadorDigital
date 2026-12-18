@@ -44,6 +44,8 @@
     <Compile Include="..\Jornada.Modules.Reporting.Tests\Exports\ExportSources.cs" Link="Exports\ExportSources.cs" />
     <!-- Un flujo que solo avanza, como la subida a Blob, para escribir el paquete probatorio sin posicionarse (BLK-F1-030 parte 30d-1). -->
     <Compile Include="..\Jornada.Modules.Reporting.Tests\Exports\ForwardOnlyStream.cs" Link="Exports\ForwardOnlyStream.cs" />
+    <!-- Un XLSX leído de su XML, sin MiniExcel, para comprobar los tipos de sus celdas en el paquete (BLK-F1-029 parte 29h-1). -->
+    <Compile Include="..\Jornada.Modules.Reporting.Tests\Exports\Xlsx.cs" Link="Exports\Xlsx.cs" />
     <!-- El conjunto dorado de 04 §3.0 (centro León, marzo) de las pruebas unitarias de 32a, leído por la API de punta a punta (TST-091, BLK-F1-032 parte 32h). -->
     <Compile Include="..\Jornada.Modules.Reporting.Tests\Metrics\FactRows.cs" Link="Metrics\FactRows.cs" />
     <!-- La firma determinista (RFC 6979) con las llaves de prueba de los vectores, para los paquetes dorados de verify-v1 (BLK-F1-031 parte 31b-2). -->
