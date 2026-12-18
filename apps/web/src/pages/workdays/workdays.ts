@@ -3,11 +3,16 @@ import {
   employeesListWorkdays,
   getEmployeesGetWorkdayQueryKey,
   getEmployeesListWorkdaysQueryKey,
+  getMeGetSummaryQueryKey,
   getMeGetWorkdayQueryKey,
   getMeListWorkdaysQueryKey,
+  meGetSummary,
   meGetWorkday,
   meListWorkdays,
   type ApiProblem,
+  type MeGetSummaryParams,
+  type MySummaryView,
+  type ReportMetricView,
   type WorkdayActorView,
   type WorkdayAnnotationView,
   type WorkdayCorrectionView,
@@ -17,13 +22,20 @@ import {
   type WorkdayPunchView,
   type WorkdayView,
 } from '@jornada/api-client';
-import { formatDate, formatTime } from '@jornada/i18n';
+import { formatDate, formatDuration, formatTime } from '@jornada/i18n';
 import { useQuery } from '@tanstack/react-query';
-import { addDays, addMonths, formatLocalDate, localDateOf, startOfWeek } from '@jornada/ui-web';
+import {
+  addDays,
+  addMonths,
+  formatLocalDate,
+  formatMonth,
+  localDateOf,
+  startOfWeek,
+} from '@jornada/ui-web';
 import type { useTranslation } from 'react-i18next';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
 import { countOf } from '../home/dashboard';
-import { validDate } from '../reports/reports';
+import { isoWeekStart, validDate } from '../reports/reports';
 import { weekdayText } from '../reviews/evidence';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
@@ -46,6 +58,38 @@ export const myDayPath = (date: string) => `${MY_HISTORY_PATH}/${encodeURICompon
 /** The history of a month (`?mes=2026-12`), or of the current one. */
 export const myHistoryPath = (month: string | null) =>
   month === null ? MY_HISTORY_PATH : `${MY_HISTORY_PATH}?mes=${month}`;
+
+/** The history of the week of a day (`?semana=2026-12-10`: any day of it; BLK-F1-027 part 27g-1). */
+export const myWeekPath = (day: string) => `${MY_HISTORY_PATH}?semana=${day}`;
+
+/**
+ * The permission of the summary of the worker (07 `GET /me/summary`, BLK-F1-027 part 27b-2): Report.View, whose grant to the worker is their own
+ * record (S), read from the session. It also tells the first day of the week (`weekStart`), so the week and the calendar of UX-020 need it too.
+ */
+export const MY_SUMMARY_PERMISSION = 'Report.View';
+
+/** What the address of the history asks for (UX-020 "Semana | Mes"): the week of a day (`?semana=`), else a month (`?mes=`, or the current one). */
+export type HistoryView = { mode: 'week'; day: string } | { mode: 'month'; month: string };
+
+/**
+ * SUPUESTO: the month stays what `/mi/historial` opens (the route of BLK-F1-022 part 22b, `?mes=`), and the week has its own parameter, as UX-055
+ * (`?semana=`, any day of it). A week also wins over a month when both come, and anything else is the current month.
+ */
+export function historyViewOf(search: URLSearchParams, today: string): HistoryView {
+  const day = validDate(search.get('semana'));
+  return day === null
+    ? { mode: 'month', month: validMonth(search.get('mes')) ?? today.slice(0, 7) }
+    : { mode: 'week', day };
+}
+
+/** The address of a view of the history; the current month leaves the address. */
+export function historySearchOf(view: HistoryView, today: string): Record<string, string> {
+  if (view.mode === 'week') {
+    return { semana: view.day };
+  }
+
+  return view.month === today.slice(0, 7) ? {} : { mes: view.month };
+}
 
 /**
  * SUPUESTO (09 §3 gives no web route to UX-055): the workdays of a worker hang from the person (09 §3.5 "Personas → Ficha → Jornada"), by week with
@@ -99,6 +143,132 @@ export function weekRange(day: string, weekStartDay: number, today: string): Day
   return { from, to, shown: datesOf(from, to < today ? to : today) };
 }
 
+/**
+ * The weeks of a month as a calendar shows them (UX-020 item 5): from the first day of the week of the tenant (`week_start_day`, RN-006: never a
+ * constant), seven dates each, null for a day of the month before or after.
+ */
+export function calendarOf(month: string, weekStartDay: number): (string | null)[][] {
+  const first = `${month}-01`;
+  const last = addDays(addMonths(first, 1), -1);
+  const weeks: (string | null)[][] = [];
+  for (let start = startOfWeek(first, weekStartDay); start <= last; start = addDays(start, 7)) {
+    weeks.push(
+      Array.from({ length: 7 }, (_, place) => {
+        const date = addDays(start, place);
+        return date.startsWith(month) ? date : null;
+      }),
+    );
+  }
+
+  return weeks;
+}
+
+/** The ISO days of a week (1 Monday … 7 Sunday) in the order of the tenant, from its first day. */
+export function weekdaysFrom(weekStartDay: number): number[] {
+  return Array.from({ length: 7 }, (_, place) => ((weekStartDay - 1 + place) % 7) + 1);
+}
+
+/** The names the texts give to the ISO days, 1 Monday … 7 Sunday. */
+export const WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+/**
+ * The one mark of a day in the calendar (UX-020 "icono por día"), by what a worker most needs to see first: a dispute, then a missing punch, a punch
+ * under review, a correction and a workday in progress (RN-031); "calculada" when it has none of them, and "none" without a calculated workday
+ * (`PA-022-3`). The words of every flag still go with the day, in its name and in the alternative list.
+ */
+export type DayMark =
+  'dispute' | 'incomplete' | 'review' | 'corrected' | 'open' | 'calculated' | 'none';
+
+/** The marks in the order of the legend. */
+export const DAY_MARKS: readonly DayMark[] = [
+  'dispute',
+  'incomplete',
+  'review',
+  'corrected',
+  'open',
+  'calculated',
+  'none',
+];
+
+const MARK_FLAGS: readonly [string, DayMark][] = [
+  ['Disputed', 'dispute'],
+  ['Incomplete', 'incomplete'],
+  ['Provisional', 'review'],
+  ['Corrected', 'corrected'],
+  ['Open', 'open'],
+];
+
+/** The mark of a date by its calculated workdays (a double shift takes the flags of both). */
+export function dayMarkOf(items: readonly WorkdayView[]): DayMark {
+  if (items.length === 0) {
+    return 'none';
+  }
+
+  const flags = new Set(items.flatMap((item) => item.flags));
+  return MARK_FLAGS.find(([flag]) => flags.has(flag))?.[1] ?? 'calculated';
+}
+
+/** The flags of RN-031 in words, as the badges and chips of a day say them; null for one this web does not know yet (left out, never misnamed). */
+export function flagText(t: Translate, flag: string): string | null {
+  switch (flag) {
+    case 'Open':
+      return t(($) => $.page.workdays.summary.flags.Open);
+    case 'Incomplete':
+      return t(($) => $.workday.flag.incomplete);
+    case 'Provisional':
+      return t(($) => $.punch.status.underReview);
+    case 'Corrected':
+      return t(($) => $.workday.flag.corrected);
+    case 'Disputed':
+      return t(($) => $.workday.flag.disputed);
+    case 'PostClose':
+      return t(($) => $.page.workdays.summary.flags.PostClose);
+    case 'NoAgreement':
+      return t(($) => $.agreement.status.missing);
+    case 'Exempt':
+      return t(($) => $.page.workdays.summary.flags.Exempt);
+    default:
+      return null;
+  }
+}
+
+/** The kind of a day with a workday as a chip of UX-020 ("Descanso", "Festivo", "No laborable"); null on a working day or a kind it does not know. */
+export function dayKindChipOf(
+  t: Translate,
+  workday: Pick<WorkdayView, 'dayKind' | 'isHoliday'>,
+): string | null {
+  if (workday.isHoliday || workday.dayKind === 'Holiday') {
+    return t(($) => $.page.workdays.days.dayKinds.Holiday);
+  }
+
+  switch (workday.dayKind) {
+    case 'RestDay':
+      return t(($) => $.page.workdays.days.dayKinds.RestDay);
+    case 'NonWorkingDay':
+      return t(($) => $.page.workdays.days.dayKinds.NonWorkingDay);
+    default:
+      return null;
+  }
+}
+
+/**
+ * The state of a date in words, for the name of its day in the calendar: "Sin jornada calculada"; else the kind of the day when it is not a working
+ * one and every flag of its workdays, or "Sin marcas" when it has none.
+ */
+export function dayStateText(t: Translate, items: readonly WorkdayView[]): string {
+  if (items.length === 0) {
+    return t(($) => $.page.workdays.history.calendar.marks.none);
+  }
+
+  const words = [
+    ...new Set([
+      ...items.flatMap((item) => dayKindChipOf(t, item) ?? []),
+      ...items.flatMap((item) => item.flags.flatMap((flag) => flagText(t, flag) ?? [])),
+    ]),
+  ];
+  return words.length === 0 ? t(($) => $.page.workdays.days.noFlags) : words.join(', ');
+}
+
 /** The calculated workdays of each date, by their place in the date (above 1, a double shift, RN-005). */
 export function byDate(items: readonly WorkdayView[]): Map<string, WorkdayView[]> {
   const dates = new Map<string, WorkdayView[]>();
@@ -131,6 +301,18 @@ export function timeText(
 ): string {
   const time = formatTime(value.occurredAt, zone);
   return value.isEstimated ? t(($) => $.time.estimated, { time }) : time;
+}
+
+/**
+ * A date of the calendar of the month in words, "Jueves 10 de diciembre de 2026": the number the cell shows is a word of its name (WCAG 2.5.3, «Label
+ * in Name»), which "Jueves 07/12/2026" is not for the 7th.
+ */
+export function calendarDayText(t: Translate, date: string): string {
+  return t(($) => $.page.workdays.history.calendar.date, {
+    weekday: weekdayText(t, date),
+    number: String(Number(date.slice(8, 10))),
+    month: formatMonth(`${date.slice(0, 7)}-01`),
+  });
 }
 
 /** A date in words with its weekday: "Jueves 10/12/2026". */
@@ -490,13 +672,21 @@ export function proposedText(
   return type === null ? null : t(($) => $.page.workdays.timeline.correction.value.type, { type });
 }
 
-/** What the API answered instead of a day or a list: not found (or out of the scope: 07 never tells which), no permission, or anything else. */
-export function failureOf(error: ApiProblem): 'notFound' | 'forbidden' | 'other' {
-  if (error.status === 404) {
-    return 'notFound';
+/**
+ * What the API answered instead of a day or a list: not found (or out of the scope: 07 never tells which), no permission, the session that ended (any
+ * 401: 09 §2.5 "Sesión vencida", as in BLK-F1-022 part 22e-1), or anything else.
+ */
+export function failureOf(error: ApiProblem): 'notFound' | 'forbidden' | 'sessionEnded' | 'other' {
+  switch (error.status) {
+    case 404:
+      return 'notFound';
+    case 403:
+      return 'forbidden';
+    case 401:
+      return 'sessionEnded';
+    default:
+      return 'other';
   }
-
-  return error.status === 403 ? 'forbidden' : 'other';
 }
 
 /** The dates a range asks the API for: those it shows (07: up to 31 days); null when it shows none (a month or a week still ahead). */
@@ -506,13 +696,65 @@ function paramsOf(range: DayRange): { from: string; to: string } | null {
 }
 
 /** The calculated workdays of the worker in a range (07 `GET /me/workdays`, Punch.ViewOwn): read when asked, never polled. */
-export function useMyWorkdays(range: DayRange) {
-  const params = paramsOf(range);
+export function useMyWorkdays(range: DayRange | null, enabled = true) {
+  const params = range === null ? null : paramsOf(range);
   return useQuery<WorkdayPage, ApiProblem>({
     queryKey: getMeListWorkdaysQueryKey(params ?? undefined),
     queryFn: ({ signal }) => meListWorkdays(params ?? undefined, { signal }),
-    enabled: params !== null,
+    enabled: enabled && params !== null,
   });
+}
+
+/**
+ * The first day of the week of the tenant for the worker (`week_start_day` of the regulatory catalog, RN-006: never a constant): 07 `GET /me/summary`
+ * says it in `weekStart` by week, so the summary of today by week tells it, as `useWeekStart` of the reports does for HR with a report. Read once.
+ * SUPUESTO: the one in force today serves every week of the history, as in UX-055; the summary of each week still counts by its own (part 27b-2).
+ */
+export function useMyWeekStart(enabled: boolean, today: string) {
+  const params: MeGetSummaryParams = { granularity: 'week', from: today, to: today };
+  return useQuery<number | null, ApiProblem>({
+    queryKey: [...getMeGetSummaryQueryKey(params), 'weekStart'],
+    queryFn: async ({ signal }) => isoWeekStart((await meGetSummary(params, { signal })).weekStart),
+    enabled,
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * The summary of the worker for the days a range shows (07 `GET /me/summary`, Report.View over themselves; part 27b-2): by week for a week, by month
+ * for a month, from its first day to today at most (a day still ahead has nothing to count). Read when asked, never polled.
+ */
+export function useMySummary(
+  range: DayRange | null,
+  granularity: 'week' | 'month',
+  enabled: boolean,
+) {
+  const shown = range === null ? null : paramsOf(range);
+  const params: MeGetSummaryParams | undefined =
+    shown === null ? undefined : { granularity, ...shown };
+  return useQuery<MySummaryView, ApiProblem>({
+    queryKey: getMeGetSummaryQueryKey(params),
+    queryFn: ({ signal }) => meGetSummary(params, { signal }),
+    enabled: enabled && params !== undefined,
+  });
+}
+
+/** A count of a metric of 07 (`met/v1`: the numerator of a count is the count itself); null when the API has no source for it, never 0. */
+export function countOfMetric(metric: ReportMetricView | null): number | null {
+  return metric === null ? null : countOf(metric.numerator);
+}
+
+/** The minutes of a sum of hours of 07 (MET-017, MET-018: the numerator is in minutes); null when the API has no source for it, never 0. */
+export const minutesOfMetric = countOfMetric;
+
+/** A difference of minutes as 09 §2.5 writes a duration, with its sign: "+1 h 10 min", "−7 h 50 min", "0 min". */
+export function signedDuration(minutes: number): string {
+  const text = formatDuration(Math.abs(minutes));
+  if (minutes < 0) {
+    return `−${text}`;
+  }
+
+  return minutes > 0 ? `+${text}` : text;
 }
 
 /** A day of the worker (07 `GET /me/workdays/{workdayDate}`); a date that is no date is not asked for. */
