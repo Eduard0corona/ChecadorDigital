@@ -256,6 +256,9 @@ internal static class OperationFixtures
         // API-Approvals (BLK-F1-019 part 19h-1): the inbox of the person; no ids, and empty without steps.
         ["Approvals_Inbox"] = new(),
 
+        // The detail of a step (BLK-F2-004 part 4f-2): the step of a seeded request, which whoever reaches it reads (200); another tenant, 404 (SEC-003).
+        ["Approvals_Get"] = new() { Seed = static (database, tenant) => ApprovalStepAsync(database, tenant) },
+
         // The decision of a step (part 19h-3): a step of HR of the scope about a seeded request of the worker, which waits for its approval, so whoever
         // reaches the step decides it (200) and the second credential gets the same answer with the same key; another tenant, 404 (SEC-003).
         ["Approvals_Approve"] = new()
