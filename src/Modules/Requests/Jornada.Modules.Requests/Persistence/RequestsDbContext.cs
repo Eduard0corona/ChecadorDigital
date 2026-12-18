@@ -1,4 +1,5 @@
 using Jornada.Application;
+using Jornada.Modules.Requests.Domain.Requests;
 using Jornada.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,8 +7,8 @@ namespace Jornada.Modules.Requests.Persistence;
 
 /// <summary>
 /// The context of the <c>req</c> schema (06 §3.8), with the tenant filter and row-level security of <see cref="TenantDbContext"/>: today the steps of the
-/// approvals of the subjects of other modules (BLK-F1-019 part 19h-1, ADR-020), the comments of their decisions (part 19h-3), and the delegations and the
-/// escalations of the steps (BLK-F2-004 part 4b).
+/// approvals of the subjects of other modules (BLK-F1-019 part 19h-1, ADR-020), the comments of their decisions (part 19h-3), the delegations and the
+/// escalations of the steps (BLK-F2-004 part 4b), and the base of the requests with their events (part 4e-1).
 /// </summary>
 internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> options, ITenantContext tenantContext, UnitOfWorkConnection? unitOfWork = null)
     : TenantDbContext(options, tenantContext, unitOfWork)
@@ -22,6 +23,10 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
 
     internal DbSet<ApprovalEscalationRecord> ApprovalEscalations => Set<ApprovalEscalationRecord>();
 
+    internal DbSet<RequestRecord> Requests => Set<RequestRecord>();
+
+    internal DbSet<RequestEventRecord> RequestEvents => Set<RequestEventRecord>();
+
     /// <inheritdoc />
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -31,6 +36,8 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
         ConfigureRequestNote(modelBuilder);
         ConfigureApprovalDelegation(modelBuilder);
         ConfigureApprovalEscalation(modelBuilder);
+        ConfigureRequest(modelBuilder);
+        ConfigureRequestEvent(modelBuilder);
     }
 
     // 06 ENT-ApprovalStep: the two filtered indexes are the inbox (a user, and an employee: DirectManager and ManagerOfManager); the third finds the steps of
@@ -188,6 +195,90 @@ internal sealed class RequestsDbContext(DbContextOptions<RequestsDbContext> opti
 
             entity.Property(static escalation => escalation.Id).ValueGeneratedNever();
             entity.Property(static escalation => escalation.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
+        });
+
+    // 06 ENT-Request (part 4e-1): the base of every request, mutable (06 §5.1), without its subtypes. The database keeps what the common machine says
+    // without the day (RequestChecks): the vocabularies, a status its type may have, the two dates in order, the resolution and the level of a pending
+    // request. Clustered by its tenant first (06 §1.4) through the key its events refer to with their tenant (as UQ_ApprovalStep_TenantId_Id); the two
+    // indexes of 06 find the requests of a worker by date and the pending ones by expiry; the client key submits a request once per tenant (06: UQ).
+    private static void ConfigureRequest(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<RequestRecord>(entity =>
+        {
+            entity.ToTable("Request", static table =>
+            {
+                table.HasCheckConstraint("CK_Request_RequestType", RequestChecks.RequestTypeCheck);
+                table.HasCheckConstraint("CK_Request_Origin", RequestChecks.OriginCheck);
+                table.HasCheckConstraint("CK_Request_Status", RequestChecks.StatusCheck);
+                table.HasCheckConstraint("CK_Request_StatusOfType", RequestChecks.StatusOfTypeCheck);
+                table.HasCheckConstraint("CK_Request_EffectiveDates", RequestChecks.EffectiveDatesCheck);
+                table.HasCheckConstraint("CK_Request_Resolution", RequestChecks.ResolutionCheck);
+                table.HasCheckConstraint("CK_Request_CurrentLevel", RequestChecks.CurrentLevelCheck);
+                table.HasCheckConstraint("CK_Request_RouteSnapshotJson", RequestChecks.RouteSnapshotJsonCheck);
+            });
+
+            entity.HasKey(static request => request.Id).IsClustered(false);
+            entity.Property(static request => request.Id).ValueGeneratedNever();
+            entity.HasAlternateKey(static request => new { request.TenantId, request.Id }).HasName("UQ_Request_TenantId_Id").IsClustered();
+            entity.HasIndex(static request => new { request.TenantId, request.EmployeeId, request.EffectiveFrom })
+                .HasDatabaseName("IX_Request_TenantId_EmployeeId_EffectiveFrom");
+            entity.HasIndex(static request => new { request.TenantId, request.Status, request.ExpiresAtUtc })
+                .HasDatabaseName("IX_Request_TenantId_Status_ExpiresAtUtc")
+                .HasFilter($"[Status] = '{nameof(RequestStatus.Pending)}'");
+            entity.HasIndex(static request => new { request.TenantId, request.ClientRequestId })
+                .HasDatabaseName("UQ_Request_TenantId_ClientRequestId")
+                .IsUnique()
+                .HasFilter("[ClientRequestId] IS NOT NULL");
+
+            entity.Property(static request => request.RequestType).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static request => request.Origin).HasMaxLength(RequestsVocabulary.RequestOriginLength).IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static request => request.Status).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static request => request.ReasonCode).HasMaxLength(RequestsVocabulary.ReasonCodeLength).IsUnicode(false)
+                .UseCollation(BinaryCollation);
+            entity.Property(static request => request.RouteSnapshotJson).IsRequired();
+            entity.Property(static request => request.CreatedAtUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(static request => request.RowVersion).IsRowVersion();
+        });
+
+    // 06 ENT-RequestEvent (part 4e-1): append-only (06 §5.1), one row per act on a request, with the block [E]. The database keeps the rows of the common
+    // machine (RequestChecks.TransitionCheck), that the system only expires (D14: no tacit acceptance), and that only an approver decides a level or acts
+    // by delegation. Clustered by its request and its time, which also serves its foreign key to the request, which carries the tenant.
+    private static void ConfigureRequestEvent(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<RequestEventRecord>(entity =>
+        {
+            entity.ToTable("RequestEvent", static table =>
+            {
+                table.HasCheckConstraint("CK_RequestEvent_EventType", RequestChecks.EventTypeCheck);
+                table.HasCheckConstraint("CK_RequestEvent_FromStatus", RequestChecks.FromStatusCheck);
+                table.HasCheckConstraint("CK_RequestEvent_ToStatus", RequestChecks.ToStatusCheck);
+                table.HasCheckConstraint("CK_RequestEvent_Transition", RequestChecks.TransitionCheck);
+                table.HasCheckConstraint("CK_RequestEvent_ActorKind", RequestChecks.ActorKindCheck);
+                table.HasCheckConstraint("CK_RequestEvent_Actor", RequestChecks.ActorCheck);
+                table.HasCheckConstraint("CK_RequestEvent_Level", RequestChecks.LevelCheck);
+                table.HasCheckConstraint("CK_RequestEvent_DelegatedFrom", RequestChecks.DelegatedFromCheck);
+                table.HasCheckConstraint("CK_RequestEvent_PayloadJson", RequestChecks.PayloadJsonCheck);
+
+                // The protection of an append-only table (db/security, 06 §5.1): EF Core saves without OUTPUT.
+                table.HasTrigger("TR_RequestEvent_AppendOnly");
+            });
+
+            entity.HasKey(static requestEvent => requestEvent.Id).IsClustered(false);
+            entity.HasIndex(static requestEvent => new { requestEvent.TenantId, requestEvent.RequestId, requestEvent.RecordedAtUtc, requestEvent.Id })
+                .HasDatabaseName("CIX_RequestEvent")
+                .IsUnique()
+                .IsClustered();
+            entity.HasOne<RequestRecord>()
+                .WithMany()
+                .HasForeignKey(static requestEvent => new { requestEvent.TenantId, requestEvent.RequestId })
+                .HasPrincipalKey(static request => new { request.TenantId, request.Id })
+                .HasConstraintName("FK_RequestEvent_Request")
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.Property(static requestEvent => requestEvent.Id).ValueGeneratedNever();
+            entity.Property(static requestEvent => requestEvent.EventType).HasMaxLength(32).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static requestEvent => requestEvent.FromStatus).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static requestEvent => requestEvent.ToStatus).HasMaxLength(24).IsUnicode(false).UseCollation(BinaryCollation);
+            entity.Property(static requestEvent => requestEvent.ActorKind).HasMaxLength(16).IsUnicode(false).UseCollation(BinaryCollation);
         });
 
     private static string Quoted(IEnumerable<string> values) => string.Join(", ", values.Select(static value => $"'{value}'"));

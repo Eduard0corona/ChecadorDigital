@@ -262,6 +262,10 @@ internal static class PersonalDataInventory
         // (part 33i-1e-3), registered by Requests before part 4c writes a delegation or part 4j an escalation of real data (D56).
         Handled(DataCategory.Requests, "req.ApprovalDelegation", "req.ApprovalEscalation");
 
+        // The requests and their events (BLK-F2-004 part 4e-1 creates their base, with no writer yet). SUPUESTO 72 of the note of BLK-F2-004: their handlers
+        // come with a part of 33i-1, before the first subtype (BLK-F2-005) writes a request of real data (D56), as those of part 4b did.
+        Pending(DataCategory.Requests, AccessPart, "req.Request", "req.RequestEvent");
+
         // The ARCO requests about the worker, with their events, their resolutions and their runs, with their handlers (part 33i-1e-1).
         Handled(DataCategory.Requests, "compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun");
 
@@ -269,7 +273,6 @@ internal static class PersonalDataInventory
         // the notifications, or the reconciliation would give the notice again). Since BLK-F1-033 part 33i-1d-2a its handler delivers it to its worker and
         // keeps it: the dissociation keeps the pseudonymous row (it has no note), and nothing deletes it (PA-021-30 of the note of BLK-F1-021).
         Handled(DataCategory.Requests, "notif.MissingPunchEscalationNotice");
-        Future(DataCategory.Requests, "BLK-F2-004", "req.Request", "req.RequestEvent");
         Future(DataCategory.Requests, "BLK-F2-005", "att.Incident", "att.LateArrivalNotice", "att.EarlyDepartureNotice", "att.Justification");
         Future(DataCategory.Requests, "BLK-F2-008", "req.VacationEntitlementPeriod", "req.VacationLedgerEntry", "req.VacationBalance", "req.VacationStatement");
         Future(DataCategory.Requests, "BLK-F2-010", "req.Absence", "att.AbsenceNotice", "att.UnjustifiedAbsence");

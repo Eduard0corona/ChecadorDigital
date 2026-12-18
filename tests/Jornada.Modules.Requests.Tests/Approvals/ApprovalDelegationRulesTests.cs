@@ -142,6 +142,7 @@ public sealed class ApprovalDelegationRulesTests
         ListApprovalDelegationsHandler.After(cursor).ShouldBe((new DateOnly(2027, 5, 10), id));
         ListApprovalDelegationsHandler.After(new Jornada.Infrastructure.Http.NameCursor("2027-05-10", id).Encode("approvals")).ShouldBeNull("of another list");
         ListApprovalDelegationsHandler.After(new Jornada.Infrastructure.Http.NameCursor("mayo", id).Encode("approval-delegations")).ShouldBeNull();
+        ListApprovalDelegationsHandler.After(new Jornada.Infrastructure.Http.NameCursor("0000-01-01", id).Encode("approval-delegations")).ShouldBeNull("the year 0 has no DateOnly");
         ListApprovalDelegationsHandler.After("not-a-cursor").ShouldBeNull();
     }
 
