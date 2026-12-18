@@ -53,6 +53,7 @@ public sealed class ApprovalEscalationSchemaTests(SqlServerFixture sql)
             ("the system acts for no user", [("ApprovalStepId", $"'{other}'"), ("EscalationLevel", "2"), ("ActorUserId", "NEWID()")]),
             ("nor on behalf of one", [("ApprovalStepId", $"'{other}'"), ("EscalationLevel", "2"), ("OnBehalfOfUserId", "NEWID()")]),
             ("an actor outside 06", [("ApprovalStepId", $"'{other}'"), ("EscalationLevel", "2"), ("ActorKind", "'Job'")]),
+            ("another case: case-sensitive although the database collation is not (EF could not read it back)", [("ApprovalStepId", $"'{other}'"), ("EscalationLevel", "2"), ("ActorKind", "'system'")]),
             ("a step that does not exist", [("ApprovalStepId", "NEWID()")]),
             ("a step of another tenant: the foreign key carries the tenant, as row-level security does not check it", [("ApprovalStepId", $"'{ofTenantB}'")]),
         };
