@@ -310,10 +310,15 @@ public sealed class AuthorityExportGeneratorTests
     [Fact]
     public async Task A_file_in_a_format_this_deployment_does_not_write_fails_with_its_code_before_anything_is_written()
     {
+        // The PDF waits for part 29h-2 (D62); the CSV and the XLSX before it are not written either.
         var plan = Plan() with
         {
             Template = new ExportTemplateDefinition(
-                [ExportSources.File("jornadas", ExportVocabulary.Workdays), ExportSources.File("pdf", ExportVocabulary.Workdays, ExportFileFormat.Pdf)]),
+            [
+                ExportSources.File("jornadas", ExportVocabulary.Workdays),
+                ExportSources.File("hoja", ExportVocabulary.Workdays, ExportFileFormat.Xlsx),
+                ExportSources.File("pdf", ExportVocabulary.Workdays, ExportFileFormat.Pdf),
+            ]),
         };
         var files = new ExportFiles();
 
@@ -321,7 +326,96 @@ public sealed class AuthorityExportGeneratorTests
             () => Generator(sources).GenerateAsync(plan, files.Open, TestContext.Current.CancellationToken));
 
         failure.Code.ShouldBe(ExportGenerationErrors.FormatNotSupported);
+        failure.Message.ShouldBe("The export file pdf is a Pdf; this deployment writes CSV and XLSX files only.");
         files.Opened.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_xlsx_file_of_the_template_is_written_with_its_extension_and_type_and_says_cell_by_cell_what_its_csv_says()
+    {
+        sources.Ledger.Chain(Ana, 1, 2, 3, 4, 5, 6, 7);
+        sources.Ledger.Chain(Carla, 1, 2);
+        var csv = await GenerateAsync(Plan(workSites: [Monterrey], coordinates: true));
+        var plan = Plan(workSites: [Monterrey], coordinates: true) with
+        {
+            Template = new ExportTemplateDefinition(
+            [
+                ExportSources.File("jornadas", ExportVocabulary.Workdays, ExportFileFormat.Xlsx),
+                ExportSources.File("marcajes", ExportVocabulary.Punches, ExportFileFormat.Xlsx, withReferences: true),
+                ExportSources.File("trabajadores", ExportVocabulary.Employees),
+            ]),
+        };
+        var withReferences = plan with
+        {
+            Template = new ExportTemplateDefinition([ExportSources.File("marcajes", ExportVocabulary.Punches, withReferences: true)]),
+        };
+        var csvWithReferences = await GenerateAsync(withReferences);
+
+        var (export, files) = await GenerateAsync(plan);
+
+        files.Opened.ShouldBe(
+        [
+            ("jornadas.xlsx", AuthorityExportGenerator.XlsxContentType),
+            ("marcajes.xlsx", AuthorityExportGenerator.XlsxContentType),
+            ("trabajadores.csv", AuthorityExportGenerator.CsvContentType),
+        ]);
+        AuthorityExportGenerator.XlsxContentType.ShouldBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        export.Files.Select(static file => (file.FileName, file.ContentType, file.RowCount)).ShouldBe(
+        [
+            ("jornadas.xlsx", AuthorityExportGenerator.XlsxContentType, 4),
+            ("marcajes.xlsx", AuthorityExportGenerator.XlsxContentType, 6),
+            ("trabajadores.csv", AuthorityExportGenerator.CsvContentType, 3),
+        ]);
+        files.Committed.ShouldBe(["jornadas.xlsx", "marcajes.xlsx", "trabajadores.csv"]);
+        foreach (var file in export.Files)
+        {
+            var written = files.Written[file.FileName];
+            written.Closed.ShouldBeTrue(file.FileName);
+            file.Sha256.ShouldBe(SHA256.HashData(written.Bytes), file.FileName);
+            file.SizeBytes.ShouldBe(written.Bytes.LongLength, file.FileName);
+        }
+
+        // Each sheet is named after its file, has the headers of the CSV and, cell by cell, says what the CSV says, a date as a date, minutes as numbers
+        // and a coordinate as a number, the instants with their offsets and the references to the chain as text.
+        Same(files.Written["jornadas.xlsx"].Bytes, "jornadas", csv.Files.Written["jornadas.csv"].Bytes);
+        Same(files.Written["marcajes.xlsx"].Bytes, "marcajes", csvWithReferences.Files.Written["marcajes.csv"].Bytes);
+        var workdays = Xlsx.Read(files.Written["jornadas.xlsx"].Bytes);
+        var (headers, workday) = (workdays.Rows[0].Select(static cell => cell.Value).ToList(), workdays.Rows[1]);
+        workday[headers.IndexOf("workday.date")].IsNumber.ShouldBeTrue();
+        workday[headers.IndexOf("workday.effectiveMinutes")].IsNumber.ShouldBeTrue();
+        workday[headers.IndexOf("workday.exempt")].Type.ShouldBe("b");
+        workday[headers.IndexOf("workday.start")].IsText.ShouldBeTrue();
+        var punches = Xlsx.Read(files.Written["marcajes.xlsx"].Bytes);
+        var punchHeaders = punches.Rows[0].Select(static cell => cell.Value).ToList();
+        var latitude = punchHeaders.IndexOf("punch.latitude");
+        punches.Rows.Skip(1).ShouldAllBe(row => row[latitude].IsNumber || row[latitude].Value == null);
+        punches.Rows.Skip(1).ShouldContain(row => row[latitude].IsNumber, "the coordinates were asked for");
+        punches.Rows.Skip(1).ShouldAllBe(row => row[punchHeaders.IndexOf(ExportVocabulary.PunchEntryHash)].IsText);
+        export.RowCount.ShouldBe(13);
+    }
+
+    [Fact]
+    public async Task An_xlsx_file_with_more_rows_than_a_sheet_holds_fails_with_its_code_and_is_not_committed()
+    {
+        var plan = Plan(workSites: [Monterrey]) with
+        {
+            Template = new ExportTemplateDefinition(
+            [
+                ExportSources.File("trabajadores", ExportVocabulary.Employees, ExportFileFormat.Xlsx),
+                ExportSources.File("marcajes", ExportVocabulary.Punches, ExportFileFormat.Xlsx),
+            ]),
+        };
+        var files = new ExportFiles();
+        var generator = new AuthorityExportGenerator(sources.Organization, sources.Attendance, sources.TimeTracking, sources.Ledger) { MaxSheetRows = 5 };
+
+        var failure = await Should.ThrowAsync<ExportGenerationException>(
+            () => generator.GenerateAsync(plan, files.Open, TestContext.Current.CancellationToken));
+
+        (failure.Code, failure.Message).ShouldBe((ExportGenerationErrors.FileTooLarge, "The export file marcajes has more than the 5 rows a sheet holds."));
+        files.Opened.Select(static opened => opened.Name).ShouldBe(["trabajadores.xlsx", "marcajes.xlsx"]);
+        files.Committed.ShouldBe(["trabajadores.xlsx"], "3 workers fit; the 6 punches do not, and their file is closed without its commit");
+        files.Written["marcajes.xlsx"].Closed.ShouldBeTrue();
+        ExportGenerationErrors.FileTooLarge.Length.ShouldBeLessThanOrEqualTo(64, "it fits in rep.ExportJob.ErrorCode");
     }
 
     [Fact]
@@ -576,6 +670,23 @@ public sealed class AuthorityExportGeneratorTests
         var files = new ExportFiles();
         var export = await Generator(sources).GenerateAsync(plan, files.Open, TestContext.Current.CancellationToken);
         return (export, files);
+    }
+
+    // The sheet of an XLSX file, named after its file, says cell by cell what the CSV of the same file says (Xlsx.AsCsvText reads each cell from its XML).
+    private static void Same(byte[] xlsx, string name, byte[] csv)
+    {
+        var sheet = Xlsx.Read(xlsx);
+        sheet.Name.ShouldBe(name);
+        var rows = Csv.Read(csv);
+        var headers = sheet.Rows[0].Select(static cell => cell.Value ?? string.Empty).ToList();
+        headers.ShouldBe(rows[0].Keys);
+        sheet.Rows.Count.ShouldBe(rows.Count + 1);
+        for (var index = 0; index < rows.Count; index++)
+        {
+            sheet.Rows[index + 1].Select(static cell => cell.AsCsvText()).ShouldBe(rows[index].Values, $"{name} row {index + 1}");
+        }
+
+        sheet.Rows.SelectMany(static cells => cells).ShouldAllBe(static cell => !cell.Formula);
     }
 
     /// <summary>Ana's punches.</summary>

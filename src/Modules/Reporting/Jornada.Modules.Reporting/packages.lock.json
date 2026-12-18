@@ -14,6 +14,15 @@
         "resolved": "10.11.0",
         "contentHash": "F4P+uZgDFnKfmHm0ReWJNSVXAlZmknQgkkrmEDtAdxWvVPCSZL7UPAY7Ewf8zs5qwPCGaYopZiRiPg2YGCfuhA=="
       },
+      "MiniExcel.OpenXml": {
+        "type": "Direct",
+        "requested": "[2.0.1, )",
+        "resolved": "2.0.1",
+        "contentHash": "Wq8XtVNs/ozA32JfdPy8DQG1d7PPdL2EzDOCRlECOOlIiLs4fJvefNJCI+2LrWeOUDzqafMtW0PeB77NEeJj2g==",
+        "dependencies": {
+          "MiniExcel.Core": "2.0.1"
+        }
+      },
       "Apache.Arrow": {
         "type": "Transitive",
         "resolved": "22.1.0",
@@ -140,6 +149,11 @@
         "type": "Transitive",
         "resolved": "1.0.0",
         "contentHash": "N4KeF3cpcm1PUHym1RmakkzfkEv3GRMyofVv40uXsQhCQeglr2OHNcUk2WOG51AKpGO8ynGpo9M/kFXSzghwug=="
+      },
+      "MiniExcel.Core": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "THe8j1xqrPPSB4im4ATqOW14vPo2SkYhazkZ6FTaZzUW8N4FpjVNir2Ge/kO8bZQdojSXXN2FfO0BsVzFMAWEg=="
       },
       "OpenIddict.Abstractions": {
         "type": "Transitive",
