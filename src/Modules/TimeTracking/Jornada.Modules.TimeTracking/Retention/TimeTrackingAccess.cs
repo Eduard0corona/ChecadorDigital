@@ -1,4 +1,6 @@
 using Jornada.Modules.Compliance.Contracts.Retention;
+using Jornada.Modules.TimeTracking.Domain;
+using Jornada.Modules.TimeTracking.Domain.Corrections;
 using Jornada.Modules.TimeTracking.Persistence;
 using Jornada.Modules.TimeTracking.Punches;
 using NodaTime;
@@ -30,9 +32,29 @@ namespace Jornada.Modules.TimeTracking.Retention;
 /// and the status of its evidence go with it (RN-007: <c>ServerObserved</c>, or <c>UnanchoredEstimate</c> for a time agreed in a correction, which is never
 /// certified), and the package derives nothing from them. Nothing of it reaches a log.
 /// </para>
+/// <para>
+/// What another person wrote or brought is withheld, and the record says so (part 33i-1b-2): the text of a note that is neither the titular's nor addressed to
+/// them by the norm (<c>textWithheld</c>), the device, the commitment of the address and the reauthentication of another actor in an event of a correction
+/// (<c>actorEvidenceWithheld</c>), and the signal, severity, weight and detail of a risk signal (<c>riskWithheld</c>). The salt of a note is never
+/// delivered: it is the secret of its commitment.
+/// </para>
 /// </remarks>
 internal static class TimeTrackingAccess
 {
+    // The notes whose text is the titular's (D30: theirs) or addressed to them by the norm (RN-160, RN-161, RN-164, RN-187): the comment of their punch,
+    // their annotation, the reason of a correction of their record (committed in the content they accept), the answer to a correction (their own rejection,
+    // or the answer of the approver to their request) and the justification of HR, which RN-164 notifies to them. Every other kind is withheld.
+    private static readonly HashSet<string> DeliveredNoteKinds = new(StringComparer.Ordinal)
+    {
+        PunchNoteKinds.PunchComment,
+        PunchNoteKinds.PunchAnnotation,
+        PunchNoteKinds.CorrectionReason,
+        PunchNoteKinds.CorrectionResponse,
+        PunchNoteKinds.EmployerResolution,
+    };
+
+    private static readonly string TitularRole = nameof(CorrectionActors.AffectedEmployee);
+
     /// <summary>
     /// A punch of the titular (06 ENT-Punch), by its id, whatever its status (D18): its type, channel and time with the evidence of that time (RN-007), its
     /// folio, the context of the day, its verification, its initial status (RN-144) with its score withheld (RN-143, 08 §4.6), its place in the chain with the hash of its envelope
@@ -174,6 +196,119 @@ internal static class TimeTrackingAccess
             ("hasEvidence", PersonalDataValue.Boolean(row.HasEvidence)),
             ("updatedAt", Utc(row.UpdatedAtUtc))));
     }
+
+    /// <summary>
+    /// A correction of the record of the titular (06 ENT-PunchCorrection; RN-160, RN-161, RN-187), by its id, whoever proposed it: what it changes (its kind,
+    /// the punch it targets, whose original value is that punch in <c>time.Punch</c>, and the proposed type, time and date), the proposed time with the
+    /// evidence of that time (RN-007: a time a person declares is an estimate without an anchor, <c>Unverifiable</c> and <c>UnanchoredEstimate</c>, never
+    /// certified, as <c>CorrectionApplier</c> records it once applied), its reason (a code, and its note by id), its origin, its place in a chain of
+    /// counterproposals, the hash of the content the titular accepts or rejects, its status with its deadline, when it was applied and the punch it created.
+    /// Never who proposed it (<c>ProposedByUserId</c>, <see cref="DataCategory.Audit"/>).
+    /// </summary>
+    public static PersonalDataRecord Record(PunchCorrection row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var proposedTime = row.ProposedOccurredAtUtc is not null;
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("workdayDate", Day(row.WorkdayDate)),
+            ("kind", PersonalDataValue.Text(row.Kind)),
+            ("targetPunchId", PersonalDataValue.Id(row.TargetPunchId)),
+            ("proposedPunchType", PersonalDataValue.Text(row.ProposedPunchType)),
+            ("proposedOccurredAt", Utc(row.ProposedOccurredAtUtc)),
+            ("proposedTimeSource", PersonalDataValue.Text(proposedTime ? PunchVocabulary.Unverifiable : null)),
+            ("proposedTimeEvidenceStatus", PersonalDataValue.Text(proposedTime ? PunchVocabulary.UnanchoredEstimate : null)),
+            ("proposedWorkdayDate", Day(row.ProposedWorkdayDate)),
+            ("reasonCode", PersonalDataValue.Text(row.ReasonCode)),
+            ("reasonNoteId", PersonalDataValue.Id(row.ReasonNoteId)),
+            ("origin", PersonalDataValue.Text(row.Origin)),
+            ("proposedAt", Utc(row.ProposedAtUtc)),
+            ("parentCorrectionId", PersonalDataValue.Id(row.ParentCorrectionId)),
+            ("batchId", PersonalDataValue.Id(row.BatchId)),
+            ("objectionCaseId", PersonalDataValue.Id(row.ObjectionCaseId)),
+            ("isExtemporaneous", PersonalDataValue.Boolean(row.IsExtemporaneous)),
+            ("contentSha256", Hex(row.ContentSha256)),
+            ("status", PersonalDataValue.Text(row.Status)),
+            ("statusChangedAt", Utc(row.StatusChangedAtUtc)),
+            ("responseDueAt", Utc(row.ResponseDueAtUtc)),
+            ("appliedAt", Utc(row.AppliedAtUtc)),
+            ("createdPunchId", PersonalDataValue.Id(row.CreatedPunchId))));
+    }
+
+    /// <summary>
+    /// A step in the life of a correction of the titular (06 ENT-PunchCorrectionEvent, RN-187), by its id: the correction, what happened, the statuses before
+    /// and after, the part its actor played (never who), the hash of the content it saw, its note and its evidence by id, its place in the chain and whether a
+    /// person or the system made it. The evidence of the act (device, commitment of the address, reauthentication; RN-161) is delivered when the titular
+    /// made it (<c>AffectedEmployee</c>, their acceptance); of another actor (HR who resolves) it is withheld, and <c>actorEvidenceWithheld</c> says so.
+    /// </summary>
+    public static PersonalDataRecord Record(PunchCorrectionEvent row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var titular = string.Equals(row.ActorRole, TitularRole, StringComparison.Ordinal);
+        var evidence = row.DeviceId is not null || row.IpCommitment is not null || row.ReauthAtUtc is not null;
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("correctionId", PersonalDataValue.Id(row.CorrectionId)),
+            ("eventType", PersonalDataValue.Text(row.EventType)),
+            ("fromStatus", PersonalDataValue.Text(row.FromStatus)),
+            ("toStatus", PersonalDataValue.Text(row.ToStatus)),
+            ("actorRole", PersonalDataValue.Text(row.ActorRole)),
+            ("contentSha256", Hex(row.ContentSha256)),
+            ("deviceId", PersonalDataValue.Id(titular ? row.DeviceId : null)),
+            ("ipCommitment", Hex(titular ? row.IpCommitment : null)),
+            ("reauthAt", Utc(titular ? row.ReauthAtUtc : null)),
+            ("actorEvidenceWithheld", PersonalDataValue.Boolean(!titular && evidence)),
+            ("noteId", PersonalDataValue.Id(row.NoteId)),
+            ("evidenceAttachmentId", PersonalDataValue.Id(row.EvidenceAttachmentId)),
+            ("evidenceNoteId", PersonalDataValue.Id(row.EvidenceNoteId)),
+            ("ledgerSeq", PersonalDataValue.WholeNumber(row.LedgerSeq)),
+            ("recordedAt", Utc(row.RecordedAtUtc)),
+            ("actorKind", PersonalDataValue.Text(row.ActorKind))));
+    }
+
+    /// <summary>
+    /// A note about a punch or a correction of the titular (06 ENT-PunchNote), by its id: its kind, what it is about, its commitment (the one the chain or the
+    /// content of a correction holds), its text when it is the titular's or addressed to them (<see cref="DeliveredNoteKinds"/>), when it was written and
+    /// when the retention suppresses or suppressed it. The text of a review comment, of the evidence of a resolution and of any other kind is withheld, and
+    /// <c>textWithheld</c> says so (true only when there is a text); a suppressed note has no text to deliver. Never its salt, nor who wrote it.
+    /// </summary>
+    public static PersonalDataRecord Record(PunchNote row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var delivered = DeliveredNoteKinds.Contains(row.Kind);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("kind", PersonalDataValue.Text(row.Kind)),
+            ("subjectId", PersonalDataValue.Id(row.SubjectId)),
+            ("commitment", Hex(row.Commitment)),
+            ("text", PersonalDataValue.Text(delivered ? row.Text : null)),
+            ("textWithheld", PersonalDataValue.Boolean(!delivered && row.Text is not null)),
+            ("createdAt", Utc(row.CreatedAtUtc)),
+            ("retainUntil", Utc(row.RetainUntilUtc)),
+            ("suppressedAt", Utc(row.SuppressedAtUtc))));
+    }
+
+    /// <summary>
+    /// A risk signal of a punch of the titular (06 ENT-RiskSignal, RN-143), by its id: that it exists on the punch and the category of its reason, as the
+    /// worker sees a punch under review (08 §4.6, "sin detalles de la heurística"; 07 <c>StatusReasonCategory</c>, by <see cref="ReviewCategory"/>), when
+    /// it was detected and its entry in the chain, if any. The signal, its severity, its weight and what the detector measured are withheld
+    /// (<c>riskWithheld</c>, always true): read over many punches they give away the method (open question 50 of the note). A name outside the catalogue,
+    /// which the database refuses, has no category.
+    /// </summary>
+    public static PersonalDataRecord Record(PunchRiskSignal row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new PersonalDataRecord(row.Id.ToString("D"), Fields(
+            ("punchId", PersonalDataValue.Id(row.PunchId)),
+            ("reasonCategory", PersonalDataValue.Text(CategoryOf(row.SignalCode))),
+            ("detectedBy", PersonalDataValue.Text(row.DetectedBy)),
+            ("ledgerSeq", Number(row.LedgerSeq)),
+            ("recordedAt", Utc(row.RecordedAtUtc)),
+            ("actorKind", PersonalDataValue.Text(row.ActorKind)),
+            ("riskWithheld", PersonalDataValue.Boolean(true))));
+    }
+
+    private static string? CategoryOf(string signalCode) =>
+        RiskSignalVocabulary.Codes.Contains(signalCode, StringComparer.Ordinal) ? ReviewCategory.Of(Enum.Parse<RiskSignalCode>(signalCode)).ToString() : null;
+
+    private static PersonalDataValue Day(DateOnly? day) => PersonalDataValue.Date(day is { } value ? LocalDate.FromDateOnly(value) : null);
 
     private static Dictionary<string, PersonalDataValue> Fields(params (string Name, PersonalDataValue Value)[] fields) =>
         fields.ToDictionary(static field => field.Name, static field => field.Value, StringComparer.Ordinal);
