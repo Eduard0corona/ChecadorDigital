@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
+import { browser } from '../../app/browser';
+import { draftKey, saveDraft } from '../../app/drafts';
 import { BREAK_START, DAY, EMPLOYEE, detail } from '../../test/workdays';
 
 const ME = '0190a000-0000-7000-8000-000000000001';
@@ -226,7 +228,16 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
+
+/** Where the draft of "No acepto" of this change is kept for the way to the sign-in (app/drafts.ts), and what it holds. */
+const DRAFT = draftKey({ tenantId: 't', userId: ME }, `correction.reject:${ID}`);
+const drafted = () => {
+  const text = window.sessionStorage.getItem(DRAFT);
+  return text === null ? null : (JSON.parse(text) as { fields: unknown }).fields;
+};
+const SIGN_IN = `/api/v1/bff/login?returnUrl=${encodeURIComponent(PATH)}`;
 
 describe('UX-023 in the web: a change proposed to the worker (09 F-10, D14)', () => {
   it('shows one change at a time: who proposes, the day, recorded against proposed with "(estimada)", the reason, the term and two answers', async () => {
@@ -436,6 +447,144 @@ describe('UX-023 in the web: a change proposed to the worker (09 F-10, D14)', ()
     expect(screen.queryByRole('region', { name: 'Valores' })).toBeNull();
     expect(screen.queryByText(/no pudimos leer la zona/)).toBeNull();
     expect(answers()).toEqual([]);
+  });
+
+  it('says the session ended when "No acepto" gets a 401, keeps what was written and its key, and keeps it in this tab for the way to the sign-in', async () => {
+    const user = userEvent.setup();
+    const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    const { sent } = renderChange(worker, {
+      reject: (attempt) => (attempt === 1 ? problem(401, 'Unauthenticated') : undefined),
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'No acepto' }));
+    const sheet = screen.getByRole('region', { name: 'No acepto el cambio' });
+    await user.type(
+      within(sheet).getByRole('textbox', { name: /^Por qué no lo aceptas/ }),
+      COMMENT,
+    );
+    await user.type(within(sheet).getByRole('textbox', { name: /^Hora correcta/ }), '14:05');
+    await user.click(within(sheet).getByRole('button', { name: 'Enviar mi respuesta' }));
+
+    // 09 §2.5 "Sesión vencida": said at once, in an alert, with the way back; nothing is said as sent.
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('heading', { name: 'Tu sesión terminó' })).toBeVisible();
+    expect(alert).toHaveTextContent(
+      'No se envió tu respuesta: tu sesión terminó. Vuelve a entrar para continuar.',
+    );
+    expect(alert).toHaveTextContent(
+      'Guardamos lo que escribiste solo en esta pestaña del navegador, por 15 minutos: al volver lo verás aquí para enviarlo.',
+    );
+    expect(screen.getByRole('status', { name: 'Resultado de tu respuesta' })).toHaveTextContent('');
+    expect(within(sheet).getByRole('textbox', { name: /^Por qué no lo aceptas/ })).toHaveValue(
+      COMMENT,
+    );
+    expect(drafted()).toEqual({ comment: COMMENT, counterDate: DAY, counterTime: '14:05' });
+    expect(window.localStorage.length).toBe(0);
+
+    await user.click(within(alert).getByRole('button', { name: 'Volver a entrar' }));
+    expect(assign).toHaveBeenCalledWith(SIGN_IN);
+
+    // Signed in again in another tab, the same answer goes with the same key; once recorded, nothing stays in the browser.
+    await user.click(within(sheet).getByRole('button', { name: 'Enviar mi respuesta' }));
+    expect(
+      await screen.findByText(/Enviaste tu respuesta a RH. Tu hora quedó como solicitud/),
+    ).toBeVisible();
+    const [first, second] = posts(sent, 'reject');
+    expect(first?.key).toMatch(UUID);
+    expect(second?.key).toBe(first?.key);
+    expect(second?.body).toEqual(first?.body);
+    expect(drafted()).toBeNull();
+  });
+
+  it('asks to confirm the identity if the API asks for it to reject, keeps each change of the draft, and forgets it when cancelled', async () => {
+    const user = userEvent.setup();
+    const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    renderChange(worker, { reject: () => problem(401, 'ReauthenticationRequired') });
+
+    await user.click(await screen.findByRole('button', { name: 'No acepto' }));
+    const sheet = screen.getByRole('region', { name: 'No acepto el cambio' });
+    const comment = within(sheet).getByRole('textbox', { name: /^Por qué no lo aceptas/ });
+    await user.type(comment, COMMENT);
+    await user.click(within(sheet).getByRole('button', { name: 'Enviar mi respuesta' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'No se envió tu respuesta: tu empresa pide confirmar tu identidad. Vuelve a entrar; regresarás a este cambio.',
+    );
+    await user.type(comment, ' Lo dice mi bitácora.');
+    expect(drafted()).toEqual({
+      comment: `${COMMENT} Lo dice mi bitácora.`,
+      counterDate: DAY,
+      counterTime: '',
+    });
+    await user.click(within(alert).getByRole('button', { name: 'Confirmar mi identidad' }));
+    expect(assign).toHaveBeenCalledWith(`${SIGN_IN}&reauthenticate=true`);
+
+    await user.click(within(sheet).getByRole('button', { name: 'Cancelar' }));
+    expect(drafted()).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('brings back, unsent, what was written before signing in again, only to that person and only while the change waits for them', async () => {
+    const user = userEvent.setup();
+    const fields = { comment: COMMENT, counterDate: DAY, counterTime: '14:05' };
+    saveDraft({ tenantId: 't', userId: ME }, `correction.reject:${ID}`, fields);
+    const other = draftKey({ tenantId: 't', userId: 'someone-else' }, `correction.reject:${ID}`);
+    window.sessionStorage.setItem(other, JSON.stringify({ savedAt: NOW.getTime(), fields }));
+    const { sent } = renderChange(worker);
+
+    const sheet = await screen.findByRole('region', { name: 'No acepto el cambio' });
+    expect(sheet).toHaveTextContent(
+      'Recuperamos la respuesta que escribiste antes de volver a entrar. Todavía no se envía: revísala y envíala.',
+    );
+    expect(within(sheet).getByRole('textbox', { name: /^Por qué no lo aceptas/ })).toHaveValue(
+      COMMENT,
+    );
+    expect(within(sheet).getByRole('textbox', { name: /^Hora correcta/ })).toHaveValue('14:05');
+    // Read once: neither this draft nor the one of another person stays in the browser, and nothing was sent.
+    await waitFor(() => {
+      expect(window.sessionStorage.length).toBe(0);
+    });
+    expect(posts(sent, 'reject')).toHaveLength(0);
+
+    await user.click(within(sheet).getByRole('button', { name: 'Enviar mi respuesta' }));
+    expect(await screen.findByText(/Enviaste tu respuesta a RH/)).toBeVisible();
+    expect(posts(sent, 'reject')[0]?.body).toEqual({
+      comment: COMMENT,
+      counterProposal: {
+        punchType: null,
+        occurredAt: '2026-12-10T20:05:00.000Z',
+        workdayDate: null,
+      },
+    });
+    vi.unstubAllGlobals();
+    document.body.innerHTML = '';
+
+    // A change that no longer waits for the person forgets the draft without showing it.
+    saveDraft({ tenantId: 't', userId: ME }, `correction.reject:${ID}`, fields);
+    renderChange(worker, { detail: { status: 200, body: change({ status: 'Withdrawn' }) } });
+    expect(
+      await screen.findByText('RH retiró esta propuesta. Tu registro no cambió.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'No acepto el cambio' })).toBeNull();
+    await waitFor(() => {
+      expect(drafted()).toBeNull();
+    });
+  });
+
+  it('says the session ended when accepting gets a 401 that is not about the identity, and leads to a plain sign-in', async () => {
+    const user = userEvent.setup();
+    const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    renderChange(worker, { accept: () => problem(401, 'Unauthenticated') });
+
+    await user.click(await screen.findByRole('button', { name: 'Acepto el cambio' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'No se aceptó: tu sesión terminó. Vuelve a entrar para continuar.',
+    );
+    expect(alert).not.toHaveTextContent('Guardamos');
+    await user.click(within(alert).getByRole('button', { name: 'Volver a entrar' }));
+    expect(assign).toHaveBeenCalledWith(SIGN_IN);
   });
 
   it('offers no answer without Correction.RespondOwn, and says it does not know the evidence of the time recorded without the day', async () => {

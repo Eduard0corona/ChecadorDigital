@@ -25,11 +25,18 @@ import {
 } from '@jornada/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CalendarClock, FileX } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { z } from 'zod';
+import {
+  DRAFT_TTL_MINUTES,
+  discardDraft,
+  readDraft,
+  saveDraft,
+  type DraftFields,
+} from '../../app/drafts';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { useSession } from '../../app/session';
 import { REFERENCE_ZONE } from '../authority/authorityExport';
@@ -134,23 +141,7 @@ function MyCorrection({ correction, back }: { correction: CorrectionDetail; back
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // Answered here: the buttons leave at once, before the change is read again, so a second press answers nothing.
   const [answered, setAnswered] = useState(false);
-  // Until the day is read, its zone is not known: no date or time of the change is shown, nor can it be answered, so no time is read in one zone and
-  // then moves to another under the answer (RN-007, D14). If the day cannot be read, the reference zone is used and the page says so.
-  if (day.isLoading) {
-    return (
-      <section aria-busy="true" className="flex flex-col gap-4">
-        {back}
-        <LoadingRows />
-      </section>
-    );
-  }
   const zone = day.isSuccess ? zoneOf(day.data) : REFERENCE_ZONE;
-  const recorded = correction.punch;
-  const own =
-    recorded === null || !day.isSuccess
-      ? undefined
-      : day.data.punches.find((punch) => punch.punchId === recorded.punchId);
-  const evidence: Evidence = recorded === null || own !== undefined ? 'known' : 'unknown';
   const waits = correction.status === 'PendingEmployee';
   const left =
     correction.responseDueAt === null
@@ -162,6 +153,29 @@ function MyCorrection({ correction, back }: { correction: CorrectionDetail; back
     (left === null || left >= 0) &&
     correction.origin !== 'Employee' &&
     session.permissions.includes(RESPOND_PERMISSION);
+  const { tenantId, userId } = session;
+  // A change that no longer waits for this person has no use for what they wrote to reject it before signing in again (09 §2.5): it is forgotten.
+  useEffect(() => {
+    if (!day.isLoading && !answers) {
+      discardDraft({ tenantId, userId }, rejectDraftName(correction.correctionId));
+    }
+  }, [day.isLoading, answers, tenantId, userId, correction.correctionId]);
+  // Until the day is read, its zone is not known: no date or time of the change is shown, nor can it be answered, so no time is read in one zone and
+  // then moves to another under the answer (RN-007, D14). If the day cannot be read, the reference zone is used and the page says so.
+  if (day.isLoading) {
+    return (
+      <section aria-busy="true" className="flex flex-col gap-4">
+        {back}
+        <LoadingRows />
+      </section>
+    );
+  }
+  const recorded = correction.punch;
+  const own =
+    recorded === null || !day.isSuccess
+      ? undefined
+      : day.data.punches.find((punch) => punch.punchId === recorded.punchId);
+  const evidence: Evidence = recorded === null || own !== undefined ? 'known' : 'unknown';
   const items = pending.data?.items ?? [];
   const index = items.findIndex((item) => item.correctionId === correction.correctionId);
   const others = items.filter((item) => item.correctionId !== correction.correctionId);
@@ -334,11 +348,84 @@ const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** The kinds whose rejection may say the right time (09 UX-023 "¿Cuál es la hora correcta?"; 07: never for an invalidation). */
 const COUNTER_KINDS = ['ChangeTime', 'AddPunch'];
 
+/** "No acepto" as it is written: the comment and the right time as typed (a day and the clock of the zone of the workday). */
+interface RejectValues {
+  comment: string;
+  counterDate: string;
+  counterTime: string;
+}
+
+/** The name of the draft of "No acepto" of a change (`app/drafts.ts`): its id, never a name. */
+const rejectDraftName = (correctionId: string) => `correction.reject:${correctionId}`;
+
+/**
+ * "No acepto" as a draft kept it, or null when it holds none: the comment within its limit, the time as typed (the sheet checks it again) and, for its
+ * day, only one the sheet offers (`datesAround`), so nothing kept moves a time to a day the person did not choose.
+ */
+function rejectValuesOf(fields: DraftFields | null, workdayDate: string): RejectValues | null {
+  if (fields === null) {
+    return null;
+  }
+
+  const { comment, counterDate, counterTime } = fields;
+  if (comment === undefined || counterTime === undefined) {
+    return null;
+  }
+
+  return {
+    comment: comment.slice(0, REASON_MAX),
+    counterDate:
+      counterDate !== undefined && datesAround(workdayDate).includes(counterDate)
+        ? counterDate
+        : workdayDate,
+    counterTime: counterTime.slice(0, 5),
+  };
+}
+
+/**
+ * Why an answer needs a new sign-in, and which answer (07 §2.2, 09 §2.5): to confirm the identity when the API says so (`ReauthenticationRequired`), or
+ * because the session of the browser ended (any other 401).
+ */
+interface SignIn {
+  reason: 'reauth' | 'session';
+  answer: 'accept' | 'reject';
+}
+
+const signInReason = (error: ApiProblem): SignIn['reason'] =>
+  error.code === 'ReauthenticationRequired' ? 'reauth' : 'session';
+
+/** What the notice of a new sign-in says for each answer. */
+function signInTexts(t: Translate, signIn: SignIn) {
+  if (signIn.reason === 'session') {
+    const text = t(($) => $.page.myCorrection.session[signIn.answer]);
+    return {
+      title: t(($) => $.page.myCorrection.session.title),
+      body: text,
+      expired: text,
+      action: t(($) => $.page.myCorrection.session.action),
+    };
+  }
+
+  return signIn.answer === 'accept'
+    ? {
+        title: t(($) => $.page.myCorrection.reauth.title),
+        body: t(($) => $.page.myCorrection.reauth.body),
+        expired: t(($) => $.page.myCorrection.reauth.expired),
+      }
+    : {
+        title: t(($) => $.page.myCorrection.reauthReject.title),
+        body: t(($) => $.page.myCorrection.reauthReject.body),
+        expired: t(($) => $.page.myCorrection.reauthReject.expired),
+      };
+}
+
 /**
  * "Acepto el cambio" and "No acepto" (09 UX-023), the same size and always in that order, once each per key (07 §1.4). Accepting sends the
  * `contentSha256` of what the page shows (RN-161: the hash covers exactly what was shown); when the policy asks for a recent authentication the API
  * answers 401 and the page leads to the sign-in, keeping the key (07 does not keep that answer). "No acepto" opens the comment (10 to 1,000 characters)
- * and the optional right time, which goes as a counterproposal (07 `counterProposal`, a request of the worker).
+ * and the optional right time, which goes as a counterproposal (07 `counterProposal`, a request of the worker). A 401 to either answer says how to
+ * sign in again (to confirm the identity, or because the session ended) and keeps the key and what was written; what was written to reject is also
+ * kept for the way to the sign-in and back (09 §2.5 "Sesión vencida", `app/drafts.ts`), and comes back here, still unsent, once the person returns.
  */
 function Answer({
   correction,
@@ -354,13 +441,36 @@ function Answer({
   const { t } = useTranslation();
   const headingId = useId();
   const queryClient = useQueryClient();
+  const { tenantId, userId } = useSession();
   const acceptKey = useIdempotencyKey();
   const rejectKey = useIdempotencyKey();
-  const [rejecting, setRejecting] = useState(false);
-  const [reauth, setReauth] = useState(false);
-  const sending = useRef(false);
   const id = correction.correctionId;
   const workdayDate = correction.punch?.workdayDate ?? correction.workdayDate;
+  const draftName = rejectDraftName(id);
+  // What the person wrote to reject this change before signing in again: read once, then out of the browser at once.
+  const [restored] = useState(() =>
+    rejectValuesOf(readDraft({ tenantId, userId }, draftName), workdayDate),
+  );
+  useEffect(() => {
+    if (restored !== null) {
+      discardDraft({ tenantId, userId }, draftName);
+    }
+  }, [restored, tenantId, userId, draftName]);
+  const [rejecting, setRejecting] = useState(restored !== null);
+  const [signIn, setSignIn] = useState<SignIn | null>(null);
+  // Whether what was written to reject is kept for the way to the sign-in: true, false when the browser refused, null when nothing is kept.
+  const [kept, setKept] = useState<boolean | null>(null);
+  const sending = useRef(false);
+  const keep = useCallback(
+    (values: RejectValues) => {
+      setKept(saveDraft({ tenantId, userId }, draftName, { ...values }));
+    },
+    [tenantId, userId, draftName],
+  );
+  const forget = () => {
+    discardDraft({ tenantId, userId }, draftName);
+    setKept(null);
+  };
   const readAgain = () => {
     void queryClient.invalidateQueries({
       queryKey: getCorrectionsGetQueryKey(encodeURIComponent(id)),
@@ -399,7 +509,7 @@ function Answer({
     },
     onMutate: () => {
       onOutcome(null);
-      setReauth(false);
+      setSignIn(null);
     },
     onSuccess: (accepted) => {
       acceptKey.reset();
@@ -420,15 +530,23 @@ function Answer({
       readAgain();
     },
     onError: (error) => {
-      setReauth(failed(error, acceptKey) === 'reauth');
+      setSignIn(
+        failed(error, acceptKey) === 'reauth'
+          ? { reason: signInReason(error), answer: 'accept' }
+          : null,
+      );
     },
     onSettled: () => {
       sending.current = false;
     },
   });
 
-  const reject = useMutation<CorrectionRejection, ApiProblem, CorrectionRejectionRequest>({
-    mutationFn: (body) =>
+  const reject = useMutation<
+    CorrectionRejection,
+    ApiProblem,
+    { body: CorrectionRejectionRequest; values: RejectValues }
+  >({
+    mutationFn: ({ body }) =>
       correctionsReject(
         encodeURIComponent(id),
         body,
@@ -436,9 +554,11 @@ function Answer({
       ),
     onMutate: () => {
       onOutcome(null);
+      setSignIn(null);
     },
     onSuccess: (rejected) => {
       rejectKey.reset();
+      forget();
       onOutcome({
         text:
           rejected.counterProposalId === null
@@ -493,37 +613,61 @@ function Answer({
           {t(($) => $.page.myCorrection.reject)}
         </Button>
       </div>
-      {reauth && (
+      {signIn !== null && (
         <div className="rounded-card border border-border p-4">
           <ReauthNotice
             expired
-            texts={{
-              title: t(($) => $.page.myCorrection.reauth.title),
-              body: t(($) => $.page.myCorrection.reauth.body),
-              expired: t(($) => $.page.myCorrection.reauth.expired),
-            }}
-          />
+            sessionEnded={signIn.reason === 'session'}
+            texts={signInTexts(t, signIn)}
+          >
+            {signIn.answer === 'reject' && kept !== null && (
+              <p className="max-w-prose">
+                {kept
+                  ? t(($) => $.page.myCorrection.draft.kept, { minutes: DRAFT_TTL_MINUTES })
+                  : t(($) => $.page.myCorrection.draft.notKept)}
+              </p>
+            )}
+          </ReauthNotice>
         </div>
       )}
       {rejecting && (
         <RejectForm
           correction={correction}
+          initial={restored}
           onCancel={() => {
+            forget();
             setRejecting(false);
+            if (signIn?.answer === 'reject') {
+              setSignIn(null);
+            }
           }}
-          onSubmit={(body, setError) => {
+          // After a 401, every change keeps the draft up to date until the person leaves for the sign-in.
+          onKeep={signIn?.answer === 'reject' ? keep : undefined}
+          onSubmit={(body, values, setError) => {
             if (sending.current) {
               return;
             }
 
             sending.current = true;
-            reject.mutate(body, {
-              onError: (error) => {
-                if (failed(error, rejectKey) === 'invalid') {
-                  placeRejectErrors(error, setError);
-                }
+            reject.mutate(
+              { body, values },
+              {
+                onError: (error) => {
+                  const failure = failed(error, rejectKey);
+                  if (failure === 'reauth') {
+                    setSignIn({ reason: signInReason(error), answer: 'reject' });
+                    keep(values);
+                    return;
+                  }
+
+                  // Any other answer ends the way to the sign-in: what is written stays in the sheet, not in the browser.
+                  forget();
+                  if (failure === 'invalid') {
+                    placeRejectErrors(error, setError);
+                  }
+                },
               },
-            });
+            );
           }}
           pending={reject.isPending}
           zone={zone}
@@ -549,19 +693,27 @@ function placeRejectErrors(
   });
 }
 
-/** The sheet "No acepto" (09 UX-023): the comment and, for a time, the right one in the zone of the workday (never that of the browser). */
+/**
+ * The sheet "No acepto" (09 UX-023): the comment and, for a time, the right one in the zone of the workday (never that of the browser). `initial` is
+ * what a draft kept before the person signed in again (it says so); `onKeep` receives every change while that draft is kept.
+ */
 function RejectForm({
   correction,
   zone,
   pending,
+  initial,
+  onKeep,
   onSubmit,
   onCancel,
 }: {
   correction: CorrectionDetail;
   zone: string;
   pending: boolean;
+  initial: RejectValues | null;
+  onKeep: ((values: RejectValues) => void) | undefined;
   onSubmit: (
     body: CorrectionRejectionRequest,
+    values: RejectValues,
     setError: (field: RejectField, message: string) => void,
   ) => void;
   onCancel: () => void;
@@ -618,11 +770,15 @@ function RejectForm({
   const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
     mode: 'onTouched',
-    defaultValues: { comment: '', counterDate: workdayDate, counterTime: '' },
+    defaultValues: initial ?? { comment: '', counterDate: workdayDate, counterTime: '' },
   });
   useEffect(() => {
     form.setFocus('comment');
   }, [form]);
+  // Read at each change, so the draft holds what the sheet shows when the person leaves for the sign-in.
+  const changed = () => {
+    onKeep?.(form.getValues());
+  };
   const errors = form.formState.errors;
   const summary =
     form.formState.submitCount > 0
@@ -639,6 +795,9 @@ function RejectForm({
       <h2 className="text-heading font-semibold" id={headingId}>
         {t(($) => $.page.myCorrection.rejectForm.heading)}
       </h2>
+      {initial !== null && (
+        <p className="max-w-prose font-medium">{t(($) => $.page.myCorrection.draft.restored)}</p>
+      )}
       <FormErrorSummary errors={summary} />
       <form
         className="flex flex-col gap-4"
@@ -662,6 +821,7 @@ function RejectForm({
                         workdayDate: null,
                       },
               },
+              form.getValues(),
               (field, message) => {
                 form.setError(field, { message }, { shouldFocus: true });
               },
@@ -681,7 +841,7 @@ function RejectForm({
               className={`${controlClasses} min-h-24`}
               maxLength={REASON_MAX}
               {...control}
-              {...form.register('comment')}
+              {...form.register('comment', { onChange: changed })}
             />
           )}
         </FormField>
@@ -699,7 +859,11 @@ function RejectForm({
                 label={t(($) => $.page.myCorrection.rejectForm.counterDate)}
               >
                 {(control) => (
-                  <select className={controlClasses} {...control} {...form.register('counterDate')}>
+                  <select
+                    className={controlClasses}
+                    {...control}
+                    {...form.register('counterDate', { onChange: changed })}
+                  >
                     {datesAround(workdayDate).map((each) => (
                       <option key={each} value={each}>
                         {dayText(t, each)}
@@ -718,7 +882,7 @@ function RejectForm({
                     className={`${controlClasses} tabular-nums`}
                     inputMode="numeric"
                     {...control}
-                    {...form.register('counterTime')}
+                    {...form.register('counterTime', { onChange: changed })}
                   />
                 )}
               </FormField>
