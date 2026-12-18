@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Jornada.IntegrationTests.Support;
 using Jornada.Modules.Requests.Contracts.Approvals;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NodaTime;
@@ -260,6 +261,48 @@ public sealed class ApprovalReassignTests(SqlServerFixture sql)
         }
 
         (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).Count(static entry => entry.Action == "ApprovalStepReassigned").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RN_203_a_decision_that_lands_while_a_reassignment_waits_to_save_wins_and_the_reassignment_answers_409_and_writes_nothing()
+    {
+        // With row versions for READ COMMITTED, as in Azure SQL Database (05 §11.3): the read of the step does not wait for the uncommitted decision.
+        await using var identity = await IdentityServer.StartAsync(sql, readCommittedSnapshot: true);
+        await using var api = await ApiServer.StartAsync(identity);
+        var (employee, _) = await WorkerAsync(identity, api);
+        var site = await ReviewPunchTests.SiteAsync(identity.Database, employee);
+        var (_, _, hr) = await PersonAsync(identity, api, "HrGeneralist", "WorkSite", site);
+        var (decider, _, _) = await PersonAsync(identity, api, "HrGeneralist", "WorkSite", site);
+        var subject = Guid.CreateVersion7();
+        var step = await TestDatabase.AddApprovalStepAsync(identity.Database.ConnectionString, TestDatabase.TenantA, employee, subject);
+        var tag = ApprovalDecisionTests.EntityTag((byte[])(await ApprovalManagerChangeTests.StepsAsync(identity.Database, subject)).ShouldHaveSingleItem()["RowVersion"]!);
+
+        // SUPUESTO 95: a decision, which does not take the lock of the subject, holds the row of the step, uncommitted. The reassignment reads the pending
+        // version (RCSI), passes its checks and If-Match, and waits to supersede it. The decision commits: the reassignment finds no row of the version it
+        // read, and the first one wins (RN-203). Nothing of the reassignment stays: no superseded step, no new one, no entry in the audit log.
+        await using var holder = await identity.Database.OpenAsync(TestDatabase.TenantA);
+        var transaction = (SqlTransaction)await holder.BeginTransactionAsync(Token);
+        await using (transaction)
+        {
+            await using (var decide = holder.CreateCommand())
+            {
+                decide.Transaction = transaction;
+                decide.CommandText = "UPDATE req.ApprovalStep SET Status = 'Approved', DecidedByUserId = @user, DecidedAtUtc = SYSUTCDATETIME() WHERE Id = @id;";
+                decide.Parameters.AddWithValue("@id", step);
+                decide.Parameters.AddWithValue("@user", decider);
+                (await decide.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+            }
+
+            var reassigning = ReassignAsync(hr, step, User(decider, "Other"), Guid.NewGuid(), tag);
+            await RequestEndpointsTests.WaitUntilBlockedAsync(identity.Database, holder, reassigning);
+            await transaction.CommitAsync(Token);
+            var (status, problem, _, _) = await reassigning;
+            (status, (string?)problem["code"]).ShouldBe((HttpStatusCode.Conflict, "InvalidStateTransition"), problem.ToJsonString());
+        }
+
+        var steps = await ApprovalManagerChangeTests.StepsAsync(identity.Database, subject);
+        Pick(steps.ShouldHaveSingleItem(), "Id", "Status", "DecidedByUserId").ShouldBe([step, "Approved", decider], "the decision stands and nothing replaces it");
+        (await AuditLogRows.ReadEntriesAsync(identity.Database, TestDatabase.TenantA)).ShouldNotContain(static entry => entry.Action == "ApprovalStepReassigned");
     }
 
     [Fact]
