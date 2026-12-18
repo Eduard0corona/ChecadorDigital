@@ -200,8 +200,9 @@ public sealed class ApprovalDelegationEndpointsTests(SqlServerFixture sql)
 
         await using var inTenantB = await identity.Database.OpenAsync(TestDatabase.TenantB);
         await using var count = inTenantB.CreateCommand();
-        count.CommandText = "SELECT Status FROM req.ApprovalDelegation;";
-        (await count.ExecuteScalarAsync(Token)).ShouldBe("Active", "the delegation of tenant B is as it was, and the only one there");
+        count.CommandText = "SELECT CONCAT(COUNT(*), N'/', MAX(CASE WHEN Id = @id THEN Status END)) FROM req.ApprovalDelegation;";
+        count.Parameters.AddWithValue("@id", inB);
+        (await count.ExecuteScalarAsync(Token)).ShouldBe("1/Active", "the delegation of tenant B is as it was, and the only one there");
     }
 
     [Fact]
