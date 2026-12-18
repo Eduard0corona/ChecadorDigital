@@ -11,14 +11,17 @@ using Shouldly;
 namespace Jornada.IntegrationTests;
 
 /// <summary>
-/// The access of the requests of a worker (BLK-F1-033 parts 33i-1e-2b and 33i-1e-3; D56; 08 §4.10, "Solicitudes": the access "Procede"): the steps of the
-/// approvals of her subjects (<c>req.ApprovalStep</c>), the notes about them (<c>req.RequestNote</c>), the delegations where she delegates or is the
-/// delegate (<c>req.ApprovalDelegation</c>) and the escalations of her steps (<c>req.ApprovalEscalation</c>) of <c>Requests</c> in the package
-/// <c>jornada-arco-access/v1</c>, with the records of its titular and nothing else: the result and the date of each decision and the comment that answers
-/// what she asked for, never who decides or decided, the card or the changes of a step, the text of a note that neither she wrote nor answers her; her role
-/// and her counterpart in each delegation, never who created or changed it when it was someone else; when each step escalated, never to whom; nor anything
-/// of a colleague or of tenant B; nothing personal in a log. Kinds of a delegation that are not their canonical text fail the access closed. Under a legal
-/// hold the access still delivers, and no operation changes a row of <c>req</c>, nor asks a hold.
+/// The access of the requests of a worker (BLK-F1-033 parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4; D56; 08 §4.10, "Solicitudes": the access "Procede"): the
+/// steps of the approvals of her subjects (<c>req.ApprovalStep</c>), the notes about them (<c>req.RequestNote</c>), the delegations where she delegates or
+/// is the delegate (<c>req.ApprovalDelegation</c>), the escalations of her steps (<c>req.ApprovalEscalation</c>), and the requests she is the beneficiary
+/// of (<c>req.Request</c>) with their events (<c>req.RequestEvent</c>) of <c>Requests</c> in the package <c>jornada-arco-access/v1</c>, with the records of
+/// its titular and nothing else: the result and the date of each decision and the comment that answers what she asked for, never who decides or decided,
+/// the card or the changes of a step, the text of a note that neither she wrote nor answers her; her role and her counterpart in each delegation, never who
+/// created or changed it when it was someone else; when each step escalated, never to whom; of each request and each of its events, who filed it and who
+/// acted only when it was her, never its route, the manager whose delegate decided nor what an act carries; nor anything of a colleague, of a request she
+/// decided as an approver or of tenant B; nothing personal in a log. Kinds of a delegation that are not their canonical text, and a route or what an act
+/// carries that do not read as JSON, fail the access closed. Under a legal hold the access still delivers, and no operation changes a row of <c>req</c>,
+/// nor asks a hold.
 /// </summary>
 public sealed partial class ArcoAccessExportTests
 {
@@ -50,6 +53,20 @@ public sealed partial class ArcoAccessExportTests
             ActorUserId, ActorKind, OnBehalfOfUserId)
         """;
 
+    private const string RequestInsert = """
+        INSERT INTO req.Request (Id, TenantId, RequestType, EmployeeId, RequesterUserId, Origin, ClientRequestId, Status, EffectiveFrom, EffectiveTo,
+            SubmittedAtUtc, ResolvedAtUtc, ExpiresAtUtc, CurrentLevel, RouteSnapshotJson, ReasonCode, NoteId, CreatedAtUtc, CreatedByUserId, UpdatedAtUtc,
+            UpdatedByUserId)
+        """;
+
+    private const string RequestEventInsert = """
+        INSERT INTO req.RequestEvent (Id, TenantId, RequestId, EventType, FromStatus, ToStatus, Level, DelegatedFromEmployeeId, PayloadJson, NoteId,
+            RecordedAtUtc, ActorUserId, ActorKind, OnBehalfOfUserId)
+        """;
+
+    // What an act of a subtype may carry (06: "p. ej. hora autorizada distinta"), never delivered.
+    private const string EventPayload = """{"daysToDeduct":4.5,"authorizedArrivalLocal":"09:45"}""";
+
     private const string StepStore = "Sql:req.ApprovalStep";
 
     private const string NoteStore = "Sql:req.RequestNote";
@@ -58,7 +75,14 @@ public sealed partial class ArcoAccessExportTests
 
     private const string EscalationStore = "Sql:req.ApprovalEscalation";
 
-    private static readonly string[] RequestsTables = ["req.ApprovalStep", "req.RequestNote", "req.ApprovalDelegation", "req.ApprovalEscalation"];
+    private const string RequestStore = "Sql:req.Request";
+
+    private const string RequestEventStore = "Sql:req.RequestEvent";
+
+    private static readonly string[] RequestsTables =
+    [
+        "req.ApprovalStep", "req.RequestNote", "req.ApprovalDelegation", "req.ApprovalEscalation", "req.Request", "req.RequestEvent",
+    ];
 
     private static readonly string[] StepFields =
     [
@@ -75,6 +99,19 @@ public sealed partial class ArcoAccessExportTests
     ];
 
     private static readonly string[] EscalationFields = ["approvalStepId", "escalationLevel", "escalatedToWithheld", "recordedAt", "actorKind", "actorWithheld"];
+
+    private static readonly string[] RequestFields =
+    [
+        "requestType", "origin", "requesterUserId", "requesterWithheld", "clientRequestId", "status", "effectiveFrom", "effectiveTo", "submittedAt",
+        "resolvedAt", "expiresAt", "currentLevel", "routeWithheld", "reasonCode", "noteId", "createdAt", "createdByUserId", "createdByWithheld", "updatedAt",
+        "updatedByUserId", "updatedByWithheld",
+    ];
+
+    private static readonly string[] RequestEventFields =
+    [
+        "requestId", "eventType", "fromStatus", "toStatus", "level", "delegatedFromWithheld", "payloadWithheld", "noteId", "recordedAt", "actorKind",
+        "titularActed", "actorUserId", "actorWithheld", "onBehalfOfUserId", "onBehalfOfWithheld",
+    ];
 
     [Fact]
     public async Task PRV_018_the_access_delivers_the_requests_of_the_worker_with_the_answers_to_her_and_nothing_of_who_decided_another_text_a_colleague_or_tenant_B()
@@ -335,6 +372,7 @@ public sealed partial class ArcoAccessExportTests
         await using var database = world.Database;
         var r = await SeedRequestsAsync(database);
         await SeedDelegationsAsync(database, r);
+        await SeedRequestBaseAsync(database, r);
 
         // Ana and Bruno as workers of the structure, so that the filter places them (a worker it cannot place is held, D28).
         await LegalHoldQueriesTests.StructureAsync(database, TestDatabase.TenantA, r.Ana, r.Bruno);
@@ -343,10 +381,10 @@ public sealed partial class ArcoAccessExportTests
             database, TestDatabase.TenantA, LegalHoldQueriesTests.HoldOf(hold, ("ScopeId", $"'{r.Ana}'")), LegalHoldQueriesTests.CategoryOf(hold, "Requests"));
         var before = await RequestsSnapshotAsync(database);
 
-        // Each handler as the pipeline calls it, with the real filter of Requests: the suppression of a step, a delegation or an escalation does not apply
-        // and that of a note waits for the privileged path, the block of a resolution records only the resolution, the dissociation keeps the step, the
-        // delegation and the escalation and waits for the privileged path for the text of a note, the block by term is of BLK-F2-001 and R-LAB never
-        // deletes. Nothing is erased, so the filter is never asked, for Ana (held) or Bruno.
+        // Each handler as the pipeline calls it, with the real filter of Requests: the suppression of a step, a delegation, an escalation, a request or an
+        // event does not apply and that of a note waits for the privileged path, the block of a resolution records only the resolution, the dissociation
+        // keeps the step, the delegation, the escalation, the request and the event and waits for the privileged path for the text of a note, the block by
+        // term is of BLK-F2-001 and R-LAB never deletes. Nothing is erased, so the filter is never asked, for Ana (held) or Bruno.
         foreach (var store in RequestsTables)
         {
             var note = store == "req.RequestNote";
@@ -396,10 +434,179 @@ public sealed partial class ArcoAccessExportTests
         // The access is no erasure: it delivers what the hold keeps.
         var (request, sha) = await AnsweredRequestAsync(database, r.Ana, 1, RequestsResolution);
         var job = await AccessExportAsync(database, request, sha);
-        (job.Status, job.RowCount).ShouldBe((nameof(ExportJobStatus.Completed), 16));
+        (job.Status, job.RowCount).ShouldBe((nameof(ExportJobStatus.Completed), 25), "16, and her 3 requests and their 6 events (part 33i-1e-4)");
 
         (await RequestsSnapshotAsync(database)).ShouldBe(before, "nothing of req changed, in A or in B");
         (await RowsAsync(database, "SELECT COUNT(*) FROM compl.PurgeLogEntry;")).ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task PRV_018_the_access_delivers_the_requests_she_is_the_beneficiary_of_and_their_events_and_nothing_of_who_else_filed_or_acted_the_route_a_request_she_decided_or_tenant_B()
+    {
+        var world = await WorldAsync(new Accounts(), withIdentity: true);
+        await using var database = world.Database;
+        var r = await SeedRequestsAsync(database);
+        var b = await SeedRequestBaseAsync(database, r);
+        var (request, sha) = await AnsweredRequestAsync(database, r.Ana, 1, RequestsResolution);
+
+        var job = await AccessExportAsync(database, request, sha);
+        (job.Status, job.ErrorCode, job.RowCount)
+            .ShouldBe((nameof(ExportJobStatus.Completed), null, 20), "her request and its resolution, 4 steps, 5 notes, 3 requests and 6 events");
+        var text = Encoding.UTF8.GetString(world.Blobs.Read((await FilesAsync(database, job.Id)).Single().BlobPath, "application/json"));
+        var package = JsonNode.Parse(text)!.AsObject();
+        var stores = Category(package, "Requests")["stores"]!.AsArray();
+        (Store(stores, StepStore)["items"]!.GetValue<int>(), Store(stores, NoteStore)["items"]!.GetValue<int>()).ShouldBe((4, 5), "part 33i-1e-2b, unchanged");
+
+        // The requests: the vacation she filed, the permission her manager filed for her, which expired, and the medical leave HR captured for her.
+        var requests = Store(stores, RequestStore);
+        ((string?)requests["status"], (int?)requests["items"]).ShouldBe(("Delivered", 3));
+        ((string?)requests["itemsSha256"]).ShouldBe(Digest($"{b.Own:D}", $"{b.ByManager:D}", $"{b.ByHr:D}"));
+        var own = Record(requests, b.Own);
+        own.Select(static field => field.Key).ShouldBe([.. RequestFields.Order(StringComparer.Ordinal)]);
+        ((string?)own["requestType"], (string?)own["origin"], (string?)own["status"]).ShouldBe(("Vacation", "Employee", "Approved"));
+        ((string?)own["requesterUserId"], (bool?)own["requesterWithheld"], (string?)own["clientRequestId"])
+            .ShouldBe((r.AnaUser.ToString(), false, b.OwnKey.ToString()), "she filed it, from her client");
+        ((string?)own["effectiveFrom"], (string?)own["effectiveTo"], (string?)own["submittedAt"], (string?)own["resolvedAt"], (string?)own["expiresAt"])
+            .ShouldBe(("2027-07-05", "2027-07-09", "2027-06-01T15:00:00.250Z", "2027-06-03T17:30:00.123Z", "2027-06-04T15:00:00.000Z"));
+        ((long?)own["currentLevel"], (bool?)own["routeWithheld"], (string?)own["reasonCode"], (string?)own["noteId"])
+            .ShouldBe((2L, true, "FamilyTrip", b.OwnNote.ToString()), "the level is hers; the route names who decides");
+        ((string?)own["createdAt"], (string?)own["createdByUserId"], (bool?)own["createdByWithheld"])
+            .ShouldBe(("2027-06-01T15:00:00.250Z", r.AnaUser.ToString(), false));
+        ((string?)own["updatedAt"], (string?)own["updatedByUserId"], (bool?)own["updatedByWithheld"]).ShouldBe(("2027-06-03T17:30:00.123Z", null, true), "HR decided last");
+        var byManager = Record(requests, b.ByManager);
+        ((string?)byManager["origin"], (string?)byManager["requesterUserId"], (bool?)byManager["requesterWithheld"], (string?)byManager["clientRequestId"])
+            .ShouldBe(("Manager", null, true, null), "her manager filed it for her");
+        ((string?)byManager["status"], (string?)byManager["resolvedAt"], (bool?)byManager["routeWithheld"], (bool?)byManager["createdByWithheld"])
+            .ShouldBe(("Expired", "2027-06-09T09:00:00.000Z", true, true));
+        ((string?)byManager["updatedAt"], (bool?)byManager["updatedByWithheld"]).ShouldBe(("2027-06-09T09:00:00.000Z", false), "the system expired it");
+        var byHr = Record(requests, b.ByHr);
+        ((string?)byHr["requestType"], (string?)byHr["origin"], (string?)byHr["status"], (long?)byHr["currentLevel"]).ShouldBe(("MedicalLeave", "Hr", "Validated", 0L));
+        ((bool?)byHr["requesterWithheld"], (string?)byHr["clientRequestId"], (bool?)byHr["routeWithheld"], (string?)byHr["expiresAt"])
+            .ShouldBe((true, null, false, null), "HR captured it, from their client, with no route");
+
+        // Its events, in the order they were recorded: hers, of a delegate on behalf of her manager, of HR, of her manager and of the system.
+        var events = Store(stores, RequestEventStore);
+        ((string?)events["status"], (int?)events["items"]).ShouldBe(("Delivered", 6));
+        ((string?)events["itemsSha256"]).ShouldBe(Digest(
+            $"{b.OwnSubmitted:D}", $"{b.OwnLevelApproved:D}", $"{b.OwnApproved:D}", $"{b.ManagerSubmitted:D}", $"{b.Expired:D}", $"{b.HrSubmitted:D}"));
+        var submitted = Record(events, b.OwnSubmitted);
+        submitted.Select(static field => field.Key).ShouldBe([.. RequestEventFields.Order(StringComparer.Ordinal)]);
+        ((string?)submitted["requestId"], (string?)submitted["eventType"], (string?)submitted["fromStatus"], (string?)submitted["toStatus"], (string?)submitted["level"])
+            .ShouldBe((b.Own.ToString(), "Submitted", null, "Pending", null));
+        ((string?)submitted["recordedAt"], (string?)submitted["actorKind"], (bool?)submitted["titularActed"], (string?)submitted["actorUserId"], (bool?)submitted["actorWithheld"])
+            .ShouldBe(("2027-06-01T15:00:00.250Z", "User", true, r.AnaUser.ToString(), false));
+        var levelApproved = Record(events, b.OwnLevelApproved);
+        ((string?)levelApproved["eventType"], (long?)levelApproved["level"], (bool?)levelApproved["delegatedFromWithheld"], (bool?)levelApproved["payloadWithheld"])
+            .ShouldBe(("LevelApproved", 1L, true, true), "by delegation of her manager, with what the act carries");
+        ((bool?)levelApproved["titularActed"], (string?)levelApproved["actorUserId"], (bool?)levelApproved["actorWithheld"]).ShouldBe((false, null, true));
+        ((string?)levelApproved["onBehalfOfUserId"], (bool?)levelApproved["onBehalfOfWithheld"], (string?)levelApproved["noteId"])
+            .ShouldBe((null, true, b.LevelNote.ToString()));
+        var approved = Record(events, b.OwnApproved);
+        ((string?)approved["toStatus"], (long?)approved["level"], (bool?)approved["actorWithheld"], (bool?)approved["delegatedFromWithheld"])
+            .ShouldBe(("Approved", 2L, true, false));
+        var expired = Record(events, b.Expired);
+        ((string?)expired["eventType"], (string?)expired["actorKind"], (bool?)expired["titularActed"], (bool?)expired["actorWithheld"], (bool?)expired["onBehalfOfWithheld"])
+            .ShouldBe(("Expired", "System", false, false, false), "nobody approved it (D14)");
+        var hrSubmitted = Record(events, b.HrSubmitted);
+        ((string?)hrSubmitted["toStatus"], (bool?)hrSubmitted["actorWithheld"], (string?)hrSubmitted["onBehalfOfUserId"], (bool?)hrSubmitted["onBehalfOfWithheld"])
+            .ShouldBe(("Validated", true, r.AnaUser.ToString(), false), "HR acted on her behalf");
+
+        // Nothing of who else filed, decided or acted, of the route, of the key of HR's client, of what an act carries, of the request of Bruno she
+        // rejected as his approver, nor of tenant B.
+        foreach (var absent in new[]
+        {
+            r.Manager, r.ManagerUser, r.Hr, r.Bruno, r.BrunoUser, b.Delegate, b.HrKey, b.BrunoRequest, b.BrunoSubmitted, b.BrunoRejected, b.RequestInB,
+            b.EventInB,
+        })
+        {
+            text.ShouldNotContain(absent.ToString(), Case.Insensitive);
+        }
+
+        foreach (var withheld in new[] { "daysToDeduct", "09:45", "2027-07-12", "2027-09-06" })
+        {
+            text.ShouldNotContain(withheld, Case.Insensitive);
+        }
+
+        (await RowsAsync(database, $"SELECT DataCategory, ItemCount FROM compl.ArcoCommandRun WHERE ArcoRequestId = '{request}' ORDER BY DataCategory;"))
+            .ShouldBe(["Requests|20"]);
+
+        var logs = world.Logs.Text();
+        logs.ShouldNotBeEmpty();
+        foreach (var personal in new[] { r.Ana, r.AnaUser, b.Own, b.ByManager, b.ByHr, b.OwnKey, b.OwnSubmitted, b.Expired, b.HrSubmitted })
+        {
+            logs.ShouldNotContain(personal.ToString(), Case.Insensitive);
+        }
+    }
+
+    [Fact]
+    public async Task PRV_018_a_user_alone_finds_no_request_nor_event_each_beneficiary_finds_hers_and_a_route_or_what_an_act_carries_that_does_not_read_fail_the_access_closed()
+    {
+        var world = await WorldAsync(new Accounts(), withIdentity: true);
+        await using var database = world.Database;
+        var r = await SeedRequestsAsync(database);
+        var b = await SeedRequestBaseAsync(database, r);
+
+        // The user of Ana alone: a user only files or acts in req, so nothing is read for it.
+        var byUser = PersonalDataSubject.Of(UserId.From(r.AnaUser));
+        (await RequestsDeliveredAsync(database, "req.Request", byUser)).ShouldBeEmpty();
+        (await RequestsDeliveredAsync(database, "req.RequestEvent", byUser)).ShouldBeEmpty();
+
+        // Ana: her requests in the order they were submitted and their events in the order they were recorded; never Bruno's, which she rejected.
+        var ana = PersonalDataSubject.Of(EmployeeId.From(r.Ana));
+        (await RequestsDeliveredAsync(database, "req.Request", ana)).ShouldBe([$"{b.Own:D}", $"{b.ByManager:D}", $"{b.ByHr:D}"]);
+        (await RequestsDeliveredAsync(database, "req.RequestEvent", ana)).ShouldBe(
+            [$"{b.OwnSubmitted:D}", $"{b.OwnLevelApproved:D}", $"{b.OwnApproved:D}", $"{b.ManagerSubmitted:D}", $"{b.Expired:D}", $"{b.HrSubmitted:D}"]);
+
+        // Bruno: his request, changed last by Ana's user, and its events, the rejection by Ana withheld as someone else's act.
+        var bruno = PersonalDataSubject.Of(EmployeeId.From(r.Bruno));
+        var hisRequests = await RequestsRecordsAsync(database, "req.Request", bruno);
+        hisRequests.Select(static record => record.Id).ShouldBe([$"{b.BrunoRequest:D}"]);
+        ((string?)hisRequests[0].Fields["requesterUserId"].Written, (bool?)hisRequests[0].Fields["updatedByWithheld"].Written, (bool?)hisRequests[0].Fields["routeWithheld"].Written)
+            .ShouldBe((r.BrunoUser.ToString(), true, true));
+        var hisEvents = await RequestsRecordsAsync(database, "req.RequestEvent", bruno);
+        hisEvents.Select(static record => record.Id).ShouldBe([$"{b.BrunoSubmitted:D}", $"{b.BrunoRejected:D}"]);
+        ((bool?)hisEvents[1].Fields["titularActed"].Written, (string?)hisEvents[1].Fields["actorUserId"].Written, (bool?)hisEvents[1].Fields["actorWithheld"].Written)
+            .ShouldBe((false, null, true));
+
+        // Carla has no request.
+        (await RequestsDeliveredAsync(database, "req.Request", PersonalDataSubject.Of(EmployeeId.From(r.Carla)))).ShouldBeEmpty();
+        (await RequestsDeliveredAsync(database, "req.RequestEvent", PersonalDataSubject.Of(EmployeeId.From(r.Carla)))).ShouldBeEmpty();
+
+        // What an event of Bruno's request carries with a property twice, written by hand: ISJSON lets it through. His access to the events fails closed;
+        // Ana's does not read it.
+        var damagedEvent = Guid.CreateVersion7();
+        const string TwicePayload = """{"daysToDeduct":1,"daysToDeduct":2}""";
+        await ExecuteAsync(database, $"""
+            {RequestEventInsert}
+            VALUES ('{damagedEvent}', @tenant, '{b.BrunoRequest}', 'Rejected', 'Pending', 'Rejected', 1, NULL, N'{TwicePayload}', NULL,
+                    '2027-06-05T11:30:00', '{r.ManagerUser}', 'User', NULL);
+            """);
+        (await Should.ThrowAsync<InvalidOperationException>(() => RequestsDeliveredAsync(database, "req.RequestEvent", bruno))).Message
+            .ShouldContain("does not read as JSON");
+        (await RequestsDeliveredAsync(database, "req.RequestEvent", ana)).Count.ShouldBe(6, "the damaged row is not of Ana");
+
+        // A request of Ana whose route has a property twice: her access to the requests fails closed, and the export fails at once with nothing of the
+        // row in a log.
+        var damaged = Guid.CreateVersion7();
+        const string TwiceRoute = """[{"level":1,"level":2}]""";
+        await ExecuteAsync(database, $"""
+            {RequestInsert}
+            VALUES ('{damaged}', @tenant, 'Vacation', '{r.Ana}', '{r.AnaUser}', 'Employee', NULL, 'Pending', '2027-10-04', '2027-10-05',
+                    '2027-09-20T10:00:00', NULL, '2027-09-22T10:00:00', 1, N'{TwiceRoute}', NULL, NULL, '2027-09-20T10:00:00', '{r.AnaUser}', NULL, NULL);
+            """);
+        (await Should.ThrowAsync<InvalidOperationException>(() => RequestsDeliveredAsync(database, "req.Request", ana))).Message
+            .ShouldContain("does not read as JSON");
+        (await RequestsDeliveredAsync(database, "req.Request", bruno)).ShouldBe([$"{b.BrunoRequest:D}"], "the damaged row is not of Bruno");
+
+        var (request, sha) = await AnsweredRequestAsync(database, r.Ana, 1, RequestsResolution);
+        var job = await AccessExportAsync(database, request, sha);
+        (job.Status, job.ErrorCode).ShouldBe((nameof(ExportJobStatus.Failed), ExportGenerationErrors.GenerationFailed));
+        (await FilesAsync(database, job.Id)).ShouldBeEmpty();
+        var logs = world.Logs.Text();
+        foreach (var personal in new[] { damaged.ToString(), damagedEvent.ToString(), r.Ana.ToString(), r.AnaUser.ToString(), "daysToDeduct" })
+        {
+            logs.ShouldNotContain(personal, Case.Insensitive);
+        }
     }
 
     // The ids of the records the handler of the store delivers for the subject, in the order it writes them.
@@ -417,8 +624,8 @@ public sealed partial class ArcoAccessExportTests
         return delivery.Records;
     }
 
-    // Every row of the four tables in each tenant, under its row-level security, with every column (the version of a step and of a delegation included, which
-    // any change moves; an escalation is append-only and has none).
+    // Every row of the six tables in each tenant, under its row-level security, with every column (the version of a step, a delegation and a request
+    // included, which any change moves; an escalation and an event are append-only and have none).
     private static async Task<List<string>> RequestsSnapshotAsync(TestDatabase database)
     {
         var rows = new List<string>();
@@ -533,6 +740,104 @@ public sealed partial class ArcoAccessExportTests
             VALUES ('{d.EscalationInB}', @tenant, '{r.StepInB}', 1, NULL, NULL, '2027-05-04T19:30:00', NULL, 'System', NULL);
             """);
         return d;
+    }
+
+    /// <summary>
+    /// Over <see cref="SeedRequestsAsync"/>, in tenant A: three requests of Ana and their events, and one of Bruno. A vacation she filed from her client,
+    /// with a route of two levels that names her manager and HR, approved at its first level by a delegate on behalf of her manager (with what the act
+    /// carries and a comment) and at the second by HR; a permission her manager filed for her, which the system expired; a medical leave HR captured for
+    /// her from their client, with no route. A vacation of Bruno, whose route names Ana, rejected by her user as his approver. In tenant B, a request of
+    /// Ana's id filed by her user, with its submission, which row-level security keeps out. Every row written by hand within the CHECK of the machine, as
+    /// the tests of the schema of BLK-F2-004 part 4e-1.
+    /// </summary>
+    private static async Task<RequestBaseWorld> SeedRequestBaseAsync(TestDatabase database, RequestsWorld r)
+    {
+        var b = new RequestBaseWorld();
+        var route = $$"""[{"level":1,"assigneeKind":"DirectManager","employeeId":"{{r.Manager}}"},{"level":2,"assigneeKind":"SpecificUser","userId":"{{r.Hr}}"}]""";
+        var brunoRoute = $$"""[{"level":1,"assigneeKind":"SpecificUser","employeeId":"{{r.Ana}}"}]""";
+        const string PoolRoute = """[{"level":1,"assigneeKind":"HrOfScope"}]""";
+        await ExecuteAsync(database, $"""
+            {RequestInsert}
+            VALUES ('{b.Own}', @tenant, 'Vacation', '{r.Ana}', '{r.AnaUser}', 'Employee', '{b.OwnKey}', 'Approved', '2027-07-05', '2027-07-09',
+                    '2027-06-01T15:00:00.250', '2027-06-03T17:30:00.123', '2027-06-04T15:00:00', 2, N'{route}', 'FamilyTrip', '{b.OwnNote}',
+                    '2027-06-01T15:00:00.250', '{r.AnaUser}', '2027-06-03T17:30:00.123', '{r.Hr}'),
+                   ('{b.ByManager}', @tenant, 'LateArrivalPermission', '{r.Ana}', '{r.ManagerUser}', 'Manager', NULL, 'Expired', '2027-06-10', '2027-06-10',
+                    '2027-06-08T09:00:00', '2027-06-09T09:00:00', '2027-06-09T09:00:00', 1, N'{PoolRoute}', NULL, NULL,
+                    '2027-06-08T09:00:00', '{r.ManagerUser}', '2027-06-09T09:00:00', NULL),
+                   ('{b.ByHr}', @tenant, 'MedicalLeave', '{r.Ana}', '{r.Hr}', 'Hr', '{b.HrKey}', 'Validated', '2027-08-02', '2027-08-04',
+                    '2027-08-02T16:00:00', '2027-08-02T16:00:00', NULL, 0, N'[]', NULL, NULL, '2027-08-02T16:00:00', '{r.Hr}', NULL, NULL),
+                   ('{b.BrunoRequest}', @tenant, 'Vacation', '{r.Bruno}', '{r.BrunoUser}', 'Employee', NULL, 'Rejected', '2027-07-12', '2027-07-16',
+                    '2027-06-04T10:00:00', '2027-06-05T11:00:00', '2027-06-07T10:00:00', 1, N'{brunoRoute}', NULL, NULL, '2027-06-04T10:00:00', '{r.BrunoUser}',
+                    '2027-06-05T11:00:00', '{r.AnaUser}');
+            {RequestEventInsert}
+            VALUES ('{b.OwnSubmitted}', @tenant, '{b.Own}', 'Submitted', NULL, 'Pending', NULL, NULL, NULL, NULL,
+                    '2027-06-01T15:00:00.250', '{r.AnaUser}', 'User', NULL),
+                   ('{b.OwnLevelApproved}', @tenant, '{b.Own}', 'LevelApproved', 'Pending', 'Pending', 1, '{r.Manager}', N'{EventPayload}', '{b.LevelNote}',
+                    '2027-06-02T10:00:00', '{b.Delegate}', 'User', '{r.ManagerUser}'),
+                   ('{b.OwnApproved}', @tenant, '{b.Own}', 'Approved', 'Pending', 'Approved', 2, NULL, NULL, NULL,
+                    '2027-06-03T17:30:00.123', '{r.Hr}', 'User', NULL),
+                   ('{b.ManagerSubmitted}', @tenant, '{b.ByManager}', 'Submitted', NULL, 'Pending', NULL, NULL, NULL, NULL,
+                    '2027-06-08T09:00:00', '{r.ManagerUser}', 'User', NULL),
+                   ('{b.Expired}', @tenant, '{b.ByManager}', 'Expired', 'Pending', 'Expired', NULL, NULL, NULL, NULL,
+                    '2027-06-09T09:00:00', NULL, 'System', NULL),
+                   ('{b.HrSubmitted}', @tenant, '{b.ByHr}', 'Submitted', NULL, 'Validated', NULL, NULL, NULL, NULL,
+                    '2027-08-02T16:00:00', '{r.Hr}', 'User', '{r.AnaUser}'),
+                   ('{b.BrunoSubmitted}', @tenant, '{b.BrunoRequest}', 'Submitted', NULL, 'Pending', NULL, NULL, NULL, NULL,
+                    '2027-06-04T10:00:00', '{r.BrunoUser}', 'User', NULL),
+                   ('{b.BrunoRejected}', @tenant, '{b.BrunoRequest}', 'Rejected', 'Pending', 'Rejected', 1, NULL, NULL, NULL,
+                    '2027-06-05T11:00:00', '{r.AnaUser}', 'User', NULL);
+            """);
+        await ExecuteInAsync(database, TestDatabase.TenantB, $"""
+            {RequestInsert}
+            VALUES ('{b.RequestInB}', @tenant, 'Vacation', '{r.Ana}', '{r.AnaUser}', 'Employee', NULL, 'Pending', '2027-09-06', '2027-09-08',
+                    '2027-08-30T10:00:00', NULL, '2027-09-01T10:00:00', 1, N'[]', NULL, NULL, '2027-08-30T10:00:00', '{r.AnaUser}', NULL, NULL);
+            {RequestEventInsert}
+            VALUES ('{b.EventInB}', @tenant, '{b.RequestInB}', 'Submitted', NULL, 'Pending', NULL, NULL, NULL, NULL,
+                    '2027-08-30T10:00:00', '{r.AnaUser}', 'User', NULL);
+            """);
+        return b;
+    }
+
+    /// <summary>The rows of <see cref="SeedRequestBaseAsync"/>, the keys of the clients and the delegate of Ana's manager, who has no other row.</summary>
+    private sealed class RequestBaseWorld
+    {
+        public Guid Delegate { get; } = Guid.CreateVersion7();
+
+        public Guid Own { get; } = Guid.CreateVersion7();
+
+        public Guid OwnKey { get; } = Guid.CreateVersion7();
+
+        public Guid OwnNote { get; } = Guid.CreateVersion7();
+
+        public Guid ByManager { get; } = Guid.CreateVersion7();
+
+        public Guid ByHr { get; } = Guid.CreateVersion7();
+
+        public Guid HrKey { get; } = Guid.CreateVersion7();
+
+        public Guid BrunoRequest { get; } = Guid.CreateVersion7();
+
+        public Guid RequestInB { get; } = Guid.CreateVersion7();
+
+        public Guid OwnSubmitted { get; } = Guid.CreateVersion7();
+
+        public Guid OwnLevelApproved { get; } = Guid.CreateVersion7();
+
+        public Guid LevelNote { get; } = Guid.CreateVersion7();
+
+        public Guid OwnApproved { get; } = Guid.CreateVersion7();
+
+        public Guid ManagerSubmitted { get; } = Guid.CreateVersion7();
+
+        public Guid Expired { get; } = Guid.CreateVersion7();
+
+        public Guid HrSubmitted { get; } = Guid.CreateVersion7();
+
+        public Guid BrunoSubmitted { get; } = Guid.CreateVersion7();
+
+        public Guid BrunoRejected { get; } = Guid.CreateVersion7();
+
+        public Guid EventInB { get; } = Guid.CreateVersion7();
     }
 
     /// <summary>The rows of <see cref="SeedDelegationsAsync"/>, and the manager above Ana's manager, who has no other row.</summary>

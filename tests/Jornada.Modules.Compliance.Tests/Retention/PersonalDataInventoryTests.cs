@@ -57,16 +57,16 @@ public sealed class PersonalDataInventoryTests
                 "Requests Sql:req.RequestNote Handled",
                 "Requests Sql:req.ApprovalDelegation Handled",
                 "Requests Sql:req.ApprovalEscalation Handled",
+                "Requests Sql:req.Request Handled",
+                "Requests Sql:req.RequestEvent Handled",
             ],
             ignoreOrder: true,
-            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2), Compliance (parts 33i-1e-1 and 33i-1e-2a), the notice of an escalated missing punch (part 33i-1d-2a) and Requests (parts 33i-1e-2b and 33i-1e-3) register their handlers yet; the rest in 33i-1 and 33g-1");
+            "only Notifications (BLK-F1-021 part 21e-1), Organization (part 33i-1c-1), Scheduling (part 33i-1c-2), Attendance and Reporting (part 33i-1d-1), TimeTracking (parts 33i-1b-1 and 33i-1b-2), Compliance (parts 33i-1e-1 and 33i-1e-2a), the notice of an escalated missing punch (part 33i-1d-2a) and Requests (parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4) register their handlers yet; the rest in 33i-1 and 33g-1");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("compl.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
             .ShouldBeEmpty("every store of compl with a person has its handler (parts 33i-1e-1 and 33i-1e-2a)");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("req.", StringComparison.Ordinal) && entry.Status == PersonalDataStoreStatus.HandlerPending)
-            .Select(entry => entry.ToString()).ShouldBe(
-            ["Requests Sql:req.Request HandlerPending 33i-1", "Requests Sql:req.RequestEvent HandlerPending 33i-1"],
-            ignoreOrder: true,
-            "the steps and notes of req have their handlers (part 33i-1e-2b), and the delegations and escalations of BLK-F2-004 part 4b theirs (part 33i-1e-3); the requests and their events of part 4e-1 wait for a part of 33i-1 before the first subtype; the rest come with phase 2");
+            .ShouldBeEmpty(
+            "the steps and notes of req have their handlers (part 33i-1e-2b), the delegations and escalations of BLK-F2-004 part 4b theirs (part 33i-1e-3), and the requests and their events of part 4e-1 theirs (part 33i-1e-4), before the first subtype; the rest come with phase 2");
         PersonalDataInventory.Entries.Where(entry => entry.Store.Name.StartsWith("sched.", StringComparison.Ordinal)).Select(entry => entry.ToString()).ShouldBe(
             [.. SchedulingTimeRecord.Select(static table => $"TimeRecord Sql:{table} Handled")],
             ignoreOrder: true,

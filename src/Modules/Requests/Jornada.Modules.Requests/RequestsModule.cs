@@ -32,7 +32,7 @@ public static class RequestsModule
 
         services.AddTenantDbContext<RequestsDbContext>(Schema);
 
-        // The personal data of the stores of req (parts 33i-1e-2b and 33i-1e-3, D56): one handler per pair category–store of the inventory, which the
+        // The personal data of the stores of req (parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4, D56): one handler per pair category–store of the inventory, which the
         // pipeline and the package of the access resolve. They read only through the context of the module, and find the user of the worker in
         // identity.TenantMembership (IEmployeeAccounts, registered once whatever the order of the modules).
         services.AddEmployeeAccounts();
@@ -40,6 +40,8 @@ public static class RequestsModule
         services.AddScoped<IPersonalDataHandler, RequestNoteHandler>();
         services.AddScoped<IPersonalDataHandler, ApprovalDelegationHandler>();
         services.AddScoped<IPersonalDataHandler, ApprovalEscalationHandler>();
+        services.AddScoped<IPersonalDataHandler, RequestHandler>();
+        services.AddScoped<IPersonalDataHandler, RequestEventHandler>();
         return services.AddJornadaApplication(typeof(RequestsModule).Assembly);
     }
 

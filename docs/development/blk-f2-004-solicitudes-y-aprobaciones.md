@@ -315,7 +315,7 @@ La base de toda solicitud de 06 (`req.Request`, TPT sin subtipos) y sus eventos 
 | Sus `CHECK` | `RequestChecks` | `CK_RequestEvent_EventType`, `_FromStatus` y `_ToStatus` (los vocabularios, `SUPUESTO` 60). `_Transition`: el evento es el envío (de nada a un estado de `Openings`) o una fila de la máquina con sus dos estados. `_ActorKind`: `User` o `System`. `_Actor`: el sistema solo registra `Expired`, sin usuario ni "en nombre de", y una persona registra todo lo demás con su usuario (`SUPUESTO` 69). `_Level` y `_DelegatedFrom`: solo en eventos de aprobador, desde el nivel 1. `_PayloadJson`. |
 | Clases de tabla | `db/security/table-classes.json`, `TestDatabase.Classification` | `req.Request` es `Mutable` (06 §5.1, "Configuración y solicitudes") y `req.RequestEvent` es `AppendOnly` (06 §5.1 la nombra): `SELECT, INSERT`, `DENY UPDATE, DELETE` y el trigger `INSTEAD OF UPDATE, DELETE` que genera el migrador. |
 | RLS y EF | `TenantDbContext`, `db/security/010_rls.sql` | Las dos tablas tienen `TenantId`, así que entran por introspección en la política de RLS con `SESSION_CONTEXT` y en el filtro de EF (`ITenantOwned`). Nada usa `IgnoreQueryFilters`. |
-| Inventario (D56) | `Compliance/Retention/PersonalDataInventory.cs` | Las dos tablas salen de la línea `Future` de BLK-F2-004 y quedan en `Requests` como `HandlerPending 33i-1` (`SUPUESTO` 72). **Sus handlers ARCO tienen que llegar antes que el primer subtipo** (BLK-F2-005), que será lo primero que escriba una solicitud con datos reales. |
+| Inventario (D56) | `Compliance/Retention/PersonalDataInventory.cs` | Las dos tablas salen de la línea `Future` de BLK-F2-004 y quedan en `Requests` como `HandlerPending 33i-1` (`SUPUESTO` 72). **Sus handlers ARCO tienen que llegar antes que el primer subtipo** (BLK-F2-005), que será lo primero que escriba una solicitud con datos reales. **Actualización:** la parte 33i-1e-4 de BLK-F1-033 (§28 de su nota) escribe sus handlers y las pasa a `Handled`, antes del primer subtipo. |
 
 **Contra 06, 07 y 03.** Las columnas, los valores de `RequestType` y `Status`, los dos índices, la UQ de `ClientRequestId` y la clase de cada tabla son los de 06. Las diferencias:
 
@@ -367,7 +367,7 @@ Ninguna mutación sobrevivió.
 - `POST /requests/{requestId}/cancel` (trabajador o RH, `SUPUESTO` 63) y `POST /requests/{requestId}/revoke` (RH), con `Idempotency-Key`, `If-Match`, el evento, la auditoría y TST-050.
 - `openapi/v1.json` y el cliente de Orval.
 
-El job de vencimiento llega con el primer subtipo que vence (BLK-F2-005), y los handlers ARCO con 33i-1, antes que él.
+El job de vencimiento llega con el primer subtipo que vence (BLK-F2-005). Los handlers ARCO ya existen: los escribió la parte 33i-1e-4 de BLK-F1-033 (§28 de su nota), antes que él.
 
 **Sin acreditar:** RF-INC-012, RN-182 a RN-186 y TST-035 no se cierran aquí. Nada se registra en `tools/gates/implemented-rf.txt` ni en `implemented-sec.txt`, y las pruebas se nombran por su regla (`RN_182_…`, `D14_…`, `SEC_005_…`, `SEC_002_…`), sin ids de CA.
 
@@ -509,7 +509,7 @@ Los `SUPUESTO` 39 a 48 y las preguntas `PA-F2-004-13` a `PA-F2-004-15` son de 4d
     - `NoteId` no tiene llave foránea, como en `req.ApprovalStep`.
     - `SubmittedAtUtc` y `RecordedAtUtc` no tienen valor por defecto: los pone la aplicación con la hora confiable del servidor (NodaTime).
     - El índice de vencimiento de 06 solo cubre `Pending`, aunque una contrapropuesta también vence (`SUPUESTO` 59, `PA-F2-004-19`).
-72. `SUPUESTO:` (4e-1) **las dos tablas son de la categoría `Requests` con `HandlerPending 33i-1`**, como las de 4b (`SUPUESTO` 33): nombran al trabajador, a quien presentó la solicitud y a quien actuó. Sus handlers los escribe una rebanada de 33i-1 de BLK-F1-033, en `Requests/Retention` sobre `RequestsStoreHandler`, **antes de que el primer subtipo (BLK-F2-005) escriba una solicitud con datos reales** (D56). Mientras tanto, las tablas están vacías.
+72. `SUPUESTO:` (4e-1) **las dos tablas son de la categoría `Requests` con `HandlerPending 33i-1`**, como las de 4b (`SUPUESTO` 33): nombran al trabajador, a quien presentó la solicitud y a quien actuó. Sus handlers los escribe una rebanada de 33i-1 de BLK-F1-033, en `Requests/Retention` sobre `RequestsStoreHandler`, **antes de que el primer subtipo (BLK-F2-005) escriba una solicitud con datos reales** (D56). Mientras tanto, las tablas están vacías. **Actualización (BLK-F1-033 parte 33i-1e-4, §28 de su nota):** los handlers existen ya, en `Requests/Retention` sobre `RequestsStoreHandler`, y las dos líneas están `Handled`. El titular de una solicitud y de sus eventos es su beneficiario (`EmployeeId`). Quién la presentó, la creó o la cambió y quién actuó en un evento se entregan solo si fue el titular; la ruta congelada, el jefe por cuya delegación se decidió y el `PayloadJson` se retienen con su marca, y una ruta o un `PayloadJson` que no se leen como JSON hacen fallar el acceso cerrado. Las dos tablas se conservan como el paso: la supresión no procede, la disociación por plazo las deja seudónimas, el bloqueo por plazo espera BLK-F2-001 y nada se borra.
 
 ## 8. `PREGUNTA ABIERTA`
 

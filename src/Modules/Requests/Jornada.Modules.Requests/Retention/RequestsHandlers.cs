@@ -7,9 +7,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Jornada.Modules.Requests.Retention;
 
 /// <summary>
-/// A store of <c>req</c> whose rows hold no free text (parts 33i-1e-2b and 33i-1e-3): the steps, the delegations and the escalations. Their personal data
-/// are ids, which the dissociation of the worker makes pseudonymous elsewhere (06 §8, R-LAB: "Disociación (notas borradas)"; <c>org.Employee</c>, part
-/// 33i-1c-1), and they support the record of the workday: who could decide each step and how it travelled.
+/// A store of <c>req</c> whose rows hold no free text (parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4): the steps, the delegations, the escalations, the requests
+/// and their events. Their personal data are ids, which the dissociation of the worker makes pseudonymous elsewhere (06 §8, R-LAB: "Disociación (notas
+/// borradas)"; <c>org.Employee</c>, part 33i-1c-1), and they support the record of the workday: what the worker asked for, who could decide each step and
+/// how it travelled.
 /// </summary>
 /// <remarks>
 /// So the cancellation of the titular does not apply while they support it (08 §4.10, "Solicitudes": "Bloqueo mientras sirvan de soporte laboral; luego
