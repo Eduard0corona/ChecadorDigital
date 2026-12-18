@@ -95,6 +95,12 @@ internal sealed class ListRequestsValidator : IValidator<ListRequestsQuery>
     {
         ArgumentNullException.ThrowIfNull(instance);
         List<Error> errors = [];
+        if (instance.EmployeeId == Guid.Empty)
+        {
+            // The empty UUID is never the id of a worker, and EmployeeId.From refuses it: 400 and not a 500 (MINOR of the review of #479).
+            errors.Add(RequestLists.Invalid("employeeId", "El trabajador es el id de un expediente."));
+        }
+
         RequestLists.CheckValues(instance.Type, instance.Status, errors);
         var from = RequestLists.Day(instance.From);
         var to = RequestLists.Day(instance.To);

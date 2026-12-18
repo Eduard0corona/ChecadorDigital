@@ -87,6 +87,7 @@ public sealed class RequestEndpointsTests(SqlServerFixture sql)
         await RefusedAsync(admin, $"/api/v1/requests?limit=2&status=Pending&cursor={next}", "cursor");
         await RefusedAsync(workerClient, $"/api/v1/me/requests?limit=2&cursor={next}", "cursor");
         await RefusedAsync(admin, "/api/v1/requests?type=vacation", "type");
+        await RefusedAsync(admin, $"/api/v1/requests?employeeId={Guid.Empty}", "employeeId");
         await RefusedAsync(admin, "/api/v1/requests?status=Open", "status");
         await RefusedAsync(admin, "/api/v1/requests?from=2027-03-02&to=2027-03-01", "to");
         await RefusedAsync(admin, "/api/v1/requests?from=0000-01-01", "from");
