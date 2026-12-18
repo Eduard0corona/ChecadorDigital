@@ -109,8 +109,8 @@ public sealed partial class ArcoAccessExportTests
 
     private static readonly string[] RequestEventFields =
     [
-        "requestId", "eventType", "fromStatus", "toStatus", "level", "delegatedFromWithheld", "payloadWithheld", "noteId", "recordedAt", "actorKind",
-        "titularActed", "actorUserId", "actorWithheld", "onBehalfOfUserId", "onBehalfOfWithheld",
+        "requestId", "eventType", "fromStatus", "toStatus", "level", "delegatedFromWithheld", "payloadWithheld", "reasonCode", "noteId", "recordedAt",
+        "actorKind", "titularActed", "actorUserId", "actorWithheld", "onBehalfOfUserId", "onBehalfOfWithheld",
     ];
 
     [Fact]
@@ -498,6 +498,7 @@ public sealed partial class ArcoAccessExportTests
         var levelApproved = Record(events, b.OwnLevelApproved);
         ((string?)levelApproved["eventType"], (long?)levelApproved["level"], (bool?)levelApproved["delegatedFromWithheld"], (bool?)levelApproved["payloadWithheld"])
             .ShouldBe(("LevelApproved", 1L, true, true), "by delegation of her manager, with what the act carries");
+        ((string?)levelApproved["reasonCode"]).ShouldBeNull("only a revocation delivers the code of its reason (BLK-F2-004 part 4e-2b)");
         ((bool?)levelApproved["titularActed"], (string?)levelApproved["actorUserId"], (bool?)levelApproved["actorWithheld"]).ShouldBe((false, null, true));
         ((string?)levelApproved["onBehalfOfUserId"], (bool?)levelApproved["onBehalfOfWithheld"], (string?)levelApproved["noteId"])
             .ShouldBe((null, true, b.LevelNote.ToString()));

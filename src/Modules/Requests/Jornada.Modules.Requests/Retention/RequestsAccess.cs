@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Jornada.Modules.Compliance.Contracts.Retention;
 using Jornada.Modules.Requests.Domain.Approvals;
+using Jornada.Modules.Requests.Domain.Requests;
 using Jornada.Modules.Requests.Persistence;
 using Jornada.SharedKernel;
 using NodaTime;
@@ -34,7 +35,8 @@ namespace Jornada.Modules.Requests.Retention;
 /// <c>assigneeWithheld</c>, <c>decidedByWithheld</c>, <c>changesWithheld</c> and <c>summaryWithheld</c> of a step, <c>textWithheld</c> of a note,
 /// <c>createdByWithheld</c> and <c>updatedByWithheld</c> of a delegation, <c>escalatedToWithheld</c> and <c>actorWithheld</c> of an escalation;
 /// <c>requesterWithheld</c>, <c>routeWithheld</c>, <c>createdByWithheld</c> and <c>updatedByWithheld</c> of a request; <c>delegatedFromWithheld</c>,
-/// <c>payloadWithheld</c>, <c>actorWithheld</c> and <c>onBehalfOfWithheld</c> of an event.
+/// <c>payloadWithheld</c> (false for a revocation that carries only the code of its reason, which <c>reasonCode</c> delivers), <c>actorWithheld</c> and
+/// <c>onBehalfOfWithheld</c> of an event.
 /// </para>
 /// <para>
 /// The card of the inbox (<c>SummaryJson</c>) and the changes of an approval (<c>DecisionPayloadJson</c>) copy values of the subject of the step, which its
@@ -241,13 +243,20 @@ internal static class RequestsAccess
     /// <summary>
     /// An event of a request of the titular (06 ENT-RequestEvent; 03 §10), by its id: its request, what happened, its two statuses, the level an approver
     /// decided, the note of its comment, when it was recorded, the kind of its actor, whether the titular acted, and the user who acted and the one acted
-    /// on behalf of when they are users of the titular. Any other user, the manager whose delegate decided and what the act carries are withheld, each
-    /// with its mark.
+    /// on behalf of when they are users of the titular, and the code of the reason of a revocation. Any other user, the manager whose delegate decided and
+    /// any other thing the act carries are withheld, each with its mark.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// <c>SUPUESTO</c> (part 33i-1e-4): what an act carries (<c>PayloadJson</c>; 06: "p. ej. hora autorizada distinta") is of its subtype (BLK-F2-005 and
     /// next), which may carry a time without its evidence (RN-007, D50) or the dates an approver proposed; so it is withheld, as the changes of a step
     /// (part 33i-1e-2b), and only read to know it is JSON: one that does not read fails closed.
+    /// </para>
+    /// <para>
+    /// <c>SUPUESTO</c> 88 of the note of BLK-F2-004 (part 4e-2b): the reason of a revocation is the titular's to know (why their permission was taken
+    /// away), and a code of a closed catalog, never free text; so a <c>Revoked</c> event whose payload is exactly <c>{"reasonCode":"…"}</c> of the
+    /// catalog delivers it (<c>reasonCode</c>) and withholds nothing. Any other payload stays withheld with its mark.
+    /// </para>
     /// </remarks>
     /// <param name="row">The event, of a request whose beneficiary is the titular.</param>
     /// <param name="users">The users of the titular, which say whether they acted or were acted on behalf of.</param>
@@ -256,11 +265,11 @@ internal static class RequestsAccess
     {
         ArgumentNullException.ThrowIfNull(row);
         ArgumentNullException.ThrowIfNull(users);
-        if (row.PayloadJson is { } payload && Json(payload) is null)
-        {
-            throw new InvalidOperationException(
-                "What an event of req.RequestEvent carries does not read as JSON (PayloadJson, BLK-F2-004 part 4e-1); nothing is delivered.");
-        }
+        var payload = row.PayloadJson is { } text
+            ? Json(text) ?? throw new InvalidOperationException(
+                "What an event of req.RequestEvent carries does not read as JSON (PayloadJson, BLK-F2-004 part 4e-1); nothing is delivered.")
+            : (JsonElement?)null;
+        var reasonCode = RequestRevocationReasons.Of(row.EventType, payload);
 
         var titularActed = row.ActorUserId is { } actor && users.Contains(actor);
         var onBehalfOfTitular = row.OnBehalfOfUserId is { } principal && users.Contains(principal);
@@ -271,7 +280,8 @@ internal static class RequestsAccess
             ("toStatus", PersonalDataValue.Text(row.ToStatus)),
             ("level", row.Level is { } level ? PersonalDataValue.WholeNumber(level) : PersonalDataValue.Null),
             ("delegatedFromWithheld", PersonalDataValue.Boolean(row.DelegatedFromEmployeeId is not null)),
-            ("payloadWithheld", PersonalDataValue.Boolean(row.PayloadJson is not null)),
+            ("payloadWithheld", PersonalDataValue.Boolean(row.PayloadJson is not null && reasonCode is null)),
+            ("reasonCode", PersonalDataValue.Text(reasonCode)),
             ("noteId", PersonalDataValue.Id(row.NoteId)),
             ("recordedAt", Utc(row.RecordedAtUtc)),
             ("actorKind", PersonalDataValue.Text(row.ActorKind)),
