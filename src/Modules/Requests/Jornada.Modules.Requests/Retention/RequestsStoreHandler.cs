@@ -7,8 +7,8 @@ using Jornada.SharedKernel;
 namespace Jornada.Modules.Requests.Retention;
 
 /// <summary>
-/// The contract of BLK-F1-033 (§2; part 33c-1) over one table of <c>req</c> (parts 33i-1e-2b and 33i-1e-3): what the steps of the approvals, their notes,
-/// the delegations and the escalations share. The pipeline of Compliance and the package <c>jornada-arco-access/v1</c> call it, in the scope of the tenant
+/// The contract of BLK-F1-033 (§2; part 33c-1) over one table of <c>req</c> (parts 33i-1e-2b, 33i-1e-3 and 33i-1e-4): what the steps of the approvals,
+/// their notes, the delegations, the escalations, the requests and their events share. The pipeline of Compliance and the package <c>jornada-arco-access/v1</c> call it, in the scope of the tenant
 /// of the operation, under the row-level security of <c>req</c>, through the context of the module enlisted in the connection and the transaction of the
 /// unit of work of the scope (rule R10).
 /// </summary>
@@ -17,10 +17,12 @@ namespace Jornada.Modules.Requests.Retention;
 /// <c>SUPUESTO</c> (§2 of the note of BLK-F1-033; part 33i-1e-2b): a step and the notes about it are the request of a worker and its answer
 /// (<see cref="DataCategory.Requests"/>; 08 §4.10, "Solicitudes"; 06 §8: <c>req.*</c>). Their titular is the worker the subject is about
 /// (<c>SubjectEmployeeId</c> of the step, <c>EmployeeId</c> of the note: <see cref="PersonalDataSubject.Employee"/>), and so of the escalations of the
-/// step; the titulars of a delegation are its delegator and its delegate (part 33i-1e-3). So a subject given only by a user finds nothing here, and nothing
-/// is read for it: a user appears in <c>req</c> only as who asked, decided, wrote, created or changed (<see cref="DataCategory.Audit"/>, part 33i-1e-2a).
-/// The users of the titular (the one of the subject, if any, and the one <c>identity.TenantMembership</c> links to their worker in the tenant, whatever
-/// its status: <see cref="IEmployeeAccounts"/>) only say whether the titular asked for a step, wrote a note, or created or changed a delegation.
+/// step; the titulars of a delegation are its delegator and its delegate (part 33i-1e-3); the titular of a request is its beneficiary (<c>EmployeeId</c>),
+/// and so of its events (part 33i-1e-4). So a subject given only by a user finds nothing here, and nothing is read for it: a user appears in <c>req</c>
+/// only as who asked, filed, decided, acted, wrote, created or changed (<see cref="DataCategory.Audit"/>, part 33i-1e-2a). The users of the titular (the
+/// one of the subject, if any, and the one <c>identity.TenantMembership</c> links to their worker in the tenant, whatever its status:
+/// <see cref="IEmployeeAccounts"/>) only say whether the titular asked for a step, wrote a note, created or changed a delegation or a request, filed a
+/// request, or acted, or was acted on behalf of, in one of its events.
 /// </para>
 /// <para>
 /// The access delivers what <see cref="RequestsAccess"/> says of each row of the titular: their own data, never who else decides, decided or wrote.
@@ -42,7 +44,7 @@ internal abstract class RequestsStoreHandler(RequestsDbContext context, IEmploye
     /// <summary>
     /// 08 §4.10, "Solicitudes": "Procede si no afecta un registro ya cerrado; si lo afecta, por corrección". The subject of every step of today is a correction
     /// of the record of the workday (<c>PunchCorrection</c>), and neither a step nor a note is ever edited by hand: the worker asks again, and a new step
-    /// replaces the open one (D14).
+    /// replaces the open one (D14). Neither is a request: each change of it is an append-only event (03 §10), and other days are another request.
     /// </summary>
     public PersonalDataRectification Rectification => PersonalDataRectification.ByCorrectionEvent;
 
@@ -111,7 +113,7 @@ internal abstract class RequestsStoreHandler(RequestsDbContext context, IEmploye
 
     /// <summary>The records of the worker in this store, each with its id (<see cref="PersonalDataItems"/>) and its fields.</summary>
     /// <param name="worker">The worker of the titular.</param>
-    /// <param name="users">The users of the titular, which say whether they asked for a step, wrote a note, or created or changed a delegation; maybe none.</param>
+    /// <param name="users">The users of the titular, which say whether they asked for, wrote, filed, created, changed or acted in a row; maybe none.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     protected abstract Task<IReadOnlyList<PersonalDataRecord>> RecordsAsync(
         EmployeeId worker, IReadOnlyCollection<UserId> users, CancellationToken cancellationToken);
