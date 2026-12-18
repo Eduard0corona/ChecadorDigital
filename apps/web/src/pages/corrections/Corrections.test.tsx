@@ -10,6 +10,8 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, createQueryClient, routes } from '../../app/App';
+import { browser } from '../../app/browser';
+import { draftKey, saveDraft } from '../../app/drafts';
 
 const ME = '0190a000-0000-7000-8000-000000000001';
 const ANA = '0190b000-0000-7000-8000-0000000000a1';
@@ -730,6 +732,93 @@ describe('"Aplicar sin acuerdo" (RN-162, RN-164; 07 POST /corrections/{correctio
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'No se aplicó: tu confirmación de identidad venció. Vuelve a entrar y aplícala de nuevo.',
     );
+  });
+
+  /** Where the texts of "Aplicar sin acuerdo" are kept for the way to the sign-in (app/drafts.ts). */
+  const DRAFT = draftKey({ tenantId: 't', userId: ME }, `correction.resolve:${REJECTED}`);
+  const drafted = () => {
+    const text = window.sessionStorage.getItem(DRAFT);
+    return text === null ? null : (JSON.parse(text) as { fields: unknown }).fields;
+  };
+
+  it('says the session ended on the way, keeps the texts in this tab for the sign-in, and sends them again with the same key, the box unticked', async () => {
+    const user = userEvent.setup();
+    const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    const { sent } = renderCorrections(hr, DETAIL, {
+      resolve: (attempt) => (attempt === 1 ? problem(401, 'Unauthenticated') : undefined),
+    });
+    await fill(user, await openDialog(user));
+    const read = () =>
+      sent.filter((each) => each.path === `/api/v1/corrections/${REJECTED}`).length;
+    const readBefore = read();
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Aplicar sin acuerdo' }),
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('heading', { name: 'Tu sesión terminó' })).toBeVisible();
+    // The correction is not read again: with the session ended it would answer 401 as well, and the page would hide this notice (TST-026, 22e-2).
+    expect(read()).toBe(readBefore);
+    expect(alert).toHaveTextContent(
+      'No se hizo: tu sesión terminó. Vuelve a entrar para continuar.',
+    );
+    expect(alert).toHaveTextContent(
+      'Guardamos la justificación y la evidencia solo en esta pestaña del navegador, por 15 minutos: al volver las verás en «Aplicar sin acuerdo», con la casilla sin marcar.',
+    );
+    expect(drafted()).toEqual({ justification: JUSTIFICATION, evidence: EVIDENCE });
+    expect(window.localStorage.length).toBe(0);
+    // "Aplicar sin acuerdo" needs a recent authentication anyway (07 §2.2): the sign-in that confirms it, back here.
+    await user.click(within(alert).getByRole('button', { name: 'Volver a entrar' }));
+    expect(assign).toHaveBeenCalledWith(
+      `/api/v1/bff/login?returnUrl=${encodeURIComponent(DETAIL)}&reauthenticate=true`,
+    );
+
+    const again = await openDialog(user);
+    expect(within(again).getByLabelText(/^Justificación/)).toHaveValue(JUSTIFICATION);
+    expect(within(again).getByLabelText(/^Evidencia/)).toHaveValue(EVIDENCE);
+    expect(within(again).getByRole('checkbox')).not.toBeChecked();
+    await user.click(within(again).getByRole('checkbox'));
+    await user.click(within(again).getByRole('button', { name: 'Aplicar sin acuerdo' }));
+
+    await screen.findByText(/queda en disputa/);
+    const [first, second] = posts(sent, 'resolve');
+    expect(second?.key).toBe(first?.key);
+    expect(drafted()).toBeNull();
+  });
+
+  it('brings back the texts kept before signing in again, says so, and keeps them again for a confirmation of the identity still pending', async () => {
+    const user = userEvent.setup();
+    saveDraft({ tenantId: 't', userId: ME }, `correction.resolve:${REJECTED}`, {
+      justification: JUSTIFICATION,
+      evidence: EVIDENCE,
+    });
+    renderCorrections(hr, DETAIL);
+
+    expect(
+      await screen.findByText(
+        'Recuperamos la justificación y la evidencia que escribiste antes de volver a entrar: las verás al abrir «Aplicar sin acuerdo», con la casilla sin marcar. Todavía no se aplica.',
+      ),
+    ).toBeVisible();
+    await waitFor(() => {
+      expect(drafted()).toBeNull();
+    });
+    const dialog = await openDialog(user);
+    expect(within(dialog).getByLabelText(/^Justificación/)).toHaveValue(JUSTIFICATION);
+    expect(within(dialog).getByLabelText(/^Evidencia/)).toHaveValue(EVIDENCE);
+    expect(within(dialog).getByRole('checkbox')).not.toBeChecked();
+    vi.unstubAllGlobals();
+    document.body.innerHTML = '';
+
+    // Back with an authentication that is not recent (a sign-in that did not ask for the password): the texts wait again for that confirmation.
+    saveDraft({ tenantId: 't', userId: ME }, `correction.resolve:${REJECTED}`, {
+      justification: JUSTIFICATION,
+      evidence: EVIDENCE,
+    });
+    renderCorrections(hrStale, DETAIL);
+    await user.click(await screen.findByRole('button', { name: 'Aplicar sin acuerdo' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText(/^Guardamos la justificación y la evidencia/)).toBeVisible();
+    expect(drafted()).toEqual({ justification: JUSTIFICATION, evidence: EVIDENCE });
   });
 
   it('keeps the texts and the key of an attempt whose answer was lost, and the box is ticked again', async () => {

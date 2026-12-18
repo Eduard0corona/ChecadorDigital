@@ -24,6 +24,12 @@ cambiado en `datos/marcajes.csv` ("No coincide · datos/marcajes.csv", sin ningu
 salen `manifest.json` y `manifest.jws`. Las llaves de desarrollo de la API no firmaron el paquete dorado, así que la
 plataforma responde "No coincide" a ese POST. Son tres consultas a `/verify`, dentro de la cuota de 10 cada 15 minutos
 por dirección; varias corridas seguidas en local pueden recibir 429.
+Desde BLK-F1-022 (parte 22e-1) `specs/web-jornada.spec.ts` recorre como el trabajador "Mi historial" (UX-020), el día
+de ayer (UX-021) y un cambio que no existe (UX-023), y el paso 18 de `specs/web-admin.spec.ts` lleva al administrador a
+"Correcciones y disputas" (UX-072), "Nueva corrección" con el trabajador de la siembra, la hoja "Proponer corrección" y
+el día y la semana de ese trabajador (UX-055), cada pantalla con axe y su captura. Como el job no corre `Jornada.Worker`,
+no hay jornadas calculadas: todas muestran su estado vacío o "no encontrada". TST-026 y esas pantallas con contenido
+necesitan una siembra con una jornada calculada y una corrección (parte 22e-2).
 
 `pnpm -r typecheck` y `pnpm -r lint` las revisan junto con el resto del _workspace_. `pnpm -r test` no las corre,
 porque necesitan los _hosts_: en CI corren en el job `e2e` de `ci-frontend.yml`.
