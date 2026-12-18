@@ -295,6 +295,12 @@
         "UpdatedByUserId"
       ]
     },
+    "req.ApprovalDelegation": {
+      "class": "Mutable"
+    },
+    "req.ApprovalEscalation": {
+      "class": "AppendOnly"
+    },
     "req.ApprovalStep": {
       "class": "Mutable"
     },

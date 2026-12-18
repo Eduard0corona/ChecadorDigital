@@ -258,6 +258,11 @@ internal static class PersonalDataInventory
         // above); and the requests and incidents of phase 2 (06 §8: req.*, att.Incident, att.*Notice, Justification).
         Handled(DataCategory.Requests, "req.ApprovalStep", "req.RequestNote");
 
+        // The delegations of the approvals and the escalations of their steps (BLK-F2-004 part 4b creates them, with no writer yet). SUPUESTO: their handlers
+        // come with the part of 33i-1 that follows 33i-1e-2b (the handlers of Requests), before part 4c writes a delegation or part 4j an escalation of real
+        // data (D56).
+        Pending(DataCategory.Requests, AccessPart, "req.ApprovalDelegation", "req.ApprovalEscalation");
+
         // The ARCO requests about the worker, with their events, their resolutions and their runs, with their handlers (part 33i-1e-1).
         Handled(DataCategory.Requests, "compl.ArcoRequest", "compl.ArcoRequestEvent", "compl.ArcoResolution", "compl.ArcoCommandRun");
 
@@ -265,7 +270,7 @@ internal static class PersonalDataInventory
         // the notifications, or the reconciliation would give the notice again). Since BLK-F1-033 part 33i-1d-2a its handler delivers it to its worker and
         // keeps it: the dissociation keeps the pseudonymous row (it has no note), and nothing deletes it (PA-021-30 of the note of BLK-F1-021).
         Handled(DataCategory.Requests, "notif.MissingPunchEscalationNotice");
-        Future(DataCategory.Requests, "BLK-F2-004", "req.Request", "req.RequestEvent", "req.ApprovalDelegation", "req.ApprovalEscalation");
+        Future(DataCategory.Requests, "BLK-F2-004", "req.Request", "req.RequestEvent");
         Future(DataCategory.Requests, "BLK-F2-005", "att.Incident", "att.LateArrivalNotice", "att.EarlyDepartureNotice", "att.Justification");
         Future(DataCategory.Requests, "BLK-F2-008", "req.VacationEntitlementPeriod", "req.VacationLedgerEntry", "req.VacationBalance", "req.VacationStatement");
         Future(DataCategory.Requests, "BLK-F2-010", "req.Absence", "att.AbsenceNotice", "att.UnjustifiedAbsence");
