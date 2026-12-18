@@ -5,7 +5,6 @@ import {
   type CorrectionActorView,
   type CorrectionDetail,
   type CorrectionTimelineEntry,
-  type PunchDetail,
 } from '@jornada/api-client';
 import { EmptyState, ErrorState, StatusBadge, formatLocalDate } from '@jornada/ui-web';
 import { ArrowLeft, FileX } from 'lucide-react';
@@ -135,7 +134,7 @@ function Correction({ correction, back }: { correction: CorrectionDetail; back: 
       <Values
         correction={correction}
         evidence={evidenceOf(punchId, punch)}
-        punch={punch.isSuccess ? punch.data : null}
+        recordedEstimated={punch.isSuccess && isEstimatedTime(punch.data)}
       />
       {punch.isSuccess && (
         <CounterProposal correction={correction} openCorrectionId={punch.data.openCorrectionId} />
@@ -195,7 +194,7 @@ function Summary({ correction }: { correction: CorrectionDetail }) {
 }
 
 /** Who did a step: their name as the tenant shows it, or the system. */
-function actorText(t: Translate, actor: CorrectionActorView): string {
+export function actorText(t: Translate, actor: CorrectionActorView): string {
   if (actor.kind === 'System') {
     return t(($) => $.page.corrections.actor.system);
   }
@@ -204,7 +203,7 @@ function actorText(t: Translate, actor: CorrectionActorView): string {
 }
 
 /** What the page knows of the evidence of the time recorded: from its punch, still reading it, or nothing. */
-type Evidence = 'known' | 'checking' | 'unknown';
+export type Evidence = 'known' | 'checking' | 'unknown';
 
 /**
  * The evidence of the time recorded from the read of its punch: `known` only once the punch is read (or there is none); `checking` while the read loads or
@@ -225,21 +224,22 @@ function evidenceOf(
  * The values: what was recorded (never changes), what is in force and what the correction proposes. The proposal is always "(estimada)" (RN-007, D50);
  * the time recorded says "(estimada)" when its punch says it was not observed by the server, and the value in force when a correction declared it. Until the
  * punch is read (while it loads or is retried) the page says it is checking, and without it (no `Punch.View`, or it could not be read) that it does not
- * know: never the time recorded as certain before its evidence is known (RN-007, D50).
+ * know: never the time recorded as certain before its evidence is known (RN-007, D50). The worker reads the same values in UX-023 (`MyCorrectionPage`),
+ * with the evidence of their own day.
  */
-function Values({
+export function Values({
   correction,
-  punch,
+  recordedEstimated,
   evidence,
 }: {
   correction: CorrectionDetail;
-  punch: PunchDetail | null;
+  /** Whether the time recorded is an estimate, as its punch says (only read when `evidence` is `known`). */
+  recordedEstimated: boolean;
   evidence: Evidence;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
   const recorded = correction.punch;
-  const recordedEstimated = punch !== null && isEstimatedTime(punch);
   const unknown =
     evidence === 'checking'
       ? [t(($) => $.page.corrections.values.evidenceChecking)]
@@ -359,7 +359,7 @@ function CounterProposal({
 }
 
 /** Every step of the correction, the oldest first (07 `timeline`): what happened, who and when, and the comment, the justification or the evidence. */
-function Timeline({ steps }: { steps: readonly CorrectionTimelineEntry[] }) {
+export function Timeline({ steps }: { steps: readonly CorrectionTimelineEntry[] }) {
   const { t } = useTranslation();
   const headingId = useId();
   return (

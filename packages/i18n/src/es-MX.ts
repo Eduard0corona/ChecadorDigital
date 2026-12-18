@@ -1163,6 +1163,253 @@ export const esMX = {
           failed: 'No pudimos hacerlo. Intenta de nuevo.',
         },
       },
+      // "Nueva corrección" of UX-072 (BLK-F1-022 part 22d): the worker and the workday, then the sheet of UX-055.
+      newCorrection: {
+        action: 'Nueva corrección',
+        title: 'Nueva corrección',
+        intro:
+          'Elige a la persona y la jornada; después propones el cambio en la hoja de esa jornada. Cada corrección es para una sola persona.',
+        workerError: 'Elige a una persona.',
+        date: 'Jornada',
+        dateHelp: 'El día de la jornada que quieres corregir; no puede ser un día futuro.',
+        dateError: 'Escribe la fecha de una jornada que no sea futura.',
+        submit: 'Continuar',
+        cancel: 'Cancelar',
+      },
+      // "Proponer corrección" of UX-055 and "Nueva propuesta" of UX-072 (09 F-10; BLK-F1-022 part 22d): one sheet for both.
+      propose: {
+        action: 'Proponer corrección',
+        again: 'Nueva propuesta',
+        title: 'Proponer corrección',
+        titleDay: 'Proponer corrección · {{day}}',
+        back: 'Volver a la jornada',
+        intro:
+          'El registro original nunca cambia. La persona verá tu propuesta y decide si la acepta; mientras no la acepte, su registro se queda como está.',
+        replacing:
+          'Nueva propuesta en lugar de la anterior: la hoja trae lo que se había propuesto. Escribe el motivo de esta.',
+        replacingWorker:
+          'Nueva propuesta en lugar de la anterior: la hoja trae la hora que dio la persona al no aceptarla. Escribe el motivo de esta.',
+        replacingMissing:
+          'No encontramos la propuesta anterior en esta jornada: llena la hoja desde el principio.',
+        replacingAdd:
+          'Una propuesta que agrega un registro no reemplaza a la anterior: si ya no aplica, retírala en su página.',
+        kind: 'Qué cambia',
+        kindError: 'Elige qué cambia.',
+        kindHelp: {
+          AddPunch: 'Falta un registro, por ejemplo la salida.',
+          ChangeTime: 'La hora de un registro no es la correcta.',
+          ChangeType: 'El registro es de otro tipo, por ejemplo una salida y no una entrada.',
+          InvalidatePunch:
+            'El registro no debió contar. No se borra: queda invalidado si la persona acepta.',
+          ReassignWorkdayDate:
+            'El registro pertenece a la jornada del día anterior o del siguiente.',
+        },
+        punch: 'Registro',
+        punchPlaceholder: 'Elige un registro',
+        punchOption: '{{value}} · folio {{folio}}',
+        punchOpen: '{{value}} · folio {{folio}} · con una corrección pendiente',
+        punchHelp:
+          'Si el registro ya tiene una corrección pendiente o no aceptada, la nueva toma su lugar solo si tú puedes retirarla.',
+        punchError: 'Elige el registro que cambia.',
+        noPunches:
+          'Esta jornada no tiene registros que se puedan corregir: solo puedes proponer agregar uno.',
+        type: 'Tipo de registro',
+        typePlaceholder: 'Elige un tipo',
+        typeError: 'Elige el tipo de registro.',
+        sameType: 'Es el mismo tipo que ya tiene el registro.',
+        date: 'Día de la hora',
+        dateHelp: 'Una salida después de medianoche cae en el día siguiente.',
+        time: 'Hora (24 h, zona {{zone}})',
+        timeHelp:
+          'La hora del reloj de la jornada, por ejemplo 18:05. Siempre se mostrará como estimada.',
+        timeError: 'Escribe una hora válida, de 00:00 a 23:59.',
+        timeSkipped:
+          'Esa hora no existe en la zona de la jornada por el cambio de horario. Escribe otra.',
+        timeFuture: 'La hora no puede ser posterior a la actual.',
+        sameTime: 'Es la misma hora que ya tiene el registro.',
+        workdayDate: 'Pasar a la jornada del',
+        workdayDatePlaceholder: 'Elige el día',
+        workdayDateError: 'Elige el día anterior o el siguiente.',
+        reasonCode: 'Motivo',
+        reasonPlaceholder: 'Elige un motivo',
+        reasonCodeError: 'Elige un motivo.',
+        reasonText: 'Explica el motivo',
+        reasonTextHelp: 'Lo leerá la persona. De 10 a 1,000 caracteres.',
+        reasonTextError: 'Escribe el motivo, de 10 a 1,000 caracteres.',
+        evidence:
+          'Los adjuntos de evidencia llegarán después: describe en el motivo el documento o el hecho que respalda el cambio.',
+        preview: {
+          heading: 'Así lo verá la persona',
+          titleHr: 'RH propone un cambio en tu registro',
+          titleManager: 'Tu jefe o jefa propone un cambio en tu registro',
+          day: 'Jornada del {{day}}',
+          none: 'Sin registro',
+          reason: 'Motivo: {{reason}}: {{text}}',
+          due: 'Tendrá un plazo para responder que fija la política de la empresa (5 días naturales si no dice otro). Si no responde, el cambio no se aplica solo.',
+          explanation:
+            'Si aceptas, este será tu registro oficial. Si no aceptas, se queda como estaba y RH verá tu respuesta. El registro original nunca se borra.',
+        },
+        simulate: 'Revisar la secuencia',
+        simulation: {
+          heading: 'La jornada con tu propuesta',
+          valid: 'La secuencia de la jornada queda en orden.',
+          invalid:
+            'La secuencia queda fuera de orden: el sistema no aceptará esta propuesta. Revisa los registros marcados.',
+          item: '{{type}} {{time}}',
+          proposed: 'lo que propones',
+          offending: 'fuera de secuencia',
+          verdict: {
+            InSequence: 'en orden',
+            MissingClockIn: 'sin entrada antes',
+            OutOfSequence: 'fuera de orden',
+            other: 'otro resultado',
+          },
+          unknownEvidence: 'sin dato de si su hora es estimada',
+          failed: 'No pudimos revisar la secuencia. Revisa los campos e intenta de nuevo.',
+        },
+        submit: 'Enviar propuesta',
+        cancel: 'Cancelar',
+        resultLabel: 'Resultado de la propuesta',
+        sent: 'Propuesta enviada: espera la respuesta de la persona.',
+        sentDue:
+          'Propuesta enviada: espera la respuesta de la persona hasta el {{date}} a las {{time}} (zona {{zone}}). Si no responde, el cambio no se aplica solo: queda sin respuesta y RH decide.',
+        open: 'Ver la corrección',
+        failure: {
+          offline:
+            'No sabemos si se envió: no hubo conexión. Intenta de nuevo; se enviará lo mismo y no se hará dos veces.',
+          serverError:
+            'No sabemos si se envió: el servidor no respondió bien. Intenta de nuevo; se enviará lo mismo y no se hará dos veces.',
+          reauth: 'No se envió: confirma tu identidad y vuelve a intentarlo.',
+          ownRecord: 'No se envió: nadie propone cambios a su propio registro.',
+          forbidden: 'No se envió: no tienes permiso para proponer cambios en este registro.',
+          gone: 'No se envió: la persona o el registro no existen, no están a tu alcance o su política no permite que su jefe proponga cambios.',
+          running: 'Todavía se está procesando. Intenta de nuevo en unos segundos.',
+          applied:
+            'Ya se había enviado, pero su respuesta se perdió. Revisa la jornada: la propuesta está ahí.',
+          state:
+            'No se envió: el registro ya está invalidado. Propón agregar uno nuevo en su lugar.',
+          notApplicable: 'No se envió: el cambio no se puede aplicar a este registro.',
+          busy: 'No se envió: otro cambio de la persona se estaba registrando. Intenta de nuevo.',
+          invalid: 'No se envió: revisa los campos marcados.',
+          failed: 'No pudimos enviarla. Intenta de nuevo.',
+          alreadyOpen:
+            'No se envió: el registro ya tiene una corrección que tú no puedes retirar. Espera a que se resuelva.',
+          sequence:
+            'No se envió: la propuesta deja fuera de secuencia la jornada. Usa «Revisar la secuencia» para ver qué registro.',
+          changed: 'No se envió: la jornada cambió. Revísala y vuelve a intentarlo.',
+          window: 'No se envió: la jornada ya está fuera del plazo para cambios.',
+        },
+      },
+    },
+    // UX-023 in the web of the worker (09 §3.2 `/mi/correcciones/{id}`, F-10; BLK-F1-022 part 22d): one change at a time, never "aceptar todas" (D14).
+    myCorrection: {
+      back: 'Volver a mi historial',
+      title: {
+        Hr: 'RH propone un cambio en tu registro',
+        Manager: 'Tu jefe o jefa propone un cambio en tu registro',
+        Objection: 'RH propone un cambio en tu registro por tu objeción',
+        Employee: 'Tu solicitud de cambio',
+        other: 'Un cambio a tu registro',
+      },
+      position: 'Cambio {{index}} de {{count}} por revisar',
+      next: 'Revisar el siguiente cambio',
+      remaining: 'Te queda {{count}} cambio por revisar.',
+      remaining_other: 'Te quedan {{count}} cambios por revisar.',
+      day: 'Jornada del {{day}}',
+      reason: 'Motivo',
+      proposedBy: 'Propuso',
+      byAt: '{{who}}, el {{date}} a las {{time}}',
+      textErased: 'el texto ya no se conserva',
+      zone: 'Fechas y horas en la zona {{zone}}.',
+      zoneFallback: 'Fechas en la zona {{zone}}: no pudimos leer la zona de tu jornada.',
+      due: 'Responde a más tardar el {{day}} a las {{time}} ({{left}}).',
+      left: 'queda {{count}} día',
+      left_other: 'quedan {{count}} días',
+      leftToday: 'vence hoy',
+      explanation:
+        'Si aceptas, este será tu registro oficial. Si no aceptas, se queda como estaba y RH verá tu respuesta. El registro original nunca se borra.',
+      noTacit:
+        'Si no respondes, el cambio no se aplica solo: RH decide y, si lo aplica, queda marcado como no aceptado por ti.',
+      actions: 'Tu respuesta',
+      accept: 'Acepto el cambio',
+      reject: 'No acepto',
+      rejectForm: {
+        heading: 'No acepto el cambio',
+        comment: 'Por qué no lo aceptas',
+        commentHelp: 'Lo leerá RH. De 10 a 1,000 caracteres.',
+        commentError: 'Escribe por qué no lo aceptas, de 10 a 1,000 caracteres.',
+        counter: '¿Cuál es la hora correcta?',
+        counterHelp:
+          'Opcional. Si la escribes, tu hora queda como solicitud y la revisa quien aprueba tus cambios. Se mostrará como estimada.',
+        counterDate: 'Día de la hora correcta',
+        counterTime: 'Hora correcta (24 h, zona {{zone}})',
+        counterError: 'Escribe una hora válida, de 00:00 a 23:59, o déjala vacía.',
+        counterSkipped: 'Esa hora no existe en la zona de tu jornada por el cambio de horario.',
+        counterFuture: 'La hora no puede ser posterior a la actual.',
+        counterSame: 'Es la misma hora que te proponen: si estás de acuerdo, acepta el cambio.',
+        submit: 'Enviar mi respuesta',
+        cancel: 'Cancelar',
+      },
+      reauth: {
+        title: 'Confirma tu identidad',
+        body: 'Tu empresa pide confirmar tu identidad para aceptar un cambio. Vuelve a entrar; regresarás a este cambio para aceptarlo.',
+        expired:
+          'No se aceptó: tu empresa pide confirmar tu identidad. Vuelve a entrar; regresarás a este cambio para aceptarlo.',
+      },
+      resultLabel: 'Resultado de tu respuesta',
+      accepted: 'Aceptaste el cambio · {{date}} {{time}}',
+      acceptedFolio: 'Aceptaste el cambio · {{date}} {{time}} · Folio {{folio}}',
+      rejected: 'Enviaste tu respuesta a RH.',
+      rejectedCounter:
+        'Enviaste tu respuesta a RH. Tu hora quedó como solicitud y la revisará quien aprueba tus cambios.',
+      state: {
+        expired:
+          'El plazo terminó sin tu respuesta. RH puede aplicar el cambio, pero quedará marcado como no aceptado por ti.',
+        accepted:
+          'Aceptaste este cambio: ahora es tu registro oficial. El registro original se conserva.',
+        rejected:
+          'No aceptaste este cambio: tu registro se quedó como estaba y RH verá tu respuesta.',
+        resolved: 'RH aplicó este cambio sin tu acuerdo. Queda marcado como en disputa.',
+        justification: 'Justificación de RH: {{text}}',
+        evidence: 'Evidencia: {{text}}',
+        withdrawn: 'RH retiró esta propuesta. Tu registro no cambió.',
+        approval: 'Tu solicitud espera la decisión de quien aprueba tus cambios.',
+        requestApproved:
+          'Tu solicitud se aprobó: ahora es tu registro oficial. El registro original se conserva.',
+        requestRejected: 'Tu solicitud se rechazó: tu registro se quedó como estaba.',
+        requestWithdrawn: 'Esta solicitud se retiró. Tu registro no cambió.',
+        other: 'Este cambio ya no espera tu respuesta.',
+      },
+      notFound: {
+        title: 'No encontramos este cambio',
+        body: 'Puede que ya no exista o que no sea de tu registro. Revisa tu historial.',
+      },
+      failure: {
+        offline:
+          'No sabemos si se registró tu respuesta: no hubo conexión. Intenta de nuevo; se enviará lo mismo y no contará dos veces.',
+        serverError:
+          'No sabemos si se registró tu respuesta: el servidor no respondió bien. Intenta de nuevo; se enviará lo mismo y no contará dos veces.',
+        reauth: 'Falta confirmar tu identidad.',
+        ownRecord: 'No se registró: no puedes responder un cambio que tú propusiste.',
+        forbidden: 'No se registró: no puedes responder este cambio.',
+        gone: 'No se registró: este cambio ya no existe o no es de tu registro.',
+        running: 'Todavía se está procesando. Intenta de nuevo en unos segundos.',
+        applied:
+          'Tu respuesta ya se había registrado, pero se perdió su confirmación. Mostramos el cambio al día.',
+        state:
+          'No se registró: este cambio ya no espera tu respuesta (cambió o venció su plazo). Mostramos el cambio al día.',
+        notApplicable:
+          'No se registró: el registro que agrega cae en una hora en que no trabajabas para esta empresa. Habla con RH.',
+        busy: 'No se registró: otro cambio de tu registro se estaba guardando. Intenta de nuevo.',
+        invalid: 'No se registró: revisa los campos marcados.',
+        failed: 'No pudimos registrar tu respuesta. Intenta de nuevo.',
+        alreadyOpen: 'No se registró: tu registro ya tiene otra solicitud abierta.',
+        sequence:
+          'No se registró: tu hora deja fuera de orden los registros de la jornada. Revisa la hora.',
+        changed:
+          'No se registró: la propuesta cambió desde que la abriste. Mostramos la versión al día: revísala antes de responder.',
+        window: 'No se registró: ya pasó el plazo para pedir cambios. Habla con RH.',
+      },
     },
     // UX-111 "Reportes" básicos in the web (09 UX-111, §2.4, §6; BLK-F1-032 part 32g-3): attendance (REP-005) and its matrix (REP-004), worked vs.
     // scheduled hours (REP-010) and record quality (REP-019) of 07 GET /reports/{reportCode}, with the filters in the address, the filters saved in
@@ -5132,6 +5379,9 @@ export const esMX = {
           },
           by: 'por {{who}} el {{date}} a las {{time}}',
           due: 'Plazo para responder: hasta el {{date}} a las {{time}}.',
+          // The way from the day of the worker to the change (UX-023, BLK-F1-022 part 22d): to answer it, or to read it whole.
+          respond: 'Revisar y responder este cambio',
+          open: 'Ver este cambio',
           history: 'Historial de la corrección',
           step: '{{event}}: {{who}}, el {{date}} a las {{time}}',
           events: {

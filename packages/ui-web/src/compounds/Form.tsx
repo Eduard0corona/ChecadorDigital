@@ -80,7 +80,8 @@ export function FormErrorSummary({ errors }: FormErrorSummaryProps) {
       <ul className="mt-2 list-disc pl-6">
         {errors.map((error) => (
           <li key={error.id}>
-            <a className="underline" href={`#${error.id}`}>
+            {/* At least 24 px tall: two errors in a row are two targets one above the other (WCAG 2.2 2.5.8). */}
+            <a className="inline-block min-h-6 underline" href={`#${error.id}`}>
               {error.message}
             </a>
           </li>

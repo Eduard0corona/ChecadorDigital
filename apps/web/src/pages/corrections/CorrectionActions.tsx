@@ -11,6 +11,7 @@ import { Button, ConfirmDialog, ConfirmWithReasonDialog } from '@jornada/ui-web'
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { useIdempotencyKey, withIdempotencyKey } from '../../app/idempotency';
 import { useRecentAuthentication, useSession } from '../../app/session';
 import { ReauthNotice } from '../network/ReauthNotice';
@@ -24,7 +25,9 @@ import {
   actionsFor,
   keepsAttempt,
   proposalOf,
+  proposalPath,
   proposedText,
+  proposesAgain,
   showsSupportCode,
   type ActionFailure,
 } from './corrections';
@@ -51,8 +54,9 @@ function failureText(t: Translate, failure: ActionFailure): string {
 
 /**
  * The actions of HR on a correction that the worker rejected or did not answer (09 UX-072; RN-164, RN-187), one at a time and never in batch: "Retirar"
- * (the punch and its value in force do not change) and "Aplicar sin acuerdo" (the correction applied in dispute, with a justification of 30 characters
- * or more, its evidence described in words and "Entiendo las consecuencias", after a recent authentication: 07 §2.2). Each goes once per key (07 §1.4):
+ * (the punch and its value in force do not change), "Nueva propuesta" (a link to the sheet of UX-055, `proposesAgain`, BLK-F1-022 part 22d) and
+ * "Aplicar sin acuerdo" (the correction applied in dispute, with a justification of 30 characters or more, its evidence described in words and "Entiendo
+ * las consecuencias", after a recent authentication: 07 §2.2). Each goes once per key (07 §1.4):
  * an answer that was lost, a request still running or a worker whose record was busy keeps the key and what was written, so it goes again as it was;
  * any other answer is final, and the correction and its lists are read again. The dialog closes when the API answers, whatever it answers, and the result
  * is said here (`role="status"`, or `role="alert"` for a failure), where a screen reader hears it once the focus is back on the button. Only for whoever the
@@ -73,6 +77,7 @@ export function CorrectionActionsPanel({
   const session = useSession();
   const recent = useRecentAuthentication();
   const actions = actionsFor(correction, new Set(session.permissionsOverOthers));
+  const again = proposesAgain(correction, new Set(session.permissionsOverOthers));
   const resolveKey = useIdempotencyKey();
   const withdrawKey = useIdempotencyKey();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -201,6 +206,20 @@ export function CorrectionActionsPanel({
                 variant="outline"
               >
                 {t(($) => $.page.corrections.actions.withdraw)}
+              </Button>
+            )}
+            {again && (
+              // "Nueva propuesta" (09 UX-072, BLK-F1-022 part 22d): the sheet of UX-055 prefilled with this one, or with the time the worker gave.
+              <Button asChild variant="outline">
+                <Link
+                  to={proposalPath(
+                    correction.employeeId,
+                    correction.workdayDate,
+                    correction.correctionId,
+                  )}
+                >
+                  {t(($) => $.page.corrections.propose.again)}
+                </Link>
               </Button>
             )}
             {actions.resolve && (
