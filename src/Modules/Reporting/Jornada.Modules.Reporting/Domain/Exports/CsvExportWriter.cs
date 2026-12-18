@@ -9,8 +9,9 @@ namespace Jornada.Modules.Reporting.Domain.Exports;
 /// </summary>
 /// <remarks>
 /// <c>SUPUESTO</c> (BLK-F1-029 part 29a): a text cell that starts like a formula (<c>=</c>, <c>+</c>, <c>-</c>, <c>@</c>, a tab or a carriage return)
-/// gets a leading apostrophe, so a spreadsheet that opens the file shows it instead of running it (OWASP CSV injection). Only text: a negative coordinate
-/// or a number is written as it is. The file the package hashes is the one written, so the evidence of integrity covers it as it is.
+/// gets a leading apostrophe, so a spreadsheet that opens the file shows it instead of running it (OWASP CSV injection; <see cref="FormulaGuard"/>, the
+/// same rule as the XLSX). Only text: a negative coordinate or a number is written as it is. The file the package hashes is the one written, so the
+/// evidence of integrity covers it as it is.
 /// </remarks>
 internal static class CsvExportWriter
 {
@@ -168,9 +169,9 @@ internal static class CsvExportWriter
     /// <summary>The text of a cell as it goes in the file, guarded against formulas when <paramref name="guard"/> and quoted when it must be.</summary>
     internal static string Cell(string value, char separator, bool guard)
     {
-        if (guard && value.Length > 0 && value[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+        if (guard)
         {
-            value = "'" + value;
+            value = FormulaGuard.Guard(value);
         }
 
         return value.AsSpan().IndexOfAny([separator, '"', '\r', '\n']) < 0 ? value : "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";

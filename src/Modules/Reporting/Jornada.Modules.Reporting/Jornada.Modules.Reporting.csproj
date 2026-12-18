@@ -28,6 +28,8 @@
   <ItemGroup>
     <!-- The cache of the board of the day (BLK-F1-032 part 32c-1): the module registers it itself, as Organization does. -->
     <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
+    <!-- The XLSX files of an export, written as a stream with the type of each column (BLK-F1-029 part 29h-1, D62, RF-REP-012). -->
+    <PackageReference Include="MiniExcel.OpenXml" />
   </ItemGroup>
 
   <ItemGroup>
