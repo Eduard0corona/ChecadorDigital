@@ -1,4 +1,5 @@
 using Jornada.Modules.Requests.Contracts.Approvals;
+using Jornada.Modules.Requests.Domain.Requests;
 
 namespace Jornada.Modules.Requests.Persistence;
 
@@ -79,4 +80,34 @@ internal static class RequestsVocabulary
     /// A person never escalates a step; HR reassigns it (A-4, RN-205), which is another act.
     /// </summary>
     public const string SystemActor = "System";
+
+    /// <summary>A person who acts with their user (block <c>[E]</c> of 06 §1.4).</summary>
+    public const string UserActor = "User";
+
+    /// <summary>06 ENT-Request <c>RequestType</c> vc(32) (<see cref="RequestType"/>).</summary>
+    public static IReadOnlyList<string> RequestTypes { get; } = Enum.GetNames<RequestType>();
+
+    /// <summary>
+    /// 06 ENT-Request <c>Origin</c> (<see cref="RequestOrigin"/>). SUPUESTO 57 of the note: vc(24), not the vc(16) of 06, which does not hold
+    /// <c>NoticeClassification</c> (20 characters).
+    /// </summary>
+    public static IReadOnlyList<string> RequestOrigins { get; } = Enum.GetNames<RequestOrigin>();
+
+    /// <summary>06 ENT-Request <c>Status</c> vc(24) (<see cref="RequestStatus"/>), also the <c>FromStatus</c> and <c>ToStatus</c> of its events.</summary>
+    public static IReadOnlyList<string> RequestStatuses { get; } = Enum.GetNames<RequestStatus>();
+
+    /// <summary>06 ENT-RequestEvent <c>EventType</c> vc(32) (<see cref="RequestEventType"/>).</summary>
+    public static IReadOnlyList<string> RequestEventTypes { get; } = Enum.GetNames<RequestEventType>();
+
+    /// <summary>
+    /// The kinds of actor of a request event (block <c>[E]</c>): a person or the system. Never a kiosk, and never support, whose access to API-Requests
+    /// is read only (07 §2.3, SUP R).
+    /// </summary>
+    public static IReadOnlyList<string> RequestActorKinds { get; } = [UserActor, SystemActor];
+
+    /// <summary>06 ENT-Request <c>Origin</c>: 24, the length SUPUESTO 57 gives it.</summary>
+    public const int RequestOriginLength = 24;
+
+    /// <summary>06 ENT-Request <c>ReasonCode</c> vc(48).</summary>
+    public const int ReasonCodeLength = 48;
 }

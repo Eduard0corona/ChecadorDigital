@@ -304,6 +304,12 @@
     "req.ApprovalStep": {
       "class": "Mutable"
     },
+    "req.Request": {
+      "class": "Mutable"
+    },
+    "req.RequestEvent": {
+      "class": "AppendOnly"
+    },
     "req.RequestNote": {
       "class": "Suppressible"
     },
