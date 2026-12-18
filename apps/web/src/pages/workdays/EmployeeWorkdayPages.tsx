@@ -4,6 +4,8 @@ import { ArrowLeft, CalendarX, SearchX } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
+import { useSession } from '../../app/session';
+import { PROPOSAL_PERMISSIONS, proposalPath } from '../corrections/corrections';
 import { todayOf, useWeekStart, validDate } from '../reports/reports';
 import { LoadingRows } from '../schedules/SchedulesPage';
 import { WorkdaysFailure } from './MyWorkdayPages';
@@ -138,7 +140,8 @@ export function EmployeeWorkdaysPage() {
 /**
  * The day of a worker in UX-055 (`/personas/{employeeId}/jornada/2026-12-10`; 07 `GET /employees/{employeeId}/workdays/{workdayDate}`, Punch.View):
  * the state and the totals of the day and `WorkdayTimeline` with the evidence of each punch and every step of each correction, who did it and when.
- * SUPUESTO: "Proponer corrección" (F-10) is left for part 22d, so the day offers no action yet.
+ * "Proponer corrección" (F-10, BLK-F1-022 part 22d) leads to its sheet only for whoever holds the permissions of the proposal over others: without them
+ * the button does not exist (RF-COR-002 CA2), and the API decides anyway (the scope, the policy that lets a manager propose).
  */
 export function EmployeeWorkdayPage() {
   const { t } = useTranslation();
@@ -146,6 +149,8 @@ export function EmployeeWorkdayPage() {
   const { employeeId = '', workdayDate = '' } = useParams();
   const date = validDate(workdayDate);
   const day = useEmployeeWorkday(employeeId, date);
+  const overOthers = new Set(useSession().permissionsOverOthers);
+  const proposes = PROPOSAL_PERMISSIONS.every((permission) => overOthers.has(permission));
   return (
     <section aria-labelledby={headingId} className="flex max-w-3xl flex-col gap-4">
       <div>
@@ -173,7 +178,18 @@ export function EmployeeWorkdayPage() {
           <WorkdaysFailure error={day.error} onRetry={() => void day.refetch()} />
         )
       ) : (
-        <WorkdayDay showEvidence showVersions viewer="other" workday={day.data} />
+        <>
+          {proposes && (
+            <div>
+              <Button asChild>
+                <Link to={proposalPath(employeeId, date)}>
+                  {t(($) => $.page.corrections.propose.action)}
+                </Link>
+              </Button>
+            </div>
+          )}
+          <WorkdayDay showEvidence showVersions viewer="other" workday={day.data} />
+        </>
       )}
     </section>
   );

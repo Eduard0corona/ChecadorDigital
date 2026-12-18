@@ -20,6 +20,14 @@ import { AuditActionsPage } from '../pages/audit/AuditLogPage';
 import { AuthorityExportPage } from '../pages/authority/AuthorityExportPage';
 import { CorrectionPage } from '../pages/corrections/CorrectionPage';
 import { CorrectionsPage } from '../pages/corrections/CorrectionsPage';
+import {
+  NEW_CORRECTION_PERMISSIONS,
+  PROPOSAL_PERMISSIONS,
+  VIEW_PERMISSION as CORRECTION_VIEW_PERMISSION,
+} from '../pages/corrections/corrections';
+import { MyCorrectionPage } from '../pages/corrections/MyCorrectionPage';
+import { NewCorrectionPage } from '../pages/corrections/NewCorrectionPage';
+import { ProposalPage } from '../pages/corrections/ProposalPage';
 import { DownloadsPage } from '../pages/downloads/DownloadsPage';
 import { ExportDetailPage } from '../pages/downloads/ExportDetailPage';
 import { EmployerFormPage } from '../pages/employers/EmployerFormPage';
@@ -133,6 +141,20 @@ function ZonesRoute({ permission, children }: { permission: string; children: Re
   );
 }
 
+/** A page for whoever holds every one of `permissions` over others (each `RequirePermission` says "Sin acceso" for the first one missing). */
+function RequireAll({
+  permissions,
+  children,
+}: {
+  permissions: readonly string[];
+  children: ReactNode;
+}) {
+  return permissions.reduceRight<ReactNode>(
+    (inner, permission) => <RequirePermission permission={permission}>{inner}</RequirePermission>,
+    children,
+  );
+}
+
 /** The reference page of the patterns (apps/web/REFERENCE.md): in development and in the builds of CI, never in production. */
 export const referenceEnabled =
   import.meta.env.DEV || import.meta.env.VITE_REFERENCE_PAGE === 'true';
@@ -197,6 +219,16 @@ export const routes: RouteObject[] = [
           </RequirePermission>
         ),
       },
+      // "Nueva corrección" of UX-072 (BLK-F1-022 part 22d): the worker and the day, for whoever searches the workers (07 GET /employees) and proposes;
+      // a static path, which the router ranks above the id of a correction.
+      {
+        path: 'asistencia/correcciones/nueva',
+        element: (
+          <RequireAll permissions={NEW_CORRECTION_PERMISSIONS}>
+            <NewCorrectionPage />
+          </RequireAll>
+        ),
+      },
       // A correction of UX-072 (BLK-F1-022 part 22c; 07 GET /corrections/{correctionId}): its id only in the address; the API answers 404 out of the
       // scope of the person, and decides each action.
       {
@@ -237,6 +269,16 @@ export const routes: RouteObject[] = [
           </RequireOwnPermission>
         ),
       },
+      // UX-023, a change proposed to the worker (09 §3.2; BLK-F1-022 part 22d), where N-07, N-08 and N-10 lead: with the permission the API reads it
+      // with over themselves (07 GET /corrections/{correctionId}, Correction.View, column S); the answers ask the API for Correction.RespondOwn.
+      {
+        path: 'mi/correcciones/:correctionId',
+        element: (
+          <RequireOwnPermission permission={CORRECTION_VIEW_PERMISSION}>
+            <MyCorrectionPage />
+          </RequireOwnPermission>
+        ),
+      },
       // UX-021, a day of the worker (BLK-F1-022 part 22b): with the permission the API reads it with (07 GET /me/workdays/{workdayDate}, Punch.ViewOwn).
       {
         path: 'mi/historial/:workdayDate',
@@ -263,6 +305,16 @@ export const routes: RouteObject[] = [
           <RequirePermission permission={WORKDAYS_PERMISSION}>
             <EmployeeWorkdayPage />
           </RequirePermission>
+        ),
+      },
+      // "Proponer corrección" on a day of UX-055 and "Nueva propuesta" of UX-072 (BLK-F1-022 part 22d; 07 POST /corrections): the read of the day and
+      // the permissions of the proposal over others; the API keeps to the scope and to the policy that lets a manager propose.
+      {
+        path: 'personas/:employeeId/jornada/:workdayDate/proponer',
+        element: (
+          <RequireAll permissions={PROPOSAL_PERMISSIONS}>
+            <ProposalPage />
+          </RequireAll>
         ),
       },
       // The neutral link of N-14 escalated (`PA-021-27`, the path of the resource of 07 that the notification carries): to the day of UX-055, which
